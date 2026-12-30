@@ -1,10 +1,12 @@
 package storage
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/langwatch/langwatch/infra/clickhouse-serverless/internal/config"
+	"gopkg.in/yaml.v3"
 )
 
 func defaultInput() *config.Input {
@@ -17,7 +19,7 @@ func defaultInput() *config.Input {
 		UseEnvironmentCredentials: true,
 		UseInsecureIMDS:           false,
 		DRS3Endpoint:              "",
-		TieredMoveFactor:          "0.9",
+		TieredMoveFactor:          "0",
 		LocalDiskKeepFreeBytes:    1 << 30,
 		MaxDataPartSizeBytes:      0,
 		ColdEnabled:               true,
@@ -26,9 +28,7 @@ func defaultInput() *config.Input {
 }
 
 func defaultComputed() *config.Computed {
-	return &config.Computed{
-		CacheMaxSize: 1 << 30, // 1GB default for tests
-	}
+	return &config.Computed{}
 }
 
 func TestRender_ColdOnlyWithStaticCredentials(t *testing.T) {
@@ -59,14 +59,16 @@ func TestRender_ColdOnlyWithStaticCredentials(t *testing.T) {
 	assertContains(t, yaml, "path: /var/lib/clickhouse/data/")
 	assertContains(t, yaml, "keep_free_space_bytes: 1073741824")
 
-	// Check cache settings
-	assertContains(t, yaml, "cache_enabled: true")
-	assertContains(t, yaml, "cache_path: /var/lib/clickhouse/disks/object/cache/")
-	assertContains(t, yaml, "max_cache_size: 1073741824")
+	// ClickHouse does not read cache keys on an s3 disk and refuses to boot on unread elements
+	for _, key := range []string{"cache_enabled", "cache_path", "max_cache_size"} {
+		if strings.Contains(yaml, key) {
+			t.Errorf("object disk should not emit %s", key)
+		}
+	}
 
 	// Check policy
 	assertContains(t, yaml, "local_primary:")
-	assertContains(t, yaml, "move_factor: \"0.9\"")
+	assertContains(t, yaml, "move_factor: \"0\"")
 
 	// Check backups allowed_disk includes object
 	assertContains(t, yaml, "allowed_disk:")
@@ -74,6 +76,35 @@ func TestRender_ColdOnlyWithStaticCredentials(t *testing.T) {
 
 	// No backup disk when BackupEnabled=false
 	assertNotContains(t, yaml, "s3_plain")
+}
+
+// ClickHouse fills volumes in the order the policy lists them, so new data lands
+// on whichever comes first.
+func TestRender_HotVolumeComesBeforeCold(t *testing.T) {
+	out, err := Render(defaultInput(), defaultComputed())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var doc struct {
+		StorageConfiguration struct {
+			Policies map[string]struct {
+				Volumes yaml.Node `yaml:"volumes"`
+			} `yaml:"policies"`
+		} `yaml:"storage_configuration"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("parse rendered YAML: %v", err)
+	}
+
+	volumes := doc.StorageConfiguration.Policies["local_primary"].Volumes
+	var names []string
+	for i := 0; i < len(volumes.Content); i += 2 {
+		names = append(names, volumes.Content[i].Value)
+	}
+	if want := []string{"hot", "cold"}; !slices.Equal(names, want) {
+		t.Errorf("volume order = %v, want %v", names, want)
+	}
 }
 
 func TestRender_ColdOnlyWithIRSA(t *testing.T) {
@@ -145,7 +176,7 @@ func TestRender_ColdAndBackup(t *testing.T) {
 
 	// Should have object disk (cold)
 	assertContains(t, yaml, "type: s3")
-	assertContains(t, yaml, "cache_enabled: true")
+	assertContains(t, yaml, "metadata_path: /var/lib/clickhouse/disks/object/")
 
 	// Should have backups disk
 	assertContains(t, yaml, "type: s3_plain")
@@ -153,7 +184,7 @@ func TestRender_ColdAndBackup(t *testing.T) {
 
 	// Should have policy
 	assertContains(t, yaml, "local_primary:")
-	assertContains(t, yaml, "move_factor: \"0.9\"")
+	assertContains(t, yaml, "move_factor: \"0\"")
 
 	// Should have allowed_disk with both
 	assertContains(t, yaml, "- object")

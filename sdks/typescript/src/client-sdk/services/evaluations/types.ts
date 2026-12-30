@@ -1,9 +1,4 @@
-/**
- * Types for the Evaluations API (Online Evaluations / Guardrails)
- *
- * These types define the structure for running evaluators and guardrails
- * in real-time against LLM inputs/outputs.
- */
+/** Types for the Evaluations API: running evaluators/guardrails in real time against LLM I/O. */
 
 /**
  * Status of an evaluation result
@@ -48,6 +43,12 @@ export type EvaluateOptions = {
   settings?: Record<string, unknown>;
   /** Whether to run as a guardrail (affects error handling) */
   asGuardrail?: boolean;
+  /** Thread whose stored turns a guardrail judges. Needs a `traces:view` key and LangWatch 3.38.0
+   * or later with the new online evaluations editor on; others ignore it, so alone it can pass
+   * unjudged: also send the newest message in `data`. Evaluators that read the whole conversation
+   * need the full list, newest turn included, as `data.conversation`, which replaces stored turns.
+   */
+  threadId?: string;
 };
 
 /**
@@ -60,6 +61,7 @@ export type EvaluateRequest = {
   data: Record<string, unknown>;
   settings?: Record<string, unknown>;
   as_guardrail?: boolean;
+  thread_id?: string;
 };
 
 /**

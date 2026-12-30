@@ -6,6 +6,7 @@ import (
 	"context"
 	"regexp"
 	"sort"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -27,9 +28,14 @@ type App struct {
 	traces     AITraceEmitter
 	spend      pipeline.SpendEmitter
 	realtime   RealtimeSessionRegistry
-	metrics    MetricsRecorder
-	breaker    CircuitBreaker
-	logger     *zap.Logger
+	voice      VoiceSupervisor
+	hosted     HostedServices
+
+	modelsOrgLimiter RateLimiter
+	modelsOrgLimits  domain.RateLimits
+	metrics          MetricsRecorder
+	breaker          CircuitBreaker
+	logger           *zap.Logger
 
 	pipeline pipeline.Pipeline
 }
@@ -55,6 +61,12 @@ func WithSpend(e pipeline.SpendEmitter) Option { return func(app *App) { app.spe
 // nobody recorded is unbillable voice.
 func WithRealtimeSessions(r RealtimeSessionRegistry) Option {
 	return func(app *App) { app.realtime = r }
+}
+
+// WithVoiceSupervisor wires the supervisor of brokered voice calls. Without
+// it the broker routes refuse: a call no socket watches cannot be metered.
+func WithVoiceSupervisor(v VoiceSupervisor) Option {
+	return func(app *App) { app.voice = v }
 }
 func WithMetrics(m MetricsRecorder) Option       { return func(app *App) { app.metrics = m } }
 func WithCircuitBreaker(b CircuitBreaker) Option { return func(app *App) { app.breaker = b } }
@@ -105,7 +117,10 @@ func (a *App) buildInterceptors() []pipeline.Interceptor {
 		if a.policy != nil {
 			checkModel = a.policy.CheckModel
 		}
-		chain = append(chain, pipeline.ModelResolve(a.models.Resolve, checkModel))
+		chain = append(chain,
+			pipeline.ModelResolve(a.models.Resolve, checkModel),
+			pipeline.PreOnly("langwatch_models_retry", refuseForwardedLangWatchRetry),
+		)
 	}
 	if a.cache != nil {
 		chain = append(chain, pipeline.Cache(a.evaluateCache))
@@ -175,6 +190,9 @@ func (discardMetrics) WrapStream(iter domain.StreamIterator, _, _ string) domain
 // not run — a literal allowlist is authoritative, so there is no gap to
 // report.
 func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.Model, []domain.ModelDiscoveryGap, error) {
+	if bundle.LangWatchModelsOnly {
+		return hostedModelList(bundle.Config.HostedModels), nil, nil
+	}
 	cfg := bundle.Config
 	var models []domain.Model
 	var gaps []domain.ModelDiscoveryGap
@@ -237,6 +255,7 @@ func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.M
 		// guessing among multiple candidate providers would be more
 		// misleading than reporting none.
 		providerID := soleCredentialProviderID(bundle.Credentials)
+		handle := soleCredentialHandle(bundle.Credentials)
 		hasWildcards := false
 		for _, id := range cfg.AllowedModels {
 			// A wildcard entry ("claude-haiku-*") is a pattern, not a
@@ -252,8 +271,16 @@ func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.M
 			// A qualified entry names its own provider, and outranks the
 			// chain-wide guess, which is only there because a bare entry
 			// names no provider at all.
-			if qualified, model, ok := domain.SplitModelSpelling(id); ok {
+			qualified, model, ok := domain.SplitModelSpelling(id)
+			if ok && (handle == "" || reachable(qualified)) {
 				add(id, domain.Model{ID: model, ProviderID: qualified})
+				continue
+			}
+			// On a key whose one credential has a handle, a slash its family
+			// cannot reach is part of that provider's own model id, as on
+			// OpenRouter, so the entry is offered under the handle dispatch reads.
+			if handle != "" && strings.Contains(id, "/") {
+				add(handle+"/"+id, domain.Model{ID: id, ProviderID: providerID, Handle: handle})
 				continue
 			}
 			add(id, domain.Model{ID: id, ProviderID: providerID})
@@ -273,6 +300,13 @@ func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.M
 		gaps = discoveredGaps
 	}
 
+	// A virtual key with LangWatch models on is served them beside its own (ADR-270).
+	for _, hosted := range hostedModelList(cfg.HostedModels) {
+		if !seen[hosted.ID] {
+			seen[hosted.ID] = true
+			models = append(models, hosted)
+		}
+	}
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 	return models, gaps, nil
 }
@@ -287,7 +321,7 @@ func (a *App) addDiscovered(ctx context.Context, bundle *domain.Bundle, add func
 	if a.providers == nil {
 		return nil, nil
 	}
-	discovered, gaps, err := a.providers.ListModels(ctx, bundle.Credentials)
+	discovered, gaps, err := a.providers.ListModels(ctx, translatedRouteCredentials(bundle.Credentials))
 	if err != nil {
 		return nil, err
 	}
@@ -368,13 +402,27 @@ func reachableProviders(bundle *domain.Bundle) func(domain.ProviderID) bool {
 	}
 }
 
-// soleCredentialProviderID returns the credential chain's provider when
-// every credential shares one, and "" when the chain is empty or spans
-// more than one provider (nothing to unambiguously attribute to).
+// soleCredentialHandle returns the routing handle of the one credential a key
+// holds, and "" when it holds none, several, or one without a handle.
+func soleCredentialHandle(creds []domain.Credential) string {
+	if len(creds) != 1 {
+		return ""
+	}
+	return creds[0].Handle
+}
+
+// soleCredentialProviderID returns the provider a bare model name would be
+// dispatched to when every credential that serves bare names shares one, and
+// "" when there is none or they span more than one provider (nothing to
+// unambiguously attribute to). The LangWatch-managed models slot never serves
+// a bare name, so it never claims one here either.
 func soleCredentialProviderID(creds []domain.Credential) domain.ProviderID {
 	var providerID domain.ProviderID
-	for i, cred := range creds {
-		if i == 0 {
+	for _, cred := range creds {
+		if !cred.ServesBareModels() || domain.IsSurfaceOnlyProvider(cred.ProviderID) {
+			continue
+		}
+		if providerID == "" {
 			providerID = cred.ProviderID
 			continue
 		}

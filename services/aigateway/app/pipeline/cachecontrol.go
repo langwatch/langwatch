@@ -55,20 +55,11 @@ func defaultCacheAction(resolved *domain.ResolvedModel) (domain.CacheAction, boo
 	}
 }
 
-// applyDefaultCacheControl applies the provider-default cache action without
-// overriding client intent, skipping bodies too small to plausibly clear the
-// provider's minimum cacheable prefix. The second return reports whether the
-// body was modified.
-//
-// What counts as client intent is dialect-specific. On the native Messages
-// dialect every cache_control spelling reaches the provider verbatim, so any
-// marker anywhere means the client manages its own breakpoints. On the
-// OpenAI chat dialect only a TOP-LEVEL cache_control survives the Anthropic
-// translation (it maps onto the Messages API's request-level auto-cache
-// field); message-level markers that OpenAI-dialect SDKs attach (opencode
-// stamps them on the system and last user message) are silently dropped in
-// translation — backing off on those would leave the request permanently
-// uncached, so they do not disable the default.
+// applyDefaultCacheControl applies the provider-default cache action unless
+// the client placed a cache_control marker anywhere in the body (top-level,
+// message or block), skipping bodies too small to clear the provider's minimum
+// cacheable prefix. Both dialects forward every spelling to the provider. The
+// second return reports whether the body was modified.
 func applyDefaultCacheControl(body []byte, action domain.CacheAction, reqType domain.RequestType) ([]byte, bool) {
 	if action != domain.CacheActionForce {
 		return body, false
@@ -77,19 +68,50 @@ func applyDefaultCacheControl(body []byte, action domain.CacheAction, reqType do
 		return body, false
 	}
 	switch reqType {
-	case domain.RequestTypeChat:
-		if gjson.GetBytes(body, "cache_control").Exists() {
-			return body, false
-		}
-		return applyCacheControl(body, action, reqType), true
-	case domain.RequestTypeMessages:
-		if bytes.Contains(body, []byte(`"cache_control"`)) {
+	case domain.RequestTypeChat, domain.RequestTypeMessages:
+		if hasClientCacheMarker(body) {
 			return body, false
 		}
 		return applyCacheControl(body, action, reqType), true
 	default:
 		return body, false
 	}
+}
+
+// hasClientCacheMarker reports whether the body carries a cache_control marker
+// where a provider reads one: top level, a tool, a system block, a message or
+// a message's content block. A tool schema property that happens to be named
+// cache_control is not a marker.
+func hasClientCacheMarker(body []byte) bool {
+	if !bytes.Contains(body, []byte(`"cache_control"`)) {
+		return false
+	}
+	if gjson.GetBytes(body, "cache_control").Exists() {
+		return true
+	}
+	if anyHasCacheControl(gjson.GetBytes(body, "tools")) || anyHasCacheControl(gjson.GetBytes(body, "system")) {
+		return true
+	}
+	found := false
+	gjson.GetBytes(body, "messages").ForEach(func(_, message gjson.Result) bool {
+		found = message.Get("cache_control").Exists() || anyHasCacheControl(message.Get("content"))
+		return !found
+	})
+	return found
+}
+
+// anyHasCacheControl reports whether any element of a JSON array carries its
+// own cache_control field.
+func anyHasCacheControl(list gjson.Result) bool {
+	if !list.IsArray() {
+		return false
+	}
+	found := false
+	list.ForEach(func(_, item gjson.Result) bool {
+		found = item.Get("cache_control").Exists()
+		return !found
+	})
+	return found
 }
 
 // injectTopLevelEphemeral sets the request-level cache_control field on an

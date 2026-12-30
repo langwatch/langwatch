@@ -70,7 +70,7 @@ sso_env_of() {
   awk '
     $0 ~ "^# Source: langwatch/templates/app/deployment.yaml" { grab=1; next }
     grab && /^# Source:/ { grab=0 }
-    grab && /- name: (NEXTAUTH_PROVIDER|AUTH0_|AZURE_AD_|COGNITO_|GITHUB_CLIENT|GITLAB_|GOOGLE_|OKTA_|ONELOGIN_|OIDC_)/ {
+    grab && /- name: (AUTH_PROVIDER|AUTH0_|AZURE_AD_|CLAUDE_|COGNITO_|GITHUB_CLIENT|GITLAB_|GOOGLE_|OKTA_|ONELOGIN_|OIDC_)/ {
       gsub(/^[ -]*name: /, ""); print
     }
   ' "$(render "$flags")" | sort -u
@@ -122,7 +122,7 @@ test_provider_env_reaches_the_container() {
 
     local expected
     expected=$(printf '%s\n' \
-      "NEXTAUTH_PROVIDER" \
+      "AUTH_PROVIDER" \
       "${prefix}_CLIENT_ID" \
       "${prefix}_CLIENT_SECRET" \
       "${prefix}_ISSUER" | sort -u)
@@ -136,9 +136,9 @@ $actual"
     fi
 
     local selected
-    selected=$(env_value_of "$flags" NEXTAUTH_PROVIDER)
+    selected=$(env_value_of "$flags" AUTH_PROVIDER)
     if [[ "$selected" != "$provider" ]]; then
-      fail "$provider selection" "NEXTAUTH_PROVIDER is '$selected', expected '$provider'"
+      fail "$provider selection" "AUTH_PROVIDER is '$selected', expected '$provider'"
     fi
 
     local issuer
@@ -166,6 +166,48 @@ test_client_secret_can_come_from_a_secret_reference() {
   fi
 }
 
+# Claude has no issuer: its discovery document is fixed in the app (ADR-268).
+# @scenario "The Helm chart hands Claude's id and secret to the app container"
+test_claude_credentials_reach_the_container() {
+  local flags actual expected value secret name
+  flags="$BASE \
+    --set app.nextAuth.provider=claude \
+    --set app.nextAuth.providers.claude.clientId.value=id-claude \
+    --set app.nextAuth.providers.claude.clientSecret.value=secret-claude"
+  actual=$(sso_env_of "$flags")
+  expected=$(printf '%s\n' AUTH_PROVIDER CLAUDE_CLIENT_ID CLAUDE_CLIENT_SECRET | sort -u)
+  if [[ "$actual" != "$expected" ]]; then
+    fail "claude env" "expected exactly:
+$expected
+got:
+$actual"
+  fi
+  value=$(env_value_of "$flags" CLAUDE_CLIENT_ID)
+  [[ "$value" == "id-claude" ]] || fail "claude client id" "CLAUDE_CLIENT_ID is '$value'"
+  value=$(env_value_of "$flags" CLAUDE_CLIENT_SECRET)
+  [[ "$value" == "secret-claude" ]] || fail "claude client secret" "CLAUDE_CLIENT_SECRET is '$value'"
+
+  flags="$BASE \
+    --set app.nextAuth.provider=claude \
+    --set app.nextAuth.providers.claude.clientId.secretKeyRef.name=langwatch-sso \
+    --set app.nextAuth.providers.claude.clientId.secretKeyRef.key=claudeClientId \
+    --set app.nextAuth.providers.claude.clientSecret.secretKeyRef.name=langwatch-sso \
+    --set app.nextAuth.providers.claude.clientSecret.secretKeyRef.key=claudeClientSecret"
+  actual=$(sso_env_of "$flags")
+  if [[ "$actual" != "$expected" ]]; then
+    fail "claude secretKeyRef env" "expected exactly:
+$expected
+got:
+$actual"
+  fi
+  for name in CLAUDE_CLIENT_ID CLAUDE_CLIENT_SECRET; do
+    secret=$(env_secret_of "$flags" "$name")
+    if [[ "$secret" != "langwatch-sso" ]]; then
+      fail "claude secretKeyRef" "$name reads from '$secret', expected 'langwatch-sso'"
+    fi
+  done
+}
+
 # A provider left at its defaults must contribute nothing, or an operator who
 # configured one identity provider would ship empty credentials for every
 # other one the chart declares.
@@ -173,16 +215,46 @@ test_client_secret_can_come_from_a_secret_reference() {
 test_unconfigured_providers_emit_nothing() {
   local actual
   actual=$(sso_env_of "$BASE")
-  if [[ "$actual" != "NEXTAUTH_PROVIDER" ]]; then
+  if [[ "$actual" != "AUTH_PROVIDER" ]]; then
     fail "default render" \
-      "expected only NEXTAUTH_PROVIDER with no provider configured, got:
+      "expected only AUTH_PROVIDER with no provider configured, got:
 $actual"
   fi
 }
 
+# Earlier charts rendered NEXTAUTH_PROVIDER ahead of app.extraEnvs, so an
+# operator's own NEXTAUTH_PROVIDER there won. AUTH_PROVIDER outranks it in the
+# app, so rendering one from the default values key would switch such an
+# install to email mode on upgrade.
+# @scenario "A provider selected in extraEnvs survives the upgrade"
+test_provider_in_extra_envs_is_not_overridden() {
+  local name flags actual selected
+  for name in NEXTAUTH_PROVIDER AUTH_PROVIDER; do
+    flags="$BASE \
+      --set app.extraEnvs[0].name=$name \
+      --set app.extraEnvs[0].value=okta"
+    actual=$(sso_env_of "$flags")
+    selected=$(env_value_of "$flags" "$name")
+    if [[ "$name" == "NEXTAUTH_PROVIDER" && -n "$actual" ]]; then
+      fail "extraEnvs $name" \
+        "expected the chart to render no AUTH_PROVIDER of its own, got:
+$actual"
+    fi
+    if [[ "$name" == "AUTH_PROVIDER" && "$actual" != "AUTH_PROVIDER" ]]; then
+      fail "extraEnvs $name" "expected a single AUTH_PROVIDER entry, got:
+$actual"
+    fi
+    if [[ "$selected" != "okta" ]]; then
+      fail "extraEnvs $name value" "$name is '$selected', expected 'okta'"
+    fi
+  done
+}
+
 test_provider_env_reaches_the_container
 test_client_secret_can_come_from_a_secret_reference
+test_claude_credentials_reach_the_container
 test_unconfigured_providers_emit_nothing
+test_provider_in_extra_envs_is_not_overridden
 
 if ((failures > 0)); then
   echo

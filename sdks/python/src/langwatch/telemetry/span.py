@@ -60,7 +60,7 @@ from langwatch.utils.initialization import ensure_setup
 
 if TYPE_CHECKING:
     from .tracing import LangWatchTrace
-    from langwatch.evaluations import BasicEvaluateData
+    from langwatch.evaluation import BasicEvaluateData
 
 
 __all__ = ["span", "LangWatchSpan"]
@@ -290,10 +290,15 @@ class LangWatchSpan:
         except Exception as e:
             warn(f"Failed to record error on span: {str(e)}")
 
-    def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
-        """Add an event to this span."""
+    def add_event(
+        self,
+        name: str,
+        attributes: Optional[Dict[str, Any]] = None,
+        timestamp: Optional[int] = None,
+    ) -> None:
+        """Add an event to this span, at `timestamp` (nanoseconds since the epoch) when given."""
         try:
-            self._span.add_event(name, attributes)
+            self._span.add_event(name, attributes, timestamp)
         except Exception as e:
             warn(f"Failed to add event to span: {str(e)}")
 
@@ -310,6 +315,15 @@ class LangWatchSpan:
             self._span.set_attributes(attributes)
         except Exception as e:
             warn(f"Failed to set attributes on span: {str(e)}")
+
+    def end_conversation(self) -> None:
+        """Mark this span's conversation as ended.
+
+        Sets the reserved `langwatch.conversation.ended` attribute to true, so a
+        conversation-level online evaluation judges the conversation when this
+        trace arrives instead of waiting for the quiet minutes.
+        """
+        self.set_attributes({AttributeKey.LangWatchConversationEnded: True})
 
     def is_recording(self) -> bool:
         """Check if the span is recording."""
@@ -467,9 +481,9 @@ class LangWatchSpan:
         timestamps: Optional[EvaluationTimestamps] = None,
     ):
 
-        from langwatch import evaluations
+        from langwatch import evaluation
 
-        return evaluations._add_evaluation(  # type: ignore
+        return evaluation._add_evaluation(
             span=self,
             evaluation_id=evaluation_id,
             name=name,
@@ -498,20 +512,21 @@ class LangWatchSpan:
         as_guardrail: bool = False,
         data: Optional[Union["BasicEvaluateData", Dict[str, Any]]] = None,
     ):
-        from langwatch import evaluations
+        from langwatch import evaluation
 
-        return evaluations.evaluate(
-            span=self,
+        return evaluation.evaluate(
             slug=slug,
+            data=evaluation._merge_keyword_data(
+                data,
+                input=input,
+                output=output,
+                expected_output=expected_output,
+                contexts=contexts,
+                conversation=conversation,
+            ),
             name=name,
-            input=input,
-            output=output,
-            expected_output=expected_output,
-            contexts=contexts,
-            conversation=conversation,
             settings=settings,
             as_guardrail=as_guardrail,
-            data=data,
         )
 
     async def async_evaluate(
@@ -527,20 +542,21 @@ class LangWatchSpan:
         as_guardrail: bool = False,
         data: Optional[Union["BasicEvaluateData", Dict[str, Any]]] = None,
     ):
-        from langwatch import evaluations
+        from langwatch import evaluation
 
-        return await evaluations.async_evaluate(
-            span=self,
+        return await evaluation.async_evaluate(
             slug=slug,
+            data=evaluation._merge_keyword_data(
+                data,
+                input=input,
+                output=output,
+                expected_output=expected_output,
+                contexts=contexts,
+                conversation=conversation,
+            ),
             name=name,
-            input=input,
-            output=output,
-            expected_output=expected_output,
-            contexts=contexts,
-            conversation=conversation,
             settings=settings,
             as_guardrail=as_guardrail,
-            data=data,
         )
 
     def end(

@@ -1,5 +1,5 @@
-import * as semconv from "@opentelemetry/semantic-conventions/incubating";
 import {
+  trace,
   type Span,
   type SpanContext,
   type SpanStatus,
@@ -8,6 +8,15 @@ import {
   type Link,
   type Exception,
 } from "@opentelemetry/api";
+
+import { type Prompt } from "@/client-sdk/services/prompts";
+
+import { type ChatMessage, type SpanInputOutput } from "../../internal/generated/types/tracer";
+import { emitEvaluationEvent, type AddEvaluationParams } from "../evaluation";
+import type { SemConvAttributeKey, SemConvAttributes } from "../semconv";
+import * as intSemconv from "../semconv/attributes";
+import * as otelSemconv from "../semconv/otel";
+import { serialiseSpanInputOutput } from "./input-output";
 import {
   type SimpleChatMessage,
   type LangWatchSpan,
@@ -15,24 +24,33 @@ import {
   type LangWatchSpanRAGContext,
   type SpanType,
 } from "./types";
-import { type Prompt } from "@/client-sdk/services/prompts";
-import { type ChatMessage, type SpanInputOutput } from "../../internal/generated/types/tracer";
-import * as intSemconv from "../semconv/attributes";
-import { processSpanInputOutput } from "./input-output";
-import type { SemConvAttributeKey, SemConvAttributes } from "../semconv";
-import {
-  emitEvaluationEvent,
-  type AddEvaluationParams,
-} from "../evaluation";
+
+/** Spans whose output was set through a LangWatch span, readable on any span implementation. */
+const spansWithLangWatchOutput = new WeakSet<Span>();
+
+/** Whether this span's output was set through a LangWatch span, e.g. `setOutput()`. */
+export function hasLangWatchOutput(span: Span): boolean {
+  return spansWithLangWatchOutput.has(span);
+}
 
 class LangWatchSpanInternal implements LangWatchSpan {
-  constructor(private span: Span) { }
+  constructor(private span: Span) {}
   setAttributes(attributes: SemConvAttributes): this {
+    const output = intSemconv.ATTR_LANGWATCH_OUTPUT;
+    if (
+      Object.prototype.propertyIsEnumerable.call(attributes, output) &&
+      attributes[output] !== undefined
+    ) {
+      spansWithLangWatchOutput.add(this.span);
+    }
     this.span.setAttributes(attributes);
     return this;
   }
 
   setAttribute(key: SemConvAttributeKey, value: AttributeValue): this {
+    if (key === intSemconv.ATTR_LANGWATCH_OUTPUT && value !== undefined) {
+      spansWithLangWatchOutput.add(this.span);
+    }
     this.span.setAttribute(key, value);
     return this;
   }
@@ -80,7 +98,7 @@ class LangWatchSpanInternal implements LangWatchSpan {
   }
 
   /**
-   * Records a manual evaluation on this span by emitting the `langwatch.evaluation.custom` span
+   * Records a manual evaluation on this span by emitting the `gen_ai.evaluation.result` span
    * event. See {@link AddEvaluationParams} for available parameters.
    */
   addEvaluation(params: AddEvaluationParams): this {
@@ -94,6 +112,10 @@ class LangWatchSpanInternal implements LangWatchSpan {
    */
   recordEvaluation(params: AddEvaluationParams): this {
     return this.addEvaluation(params);
+  }
+
+  endConversation(): this {
+    return this.setAttribute(intSemconv.ATTR_LANGWATCH_CONVERSATION_ENDED, true);
   }
 
   setType(type: SpanType): this {
@@ -110,18 +132,15 @@ class LangWatchSpanInternal implements LangWatchSpan {
   }
 
   setRequestModel(model: string): this {
-    return this.setAttribute(semconv.ATTR_GEN_AI_REQUEST_MODEL, model);
+    return this.setAttribute(otelSemconv.ATTR_GEN_AI_REQUEST_MODEL, model);
   }
 
   setResponseModel(model: string): this {
-    return this.setAttribute(semconv.ATTR_GEN_AI_RESPONSE_MODEL, model);
+    return this.setAttribute(otelSemconv.ATTR_GEN_AI_RESPONSE_MODEL, model);
   }
 
   setRAGContexts(ragContexts: LangWatchSpanRAGContext[]): this {
-    return this.setAttribute(
-      intSemconv.ATTR_LANGWATCH_RAG_CONTEXTS,
-      JSON.stringify(ragContexts)
-    );
+    return this.setAttribute(intSemconv.ATTR_LANGWATCH_RAG_CONTEXTS, JSON.stringify(ragContexts));
   }
 
   setRAGContext(ragContext: LangWatchSpanRAGContext): this {
@@ -134,35 +153,33 @@ class LangWatchSpanInternal implements LangWatchSpan {
       JSON.stringify({
         type: "json",
         value: metrics,
-      })
+      }),
     );
   }
 
   setInput(type: "text", input: string): this;
-  setInput(type: "raw", input: any): this;
+  setInput(type: "raw", input: unknown): this;
   setInput(type: "chat_messages", input: ChatMessage[] | SimpleChatMessage[]): this;
   setInput(type: "list", input: SpanInputOutput[]): this;
-  setInput(type: "json", input: any): this;
-  setInput(input: any): this;
-  setInput(typeOrInput: any, input?: any): this {
-    const spanInput = processSpanInputOutput(typeOrInput, input);
+  setInput(type: "json", input: unknown): this;
+  setInput(input: unknown): this;
+  setInput(typeOrInput: unknown, input?: unknown): this {
     return this.setAttribute(
       intSemconv.ATTR_LANGWATCH_INPUT,
-      JSON.stringify(spanInput)
+      serialiseSpanInputOutput(typeOrInput, input),
     );
   }
 
   setOutput(type: "text", output: string): this;
-  setOutput(type: "raw", output: any): this;
+  setOutput(type: "raw", output: unknown): this;
   setOutput(type: "chat_messages", output: ChatMessage[] | SimpleChatMessage[]): this;
   setOutput(type: "list", output: SpanInputOutput[]): this;
-  setOutput(type: "json", output: any): this;
-  setOutput(output: any): this;
-  setOutput(typeOrOutput: any, output?: any): this {
-    const spanOutput = processSpanInputOutput(typeOrOutput, output);
+  setOutput(type: "json", output: unknown): this;
+  setOutput(output: unknown): this;
+  setOutput(typeOrOutput: unknown, output?: unknown): this {
     return this.setAttribute(
       intSemconv.ATTR_LANGWATCH_OUTPUT,
-      JSON.stringify(spanOutput)
+      serialiseSpanInputOutput(typeOrOutput, output),
     );
   }
 }
@@ -172,15 +189,18 @@ class LangWatchSpanInternal implements LangWatchSpan {
  *
  * @param span - The OpenTelemetry Span to add LangWatch methods to
  * @returns A LangWatchSpan with additional methods for LLM/GenAI observability
- *
- * @example
- * ```typescript
- * import { createLangWatchSpan } from './span';
- * const otelSpan = tracer.startSpan('llm-call');
- * const span = createLangWatchSpan(otelSpan);
- * span.setType('llm').setInput('Prompt').setOutput('Completion');
- * ```
  */
 export function createLangWatchSpan(span: Span): LangWatchSpan {
   return new LangWatchSpanInternal(span);
+}
+
+/**
+ * Marks the conversation of the active span as ended, so a conversation-level online
+ * evaluation judges the conversation when this trace arrives instead of waiting for the
+ * quiet minutes. Does nothing when no span is active.
+ */
+export function endConversation(): void {
+  const span = trace.getActiveSpan();
+  if (span === undefined) return;
+  createLangWatchSpan(span).endConversation();
 }

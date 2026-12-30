@@ -11,6 +11,7 @@ import (
 	"github.com/bytedance/sonic"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
+	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -72,12 +73,31 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("empty messages request body")
 	}
 
+	body, err := withAcceptedCacheLifetimes(bfCtx, policyTarget{provider: provider, model: model}, req.Body)
+	if err != nil {
+		return nil, err
+	}
 	var anthReq bfanthropic.AnthropicMessageRequest
-	if err := sonic.Unmarshal(req.Body, &anthReq); err != nil {
+	if err := sonic.Unmarshal(body, &anthReq); err != nil {
 		return nil, fmt.Errorf("parse anthropic messages body: %w", err)
 	}
 	if len(anthReq.Messages) == 0 {
 		return nil, fmt.Errorf("anthropic messages body has no messages")
+	}
+	bedrock, mistral := provider == bfschemas.Bedrock, credentialFromContext(bfCtx).ProviderID == domain.ProviderMistral
+	if err := openContentDocuments(anthReq.Messages, bedrock || mistral); err != nil {
+		return nil, err
+	}
+	var toolDocuments heldDocuments
+	switch {
+	case bedrock:
+		anthReq.Messages = openCompacted(anthReq.Messages)
+		toolDocuments = prepareAnthropicAttachments(bfCtx, anthReq.Messages)
+		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
+	case mistral:
+		toolDocuments = prepareMistralDocuments(anthReq.Messages)
+	default:
+		noteToolResultDocuments(bfCtx, anthReq.Messages)
 	}
 
 	bfReq := anthReq.ToBifrostResponsesRequest(bfCtx)
@@ -85,12 +105,81 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("anthropic messages body could not be converted")
 	}
 
+	toolDocuments.restore(bfReq.Input)
+	if err := refuseToolsItCannotRun(bfCtx, bfReq, policyTarget{
+		provider: provider, model: model, deployed: bedrockModelID(model, credentialFromContext(bfCtx)),
+	}); err != nil {
+		return nil, err
+	}
+
 	bfReq.Provider = provider
 	bfReq.Model = model
 	bfReq.Fallbacks = nil
 	normalizeReasoningBudget(bfReq)
+	restoreReasoningItemIDs(bfReq)
+	dropAnthropicOnlyParams(bfReq)
+	deployed := bedrockModelID(model, credentialFromContext(bfCtx))
+	freeSchemaTool(bfReq, deployed)
+	settleResponsesThinking(bfCtx, bfReq, deployed)
+	if gjson.GetBytes(req.Body, "output_config.effort").Exists() && losesEffort(provider, deployed) {
+		recordParamsDropped(bfCtx, []string{"output_config.effort"})
+	}
 
 	return bfReq, nil
+}
+
+// refuseToolsItCannotRun refuses a server tool, such as web search, that
+// Bedrock, or Claude on Vertex or Azure, does not run. Bifrost would leave it
+// out without a word, and the caller would read an answer made without it. The
+// model behind a deployment name decides, as it does in Bifrost.
+func refuseToolsItCannotRun(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, target policyTarget) error {
+	if bfReq.Params == nil || !dropsServerTools(bfCtx, target) {
+		return nil
+	}
+	for i := range bfReq.Params.Tools {
+		kind := bfReq.Params.Tools[i].Type
+		needsNova2 := kind == bfschemas.ResponsesToolTypeWebSearch || kind == bfschemas.ResponsesToolTypeCodeInterpreter
+		if target.provider == bfschemas.Bedrock && needsNova2 && !bfschemas.IsNova2Model(target.deployed) {
+			return fmt.Errorf("tool type %q is only supported on Nova 2 models on Bedrock, not on %q", kind, target.model)
+		}
+	}
+	return bfanthropic.ValidateToolsForProvider(bfReq.Params.Tools, target.provider)
+}
+
+// dropsServerTools reports whether Bifrost leaves out the server tools the
+// target does not run. The requested name counts only when the deployed one
+// says nothing about the model.
+func dropsServerTools(bfCtx *bfschemas.BifrostContext, target policyTarget) bool {
+	switch target.provider {
+	case bfschemas.Bedrock:
+		return true
+	case bfschemas.Vertex, bfschemas.Azure:
+		family := bfschemas.ResolveFamily(bfCtx, target.deployed)
+		if family == "" {
+			family = bfschemas.ResolveFamily(bfCtx, target.model)
+		}
+		return family == bfschemas.ModelFamilyAnthropic
+	default:
+		return false
+	}
+}
+
+// anthropicOnlyParams are the /v1/messages fields an OpenAI-compatible
+// endpoint has no equivalent for.
+var anthropicOnlyParams = []string{"context_management", "inference_geo", "speed", "task_budget"}
+
+// dropAnthropicOnlyParams removes them for a custom endpoint. That lane copies
+// every extra parameter into the outgoing body, and an endpoint that validates
+// its input refuses the whole request over one it does not know. Claude Code
+// sends context_management on its own, so its turns failed there. The providers
+// that host Claude models keep the fields.
+func dropAnthropicOnlyParams(bfReq *bfschemas.BifrostResponsesRequest) {
+	if bfReq.Provider != bfschemas.VLLM || bfReq.Params == nil {
+		return
+	}
+	for _, name := range anthropicOnlyParams {
+		delete(bfReq.Params.ExtraParams, name)
+	}
 }
 
 // normalizeReasoningBudget turns an Anthropic thinking budget into a reasoning
@@ -143,23 +232,30 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, provider, model)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, refusedBeforeDial(err.Error())
 	}
 
 	// Managed Bedrock with a private runtime endpoint must not reach the
 	// public Bedrock host: the customer's IAM policy is commonly conditioned
 	// on the VPCE, and even when it is not, they configured private
 	// networking on purpose. Bifrost signs over the public host, so this
-	// dispatch goes through the pinned aws-sdk client instead.
-	if endpoint, epErr := resolveBedrockVPCEEndpoint(cred); epErr != nil {
+	// dispatch goes through the pinned aws-sdk client instead. OpenAI models
+	// on Bedrock take the same lane over the public runtime host (see
+	// bedrockConverseEndpoint).
+	if endpoint, epErr := resolveBedrockConverseEndpoint(cred, model, r.endpointPolicy); epErr != nil {
 		return nil, epErr
 	} else if endpoint != "" {
 		return r.dispatchMessagesTranslatedBedrockVPCE(ctx, bfCtx, bfReq, model, cred, endpoint)
 	}
 
-	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
-	if berr != nil {
-		return nil, anthropicErrorFromBifrost(berr)
+	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
+		return nil, refusedBeforeDial(refusalText(err))
+	}
+
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
+	resp, err := r.answerTranslatedMessages(messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
+	if err != nil {
+		return nil, err
 	}
 	if resp == nil {
 		return nil, anthropicUpstreamError(http.StatusBadGateway, "provider returned no response")
@@ -186,6 +282,7 @@ func assembleAnthropicMessageBody(
 	resp *bfschemas.BifrostResponsesResponse,
 	model string,
 ) ([]byte, error) {
+	exposeEncryptedReasoning(resp)
 	anthResp := bfanthropic.ToAnthropicResponsesResponse(bfCtx, resp)
 	if anthResp == nil {
 		return nil, anthropicUpstreamError(http.StatusBadGateway, "provider response could not be translated")
@@ -199,6 +296,7 @@ func assembleAnthropicMessageBody(
 	if anthResp.Content == nil {
 		anthResp.Content = []bfanthropic.AnthropicContentBlock{}
 	}
+	sealResponseReasoningData(resp, anthResp.Content)
 	// A reply carrying a tool call ends in tool_use, whatever the provider
 	// reported. Providers that translate through their own chat shape lose the
 	// distinction and answer end_turn, which tells the client the turn is over
@@ -229,38 +327,54 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, provider, model)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, refusedBeforeDial(err.Error())
 	}
 
 	// Same endpoint pinning as the non-streaming lane above.
-	if endpoint, epErr := resolveBedrockVPCEEndpoint(cred); epErr != nil {
+	if endpoint, epErr := resolveBedrockConverseEndpoint(cred, model, r.endpointPolicy); epErr != nil {
 		return nil, epErr
 	} else if endpoint != "" {
 		return r.dispatchMessagesTranslatedBedrockVPCEStream(ctx, bfCtx, bfReq, req, model, cred, endpoint)
 	}
 
+	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
+		return nil, refusedBeforeDial(refusalText(err))
+	}
+
+	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
+	if cred.ProviderID == domain.ProviderMistral || bfReq.Provider == bfschemas.Cerebras {
+		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
+	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
+	if cutRead(berr) {
+		return nil, emptyMessagesStream(nil)
+	}
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
 	}
+	if err := emptyMessagesStream(ch); err != nil {
+		return nil, err
+	}
 
 	return &anthropicTranslatedStreamIterator{
-		ch:     ch,
-		bfCtx:  bfCtx,
-		framer: newAnthropicStreamFramer("", modelForClient(req, model)),
-		logger: r.logger,
+		ch:         ch,
+		bfCtx:      bfCtx,
+		framer:     newAnthropicStreamFramer("", modelForClient(req, model)),
+		logger:     r.logger,
+		gemini:     isGemini(cred, model),
+		wantsUsage: provider == bfschemas.Bedrock,
 	}, nil
 }
 
-// resolveBedrockVPCEEndpoint is the fail-closed gate for private-endpoint
-// routing, shared by the streaming and non-streaming translated lanes. An
-// invalid endpoint comes back as the Anthropic-shaped 400 both lanes owe
+// resolveBedrockConverseEndpoint is the fail-closed gate for the Converse
+// lane (private endpoints, and OpenAI models on Bedrock), shared by the
+// streaming and non-streaming translated lanes. An invalid endpoint comes back as the Anthropic-shaped 400 both lanes owe
 // their clients; keeping the check in one place means the error contract and
 // any future bypass condition cannot drift between the two.
-func resolveBedrockVPCEEndpoint(cred domain.Credential) (string, error) {
-	endpoint, err := bedrockVPCEEndpoint(cred)
+func resolveBedrockConverseEndpoint(cred domain.Credential, model string, policy customerEndpointPolicy) (string, error) {
+	endpoint, err := bedrockConverseEndpoint(cred, model, policy)
 	if err != nil {
-		return "", anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return "", refusedBeforeDial(err.Error())
 	}
 	return endpoint, nil
 }

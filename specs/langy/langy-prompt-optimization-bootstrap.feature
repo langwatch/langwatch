@@ -5,8 +5,8 @@ Feature: Langy bootstraps a workbench that is missing pieces
 
   # Taught by skills/prompt-optimization/SKILL.mdx (bootstrap branches and the
   # evaluator inference table). Judge-graded conversations:
-  # platform/app/e2e/langy/langy-optimization-bootstrap.scenario.test.ts and
-  # platform/app/e2e/langy/langy-evaluator-inference.scenario.test.ts.
+  # apps/ui/e2e/langy/langy-optimization-bootstrap.scenario.test.ts and
+  # apps/ui/e2e/langy/langy-evaluator-inference.scenario.test.ts.
 
   @e2e
   Scenario: With a prompt but no dataset, Langy offers to generate an example dataset
@@ -14,6 +14,7 @@ Feature: Langy bootstraps a workbench that is missing pieces
     When the user asks Langy to test or improve the prompt
     Then Langy offers to generate an example dataset before improving
     And previews rows before adding them all
+    And names the evaluator that will score them, and why, in the same message as the preview
 
   @e2e
   Scenario: The generated bootstrap dataset is sized for iteration and matches the bot's real users
@@ -28,10 +29,10 @@ Feature: Langy bootstraps a workbench that is missing pieces
     Then it adds exact match wired to the golden column
 
   @e2e
-  Scenario: Free-text golden answers get the LLM answer match evaluator
+  Scenario: Free-text golden answers get an LLM judge that reads the expected answer
     Given a dataset whose expected outputs are free text
     When Langy picks an evaluator
-    Then it adds the LLM answer match evaluator with input, output and expected output wired
+    Then it adds a yes or no LLM judge with the input, the output and the expected answer wired
 
   @e2e
   Scenario: A contexts column gets faithfulness with contexts wired
@@ -83,5 +84,6 @@ Feature: Langy bootstraps a workbench that is missing pieces
     Scenario: With nothing set up, Langy builds the experiment rather than asking the user to
       Given no experiment, no dataset and no evaluator exist
       When Langy starts the loop
-      Then it creates what the loop needs itself
+      Then it creates the experiment before it asks the user anything
+      And it asks only for what it cannot make itself, such as the bot's instructions
       And it explains the plan in the user's words

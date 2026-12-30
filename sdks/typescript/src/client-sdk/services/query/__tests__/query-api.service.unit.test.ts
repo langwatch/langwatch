@@ -1,18 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { QueryApiError, QueryApiService } from "../query-api.service";
-import { isLangWatchHandledError } from "@/internal/api/errors";
+
 import type { LangwatchApiClient } from "@/internal/api/client";
+import { isLangWatchHandledError } from "@/internal/api/errors";
+
+import { QueryApiError, QueryApiService } from "../query-api.service";
 
 /**
- * The canonical REST envelope a domain refusal answers with
- * (`app/api/shared/schemas.ts`), as it arrives from `/api/v1/query`: at the
- * top level of the body, the same place every other REST family puts it.
- *
- * `query_scan_limit_exceeded` is the real ceiling code, mapped from
- * ClickHouse TOO_MANY_ROWS (158) / TOO_MANY_BYTES (307)
- * (`server/analytics/lwql/errors.ts:15`, `provisioning.ts:181-182`), and it
- * answers 422 — a well-formed query refused on a deliberate ceiling, not a
- * malformed or unauthorized one.
+ * The canonical REST envelope `/api/v1/query` answers a domain refusal
+ * with. `query_scan_limit_exceeded` maps from ClickHouse
+ * TOO_MANY_ROWS(158)/TOO_MANY_BYTES(307) and answers 422, not 400/401.
  */
 const scanCeilingBody = {
   error: {
@@ -20,6 +16,26 @@ const scanCeilingBody = {
     code: "query_scan_limit_exceeded",
     message: "This query would scan more data than this key allows.",
     trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+  },
+};
+
+/** A read of a whole-history view with no usable lower bound, refused by the required window. */
+const timeRangeRequiredViolation = {
+  code: "TIME_RANGE_REQUIRED",
+  clause: "filter",
+  message:
+    "traces reads its whole history unless the SELECT that reads it bounds OccurredAt below.",
+  hint: "Add a lower bound on traces.OccurredAt: WHERE OccurredAt >= now() - INTERVAL 7 DAY.",
+  view: "traces",
+  timeColumn: "OccurredAt",
+};
+const timeRangeRequiredBody = {
+  error: {
+    type: "bad_request",
+    code: "lwql_not_permitted",
+    message: "The submitted SQL is not permitted by the LangWatchQL analytics policy.",
+    meta: { violations: [timeRangeRequiredViolation] },
+    trace_id: "0af7651916cd43dd8448eb211c80319c",
   },
 };
 
@@ -50,8 +66,7 @@ const serviceWith = (result: {
   data?: unknown;
   error?: unknown;
   response?: Response;
-}): QueryApiService =>
-  new QueryApiService({ langwatchApiClient: clientWith(result) });
+}): QueryApiService => new QueryApiService({ langwatchApiClient: clientWith(result) });
 
 describe("given a QueryApiService", () => {
   describe("when query() runs a LangWatchQL statement", () => {
@@ -65,7 +80,6 @@ describe("given a QueryApiService", () => {
           bytesRead: 128,
           rowsReturned: 1,
         },
-        truncated: false,
         followsTimeWindow: true,
         followsGranularity: false,
         diagnostics: [],
@@ -94,8 +108,10 @@ describe("given a QueryApiService", () => {
         sql: "SELECT 1",
       });
 
-      const [, options] = (client.POST as ReturnType<typeof vi.fn>).mock
-        .calls[0] as [string, { body: Record<string, unknown> }];
+      const [, options] = (client.POST as ReturnType<typeof vi.fn>).mock.calls[0] as [
+        string,
+        { body: Record<string, unknown> },
+      ];
       expect(options.body).not.toHaveProperty("jsonrpc");
       expect(options.body).not.toHaveProperty("method");
       expect(options.body).not.toHaveProperty("params");
@@ -106,7 +122,7 @@ describe("given a QueryApiService", () => {
     it("GETs the schema door and returns the catalog itself", async () => {
       const schemaResult = {
         database: "analytics",
-        datasets: [
+        views: [
           {
             name: "traces",
             description: "Trace-level records.",
@@ -162,6 +178,54 @@ describe("given a QueryApiService", () => {
     });
   });
 
+  describe("when the required time window refuses the statement", () => {
+    it("surfaces lwql_not_permitted with the TIME_RANGE_REQUIRED violation in its meta", async () => {
+      const service = serviceWith({
+        error: timeRangeRequiredBody,
+        response: new Response(null, { status: 400 }),
+      });
+
+      const thrown = await service.query({ sql: "SELECT count() FROM traces" }).then(
+        () => {
+          throw new Error("expected query to reject");
+        },
+        (error: unknown) => error,
+      );
+
+      expect(isLangWatchHandledError(thrown)).toBe(true);
+      expect(thrown).toMatchObject({
+        code: "lwql_not_permitted",
+        httpStatus: 400,
+        meta: { violations: [timeRangeRequiredViolation] },
+      });
+    });
+  });
+
+  describe("when an unbounded read answers with UNBOUNDED_TIME_RANGE", () => {
+    it("returns the diagnostic with the view and time column it names", async () => {
+      const diagnostic = {
+        code: "UNBOUNDED_TIME_RANGE" as const,
+        message: "traces was read with no condition on OccurredAt.",
+        meta: { view: "traces", timeColumn: "OccurredAt" },
+      };
+      const service = serviceWith({
+        data: {
+          columns: [],
+          rows: [],
+          statistics: { elapsedMs: 1, rowsRead: 0, bytesRead: 0, rowsReturned: 0 },
+          followsTimeWindow: false,
+          followsGranularity: false,
+          diagnostics: [diagnostic],
+        },
+        response: new Response(null, { status: 200 }),
+      });
+
+      const result = await service.query({ sql: "SELECT count() FROM traces" });
+
+      expect(result.diagnostics).toEqual([diagnostic]);
+    });
+  });
+
   describe("when the failure body is not the platform's shape", () => {
     it("throws the family's own error, status attached", async () => {
       const service = serviceWith({
@@ -202,9 +266,7 @@ describe("given a QueryApiService", () => {
         httpStatus: 401,
         traceId: "1234567890abcdef1234567890abcdef",
       });
-      expect((thrown as Error).message).toContain(
-        "The provided API key is invalid.",
-      );
+      expect((thrown as Error).message).toContain("The provided API key is invalid.");
     });
   });
 });

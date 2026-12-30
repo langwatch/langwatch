@@ -17,7 +17,9 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/dispatcheradapter"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/httpapi"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/llmexecutor"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/modelcatalog"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/agentblock"
@@ -26,29 +28,40 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/httpblock"
 )
 
+// Options are the per-instance overrides a host applies on top of the
+// service's own configuration.
+//
+// Addr exists because two services sharing one process cannot both read
+// SERVER_ADDR: the combined Go development process (`service combined`) hands
+// each one the port it was allocated instead. Empty means "whatever the
+// service's own configuration resolved", which is what every deployment uses.
+type Options struct {
+	Addr string
+	// WithoutInternalSecret serves /go/* with no shared secret, the posture of a
+	// per-project studio function, whose environment never carries one (lambdasim).
+	WithoutInternalSecret bool
+}
+
 // Root is the service entrypoint called by cmd/service.
 func Root(ctx context.Context, _ []string) error {
+	return Run(ctx, Options{})
+}
+
+// Run boots the NLP engine with the host's overrides applied.
+func Run(ctx context.Context, opts Options) error {
 	cfg, err := nlpgo.LoadConfig(ctx)
 	if err != nil {
 		return err
 	}
-
-	info := contexts.MustGetServiceInfo(ctx)
-	info.Environment = cfg.Environment
-	// Override the OTel-facing service.name. The mono-binary subcommand
-	// is `nlpgo` (Helm chart, Lambda task, dev shell invoke `service
-	// nlpgo`), but everywhere operators look at this service — charts,
-	// architecture diagrams, deployment names — it's "langwatch-service-nlp".
-	// Studio's trace drawer reads `service.name` for its SERVICE column,
-	// so the "nlpgo" label there leaked an implementation detail of the
-	// Python→Go migration (rchaves dogfood 2026-05-14). Keep the binary
-	// command name as-is and rename only the public-facing identity.
-	info.Service = "langwatch-service-nlp"
-	ctx = contexts.SetServiceInfo(ctx, *info)
-	allowedProxyHosts := splitCSV(cfg.AllowedProxyHosts)
-	if len(allowedProxyHosts) == 0 {
-		allowedProxyHosts = splitCSV(cfg.Engine.AllowedProxyHosts)
+	if opts.Addr != "" {
+		cfg.Server.Addr = opts.Addr
 	}
+	if opts.WithoutInternalSecret {
+		cfg.InternalSecret = ""
+	}
+
+	ctx = withPublicServiceName(ctx, &cfg)
+	allowedProxyHosts := resolveAllowedProxyHosts(&cfg)
 
 	ctx, deps, err := nlpgo.NewDeps(ctx, cfg)
 	if err != nil {
@@ -74,7 +87,7 @@ func Root(ctx context.Context, _ []string) error {
 	)
 
 	httpExec := newHTTPExecutor(cfg.Engine, ssrfOpts)
-	codeExec, err := newCodeExecutor(cfg.Engine, os.Getenv)
+	codeExec, err := newCodeExecutor(&cfg, os.Getenv, deps.Logger)
 	if err != nil {
 		return err
 	}
@@ -85,40 +98,30 @@ func Root(ctx context.Context, _ []string) error {
 	// per-request credentials llmexecutor builds from the workflow's
 	// litellm_params. No HMAC, no fourth server, no public hop.
 	disp, err := dispatcher.New(ctx, dispatcher.Options{
-		Logger:                        deps.Logger,
-		BlockLocalHTTPCalls:           cfg.BlockLocalHTTPCalls,
-		RequireHTTPSCustomerEndpoints: cfg.RequireHTTPSCustomerEndpoints,
-		AllowedEndpointHosts:          allowedProxyHosts,
+		Logger:                         deps.Logger,
+		BlockLocalHTTPCalls:            cfg.BlockLocalHTTPCalls,
+		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
+		AllowedEndpointHosts:           allowedProxyHosts,
+		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
 	})
 	if err != nil {
 		return err
 	}
 	defer disp.Close()
-	llm := llmexecutor.New(dispatcheradapter.New(disp))
+	catalog := loadModelCatalog(deps.Logger, cfg.ModelCatalogDir)
+	llm := llmexecutor.New(dispatcheradapter.New(disp), llmexecutor.WithModelCatalog(catalog))
 	deps.Logger.Info("nlpgo_llm_wired", zap.String("transport", "in_process_dispatcher"))
 
 	// Playground proxy uses the SAME dispatcher (no second Bifrost
 	// process). It bridges the OpenAI-shape /go/proxy/v1/* surface
 	// (used by the prompt playground + model.factory.ts) into the
 	// in-process gateway. Header-based auth: x-litellm-* → Credential.
-	playground := httpapi.NewPlaygroundProxyFromShim(playgroundDispatcherShim{disp: disp})
+	playground := nlpgo.PlaygroundWiring{
+		Proxy:        httpapi.NewPlaygroundProxyFromShim(playgroundDispatcherShim{disp: disp}),
+		ModelCatalog: catalog,
+	}
 
-	// Evaluator + agent-workflow blocks call the LangWatch app's own
-	// HTTP API. Both share the same LangWatchBaseURL.
-	evalExec := newEvaluatorExecutor(cfg.Engine)
-	agentWfRunner := newAgentWorkflowRunner(cfg.Engine)
-
-	eng := engine.New(engine.Options{
-		HTTP: httpExec,
-		// Remote prompt attachments are fetched under the same SSRF policy
-		// (and customer allow-list) as the HTTP block.
-		SSRF:             ssrfOpts,
-		Code:             codeExec,
-		LLM:              llm,
-		Evaluator:        evalExec,
-		AgentWorkflow:    agentWfRunner,
-		LangWatchBaseURL: resolveLangWatchBaseURL(cfg.Engine.LangWatchBaseURL, os.Getenv),
-	})
+	eng := newEngine(&cfg, engineParts{http: httpExec, ssrf: ssrfOpts, code: codeExec, llm: llm})
 	executor := engineAdapter{eng: eng}
 
 	application := app.New(
@@ -126,7 +129,61 @@ func Root(ctx context.Context, _ []string) error {
 		app.WithWorkflowExecutor(executor),
 	)
 
-	return nlpgo.Serve(ctx, application, deps, cfg, playground)
+	return nlpgo.Serve(ctx, nlpgo.ServeInput{App: application, Deps: deps, Cfg: cfg, Playground: playground})
+}
+
+// withPublicServiceName stamps the operator-facing service identity on ctx.
+func withPublicServiceName(ctx context.Context, cfg *nlpgo.Config) context.Context {
+	info := contexts.MustGetServiceInfo(ctx)
+	info.Environment = cfg.Environment
+	// Override the OTel-facing service.name. The mono-binary subcommand
+	// is `nlpgo` (Helm chart, Lambda task, dev shell invoke `service
+	// nlpgo`), but everywhere operators look at this service — charts,
+	// architecture diagrams, deployment names — it's "langwatch-service-nlp".
+	// Studio's trace drawer reads `service.name` for its SERVICE column,
+	// so the "nlpgo" label there leaked an implementation detail of the
+	// Python→Go migration (rchaves dogfood 2026-05-14). Keep the binary
+	// command name as-is and rename only the public-facing identity.
+	info.Service = "langwatch-service-nlp"
+	ctx = contexts.SetServiceInfo(ctx, *info)
+	return ctx
+}
+
+// resolveAllowedProxyHosts prefers the top-level allow-list over the engine's.
+func resolveAllowedProxyHosts(cfg *nlpgo.Config) []string {
+	allowedProxyHosts := splitCSV(cfg.AllowedProxyHosts)
+	if len(allowedProxyHosts) == 0 {
+		allowedProxyHosts = splitCSV(cfg.Engine.AllowedProxyHosts)
+	}
+	return allowedProxyHosts
+}
+
+// engineParts are the executors Run has already built for the engine.
+type engineParts struct {
+	http *httpblock.Executor
+	ssrf httpblock.SSRFOptions
+	code *codeblock.Executor
+	llm  *llmexecutor.Executor
+}
+
+// newEngine wires the executors and the LangWatch callbacks into one engine.
+func newEngine(cfg *nlpgo.Config, parts engineParts) *engine.Engine {
+	// Evaluator + agent-workflow blocks call the LangWatch app's own
+	// HTTP API. Both share the same LangWatchBaseURL.
+	evalExec := newEvaluatorExecutor(cfg.Engine)
+	agentWfRunner := newAgentWorkflowRunner(cfg.Engine)
+
+	return engine.New(engine.Options{
+		HTTP: parts.http,
+		// Remote prompt attachments are fetched under the same SSRF policy
+		// (and customer allow-list) as the HTTP block.
+		SSRF:             parts.ssrf,
+		Code:             parts.code,
+		LLM:              parts.llm,
+		Evaluator:        evalExec,
+		AgentWorkflow:    agentWfRunner,
+		LangWatchBaseURL: resolveLangWatchBaseURL(cfg.Engine.LangWatchBaseURL, os.Getenv),
+	})
 }
 
 // newCodeExecutor builds the code-block executor from the operator-facing
@@ -135,8 +192,24 @@ func Root(ctx context.Context, _ []string) error {
 // standing up the whole service.
 //
 // `getenv` is injected so tests don't need to mutate process env.
-func newCodeExecutor(engineCfg nlpgo.EngineConfig, getenv func(string) string) (*codeblock.Executor, error) {
-	return codeblock.New(codeblock.Options{
+func newCodeExecutor(cfg *nlpgo.Config, getenv func(string) string, logger *zap.Logger) (*codeblock.Executor, error) {
+	return codeblock.New(codeExecutorOptionsFor(cfg, getenv, logger))
+}
+
+// codeExecutorOptionsFor adds the operator's HTTP-block egress settings to the
+// engine options, so code blocks reach what HTTP nodes may reach.
+func codeExecutorOptionsFor(cfg *nlpgo.Config, getenv func(string) string, logger *zap.Logger) codeblock.Options {
+	options := codeExecutorOptions(cfg.Engine, getenv, logger)
+	options.EgressAllowedHosts = resolveAllowedProxyHosts(cfg)
+	options.EgressAllowLocal = !cfg.BlockLocalHTTPCalls
+	options.EgressStrictPublicOnly = cfg.Engine.EgressStrictPublicOnly
+	return options
+}
+
+// codeExecutorOptions maps the operator's engine config to executor options.
+func codeExecutorOptions(engineCfg nlpgo.EngineConfig, getenv func(string) string, logger *zap.Logger) codeblock.Options {
+	return codeblock.Options{
+		Logger: logger,
 		Python: resolveSandboxPython(engineCfg.SandboxPython, getenv),
 		// The instance a code node's LangWatch SDK calls. It is the same URL
 		// the evaluator blocks call back on, and it is injected only next to
@@ -145,8 +218,9 @@ func newCodeExecutor(engineCfg nlpgo.EngineConfig, getenv func(string) string) (
 			engineCfg.LangWatchBaseURL,
 			getenv,
 		),
-		DefaultTimeout: resolveTimeoutSeconds(engineCfg.CodeBlockTimeoutSeconds),
-	})
+		DefaultTimeout:    resolveTimeoutSeconds(engineCfg.CodeBlockTimeoutSeconds),
+		MaxConcurrentRuns: engineCfg.CodeBlockMaxConcurrentRuns,
+	}
 }
 
 // newHTTPExecutor builds the HTTP-block executor from the operator-facing
@@ -234,6 +308,31 @@ func resolveSandboxPython(explicit string, getenv func(string) string) string {
 		return fromEnv
 	}
 	return nlpgo.DefaultSandboxPython
+}
+
+// loadModelCatalog reads the model catalog the image ships with, or the
+// checkout's in a development run. Without one the engine still serves, and
+// every model keeps the name rule the engine applied before the catalog; the
+// error says so once at boot.
+func loadModelCatalog(logger *zap.Logger, dir string) litellm.OutputTokensLookup {
+	if dir == "" {
+		wd, err := os.Getwd()
+		found := false
+		if err == nil {
+			dir, found = modelcatalog.FindDir(wd)
+		}
+		if !found {
+			logger.Error("nlpgo_model_catalog_missing", zap.String("env", "LANGWATCH_MODEL_CATALOG_DIR"))
+			return nil
+		}
+	}
+	catalog, err := modelcatalog.Load(dir)
+	if err != nil {
+		logger.Error("nlpgo_model_catalog_unreadable", zap.String("dir", dir), zap.Error(err))
+		return nil
+	}
+	logger.Info("nlpgo_model_catalog_loaded", zap.String("dir", dir))
+	return catalog
 }
 
 // splitCSV splits "a,b,c" into ["a","b","c"], trimming whitespace and

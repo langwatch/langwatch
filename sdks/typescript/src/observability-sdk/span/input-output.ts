@@ -1,18 +1,27 @@
 import { z } from "zod";
+
 import {
   chatMessageSchema,
   spanInputOutputSchema,
   type ChatMessage,
   type SpanInputOutput,
 } from "../../internal/generated/types/tracer";
-import { type SimpleChatMessage, type JsonSerializable, type InputOutputType, INPUT_OUTPUT_TYPES } from "./types";
+import {
+  type SimpleChatMessage,
+  type JsonSerializable,
+  type InputOutputType,
+  INPUT_OUTPUT_TYPES,
+} from "./types";
 
 /**
  * Zod schema for simple chat messages (less strict than the generated one)
  */
 const simpleChatMessageSchema = z.object({
   role: z.string(),
-  content: z.union([z.string(), z.array(z.any())]).nullable().optional()
+  content: z
+    .union([z.string(), z.array(z.any())])
+    .nullable()
+    .optional(),
 });
 
 const simpleChatMessageArraySchema = z.array(simpleChatMessageSchema);
@@ -21,15 +30,20 @@ const simpleChatMessageArraySchema = z.array(simpleChatMessageSchema);
  * Utility function to create a safe fallback value
  */
 function createSafeFallbackValue(value: unknown): string {
-  if (typeof value === 'object' && value !== null) {
+  if (typeof value === "object" && value !== null) {
     try {
-      return JSON.stringify(value);
+      return JSON.stringify(value, withoutCyclesOrBigInts());
     } catch {
       return JSON.stringify({ type: "raw", value: "[Non-Serializable]" });
     }
   }
 
-  return String(value);
+  try {
+    return String(value);
+  } catch {
+    // A function or object whose toString() throws
+    return "[Non-Serializable]";
+  }
 }
 
 /**
@@ -90,7 +104,10 @@ function processChatMessages(value: unknown): SpanInputOutput {
  * Converts any value to a SpanInputOutput format with soft validation.
  * Never throws errors, always returns a valid SpanInputOutput.
  */
-function convertToSpanInputOutput(value: unknown): SpanInputOutput {
+function convertToSpanInputOutput(
+  value: unknown,
+  ancestors: readonly unknown[] = [],
+): SpanInputOutput {
   try {
     // Handle null/undefined
     if (value === null || value === undefined) {
@@ -103,15 +120,19 @@ function convertToSpanInputOutput(value: unknown): SpanInputOutput {
     }
 
     // Handle chat messages (single message or array)
-    if (isChatMessage(value) || (Array.isArray(value) && value.length > 0 && isChatMessageArray(value))) {
+    if (isChatMessage(value)) {
+      return processChatMessages(value);
+    } else if (Array.isArray(value) && value.length > 0 && isChatMessageArray(value)) {
       return processChatMessages(value);
     }
 
-    // Handle arrays (non-chat messages)
+    // Handle arrays (non-chat messages); an array inside itself is marked, not walked again
     if (Array.isArray(value)) {
+      if (ancestors.includes(value)) return { type: "text", value: "[Circular]" };
+      const path = [...ancestors, value];
       return spanInputOutputSchema.parse({
         type: "list",
-        value: value.map(item => convertToSpanInputOutput(item))
+        value: value.map((item) => convertToSpanInputOutput(item, path)),
       });
     }
 
@@ -166,7 +187,9 @@ function validateValueForInputOutputType(type: InputOutputType, value: unknown):
 
     case "list": {
       const listResult = z.array(spanInputOutputSchema).safeParse(value);
-      return listResult.success ? listResult.data : [{ type: "text", value: createSafeFallbackValue(value) }];
+      return listResult.success
+        ? listResult.data
+        : [{ type: "text", value: createSafeFallbackValue(value) }];
     }
 
     case "json": {
@@ -202,18 +225,10 @@ function validateValueForInputOutputType(type: InputOutputType, value: unknown):
 }
 
 /**
- * Processes input/output values for span storage with soft Zod validation.
- * Never throws errors, always returns a valid SpanInputOutput.
- * When a type is explicitly provided, it will be preferred over auto-detection.
- *
- * @param typeOrValue - Either the explicit type string or the value to auto-detect
- * @param value - The value when explicit type is provided
- * @returns A valid SpanInputOutput object ready for span storage
+ * Processes input/output values for span storage; never throws.
+ * Prefers explicit type over auto-detection when provided.
  */
-export function processSpanInputOutput(
-  typeOrValue: unknown,
-  value?: unknown
-): SpanInputOutput {
+export function processSpanInputOutput(typeOrValue: unknown, value?: unknown): SpanInputOutput {
   try {
     // If explicit type is provided, prefer it over auto-detection
     if (typeof typeOrValue === "string" && value !== undefined) {
@@ -233,6 +248,55 @@ export function processSpanInputOutput(
   }
 }
 
+const NON_SERIALISABLE = JSON.stringify({ type: "text", value: "[Non-Serializable]" });
+
+/**
+ * Processes a value into the JSON string stored on `langwatch.input`/`langwatch.output`.
+ * Never throws: cycles become "[Circular]", BigInts become strings, and anything else
+ * JSON cannot hold (a throwing toJSON or getter) becomes a "[Non-Serializable]" text value.
+ */
+export function serialiseSpanInputOutput(typeOrValue: unknown, value?: unknown): string {
+  try {
+    const processed = processSpanInputOutput(typeOrValue, value);
+    const json = JSON.stringify(processed, withoutCyclesOrBigInts());
+    // A root toJSON() returning undefined, a function or a symbol drops `value` without throwing
+    if (!json.includes('"value":')) return NON_SERIALISABLE;
+    return processed.type === "list" ? withEveryEntryValue(json) : json;
+  } catch {
+    return NON_SERIALISABLE;
+  }
+}
+
+/** A list entry whose toJSON() returned nothing lost its `value`: it becomes the placeholder. */
+function withEveryEntryValue(json: string): string {
+  let mended = false;
+  const mend = (entry: unknown): unknown => {
+    if (typeof entry !== "object" || entry === null || !("value" in entry)) {
+      mended = true;
+      return JSON.parse(NON_SERIALISABLE);
+    }
+    if ("type" in entry && entry.type === "list" && Array.isArray(entry.value)) {
+      entry.value = entry.value.map(mend);
+    }
+    return entry;
+  };
+  const root = mend(JSON.parse(json));
+  return mended ? JSON.stringify(root) : json;
+}
+
+/** A JSON.stringify replacer that tracks the ancestors of the value being written. */
+function withoutCyclesOrBigInts() {
+  const ancestors: unknown[] = [];
+  return function (this: unknown, _key: string, value: unknown): unknown {
+    if (typeof value === "bigint") return value.toString();
+    if (typeof value !== "object" || value === null) return value;
+    while (ancestors.length > 0 && ancestors.at(-1) !== this) ancestors.pop();
+    if (ancestors.includes(value)) return "[Circular]";
+    ancestors.push(value);
+    return value;
+  };
+}
+
 /**
  * Type-safe method signature for span input/output processing
  */
@@ -245,4 +309,4 @@ export type SpanInputOutputMethod<T> = {
   (type: "guardrail_result", value: unknown): T;
   (type: "evaluation_result", value: unknown): T;
   (value: unknown): T;
-}
+};

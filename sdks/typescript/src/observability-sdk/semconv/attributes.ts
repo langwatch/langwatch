@@ -1,9 +1,6 @@
 /*
-  This file contains the semantic conventions for attributes either owned by LangWatch, or
-  which are no yet part of the OpenTelemetry semantic conventions for Gen AI.
-
-  Any that are not yet part of the OpenTelemetry semantic conventions for Gen AI are
-  marked with an UNSTABLE_ prefix.
+  Semantic conventions for attributes owned by LangWatch, or not yet part of
+  OpenTelemetry's Gen AI conventions. The latter get an UNSTABLE_ prefix.
 */
 
 /**
@@ -61,10 +58,30 @@ export const ATTR_LANGWATCH_SDK_LANGUAGE = "langwatch.sdk.language";
 export const ATTR_LANGWATCH_TIMESTAMPS = "langwatch.timestamps";
 
 /**
- * LangWatch custom evaluation attribute key
- * Used to store custom evaluation data
+ * LangWatch custom evaluation event name, as older SDK versions sent it.
+ * @deprecated Evaluations are sent as {@link EVENT_GEN_AI_EVALUATION_RESULT}; LangWatch still
+ * reads this one.
  */
 export const ATTR_LANGWATCH_EVALUATION_CUSTOM = "langwatch.evaluation.custom";
+
+/** OpenTelemetry's GenAI evaluation event, the event evaluations are sent as. */
+export const EVENT_GEN_AI_EVALUATION_RESULT = "gen_ai.evaluation.result";
+
+/** Evaluation attributes of OpenTelemetry's GenAI semantic conventions. */
+export const ATTR_GEN_AI_EVALUATION_NAME = "gen_ai.evaluation.name";
+export const ATTR_GEN_AI_EVALUATION_SCORE_VALUE = "gen_ai.evaluation.score.value";
+export const ATTR_GEN_AI_EVALUATION_SCORE_LABEL = "gen_ai.evaluation.score.label";
+export const ATTR_GEN_AI_EVALUATION_EXPLANATION = "gen_ai.evaluation.explanation";
+export const ATTR_ERROR_TYPE = "error.type";
+export const ATTR_EXCEPTION_MESSAGE = "exception.message";
+export const ATTR_EXCEPTION_STACKTRACE = "exception.stacktrace";
+
+/** LangWatch's extension of `gen_ai.evaluation.result`, for what the convention lacks. */
+export const ATTR_LANGWATCH_EVALUATION_ID = "langwatch.evaluation.id";
+export const ATTR_LANGWATCH_EVALUATION_TYPE = "langwatch.evaluation.type";
+export const ATTR_LANGWATCH_EVALUATION_STATUS = "langwatch.evaluation.status";
+export const ATTR_LANGWATCH_EVALUATION_PASSED = "langwatch.evaluation.passed";
+export const ATTR_LANGWATCH_EVALUATION_IS_GUARDRAIL = "langwatch.evaluation.is_guardrail";
 
 /**
  * LangWatch parameters attribute key
@@ -85,6 +102,12 @@ export const ATTR_LANGWATCH_CUSTOMER_ID = "langwatch.customer.id";
 export const ATTR_LANGWATCH_THREAD_ID = "langwatch.thread.id";
 
 /**
+ * LangWatch conversation ended attribute key
+ * Set to true on any span of a trace to mark that trace as the end of its conversation
+ */
+export const ATTR_LANGWATCH_CONVERSATION_ENDED = "langwatch.conversation.ended";
+
+/**
  * LangWatch user ID attribute key
  * Used to store the user ID for a span or event
  */
@@ -97,9 +120,7 @@ export const ATTR_LANGWATCH_USER_ID = "langwatch.user.id";
 export const ATTR_LANGWATCH_LABELS = "langwatch.labels";
 
 /**
- * LangWatch tags attribute key
- * Used to store tags for a span or event
- *
+ * LangWatch tags attribute key, used to store tags for a span or event.
  * @deprecated: Please use `ATTR_LANGWATCH_LABELS`.
  */
 export const ATTR_LANGWATCH_TAGS = "langwatch.labels";
@@ -144,8 +165,7 @@ export const ATTR_LANGWATCH_PROMPT_SELECTED_ID = "langwatch.prompt.selected.id";
  * LangWatch prompt version number attribute key
  * Used to track the version number of a prompt
  */
-export const ATTR_LANGWATCH_PROMPT_VERSION_NUMBER =
-  "langwatch.prompt.version.number";
+export const ATTR_LANGWATCH_PROMPT_VERSION_NUMBER = "langwatch.prompt.version.number";
 
 /**
  * LangWatch LangChain tags attribute key
@@ -157,8 +177,7 @@ export const ATTR_LANGWATCH_LANGCHAIN_TAGS = "langwatch.langchain.tags";
  * LangWatch LangChain event name attribute key
  * Used to identify the specific LangChain event type
  */
-export const ATTR_LANGWATCH_LANGCHAIN_EVENT_NAME =
-  "langwatch.langchain.event_name";
+export const ATTR_LANGWATCH_LANGCHAIN_EVENT_NAME = "langwatch.langchain.event_name";
 
 /**
  * LangWatch LangChain run ID attribute key
@@ -182,19 +201,16 @@ export const ATTR_LANGWATCH_LANGCHAIN_RUN_TYPE = "langwatch.langchain.run.type";
  * LangWatch LangChain run metadata attribute key
  * Used to store metadata associated with a LangChain run
  */
-export const ATTR_LANGWATCH_LANGCHAIN_RUN_METADATA =
-  "langwatch.langchain.run.metadata";
+export const ATTR_LANGWATCH_LANGCHAIN_RUN_METADATA = "langwatch.langchain.run.metadata";
 
 /**
  * LangWatch LangChain run extra parameters attribute key
  * Used to store additional parameters for a LangChain run
  */
-export const ATTR_LANGWATCH_LANGCHAIN_RUN_EXTRA_PARAMS =
-  "langwatch.langchain.run.extra_params";
+export const ATTR_LANGWATCH_LANGCHAIN_RUN_EXTRA_PARAMS = "langwatch.langchain.run.extra_params";
 
 /**
  * LangWatch LangChain run parent ID attribute key
  * Used to identify the parent run in a hierarchical structure
  */
-export const ATTR_LANGWATCH_LANGCHAIN_RUN_PARENT_ID =
-  "langwatch.langchain.run.parent.id";
+export const ATTR_LANGWATCH_LANGCHAIN_RUN_PARENT_ID = "langwatch.langchain.run.parent.id";

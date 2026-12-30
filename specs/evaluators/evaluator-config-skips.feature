@@ -1,37 +1,37 @@
-Feature: Evaluator misconfiguration is a skip, not a failure
+Feature: Evaluator misconfiguration is a visible error, never a platform fault
   As a platform operator
-  I want evaluator misconfiguration to be reported as a skipped evaluation rather than an error
+  I want a project's own evaluator misconfiguration to show as an error the customer can read
   So that our error telemetry only carries real faults, and customers see a
-  self-serve message telling them what to configure
+  self-serve message telling them what to configure, on every trace it stops
 
   # A customer disabling a model provider, or configuring a monitor against a
-  # provider they never enabled, is an expected state of the product — not a
+  # provider they never enabled, is an expected state of the product, not a
   # fault of the platform. These surface as `EvaluatorConfigError`, a
-  # `HandledError` classified `fault: "customer"`, and must be treated the same
-  # way as the pre-execution config gates (monitor not found, Azure Safety
-  # provider absent) that already emit "skipped": see
-  # specs/evaluators/azure-safety-byok-gating.feature.
+  # `HandledError` classified `fault: "customer"`. Every trace fails the same way
+  # until the customer fixes it, so the evaluation records an error filed under
+  # its cause (modules/evaluation/specs/evaluator-error-taxonomy.feature), which
+  # counts toward the monitor's auto-pause, while the log stays at info.
   #
-  # Everything else — unhandled errors, and handled errors classified
-  # `fault: "platform"` or `fault: "provider"` — keeps its existing behaviour:
+  # Everything else (unhandled errors, and handled errors classified
+  # `fault: "platform"` or `fault: "provider"`) keeps its existing behaviour:
   # status "error" and an error-level log, so genuine faults still page us.
 
   @unit
-  Scenario: Monitor using a provider the project has disabled is skipped
+  Scenario: Monitor using a provider the project has disabled records a setup error
     Given a monitor whose evaluator uses a model from the "openai" provider
     And the project has the "openai" model provider configured but not enabled
     When a trace is processed that matches the monitor
-    Then the evaluation is reported with status "skipped"
-    And the details say "Provider openai is not enabled"
+    Then the evaluation is reported with status "error"
+    And the error is the plain sentence of the "evaluator_model_disabled" cause
     And no error-level log is emitted
 
   @unit
-  Scenario: Monitor using a provider the project never configured is skipped
+  Scenario: Monitor using a provider the project never configured records a setup error
     Given a monitor whose evaluator uses a model from the "anthropic" provider
     And the project has no "anthropic" model provider configured
     When a trace is processed that matches the monitor
-    Then the evaluation is reported with status "skipped"
-    And the details say "Provider anthropic is not configured"
+    Then the evaluation is reported with status "error"
+    And the error is the plain sentence of the "evaluator_model_disabled" cause
     And no error-level log is emitted
 
   @unit

@@ -57,7 +57,7 @@ no free slots and a saturated limiter. It would have made this worse.
 that touches ClickHouse slowed by roughly the same factor, customer span
 ingestion (`recordSpan`) included, because the limiter is first-come,
 first-served: it bounds total concurrency and bounds the wait queue, but it
-has no notion of what the statement is *for*. A bulk backfill and a customer's
+has no notion of what the statement is _for_. A bulk backfill and a customer's
 trace write are peers.
 
 ## Amendment (2026-08-23) — decision 1 traded away an ordering guarantee
@@ -68,9 +68,9 @@ withdrawn the same day, before the shape ever ran under load. This section
 records why, because the reasoning that justified it was wrong in a way worth
 keeping.
 
-The original text claimed: *"Different command **types** already sat in
+The original text claimed: _"Different command **types** already sat in
 different lanes (the job path carries the command name), so nothing that was
-ordered stops being ordered."* The first half is true. The second half does
+ordered stops being ordered."_ The first half is true. The second half does
 not follow.
 
 `buildGroupKey` composes `${tenantId}/${jobPath}/${aggregateType}:${key}`, and
@@ -87,7 +87,7 @@ immediately, so the skew between them was negligible and the reordering was
 theoretical. Sharding was designed to make lanes **deep** — that was the whole
 point. A deep attach lane next to a nearly empty revoke lane makes the skew
 proportional to the backlog. The guarantee was formally unchanged and the
-*behaviour* was not, and the ADR described only the former.
+_behaviour_ was not, and the ADR described only the former.
 
 **The projection cannot recover the order downstream.** The `occurredAt` guard
 in `authz-grants-write.prisma.repository.ts` adjudicates between two writes to
@@ -100,7 +100,7 @@ attach lands second ->  INSERT ... ON CONFLICT    ->  inserts a LIVE row
 ```
 
 The repository's own docblock names this and assigns the fix elsewhere:
-*"There is no honest fix at this layer … The fix belongs to the migration."*
+_"There is no honest fix at this layer … The fix belongs to the migration."_
 That assignment is only sound while ordinary traffic does not reorder. Making
 lanes deep breaks the premise it rests on.
 
@@ -113,7 +113,7 @@ silent grant of access. It was still a hazard the ADR had claimed not to
 introduce.
 
 **What replaced it is strictly stronger than what came before.**
-`serializeByAggregate: true` forces the key to the aggregate id *and* drops the
+`serializeByAggregate: true` forces the key to the aggregate id _and_ drops the
 command name from `jobPath`, so all three commands about one grant share one
 FIFO lane — closing a gap that predates this ADR entirely:
 
@@ -147,6 +147,54 @@ Correspondingly, `commandShardKey.ts` moves back to
 `pipelines/trace-processing/commands/`, its only home again now that the
 grant lane no longer shares it.
 
+## Amendment (2026-12-10): a private ClickHouse has its own statement bound
+
+The statement bound was one per process, in front of the shared ClickHouse and every private
+route (`CLICKHOUSE_URL__<label>__<orgId>`). A private route crosses the customer's own network.
+When its gateway forgot connections without closing them, each read sat on a dead socket for the
+driver's whole request timeout (30 s), was retried in place five times while holding its slot,
+and so failed after about two and a half minutes. Those reads filled the one bound, and every
+tenant on the shared ClickHouse was shed as `clickhouse_overloaded`.
+
+Three rules now hold:
+
+- **One bound per target.** The shared ClickHouse keeps the `routed` bound. Each private
+  organisation gets a bound of its own, the same size, reported under its organisation id. The
+  client picks the bound by the same precedence the routing driver uses (tenant set,
+  organisation, tenant). A private ClickHouse that hangs fills only its own slots.
+- **A managed server gets one bound per host** (amended 2026-12-28). Its limit is on the server,
+  so every route that names its host shares one bound, reported under the first organisation that
+  used it. The bound is this process's share: 70% of the limit, times the addresses the name
+  resolves to when the limit is read, divided by `CLICKHOUSE_CLIENT_REPLICAS`. It is at least two,
+  one read and one insert, so a fleet too large for the limit can still pass it, and at most what
+  the deployment configured. A limit on reads or on inserts holds only its own lane. The service picks the node of each connection, so this bounds
+  the average node. A node that is full by chance refuses with Code 202 before it runs the
+  statement, so reads and inserts are both retried in place.
+- **A socket timeout is the answer, not a transient to retry in place**, on every endpoint, the
+  shared one included. The attempt already waited the whole request timeout. A read that hits it
+  fails once as the handled 503 `clickhouse_unavailable` (retryable) and releases its slot. A
+  command fails once with the driver's own error, so the id-index fill can still halve a batch
+  that timed out. The group queue still re-stages a job on either.
+- **In-flight capacity per pod grows with the private organisations.** A pod may now hold
+  (1 + private routes) x the bound in flight, the shared ClickHouse still at most one bound of
+  it. Not capped: each private bound only reaches that organisation's own server, whose own
+  `max_concurrent_queries` refuses the excess, and the routes are a short, fixed list from the
+  environment. Revisit if that list grows long. A private route that names the shared server
+  would add its bound to the shared one, so boot logs a warning for it.
+- **A private route opens a fresh connection per statement** (`keep_alive.enabled: false`), so
+  a socket its gateway forgot is never reused. That costs one handshake per statement on
+  private routes only, reads and inserts alike: one round trip to the private server (two more
+  for TLS without session resumption) and a client-side TIME_WAIT socket per statement, both
+  growing with that organisation's ingest. Measured locally the read path went from a 30 s
+  hang on a forgotten socket to about 0.07 s; the added handshake on a healthy loopback route
+  was within noise, and over a tunnel it is one round trip. Chosen over a shorter idle TTL or
+  `eagerly_destroy_stale_sockets` because the reported failure lasted hours with the vendor's
+  2.5 s idle TTL already in place, so idle expiry alone did not protect the route. If ingest
+  cost shows up, keep-alive can return for inserts only; reads are where a hang hurts. The
+  shared ClickHouse keeps its keep-alive pool.
+
+Spec: `specs/private-dataplane/clickhouse-routing.feature`.
+
 ## Decision
 
 ### 1. Every command about one grant rides one ordered lane
@@ -157,7 +205,7 @@ grant lane no longer shares it.
 command type that can change it.
 
 Distinct grants keep distinct lanes, so an organization's grant work is still
-as wide as the number of grants in flight; only the commands about *one* grant
+as wide as the number of grants in flight; only the commands about _one_ grant
 serialize, which is exactly the constraint the domain has.
 
 They also keep `coalesceMaxBatch`, which now means something narrower: it folds
@@ -170,7 +218,7 @@ gap the queue manager logs.
 
 **The fold is untouched.** ADR-110's aggregate stays the grant: fold state is
 still one grant, still `authz_grant:<grantId>`. What changes is only which
-queue lane a command *waits in* before it is handled.
+queue lane a command _waits in_ before it is handled.
 
 Role commands keep the default per-aggregate lane. A role is a rare,
 human-sized entity, an organization has a handful, and no bulk producer emits
@@ -202,8 +250,18 @@ for without a parameter on every call site.
 
 This is deferred rather than sketched-and-shipped because it is a piece of
 work on the scale of the dispatch water-fill itself, and it sits on a hot
-path every ClickHouse caller in the app crosses. It removes the *class* of
+path every ClickHouse caller in the app crosses. It removes the _class_ of
 incident; decision 1 no longer even attempts to.
+
+**Note (#8480).** The statement limiter now also reserves a minimum per
+statement _kind_ — inserts versus reads. That is a different axis from the
+per-producer share deferred above: it bounds what the statement _is_, not who
+issued it, and does not pretend to be max-min fairness. It keeps the
+lone-producer property this section insists on — either kind may borrow every
+slot except the other kind's small reserve — so a flood of one kind can no
+longer starve the other, while an insert-only or read-only process still uses
+the whole budget less the other kind's reserve. Decision 2 remains the answer for bounding a single
+_producer_; this does not close that gap.
 
 ## Rationale / Trade-offs
 

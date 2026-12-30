@@ -12,18 +12,24 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	brdocument "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/document"
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/bytedance/sonic"
@@ -31,6 +37,7 @@ import (
 	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
+	"github.com/langwatch/langwatch/pkg/claudemodel"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -38,9 +45,10 @@ import (
 // bedrockRuntimeEndpoint returns the customer's Bedrock runtime VPC endpoint
 // from the credential's Extra map. Two nlpgo paths name the key differently, so
 // we accept both. Returns "" when no endpoint is configured (the common
-// non-managed Bedrock case, which stays on bifrost).
+// non-managed Bedrock case, which stays on bifrost). A generic base_url (a
+// stand-in such as llmsim) names the runtime host the same way.
 func bedrockRuntimeEndpoint(cred domain.Credential) string {
-	return credExtra(cred, "bedrock_runtime_endpoint", "aws_bedrock_runtime_endpoint")
+	return credExtra(cred, "bedrock_runtime_endpoint", "aws_bedrock_runtime_endpoint", "base_url")
 }
 
 // credExtra reads the first non-empty value among the given Extra keys.
@@ -59,25 +67,41 @@ func credExtra(cred domain.Credential, keys ...string) string {
 }
 
 // newBedrockRuntimeClient builds an aws-sdk-go-v2 bedrockruntime client pinned
-// to the VPC endpoint, using the static AWS credentials carried on the
-// credential's Extra map.
-func newBedrockRuntimeClient(cred domain.Credential, endpoint string) *bedrockruntime.Client {
-	region := credExtra(cred, "region", "aws_region_name")
-	if region == "" {
-		region = "us-east-1"
+// to the VPC endpoint.
+func newBedrockRuntimeClient(ctx context.Context, cred domain.Credential, endpoint string) (*bedrockruntime.Client, error) {
+	provider, err := bedrockCredentials(cred)
+	if err != nil {
+		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{"message": "could not load this process's AWS credentials: " + err.Error()})
 	}
-	cfg := aws.Config{
-		Region: region,
-		Credentials: credentials.NewStaticCredentialsProvider(
-			credExtra(cred, "access_key", "aws_access_key_id"),
-			credExtra(cred, "secret_key", "aws_secret_access_key"),
-			credExtra(cred, "session_token", "aws_session_token"),
-		),
+	return bedrockruntime.NewFromConfig(aws.Config{
+		Region:      bedrockRegion(cred),
+		Credentials: provider,
 		// endpoint already includes scheme, e.g. "https://vpce-....amazonaws.com".
 		BaseEndpoint: aws.String(endpoint),
-	}
-	return bedrockruntime.NewFromConfig(cfg)
+	}), nil
 }
+
+// bedrockCredentials signs with the key pair on the credential. credentialGap
+// lets one without a pair through only where the operator allowed the gateway's
+// own AWS identity, as the bifrost lane does.
+func bedrockCredentials(cred domain.Credential) (aws.CredentialsProvider, error) {
+	access := credExtra(cred, "access_key", "aws_access_key_id")
+	secret := credExtra(cred, "secret_key", "aws_secret_access_key")
+	if access == "" && secret == "" {
+		return processAWSCredentials()
+	}
+	return credentials.NewStaticCredentialsProvider(access, secret, credExtra(cred, "session_token", "aws_session_token")), nil
+}
+
+// processAWSCredentials is the AWS default credential chain, loaded once: the
+// provider it returns caches and renews what it finds.
+var processAWSCredentials = sync.OnceValues(func() (aws.CredentialsProvider, error) {
+	cfg, err := awsconfig.LoadDefaultConfig(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return cfg.Credentials, nil
+})
 
 // validateBedrockEndpoint guards the customer-supplied runtime endpoint before
 // it is used as the SDK BaseEndpoint. The endpoint reaches the gateway from
@@ -86,8 +110,9 @@ func newBedrockRuntimeClient(cred domain.Credential, endpoint string) *bedrockru
 // host — an SSRF surface. Public Bedrock (bedrock-runtime.<region>.amazonaws.com)
 // and PrivateLink VPC endpoints (vpce-*.vpce.amazonaws.com) both live under the
 // AWS-controlled amazonaws.com domain, so the endpoint must be an http/https URL
-// whose host is within .amazonaws.com; anything else is rejected (fail closed).
-func validateBedrockEndpoint(endpoint string) error {
+// whose host is within .amazonaws.com, or a host the operator put on the
+// customer-endpoint allowlist (ALLOWED_PROXY_HOSTS); anything else is rejected.
+func validateBedrockEndpoint(endpoint string, policy customerEndpointPolicy) error {
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return fmt.Errorf("bedrock vpce: invalid runtime endpoint %q: %w", endpoint, err)
@@ -98,6 +123,9 @@ func validateBedrockEndpoint(endpoint string) error {
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
 		return fmt.Errorf("bedrock vpce: runtime endpoint %q has no host", endpoint)
+	}
+	if policy.egress.Allowlisted(host) {
+		return nil
 	}
 	if !strings.HasSuffix(host, ".amazonaws.com") {
 		return fmt.Errorf("bedrock vpce: runtime endpoint host %q is not an amazonaws.com endpoint", host)
@@ -117,7 +145,7 @@ func validateBedrockEndpoint(endpoint string) error {
 // Bedrock credential carrying a valid endpoint, "" to stay on the bifrost path,
 // or an error when an endpoint is present but fails validation (fail closed, so
 // an untrusted endpoint is rejected rather than silently routed elsewhere).
-func bedrockVPCEEndpoint(cred domain.Credential) (string, error) {
+func bedrockVPCEEndpoint(cred domain.Credential, policy customerEndpointPolicy) (string, error) {
 	if cred.ProviderID != domain.ProviderBedrock {
 		return "", nil
 	}
@@ -125,10 +153,51 @@ func bedrockVPCEEndpoint(cred domain.Credential) (string, error) {
 	if endpoint == "" {
 		return "", nil
 	}
-	if err := validateBedrockEndpoint(endpoint); err != nil {
+	if err := validateBedrockEndpoint(endpoint, policy); err != nil {
 		return "", err
 	}
 	return endpoint, nil
+}
+
+// bedrockConverseEndpoint decides which Bedrock requests leave bifrost for
+// the SDK Converse lane, and the endpoint that lane dispatches through. A
+// credential carrying a runtime VPC endpoint always goes through it. Without
+// one, OpenAI models (gpt-5.x via the global.openai.* inference profiles,
+// gpt-oss) still take the Converse lane over the public regional runtime
+// host: bifrost sends every model id containing "gpt-" to the separate
+// bedrock-mantle endpoint, which needs the bedrock-mantle:CreateInference
+// permission, while a Bedrock credential is normally granted
+// bedrock:InvokeModel only. Converse serves the same models with that grant.
+// Returns "" to stay on bifrost.
+func bedrockConverseEndpoint(cred domain.Credential, model string, policy customerEndpointPolicy) (string, error) {
+	endpoint, err := bedrockVPCEEndpoint(cred, policy)
+	if err != nil || endpoint != "" {
+		return endpoint, err
+	}
+	if cred.ProviderID != domain.ProviderBedrock || !bedrockMantleModel(bedrockModelID(model, cred)) {
+		return "", nil
+	}
+	public := "https://bedrock-runtime." + bedrockRegion(cred) + ".amazonaws.com"
+	if err := validateBedrockEndpoint(public, policy); err != nil {
+		return "", err
+	}
+	return public, nil
+}
+
+// bedrockMantleModel names the OpenAI models, which bifrost routes to the
+// bedrock-mantle endpoint and the gateway sends to Converse instead. Bifrost
+// routes Gemma 4 there too, and that stays: Converse does not serve it.
+func bedrockMantleModel(model string) bool {
+	return strings.Contains(model, "gpt-")
+}
+
+// bedrockRegion is the credential's AWS region, us-east-1 when unset (the
+// same default bifrost applies).
+func bedrockRegion(cred domain.Credential) string {
+	if region := credExtra(cred, "region", "aws_region_name"); region != "" {
+		return region
+	}
+	return "us-east-1"
 }
 
 // bedrockModelID resolves the public model id to the provider-specific
@@ -155,7 +224,10 @@ func (r *BifrostRouter) dispatchBedrockVPCE(
 		return nil, err
 	}
 
-	client := newBedrockRuntimeClient(cred, endpoint)
+	client, err := newBedrockRuntimeClient(ctx, cred, endpoint)
+	if err != nil {
+		return nil, err
+	}
 	out, err := client.Converse(ctx, input)
 	if err != nil {
 		return nil, wrapBedrockError(ctx, err)
@@ -188,15 +260,12 @@ func (r *BifrostRouter) dispatchBedrockVPCEStream(
 		return nil, err
 	}
 
-	streamInput := &bedrockruntime.ConverseStreamInput{
-		ModelId:         input.ModelId,
-		Messages:        input.Messages,
-		System:          input.System,
-		InferenceConfig: input.InferenceConfig,
-		ToolConfig:      input.ToolConfig,
-	}
+	streamInput := converseStreamInput(input)
 
-	client := newBedrockRuntimeClient(cred, endpoint)
+	client, err := newBedrockRuntimeClient(ctx, cred, endpoint)
+	if err != nil {
+		return nil, err
+	}
 	out, err := client.ConverseStream(ctx, streamInput)
 	if err != nil {
 		return nil, wrapBedrockError(ctx, err)
@@ -210,6 +279,20 @@ func (r *BifrostRouter) dispatchBedrockVPCEStream(
 	}, nil
 }
 
+// converseStreamInput carries a built Converse request onto the streaming
+// API, additional model fields included: they hold the thinking block and the
+// structured-output schema.
+func converseStreamInput(input *bedrockruntime.ConverseInput) *bedrockruntime.ConverseStreamInput {
+	return &bedrockruntime.ConverseStreamInput{
+		ModelId:                      input.ModelId,
+		Messages:                     input.Messages,
+		System:                       input.System,
+		InferenceConfig:              input.InferenceConfig,
+		ToolConfig:                   input.ToolConfig,
+		AdditionalModelRequestFields: input.AdditionalModelRequestFields,
+	}
+}
+
 // buildConverseInput reuses the gateway's existing OpenAI->Bifrost parser and
 // then maps the normalized BifrostChatRequest to a Bedrock ConverseInput.
 func (r *BifrostRouter) buildConverseInput(
@@ -219,31 +302,48 @@ func (r *BifrostRouter) buildConverseInput(
 	model string,
 	cred domain.Credential,
 ) (*bedrockruntime.ConverseInput, []string, error) {
-	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
+	bfReq, dispatchCtx, err := buildChatRequest(withCredential(ctx, cred), req, provider, model)
 	if err != nil {
 		return nil, nil, classifyRequestBuildError(ctx, err)
 	}
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 
-	system, messages, err := mapBedrockMessages(bfReq.Input)
+	input, err := converseInputFromChat(ctx, bfReq, cred)
 	if err != nil {
 		return nil, nil, err
+	}
+	return input, dropped, nil
+}
+
+// converseInputFromChat maps a normalized chat request to a Converse input.
+func converseInputFromChat(
+	ctx context.Context,
+	bfReq *bfschemas.BifrostChatRequest,
+	cred domain.Credential,
+) (*bedrockruntime.ConverseInput, error) {
+	modelID := bedrockModelID(bfReq.Model, cred)
+	traits := converseModelFor(bfReq.Model, modelID)
+	system, messages, err := mapBedrockMessages(ctx, bfReq.Input, traits)
+	if err != nil {
+		return nil, err
 	}
 
-	additional, err := mapBedrockAdditionalFields(ctx, bfReq.Params, model)
+	// The family checks read the id the request is dispatched as, the same
+	// one bedrockConverseEndpoint routed on, so a deployment alias of an
+	// OpenAI model maps like the model itself.
+	additional, err := mapBedrockAdditionalFields(ctx, bfReq.Params, modelID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	input := &bedrockruntime.ConverseInput{
-		ModelId:                      aws.String(bedrockModelID(model, cred)),
+	return &bedrockruntime.ConverseInput{
+		ModelId:                      aws.String(modelID),
 		Messages:                     messages,
 		System:                       system,
 		InferenceConfig:              mapBedrockInferenceConfig(bfReq.Params),
-		ToolConfig:                   mapBedrockToolConfig(bfReq.Params),
+		ToolConfig:                   mapBedrockToolConfig(bfReq.Params, traits.cache),
 		AdditionalModelRequestFields: additional,
-	}
-	return input, dropped, nil
+	}, nil
 }
 
 // mapBedrockAdditionalFields maps the neutral params the Converse API only
@@ -271,6 +371,10 @@ func mapBedrockAdditionalFields(ctx context.Context, params *bfschemas.ChatParam
 	}
 	if err := mapper.applyResponseFormat(ctx); err != nil {
 		return nil, err
+	}
+
+	if choice, ok := bedrockToolChoiceField(params.ExtraParams); ok {
+		fields["tool_choice"] = choice
 	}
 
 	if len(fields) == 0 {
@@ -301,6 +405,11 @@ func (m bedrockFieldMapper) applyReasoning(ctx context.Context) error {
 			"fault":   "customer",
 		})
 	}
+	if claudemodel.IsClaude5(m.model) {
+		reasoning := m.params.Reasoning
+		maps.Copy(m.fields, claude5Thinking(m.model, reasoning.Effort, cmp.Or(stringOf(reasoning.Display), "summarized")))
+		return nil
+	}
 	if m.params.Reasoning.MaxTokens != nil {
 		return m.applyExplicitThinkingBudget(ctx)
 	}
@@ -308,8 +417,13 @@ func (m bedrockFieldMapper) applyReasoning(ctx context.Context) error {
 }
 
 // applyExplicitThinkingBudget honors a caller-sent reasoning.max_tokens.
-// The sentinel -1 means "the minimum the provider accepts".
+// The sentinel -1 means "the minimum the provider accepts". Opus 4.7 and later
+// take no budget and think adaptively instead, as bifrost sends them.
 func (m bedrockFieldMapper) applyExplicitThinkingBudget(ctx context.Context) error {
+	if bfanthropic.IsOpus47Plus(m.model) {
+		m.fields["thinking"] = adaptiveThinking(m.model)
+		return nil
+	}
 	budget := *m.params.Reasoning.MaxTokens
 	if budget == -1 {
 		budget = anthropicMinimumThinkingBudget
@@ -321,6 +435,16 @@ func (m bedrockFieldMapper) applyExplicitThinkingBudget(ctx context.Context) err
 	}
 	m.fields["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
 	return nil
+}
+
+// adaptiveThinking lets the model decide how much to think. Opus 4.7 and later
+// leave the reasoning text out unless a summary of it is asked for.
+func adaptiveThinking(model string) map[string]any {
+	thinking := map[string]any{"type": "adaptive"}
+	if bfanthropic.IsOpus47Plus(model) {
+		thinking["display"] = "summarized"
+	}
+	return thinking
 }
 
 // applyThinkingEffort derives the thinking budget from reasoning_effort:
@@ -335,7 +459,7 @@ func (m bedrockFieldMapper) applyThinkingEffort(ctx context.Context) error {
 		return nil
 	}
 	if bfanthropic.SupportsAdaptiveThinking(m.model) {
-		m.fields["thinking"] = map[string]any{"type": "adaptive"}
+		m.fields["thinking"] = adaptiveThinking(m.model)
 		setOutputConfig(m.fields, "effort", bfanthropic.MapBifrostEffortToAnthropic(effort))
 		return nil
 	}
@@ -354,13 +478,27 @@ func (m bedrockFieldMapper) applyThinkingEffort(ctx context.Context) error {
 // applyResponseFormat writes the output_config block for a json_schema
 // request, refusing the families this endpoint cannot enforce it for.
 func (m bedrockFieldMapper) applyResponseFormat(ctx context.Context) error {
-	schema, _, ok := jsonSchemaFromResponseFormat(m.params.ResponseFormat)
+	schema, name, ok := jsonSchemaFromResponseFormat(m.params.ResponseFormat)
 	if !ok {
+		return nil
+	}
+	if bedrockOpenAIStructuredOutputModel(m.model) {
+		// OpenAI models on Converse take the Responses API shape,
+		// text.format. The chat-completions response_format is ignored by
+		// gpt-5.5 and refused by gpt-6 as an unknown parameter.
+		if name == "" {
+			name = "response"
+		}
+		format := map[string]any{"type": "json_schema", "name": name, "schema": schema}
+		if strict, isBool := jsonSchemaStrict(m.params.ResponseFormat); isBool {
+			format["strict"] = strict
+		}
+		m.fields["text"] = map[string]any{"format": format}
 		return nil
 	}
 	if !bfschemas.IsAnthropicModel(m.model) {
 		return herr.New(ctx, domain.ErrUnsupportedParameter, herr.M{
-			"message": fmt.Sprintf("refusing to drop 'response_format' for bedrock/%s: the managed Bedrock endpoint enforces json_schema for Anthropic models only. Remove it, or use an Anthropic model", m.model),
+			"message": fmt.Sprintf("refusing to drop 'response_format' for bedrock/%s: this model does not enforce a json_schema on Bedrock (Anthropic models and OpenAI GPT-5 and later do; gpt-oss does not). Remove it, or use one of those models", m.model),
 			"fault":   "customer",
 		})
 	}
@@ -368,6 +506,23 @@ func (m bedrockFieldMapper) applyResponseFormat(ctx context.Context) error {
 	// so the schema name the caller sent has nowhere to go.
 	setOutputConfig(m.fields, "format", map[string]any{"type": "json_schema", "schema": schema})
 	return nil
+}
+
+// bedrockOpenAIStructuredOutputModel reports whether an OpenAI model on
+// Bedrock enforces a json_schema sent as text.format. gpt-oss answers it
+// with free text around the JSON, so it is not one of them.
+func bedrockOpenAIStructuredOutputModel(model string) bool {
+	return bedrockMantleModel(model) && !strings.Contains(model, "gpt-oss")
+}
+
+// jsonSchemaStrict reads json_schema.strict when the caller set it.
+func jsonSchemaStrict(rf *interface{}) (bool, bool) {
+	js, isMap := responseFormatJSONSchema(rf)
+	if !isMap {
+		return false, false
+	}
+	strict, isBool := js["strict"].(bool)
+	return strict, isBool
 }
 
 // anthropicMinimumThinkingBudget and bedrockDefaultCompletionMaxTokens
@@ -397,14 +552,7 @@ func setOutputConfig(fields map[string]any, key string, value any) {
 // absent response_format or other types (json_object never reaches this
 // mapper: the parameter policy refuses it on the bedrock lane).
 func jsonSchemaFromResponseFormat(rf *interface{}) (schema any, name string, ok bool) {
-	if rf == nil {
-		return nil, "", false
-	}
-	m, isMap := (*rf).(map[string]interface{})
-	if !isMap || m["type"] != "json_schema" {
-		return nil, "", false
-	}
-	js, isMap := m["json_schema"].(map[string]interface{})
+	js, isMap := responseFormatJSONSchema(rf)
 	if !isMap {
 		return nil, "", false
 	}
@@ -416,101 +564,120 @@ func jsonSchemaFromResponseFormat(rf *interface{}) (schema any, name string, ok 
 	return schema, name, true
 }
 
+// responseFormatJSONSchema returns the json_schema object of a json_schema
+// response format.
+func responseFormatJSONSchema(rf *interface{}) (map[string]interface{}, bool) {
+	if rf == nil {
+		return nil, false
+	}
+	m, isMap := (*rf).(map[string]interface{})
+	if !isMap || m["type"] != "json_schema" {
+		return nil, false
+	}
+	js, isMap := m["json_schema"].(map[string]interface{})
+	return js, isMap
+}
+
 // mapBedrockMessages splits the neutral Bifrost message list into Bedrock's
-// system prompt blocks and conversation messages. Bedrock Converse only allows
-// user/assistant roles, so a tool-role message is mapped to a user message
-// carrying a ToolResultBlock.
-func mapBedrockMessages(in []bfschemas.ChatMessage) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
-	var system []brtypes.SystemContentBlock
-	var messages []brtypes.Message
-
+// system prompt blocks and conversation messages.
+//
+// Converse only allows user and assistant roles, and it requires them to
+// alternate. A tool-role message becomes a ToolResultBlock on the user side,
+// and every block that lands on the same side as the message before it joins
+// that message: the results of parallel tool calls answer one assistant turn,
+// so they must sit in one user message (Converse rejects the turn otherwise,
+// "Expected toolResult blocks at messages.N.content"), and user text sent
+// right after them joins that message too. System and developer messages are
+// hoisted to the system prompt wherever they appear, and a message with no
+// content is dropped, which can leave two same-side messages adjacent; they
+// merge the same way. Images lifted out of tool results follow the last result
+// of their turn, before anything the user says next.
+func mapBedrockMessages(ctx context.Context, in []bfschemas.ChatMessage, model converseModel) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
+	conversation := &converseConversation{model: model, attached: newAttachments(ctx, model.toolMedia)}
 	for _, m := range in {
-		switch m.Role {
-		case bfschemas.ChatMessageRoleSystem, bfschemas.ChatMessageRoleDeveloper:
-			for _, text := range messageTexts(m) {
-				system = append(system, &brtypes.SystemContentBlockMemberText{Value: text})
-			}
-
-		case bfschemas.ChatMessageRoleTool:
-			blocks := toolResultBlocks(m)
-			if len(blocks) == 0 {
-				continue
-			}
-			messages = append(messages, brtypes.Message{
-				Role:    brtypes.ConversationRoleUser,
-				Content: blocks,
-			})
-
-		case bfschemas.ChatMessageRoleUser:
-			content := userContentBlocks(m)
-			if len(content) == 0 {
-				continue
-			}
-			messages = append(messages, brtypes.Message{
-				Role:    brtypes.ConversationRoleUser,
-				Content: content,
-			})
-
-		case bfschemas.ChatMessageRoleAssistant:
-			content := assistantContentBlocks(m)
-			if len(content) == 0 {
-				continue
-			}
-			messages = append(messages, brtypes.Message{
-				Role:    brtypes.ConversationRoleAssistant,
-				Content: content,
-			})
-
-		default:
-			return nil, nil, fmt.Errorf("unsupported chat message role %q", m.Role)
+		if err := conversation.add(m); err != nil {
+			return nil, nil, err
 		}
 	}
-
-	return system, messages, nil
+	conversation.flushLifted()
+	textForDocuments(conversation.messages)
+	return conversation.system, conversation.messages, nil
 }
 
-// messageTexts returns the plain-text fragments of a message content
-// (the ContentStr scalar or the text of each text content block).
-func messageTexts(m bfschemas.ChatMessage) []string {
-	if m.Content == nil {
+// converseConversation is the request under construction. lifted holds the
+// attachments that wait for the last tool result of their turn.
+type converseConversation struct {
+	model    converseModel
+	attached *attachments
+	system   []brtypes.SystemContentBlock
+	messages []brtypes.Message
+	lifted   []brtypes.ContentBlock
+}
+
+func (c *converseConversation) add(m bfschemas.ChatMessage) error {
+	switch m.Role {
+	case bfschemas.ChatMessageRoleSystem, bfschemas.ChatMessageRoleDeveloper:
+		c.system = append(c.system, systemContentBlocks(c.attached.asText(m), c.model.cache)...)
 		return nil
+	case bfschemas.ChatMessageRoleTool:
+		result, lifted := toolResultBlocks(m, c.attached, c.model.cache)
+		c.messages = appendConverseTurn(c.messages, brtypes.ConversationRoleUser, result)
+		c.lifted = append(c.lifted, lifted...)
+		return nil
+	default:
+		c.flushLifted()
+		role, content, err := c.turn(m)
+		c.messages = appendConverseTurn(c.messages, role, content)
+		return err
 	}
-	if m.Content.ContentStr != nil {
-		s := *m.Content.ContentStr
-		if s == "" {
-			return nil
-		}
-		return []string{s}
-	}
-	var out []string
-	for _, b := range m.Content.ContentBlocks {
-		if b.Type == bfschemas.ChatContentBlockTypeText && b.Text != nil && *b.Text != "" {
-			out = append(out, *b.Text)
-		}
-	}
-	return out
 }
 
-// userContentBlocks maps a user message's text into Bedrock content blocks.
-func userContentBlocks(m bfschemas.ChatMessage) []brtypes.ContentBlock {
-	var blocks []brtypes.ContentBlock
-	for _, text := range messageTexts(m) {
-		blocks = append(blocks, &brtypes.ContentBlockMemberText{Value: text})
-	}
-	return blocks
+func (c *converseConversation) flushLifted() {
+	c.messages = appendConverseTurn(c.messages, brtypes.ConversationRoleUser, c.lifted)
+	c.lifted = nil
 }
 
-// assistantContentBlocks maps an assistant message's text + tool calls into
-// Bedrock content blocks. Tool call arguments (a JSON string) are parsed into a
-// document so Bedrock receives structured tool input.
-func assistantContentBlocks(m bfschemas.ChatMessage) []brtypes.ContentBlock {
-	var blocks []brtypes.ContentBlock
-	for _, text := range messageTexts(m) {
-		blocks = append(blocks, &brtypes.ContentBlockMemberText{Value: text})
+// turn maps one user or assistant message to the Converse side it lands on
+// and the content blocks it carries there.
+func (c *converseConversation) turn(m bfschemas.ChatMessage) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
+	switch m.Role {
+	case bfschemas.ChatMessageRoleUser:
+		content, err := userContentBlocks(m, c.attached, c.model.cache)
+		return brtypes.ConversationRoleUser, content, err
+	case bfschemas.ChatMessageRoleAssistant:
+		return brtypes.ConversationRoleAssistant, assistantContentBlocks(c.attached.asText(m), c.model.cache), nil
+	default:
+		return "", nil, fmt.Errorf("unsupported chat message role %q", m.Role)
 	}
+}
+
+// appendConverseTurn adds content to the conversation, joining the last
+// message when it is on the same side so the roles keep alternating. Empty
+// content adds nothing.
+func appendConverseTurn(messages []brtypes.Message, role brtypes.ConversationRole, content []brtypes.ContentBlock) []brtypes.Message {
+	if len(content) == 0 {
+		return messages
+	}
+	if last := len(messages) - 1; last >= 0 && messages[last].Role == role {
+		messages[last].Content = append(messages[last].Content, content...)
+		return messages
+	}
+	return append(messages, brtypes.Message{Role: role, Content: content})
+}
+
+// assistantContentBlocks maps an assistant message's signed reasoning, text and
+// tool calls into Bedrock content blocks, in the order Claude wrote them. Tool
+// call arguments (a JSON string) are parsed into a document so Bedrock receives
+// structured tool input.
+func assistantContentBlocks(m bfschemas.ChatMessage, policy converseCache) []brtypes.ContentBlock {
 	if m.ChatAssistantMessage == nil {
-		return blocks
+		return textContentBlocks(m, policy)
 	}
+	var blocks []brtypes.ContentBlock
+	if policy.signedReasoning {
+		blocks = signedReasoningBlocks(m.ReasoningDetails)
+	}
+	blocks = append(blocks, textContentBlocks(m, policy)...)
 	for _, tc := range m.ToolCalls {
 		use := brtypes.ToolUseBlock{
 			Input: brdocument.NewLazyDocument(parseToolArguments(tc.Function.Arguments)),
@@ -524,31 +691,6 @@ func assistantContentBlocks(m bfschemas.ChatMessage) []brtypes.ContentBlock {
 		blocks = append(blocks, &brtypes.ContentBlockMemberToolUse{Value: use})
 	}
 	return blocks
-}
-
-// toolResultBlocks maps a tool-role message into a Bedrock ToolResult content
-// block. The tool call id is read from the embedded ChatToolMessage and the
-// result text from the message content.
-func toolResultBlocks(m bfschemas.ChatMessage) []brtypes.ContentBlock {
-	var toolUseID string
-	if m.ChatToolMessage != nil && m.ToolCallID != nil {
-		toolUseID = *m.ToolCallID
-	}
-	var resultContent []brtypes.ToolResultContentBlock
-	for _, text := range messageTexts(m) {
-		resultContent = append(resultContent, &brtypes.ToolResultContentBlockMemberText{Value: text})
-	}
-	if len(resultContent) == 0 && toolUseID == "" {
-		return nil
-	}
-	return []brtypes.ContentBlock{
-		&brtypes.ContentBlockMemberToolResult{
-			Value: brtypes.ToolResultBlock{
-				ToolUseId: aws.String(toolUseID),
-				Content:   resultContent,
-			},
-		},
-	}
 }
 
 // mapBedrockInferenceConfig maps the neutral chat params to Bedrock's
@@ -592,7 +734,7 @@ func mapBedrockInferenceConfig(params *bfschemas.ChatParameters) *brtypes.Infere
 // tool_choice silently. Model received the synthetic lw_so_* tool with no
 // pin → free to ignore it and reply with text → engine prose-fallback
 // dumped the entire reasoning into the first declared output field.
-func mapBedrockToolConfig(params *bfschemas.ChatParameters) *brtypes.ToolConfiguration {
+func mapBedrockToolConfig(params *bfschemas.ChatParameters, policy converseCache) *brtypes.ToolConfiguration {
 	if params == nil || len(params.Tools) == 0 {
 		return nil
 	}
@@ -612,6 +754,9 @@ func mapBedrockToolConfig(params *bfschemas.ChatParameters) *brtypes.ToolConfigu
 			spec.Description = t.Function.Description
 		}
 		tools = append(tools, &brtypes.ToolMemberToolSpec{Value: spec})
+		if point := bedrockCachePoint(t.CacheControl, policy); point != nil {
+			tools = append(tools, &brtypes.ToolMemberCachePoint{Value: *point})
+		}
 	}
 	if len(tools) == 0 {
 		return nil
@@ -672,6 +817,7 @@ func mapBedrockToolChoice(tc *bfschemas.ChatToolChoice) brtypes.ToolChoice {
 func converseOutputToBifrost(out *bedrockruntime.ConverseOutput, model string) *bfschemas.BifrostChatResponse {
 	var text string
 	var toolCalls []bfschemas.ChatAssistantMessageToolCall
+	assistant := &bfschemas.ChatAssistantMessage{}
 
 	if msg, ok := out.Output.(*brtypes.ConverseOutputMemberMessage); ok {
 		var idx uint16
@@ -682,11 +828,12 @@ func converseOutputToBifrost(out *bedrockruntime.ConverseOutput, model string) *
 			case *brtypes.ContentBlockMemberToolUse:
 				toolCalls = append(toolCalls, bedrockToolUseToToolCall(b.Value, idx))
 				idx++
+			case *brtypes.ContentBlockMemberReasoningContent:
+				addReasoning(assistant, b.Value)
 			}
 		}
 	}
 
-	assistant := &bfschemas.ChatAssistantMessage{}
 	if len(toolCalls) > 0 {
 		assistant.ToolCalls = toolCalls
 	}
@@ -747,43 +894,86 @@ func mapStopReason(reason brtypes.StopReason) string {
 	}
 }
 
-// bedrockUsage maps Bedrock TokenUsage to the gateway's neutral usage struct.
-func bedrockUsage(usage *brtypes.TokenUsage) domain.Usage {
-	if usage == nil {
-		return domain.Usage{}
-	}
-	return domain.Usage{
-		PromptTokens:     int32Value(usage.InputTokens),
-		CompletionTokens: int32Value(usage.OutputTokens),
-		TotalTokens:      int32Value(usage.TotalTokens),
-	}
-}
-
-// bedrockLLMUsage maps Bedrock TokenUsage onto the Bifrost response usage block.
-func bedrockLLMUsage(usage *brtypes.TokenUsage) *bfschemas.BifrostLLMUsage {
-	if usage == nil {
-		return nil
-	}
-	return &bfschemas.BifrostLLMUsage{
-		PromptTokens:     int32Value(usage.InputTokens),
-		CompletionTokens: int32Value(usage.OutputTokens),
-		TotalTokens:      int32Value(usage.TotalTokens),
-	}
-}
-
-// wrapBedrockError surfaces a Bedrock SDK error with the upstream HTTP status
-// when available so the gateway's error envelope mirrors the provider response.
+// wrapBedrockError turns a Bedrock SDK error into the error the gateway
+// surfaces. An error Bedrock answered is forwarded as an UpstreamError under
+// Bedrock's own status and exception name, so a terminal 400
+// (ValidationException) reaches the client as a 400 and is neither retried nor
+// failed over, while a 429 or 5xx stays retryable. A request the SDK refused
+// to send (a required field missing) is a deterministic bad request. Anything
+// else never got an answer and stays a retryable provider_error.
 func wrapBedrockError(ctx context.Context, err error) error {
 	var respErr *smithyhttp.ResponseError
-	if errors.As(err, &respErr) && respErr.Response != nil {
-		return herr.New(ctx, domain.ErrProviderError, herr.M{
-			"status":  respErr.Response.StatusCode,
+	if errors.As(err, &respErr) && respErr.Response != nil && respErr.Response.Response != nil &&
+		respErr.Response.StatusCode > 0 {
+		ue := &domain.UpstreamError{
+			StatusCode: respErr.Response.StatusCode,
+			Message:    err.Error(),
+			Provider:   string(domain.ProviderBedrock),
+			Headers:    forwardableUpstreamHeaders(bedrockResponseHeaders(respErr.Response.Header)),
+		}
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) {
+			ue.ErrorType = apiErr.ErrorCode()
+			ue.ErrorCode = apiErr.ErrorCode()
+			if msg := apiErr.ErrorMessage(); msg != "" {
+				ue.Message = msg
+			}
+		}
+		return ue
+	}
+	var invalid *smithy.InvalidParamsError
+	if errors.As(err, &invalid) {
+		return herr.New(ctx, domain.ErrBadRequest, herr.M{
 			"message": err.Error(),
 		})
 	}
 	return herr.New(ctx, domain.ErrProviderError, herr.M{
 		"message": err.Error(),
 	})
+}
+
+// bedrockStreamError is the error a ConverseStream ends with mid-stream.
+// Bedrock reports these as typed exception events (ThrottlingException,
+// ValidationException, ModelStreamErrorException) on a stream already answered
+// 200. The exception name rides as the error type so the SSE error frame names
+// it, and the status Bedrock gives that exception on a plain call rides as the
+// status so the trace classifies it.
+func bedrockStreamError(err error) error {
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		return fmt.Errorf("bedrock stream error: %w", err)
+	}
+	msg := apiErr.ErrorMessage()
+	if msg == "" {
+		msg = err.Error()
+	}
+	return &domain.UpstreamError{
+		StatusCode: bedrockExceptionStatus[apiErr.ErrorCode()],
+		Message:    msg,
+		ErrorType:  apiErr.ErrorCode(),
+		ErrorCode:  apiErr.ErrorCode(),
+		Provider:   string(domain.ProviderBedrock),
+	}
+}
+
+// bedrockExceptionStatus is the HTTP status Bedrock Runtime answers each
+// ConverseStream exception with when it is not inside a stream.
+var bedrockExceptionStatus = map[string]int{
+	"ValidationException":         http.StatusBadRequest,
+	"ThrottlingException":         http.StatusTooManyRequests,
+	"ServiceUnavailableException": http.StatusServiceUnavailable,
+	"ModelStreamErrorException":   http.StatusFailedDependency,
+	"InternalServerException":     http.StatusInternalServerError,
+}
+
+// bedrockResponseHeaders flattens the HTTP response headers of a Bedrock SDK
+// error for forwardableUpstreamHeaders.
+func bedrockResponseHeaders(header http.Header) map[string]string {
+	out := make(map[string]string, len(header))
+	for k := range header {
+		out[k] = header.Get(k)
+	}
+	return out
 }
 
 // --- stream iterator ---
@@ -807,6 +997,8 @@ type bedrockStreamIterator struct {
 	// index so multi-tool streams keep stable per-call indices in the deltas.
 	toolIndex map[int32]uint16
 	nextTool  uint16
+	// stopped marks that messageStop arrived (stream_end.go).
+	stopped bool
 }
 
 func (it *bedrockStreamIterator) Next(ctx context.Context) bool {
@@ -825,10 +1017,7 @@ func (it *bedrockStreamIterator) Next(ctx context.Context) bool {
 	return true
 }
 
-// nextTyped pulls the next mappable Bedrock event as a typed chat chunk. The
-// translated /v1/messages VPCE lane consumes this seam directly, feeding the
-// chunks through the chat-to-Responses conversion instead of the OpenAI wire
-// shape Next serializes.
+// nextTyped pulls the next mappable Bedrock event as a typed chat chunk.
 func (it *bedrockStreamIterator) nextTyped(ctx context.Context) (*bfschemas.BifrostChatResponse, bool) {
 	if it.done {
 		return nil, false
@@ -841,8 +1030,9 @@ func (it *bedrockStreamIterator) nextTyped(ctx context.Context) (*bfschemas.Bifr
 			return nil, false
 		case event, ok := <-it.stream.Events():
 			if !ok {
+				it.err = endedEarly(ctx, it.stopped)
 				if err := it.stream.Err(); err != nil {
-					it.err = fmt.Errorf("bedrock stream error: %w", err)
+					it.err = bedrockStreamError(err)
 				}
 				it.done = true
 				return nil, false
@@ -895,11 +1085,18 @@ func (it *bedrockStreamIterator) mapEvent(event brtypes.ConverseStreamOutput) (*
 					Arguments: *d.Value.Input,
 				},
 			}), true
+		case *brtypes.ContentBlockDeltaMemberReasoningContent:
+			delta, ok := reasoningDelta(d.Value)
+			if !ok {
+				return nil, false
+			}
+			return it.buildChunk(delta, nil, nil), true
 		default:
 			return nil, false
 		}
 
 	case *brtypes.ConverseStreamOutputMemberMessageStop:
+		it.stopped = true
 		finish := mapStopReason(e.Value.StopReason)
 		return it.chunkWithFinish(finish), true
 
@@ -953,7 +1150,7 @@ func (it *bedrockStreamIterator) usageChunk() *bfschemas.BifrostChatResponse {
 
 // buildChunk assembles a chat.completion.chunk carrying the given delta +
 // optional finish reason + optional usage, matching the bifrost streaming
-// shape. Next serializes it; the typed VPCE messages lane consumes it as-is.
+// shape.
 func (it *bedrockStreamIterator) buildChunk(
 	delta *bfschemas.ChatStreamResponseChoiceDelta,
 	finish *string,
@@ -1064,15 +1261,4 @@ func derefStr(p *string) *string {
 	}
 	v := *p
 	return &v
-}
-
-// usagePtr packs a neutral usage struct back into the int32-pointer shape the
-// Bedrock TokenUsage mapper expects, so the streaming usage chunk reuses the
-// same conversion as the non-streaming path.
-func usagePtr(u domain.Usage) *brtypes.TokenUsage {
-	return &brtypes.TokenUsage{
-		InputTokens:  int32Ptr(u.PromptTokens),
-		OutputTokens: int32Ptr(u.CompletionTokens),
-		TotalTokens:  int32Ptr(u.TotalTokens),
-	}
 }

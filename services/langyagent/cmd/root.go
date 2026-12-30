@@ -65,6 +65,7 @@ func Root(ctx context.Context, _ []string) error {
 	pool, err := workerpool.New(ctx, workerpool.Options{
 		MaxWorkers:       cfg.MaxWorkers,
 		WorkerIdle:       cfg.WorkerIdle(),
+		WorkerMaxAge:     cfg.WorkerMaxAge(),
 		ReadinessTimeout: cfg.ReadinessTimeout(),
 		ReaperInterval:   cfg.ReaperInterval(),
 		SessionsRoot:     cfg.SessionsRoot,
@@ -81,7 +82,8 @@ func Root(ctx context.Context, _ []string) error {
 		// Host-mediated worker telemetry + LLM traffic: workers export OTLP to
 		// this loopback relay keyless and route LLM calls through it; the manager
 		// injects the session key / virtual key on the forwards.
-		OTelRelay: deps.OTelRelay,
+		OTelRelay:  deps.OTelRelay,
+		GithubHost: cfg.GithubHost,
 	})
 	if err != nil {
 		return err
@@ -98,6 +100,7 @@ func Root(ctx context.Context, _ []string) error {
 		// turn's runToken and streams it to the control-plane relay — same shared
 		// secret, no new config. Disabled per-turn when no runToken rides the turn.
 		app.WithFrameRelay(controlplane.NewRelayClient(cfg.InternalSecret)),
+		app.WithTurnLimits(cfg.MaxTurn(), cfg.TurnIdle()),
 	)
 
 	return langyagent.Serve(ctx, application, deps, cfg)

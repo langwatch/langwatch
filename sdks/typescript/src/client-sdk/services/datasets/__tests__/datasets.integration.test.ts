@@ -1,21 +1,12 @@
-/**
- * Integration tests for Dataset TypeScript SDK
- *
- * Tests all CRUD operations for datasets and records with mocked API boundaries (MSW).
- * Corresponds to @integration scenarios in specs/features/dataset-typescript-sdk.feature.
- */
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  beforeEach,
-  afterAll,
-  afterEach,
-} from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+/**
+ * Integration tests for Dataset TypeScript SDK
+ */
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from "vitest";
+
 import { LangWatch } from "@/client-sdk";
+
 import { DatasetNotFoundError, DatasetApiError } from "../errors";
 
 const TEST_ENDPOINT = "http://localhost:5560";
@@ -73,10 +64,15 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API returns a paginated list of 3 datasets", () => {
       beforeEach(() => {
         server.use(
-          http.get(`${TEST_ENDPOINT}/api/dataset`, () => {
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset`, () => {
             return HttpResponse.json({
               data: [
-                datasetMetadata({ id: "d1", name: "ds-1", slug: "ds-1", recordCount: 10 }),
+                datasetMetadata({
+                  id: "d1",
+                  name: "ds-1",
+                  slug: "ds-1",
+                  recordCount: 10,
+                }),
                 datasetMetadata({ id: "d2", name: "ds-2", slug: "ds-2", recordCount: 5 }),
                 datasetMetadata({ id: "d3", name: "ds-3", slug: "ds-3", recordCount: 0 }),
               ],
@@ -122,18 +118,17 @@ describe("Feature: Dataset TypeScript SDK", () => {
       beforeEach(() => {
         capturedBody = null;
         server.use(
-          http.post(`${TEST_ENDPOINT}/api/dataset`, async ({ request }) => {
+          http.post(`${TEST_ENDPOINT}/api/v1/dataset`, async ({ request }) => {
             capturedBody = (await request.json()) as Record<string, unknown>;
-            return HttpResponse.json(
-              datasetMetadata({ name: capturedBody?.name ?? "my-data" }),
-              { status: 201 },
-            );
+            return HttpResponse.json(datasetMetadata({ name: capturedBody?.name ?? "my-data" }), {
+              status: 201,
+            });
           }),
         );
       });
 
       /** @scenario "Create a dataset with name and column types" */
-      it("sends POST /api/dataset with name and columnTypes and returns dataset metadata", async () => {
+      it("sends POST /api/v1/dataset with name and columnTypes and returns dataset metadata", async () => {
         const result = await langwatch.datasets.create({
           name: "my-data",
           columnTypes: [{ name: "input", type: "string" }],
@@ -154,7 +149,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API responds with 409 Conflict for a duplicate slug", () => {
       beforeEach(() => {
         server.use(
-          http.post(`${TEST_ENDPOINT}/api/dataset`, () => {
+          http.post(`${TEST_ENDPOINT}/api/v1/dataset`, () => {
             return HttpResponse.json(
               { error: "Conflict", message: "A dataset with this slug already exists" },
               { status: 409 },
@@ -165,7 +160,9 @@ describe("Feature: Dataset TypeScript SDK", () => {
 
       /** @scenario "Create a dataset propagates conflict error" */
       it("throws a DatasetApiError with status 409", async () => {
-        const error = await langwatch.datasets.create({ name: "existing-name" }).catch((e: unknown) => e);
+        const error = await langwatch.datasets
+          .create({ name: "existing-name" })
+          .catch((e: unknown) => e);
         expect(error).toBeInstanceOf(DatasetApiError);
         expect((error as DatasetApiError).status).toBe(409);
       });
@@ -177,15 +174,19 @@ describe("Feature: Dataset TypeScript SDK", () => {
   describe("get()", () => {
     describe("when the API returns a dataset with 5 records", () => {
       beforeEach(() => {
-        const records = Array.from({ length: 5 }, (_, i) =>
-          recordFixture({ id: `rec-${i}` }),
-        );
+        const records = Array.from({ length: 5 }, (_, i) => recordFixture({ id: `rec-${i}` }));
 
         server.use(
-          http.get(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, () => {
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
             return HttpResponse.json({
-              ...datasetMetadata(),
               data: records,
+              pagination: { page: 1, limit: 16, total: 5, totalPages: 1 },
+            });
+          }),
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset`, () => {
+            return HttpResponse.json({
+              data: [{ ...datasetMetadata(), recordCount: 5 }],
+              pagination: { page: 1, limit: 1000, total: 1, totalPages: 1 },
             });
           }),
         );
@@ -206,7 +207,13 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API responds with 404", () => {
       beforeEach(() => {
         server.use(
-          http.get(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, () => {
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
+            return HttpResponse.json(
+              { error: "Not Found", message: "Dataset not found" },
+              { status: 404 },
+            );
+          }),
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId`, () => {
             return HttpResponse.json(
               { error: "Not Found", message: "Dataset not found" },
               { status: 404 },
@@ -217,9 +224,9 @@ describe("Feature: Dataset TypeScript SDK", () => {
 
       /** @scenario "Get non-existent dataset throws DatasetNotFoundError" */
       it("throws a DatasetNotFoundError", async () => {
-        await expect(
-          langwatch.datasets.get("does-not-exist"),
-        ).rejects.toThrow(DatasetNotFoundError);
+        await expect(langwatch.datasets.get("does-not-exist")).rejects.toThrow(
+          DatasetNotFoundError,
+        );
       });
     });
   });
@@ -235,18 +242,16 @@ describe("Feature: Dataset TypeScript SDK", () => {
         capturedBody = null;
         capturedPath = null;
         server.use(
-          http.patch(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, async ({ request, params }) => {
+          http.patch(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId`, async ({ request, params }) => {
             capturedBody = (await request.json()) as Record<string, unknown>;
             capturedPath = params.slugOrId as string;
-            return HttpResponse.json(
-              datasetMetadata({ name: "new-name", slug: "new-name" }),
-            );
+            return HttpResponse.json(datasetMetadata({ name: "new-name", slug: "new-name" }));
           }),
         );
       });
 
       /** @scenario "Update a dataset name" */
-      it("sends PATCH /api/dataset/my-data with name and returns updated dataset", async () => {
+      it("sends PATCH /api/v1/dataset/my-data with name and returns updated dataset", async () => {
         const result = await langwatch.datasets.update("my-data", { name: "new-name" });
 
         expect(capturedPath).toBe("my-data");
@@ -259,7 +264,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API responds with 404", () => {
       beforeEach(() => {
         server.use(
-          http.patch(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, () => {
+          http.patch(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId`, () => {
             return HttpResponse.json(
               { error: "Not Found", message: "Dataset not found" },
               { status: 404 },
@@ -270,9 +275,9 @@ describe("Feature: Dataset TypeScript SDK", () => {
 
       /** @scenario "Update a non-existent dataset throws DatasetNotFoundError" */
       it("throws a DatasetNotFoundError", async () => {
-        await expect(
-          langwatch.datasets.update("ghost", { name: "x" }),
-        ).rejects.toThrow(DatasetNotFoundError);
+        await expect(langwatch.datasets.update("ghost", { name: "x" })).rejects.toThrow(
+          DatasetNotFoundError,
+        );
       });
     });
   });
@@ -286,7 +291,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
       beforeEach(() => {
         capturedPath = null;
         server.use(
-          http.delete(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, ({ params }) => {
+          http.delete(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId`, ({ params }) => {
             capturedPath = params.slugOrId as string;
             return HttpResponse.json(datasetMetadata({ archivedAt: "2025-06-01T00:00:00Z" }));
           }),
@@ -294,7 +299,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
       });
 
       /** @scenario "Delete dataset sends DELETE and returns archived result" */
-      it("sends DELETE /api/dataset/my-data and returns the archived dataset", async () => {
+      it("sends DELETE /api/v1/dataset/my-data and returns the archived dataset", async () => {
         const result = await langwatch.datasets.delete("my-data");
 
         expect(capturedPath).toBe("my-data");
@@ -306,7 +311,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API responds with 404", () => {
       beforeEach(() => {
         server.use(
-          http.delete(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, () => {
+          http.delete(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId`, () => {
             return HttpResponse.json(
               { error: "Not Found", message: "Dataset not found" },
               { status: 404 },
@@ -317,9 +322,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
 
       /** @scenario "Delete a non-existent dataset throws DatasetNotFoundError" */
       it("throws a DatasetNotFoundError", async () => {
-        await expect(
-          langwatch.datasets.delete("ghost"),
-        ).rejects.toThrow(DatasetNotFoundError);
+        await expect(langwatch.datasets.delete("ghost")).rejects.toThrow(DatasetNotFoundError);
       });
     });
   });
@@ -335,19 +338,19 @@ describe("Feature: Dataset TypeScript SDK", () => {
         capturedBody = null;
         capturedPath = null;
         server.use(
-          http.post(`${TEST_ENDPOINT}/api/dataset/:slugOrId/records`, async ({ request, params }) => {
-            capturedBody = (await request.json()) as Record<string, unknown>;
-            capturedPath = params.slugOrId as string;
-            return HttpResponse.json(
-              { data: [recordFixture()] },
-              { status: 201 },
-            );
-          }),
+          http.post(
+            `${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`,
+            async ({ request, params }) => {
+              capturedBody = (await request.json()) as Record<string, unknown>;
+              capturedPath = params.slugOrId as string;
+              return HttpResponse.json({ data: [recordFixture()] }, { status: 201 });
+            },
+          ),
         );
       });
 
       /** @scenario "Batch create records in a dataset" */
-      it("sends POST /api/dataset/my-data/records with entries and returns created records", async () => {
+      it("sends POST /api/v1/dataset/my-data/records with entries and returns created records", async () => {
         const result = await langwatch.datasets.createRecords("my-data", [
           { input: "hello", output: "world" },
         ]);
@@ -364,7 +367,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API responds with 404", () => {
       beforeEach(() => {
         server.use(
-          http.post(`${TEST_ENDPOINT}/api/dataset/:slugOrId/records`, () => {
+          http.post(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
             return HttpResponse.json(
               { error: "Not Found", message: "Dataset not found" },
               { status: 404 },
@@ -375,9 +378,9 @@ describe("Feature: Dataset TypeScript SDK", () => {
 
       /** @scenario "Batch create records for non-existent dataset throws error" */
       it("throws a DatasetNotFoundError", async () => {
-        await expect(
-          langwatch.datasets.createRecords("ghost", [{ input: "x" }]),
-        ).rejects.toThrow(DatasetNotFoundError);
+        await expect(langwatch.datasets.createRecords("ghost", [{ input: "x" }])).rejects.toThrow(
+          DatasetNotFoundError,
+        );
       });
     });
   });
@@ -396,21 +399,19 @@ describe("Feature: Dataset TypeScript SDK", () => {
         capturedRecordId = null;
         server.use(
           http.patch(
-            `${TEST_ENDPOINT}/api/dataset/:slugOrId/records/:recordId`,
+            `${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records/:recordId`,
             async ({ request, params }) => {
               capturedBody = (await request.json()) as Record<string, unknown>;
               capturedSlug = params.slugOrId as string;
               capturedRecordId = params.recordId as string;
-              return HttpResponse.json(
-                recordFixture({ entry: { input: "updated" } }),
-              );
+              return HttpResponse.json(recordFixture({ entry: { input: "updated" } }));
             },
           ),
         );
       });
 
       /** @scenario "Update a single record" */
-      it("sends PATCH /api/dataset/my-data/records/rec-1 and returns updated record", async () => {
+      it("sends PATCH /api/v1/dataset/my-data/records/rec-1 and returns updated record", async () => {
         const result = await langwatch.datasets.updateRecord("my-data", "rec-1", {
           input: "updated",
         });
@@ -425,15 +426,12 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API responds with 404", () => {
       beforeEach(() => {
         server.use(
-          http.patch(
-            `${TEST_ENDPOINT}/api/dataset/:slugOrId/records/:recordId`,
-            () => {
-              return HttpResponse.json(
-                { error: "Not Found", message: "Dataset not found" },
-                { status: 404 },
-              );
-            },
-          ),
+          http.patch(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records/:recordId`, () => {
+            return HttpResponse.json(
+              { error: "Not Found", message: "Dataset not found" },
+              { status: 404 },
+            );
+          }),
         );
       });
 
@@ -457,20 +455,20 @@ describe("Feature: Dataset TypeScript SDK", () => {
         capturedBody = null;
         capturedPath = null;
         server.use(
-          http.delete(`${TEST_ENDPOINT}/api/dataset/:slugOrId/records`, async ({ request, params }) => {
-            capturedBody = (await request.json()) as Record<string, unknown>;
-            capturedPath = params.slugOrId as string;
-            return HttpResponse.json({ deletedCount: 2 });
-          }),
+          http.delete(
+            `${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`,
+            async ({ request, params }) => {
+              capturedBody = (await request.json()) as Record<string, unknown>;
+              capturedPath = params.slugOrId as string;
+              return HttpResponse.json({ deletedCount: 2 });
+            },
+          ),
         );
       });
 
       /** @scenario "Delete records by IDs" */
-      it("sends DELETE /api/dataset/my-data/records with recordIds and returns deletedCount", async () => {
-        const result = await langwatch.datasets.deleteRecords("my-data", [
-          "rec-1",
-          "rec-2",
-        ]);
+      it("sends DELETE /api/v1/dataset/my-data/records with recordIds and returns deletedCount", async () => {
+        const result = await langwatch.datasets.deleteRecords("my-data", ["rec-1", "rec-2"]);
 
         expect(capturedPath).toBe("my-data");
         expect(capturedBody).toMatchObject({ recordIds: ["rec-1", "rec-2"] });
@@ -481,7 +479,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API responds with 404", () => {
       beforeEach(() => {
         server.use(
-          http.delete(`${TEST_ENDPOINT}/api/dataset/:slugOrId/records`, () => {
+          http.delete(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
             return HttpResponse.json(
               { error: "Not Found", message: "Dataset not found" },
               { status: 404 },
@@ -492,9 +490,9 @@ describe("Feature: Dataset TypeScript SDK", () => {
 
       /** @scenario "Delete records for non-existent dataset throws error" */
       it("throws a DatasetNotFoundError", async () => {
-        await expect(
-          langwatch.datasets.deleteRecords("ghost", ["rec-1"]),
-        ).rejects.toThrow(DatasetNotFoundError);
+        await expect(langwatch.datasets.deleteRecords("ghost", ["rec-1"])).rejects.toThrow(
+          DatasetNotFoundError,
+        );
       });
     });
   });
@@ -505,12 +503,9 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API returns paginated records", () => {
       beforeEach(() => {
         server.use(
-          http.get(`${TEST_ENDPOINT}/api/dataset/:slugOrId/records`, () => {
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
             return HttpResponse.json({
-              data: [
-                recordFixture({ id: "rec-0" }),
-                recordFixture({ id: "rec-1" }),
-              ],
+              data: [recordFixture({ id: "rec-0" }), recordFixture({ id: "rec-1" })],
               pagination: {
                 page: 1,
                 limit: 50,
@@ -541,7 +536,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
     describe("when the API responds with 404", () => {
       beforeEach(() => {
         server.use(
-          http.get(`${TEST_ENDPOINT}/api/dataset/:slugOrId/records`, () => {
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
             return HttpResponse.json(
               { error: "Not Found", message: "Dataset not found" },
               { status: 404 },
@@ -552,9 +547,9 @@ describe("Feature: Dataset TypeScript SDK", () => {
 
       /** @scenario "List records for non-existent dataset throws error" */
       it("throws a DatasetNotFoundError", async () => {
-        await expect(
-          langwatch.datasets.listRecords("does-not-exist"),
-        ).rejects.toThrow(DatasetNotFoundError);
+        await expect(langwatch.datasets.listRecords("does-not-exist")).rejects.toThrow(
+          DatasetNotFoundError,
+        );
       });
     });
 
@@ -564,16 +559,13 @@ describe("Feature: Dataset TypeScript SDK", () => {
       beforeEach(() => {
         capturedUrl = undefined;
         server.use(
-          http.get(
-            `${TEST_ENDPOINT}/api/dataset/:slugOrId/records`,
-            ({ request }) => {
-              capturedUrl = new URL(request.url);
-              return HttpResponse.json({
-                data: [],
-                pagination: { page: 2, limit: 20, total: 0, totalPages: 0 },
-              });
-            },
-          ),
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, ({ request }) => {
+            capturedUrl = new URL(request.url);
+            return HttpResponse.json({
+              data: [],
+              pagination: { page: 2, limit: 20, total: 0, totalPages: 0 },
+            });
+          }),
         );
       });
 
@@ -602,16 +594,13 @@ describe("Feature: Dataset TypeScript SDK", () => {
           capturedContentType = null;
           capturedFormData = null;
           server.use(
-            http.post(
-              `${TEST_ENDPOINT}/api/dataset/:slugOrId/upload`,
-              async ({ request }) => {
-                capturedContentType = request.headers.get("content-type");
-                capturedFormData = await request.formData();
-                return HttpResponse.json({
-                  records: [recordFixture()],
-                });
-              },
-            ),
+            http.post(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/upload`, async ({ request }) => {
+              capturedContentType = request.headers.get("content-type");
+              capturedFormData = await request.formData();
+              return HttpResponse.json({
+                records: [recordFixture()],
+              });
+            }),
           );
         });
 
@@ -633,13 +622,13 @@ describe("Feature: Dataset TypeScript SDK", () => {
       describe("when the API responds with 404 for upload, then accepts create-from-file", () => {
         beforeEach(() => {
           server.use(
-            http.post(`${TEST_ENDPOINT}/api/dataset/:slugOrId/upload`, () => {
+            http.post(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/upload`, () => {
               return HttpResponse.json(
                 { error: "Not Found", message: "Dataset not found" },
                 { status: 404 },
               );
             }),
-            http.post(`${TEST_ENDPOINT}/api/dataset/upload`, async () => {
+            http.post(`${TEST_ENDPOINT}/api/v1/dataset/upload`, async () => {
               return HttpResponse.json({
                 id: "dataset_new",
                 name: "new-data",
@@ -670,62 +659,124 @@ describe("Feature: Dataset TypeScript SDK", () => {
     });
 
     describe("when using replace strategy", () => {
-      describe("when the dataset has existing records", () => {
-        let deleteCallCount = 0;
+      /** A dataset held by the fake server: rows by id, paged like the API. */
+      function useStoredDataset(input: {
+        oldIds: string[];
+        upload: "accept" | "refuse";
+        /** Delete calls that succeed before every later one fails. */
+        deletesBeforeFailure?: number;
+      }) {
+        const rows = new Map(input.oldIds.map((id) => [id, recordFixture({ id })]));
+        const deleted: string[][] = [];
 
-        beforeEach(() => {
-          deleteCallCount = 0;
+        server.use(
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, ({ request }) => {
+            const url = new URL(request.url);
+            const page = Number(url.searchParams.get("page") ?? 1);
+            const limit = Number(url.searchParams.get("limit") ?? 50);
+            const all = [...rows.values()];
+            return HttpResponse.json({
+              data: all.slice((page - 1) * limit, page * limit),
+              pagination: {
+                page,
+                limit,
+                total: all.length,
+                totalPages: Math.ceil(all.length / limit),
+              },
+            });
+          }),
+          http.delete(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, async ({ request }) => {
+            if (deleted.length >= (input.deletesBeforeFailure ?? Infinity)) {
+              return HttpResponse.json({ error: "Internal" }, { status: 500 });
+            }
+            const { recordIds } = (await request.json()) as { recordIds: string[] };
+            deleted.push(recordIds);
+            for (const id of recordIds) rows.delete(id);
+            return HttpResponse.json({ deletedCount: recordIds.length });
+          }),
+          http.post(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/upload`, () => {
+            if (input.upload === "refuse") {
+              return HttpResponse.json(
+                {
+                  error: "column_mismatch",
+                  message: "The file's columns do not match the dataset's columns",
+                },
+                { status: 422 },
+              );
+            }
+            rows.set("rec-new", recordFixture({ id: "rec-new" }));
+            return HttpResponse.json({ datasetId: "dataset_abc123", recordsCreated: 1 });
+          }),
+        );
 
-          server.use(
-            // getDataset returns the dataset
-            http.get(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, () => {
-              return HttpResponse.json({
-                ...datasetMetadata(),
-                data: [],
-              });
-            }),
-            // First listRecords call returns records; second returns empty
-            http.get(`${TEST_ENDPOINT}/api/dataset/:slugOrId/records`, () => {
-              if (deleteCallCount === 0) {
-                return HttpResponse.json({
-                  data: [
-                    recordFixture({ id: "rec-0" }),
-                    recordFixture({ id: "rec-1" }),
-                  ],
-                  pagination: { page: 1, limit: 1000, total: 2, totalPages: 1 },
-                });
-              }
-              return HttpResponse.json({
-                data: [],
-                pagination: { page: 1, limit: 1000, total: 0, totalPages: 0 },
-              });
-            }),
-            // deleteRecords
-            http.delete(`${TEST_ENDPOINT}/api/dataset/:slugOrId/records`, () => {
-              deleteCallCount++;
-              return HttpResponse.json({ deletedCount: 2 });
-            }),
-            // uploadFile after deletion
-            http.post(`${TEST_ENDPOINT}/api/dataset/:slugOrId/upload`, async () => {
-              return HttpResponse.json({
-                records: [recordFixture({ id: "rec-new" })],
-              });
-            }),
-          );
+        return { rowIds: () => [...rows.keys()], deleted };
+      }
+
+      describe("when the server refuses the new file", () => {
+        /** @scenario "Upload with replace strategy keeps the existing records when the file is refused" */
+        it("throws and leaves every existing record in place", async () => {
+          const store = useStoredDataset({ oldIds: ["rec-0", "rec-1"], upload: "refuse" });
+          const file = new File(["id,output\nhello,world"], "data.csv", { type: "text/csv" });
+
+          const error = await langwatch.datasets
+            .upload("my-data", file, { ifExists: "replace" })
+            .catch((e: unknown) => e);
+
+          expect(error).toBeInstanceOf(DatasetApiError);
+          expect((error as DatasetApiError).status).toBe(422);
+          expect(store.deleted).toEqual([]);
+          expect(store.rowIds()).toEqual(["rec-0", "rec-1"]);
         });
+      });
 
-        /** @scenario "Upload with replace strategy deletes records then uploads" */
-        it("deletes all existing records before uploading", async () => {
-          const file = new File(["input,output\nhello,world"], "data.csv", {
-            type: "text/csv",
-          });
+      describe("when the server accepts the new file", () => {
+        /** @scenario "Upload with replace strategy replaces every existing record with the file's rows" */
+        it("leaves only the new rows, across more than one page of old rows", async () => {
+          const oldIds = Array.from({ length: 1001 }, (_, i) => `rec-${i}`);
+          const store = useStoredDataset({ oldIds, upload: "accept" });
+          const file = new File(["input,output\nhello,world"], "data.csv", { type: "text/csv" });
 
           const result = await langwatch.datasets.upload("my-data", file, {
             ifExists: "replace",
           });
 
-          expect(deleteCallCount).toBe(1);
-          expect(result.records).toHaveLength(1);
+          expect(result.recordsCreated).toBe(1);
+          expect(store.rowIds()).toEqual(["rec-new"]);
+        });
+      });
+
+      describe("when removing the old records fails after the upload", () => {
+        /** @scenario "Upload with replace strategy keeps both old and new records when the old ones cannot be removed" */
+        it("throws an error that says both old and new rows are there", async () => {
+          const store = useStoredDataset({
+            oldIds: ["rec-0", "rec-1"],
+            upload: "accept",
+            deletesBeforeFailure: 0,
+          });
+          const file = new File(["input,output\nhello,world"], "data.csv", { type: "text/csv" });
+
+          const error = await langwatch.datasets
+            .upload("my-data", file, { ifExists: "replace" })
+            .catch((e: unknown) => e);
+
+          expect(error).toBeInstanceOf(DatasetApiError);
+          expect((error as DatasetApiError).operation).toBe("replace: remove old records");
+          expect((error as DatasetApiError).status).toBe(500);
+          expect(store.rowIds()).toEqual(["rec-0", "rec-1", "rec-new"]);
+        });
+
+        it("keeps the new rows and the old rows not yet removed when a later batch fails", async () => {
+          const oldIds = Array.from({ length: 2000 }, (_, i) => `rec-${i}`);
+          const store = useStoredDataset({ oldIds, upload: "accept", deletesBeforeFailure: 1 });
+          const file = new File(["input,output\nhello,world"], "data.csv", { type: "text/csv" });
+
+          const error = await langwatch.datasets
+            .upload("my-data", file, { ifExists: "replace" })
+            .catch((e: unknown) => e);
+
+          expect((error as DatasetApiError).operation).toBe("replace: remove old records");
+          expect(store.deleted).toEqual([oldIds.slice(0, 1000)]);
+          expect(store.rowIds()).toEqual([...oldIds.slice(1000), "rec-new"]);
         });
       });
     });
@@ -734,10 +785,10 @@ describe("Feature: Dataset TypeScript SDK", () => {
       describe("when the dataset exists", () => {
         beforeEach(() => {
           server.use(
-            http.get(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, () => {
+            http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
               return HttpResponse.json({
-                ...datasetMetadata(),
                 data: [],
+                pagination: { page: 1, limit: 1, total: 0, totalPages: 0 },
               });
             }),
           );
@@ -747,7 +798,9 @@ describe("Feature: Dataset TypeScript SDK", () => {
         it("throws a DatasetApiError with status 409", async () => {
           const file = new File(["data"], "data.csv", { type: "text/csv" });
 
-          const error = await langwatch.datasets.upload("my-data", file, { ifExists: "error" }).catch((e: unknown) => e);
+          const error = await langwatch.datasets
+            .upload("my-data", file, { ifExists: "error" })
+            .catch((e: unknown) => e);
           expect(error).toBeInstanceOf(DatasetApiError);
           expect((error as DatasetApiError).status).toBe(409);
         });
@@ -756,13 +809,19 @@ describe("Feature: Dataset TypeScript SDK", () => {
       describe("when the dataset does not exist", () => {
         beforeEach(() => {
           server.use(
-            http.get(`${TEST_ENDPOINT}/api/dataset/:slugOrId`, () => {
+            http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
               return HttpResponse.json(
                 { error: "Not Found", message: "Dataset not found" },
                 { status: 404 },
               );
             }),
-            http.post(`${TEST_ENDPOINT}/api/dataset/upload`, async () => {
+            http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId`, () => {
+              return HttpResponse.json(
+                { error: "Not Found", message: "Dataset not found" },
+                { status: 404 },
+              );
+            }),
+            http.post(`${TEST_ENDPOINT}/api/v1/dataset/upload`, async () => {
               return HttpResponse.json({
                 id: "dataset_created",
                 name: "new-data",

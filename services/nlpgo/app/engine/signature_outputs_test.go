@@ -211,55 +211,6 @@ func TestExtractSignatureOutputs_RecoversProseWrappedJSON(t *testing.T) {
 	assert.Equal(t, "weather", got["label"])
 }
 
-func TestStripJSONFence(t *testing.T) {
-	cases := []struct {
-		name string
-		in   string
-		want string
-	}{
-		{"no fence passthrough", `{"a":1}`, `{"a":1}`},
-		{"json tag", "```json\n{\"a\":1}\n```", `{"a":1}`},
-		{"uppercase tag", "```JSON\n{\"a\":1}\n```", `{"a":1}`},
-		{"bare fence", "```\n{\"a\":1}\n```", `{"a":1}`},
-		{"leading whitespace", "  ```json\n{\"a\":1}\n```  ", `{"a":1}`},
-		{"no closing fence", "```json\n{\"a\":1}", `{"a":1}`},
-		// An interior ``` inside a string value (no real closing fence)
-		// must NOT be treated as the closing fence — only a genuine
-		// trailing fence is stripped.
-		{"interior fence not stripped", "```json\n{\"code\":\"a```b\"}", `{"code":"a` + "```" + `b"}`},
-		{"plain text untouched", "just text", "just text"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, stripJSONFence(tc.in))
-		})
-	}
-}
-
-func TestExtractFirstJSONObject(t *testing.T) {
-	cases := []struct {
-		name   string
-		in     string
-		want   string
-		wantOK bool
-	}{
-		{"plain object", `{"a":1}`, `{"a":1}`, true},
-		{"object with prose around", `prefix {"a":1} suffix`, `{"a":1}`, true},
-		{"brace inside string ignored", `{"a":"}"}`, `{"a":"}"}`, true},
-		{"escaped quote inside string", `{"a":"x\"}y"}`, `{"a":"x\"}y"}`, true},
-		{"nested object", `{"a":{"b":2}}`, `{"a":{"b":2}}`, true},
-		{"no object", `just text, no braces`, "", false},
-		{"unbalanced", `{"a":1`, "", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, ok := extractFirstJSONObject(tc.in)
-			assert.Equal(t, tc.wantOK, ok)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
 func TestJSONSchemaForField_ScalarMappings(t *testing.T) {
 	cases := []struct {
 		ft   dsl.FieldType

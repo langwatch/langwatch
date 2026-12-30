@@ -45,6 +45,31 @@ Feature: Guardrails Drawer
     Then the guardrails drawer should show code integration
     And the code should reference "evaluators/pii-check-abc12"
 
+  Scenario: Every snippet language calls the saved evaluator path
+    Given I selected evaluator "PII Check" with slug "pii-check-abc12"
+    When I switch through Python (async), Python, TypeScript, Go and cURL
+    Then every snippet should call "evaluators/pii-check-abc12"
+    And the Go and cURL snippets should post to "/api/evaluations/evaluators/pii-check-abc12/evaluate"
+    Because the evaluate route reads a bare slug as a monitor slug and answers 404 "Evaluator not found"
+
+  # The three scenarios below ride release_online_evaluations_editor (ADR-282).
+  Scenario: The snippets send the variables the evaluator reads
+    Given release_online_evaluations_editor is on
+    And I selected an LLM judge whose prompt names {{output}} and {{order}}
+    When I switch through every snippet language
+    Then every snippet sends "output" and "order"
+
+  Scenario: An evaluator that reads the conversation is sent a thread
+    Given release_online_evaluations_editor is on
+    And I selected an LLM judge whose prompt names {{conversation}}
+    Then every snippet sends the thread's id instead of a conversation
+    And it sends the newest message as "input", because a thread holds only stored messages
+
+  Scenario: A Deterministic evaluator shows why it cannot be a guardrail
+    Given release_online_evaluations_editor is on
+    When I select a Deterministic evaluator
+    Then the drawer says it cannot be a guardrail and shows no code
+
   Scenario: Python code shows async by default
     Given the guardrails code block is displayed
     Then the Python tab should be active by default
@@ -137,16 +162,44 @@ Feature: Guardrails Drawer
     Then the code should use the evaluator ID as fallback
     Or a warning should suggest generating a slug
 
+  @unit
+  Scenario: Variables get names each language accepts
+    Given an evaluator that reads "class", and two variables that would share a name
+    When the code is shown in Python, TypeScript or Go
+    Then each variable has its own parameter name that the language accepts
+    And the request still sends the variables under their own names
+
+  @unit
+  Scenario: The snippets read a judge that is written as messages
+    Given a judge whose settings hold both messages and a prompt
+    When the code is shown
+    Then it sends the variables the messages name, not the prompt's
+    And it sends the thread's id when the messages name {{conversation}}
+
+  @unit
+  Scenario: The snippets send the newest message beside the thread
+    Given a judge whose prompt names {{conversation}}
+    When the code is shown
+    Then it sends "input" beside the thread's id
+    And it adds no "input" when the prompt already names {{input}} or {{output}}
+
+  @unit
+  Scenario: The Go and curl examples treat an error status as an error, not a failed guardrail
+    Given the guardrail code in Go or curl, in the guardrails drawer or the evaluator's manual integration
+    When LangWatch answers with an error status (4xx or 5xx), such as 504 evaluation_response_timeout
+    Then the Go example returns an error with the status before it reads passed
+    And the curl example exits with an error and prints the answer
+
   Scenario: API key placeholder in code
     Given the guardrails code block is displayed
     Then the code should include a placeholder for the API key
     And it should reference the environment variable LANGWATCH_API_KEY
 
-  @unimplemented
   Scenario: Project-specific API endpoint
     Given my project has a custom API endpoint
     When the code block is displayed
     Then the endpoint in curl should reflect the project settings
+    And the code is drawn with Shiki highlighting in the shared code window
 
   @unimplemented
   Scenario: Show evaluator description in drawer

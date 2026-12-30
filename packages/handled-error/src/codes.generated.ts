@@ -103,6 +103,62 @@ export const goErrorCodes = {
    */
   config_invalid: { service: "config" },
   /**
+   * ErrConnectCredentialPending — means the license authenticated but its
+   * managed key is still being provisioned. It is not a refusal: a retry a few
+   * seconds later succeeds, so the gateway never remembers it.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  connect_credential_pending: { service: "aigateway", httpStatus: 503 },
+  /**
+   * ErrConnectInstanceRequired — means a license token arrived without the
+   * X-LangWatch-Instance header. A license is bound to one install, so the
+   * token alone identifies nothing.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  connect_instance_required: { service: "aigateway", httpStatus: 400 },
+  /**
+   * ErrConnectLicenseExpired — means the license term ended. A renewed license
+   * opens hosted services again.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  connect_license_expired: { service: "aigateway", httpStatus: 403 },
+  /**
+   * ErrConnectLicenseNotRegistered — means the license behind the token is not
+   * in the registry, or is recorded there without a customer. The install's
+   * operator has to contact LangWatch; retrying changes nothing.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  connect_license_not_registered: { service: "aigateway", httpStatus: 401 },
+  /**
+   * ErrConnectLicenseRevoked — means the license was revoked or replaced. The
+   * install keeps working offline on the license it holds, but hosted services
+   * are closed to it for good.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  connect_license_revoked: { service: "aigateway", httpStatus: 403 },
+  /**
+   * ErrConnectServiceNotEntitled — means the license authenticated but does
+   * not include the hosted service the call needs. Distinct from every refusal
+   * above: the license is live and its other services keep working, so the fix
+   * is a change to the contract rather than to the install.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  connect_service_not_entitled: { service: "aigateway", httpStatus: 403 },
+  /**
+   * ErrConnectWrongInstance — means the license is bound to another install.
+   * Either the token leaked, or the install was rebuilt and an operator has to
+   * reset the binding.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  connect_wrong_instance: { service: "aigateway", httpStatus: 403 },
+  /**
    * ErrConversationBusy — signals a second concurrent turn for a conversation
    * whose single-stream agent session is already answering. The control plane
    * shows a "still answering — wait" notice. Maps to 409.
@@ -128,6 +184,22 @@ export const goErrorCodes = {
    * @source services/langyagent/domain/errors.go
    */
   credentials_required: { service: "langyagent", httpStatus: 428 },
+  /**
+   * ErrCreditsExhausted — means nobody pays for a LangWatch models call and
+   * the organization's prepaid credits are spent, expired or stopped
+   * (ADR-252).
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  credits_exhausted: { service: "aigateway", httpStatus: 402 },
+  /**
+   * ErrCreditsRequired — means nobody pays for a LangWatch models call and the
+   * organization never bought prepaid credits (ADR-252). 402 like
+   * budget_exceeded, and the customer's to fix by buying credits.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  credits_required: { service: "aigateway", httpStatus: 402 },
   /**
    * ErrEndUserRequired — A per-end-user budget template is active on this key
    * and the request carried no end-user id: fail closed, a cap evadable by
@@ -157,6 +229,14 @@ export const goErrorCodes = {
    * @source services/aigateway/domain/errors.go
    */
   guardrail_upstream_unavailable: { service: "aigateway", httpStatus: 503 },
+  /**
+   * ErrHostedServiceUnavailable — means the gateway could not get an answer
+   * from the control plane for a hosted-service call. A LangWatch models call
+   * that timed out may still have been charged; its message says so.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  hosted_service_unavailable: { service: "aigateway", httpStatus: 503 },
   /**
    * ErrIdleTimeout — signals the SSE stream went silent past
    * NLPGO_ENGINE_STREAM_IDLE_TIMEOUT_SECONDS and the engine closed the
@@ -204,6 +284,13 @@ export const goErrorCodes = {
    */
   invalid_dataset: { service: "nlpgo", httpStatus: 400 },
   /**
+   * ErrInvalidImages — signals a turn whose attached images break the limits
+   * in turnimage.go (count, media type, base64 payload, size).
+   *
+   * @source services/langyagent/domain/errors.go
+   */
+  invalid_images: { service: "langyagent", httpStatus: 422 },
+  /**
    * ErrInvalidWorkflow — signals a malformed workflow JSON (cycles, unknown
    * node ids on edges, column-length mismatches in a dataset).
    *
@@ -214,9 +301,36 @@ export const goErrorCodes = {
    * ErrJSONPathNoMatch — signals an HTTP block's output_path matched no
    * element of the upstream response.
    *
+   * Also produced as a workflow NodeError type, so this one entry is the copy
+   * for both the HTTP failure and the node error event. Its node sites are
+   * among the @source files below.
+   *
+   * @source services/nlpgo/app/engine/engine.go
    * @source services/nlpgo/domain/errors.go
    */
   jsonpath_no_match: { service: "nlpgo", httpStatus: 422 },
+  /**
+   * ErrProviderKeyRejected — marks a key the provider refused on a status
+   * other than 401 or 403.
+   *
+   * @source services/langyagent/adapters/otelrelay/llmproxy.go
+   */
+  llm_provider_key_rejected: { service: "langyagent" },
+  /**
+   * ErrProviderModelRetired — marks a model the provider retired (Bedrock's
+   * 404 "reached the end of its life"): another model fixes it, a retry never
+   * does.
+   *
+   * @source services/langyagent/adapters/otelrelay/llmproxy.go
+   */
+  llm_provider_model_retired: { service: "langyagent" },
+  /**
+   * ErrProviderOutOfCredit — marks a provider account with no credit or quota
+   * left.
+   *
+   * @source services/langyagent/adapters/otelrelay/llmproxy.go
+   */
+  llm_provider_out_of_credit: { service: "langyagent" },
   /**
    * llmUpstreamErrorCode — marks a failed mediated LLM call whose response
    * body was NOT the gateway's typed herr envelope — a provider-native error
@@ -301,6 +415,14 @@ export const goErrorCodes = {
    */
   not_found: { service: "nlpgo", httpStatus: 404 },
   /**
+   * ErrOperationUnsupported — means the named model is not answered on this
+   * route, or a LangWatch models call asked for what it does not support yet:
+   * streaming System One, or an Idempotency-Key.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  operation_unsupported: { service: "aigateway", httpStatus: 400 },
+  /**
    * CodePayloadTooLarge
    *
    * Also declared by aigateway (ErrPayloadTooLarge).
@@ -310,17 +432,35 @@ export const goErrorCodes = {
    */
   payload_too_large: { service: "rpc", httpStatus: 413 },
   /**
+   * ErrPermissionDenied — means the key lacks the permission the call needs.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  permission_denied: { service: "aigateway", httpStatus: 403 },
+  /**
    * ErrPolicyViolation
    *
    * @source services/aigateway/domain/errors.go
    */
   policy_violation: { service: "aigateway", httpStatus: 403 },
   /**
+   * ErrProjectRequired — means a LangWatch key reaches more than one project,
+   * so no single project's models key can answer for it.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  project_required: { service: "aigateway", httpStatus: 400 },
+  /**
    * ErrProviderConfigInvalid — means the provider slot is configured in a way
    * that cannot serve THIS request: no key declares the requested model, a
    * deployment map is missing, or the provider does not implement the
    * operation. Terminal, and the remediation is in the customer's model
    * provider settings rather than in the request.
+   *
+   * The answer carries a "problem" in its meta, one of the ConfigProblem*
+   * values below, naming which of those it was. The copy the customer reads is
+   * chosen from it, because "add your API key" and "add a deployment mapping"
+   * are different instructions.
    *
    * @source services/aigateway/domain/errors.go
    */
@@ -504,6 +644,15 @@ export const goErrorCodes = {
    */
   virtual_key_revoked: { service: "aigateway", httpStatus: 403 },
   /**
+   * ErrVoiceBrokerUnavailable — means this gateway cannot take another
+   * brokered call right now: it is draining, or it already supervises as many
+   * calls as it is configured to hold. Nothing was booked and nothing was
+   * created.
+   *
+   * @source services/aigateway/domain/voice_broker.go
+   */
+  voice_broker_unavailable: { service: "aigateway", httpStatus: 503 },
+  /**
    * ErrWorkerNotReady — signals a freshly spawned worker did not become ready
    * within LANGY_READINESS_TIMEOUT_MS.
    *
@@ -563,6 +712,10 @@ export const nodeErrorCodes = {
   /**
    * @source services/nlpgo/app/engine/engine.go
    */
+  code_runner_busy: { service: "nlpgo" },
+  /**
+   * @source services/nlpgo/app/engine/engine.go
+   */
   code_runner_error: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
@@ -570,7 +723,6 @@ export const nodeErrorCodes = {
   code_runner_unavailable: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
-   * @source services/nlpgo/app/engine/evaluation.go
    * @source services/nlpgo/app/engine/stream.go
    */
   context_canceled: { service: "nlpgo" },
@@ -598,6 +750,10 @@ export const nodeErrorCodes = {
    * @source services/nlpgo/app/engine/evaluation.go
    */
   engine_error: { service: "nlpgo" },
+  /**
+   * @source services/nlpgo/app/engine/evaluation.go
+   */
+  evaluation_results_not_saved: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
    */

@@ -1,0 +1,213 @@
+/**
+ * The PII evaluator's text, settings and result on the PII model (ADR-213), shaped as langevals'
+ * Presidio evaluator shaped them.
+ * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
+ */
+import {
+  PII_CHECK_REFUSAL_TEXTS,
+  PII_PRICE_SETTINGS_PATH,
+  type PiiCheckRefusal,
+  type PiiEvaluationAccess,
+  type PiiEvaluationFailure,
+  type PiiEvaluationOnModel,
+} from "@langwatch/data-privacy-contract";
+import { convertTo } from "@langwatch/dataset-contract";
+import {
+  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+  type EvaluatorUnavailability,
+  PII_CHECKS_MAXIMUM_MAIL,
+} from "@langwatch/evaluation-contract";
+import {
+  AVAILABLE_EVALUATORS,
+  PII_DETECTION_EVALUATOR,
+  piiEntitySwitchesOf,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
+
+import { NOT_RUN_SKIP_REASONS } from "./evaluation-backfill.rules.ts";
+import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
+
+/** The threshold langevals' Presidio evaluator defaults to. */
+const DEFAULT_MIN_THRESHOLD = 0.5;
+
+const PII_SETTINGS = AVAILABLE_EVALUATORS[PII_DETECTION_EVALUATOR]?.settings;
+const thresholdDefault: unknown = PII_SETTINGS?.min_threshold?.default;
+const DEFAULT_THRESHOLD =
+  typeof thresholdDefault === "number" ? thresholdDefault : DEFAULT_MIN_THRESHOLD;
+
+/** The input and output joined as langevals joins them; empty when both are. */
+export function piiEvaluationTextOf(data: Record<string, unknown>): string {
+  const input = convertTo(data.input, "string") ?? "";
+  const output = convertTo(data.output, "string") ?? "";
+  return `${input}\n\n${output}`.trim();
+}
+
+/** The entities switched on, read by {@link piiEntitySwitchesOf}, and a finding's threshold. */
+export function piiEvaluationSettingsOf(settings: Record<string, unknown> | undefined): {
+  entities: string[];
+  minThreshold: number;
+} {
+  const entities = piiEntitySwitchesOf(settings?.entities);
+  const threshold = settings?.min_threshold;
+  return {
+    entities: Object.keys(entities).filter((name) => entities[name]),
+    minThreshold: typeof threshold === "number" ? threshold : DEFAULT_THRESHOLD,
+  };
+}
+
+/** The model's answer as the PII evaluator's result, each finding named by its typed marker. */
+export function piiEvaluationResultOf({
+  answer,
+  minThreshold,
+}: {
+  answer: Extract<PiiEvaluationOnModel, { kind: "answered" }>;
+  minThreshold: number;
+}): SingleEvaluationResult {
+  const findings = answer.findings.filter((finding) => finding.score >= minThreshold);
+  const named = findings.map(
+    (finding) => `[${finding.entity_type}] (likelihood: ${finding.score})`,
+  );
+  return {
+    status: "processed",
+    score: findings.length,
+    passed: findings.length === 0,
+    details: findings.length === 0 ? null : `PII detected: ${named.join(", ")}`,
+    raw_response: { results: findings, anonymized: answer.anonymized },
+    ...(answer.priceUsd !== undefined && {
+      cost: { currency: "USD", amount: answer.priceUsd },
+    }),
+  };
+}
+
+/** Why a model that is set up gave no answer. */
+type PiiModelFailure = Exclude<PiiEvaluationFailure, "not_configured">;
+
+/** What each failure tells the reader of the evaluation. */
+const FAILURE_DETAILS: Readonly<Record<PiiModelFailure, string>> = {
+  busy: "the PII model has too many long texts waiting, try again shortly",
+  breaker_open: "the PII model is unavailable, try again shortly",
+  timeout: "the PII model did not answer before the evaluation deadline",
+  throttled: "the PII model is throttled, try again shortly",
+  error: "the PII model call failed",
+  routing_error: "the organization's plan could not be read",
+};
+
+/** A check the model did not answer, as an error result: never a Presidio one (ADR-213). */
+export function piiEvaluationErrorOf(reason: PiiModelFailure): SingleEvaluationResult {
+  return {
+    status: "error",
+    error_type: `pii_model_${reason}`,
+    details: `PII detection could not run: ${FAILURE_DETAILS[reason]}.`,
+    traceback: [],
+  };
+}
+
+/** A check on a server with no PII model, which cannot run at all: skipped, never an error. */
+const PII_MODEL_MISSING_RESULT = {
+  status: "skipped",
+  details: "PII detection did not check this text: the PII model is not set up on this server.",
+  reason: NOT_RUN_SKIP_REASONS.piiModelNotConfigured,
+} as const satisfies CausedEvaluationResult;
+
+/** A guardrail that is not paid for: skipped with the reason, its text goes through unchecked. */
+export function piiNotPaidResultOf({ message }: { message: string }): CausedEvaluationResult {
+  return { status: "skipped", details: message, reason: NOT_RUN_SKIP_REASONS.piiPlanRequired };
+}
+
+/** The reason a check with no payer is stored with: none of them was judged. */
+const REFUSAL_SKIP_REASONS: Readonly<Record<PiiCheckRefusal, string>> = {
+  price_not_accepted: NOT_RUN_SKIP_REASONS.piiPriceNotAccepted,
+  not_chargeable: NOT_RUN_SKIP_REASONS.piiNotChargeable,
+  plan_required: NOT_RUN_SKIP_REASONS.piiPlanRequired,
+  monthly_maximum_reached: EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+};
+
+/** A check with no payer: skipped with why. */
+function piiRefusedResultOf(reason: PiiCheckRefusal): CausedEvaluationResult {
+  return {
+    status: "skipped",
+    details: PII_CHECK_REFUSAL_TEXTS[reason],
+    reason: REFUSAL_SKIP_REASONS[reason],
+  };
+}
+
+/** The evaluation result of any answer, or of why there is none. */
+export function piiEvaluationResultOfAnswer({
+  answer,
+  minThreshold,
+}: {
+  answer: PiiEvaluationOnModel;
+  minThreshold: number;
+}): SingleEvaluationResult {
+  if (answer.kind === "answered") return piiEvaluationResultOf({ answer, minThreshold });
+  if (answer.kind === "not_paid") return piiRefusedResultOf(answer.reason);
+  return answer.reason === "not_configured"
+    ? PII_MODEL_MISSING_RESULT
+    : piiEvaluationErrorOf(answer.reason);
+}
+
+const PII_CHECKS_MAIL = "mailto:support@langwatch.ai?subject=Turn%20on%20PII%20checks";
+
+const CLOUD_PLAN_REQUIRED: EvaluatorUnavailability = {
+  reason: "PII detection needs a paid plan.",
+  howToEnable: "Upgrade your plan to use it.",
+  upgrade: true,
+};
+
+/** What the picker says about each reason a check has no payer. */
+const NOT_PAID_AVAILABILITY: Readonly<Record<PiiCheckRefusal, EvaluatorUnavailability>> = {
+  price_not_accepted: {
+    reason: "PII checks are a paid feature on this plan.",
+    howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+    link: { label: "Open Data privacy", href: PII_PRICE_SETTINGS_PATH },
+  },
+  not_chargeable: {
+    reason: "PII checks are a paid feature, and we cannot charge for them on this plan yet.",
+    howToEnable: "Contact us to turn them on.",
+    link: { label: "Contact us", href: PII_CHECKS_MAIL },
+  },
+  plan_required: CLOUD_PLAN_REQUIRED,
+  monthly_maximum_reached: {
+    reason: "This month's maximum for PII checks is reached.",
+    howToEnable: "Checks run again next month (UTC). Contact us to raise the maximum.",
+    link: { label: "Contact us", href: PII_CHECKS_MAXIMUM_MAIL },
+  },
+};
+
+/** An empty input and output: nothing to look for, so a pass with no call. */
+export const PII_EVALUATION_EMPTY_RESULT: SingleEvaluationResult = {
+  status: "processed",
+  score: 0,
+  passed: true,
+  details: null,
+  raw_response: { results: [], anonymized: "" },
+  cost: { currency: "USD", amount: 0 },
+};
+
+/** Whether the picker can offer the PII evaluator to this organization, and why not when not. */
+export function piiEvaluatorAvailabilityOf(
+  access: PiiEvaluationAccess,
+): Readonly<{ unavailable?: EvaluatorUnavailability }> {
+  if (access.kind === "plan_required") {
+    const unavailable = access.selfHosted
+      ? {
+          reason: "PII detection needs an Enterprise licence.",
+          howToEnable: "Add an Enterprise licence to this server to use it.",
+          upgrade: true,
+        }
+      : CLOUD_PLAN_REQUIRED;
+    return { unavailable };
+  }
+  if (access.kind === "not_paid") return { unavailable: NOT_PAID_AVAILABILITY[access.reason] };
+  if (access.kind === "not_configured") {
+    return {
+      unavailable: {
+        reason:
+          "PII detection runs on the LangWatch PII model, which is not set up on this server.",
+        howToEnable:
+          "Set PII_REDACTION_MODEL_ENDPOINT to the model's address and restart LangWatch.",
+      },
+    };
+  }
+  return {};
+}

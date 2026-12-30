@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The machine-wide check queue (specs/setup/check-slots.feature). Whole-repo
-// checks — a tsgo typecheck, a biome lint — saturate the machine on purpose,
+// checks — a tsgo typecheck, a whole-tree lint — saturate the machine on purpose,
 // and several worktrees' worth at once is what makes a laptop unusable. The
 // queue used to live only in dev/scripts/check-queue.mjs; the decisions now
-// live here so `haven slot run` (and `haven typecheck`) gate against the same
+// live here so `haven machine slot run` (and `haven machine typecheck`) gate against the same
 // counter with the same rules, and the JS wrapper delegates to haven when the
 // binary is installed.
 
@@ -27,6 +28,8 @@ type CheckEnv struct {
 	CheckSlots string // CHECK_SLOTS
 	CI         string // CI
 	Claudecode string // CLAUDECODE, set in every shell an agent runs
+	// TestWorkers is HAVEN_TEST_WORKERS as haven resolves it (env, .env, settings).
+	TestWorkers string
 	// HeldByQueue reports that CHECK_QUEUE_HELD names a live ancestor of this
 	// process that is itself one of the queue's wrappers: the queue spawned the
 	// run and already counted it. The caller resolves it, because the domain
@@ -39,37 +42,6 @@ type CheckMachine struct {
 	TotalRAMBytes uint64
 	NumCPU        int
 	Pressure      Pressure
-}
-
-// ResolveCheckPressure reads the CHECK_PRESSURE override, falling back to what
-// the machine measured. The override exists for two reasons that are really
-// one: tests need a deterministic level, and an operator who knows better than
-// the heuristic (a machine that is about to get busy, or one whose swap is
-// disabled for a good reason) needs the same lever. A value that is not one of
-// the three level names falls back to the measurement, exactly like a
-// CHECK_SLOTS typo: a misspelling must not change the policy.
-//
-// CI reads green whatever the machine says. The queue already stands down
-// there, and the same reasoning retires the pressure policy with it: a runner
-// runs one job and nobody is typing on it, so halving its cores buys back an
-// interactive machine that does not exist and only makes the job slower. A
-// swap figure read inside a container describes the host, not this job. The
-// level is measured on macOS only, so today CI is green by accident of the
-// runner's kernel on a Linux runner and by this rule everywhere; the rule is
-// what makes "CI is unaffected" true rather than lucky.
-func ResolveCheckPressure(override string, measured Pressure, ci string) Pressure {
-	switch strings.ToLower(strings.TrimSpace(override)) {
-	case "green":
-		return Green
-	case "amber":
-		return Amber
-	case "red":
-		return Red
-	}
-	if isTruthyEnv(ci) {
-		return Green
-	}
-	return measured
 }
 
 // isTruthyEnv reads the CI convention: the variable is set to something that
@@ -183,19 +155,166 @@ func CheckGoMemLimit(totalRAMBytes uint64, existing string, pressure Pressure) s
 }
 
 // CheckGoMaxProcs is the parallelism the queue grants the Go-runtime tools it
-// wraps. On a green machine it grants nothing: an empty string means "do not
-// set it" and the tool uses every core, which is the right spend for one run
-// on an idle machine. Under pressure it halves the cores, never below two:
-// eleven runnable threads on a machine that has to page every allocation in
-// is eleven threads taking page faults, and half of them buys back an
-// interactive machine for a modest wall-clock cost. An operator's explicit
-// GOMAXPROCS always wins, whatever the level.
-func CheckGoMaxProcs(numCPU int, existing string, pressure Pressure) string {
+// wraps: the units the run holds, on every machine (D2 in
+// dev/docs/plans/haven-exec-policy.md). A run counted as two units that
+// spreads over every core makes the budget a lie. An operator's explicit
+// GOMAXPROCS always wins.
+func CheckGoMaxProcs(units int, existing string) string {
 	if existing != "" {
 		return existing
 	}
-	if pressure == Green {
-		return ""
+	return strconv.Itoa(max(1, units))
+}
+
+// SlotClass names the kind of run on the check budget; each class has a weight
+// in core units (dev/docs/plans/haven-exec-policy.md, section 4).
+type SlotClass string
+
+const (
+	// ClassCheck is a run that names no class: one whole-repo check, as before.
+	ClassCheck SlotClass = "check"
+	// ClassTypecheck is a tsc run (two units).
+	ClassTypecheck SlotClass = "typecheck"
+	// ClassTest is a Vitest run (its worker count in units).
+	ClassTest SlotClass = "test"
+	// ClassLint is an oxlint or tsgolint run (two units).
+	ClassLint SlotClass = "lint"
+	// ClassBuild is a vite or build:types run (two units).
+	ClassBuild SlotClass = "build"
+)
+
+// ParseSlotClass reads --class; empty is ClassCheck.
+func ParseSlotClass(raw string) (SlotClass, error) {
+	switch class := SlotClass(strings.ToLower(strings.TrimSpace(raw))); class {
+	case "", ClassCheck:
+		return ClassCheck, nil
+	case ClassTypecheck, ClassTest, ClassLint, ClassBuild:
+		return class, nil
 	}
-	return strconv.Itoa(max(2, numCPU/2))
+	return "", fmt.Errorf("--class %q: want typecheck, test, lint or build", raw)
+}
+
+const (
+	// checkUnitsPerCheck is the weight of one check: typecheck, lint, build and
+	// a run with no class all take two cores.
+	checkUnitsPerCheck = 2
+	// testUnitsMax caps a test run's weight, whatever its worker count.
+	testUnitsMax = 4
+	// checkCoresReserved stay with the person at the keyboard.
+	checkCoresReserved = 2
+	// checkRAMPerUnit keeps a unit's memory share the same as a check's half.
+	checkRAMPerUnit = checkRAMPerRun / checkUnitsPerCheck
+)
+
+// SlotWeight is how many core units a run of class takes: a test run takes its
+// Vitest worker count (two unless VITEST_MAX_WORKERS says otherwise, at most
+// four), every other class takes one check's two.
+func SlotWeight(class SlotClass, vitestMaxWorkers string) int {
+	if class != ClassTest {
+		return checkUnitsPerCheck
+	}
+	workers, err := strconv.Atoi(strings.TrimSpace(vitestMaxWorkers))
+	if err != nil || workers < 1 {
+		return checkUnitsPerCheck
+	}
+	return min(workers, testUnitsMax)
+}
+
+// CheckVitestWorkers is VITEST_MAX_WORKERS for a run holding units: a test run
+// gets its units, and an operator's value only up to them, so a red budget
+// never runs four workers on two units. Other classes keep what they had.
+func CheckVitestWorkers(class SlotClass, units int, existing string) string {
+	if class != ClassTest {
+		return existing
+	}
+	units = max(1, units)
+	if asked, err := strconv.Atoi(strings.TrimSpace(existing)); err == nil && asked >= 1 {
+		return strconv.Itoa(min(asked, units))
+	}
+	return strconv.Itoa(units)
+}
+
+// UnitsPerCheck is the weight of one check that names no class, and of each
+// run the gate and `haven machine typecheck` admit.
+const UnitsPerCheck = checkUnitsPerCheck
+
+// SlotClaim is who holds part of the check budget: written into each lock file
+// a run holds and into its waiter and holder records, so explain and status can
+// name the class, units, worktree and pid behind every unit.
+type SlotClaim struct {
+	PID       int       `json:"pid"`
+	Class     string    `json:"class"`
+	Units     int       `json:"units"`
+	Worktree  string    `json:"worktree,omitempty"`
+	Label     string    `json:"label,omitempty"`
+	StartedAt time.Time `json:"startedAt"`
+}
+
+// ResolveCheckUnits is the machine-wide budget in core units, ADR-090's one
+// counter (D1). It follows ResolveCheckSlots for an explicit CHECK_SLOTS, the
+// gate-off and CI, one check being two units; derived, it is the cores less two
+// (bounded by memory) when green, half under amber, a quarter under red, and
+// never below one check.
+func ResolveCheckUnits(machine CheckMachine, env CheckEnv) (int, string) {
+	slots, source := ResolveCheckSlots(machine, env)
+	if source != "machine" && source != "pressure" {
+		return slots * checkUnitsPerCheck, source
+	}
+	green := min(machine.NumCPU-checkCoresReserved, int(machine.TotalRAMBytes/checkRAMPerUnit))
+	switch machine.Pressure {
+	case Amber:
+		return max(checkUnitsPerCheck, green/2), source
+	case Red:
+		return max(checkUnitsPerCheck, green/4), source
+	default:
+		return max(checkUnitsPerCheck, green), source
+	}
+}
+
+// QueueTieWindow is how much earlier a same-priority waiter must have queued to
+// be served first: one poll tick, inside which arrivals race as before.
+const QueueTieWindow = 100 * time.Millisecond
+
+// UnitRoom is the part of the check budget a run may take units from.
+type UnitRoom struct {
+	// Budget is how many units exist for this run.
+	Budget int
+	// Reserved is how many of the lowest ones are kept for an earlier run.
+	Reserved int
+	// MachineWide counts every held unit against Budget, those above it too: the
+	// machine has less room than when their holders started.
+	MachineWide bool
+}
+
+// QueueRoom is what a queued run may try for on this tick.
+type QueueRoom struct {
+	// Yield means nothing: an earlier run has to go first.
+	Yield bool
+	// Reserved is how many of the lowest units are kept for an earlier run whose
+	// own budget is smaller, so it can start as soon as those come free.
+	Reserved int
+}
+
+// RoomBehind is the room self has given everyone else in the queue. A run waits
+// for each one ahead of it, except for one held to a smaller budget of its own:
+// units above that budget are no use to it, so self may take them.
+func RoomBehind(self WaiterState, others []WaiterState) QueueRoom {
+	var room QueueRoom
+	for _, other := range others {
+		if !goesFirst(other, self) {
+			continue
+		}
+		if !other.leavesRoomFor(self) {
+			return QueueRoom{Yield: true}
+		}
+		room.Reserved = max(room.Reserved, other.Budget)
+	}
+	return room
+}
+
+// goesFirst reports that other is ahead of self: a higher priority, or the same
+// one and queued first, which stops small runs starving a big one at the head.
+func goesFirst(other, self WaiterState) bool {
+	theirs, mine := other.Priority(), self.Priority()
+	return theirs > mine || (theirs == mine && other.Waited-self.Waited >= QueueTieWindow)
 }

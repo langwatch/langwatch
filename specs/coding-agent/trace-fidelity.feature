@@ -40,6 +40,13 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     # across charged the cached tokens at the full input rate and again at
     # the cache rate, which priced such a turn about four times over.
 
+  @unit
+  Scenario: A codex response span's cached input is priced once, not twice
+    Given a codex response span whose gen_ai.usage.input_tokens includes its cached tokens
+    And a codex turn span that reports the same whole input on its gen_ai usage keys
+    When the spans are canonicalised with every other canonicaliser
+    Then each span's input tokens are the part that was not cached
+
   # --- Which conversation a codex turn belongs to ---------------------------
 
   # A codex turn span names two ids: the session it belongs to, and the turn
@@ -68,6 +75,29 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     When the record is canonicalised
     Then the trace belongs to the session's conversation
     And a codex log record that names no conversation files the trace nowhere
+
+  # --- Which conversation a Claude Code turn belongs to ---------------------
+
+  # A Claude Code subagent's spans name the subagent's own id as their
+  # conversation, not the session's. The trace keeps the first conversation a
+  # span names, and a subagent's spans often reach LangWatch before the turn's
+  # own spans do, so the turn was filed under the subagent: the session's
+  # threads split and the turn showed a thread id no session had. The turn's
+  # user_prompt record names the session, whichever spans came first.
+
+  @unit
+  Scenario: A Claude Code turn is filed under its session by its prompt record
+    Given a Claude Code user_prompt record that names its session
+    When the record is canonicalised
+    Then the trace belongs to the session's conversation
+    And a user_prompt record that names no session files the trace nowhere
+
+  @unit
+  Scenario: A Claude Code turn whose subagent span lands first stays in its session
+    Given a Claude Code turn whose subagent span reaches the trace before anything else
+    When the turn's user_prompt record is folded after that span
+    Then the trace's conversation is the session, not the subagent
+    And a subagent span folded after the record leaves the session in place
 
   # --- Reasoning effort (the request setting, not the token count) -----------
 
@@ -145,10 +175,57 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     Then the span input carries a system message with the recovered text marked as truncated
 
   @unit
+  Scenario: A cut through an emoji leaves no half character in the recovered text
+    Given a claude code api_request_body cut between the two halves of an emoji in the system prompt
+    When the span input is built from the request body
+    Then the recovered text ends before that emoji
+    And every whole emoji before the cut is kept
+
+  @unit
   Scenario: Tool definitions are surfaced from the request body
     Given a claude code api_request_body carrying a tools array
     When the span input is built from the request body
     Then the span input carries the tool names so MCP and built-in tools are visible
+
+  # Claude Code sends a tool's answer back as tool_result blocks in a user
+  # turn. The person typed none of that text.
+
+  @unit
+  Scenario: A user turn holding only tool results reads as the tools answering
+    Given a claude code api_request_body whose last user turn holds only tool_result blocks
+    When the span input is built from the request body
+    Then that turn is a tool message that keeps the results' text
+    And a user turn mixing typed text with tool results stays a user message
+    And a truncated request body reads its tool-result turns the same way
+
+  @unit
+  Scenario: A user turn mixing typed text with tool results reads as one message
+    Given a claude code api_request_body whose user turn holds typed text and tool_result blocks
+    When a viewer who may see tool calls, or a project with no rule on them, reads the span input
+    Then the turn is one user message with the full text of its blocks in order
+    And nothing in the answer says which part of the text is a tool result
+
+  @unit
+  Scenario: Tool results in a mixed user turn are hidden and the typed text is not
+    Given a claude code api_request_body whose user turn holds typed text and tool_result blocks
+    When a viewer who may not see tool calls reads the span input
+    Then the results read the placeholder in tool messages of their own
+    And the typed text is still visible in user messages, in order
+    And a truncated request body hides the results of its mixed turns the same way
+
+  @unit
+  Scenario: Only the read itself says which part of a mixed turn is a tool result
+    Given a viewer who may not see tool calls
+    When a request body or a stored span input claims a tool result's text is the user's
+    Then the claim is ignored and the result stays hidden
+    And a mixed turn read without that knowledge is hidden whole
+
+  @unit
+  Scenario: A tool-result turn is never shown as the user's prompt
+    Given a model call whose input ends with a tool message holding a script's result
+    And the session sent no user_prompt log record
+    When the transcript is derived from the session's spans and logs
+    Then no prompt line is made from the tool message
 
   @unit
   Scenario: Identical system prompts across a session's calls are shown once
@@ -156,6 +233,14 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     When the trace's spans are enriched from the logs
     Then the first call carries the full system text
     And later calls reference it instead of repeating it
+
+  @unit
+  Scenario: A repeated system message holding tool results keeps them hidden
+    Given two model calls whose request bodies carry the same system message with tool_result blocks
+    When a viewer who may see tool calls, or a project with no rule on them, reads the span inputs
+    Then the first call carries the full text and the later call references it
+    And a viewer who may not see tool calls reads the results as the placeholder in both calls
+    And truncated request bodies read the same way
 
   # --- Opencode tool calls --------------------------------------------------
 
@@ -205,6 +290,24 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     When the span is ingested
     Then the span is filtered out and not stored
 
+  # Newer codex releases report their spans under the app-server's scope name
+  # instead of the originator's. Same emitter, same span names and attributes,
+  # so the same filter applies.
+
+  @unit
+  Scenario: Codex app-server sessions get the same noise filter as the TUI
+    Given a codex Path B infrastructure span (auth, rollout persistence, file read) under the codex-app-server scope
+    When the span is ingested
+    Then the span is filtered out and not stored
+    And a session_task.turn span or a gen_ai usage span under the same scope is kept
+
+  @unit
+  Scenario: A codex app-server turn carries its model and tokens
+    Given a codex session_task.turn span under the codex-app-server scope carrying model and codex.turn.token_usage
+    When the span is canonicalised
+    Then the model and token counts are lifted onto gen_ai attributes
+    And the turn's handle_responses span is flagged so its usage is not counted twice
+
   @unit
   Scenario: Codex tool spans are filtered so a tool call never mints its own trace
     Given a codex Path B tool span whose parent span lives in another trace
@@ -249,6 +352,13 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     And the helper's turn span, ingested in a later batch, is stored as it came
 
   @unit
+  Scenario: A codex app-server helper request is stored with its thread id
+    Given a codex helper thread's request span and its queue child exported under the app-server scope
+    When the batch is ingested
+    Then the request span is stored carrying the helper's thread id and marks its session auxiliary
+    And the user's own request span under that scope is filtered out
+
+  @unit
   Scenario: A codex turn of the user's own is not marked
     Given a codex turn/start span whose request id is the client's own counter
     When the turn's spans are ingested
@@ -269,7 +379,7 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
 
   @unit
   Scenario: Spans from other instrumentation scopes are never filtered
-    Given a span from any scope other than codex_cli_rs or opencode
+    Given a span from any scope other than codex's (codex_cli_rs, codex_exec, codex-app-server) or opencode
     When the span is ingested
     Then the span is kept regardless of its name or attributes
 

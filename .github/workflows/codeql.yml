@@ -1,30 +1,34 @@
 # Always-run workflow with internal path gating + aggregator. See #3223.
-# Branch protection requires `codeql-complete`. Draft PRs are excluded
-# at the event level AND at the `changes` gate, so the analyze matrix
-# never starts on drafts.
+# A push to main and the nightly schedule analyse everything (detect-changes
+# forces every filter outside a pull request). A pull request is analysed only
+# when it touches .github/, auth or billing code; any other pull request skips
+# the analysis and `codeql-complete` still passes, so the required check
+# never hangs. Branch protection requires `codeql-complete`. Draft PRs are excluded
+# at the `changes` gate, so the analyze matrix never starts on drafts,
+# unless the PR carries the `ci:full` label.
 name: codeql
 
 on:
+  # Pull requests and the merge queue reach this through pr.yml.
+  workflow_call:
   push:
     branches: ["main"]
-  pull_request:
-    branches: ["main"]
-    # Draft PRs are excluded by specifying only these types
-    types: [opened, synchronize, reopened, ready_for_review]
-  merge_group:
   schedule:
     - cron: "00 08 * * *"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # Supersede an outdated run on a PR branch, never on main: every commit
-  # that lands on main has to keep its own validation, and cancelling here
-  # would let a merge silently void the run for the commit before it.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: codeql-${{ github.ref }}
+  # A newer commit supersedes an older run, on main too: the newest verdict
+  # covers the commits before it. Image and release builds keep their own rule.
+  cancel-in-progress: true
 
 jobs:
   changes:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    timeout-minutes: 5
+    # A draft or release-please PR is skipped unless labelled `ci:full`.
+    if: >-
+      (github.event_name != 'pull_request' || (github.event.pull_request.draft != true && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent'))
+       || contains(github.event.pull_request.labels.*.name, 'ci:full'))
     runs-on: ubuntu-latest
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
@@ -38,10 +42,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          # The gate reads no working-tree content: on pull_request events
-          # dorny/paths-filter takes the changed-file list from the API, and
-          # every file this job needs on disk lives under .github/. Checking
-          # out the rest of the tree is pure runner time.
+          # The gate reads no working-tree content: the changed paths come
+          # from git trees (.github/actions/detect-changes),
+          # and every file this job needs on disk lives under .github/.
+          # Checking out the rest of the tree is pure runner time.
           sparse-checkout: .github
       - uses: ./.github/actions/detect-changes
         id: detect
@@ -53,29 +57,47 @@ jobs:
             # no matching language produces an empty matrix and skips just the
             # same. Both failure modes are silent and both read green.
             #
-            # `sdks/go/**` used to sit here and is deliberately gone: this
-            # workflow's matrix analyses javascript-typescript and python only,
-            # so a Go path could never produce a leg. It was buying nothing
-            # except a js+python scan triggered by a Go-only change. (Whether Go
-            # gets analysed at all is a separate question — see the note about
-            # the default code-scanning setup in the PR that added this.)
+            # These filters apply to pull requests only: the rest of the tree
+            # is analysed on the push to main and nightly.
             relevant:
-              - 'platform/app/**'
-              - 'sdks/python/**'
-              - 'sdks/typescript/**'
-              - 'mcp/typescript/**'
-              - 'services/langevals/**'
-              - 'packages/**'
-              - '.github/workflows/codeql.yml'
+              - '.github/**'
+              - 'modules/auth/**'
+              - 'modules/authz/**'
+              - 'modules/api-key/**'
+              - 'modules/identity/**'
+              - 'modules/role/**'
+              - 'modules/entitlement/**'
+              - 'packages/authorization/**'
+              - 'packages/plans/**'
+              - 'packages/webhook-verify/**'
+              - 'packages/api/src/rest/browser-session.ts'
+              - 'packages/api/src/hosting/session-reader.ts'
+              - 'packages/browser-host/src/session.ts'
+              - 'enterprise/modules/billing/**'
+              - 'enterprise/modules/licensing/**'
+              - 'enterprise/modules/sso/**'
+              - 'enterprise/modules/scim/**'
+            codeql-actions:
+              - '.github/**'
             codeql-javascript:
-              - 'platform/app/**'
-              - 'sdks/typescript/**'
-              - 'mcp/typescript/**'
-              - 'packages/**'
+              - 'modules/auth/**'
+              - 'modules/authz/**'
+              - 'modules/api-key/**'
+              - 'modules/identity/**'
+              - 'modules/role/**'
+              - 'modules/entitlement/**'
+              - 'packages/authorization/**'
+              - 'packages/plans/**'
+              - 'packages/webhook-verify/**'
+              - 'packages/api/src/rest/browser-session.ts'
+              - 'packages/api/src/hosting/session-reader.ts'
+              - 'packages/browser-host/src/session.ts'
+              - 'enterprise/modules/billing/**'
+              - 'enterprise/modules/licensing/**'
+              - 'enterprise/modules/sso/**'
+              - 'enterprise/modules/scim/**'
               - '.github/workflows/codeql.yml'
             codeql-python:
-              - 'sdks/python/**'
-              - 'services/langevals/**'
               - '.github/workflows/codeql.yml'
 
       # Emitted as a matrix rather than as two `if`s on a fixed matrix, because
@@ -86,6 +108,9 @@ jobs:
         shell: bash
         run: |
           languages=()
+          if [ "${{ steps.detect.outputs.codeql-actions }}" = "true" ]; then
+            languages+=('{"language":"actions","build-mode":"none"}')
+          fi
           if [ "${{ steps.detect.outputs.codeql-javascript }}" = "true" ]; then
             languages+=('{"language":"javascript-typescript","build-mode":"none"}')
           fi
@@ -174,6 +199,9 @@ jobs:
           category: "/language:${{matrix.language}}"
 
   codeql-complete:
+    timeout-minutes: 5
+    # Reads only its needs' results, so its token gets no scopes.
+    permissions: {}
     needs: [changes, analyze]
     # `changes` is skipped on draft PRs; treat that as complete too.
     if: always()

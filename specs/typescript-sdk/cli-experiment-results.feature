@@ -99,6 +99,79 @@ Feature: CLI evaluation results command
     # The filter names one evaluator; honouring it matters more than
     # surfacing the comparison.
 
+  # An agent that sets some failing rows aside picks them by index before it
+  # reads any output, then reads only the rest. Positions in the answer shift
+  # with --filter and --evaluator, so rows are named by their index.
+
+  @unit
+  Scenario: User drops chosen rows by index
+    Given an experiment whose latest run has several failing rows
+    When I run `langwatch experiment results <experiment> --filter failed --exclude-index 3,7`
+    Then the answer carries no dataset entry and no evaluation for rows 3 and 7
+    And the other failing rows keep their evaluations with score, verdict and details
+    And rows are matched by their index whatever --evaluator narrows
+    And on a run that repeated every row, every repetition of rows 3 and 7 is dropped
+    And every dataset entry and evaluation carries the dataset row those flags take as `datasetRow`
+    And every evaluation of a stored row carries that row's `traceId`, beside its verdict and details
+
+  @unit
+  Scenario: User keeps only chosen rows by index
+    Given an experiment whose latest run has several rows
+    When I run `langwatch experiment results <experiment> --index 0,2`
+    Then the answer carries only rows 0 and 2 with their evaluations
+    And the table says no rows matched when none of the indices exist
+    And `meta.missingIndex` lists every named row that some target or repetition holds no entry for, with a warning on stderr
+
+  # A target whose every call threw is recorded on the run and stores no entry.
+  # An empty `meta.missingIndex` reads as a full check of the named rows, so a
+  # target like that has to show up there.
+
+  @unit
+  Scenario: A target that stored no entry leaves every named row missing
+    Given an experiment whose latest run recorded the target "candidate" and stored no entry for it
+    When I run `langwatch experiment results <experiment> --index 0`
+    Then `meta.missingIndex` lists row 0, with a warning on stderr
+    And it lists row 0 as well when `--target candidate` narrows the read
+    And it lists every named row when the run stored no entries at all
+
+  @unit
+  Scenario: Recorded targets that never store entries are not gaps
+    Given an experiment whose latest run stored an entry for each named row
+    When I run `langwatch experiment results <experiment> --index 0,1`
+    Then a recorded comparison column that stored its verdicts, and no entry, leaves `meta.missingIndex` empty
+    And so does a target that only scores name, on a run whose rows were stored without a target
+    And a row that failed before it reached its target is the only one listed
+
+  @unit
+  Scenario: User keeps only one target of a run that compares several
+    Given an experiment whose latest run compares targets "baseline" and "candidate"
+    When I run `langwatch experiment results <experiment> --filter failed --target candidate`
+    Then the answer carries only the dataset entries and evaluations of "candidate"
+    And a row counts as failed only by the verdicts on "candidate"
+    And an empty --target is refused before the run is read
+
+  @unit
+  Scenario: A failed comparison does not fail a row of the target --target names
+    Given an experiment whose latest run compares targets "baseline" and "candidate"
+    And only the comparison judging row 0 errored
+    When I run `langwatch experiment results <experiment> --filter failed --target candidate`
+    Then no row is shown
+    And the comparison verdict is left out of the answer
+
+  @unit
+  Scenario: A target the run does not hold is refused
+    Given an experiment whose stored run holds targets "baseline" and "candidate"
+    When I run `langwatch experiment results <experiment> --filter failed --target typo`
+    Then the command fails with a validation error naming "baseline" and "candidate"
+    But a partial read whose target has no rows stored yet answers with no rows
+    And a target the run recorded with no dataset entry answers with no rows
+
+  @unit
+  Scenario: Row indices that are not non-negative integers are refused
+    When I run `langwatch experiment results <experiment> --exclude-index 1,x`
+    Then the CLI says the flag takes comma-separated non-negative integers
+    And the CLI exits with status 1 without reading the run
+
   @unit
   Scenario: User views a run that is still running
     Given an experiment whose latest run has not finished yet but has logged some rows
@@ -113,3 +186,58 @@ Feature: CLI evaluation results command
     When I run `langwatch experiment results <experiment>`
     Then the CLI prints a clear message that no runs were found
     And the CLI exits with status 1
+
+  # Results are stored after the run reports them, so a read taken while the
+  # platform is still storing a large run holds part of it. One such read
+  # returned 1,062 of 17,640 verdicts as plain JSON with exit status 0, and a
+  # release gate compared pass rates over that sixteenth of the run.
+
+  @unit
+  Scenario: A JSON answer that is not whole says so
+    Given a run whose results are still being stored
+    When I run `langwatch experiment results <experiment> --format json`
+    Then the answer carries how many rows and verdicts were received and how many the run reported
+    And the answer is marked as not complete
+    And the CLI warns on stderr that the results are partial
+    And the CLI exits with status 0
+
+  @unit
+  Scenario: Requiring complete results fails on a partial answer
+    Given a run whose results are still being stored
+    When I run `langwatch experiment results <experiment> --require-complete`
+    Then the CLI exits with status 2
+    And the error says how many verdicts are still missing
+
+  @unit
+  Scenario: Waiting returns the whole run once it is stored
+    Given a run whose results finish being stored a moment later
+    When I run `langwatch experiment results <experiment> --wait 60`
+    Then the CLI reads the run again until it is complete
+    And the answer carries every row and verdict
+    And the CLI exits with status 0
+
+  @unit
+  Scenario: Waiting gives up when the run stays partial
+    Given a run whose results never finish being stored
+    When I run `langwatch experiment results <experiment> --wait 1`
+    Then the CLI exits with status 2
+
+  @unit
+  Scenario: Waiting holds on while the run is not stored yet
+    Given a run reported a moment ago that the platform does not hold yet
+    When I run `langwatch experiment results <experiment> --run-id <id> --wait 60`
+    Then the CLI reads again instead of failing on the missing run
+    And it answers once the run is stored whole
+
+  @unit
+  Scenario: Waiting reports a run that never appears
+    Given a run id the platform never holds
+    When I run `langwatch experiment results <experiment> --run-id <id> --wait 1`
+    Then the CLI fails saying the run was not found
+
+  @unit
+  Scenario: A whole answer raises no warning
+    Given a finished run whose reported rows and verdicts are all stored
+    When I run `langwatch experiment results <experiment> --require-complete`
+    Then the CLI prints no partial results warning
+    And the CLI exits with status 0

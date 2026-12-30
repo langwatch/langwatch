@@ -1,15 +1,12 @@
 /**
- * The `run-plan` commands.
- *
- * A run plan is identified by its NAME, so what these assertions pin is the
- * request: one POST carrying the scope, the targets and the configuration, and
- * a refusal before anything is scheduled whenever the command line says two
- * things at once.
- *
+ * Run-plan commands: one POST per scope/targets/config; refuse conflicting flags.
  * Spec: specs/features/run-plan-cli.feature
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
 import { RunPlansApiError } from "@/client-sdk/services/run-plans";
+
+import { stdoutDocuments, stdoutLines } from "../../../utils/__tests__/stdout-documents";
 import { AGENT_MODE_ENV_VARS } from "../../../utils/output";
 
 const runSpy = vi.hoisted(() => vi.fn());
@@ -50,10 +47,10 @@ vi.mock("ora", () => ({
   }),
 }));
 
-import { runRunPlanCommand } from "../run";
-import { listRunPlansCommand } from "../list";
-import { getRunPlanCommand } from "../get";
 import { archiveRunPlanCommand } from "../archive";
+import { getRunPlanCommand } from "../get";
+import { listRunPlansCommand } from "../list";
+import { runRunPlanCommand } from "../run";
 
 class ProcessExitError extends Error {
   constructor(public code: number) {
@@ -104,21 +101,9 @@ const makePlan = (overrides: Record<string, unknown> = {}) => ({
  */
 let savedAgentEnv: Record<string, string | undefined> = {};
 
-/** Every JSON document the command printed on stdout. */
-const printedDocuments = (): string[] =>
-  vi
-    .mocked(console.log)
-    .mock.calls.map((call) => call[0] as unknown)
-    .filter(
-      (line): line is string =>
-        typeof line === "string" && line.trimStart().startsWith("{"),
-    );
-
 beforeEach(() => {
   vi.clearAllMocks();
-  savedAgentEnv = Object.fromEntries(
-    AGENT_MODE_ENV_VARS.map((name) => [name, process.env[name]]),
-  );
+  savedAgentEnv = Object.fromEntries(AGENT_MODE_ENV_VARS.map((name) => [name, process.env[name]]));
   for (const name of AGENT_MODE_ENV_VARS) delete process.env[name];
   runSpy.mockResolvedValue(makeRunResult());
   listSpy.mockResolvedValue([]);
@@ -199,6 +184,57 @@ describe("runRunPlanCommand() with --evaluators-json", () => {
       }),
     ).rejects.toThrow(ProcessExitError);
     expect(runSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("runRunPlanCommand() when a test suite shadows a plan evaluator", () => {
+  const shadowLines = () => stdoutLines().filter((line) => line.includes("different mapping"));
+
+  describe("when the platform names one shadowed evaluator", () => {
+    /** @scenario "Run with a plan evaluator a test suite already maps differently" */
+    it("prints one line saying the suite's mapping is used and how to change it", async () => {
+      runSpy.mockResolvedValue(
+        makeRunResult({
+          shadowedEvaluators: [{ evaluatorId: "evaluator_capital", suiteId: "suite_capitals" }],
+        }),
+      );
+
+      await runRunPlanCommand({
+        all: true,
+        target: ["http:agent_abc"],
+        evaluatorsJson: JSON.stringify([
+          {
+            evaluatorId: "evaluator_capital",
+            mappings: {
+              output: {
+                type: "source",
+                sourceId: "trace",
+                path: ["tool_calls", "lookup_capital", "output"],
+              },
+            },
+          },
+        ]),
+      });
+
+      const lines = shadowLines();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("evaluator_capital");
+      expect(lines[0]).toContain("suite_capitals");
+      expect(lines[0]).toContain("the suite's mapping is used");
+      expect(lines[0]).toContain("edit the suite's attachment or drop the evaluator");
+    });
+  });
+
+  describe("when the platform predates shadowed evaluators", () => {
+    /** @scenario "Run against a server that predates shadowed evaluators" */
+    it("reports the run and prints no shadowed evaluator line", async () => {
+      runSpy.mockResolvedValue(makeRunResult());
+
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
+
+      expect(stdoutLines().some((line) => line.includes("batch_123"))).toBe(true);
+      expect(shadowLines()).toEqual([]);
+    });
   });
 });
 
@@ -453,9 +489,7 @@ describe("runRunPlanCommand()", () => {
         name: "Nightly regression",
       });
 
-      expect(runSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ name: "Nightly regression" }),
-      );
+      expect(runSpy).toHaveBeenCalledWith(expect.objectContaining({ name: "Nightly regression" }));
     });
   });
 
@@ -465,6 +499,46 @@ describe("runRunPlanCommand()", () => {
       await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
 
       expect(runSpy.mock.calls[0]![0]).not.toHaveProperty("name");
+    });
+  });
+
+  describe("when --max-parallel is given", () => {
+    /** @scenario "Run at most a few scenarios at once" */
+    it("asks for this run's max, outside the configuration", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], maxParallel: "2" });
+
+      const body = runSpy.mock.calls[0]![0];
+      expect(body).toMatchObject({ maxParallel: 2 });
+      expect(body.config).not.toHaveProperty("maxParallel");
+    });
+
+    /** @scenario "Run at most a few scenarios at once" */
+    it("leaves the plan's own setting alone when the flag is absent", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
+
+      expect(runSpy.mock.calls[0]![0]).not.toHaveProperty("maxParallel");
+    });
+  });
+
+  describe("when --max-parallel is above 100", () => {
+    /** @scenario "Refuse a max parallel runs outside 1 to 100" */
+    it("exits with an error naming the range, and runs nothing", async () => {
+      await expect(
+        runRunPlanCommand({ all: true, target: ["http:agent_abc"], maxParallel: "101" }),
+      ).rejects.toThrow(ProcessExitError);
+
+      const reported = vi.mocked(console.error).mock.calls.flat().join("\n");
+      expect(reported).toContain("--max-parallel takes a whole number from 1 to 100");
+      expect(runSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when --one-at-a-time is given", () => {
+    /** @scenario "Run one scenario at a time" */
+    it("asks for this run's max to be 1", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], oneAtATime: true });
+
+      expect(runSpy.mock.calls[0]![0]).toMatchObject({ maxParallel: 1 });
     });
   });
 
@@ -577,9 +651,9 @@ describe("runRunPlanCommand()", () => {
   describe("when no scope flag is given", () => {
     /** @scenario "Run with no scope flag" */
     it("refuses rather than running the whole project by accident", async () => {
-      await expect(
-        runRunPlanCommand({ target: ["http:agent_abc"] }),
-      ).rejects.toThrow(ProcessExitError);
+      await expect(runRunPlanCommand({ target: ["http:agent_abc"] })).rejects.toThrow(
+        ProcessExitError,
+      );
 
       expect(runSpy).not.toHaveBeenCalled();
     });
@@ -588,9 +662,7 @@ describe("runRunPlanCommand()", () => {
   describe("when no target is given", () => {
     /** @scenario "Run with no target" */
     it("refuses, because a run has nothing to go against", async () => {
-      await expect(runRunPlanCommand({ all: true })).rejects.toThrow(
-        ProcessExitError,
-      );
+      await expect(runRunPlanCommand({ all: true })).rejects.toThrow(ProcessExitError);
 
       expect(runSpy).not.toHaveBeenCalled();
     });
@@ -599,9 +671,9 @@ describe("runRunPlanCommand()", () => {
   describe("when a target is malformed", () => {
     /** @scenario "Run with a malformed target" */
     it("refuses and names the shape it wanted", async () => {
-      await expect(
-        runRunPlanCommand({ all: true, target: ["agent_abc"] }),
-      ).rejects.toThrow(ProcessExitError);
+      await expect(runRunPlanCommand({ all: true, target: ["agent_abc"] })).rejects.toThrow(
+        ProcessExitError,
+      );
 
       const reported = vi.mocked(console.error).mock.calls.flat().join("\n");
       expect(reported).toContain("<type>:<referenceId>");
@@ -620,7 +692,7 @@ describe("runRunPlanCommand()", () => {
         format: "json",
       });
 
-      expect(printedDocuments()).toEqual([
+      expect(stdoutDocuments()).toEqual([
         JSON.stringify({ ...result, outcome: "scheduled" }, null, 2),
       ]);
     });
@@ -649,7 +721,7 @@ describe("runRunPlanCommand()", () => {
 
       await runWithFakeTimers({ advanceMs: 3000 });
 
-      const documents = printedDocuments();
+      const documents = stdoutDocuments();
       expect(documents).toHaveLength(1);
       const document = JSON.parse(documents[0]!) as Record<string, unknown>;
       expect(document.batchRunId).toBe("batch_123");
@@ -686,7 +758,7 @@ describe("runRunPlanCommand()", () => {
 
       await runWithFakeTimers({ advanceMs: 45 * 60 * 1000 + 3000 });
 
-      const documents = printedDocuments();
+      const documents = stdoutDocuments();
       expect(documents).toHaveLength(1);
       const document = JSON.parse(documents[0]!) as Record<string, unknown>;
       expect(document.outcome).toBe("timeout");
@@ -702,7 +774,7 @@ describe("runRunPlanCommand()", () => {
 
       await runWithFakeTimers({ wait: "1", advanceMs: 60 * 1000 + 3000 });
 
-      const documents = printedDocuments();
+      const documents = stdoutDocuments();
       expect(documents).toHaveLength(1);
       const document = JSON.parse(documents[0]!) as Record<string, unknown>;
       expect(document.outcome).toBe("timeout");
@@ -731,13 +803,11 @@ describe("runRunPlanCommand()", () => {
     /** @scenario "A dead status endpoint still emits the machine-readable document" */
     it("still prints the final document, naming the poll failure outcome", async () => {
       runSpy.mockResolvedValue(makeRunResult({ jobCount: 1 }));
-      vi.spyOn(globalThis, "fetch").mockRejectedValue(
-        new Error("endpoint down"),
-      );
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("endpoint down"));
 
       await runWithFakeTimers({ advanceMs: 5 * 3000 });
 
-      const documents = printedDocuments();
+      const documents = stdoutDocuments();
       expect(documents).toHaveLength(1);
       const document = JSON.parse(documents[0]!) as Record<string, unknown>;
       expect(document.outcome).toBe("poll_failure");
@@ -761,10 +831,16 @@ describe("runRunPlanCommand()", () => {
 
       await runWithFakeTimers({ advanceMs: 3000, format: "table" });
 
-      expect(printedDocuments()).toHaveLength(0);
-      expect(console.log).toHaveBeenCalledWith(
-        expect.stringContaining("batch_123"),
-      );
+      const machineDocuments = stdoutLines().filter((line) => {
+        try {
+          JSON.parse(line);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      expect(machineDocuments).toHaveLength(0);
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining("batch_123"));
       expect(process.exitCode).not.toBe(1);
     });
   });
@@ -855,13 +931,11 @@ describe("runRunPlanCommand()", () => {
 
   describe("when the API call fails", () => {
     it("exits with code 1", async () => {
-      runSpy.mockRejectedValue(
-        new RunPlansApiError("Not found", "run a run plan"),
-      );
+      runSpy.mockRejectedValue(new RunPlansApiError("Not found", "run a run plan"));
 
-      await expect(
-        runRunPlanCommand({ all: true, target: ["http:agent_abc"] }),
-      ).rejects.toThrow(ProcessExitError);
+      await expect(runRunPlanCommand({ all: true, target: ["http:agent_abc"] })).rejects.toThrow(
+        ProcessExitError,
+      );
     });
   });
 });
@@ -905,9 +979,7 @@ describe("listRunPlansCommand()", () => {
 
   describe("when the API call fails", () => {
     it("exits with code 1", async () => {
-      listSpy.mockRejectedValue(
-        new RunPlansApiError("Network error", "list run plans"),
-      );
+      listSpy.mockRejectedValue(new RunPlansApiError("Network error", "list run plans"));
 
       await expect(listRunPlansCommand({})).rejects.toThrow(ProcessExitError);
     });
@@ -931,13 +1003,9 @@ describe("getRunPlanCommand()", () => {
   describe("when the plan is not found", () => {
     /** @scenario "Get a run plan that does not exist" */
     it("exits with code 1", async () => {
-      getSpy.mockRejectedValue(
-        new RunPlansApiError("Not found", 'get run plan "nonexistent-id"'),
-      );
+      getSpy.mockRejectedValue(new RunPlansApiError("Not found", 'get run plan "nonexistent-id"'));
 
-      await expect(getRunPlanCommand("nonexistent-id")).rejects.toThrow(
-        ProcessExitError,
-      );
+      await expect(getRunPlanCommand("nonexistent-id")).rejects.toThrow(ProcessExitError);
     });
   });
 });

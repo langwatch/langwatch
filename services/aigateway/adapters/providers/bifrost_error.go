@@ -60,11 +60,12 @@ import (
 // the client can tell terminal from retryable correctly.
 //
 // Everything else is Bifrost's own verdict about a request that never got an
-// answer, and goes to classifyBifrostError. That includes the two statuses
-// Bifrost synthesizes (504 timeout, 499 for a caller hang-up): dressing them as
+// answer, and goes to classifyBifrostError. That includes the statuses
+// Bifrost synthesizes (504 timeout, 499 for a caller hang-up, 502 for a stream
+// that never connected): dressing them as
 // an UpstreamError would claim an upstream answered when none did, and would
 // attribute a caller hanging up to the provider. See bfIsProviderAnswer for why
-// the discriminant is the synthesized-status pair rather than IsBifrostError.
+// the discriminant is the synthesized types rather than IsBifrostError.
 //
 // This is the streaming-path counterpart to the non-stream
 // rawResponseFromBifrostError branch: streaming dispatch can only return an
@@ -86,7 +87,7 @@ func errFromBifrost(ctx context.Context, berr *bfschemas.BifrostError, respHeade
 		Message:    bfErrorMsg(berr),
 		ErrorType:  errType,
 		ErrorCode:  errCode,
-		Provider:   string(berr.ExtraFields.Provider),
+		Provider:   string(berr.ExtraFields.RoutingInfo.Provider),
 		Headers:    forwardableUpstreamHeaders(respHeaders),
 	}, berr)
 }
@@ -105,9 +106,10 @@ func bfApplyFallbackVerdict(err error, berr *bfschemas.BifrostError) error {
 // provider actually sent, and may therefore be forwarded verbatim.
 //
 // A status alone is not sufficient: Bifrost synthesizes 504/request_timed_out
-// (providers/utils/utils.go MakeRequestWithContext, NewBifrostTimeoutError) and
-// 499/RequestCancelled (same file, and core/utils.go), neither of which is a
-// provider response.
+// (providers/utils/utils.go MakeRequestWithContext, NewBifrostTimeoutError),
+// 499/RequestCancelled (same file, and core/utils.go) and, for a stream,
+// 502/provider_connection_failed (NewBifrostUpstreamConnectionError). None of
+// them is a provider response.
 //
 // IsBifrostError is not sufficient either. bedrock.go:300 sets it true on a
 // real provider response whose error body failed to unmarshal, keeping the
@@ -116,14 +118,14 @@ func bfApplyFallbackVerdict(err error, berr *bfschemas.BifrostError) error {
 // specs/ai-gateway/error-transparency.feature. Covered by the
 // "when the provider answered but bifrost could not parse the body" subtest.
 //
-// The test used here is therefore: a status > 0 whose Error.Type is neither of
-// the two synthesized values.
+// The test used here is therefore: a status > 0 whose Error.Type is none of
+// the synthesized values.
 func bfIsProviderAnswer(berr *bfschemas.BifrostError) bool {
 	if bfStatus(berr) <= 0 {
 		return false
 	}
 	switch bfErrorType(berr) {
-	case bfschemas.RequestTimedOut, bfschemas.RequestCancelled:
+	case bfschemas.RequestTimedOut, bfschemas.RequestCancelled, bfschemas.ProviderConnectionFailed:
 		return false
 	}
 	return true
@@ -190,11 +192,15 @@ func classifyBifrostError(ctx context.Context, berr *bfschemas.BifrostError) err
 	// remediation the customer sees. The HTTP status is deliberately absent —
 	// it is on the response, and nothing renders it from here.
 	code := bfErrorCode(berr)
-	meta := herr.M{"message": bfCustomerMessage(code, berr)}
-	if provider := string(berr.ExtraFields.Provider); provider != "" {
+	problem := bfConfigProblem(code, berr)
+	meta := herr.M{"message": bfCustomerMessage(code, problem, berr.ExtraFields.RoutingInfo.Model)}
+	if problem != "" {
+		meta["problem"] = string(problem)
+	}
+	if provider := string(berr.ExtraFields.RoutingInfo.Provider); provider != "" {
 		meta["provider"] = provider
 	}
-	if model := berr.ExtraFields.OriginalModelRequested; model != "" {
+	if model := berr.ExtraFields.RoutingInfo.Model; model != "" {
 		meta["model"] = bfClampMetaValue(model)
 	}
 
@@ -211,13 +217,15 @@ func classifyBifrostError(ctx context.Context, berr *bfschemas.BifrostError) err
 
 // bfErrorCode picks the gateway code for a Bifrost-origin failure.
 func bfErrorCode(berr *bfschemas.BifrostError) herr.Code {
-	// 1. Bifrost's explicit type. A real timeout and a caller hang-up are the
-	//    only two things it names this way, and both are unambiguous.
+	// 1. Bifrost's explicit type. A real timeout, a caller hang-up and a
+	//    connection that failed are the only things it names this way.
 	switch bfErrorType(berr) {
 	case bfschemas.RequestTimedOut:
 		return domain.ErrProviderTimeout
 	case bfschemas.RequestCancelled:
 		return domain.ErrRequestAbandoned
+	case bfschemas.ProviderConnectionFailed:
+		return domain.ErrProviderConnectionFailed
 	}
 
 	// 2. Bifrost's own error taxonomy, as its providers set it on the error
@@ -317,9 +325,8 @@ var bfMessageRules = []bfMessageRule{
 // whole paragraph of remediation advice) and so the test can assert the
 // pinned Bifrost still says what we think it says.
 const (
-	bfNetworkErrorMessage = "network error occurred while connecting to provider API"
-	bfDoRequestMessage    = "failed to execute HTTP request to provider API"
-	//nolint:misspell // Bifrost's own wording, matched verbatim against its output.
+	bfNetworkErrorMessage          = "network error occurred while connecting to provider API"
+	bfDoRequestMessage             = "failed to execute HTTP request to provider API"
 	bfRequestCancelledMessage      = "request cancelled by caller"
 	bfRequestMarshalMessage        = "failed to marshal request body to JSON"
 	bfRequestBodyConversionMessage = "failed to convert bifrost request to the expected provider request body"
@@ -356,7 +363,7 @@ func bfCodeForMessage(msg string) (herr.Code, bool) {
 // which puts a cluster-internal address in front of a customer. The specific
 // sentence is not lost — faults.go#handledCause puts it on the log line, off
 // the wire.
-func bfCustomerMessage(code herr.Code, berr *bfschemas.BifrostError) string {
+func bfCustomerMessage(code herr.Code, problem domain.ConfigProblem, model string) string {
 	switch code {
 	case domain.ErrProviderCredentialInvalid:
 		// The "retrying will not help" half belongs here rather than in a tip:
@@ -365,16 +372,64 @@ func bfCustomerMessage(code herr.Code, berr *bfschemas.BifrostError) string {
 		// away for the very provider this was written for.
 		return "The credentials configured for this model provider were not accepted, so the request never reached the provider and will fail the same way on every retry. Check the provider's credentials in your model provider settings."
 	case domain.ErrProviderConfigInvalid:
-		if model := berr.ExtraFields.OriginalModelRequested; model != "" {
-			return fmt.Sprintf("This model provider is not configured to serve %q. Check the models and deployments configured for it in your model provider settings.", model)
-		}
-		return "This model provider is not configured to serve the requested model. Check the models and deployments configured for it in your model provider settings."
+		return configProblemMessage(problem, model)
 	case domain.ErrInternal:
 		return "The gateway could not build the upstream request."
 	case domain.ErrRequestAbandoned:
 		return "The request was canceled before the provider answered."
 	}
 	return "The model provider did not return a usable response."
+}
+
+// bfConfigProblem names what the provider slot is missing, for the one code
+// whose remediation depends on it. Bifrost says which with the same prose the
+// code was matched on, so the needle that picked provider_config_invalid also
+// picks the problem.
+//
+// A missing API key is not read from here. Bifrost reports it as "no keys
+// found that support model", the same sentence it uses for a key that lists
+// other models, so the two cannot be told apart from its message. The gateway
+// holds the credential and checks it before dispatch instead (see
+// credentialGap), which leaves this message meaning only the remainder.
+func bfConfigProblem(code herr.Code, berr *bfschemas.BifrostError) domain.ConfigProblem {
+	if code != domain.ErrProviderConfigInvalid {
+		return ""
+	}
+	if bfErrorCodeField(berr) == "unsupported_operation" {
+		return domain.ConfigProblemOperationUnsupported
+	}
+	lowered := strings.ToLower(bfErrorMsg(berr))
+	switch {
+	case strings.Contains(lowered, "deployments not set"):
+		return domain.ConfigProblemDeploymentMissing
+	case strings.Contains(lowered, "endpoint not set"):
+		return domain.ConfigProblemEndpointMissing
+	}
+	return domain.ConfigProblemModelNotServed
+}
+
+// configProblemMessage is the sentence for one provider_config_invalid
+// problem. Written here rather than relayed: each names the setting to change
+// and none repeats anything a credential or an upstream said.
+func configProblemMessage(problem domain.ConfigProblem, model string) string {
+	switch problem {
+	case domain.ConfigProblemAPIKeyMissing:
+		return "This model provider has no API key saved, so the request never reached the provider. Add the API key in your model provider settings."
+	case domain.ConfigProblemEndpointMissing:
+		return "This model provider has no endpoint URL saved, so there was nowhere to send the request. Add the endpoint in your model provider settings."
+	case domain.ConfigProblemDeploymentMissing:
+		if model != "" {
+			return fmt.Sprintf("This model provider has no deployment mapped for %q. Add the deployment mapping in your model provider settings.", model)
+		}
+		return "This model provider has no deployment mapped for the requested model. Add the deployment mapping in your model provider settings."
+	case domain.ConfigProblemOperationUnsupported:
+		return "This model provider does not support this kind of request. Send it to a provider that does, or pick another model."
+	case domain.ConfigProblemModelNotServed:
+	}
+	if model != "" {
+		return fmt.Sprintf("This model provider is not configured to serve %q. Check the models and deployments configured for it in your model provider settings.", model)
+	}
+	return "This model provider is not configured to serve the requested model. Check the models and deployments configured for it in your model provider settings."
 }
 
 // bfCause returns Bifrost's wrapped error as a herr reason, prefixed with the
@@ -558,7 +613,7 @@ func upstreamStreamError(e *bfschemas.BifrostError) *domain.UpstreamError {
 	if code := e.StatusCode; code != nil {
 		ue.StatusCode = *code
 	}
-	ue.Provider = string(e.ExtraFields.Provider)
+	ue.Provider = string(e.ExtraFields.RoutingInfo.Provider)
 	raw, ok := extractRawResponseBytes(e.ExtraFields.RawResponse)
 	if !ok {
 		if ue.Message == "" {

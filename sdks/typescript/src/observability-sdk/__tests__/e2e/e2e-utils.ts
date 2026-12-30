@@ -2,14 +2,15 @@
  * Shared utilities for end-to-end tests
  */
 
-import { beforeAll, afterAll, afterEach, expect } from "vitest";
+import { type Span as OtelSpan, trace } from "@opentelemetry/api";
+import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
+import { beforeAll, afterAll, afterEach, expect, vi } from "vitest";
+
+import { LangWatch } from "../../../client-sdk";
+import { type GetTraceResponse } from "../../../client-sdk/services/traces/types";
+import { LangWatchExporter } from "../../exporters";
 import { setupObservability } from "../../setup/node";
 import { getLangWatchTracer } from "../../tracer";
-import { LangWatch } from "../../../client-sdk";
-import { LangWatchExporter } from "../../exporters";
-import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { type Span as OtelSpan, trace } from "@opentelemetry/api";
-import { type GetTraceResponse } from "../../../client-sdk/services/traces/types";
 
 type Trace = GetTraceResponse;
 type Span = NonNullable<Trace["spans"]>[number];
@@ -28,6 +29,8 @@ export const E2E_CONFIG = {
   retryDelay: parseInt(process.env.E2E_RETRY_DELAY ?? "1000", 10),
   maxRetries: parseInt(process.env.E2E_MAX_RETRIES ?? "3", 10),
   pollTimeout: parseInt(process.env.E2E_POLL_TIMEOUT ?? "22000", 10),
+  // With pollTimeout it stays under timeout, so a missing key fails by name.
+  metadataTimeout: parseInt(process.env.E2E_METADATA_TIMEOUT ?? "6000", 10),
   pollInterval: parseInt(process.env.E2E_POLL_INTERVAL ?? "2000", 10),
 } as const;
 
@@ -38,7 +41,7 @@ export function validateE2EEnvironment(): void {
   if (!E2E_CONFIG.apiKey) {
     throw new Error(
       "LANGWATCH_API_KEY environment variable is required for e2e tests. " +
-      "Please set it to your LangWatch API key (e.g., LANGWATCH_API_KEY=sk-lw-...)"
+        "Please set it to your LangWatch API key (e.g., LANGWATCH_API_KEY=sk-lw-...)",
     );
   }
 
@@ -59,12 +62,12 @@ export function setupE2EObservability(): [LangWatchExporter, SimpleSpanProcessor
     apiKey: E2E_CONFIG.apiKey!,
     endpoint: E2E_CONFIG.endpoint,
   });
-  const spanProcessor = new SimpleSpanProcessor(exporter);
+  const spanProcessor = new SimpleSpanProcessor({ exporter });
 
   console.debug("🔧 Calling setupObservability...");
   setupObservability({
     spanProcessors: [spanProcessor],
-    langwatch: 'disabled',
+    langwatch: "disabled",
     debug: { logLevel: "debug" },
     advanced: { UNSAFE_forceOpenTelemetryReinitialization: true },
   });
@@ -109,7 +112,9 @@ export async function verifyOpenTelemetrySetup(): Promise<void> {
       }
 
       if (!/^[0-9a-f]{32}$/i.test(traceId)) {
-        reject(new Error(`OpenTelemetry setup verification failed: invalid trace ID format: ${traceId}`));
+        reject(
+          new Error(`OpenTelemetry setup verification failed: invalid trace ID format: ${traceId}`),
+        );
         return;
       }
 
@@ -126,7 +131,10 @@ export async function verifyOpenTelemetrySetup(): Promise<void> {
 /**
  * Standard e2e test setup that validates environment, sets up observability, and creates client
  */
-export function setupE2ETest(): { client: LangWatch; spanProcessor: SimpleSpanProcessor } {
+export function setupE2ETest(): {
+  client: LangWatch;
+  spanProcessor: SimpleSpanProcessor;
+} {
   let client: LangWatch;
   let spanProcessor: SimpleSpanProcessor;
 
@@ -158,7 +166,7 @@ export function setupE2ETest(): { client: LangWatch; spanProcessor: SimpleSpanPr
     },
     get spanProcessor() {
       return spanProcessor;
-    }
+    },
   };
 }
 
@@ -205,7 +213,7 @@ export function createTestTracer(testName: string) {
  * Waits for a specified amount of time (useful for allowing traces to be processed)
  */
 export function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 // =============================================================================
@@ -232,7 +240,7 @@ export function getRawTraceIdFromSpan(span: OtelSpan): string {
   if (hexTraceId === "00000000000000000000000000000000") {
     throw new Error(
       "Invalid trace ID (all zeros) - this indicates OpenTelemetry is not properly initialized. " +
-      "Check that setupObservability() was called and the NodeSDK started successfully."
+        "Check that setupObservability() was called and the NodeSDK started successfully.",
     );
   }
 
@@ -259,7 +267,7 @@ export async function pollForTrace(
   client: LangWatch,
   traceId: string,
   timeout: number = E2E_CONFIG.pollTimeout,
-  expectedSpanCount?: number
+  expectedSpanCount?: number,
 ): Promise<GetTraceResponse> {
   const startTime = Date.now();
   const pollInterval = E2E_CONFIG.pollInterval;
@@ -271,10 +279,14 @@ export async function pollForTrace(
         // If we have an expected span count, wait for it
         if (expectedSpanCount !== undefined) {
           if (trace.spans.length >= expectedSpanCount) {
-            console.debug(`✅ Trace ${traceId} found with ${trace.spans.length} spans (expected ${expectedSpanCount})`);
+            console.debug(
+              `✅ Trace ${traceId} found with ${trace.spans.length} spans (expected ${expectedSpanCount})`,
+            );
             return trace;
           } else {
-            console.debug(`⏳ Trace ${traceId} has ${trace.spans.length} spans, waiting for ${expectedSpanCount}... (${Date.now() - startTime}ms elapsed)`);
+            console.debug(
+              `⏳ Trace ${traceId} has ${trace.spans.length} spans, waiting for ${expectedSpanCount}... (${Date.now() - startTime}ms elapsed)`,
+            );
           }
         } else {
           // No expected count, any spans are fine
@@ -296,7 +308,7 @@ export async function pollForTrace(
     await delay(pollInterval);
   }
 
-  const expectedMsg = expectedSpanCount ? ` with ${expectedSpanCount} spans` : '';
+  const expectedMsg = expectedSpanCount ? ` with ${expectedSpanCount} spans` : "";
   throw new Error(`Timeout waiting for trace ${traceId}${expectedMsg} after ${timeout}ms`);
 }
 
@@ -307,7 +319,7 @@ export async function expectTraceToBeIngested(
   client: LangWatch,
   traceId: string,
   expectedSpanCount?: number,
-  timeout?: number
+  timeout?: number,
 ): Promise<GetTraceResponse> {
   const trace = await pollForTrace(client, traceId, timeout, expectedSpanCount);
 
@@ -318,10 +330,10 @@ export async function expectTraceToBeIngested(
 
   if (expectedSpanCount !== undefined) {
     try {
-    expect(trace.spans!.length).toBe(expectedSpanCount);
+      expect(trace.spans!.length).toBe(expectedSpanCount);
     } catch (error) {
       console.error(`Expected ${expectedSpanCount} spans, but got ${trace.spans!.length}`);
-      console.error('Spans', trace.spans);
+      console.error("Spans", trace.spans);
       throw error;
     }
   }
@@ -337,6 +349,27 @@ export async function expectTraceToBeIngested(
   return { ...trace, spans: trace.spans! };
 }
 
+/** Waits for `key` on the trace's metadata, which can be written after its spans are readable. */
+export async function expectTraceMetadata({
+  client,
+  traceId,
+  key,
+}: {
+  client: LangWatch;
+  traceId: string;
+  key: string;
+}): Promise<Record<string, any>> {
+  return vi.waitFor(
+    async () => {
+      const trace = await client.traces.get(traceId, { includeSpans: true });
+      const metadata = (trace.metadata ?? {}) as Record<string, any>;
+      expect(Object.keys(metadata)).toContain(key);
+      return metadata;
+    },
+    { timeout: E2E_CONFIG.metadataTimeout, interval: 500 },
+  );
+}
+
 // =============================================================================
 // Span Validators
 // =============================================================================
@@ -345,13 +378,17 @@ export async function expectTraceToBeIngested(
  * Gets a nested property value using dot notation
  */
 function getNestedProperty(obj: any, path: string): any {
-  return path.split('.').reduce((current, key) => current?.[key], obj);
+  return path.split(".").reduce((current, key) => current?.[key], obj);
 }
 
 /**
  * Helper function to validate span attributes, checking both span params and trace metadata
  */
-export function expectSpanAttribute(span: NonNullable<GetTraceResponse["spans"]>[number], attributePath: string, expectedValue: any): void {
+export function expectSpanAttribute(
+  span: NonNullable<GetTraceResponse["spans"]>[number],
+  attributePath: string,
+  expectedValue: any,
+): void {
   // For LangWatch-specific attributes, use the backend field names directly
   let actualAttributePath = attributePath;
   if (attributePath === "langwatch.customer.id") {
@@ -378,15 +415,22 @@ export function expectSpanAttribute(span: NonNullable<GetTraceResponse["spans"]>
   }
 
   // If neither works, fail with a helpful message
-  const availableKeys = Object.keys(span.params ?? {}).join(', ');
-  throw new Error(`Attribute '${attributePath}' (looking for: '${actualAttributePath}') not found in span params. Available keys: ${availableKeys}`);
+  const availableKeys = Object.keys(span.params ?? {}).join(", ");
+  throw new Error(
+    `Attribute '${attributePath}' (looking for: '${actualAttributePath}') not found in span params. Available keys: ${availableKeys}`,
+  );
 }
 
 /**
  * Helper function to validate span attributes, checking both span params and trace metadata
  * This version can access the trace object to check metadata for LangWatch attributes
  */
-export function expectSpanAttributeWithTrace(trace: Trace, span: Span, attributePath: string, expectedValue: any): void {
+export function expectSpanAttributeWithTrace(
+  trace: Trace,
+  span: Span,
+  attributePath: string,
+  expectedValue: any,
+): void {
   const metadata = (trace.metadata ?? {}) as Record<string, string>;
 
   // For LangWatch-specific attributes that are moved to trace metadata

@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
-from attrs import field as _attrs_field
 
 from ..models.patch_api_scenarios_by_id_response_200_parameters_item_type import (
     PatchApiScenariosByIdResponse200ParametersItemType,
 )
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.patch_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_0 import (
+        PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0,
+    )
+
 
 T = TypeVar("T", bound="PatchApiScenariosByIdResponse200ParametersItem")
 
@@ -20,7 +25,8 @@ class PatchApiScenariosByIdResponse200ParametersItem:
     Attributes:
         name (str):
         description (str | Unset):
-        default_value (bool | float | str | Unset):
+        default_value (bool | float | list[Any] | PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0 |
+            str | Unset):
         secret (bool | Unset):
         type_ (PatchApiScenariosByIdResponse200ParametersItemType | Unset):
         options (list[bool | float | str] | Unset):
@@ -29,21 +35,31 @@ class PatchApiScenariosByIdResponse200ParametersItem:
 
     name: str
     description: str | Unset = UNSET
-    default_value: bool | float | str | Unset = UNSET
+    default_value: (
+        bool | float | list[Any] | PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0 | str | Unset
+    ) = UNSET
     secret: bool | Unset = UNSET
     type_: PatchApiScenariosByIdResponse200ParametersItemType | Unset = UNSET
     options: list[bool | float | str] | Unset = UNSET
     required: bool | Unset = UNSET
-    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.patch_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_0 import (
+            PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0,
+        )
+
         name = self.name
 
         description = self.description
 
-        default_value: bool | float | str | Unset
+        default_value: bool | dict[str, Any] | float | list[Any] | str | Unset
         if isinstance(self.default_value, Unset):
             default_value = UNSET
+        elif isinstance(self.default_value, PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0):
+            default_value = self.default_value.to_dict()
+        elif isinstance(self.default_value, list):
+            default_value = self.default_value
+
         else:
             default_value = self.default_value
 
@@ -64,7 +80,7 @@ class PatchApiScenariosByIdResponse200ParametersItem:
         required = self.required
 
         field_dict: dict[str, Any] = {}
-        field_dict.update(self.additional_properties)
+
         field_dict.update(
             {
                 "name": name,
@@ -87,15 +103,54 @@ class PatchApiScenariosByIdResponse200ParametersItem:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.patch_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_type_0 import (
+            PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0,
+        )
+
         d = dict(src_dict)
         name = d.pop("name")
 
         description = d.pop("description", UNSET)
 
-        def _parse_default_value(data: object) -> bool | float | str | Unset:
+        def _parse_default_value(
+            data: object,
+        ) -> (
+            bool
+            | float
+            | list[Any]
+            | PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0
+            | str
+            | Unset
+        ):
             if isinstance(data, Unset):
                 return data
-            return cast(bool | float | str | Unset, data)
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                default_value_type_1_type_0 = (
+                    PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0.from_dict(data)
+                )
+
+                return default_value_type_1_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                default_value_type_1_type_1 = cast(list[Any], data)
+
+                return default_value_type_1_type_1
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(
+                bool
+                | float
+                | list[Any]
+                | PatchApiScenariosByIdResponse200ParametersItemDefaultValueType1Type0
+                | str
+                | Unset,
+                data,
+            )
 
         default_value = _parse_default_value(d.pop("defaultValue", UNSET))
 
@@ -133,21 +188,4 @@ class PatchApiScenariosByIdResponse200ParametersItem:
             required=required,
         )
 
-        patch_api_scenarios_by_id_response_200_parameters_item.additional_properties = d
         return patch_api_scenarios_by_id_response_200_parameters_item
-
-    @property
-    def additional_keys(self) -> list[str]:
-        return list(self.additional_properties.keys())
-
-    def __getitem__(self, key: str) -> Any:
-        return self.additional_properties[key]
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        self.additional_properties[key] = value
-
-    def __delitem__(self, key: str) -> None:
-        del self.additional_properties[key]
-
-    def __contains__(self, key: str) -> bool:
-        return key in self.additional_properties

@@ -5,7 +5,7 @@
 # via tsx, and below that V8 can't size its heap and the pod OOMs at boot.
 # ClickHouse auto-tunes to its limit, so give it >=1Gi.
 #
-# Budget accordingly: this totals ~4.9Gi of memory requests and ~2.4 CPU across
+# Budget accordingly: this totals ~5.2Gi of memory requests and ~2.6 CPU across
 # the release, which is more than a single 2-vCPU node can schedule once
 # control-plane reservations are counted. "Minimal" here means the smallest
 # that actually boots, not something that fits anywhere.
@@ -26,7 +26,13 @@ app:
     skipEnvValidation: true
   resources:
     requests: { cpu: 250m, memory: 768Mi }
-    limits:   { cpu: 1, memory: 2Gi }
+    limits: { cpu: 1, memory: 2Gi }
+  # The pre-roll migration Job requests what the app does, so an upgrade still
+  # schedules where the app fits, with room to 4Gi for a long upgrade.
+  migrations:
+    resources:
+      requests: { cpu: 250m, memory: 768Mi }
+      limits: { cpu: 1, memory: 4Gi }
 
 workers:
   # Pinned true rather than inherited: an overlay has to be self-contained, or
@@ -36,13 +42,13 @@ workers:
   replicaCount: 1
   resources:
     requests: { cpu: 250m, memory: 768Mi }
-    limits:   { cpu: 1, memory: 2Gi }
+    limits: { cpu: 1, memory: 2Gi }
 
 langwatch_nlp:
   replicaCount: 1
   resources:
     requests: { cpu: 50m, memory: 256Mi }
-    limits:   { cpu: 250m, memory: 512Mi }
+    limits: { cpu: 250m, memory: 512Mi }
 
 langevals:
   replicaCount: 1
@@ -50,7 +56,7 @@ langevals:
   # not a reservation, so it costs nothing until an evaluator loads a model.
   resources:
     requests: { cpu: 100m, memory: 768Mi }
-    limits:   { cpu: 500m, memory: 4Gi }
+    limits: { cpu: 500m, memory: 4Gi }
   extraEnvs:
     - { name: DISABLE_EVALUATORS_PRELOAD, value: "true" }
 
@@ -74,16 +80,18 @@ postgresql:
       size: 1Gi
     resources:
       requests: { cpu: 50m, memory: 128Mi }
-      limits:   { cpu: 250m, memory: 256Mi }
+      limits: { cpu: 250m, memory: 256Mi }
 
 redis:
   chartManaged: true
   master:
     persistence:
       size: 1Gi
+    # The limit is the chart default: a 64MiB ceiling filled in minutes under
+    # online evaluations. The request stays small, so it costs nothing idle.
     resources:
       requests: { cpu: 25m, memory: 32Mi }
-      limits:   { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 100m, memory: 512Mi }
 
 prometheus:
   chartManaged: false

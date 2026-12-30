@@ -1,0 +1,210 @@
+/**
+ * @vitest-environment node
+ * What the `evaluations.*` door answers: the evaluator inventory, one re-score
+ * and its report, and the warm-up.
+ */
+import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
+import type { EvaluationRunOutcome } from "@langwatch/evaluation-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  createEvaluationTestApp,
+  TestEvaluationCustomEvaluators,
+  TestEvaluationRescore,
+  TestEvaluationReport,
+  TestEvaluationRunAnalytics,
+  TestEvaluationWarmup,
+} from "./evaluation.fixture.ts";
+
+const PROJECT_ID = "proj-byok-1";
+const USER_ID = "user-test";
+
+const PROCESSED_RESULT = {
+  status: "processed",
+  score: 0.75,
+  passed: true,
+  label: "ok",
+  details: "looks fine",
+} as EvaluationRunOutcome;
+
+describe("given an organization without a paid plan", () => {
+  describe("when the client lists the evaluators", () => {
+    /** @scenario "The evaluator inventory names what this install and this project lack" */
+    it("marks PII detection as needing a paid plan, with the upgrade link", async () => {
+      const { app: privacy } = await dataPrivacyOverMemory({ paid: false });
+      const catalogue = await createEvaluationTestApp({
+        dependencies: { privacy },
+      }).listEvaluators({ projectId: "project-1" });
+
+      expect(catalogue["presidio/pii_detection"]?.unavailable).toEqual({
+        reason: "PII detection needs a paid plan.",
+        howToEnable: "Upgrade your plan to use it.",
+        upgrade: true,
+      });
+      expect(catalogue["langevals/exact_match"]?.unavailable).toBeUndefined();
+    });
+  });
+});
+
+describe("given a deployment without the PII model", () => {
+  describe("when the client lists the evaluators", () => {
+    it("marks PII detection as not set up on this server, with no upgrade link", async () => {
+      const { app: privacy } = await dataPrivacyOverMemory({ modelConfigured: false });
+      const catalogue = await createEvaluationTestApp({
+        dependencies: { privacy },
+      }).listEvaluators({ projectId: "project-1" });
+
+      expect(catalogue["presidio/pii_detection"]?.unavailable).toMatchObject({
+        reason:
+          "PII detection runs on the LangWatch PII model, which is not set up on this server.",
+      });
+      expect(catalogue["presidio/pii_detection"]?.unavailable?.upgrade).toBeUndefined();
+    });
+  });
+});
+
+describe("when the client asks for the project's custom evaluators", () => {
+  it("hands back what the process resolved, for that project", async () => {
+    const customEvaluators = new TestEvaluationCustomEvaluators([
+      { id: "workflow_1", name: "Tone", versions: [] },
+    ]);
+
+    const listed = await createEvaluationTestApp({
+      members: { customEvaluators },
+    }).listCustomEvaluators({ projectId: PROJECT_ID });
+
+    expect(listed).toEqual([{ id: "workflow_1", name: "Tone", versions: [] }]);
+    expect(customEvaluators.calls).toEqual([{ projectId: PROJECT_ID }]);
+  });
+});
+
+describe("given one trace is re-evaluated", () => {
+  const runInput = {
+    projectId: PROJECT_ID,
+    evaluatorType: "langevals/basic" as const,
+    traceId: "trace_1",
+    settings: {},
+    mappings: { mapping: {}, expansions: [] },
+  };
+
+  describe("when the evaluator answers", () => {
+    it("returns the evaluator's result to the caller", async () => {
+      const app = createEvaluationTestApp({
+        members: { rescore: new TestEvaluationRescore(PROCESSED_RESULT) },
+      });
+
+      await expect(app.runTraceEvaluation(runInput, { id: USER_ID })).resolves.toEqual(
+        PROCESSED_RESULT,
+      );
+    });
+
+    /**
+     * @scenario "A re-scored trace is reported onto the pipeline every other verdict travels on"
+     */
+    it("reports the run onto the pipeline against the project's tenant", async () => {
+      const report = new TestEvaluationReport();
+      const app = createEvaluationTestApp({
+        members: { rescore: new TestEvaluationRescore(PROCESSED_RESULT), report },
+      });
+
+      await app.runTraceEvaluation(runInput, { id: USER_ID });
+
+      expect(report.reported).toHaveLength(1);
+      expect(report.reported[0]).toMatchObject({
+        tenantId: PROJECT_ID,
+        evaluatorId: "langevals/basic",
+        evaluatorType: "langevals/basic",
+        traceId: "trace_1",
+        status: "processed",
+        score: 0.75,
+        passed: true,
+        label: "ok",
+        details: "looks fine",
+      });
+    });
+
+    /** @scenario "A trace re-evaluated on demand stores its failure's cause" */
+    it.each([
+      [
+        {
+          status: "error" as const,
+          error_type: "CODE_EVALUATOR_ERROR",
+          details: "order 401 has no items",
+          traceback: [],
+        },
+        "evaluator_error",
+      ],
+      [
+        { status: "skipped" as const, details: "No contexts", reason: "evaluator_missing_field" },
+        "evaluator_missing_field",
+      ],
+    ])("reports the cause of %o", async (outcome, reason) => {
+      const report = new TestEvaluationReport();
+      const app = createEvaluationTestApp({
+        members: { rescore: new TestEvaluationRescore(outcome), report },
+      });
+
+      await app.runTraceEvaluation(runInput, { id: USER_ID });
+
+      expect(report.reported).toEqual([expect.objectContaining({ reason })]);
+    });
+
+    it("attributes the run to the caller", async () => {
+      const analytics = new TestEvaluationRunAnalytics();
+      const app = createEvaluationTestApp({
+        members: { rescore: new TestEvaluationRescore(PROCESSED_RESULT), analytics },
+      });
+
+      await app.runTraceEvaluation(runInput, { id: USER_ID });
+
+      expect(analytics.runs).toEqual([{ userId: USER_ID, projectId: PROJECT_ID }]);
+    });
+  });
+
+  describe("when the pipeline dispatch fails", () => {
+    /**
+     * @scenario "A re-scored trace is reported onto the pipeline every other verdict travels on"
+     */
+    it("still answers the caller", async () => {
+      const app = createEvaluationTestApp({
+        members: {
+          rescore: new TestEvaluationRescore(PROCESSED_RESULT),
+          report: new TestEvaluationReport(true),
+        },
+      });
+
+      await expect(app.runTraceEvaluation(runInput, { id: USER_ID })).resolves.toEqual(
+        PROCESSED_RESULT,
+      );
+    });
+  });
+});
+
+describe("given the client warms the evaluator runtime", () => {
+  describe("when every probe answers", () => {
+    it("sends one probe per requested instance and reports the count", async () => {
+      const warmup = new TestEvaluationWarmup();
+      const app = createEvaluationTestApp({ members: { warmup } });
+
+      await expect(app.warmupEvaluators({ projectId: PROJECT_ID, count: 3 })).resolves.toEqual({
+        success: true,
+        count: 3,
+      });
+      expect(warmup.probes).toHaveLength(3);
+    });
+  });
+
+  describe("when every probe fails", () => {
+    /** @scenario "A warm-up is a nudge rather than a health check" */
+    it("succeeds anyway — a warm-up is not a health check", async () => {
+      const app = createEvaluationTestApp({
+        members: { warmup: new TestEvaluationWarmup(true) },
+      });
+
+      await expect(app.warmupEvaluators({ projectId: PROJECT_ID, count: 2 })).resolves.toEqual({
+        success: true,
+        count: 2,
+      });
+    });
+  });
+});

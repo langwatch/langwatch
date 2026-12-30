@@ -47,6 +47,103 @@ Feature: AI Gateway Governance — CLI login (RFC 8628 device-code flow)
     And it attempts to open the verification_uri in the default browser
     And it begins polling "/api/auth/cli/exchange" at the returned interval
 
+  # ---------------------------------------------------------------------------
+  # Code lifetime — a person often opens the link minutes after an agent sent it
+  # ---------------------------------------------------------------------------
+
+  @unit @regression
+  Scenario: A CLI access token is refused once its person is deactivated or loses their seat
+    Given "jane@acme.com" holds a CLI access token for organization "acme"
+    When she is deactivated, or her seat in "acme" is disabled or removed
+    Then the token is refused as invalid credentials, for the session and for its project
+
+  @unit @regression
+  Scenario: A CLI refresh token is not rotated once its person is deactivated or loses their seat
+    Given "jane@acme.com" holds a CLI refresh token for organization "acme"
+    When she is deactivated, or her seat in "acme" is disabled or removed
+    Then exchanging the refresh token is refused and mints no new pair
+
+  @integration
+  Scenario: A device code lives 15 minutes
+    When the CLI POSTs to "/api/auth/cli/device-code"
+    Then the response says the code expires in 900 seconds
+    And the approval page still finds the code 14 minutes later
+    And the code and its short user code are stored for 900 seconds
+
+  @unit
+  Scenario: The CLI says how long the code lives
+    Given the server answered a device code that expires in 900 seconds
+    When the CLI prints the address to open
+    Then it says the code expires in 15 minutes
+    And it says that running the command again waits on the same code
+    And for a project key login it says to run it again in the same folder
+
+  @unit
+  Scenario: The CLI waits as long as the server says the code lives
+    Given the server answered a device code that expires in 900 seconds
+    When the CLI waits for the approval
+    Then it keeps polling until 900 seconds have passed
+    And it reports the login as expired only after that
+
+  @unit
+  Scenario: A login that stops before the approval is picked up by the next run
+    Given a login started a device code and stopped before the person approved it
+    When the same login runs again on the same machine before the code expires
+    Then it asks for no new code
+    And it waits on the code the earlier run started
+    And the approval the person gives that code signs the machine in
+
+  @unit
+  Scenario: A code in its last seconds is still picked up
+    Given a login left a pending device code with 30 seconds left
+    When the same login runs again
+    Then it waits on that code rather than asking for a new one
+
+  @unit
+  Scenario: A code past its expiry is not picked up
+    Given a login left a pending device code whose expiry has passed
+    When the same login runs again
+    Then it asks the server for a new code
+    And the expired code is no longer kept
+
+  @unit
+  Scenario: A finished login leaves another login's code alone
+    Given a login is waiting on a device code
+    And another login saved its own pending code since
+    When the first login finishes
+    Then the other login's pending code is kept
+
+  @unit
+  Scenario: A login for something else starts its own code
+    Given a login left a pending device code for one control plane
+    When a login runs against another control plane, another credential type,
+      or, for a project key login, from another folder
+    Then it asks the server for a new code
+
+  @unit
+  Scenario: A device session login is picked up from any folder
+    Given a device session login left a pending device code
+    When the same login runs again from another folder
+    Then it waits on the earlier code
+
+  @unit
+  Scenario: The pending code is kept beside the config, readable only by its owner
+    When a login saves the device code it waits on
+    Then the file sits next to the CLI config file
+    And only its owner can read or write it
+
+  @unit
+  Scenario: A picked up code that lapsed starts a fresh one
+    Given a login left a pending device code
+    When the next run waits on it and the server answers that it expired
+    Then the CLI asks for a new code and prints it
+
+  @unit
+  Scenario: A denied or finished login forgets its code
+    Given a login is waiting on a device code
+    When the person denies it, or the login finishes
+    Then the next run asks for a new code
+
   @bdd @cli @device-flow @sso
   Scenario: User completes browser SSO and approves the device
     Given the CLI is polling with a valid device_code
@@ -170,6 +267,25 @@ Feature: AI Gateway Governance — CLI login (RFC 8628 device-code flow)
     Then exactly one of them receives the credential
     And the other is told to slow down instead of receiving a second one
 
+  # WHAT THE FENCE COSTS, AND WHERE IT IS PAID. The redemption claim is held
+  # for long enough to cover the whole handout, so releasing it correctly is
+  # the difference between a CLI that retries and one that waits half a minute
+  # for nothing — and between one credential per approval and two.
+
+  @integration
+  Scenario: A refused exchange releases the claim so the CLI can retry
+    Given an approved device code whose exchange cannot be completed yet
+    When the CLI polls and is told the authorization is still pending
+    Then the claim is released rather than held to its timeout
+    And the next poll is answered the same way instead of being told to slow down
+
+  @integration
+  Scenario: A successful exchange keeps its claim until it expires on its own
+    Given a device code that has just been exchanged for its credential
+    When another caller reaches the redemption holding a record it read beforehand
+    Then it is told to slow down rather than handed a second credential
+    And the claim is left to expire on its own, which is what fences that caller out
+
   @unit
   Scenario: An approval that lands during a poll still cuts the next wait short
     Given the CLI has a poll in flight
@@ -199,6 +315,14 @@ Feature: AI Gateway Governance — CLI login (RFC 8628 device-code flow)
     And the response body contains a fresh `access_token` and a fresh `refresh_token`
     And both tokens are persisted as in the previous scenario
 
+  @bdd @cli @refresh
+  Scenario: A refresh retried within a minute keeps the session
+    Given the CLI or an MCP client presented its refresh_token and lost the response
+    When it POSTs to "/api/auth/cli/refresh" with the same refresh_token within 60 seconds
+    Then the response status is 200
+    And the response body carries the same tokens the first refresh minted
+    And after 60 seconds the same refresh_token is answered 401 "invalid_grant"
+
   @bdd @cli @refresh @errors
   Scenario: CLI handles refresh-token revocation cleanly
     Given the refresh_token has been revoked (e.g. user deactivated, admin revoke)
@@ -207,6 +331,26 @@ Feature: AI Gateway Governance — CLI login (RFC 8628 device-code flow)
     And the CLI deletes the local config + keyring entry
     And the CLI prints "Session revoked — run `langwatch login` to sign in again"
     And the CLI exits non-zero
+
+  # Each refresh mints a fresh refresh_token, so its lifetime is how long a CLI
+  # session survives idle. LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS shortens it.
+  @unit @cli @refresh
+  Scenario: A CLI refresh token lives 90 days unless the deployment says otherwise
+    Given the deployment sets no CLI refresh-token lifetime
+    When a CLI session is minted
+    Then its refresh_token expires 90 days after it was issued
+
+  @unit @cli @refresh
+  Scenario: An operator shortens the CLI refresh-token lifetime
+    Given the deployment sets "LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS" to "3600"
+    When a CLI session is minted
+    Then its refresh_token expires one hour after it was issued
+
+  @unit @cli @refresh
+  Scenario: An unreadable CLI refresh-token lifetime keeps the default
+    Given the deployment sets "LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS" to "0", "-5", "1.5", "soon" or ""
+    Then the deployment still boots
+    And CLI refresh tokens keep the 90 day lifetime, never a lifetime of zero
 
   # ---------------------------------------------------------------------------
   # Personal virtual key: issued on first gateway use
@@ -289,13 +433,26 @@ Feature: AI Gateway Governance — CLI login (RFC 8628 device-code flow)
     And the CLI receives a policy entry for every tool it can run
 
   # ---------------------------------------------------------------------------
-  # Multi-org user (out of scope this iteration but pinned for design clarity)
+  # A personal workspace still being set up
   # ---------------------------------------------------------------------------
 
-  @bdd @cli @multi-org @future
-  Scenario: User in multiple orgs is asked to pick a default during exchange
-    Given user "jane@acme.com" is a member of organizations ["acme", "personal-side-project"]
-    When she completes the SSO flow
-    Then the device confirmation page asks her to pick a default organization
-    And the chosen organization is bound to the issued access_token
-    And `langwatch organization switch <org-slug>` (deferred) re-issues a token bound to a different org
+  @unit @cli
+  Scenario: A device session names no personal project while it is still being created
+    Given Jane's personal project is still being created
+    When her device session is approved
+    Then the session carries no personal project
+
+  @unit @cli
+  Scenario: The CLI personal-project read answers failed while the personal project is still being created
+    Given Jane's personal project is still being created
+    When the CLI reads her personal project
+    Then it answers failed without an error log
+
+  @unit @cli
+  Scenario: The CLI key route refuses with a retryable 409 while the personal workspace is set up
+    Given Jane's personal project is still being created
+    When the CLI asks for her personal virtual key
+    Then it refuses with "personal_workspace_pending", a retryable 409, and issues no key
+
+  # A person in several organizations: one login reaches all of them, see
+  # cli-login-organizations.feature and ADR-212.

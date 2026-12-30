@@ -1,28 +1,26 @@
 # Pull request linkage, sessions mapped to GitHub pull requests and priced
 #
 # Implementation:
-#   platform/app/src/server/app-layer/github/github-pull-request-mapping.service.ts   (branch-to-PR mapping + negative cache)
-#   platform/app/src/server/app-layer/github/githubPullRequestEvent.ts                 (the pull_request webhook payload, validated)
-#   platform/app/src/server/routes/github.ts                                           (the webhook delivery target)
-#   platform/app/src/server/app-layer/github/github-pull-request-status.service.ts    (live status, Redis-cached, never the queue)
-#   platform/app/src/server/event-sourcing/pipelines/coding-agent-processing/subscribers/pullRequestMapping.subscriber.ts (fold trigger)
-#   platform/app/src/server/app-layer/coding-agent/pull-request-assignment.ts          (session-to-PR tenure rule)
-#   platform/app/src/server/app-layer/coding-agent/pull-request-share.ts                (the proportional rule: one session's cost split across the PRs it drove)
-#   platform/app/src/server/app-layer/coding-agent/pull-request-usage.service.ts       (org-first usage rollup)
-#   platform/app/src/server/app-layer/coding-agent/coding-agent-source-type.ts         (agent id to ingestion source type)
-#   platform/app/src/server/app-layer/coding-agent/repositories/coding-agent-session-events.repository.ts (per-model totals)
-#   platform/app/src/server/organizations/resolveCallerProjectScope.ts                 (the caller's permission cut and how each project is named, shared by both read surfaces)
-#   platform/app/src/app/api/coding-agent/[[...route]]/                                (the usage REST endpoint)
-#   platform/app/src/pages/me/pull-requests.tsx                                        (the personal Pull Requests page)
-#   platform/app/src/components/me/PullRequestsTable.tsx                               (the table)
-#   platform/app/src/components/me/PullRequestDetailDrawer.tsx                          (one pull request in full)
-#   platform/app/src/components/me/PullRequestStatusBadge.tsx                           (a status drawn the way GitHub draws it)
-#   platform/app/src/components/me/usePullRequestSort.ts                                (the table's order, and the way back to it)
-#   platform/app/src/components/me/AgentLabel.tsx                                       (an assistant named like its product)
+#   modules/github/process/src/services/github-pull-request-mapping.service.ts (branch-to-PR mapping + negative cache)
+#   modules/github/process/src/adapters/github-pull-request-event.adapter.ts   (the pull_request webhook payload, validated)
+#   modules/github/contract/src/github.ts                                           (the webhook delivery target)
+#   modules/github/process/src/services/github-pull-request-status.service.ts  (live status, Redis-cached, never the queue)
+#   modules/coding-agent/process/src/subscribers/pull-request-mapping.subscriber.ts (fold trigger)
+#   modules/coding-agent/process/src/services/coding-agent-pull-request-assignment.service.ts (session-to-PR tenure rule)
+#   modules/coding-agent/process/src/services/coding-agent-pull-request-usage.service.ts      (org-first usage rollup)
+#   modules/coding-agent/process/src/repositories/coding-agent-session-event/clickhouse.repository.ts (per-model totals)
+#   [gone] src/server/organizations/resolveCallerProjectScope.ts                 (the caller's permission cut and how each project is named, shared by both read surfaces)
+#   [gone] src/app/api/coding-agent/[[...route]]/                                (the usage REST endpoint)
+#   [gone] src/pages/me/pull-requests.tsx                                        (the personal Pull Requests page)
+#   modules/coding-agent/browser/src/pull-requests-table.tsx                               (the table)
+#   modules/coding-agent/browser/src/pull-request-detail-drawer.tsx                          (one pull request in full)
+#   modules/coding-agent/browser/src/pull-request-status-badge.tsx                           (a status drawn the way GitHub draws it)
+#   [gone] src/components/me/usePullRequestSort.ts                                (the table's order, and the way back to it)
+#   modules/coding-agent/browser/src/agent-label.tsx                                       (an assistant named like its product)
 #
 # Related specs:
-#   specs/coding-agent/session-git-context.feature   , where the repo+branch identity comes from
-#   specs/integrations/github-connection.feature     , the org-level GitHub connection this rides
+#   modules/coding-agent/specs/session-git-context.feature, where the repo+branch identity comes from
+#   modules/integration/specs/github-connection.feature     , the org-level GitHub connection this rides
 #
 # Motivation: the ledger question "what did this pull request cost in assistant
 # usage". Sessions carry repo+branch; the organization's GitHub connection maps
@@ -78,6 +76,14 @@ Rule: Branches map to their pull requests through the organization connection
     When the periodic recheck selects branches
     Then that branch is not rechecked
 
+  @unit
+  Scenario: Two first writes of the same branch's check both land
+    Given no check row for a branch yet
+    And a webhook and a branch listing write that branch's first check at the same time
+    When the slower insert fails on the branch's unique key
+    Then it retries once as an update and the check is recorded
+    And any other write failure is raised, not retried
+
   # The sweep is the one read in this feature with no organization to name, so
   # every replica running its own timer meant the whole fleet scanning the same
   # branches and asking GitHub about them N times.
@@ -115,6 +121,19 @@ Rule: Demand is what a session asks for, and only demand keeps a branch in the s
     Given a branch with no pull request
     When a session folds on that branch and the mapping runs
     Then the branch's last demand time moves to the time of the fold
+
+  # A branch is claimed before GitHub is asked, and the claim records it as not found
+  # yet, so a lookup that fails or is rate limited still leaves it for the sweep. A
+  # failure before the claim (the installation lookup) records nothing: that path
+  # reads an outage as a repository the connection does not cover. Accepted
+  # trade-off: any failed lookup waits out the first backoff (fifteen minutes), so
+  # one passing error delays that branch's next question by that much.
+  @unit
+  Scenario: A branch whose first mapping request fails is asked again by the sweep
+    Given a branch no session asked about before, whose pull request already exists
+    When the first lookup fails, or GitHub rate limits it
+    Then the sweep asks about the branch again once its backoff has passed
+    And a branch GitHub keeps failing is backed off, not asked on every sweep
 
   @integration
   Scenario: A branch with no session demand for a week leaves the sweep
@@ -276,6 +295,142 @@ Rule: Sessions attach to pull requests by the pull request's lifetime
     When sessions are assigned to pull requests
     Then it attaches to the same pull request as its lower case twin
 
+Rule: The Sessions list looks each branch up in the repository it was declared in
+
+  # A session's branch set spans repositories: a subagent declares a branch in
+  # another checkout, and the main thread can move between repositories. A
+  # branch name looked up in the wrong repository links an unrelated pull
+  # request that shares the name, and misses the real one.
+
+  @unit
+  Scenario: A subagent's branch in another repository is looked up in that repository
+    Given a session in one repository whose subagent declared a branch in another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about the subagent's branch in the subagent's repository
+    And never about that branch in the session's repository
+    And the subagent's pull request is linked to the session
+
+  @unit
+  Scenario: A branch the main thread drove before moving repositories keeps its repository
+    Given a session that drove a branch in one repository and then moved to another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about each branch in the repository it was driven in
+
+  @unit
+  Scenario: A session row that kept branch names only is looked up in the session's repository
+    Given a session row written before branches kept their repository
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about each of its branches in the session's repository
+
+  @unit
+  Scenario: An older branch keeps the session's repository when another repository declares the same name
+    Given a session whose state was cached before branches kept their repository, with branch "main"
+    When a subagent declares "main" in another repository
+    Then GitHub is asked about "main" in both repositories
+
+  @unit
+  Scenario: Pull requests with one number in two repositories are both linked
+    Given a session that drove a branch in each of two repositories
+    And each repository has a pull request numbered 7 on that branch
+    When the Sessions list reads its pull requests
+    Then both pull requests are linked to the session
+
+  # A branch name with no recorded repository (a row from before the pairs, a row
+  # an older image re-folded, a subagent's declaration naming no repository) is
+  # never given a guessed one: it keeps an unknown repository, and the Sessions
+  # list reads it as the session's repository at the time of the read.
+  @unit
+  Scenario: A branch with no recorded repository is looked up in the session's current repository
+    Given a session whose state was cached before branches kept their repository
+    When the session declares another repository without naming a branch
+    Then GitHub is asked about its earlier branches in the session's current repository
+
+  @unit
+  Scenario: Fold state cached before branches kept their repository still folds
+    Given fold state cached before branches kept their repository
+    When the session declares a new branch
+    Then the declaration folds without error
+    And the row keeps the cached branch with no repository and the new one with its repository
+
+  # Accepted trade-off: during a rolling deploy or rollback an older image writes the
+  # row without the pairs. Those branches are then looked up in the session's current
+  # repository until they are declared again, so a subagent's branch in another
+  # repository goes unlinked meanwhile. No stored pair names the wrong repository, but
+  # the read-time fallback can link a same-named branch's pull request there.
+  @unit
+  Scenario: A row an older image re-folded never stores its branches with the wrong repository
+    Given a session whose subagent declared a branch in another repository
+    And an older image re-folded the row, dropping each branch's repository
+    When the session declares a new branch
+    Then the subagent's branch is kept with no repository, never with the session's
+
+  @unit
+  Scenario: A session with no repository of its own still looks up its subagent's branch
+    Given a session that declared no repository whose subagent declared a branch in another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about the subagent's branch in the subagent's repository
+    And the subagent's pull request is linked to the session
+
+  @unit
+  Scenario: A branch declared with no repository is looked up in the session's, beside paired ones
+    Given a session that declared a branch before any repository
+    And later declared branches in its own repository and, through a subagent, in another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about the bare branch in the session's repository
+    And about each other branch in the repository it was declared in
+
+  @unit
+  Scenario: A subagent's branch in another repository has its pull requests mapped
+    Given a session in one repository
+    When a subagent declares a branch in another repository
+    Then the mapping is requested for the subagent's repository and branch
+    And the job is keyed and grouped on that repository and branch
+
+  # One fold batch hands every event the batch's final state, so a declaration's
+  # target never borrows a later record's repository.
+  @unit
+  Scenario: A branch declared in a batch is mapped where it was kept, never a later record's
+    Given a session in one repository
+    When one batch folds a declaration naming a branch but no repository
+    And then the main thread declaring another repository
+    Then the bare branch is mapped in the repository the fold kept it in
+    And a branch kept with an unknown repository is mapped in the session's repository
+    And a host left out and github.com are the same host
+
+  # The batch's final state cannot tell which pair a bare declaration was kept as,
+  # so every pair the session keeps for that branch is asked about; asking twice is
+  # free, missing one leaves its pull request unlinked.
+  @unit
+  Scenario: A bare branch kept in two repositories is mapped in both
+    Given a session in one repository that declares a branch naming no repository
+    When the main thread declares the same branch in another repository in the same batch
+    Then the branch is mapped in both repositories
+    And the job is keyed on every pair it maps
+
+  @unit
+  Scenario: A bare branch kept in two repositories, neither the session's, is mapped in both
+    Given a session that keeps a branch in two repositories and has moved to a third
+    When one batch folds a declaration naming that branch but no repository
+    Then the branch is mapped in both repositories, not the session's own branch instead
+    And a failed request for one repository still asks about the other
+
+  # Accepted trade-off: past the bound on pairs per session the oldest pair makes
+  # room, and its pull request is no longer looked up. A pair never moves to
+  # another repository to make room.
+  @unit
+  Scenario: The newest declared branch is kept when the session holds the most pairs
+    Given a session that already keeps the most branches with their repositories it holds
+    When a subagent declares another branch in another repository
+    Then the new branch is mapped in its repository
+    And the pair that makes room never sends its branch to the session's repository
+
+  @unit
+  Scenario: Connecting GitHub backfills the branches a session's subagents declared
+    Given a recent session whose subagent declared a branch in another repository
+    When the organization connects GitHub
+    Then that branch is mapped in the subagent's repository
+    And no branch with an unknown repository or an unmappable host is mapped
+
 Rule: Pull request status is read live, never maintained by the queue
 
   @unit
@@ -328,6 +483,21 @@ Rule: The Pull Requests page prices each pull request's lifetime
     When the personal pull requests are read
     Then both pull requests become rows
 
+  @unit
+  Scenario: The pull requests page lists a subagent's pull request in another repository
+    Given a session whose subagent declared a branch in another repository with a pull request
+    When the project's pull requests are read
+    Then that pull request is a row in the repository the branch was declared in
+    And when that pull request priced some of the session's work, the session is not also
+      listed as unlinked work in its own repository
+    And when it priced none, the session stays unlinked work in its own repository
+
+  @unit
+  Scenario: A pull request lists a subagent's session from another repository
+    Given a session whose subagent's work was stamped on another repository's branch
+    When that repository's pull request is read
+    Then the session is listed on it
+
 Rule: A session's cost splits across the pull requests it drove, by the work stamped on each
 
   # A session records one set of cumulative token and cost totals for its
@@ -344,6 +514,16 @@ Rule: A session's cost splits across the pull requests it drove, by the work sta
     When each pull request's usage is read
     Then the first reports a quarter of the session's totals
     And the second reports the remaining three quarters
+
+  # Accepted trade-off: a subagent's calls that carry no stamp follow the same rule,
+  # so they stay with the session's own repository and that session is not listed
+  # on the subagent's pull request.
+  @unit
+  Scenario: A subagent's unstamped work stays with the session's own repository
+    Given a session whose subagent declared a branch in another repository
+    And the subagent's calls carry no stamp
+    When the other repository's pull request is read
+    Then the session is not listed on it
 
   @unit
   Scenario: Tokens stamped with no context follow the legacy whole-session rule
@@ -411,6 +591,81 @@ Rule: A session's cost splits across the pull requests it drove, by the work sta
     Given a session that called two models, each stamped on a different pull request
     When one pull request's usage is read
     Then its model breakdown reports only the model stamped on it
+
+  # The session row itself carries what was spent under each declared
+  # context (see session-git-context.feature, "Tokens are charged to the
+  # context declared before them"). That record covers every agent, including
+  # the ones whose tokens ride spans and so never reach the per-call fact
+  # table, and it is what the split reads first. A long-lived session that
+  # declares a new branch per pull request then contributes to each one only
+  # what it spent there.
+
+  @unit
+  Scenario: A session's usage recorded per declared context splits by that record
+    Given a session whose row records its usage under two declared branches, each with a live pull request
+    And no per-call fact rows for it
+    When each pull request's usage is read
+    Then each reports the share the row recorded under its branch
+
+  # Each counter and the cost take their ratio from the record's own figure for
+  # that counter, so a pull request priced at another rate than the session's
+  # other work reports what was recorded, as its model breakdown does.
+  @unit
+  Scenario: A session that worked on two repositories at different rates reports the recorded figures
+    Given a session whose row records work on another repository at one rate and on the pull request's branch at another
+    When the pull request's usage is read
+    Then its cost and each token count are exactly what the row recorded under that branch
+    And the pull request totals match its model breakdown
+
+  @unit
+  Scenario: Usage from before the session declared anything follows its first declared branch
+    Given a session that spent most of its tokens before its first declaration
+    And later declared two branches, each with a live pull request, and spent a little on each
+    When each pull request's usage is read
+    Then each reports only what was spent under its own declaration
+    And the undeclared usage lands on the first declared branch's pull request alone
+
+  @unit
+  Scenario: Undeclared usage of a session that started on a branch with no pull request is priced nowhere
+    Given a session that spent most of its tokens before its first declaration, and first declared the default branch
+    And later declared a pull request's branch and spent a little there
+    When that pull request's usage is read
+    Then it reports only what was spent under its own declaration
+
+  @unit
+  Scenario: Undeclared usage of a session that began in another repository is priced nowhere here
+    Given a session that spent most of its tokens before its first declaration
+    And it first declared a branch of a DIFFERENT repository, whose name this repository also uses
+    And it later declared this repository's pull request branch and spent a little there
+    When that pull request's usage is read
+    Then it reports only what was spent under its own declaration
+
+  @unit
+  Scenario: A branch name worked in two repositories follows whichever declared it first
+    Given a session that spent most of its tokens before its first declaration
+    And it declared that branch name under another repository first, and under this one later
+    When this repository's pull request for that branch is read
+    Then it reports only what was spent under its own declaration
+
+  @unit
+  Scenario: Usage a saturated record could not place is charged to no pull request
+    Given a session whose usage record is full, so later contexts went unrecorded
+    And two of its declared branches have a live pull request
+    When each pull request's usage is read
+    Then each reports only what the record places under its own branch
+    And the unplaceable usage lands on neither
+
+  @unit
+  Scenario: A session that declared one branch for its whole life keeps its whole total
+    Given a session whose row records usage under one declared branch, and some from before the declaration
+    When its pull request's usage is read
+    Then it reports the session's whole totals
+
+  @unit
+  Scenario: The pull request detail and the personal page attribute a session the same way
+    Given a session that drove two branches, whose pull requests are both known
+    When the pull request detail is read for the later one
+    Then it asks about both branches, so it prices the session exactly as the personal page does
 
   @unit
   Scenario: A viewer without a GitHub connection sees the connect invitation
@@ -625,6 +880,14 @@ Rule: Each pull request reports what every model consumed
     When the pull request usage is read
     Then the row reports each model's tokens rather than names alone
 
+  @unit
+  Scenario: A session without per-call data still names its models beside one that has them
+    Given a pull request with one session that logged model calls and one that only recorded its models
+    When the pull request usage is read
+    Then the second session's models are listed by name with unknown tokens
+    And the pull request totals are unchanged
+    And the model with per-call data stays first
+
   @integration
   Scenario: The detail names the models even without per-call data
     Given a pull request whose sessions recorded their models but logged no model calls
@@ -689,7 +952,7 @@ Rule: The pull request detail answers with facts, and names its sessions
     Given a pull request whose sessions include one with a title and one without
     When the detail is read
     Then the titled session is named by its title
-    And the untitled one is named as an untitled session
+    And the untitled one is named by its agent and the day it started
 
   # A reader knows their assistants by the names their makers gave them, not by
   # the spelling that happened to arrive on the wire.
@@ -1001,6 +1264,27 @@ Rule: The organization-wide usage read is RBAC-scoped and numbers only
     Then the refusal carries a named code saying the key is for a different workspace
     And nothing in the refusal says whose workspace it is
 
+  # Whose data this is stays the personal-workspace question above. What the
+  # read REACHES is the credential's own cut: a key bound to fewer projects
+  # than its holder may read must not widen back out to the holder's access.
+  # Only a legacy project key, which carries no bindings of its own, is
+  # answered as the person.
+  @integration
+  Scenario: A narrowed personal-workspace key reads with its own scope, not its holder's
+    Given a personal-workspace key bound to fewer projects than its holder may view
+    When the pull request usage is read with that key
+    Then only the key's own projects are counted
+    And the projects its holder may otherwise view are absent
+
+  # A key created for no person is a service credential, not this workspace's
+  # own key, so it cannot be answered as the person who owns the workspace.
+  @integration
+  Scenario: An ownerless key on the personal rollup is refused rather than answered as the owner
+    Given a key for a personal workspace that belongs to no person
+    When the pull request usage is read with that key
+    Then the refusal carries a named code saying a service key cannot answer for a person
+    And no rollup is read
+
 # The question is organization-wide, so the v1 door authenticates at the
 # organization: an sk-lw organization key alone, with no project named
 # anywhere. The personal-workspace indirection on the legacy path existed only
@@ -1095,3 +1379,31 @@ Rule: The v1 usage read needs only an organization credential
     When the v1 pull request usage is read for a pull request mapped elsewhere
     Then the caller receives the pull request not mapped failure
     And nothing says the pull request is mapped for anyone else
+
+  # The installed process answers the rollup from its peers: the organization's
+  # projects, the authorization decision and the audit trail all come from the
+  # modules that own them, so no read fails for want of a composed member.
+  @unit @regression
+  Scenario: The installed process answers the organization rollup instead of failing
+    Given coding-agent installed the way a process installs it
+    When an organization key reads a mapped pull request's usage
+    Then the caller's scope is decided by the authorization service in one ask
+    And the read reaches the pull request
+
+  @unit
+  Scenario: A pull request usage read is written to the audit log
+    Given coding-agent installed the way a process installs it
+    When a read that names people is recorded
+    Then the entry is written through the audit log service
+
+  @unit
+  Scenario: The organization's projects are read across every page
+    Given an organization with more projects than one page holds
+    When the caller's scope is resolved
+    Then every project of the organization is considered
+
+  @unit
+  Scenario: A personal workspace in the rollup is named by its owner
+    Given personal workspaces whose owners have a name, only an email, or no account
+    When the caller's scope is resolved
+    Then each is named by its owner's name, else their email, else its own name

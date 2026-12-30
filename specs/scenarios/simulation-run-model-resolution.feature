@@ -109,18 +109,6 @@ Feature: Simulation run model resolution per target type
     # must never again reach a non-prompt prefetch result.
 
   @unit
-  Scenario: A FAST-only-codex project still resolves the DEFAULT-role agent-under-test key for prompts
-    Given a project whose FAST role default is a codex model
-    And the same project has a non-codex DEFAULT role default
-    When a scenario run is prefetched for a prompt target with no model
-    Then the prefetch succeeds
-    And the agent under test resolves the non-codex DEFAULT model
-
-  # ============================================================================
-  # Credentials: the platform key, not an LLM key
-  # ============================================================================
-
-  @unit
   Scenario: The workflow adapter sends the project's platform API key, not an LLM key
     Given a workflow target whose adapter-role LLM key differs from the project's API key
     When the adapter sends its execute_flow request
@@ -212,6 +200,36 @@ Feature: Simulation run model resolution per target type
     Then the update is rejected with a message asking for a provider/model id
 
   # ============================================================================
+  # A launch-time model pick from an in-process caller
+  # ============================================================================
+
+  # The health canary launches one run through the shared launcher and names
+  # its own model, so a retired model stored on the canary scenario cannot
+  # fail the probe. The pick travels as a plan's pick does: it wins the chain
+  # and is recorded on the queued run, so the executing child resolves it too.
+  # No wire input carries it.
+
+  @unit
+  Scenario: A launch that names its models runs on them over the scenario's own
+    Given a scenario whose simulator and judge models are set
+    When a run is launched naming a simulator and a judge model
+    Then the run resolves to the named models
+    And the queued run records them as its plan's picks
+
+  @unit
+  Scenario: A launch that names no models keeps the scenario's own
+    Given a scenario whose simulator and judge models are set
+    When a run is launched naming no models
+    Then the run resolves to the scenario's models
+    And the queued run records no plan pick
+
+  @unit
+  Scenario: A queued run carries its launch's model picks to the executing child
+    Given a queued run that recorded simulator and judge model picks
+    When execution reads the queued run
+    Then both reach the child's prefetch as the plan's picks
+
+  # ============================================================================
   # Rollout: the child-process job payload
   # ============================================================================
 
@@ -247,3 +265,23 @@ Feature: Simulation run model resolution per target type
     When the child process parses the job payload
     Then parsing succeeds
     And the simulator and judge fall back to the adapter-role model params
+
+  # Bedrock and Vertex authenticate with their own credential fields
+  # (aws_access_key_id / vertex_credentials) and carry no api_key, so a job
+  # payload that requires api_key fails to parse before the first message.
+
+  @unit
+  Scenario: A job payload whose models run on Bedrock or Vertex parses without an api_key
+    Given the simulator and judge models run on Bedrock with AWS access keys
+    And the adapter model runs on Vertex with service account credentials
+    When the child process parses the job payload
+    Then parsing succeeds
+    And the provider credential fields reach the model params unchanged
+
+  # The run showed "Failed to parse job data: [": a ZodError's message is its
+  # issues as pretty-printed JSON, and the reason shows its first line only.
+  @unit
+  Scenario: A job payload that fails to parse names the rejected fields on one line
+    Given a job payload whose simulator model params carry no model
+    When the child process fails to parse it
+    Then the failure names the rejected field and the reason on one line

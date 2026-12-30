@@ -109,3 +109,71 @@ Feature: CLI Projects and API Keys management
     When I run `langwatch projects list`
     Then the output includes "LANGWATCH_API_KEY not found"
     And the CLI exits with status 1
+
+  Rule: an authorization refusal says what the login on this machine carries
+
+    `langwatch api-keys create` answers 403 to an organization admin, because a
+    CLI login key is minted without `organization:manage` on purpose. The
+    refusal read as though the person lacked the role, so the way out looked
+    like an escalation rather than a re-login, and an agent holding a device
+    login could not tell the two apart at all.
+
+    @unit
+    Scenario: the refusal lists the permissions the login was minted with
+      Given the login recorded the permission slugs its key carries
+      When a command is refused as unauthorized
+      Then the refusal lists those slugs
+      And says a permission not listed there is refused whatever the role is
+
+    # A 403 with no error body reads as `forbidden`, not `unauthorized` (tasks#1132).
+    @unit
+    Scenario: a body-less 403 still lists the permissions the login was minted with
+      Given the login recorded the permission slugs its key carries
+      When a command is refused with a 403 that carries no error body
+      Then the refusal lists those slugs
+
+    @unit
+    Scenario: langwatch status reads refusals as missing access, not an expired login
+      When every resource of langwatch status is refused with a 403
+      Then the output says the key works but lacks access to the project's resources
+      And never tells the person to run langwatch login
+
+    @unit
+    Scenario: A refusal the CLI could not read says access is missing, not that the login lapsed
+      When a command is refused with a 403 that carries no error body
+      Then the error document's code is "forbidden"
+      And its next steps never say to sign in again
+
+    # Dataset, prompt and raw-response commands each read a refusal on a path of their own.
+    @unit
+    Scenario: A refusal the CLI could not read is neither a plan limit nor a network failure
+      When a dataset, prompt or raw-response command is refused with a 403 that carries no error body
+      Then the error document's code is "forbidden" with status 403
+      And its next steps name no plan limit and no network check
+
+    # The other SDK services each throw an error of their own, which now keeps the status too.
+    @unit
+    Scenario: Every SDK service reads a refusal it could not read as missing access
+      When any SDK service's request is refused with a 403 that carries no error body, or an empty one
+      Then the error document's code is "forbidden" with status 403
+      And its next steps never say to sign in again and name no network check
+
+    @unit
+    Scenario: a login that recorded no permissions adds nothing
+      Given the login predates the permissions field
+      When a command is refused as unauthorized
+      Then no permissions line is added, rather than a guess
+
+    @unit
+    Scenario: a refusal for another key does not list the login's permissions
+      Given the request authenticated with --api-key or LANGWATCH_API_KEY
+      And a login on this machine recorded its own permission slugs
+      When the command is refused as unauthorized
+      Then no permissions line is added, since those slugs belong to a
+        credential the command did not use
+
+    @unit
+    Scenario: a failure that is not an authorization one is left alone
+      Given a command fails as not_found
+      When the refusal is rendered
+      Then no permissions line is added

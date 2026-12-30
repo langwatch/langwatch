@@ -26,12 +26,33 @@ The API key must be one issued to a user (Settings → API keys), that user must
 
 The [Langy API surface flag](/self-hosting/langy/setup#staged-rollout) must be on for that project. While it is off, the endpoint answers `404` like any unmounted path.
 
+## Choose the model the check runs on
+
+The check sends its turn on one model, set by `PLATFORM_HEALTH_PROBE_MODEL` as `provider/model`. The scenario check at `/api/health/scenarios` runs its simulator and judge on the same model.
+
+| Setting | Value |
+| --- | --- |
+| Default | `openai/gpt-6-luna`, also when the setting is blank |
+| Form | `provider/model`, such as `anthropic/claude-haiku-4-5`. A value without the provider, such as `gpt-6-luna`, stops the app from starting. |
+| Needs | That provider enabled in the monitor's project, and the model allowed for the monitor's key. |
+
+An install without OpenAI must set it to a model it has, or both checks fail: leaving it blank does not stop the start, it falls back to the default. With the Helm chart, set it in `app.extraEnvs`:
+
+```yaml
+app:
+  extraEnvs:
+    - name: PLATFORM_HEALTH_PROBE_MODEL
+      value: anthropic/claude-haiku-4-5
+```
+
+With Docker Compose, add it to your `.env` file.
+
 ## What it answers
 
 | Status | Body | Meaning |
 | --- | --- | --- |
 | `200` | `{ "status": "ok", "conversationId", "turnId", "durationMs" }` | Langy answered with text. |
-| `503` | `{ "status": "unhealthy", "reason", ... }` | `timeout`: no answer within 55 seconds, which includes a worker that never managed to start. `turn_failed`: the turn failed or stopped. `empty_reply`: the turn completed with no text. |
+| `503` | `{ "status": "unhealthy", "reason", "cause", ... }` | `timeout`: no answer within 55 seconds, which includes a worker that never managed to start. `turn_failed`: the turn failed or stopped. `empty_reply`: the turn completed with no text. `cause` is the underlying error code, such as `insufficient_quota` or `budget_exceeded`, or `turn_stopped` for a stopped turn. It is left out when no code can be read. |
 | `429` | `{ "status": "busy" }` | A check for the same key is still running, or its last one timed out less than 55 seconds ago. Poll less often. |
 | `401` / `403` | `{ "message" }` | The key is missing, unknown, lacks `langy:create`, or its owner has no Langy access. |
 

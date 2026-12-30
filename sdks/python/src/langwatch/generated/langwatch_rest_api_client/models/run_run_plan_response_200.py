@@ -4,10 +4,12 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
-from attrs import field as _attrs_field
+
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.run_run_plan_response_200_items_item import RunRunPlanResponse200ItemsItem
+    from ..models.run_run_plan_response_200_shadowed_evaluators_item import RunRunPlanResponse200ShadowedEvaluatorsItem
     from ..models.run_run_plan_response_200_skipped_archived import RunRunPlanResponse200SkippedArchived
 
 
@@ -28,6 +30,9 @@ class RunRunPlanResponse200:
         plan_name (str): The name that plan answers to.
         created (bool): True when this run created the plan, false when it joined a plan already there.
         platform_url (str): Where to watch this run in the LangWatch platform.
+        shadowed_evaluators (list[RunRunPlanResponse200ShadowedEvaluatorsItem] | Unset): Plan evaluators a test suite in
+            the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop
+            the evaluator from the plan to change it. Absent on servers that predate it.
     """
 
     scheduled: bool
@@ -40,7 +45,7 @@ class RunRunPlanResponse200:
     plan_name: str
     created: bool
     platform_url: str
-    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
+    shadowed_evaluators: list[RunRunPlanResponse200ShadowedEvaluatorsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         scheduled = self.scheduled
@@ -66,8 +71,15 @@ class RunRunPlanResponse200:
 
         platform_url = self.platform_url
 
+        shadowed_evaluators: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.shadowed_evaluators, Unset):
+            shadowed_evaluators = []
+            for shadowed_evaluators_item_data in self.shadowed_evaluators:
+                shadowed_evaluators_item = shadowed_evaluators_item_data.to_dict()
+                shadowed_evaluators.append(shadowed_evaluators_item)
+
         field_dict: dict[str, Any] = {}
-        field_dict.update(self.additional_properties)
+
         field_dict.update(
             {
                 "scheduled": scheduled,
@@ -82,12 +94,17 @@ class RunRunPlanResponse200:
                 "platformUrl": platform_url,
             }
         )
+        if shadowed_evaluators is not UNSET:
+            field_dict["shadowedEvaluators"] = shadowed_evaluators
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.run_run_plan_response_200_items_item import RunRunPlanResponse200ItemsItem
+        from ..models.run_run_plan_response_200_shadowed_evaluators_item import (
+            RunRunPlanResponse200ShadowedEvaluatorsItem,
+        )
         from ..models.run_run_plan_response_200_skipped_archived import RunRunPlanResponse200SkippedArchived
 
         d = dict(src_dict)
@@ -116,6 +133,17 @@ class RunRunPlanResponse200:
 
         platform_url = d.pop("platformUrl")
 
+        _shadowed_evaluators = d.pop("shadowedEvaluators", UNSET)
+        shadowed_evaluators: list[RunRunPlanResponse200ShadowedEvaluatorsItem] | Unset = UNSET
+        if _shadowed_evaluators is not UNSET:
+            shadowed_evaluators = []
+            for shadowed_evaluators_item_data in _shadowed_evaluators:
+                shadowed_evaluators_item = RunRunPlanResponse200ShadowedEvaluatorsItem.from_dict(
+                    shadowed_evaluators_item_data
+                )
+
+                shadowed_evaluators.append(shadowed_evaluators_item)
+
         run_run_plan_response_200 = cls(
             scheduled=scheduled,
             batch_run_id=batch_run_id,
@@ -127,23 +155,7 @@ class RunRunPlanResponse200:
             plan_name=plan_name,
             created=created,
             platform_url=platform_url,
+            shadowed_evaluators=shadowed_evaluators,
         )
 
-        run_run_plan_response_200.additional_properties = d
         return run_run_plan_response_200
-
-    @property
-    def additional_keys(self) -> list[str]:
-        return list(self.additional_properties.keys())
-
-    def __getitem__(self, key: str) -> Any:
-        return self.additional_properties[key]
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        self.additional_properties[key] = value
-
-    def __delitem__(self, key: str) -> None:
-        del self.additional_properties[key]
-
-    def __contains__(self, key: str) -> bool:
-        return key in self.additional_properties

@@ -51,11 +51,13 @@ Feature: The daemon watches the machine, slows what it can, and reports what it 
     And the occupied count is used rather than the stored count
 
   @unit
-  Scenario: Either signal alone can raise the level
+  Scenario: The compressor alone raises the level; swap alone does not
     Given a machine with swap disabled, so its swap term is permanently zero
     When compressor occupancy alone crosses the threshold
     Then the level rises
     Because a machine with no swap file still thrashes its compressor
+    And a machine whose compressor is idle stays green however full its swap is
+    Because macOS keeps swap in use for hours after the pressure has passed
 
   @unit
   Scenario: An undetectable machine reads as unloaded
@@ -63,6 +65,23 @@ Feature: The daemon watches the machine, slows what it can, and reports what it 
     When pressure is classified
     Then the level is green
     Because a governor must never throttle on a guess
+    # Stacks only. The check queue holds to one check instead (check-slots.feature).
+
+  @unit
+  Scenario: Linux memory is read from its own accounts
+    Given a Linux machine
+    When its memory is sampled
+    Then available memory and swap come from /proc/meminfo
+    And the share of time stalled on memory is the "full avg60" of /proc/pressure/memory
+    And a kernel without that file still gives a reading
+
+  @unit
+  Scenario: Linux memory is classified by what is available, stalls and swap
+    Given a Linux machine, which has no compressor to judge by
+    When pressure is classified
+    Then under 15% available is amber and under 10% is red
+    And stalls taking 10% of the last minute are red whatever is available
+    And swap over 95% full turns amber into red, but is no level on its own
 
   @unit @unimplemented
   Scenario: The three levels have distinct, named responses

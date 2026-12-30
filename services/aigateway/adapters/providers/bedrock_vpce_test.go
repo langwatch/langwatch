@@ -11,6 +11,7 @@ import (
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -145,7 +146,7 @@ func TestValidateBedrockEndpoint(t *testing.T) {
 		"https://bedrock-runtime-fips.us-west-2.amazonaws.com",
 	}
 	for _, e := range valid {
-		if err := validateBedrockEndpoint(e); err != nil {
+		if err := validateBedrockEndpoint(e, customerEndpointPolicy{}); err != nil {
 			t.Errorf("expected %q to be valid, got %v", e, err)
 		}
 	}
@@ -162,7 +163,7 @@ func TestValidateBedrockEndpoint(t *testing.T) {
 		"http://bedrock-runtime.us-east-1.amazonaws.com", // plaintext public bedrock (must be https; http only for .vpce hosts)
 	}
 	for _, e := range invalid {
-		if err := validateBedrockEndpoint(e); err == nil {
+		if err := validateBedrockEndpoint(e, customerEndpointPolicy{}); err == nil {
 			t.Errorf("expected %q to be rejected, got nil error", e)
 		}
 	}
@@ -175,21 +176,108 @@ func TestValidateBedrockEndpoint(t *testing.T) {
 // endpoint is present but untrusted.
 func TestBedrockVPCEEndpoint_Gate(t *testing.T) {
 	// non-bedrock provider → stay on bifrost
-	if ep, err := bedrockVPCEEndpoint(domain.Credential{ProviderID: domain.ProviderOpenAI, Extra: map[string]string{"bedrock_runtime_endpoint": "https://bedrock-runtime.us-east-1.amazonaws.com"}}); ep != "" || err != nil {
+	if ep, err := bedrockVPCEEndpoint(domain.Credential{ProviderID: domain.ProviderOpenAI, Extra: map[string]string{"bedrock_runtime_endpoint": "https://bedrock-runtime.us-east-1.amazonaws.com"}}, customerEndpointPolicy{}); ep != "" || err != nil {
 		t.Errorf("non-bedrock cred: got (%q, %v), want (\"\", nil)", ep, err)
 	}
 	// bedrock without endpoint → stay on bifrost
-	if ep, err := bedrockVPCEEndpoint(domain.Credential{ProviderID: domain.ProviderBedrock}); ep != "" || err != nil {
+	if ep, err := bedrockVPCEEndpoint(domain.Credential{ProviderID: domain.ProviderBedrock}, customerEndpointPolicy{}); ep != "" || err != nil {
 		t.Errorf("endpoint-less bedrock cred: got (%q, %v), want (\"\", nil)", ep, err)
 	}
 	// bedrock with valid endpoint → dispatch through it
 	good := "http://vpce-abc.vpce-svc.us-east-1.vpce.amazonaws.com:80"
-	if ep, err := bedrockVPCEEndpoint(domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"bedrock_runtime_endpoint": good}}); ep != good || err != nil {
+	if ep, err := bedrockVPCEEndpoint(domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"bedrock_runtime_endpoint": good}}, customerEndpointPolicy{}); ep != good || err != nil {
 		t.Errorf("valid bedrock cred: got (%q, %v), want (%q, nil)", ep, err, good)
 	}
 	// bedrock with untrusted endpoint → fail closed
-	if ep, err := bedrockVPCEEndpoint(domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"bedrock_runtime_endpoint": "http://169.254.169.254"}}); err == nil || ep != "" {
+	if ep, err := bedrockVPCEEndpoint(domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"bedrock_runtime_endpoint": "http://169.254.169.254"}}, customerEndpointPolicy{}); err == nil || ep != "" {
 		t.Errorf("untrusted endpoint: got (%q, %v), want (\"\", error)", ep, err)
+	}
+}
+
+// given a hosted gateway (private addresses blocked, https required for
+// customer endpoints) and a managed Bedrock credential naming a plain-http
+// PrivateLink endpoint
+// when the credential is checked before dispatch
+// then it passes as a runtime endpoint and the same URL as base_url is refused.
+/** @scenario "A hosted gateway admits a private runtime endpoint it refuses as a base URL" */
+func TestBedrockVPCE_HostedGatewayAdmitsRuntimeEndpoint(t *testing.T) {
+	hosted := newCustomerEndpointPolicy(true, true, nil)
+	endpoint := "http://vpce-0abc-1234.vpce-svc-0def.eu-west-1.vpce.amazonaws.com"
+	cred := domain.Credential{
+		ProviderID: domain.ProviderBedrock,
+		Extra: map[string]string{
+			"access_key":               "temporary-key",
+			"secret_key":               "temporary-secret",
+			"session_token":            "temporary-token",
+			"region":                   "eu-west-1",
+			"bedrock_runtime_endpoint": endpoint,
+		},
+	}
+
+	if err := validateCredentialEndpoints(context.Background(), cred, hosted); err != nil {
+		t.Fatalf("runtime endpoint credential refused by the hosted check: %v", err)
+	}
+	if ep, err := bedrockVPCEEndpoint(cred, hosted); ep != endpoint || err != nil {
+		t.Fatalf("runtime endpoint: got (%q, %v), want (%q, nil)", ep, err, endpoint)
+	}
+
+	asBaseURL := domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"base_url": endpoint}}
+	err := validateCredentialEndpoints(context.Background(), asBaseURL, hosted)
+	if err == nil || !strings.Contains(err.Error(), "must use https") {
+		t.Fatalf("base_url: got %v, want the https refusal", err)
+	}
+}
+
+// given a Bedrock credential with no runtime endpoint and plain
+// bedrock:InvokeModel access keys
+// when the Converse endpoint is resolved for an OpenAI model (the global.openai.*
+// inference profiles, gpt-oss, or a deployment mapped onto one)
+// then it resolves to the public regional runtime host, so the request never
+// reaches the bedrock-mantle endpoint bifrost would pick (which needs a separate
+// bedrock-mantle permission and answered 403 access_denied), while other Bedrock
+// models stay on bifrost.
+/** @scenario "OpenAI models on Bedrock are served through Converse with InvokeModel access" */
+func TestBedrockConverseEndpoint_OpenAIModelsUseRegionalRuntime(t *testing.T) {
+	cred := domain.Credential{
+		ProviderID: domain.ProviderBedrock,
+		Extra:      map[string]string{"access_key": "AKIAEXAMPLE", "secret_key": "secretexample", "region": "eu-central-1"},
+	}
+	const want = "https://bedrock-runtime.eu-central-1.amazonaws.com"
+	for _, model := range []string{"global.openai.gpt-5.5", "global.openai.gpt-6-luna", "openai.gpt-oss-120b-1:0"} {
+		if ep, err := bedrockConverseEndpoint(cred, model, customerEndpointPolicy{}); ep != want || err != nil {
+			t.Errorf("%s: got (%q, %v), want (%q, nil)", model, ep, err, want)
+		}
+	}
+
+	mapped := cred
+	mapped.DeploymentMap = map[string]string{"helpdesk": "global.openai.gpt-5.5"}
+	if ep, err := bedrockConverseEndpoint(mapped, "helpdesk", customerEndpointPolicy{}); ep != want || err != nil {
+		t.Errorf("mapped deployment: got (%q, %v), want (%q, nil)", ep, err, want)
+	}
+
+	if ep, err := bedrockConverseEndpoint(cred, "eu.anthropic.claude-haiku-4-5-20251001-v1:0", customerEndpointPolicy{}); ep != "" || err != nil {
+		t.Errorf("anthropic model: got (%q, %v), want (\"\", nil)", ep, err)
+	}
+
+	noRegion := domain.Credential{ProviderID: domain.ProviderBedrock}
+	if ep, _ := bedrockConverseEndpoint(noRegion, "global.openai.gpt-5.5", customerEndpointPolicy{}); ep != "https://bedrock-runtime.us-east-1.amazonaws.com" {
+		t.Errorf("region-less credential: got %q, want the us-east-1 runtime host", ep)
+	}
+
+	vpce := "http://vpce-abc.vpce-svc.eu-central-1.vpce.amazonaws.com:80"
+	withVPCE := domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"bedrock_runtime_endpoint": vpce, "region": "eu-central-1"}}
+	if ep, err := bedrockConverseEndpoint(withVPCE, "global.openai.gpt-5.5", customerEndpointPolicy{}); ep != vpce || err != nil {
+		t.Errorf("vpce credential: got (%q, %v), want the VPC endpoint", ep, err)
+	}
+
+	hostile := domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"region": "evil.example/x"}}
+	if ep, err := bedrockConverseEndpoint(hostile, "global.openai.gpt-5.5", customerEndpointPolicy{}); ep != "" || err == nil {
+		t.Errorf("hostile region: got (%q, %v), want (\"\", error)", ep, err)
+	}
+
+	openai := domain.Credential{ProviderID: domain.ProviderOpenAI}
+	if ep, err := bedrockConverseEndpoint(openai, "gpt-5.5", customerEndpointPolicy{}); ep != "" || err != nil {
+		t.Errorf("non-bedrock credential: got (%q, %v), want (\"\", nil)", ep, err)
 	}
 }
 
@@ -361,7 +449,7 @@ func TestMapBedrockToolConfig_ForwardsForcedToolChoice(t *testing.T) {
 			},
 		},
 	}
-	cfg := mapBedrockToolConfig(params)
+	cfg := mapBedrockToolConfig(params, converseCache{points: true})
 	if cfg == nil {
 		t.Fatal("expected non-nil ToolConfiguration")
 	}
@@ -374,5 +462,37 @@ func TestMapBedrockToolConfig_ForwardsForcedToolChoice(t *testing.T) {
 	}
 	if tool.Value.Name == nil || *tool.Value.Name != "lw_so_ClassifierRelevance" {
 		t.Fatalf("expected forced tool name lw_so_ClassifierRelevance, got %v", tool.Value.Name)
+	}
+}
+
+// @scenario "A Bedrock credential reaches only AWS regional hosts"
+func TestBedrockRegionMustBeAnAWSRegion(t *testing.T) {
+	policy := newCustomerEndpointPolicy(true, true, nil)
+	bedrock := func(region string) domain.Credential {
+		return domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{
+			"access_key": "k", "secret_key": "s", "region": region,
+		}}
+	}
+	for _, region := range []string{"eu-west-1", "us-gov-east-1", "ap-southeast-2"} {
+		if err := validateCredentialEndpoints(context.Background(), bedrock(region), policy); err != nil {
+			t.Errorf("region %q refused: %v", region, err)
+		}
+	}
+	for _, region := range []string{"evil.example/", "s3", "us-east-1.evil", "eu-west-1#", "US-EAST-1"} {
+		if err := validateCredentialEndpoints(context.Background(), bedrock(region), policy); err == nil {
+			t.Errorf("region %q builds a host outside AWS's regional endpoints and must be refused", region)
+		}
+	}
+	aliased := domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"aws_region_name": "evil.example/"}}
+	if err := validateCredentialEndpoints(context.Background(), aliased, policy); err == nil {
+		t.Error("the aws_region_name spelling is held to the same rule")
+	}
+	router := &BifrostRouter{endpointPolicy: policy}
+	req := &domain.Request{Type: domain.RequestTypeChat, Model: "anthropic.claude-3-5-sonnet-20240620-v1:0"}
+	if _, err := router.Dispatch(context.Background(), req, bedrock("evil.example/")); !herr.IsCode(err, domain.ErrBadRequest) {
+		t.Errorf("Dispatch: got %v, want a bad-request refusal before any connection", err)
+	}
+	if _, err := router.DispatchStream(context.Background(), req, bedrock("evil.example/")); !herr.IsCode(err, domain.ErrBadRequest) {
+		t.Errorf("DispatchStream: got %v, want a bad-request refusal before any connection", err)
 	}
 }

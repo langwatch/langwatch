@@ -30,6 +30,21 @@ type probeRequest struct {
 	// MISS and the worker re-warms rather than being reused under the tier it
 	// booted with — the relay's mirror decision is bound at spawn.
 	MirrorTier string `json:"mirrorTier,omitempty"`
+	// DisabledSkillIds are the flag-gated skill ids the turn will send. They are
+	// part of the worker signature, so a probe without them answers "alive" for
+	// a worker the turn's Acquire then replaces with a keyless spawn.
+	DisabledSkillIds []string `json:"disabledSkillIds,omitempty"`
+	// LLMVirtualKeyHash is the SHA-256 hex of the turn's gateway virtual key, never
+	// the key. A project whose revoked key was replaced reads as a probe MISS, so
+	// the worker still holding the dead key is recycled.
+	LLMVirtualKeyHash string `json:"llmVirtualKeyHash,omitempty"`
+	// LangwatchKeyRole is the role of the key the turn would run on ("person",
+	// "read_only", "team"), never the key: a worker booted with another role's key
+	// reads as a probe MISS, so the turn mints its own and replaces it.
+	LangwatchKeyRole string `json:"langwatchKeyRole,omitempty"`
+	// StartedByAPIKeyID is the API key that started the turn, empty for the app: a
+	// worker booted for another starter reads as a probe MISS.
+	StartedByAPIKeyID string `json:"startedByApiKeyId,omitempty"`
 }
 
 type probeResponse struct {

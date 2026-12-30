@@ -1,18 +1,14 @@
 /**
  * What survives from a failed `Response` to the document an agent parses.
- *
- * The pattern this helper replaces kept the sentence and dropped the rest, so a
- * 403 arrived as `network_error`, `terminal: false`, plus "check your network
- * connection" — three claims that are all wrong about a permission refusal, and
- * the one an agent acts on is `terminal`.
+ * The old pattern kept the sentence and dropped the rest, so a 403 read as
+ * `network_error`, `terminal: false` -- all wrong, and `terminal` is what an agent acts on.
  */
 import type { Ora } from "ora";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { failSpinnerFromResponse } from "../failFromResponse";
 
-const spinner = () =>
-  ({ fail: vi.fn(), succeed: vi.fn(), stop: vi.fn() }) as unknown as Ora;
+const spinner = () => ({ fail: vi.fn(), succeed: vi.fn(), stop: vi.fn() }) as unknown as Ora;
 
 const responseOf = (status: number, body: unknown, contentType = "application/json") =>
   new Response(typeof body === "string" ? body : JSON.stringify(body), {
@@ -94,11 +90,7 @@ describe("failSpinnerFromResponse", () => {
     it("keeps the sentence and does not invent a domain code", async () => {
       await failSpinnerFromResponse({
         spinner: spinner(),
-        response: responseOf(
-          502,
-          "<html><body>Bad Gateway</body></html>",
-          "text/html",
-        ),
+        response: responseOf(502, "<html><body>Bad Gateway</body></html>", "text/html"),
         action: "create trigger",
         format: "json",
       });
@@ -107,6 +99,28 @@ describe("failSpinnerFromResponse", () => {
 
       expect(error.isHandled).toBe(false);
       expect(error.message).toContain("Bad Gateway");
+    });
+  });
+
+  describe("given a 403 that carries no error body", () => {
+    /** @scenario "A refusal the CLI could not read says access is missing, not that the login lapsed" */
+    /** @scenario "A refusal the CLI could not read is neither a plan limit nor a network failure" */
+    it("reads as missing access with no sign-in, plan or network advice", async () => {
+      await failSpinnerFromResponse({
+        spinner: spinner(),
+        response: new Response(null, { status: 403 }),
+        action: "list triggers",
+        format: "json",
+      });
+
+      const { error } = documentFrom(log);
+      const advice = (error.suggestions ?? []).join(" ");
+
+      expect(error.code).toBe("forbidden");
+      expect(error.httpStatus).toBe(403);
+      expect(advice).not.toBe("");
+      expect(advice).not.toMatch(/log ?in|sign in|re-authenticate/i);
+      expect(advice).not.toMatch(/\bplan\b|upgrade|network|reachable/i);
     });
   });
 });

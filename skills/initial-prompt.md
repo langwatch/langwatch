@@ -3,7 +3,7 @@ You probably know already, but I want you to learn all about Skills, you know fr
 
 Basically, we are renovating and disrupting completely how we do onboarding at LangWatch. Before, we would give people instructions on how to instrument their code based on the framework they were using, with code snippets, tell them to setup api key, or tell them to get started with scenarios, get started with the first evaluations etc. Now, we are in 2026, people are operating everything via agents such as yourself, specially claude code, and they don't want and dont expect to do anything by hand anymore, they just want to use a skill that do it for them, an mcp that powers the agent, and even better, a simple prompt they can copy and paste that sets up all that.
 
-Now, the big challenge for us, is building those skills and knowing that they are going to work, for several cases, that the prompt and skills md files we give people are good and get the agent integrating their codebase or their flow correctly and doesn't get confused and lost. Luckily for us, we built exactly the best tool in the market to guarantee that: LangWatch Scenario. With LangWatch Scenario we can write agent simulations tests, this is exactly what we did on our mcp-server/ for example, we use a scenario test to test that our MCP works well by running it via claude code, letting it instrument a fixture codebase
+Now, the big challenge for us, is building those skills and knowing that they are going to work, for several cases, that the prompt and skills md files we give people are good and get the agent integrating their codebase or their flow correctly and doesn't get confused and lost. Luckily for us, we built exactly the best tool in the market to guarantee that: LangWatch Scenario. With LangWatch Scenario we can write agent simulations tests, this is exactly what we did on our mcp-server/ for example, we use a scenario test to test that our MCP works well by running it via claude code, letting it instrument a sample codebase
 
 Now, we have ambitious goals with this, and it should be very reliable, and we should be able to keep compounding and building on top of it, so it is of utmost importance that we think super well the whole organizational archicture of this. All that I'm saying here I want you to capture in specs/ of course so we plan and thing, but what I really want is to create a skills/ folder on langwatch, this will be our powerful skills project that condenses it all.
 
@@ -12,24 +12,23 @@ The architecture for it needs to be very well thought to accomodate all use case
 We want to renovate our onboarding to have four paths, and in each of those four paths, they will have a prompt/skill which allows them to:
 
 - Devs using claude code
-    - "Instrument my code with LangWatch"
-    - "Create an evaluation experiment for my agent" (jupyter notebooks if in python, script if typescript)
-    - "Add agent simulation tests for my agent"
-    - "Version my agent prompts"
-    - "Red team my agent for vulnerabilities"
-    - "All of the above, take my agent to the next level"
+  - "Instrument my code with LangWatch"
+  - "Create an evaluation experiment for my agent" (jupyter notebooks if in python, script if typescript)
+  - "Add agent simulation tests for my agent"
+  - "Version my agent prompts"
+  - "Red team my agent for vulnerabilities"
+  - "All of the above, take my agent to the next level"
 
 - PMs using claude on the web
-    - "Create an experiment to test my prompt"
-    - "Write scenario simulation tests for my agent"
-    - "Tell me how my agent has been performing"
+  - "Create an experiment to test my prompt"
+  - "Write scenario simulation tests for my agent"
+  - "Tell me how my agent has been performing"
 
 - PMs via the platform
-    - Create experiments, scenarios, prompt playground etc, but all clickops
+  - Create experiments, scenarios, prompt playground etc, but all clickops
 
 - Devs manual setup
-    - Current onboarding instructions pretty much
-
+  - Current onboarding instructions pretty much
 
 So, as you can see, its a lot of skills, an in each of them a lot of different situations to test already, for example instrumentation can be python or typescript, can be langgraph or agno, vercel or mastra, etc, experiment can be for a RAG, or it can be for an image classifier, agent simulation can be a conversational agent, or a analytics sql queriying agent, and so on
 

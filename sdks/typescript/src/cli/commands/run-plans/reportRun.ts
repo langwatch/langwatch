@@ -1,27 +1,15 @@
 /**
- * How a scheduled run reads, on the terminal and on the wire.
- *
- * The three run commands (`run-plan run`, `test-suite run`, `scenario run`) all end
- * in the same answer: a plan, a batch, a job count, and whatever the platform
- * refused to schedule. Printing that in one place is what keeps them from
- * drifting into three different reports of the same event.
- *
- * `emitRunResult` below is that one place. It also owns the `--wait` branch, so
- * every run command answers a machine caller with exactly ONE document,
- * whichever way the run ends.
+ * How a scheduled run reads, on the terminal and on the wire. `emitRunResult`
+ * is the one place the three run commands report through, and it owns
+ * `--wait`, so a machine caller always gets exactly ONE document.
  */
 
 import chalk from "chalk";
+
 import type { RunPlanRunResult } from "@/client-sdk/services/run-plans";
-import {
-  printResult,
-  resolveOutputOptions,
-  type RawOutputFlags,
-} from "../../utils/output";
-import {
-  waitForBatchRun,
-  type BatchRunOutcome,
-} from "../../utils/waitForBatchRun";
+
+import { printResult, resolveOutputOptions, type RawOutputFlags } from "../../utils/output";
+import { waitForBatchRun, type BatchRunOutcome } from "../../utils/waitForBatchRun";
 import type { WaitOptions } from "./scopeFlags";
 
 /** How the run ended, in the final document a machine caller reads. */
@@ -39,6 +27,21 @@ export function reportSkippedArchived(result: RunPlanRunResult): void {
   }
   if (targets.length > 0) {
     console.log(chalk.yellow(`    Targets: ${targets.join(", ")}`));
+  }
+}
+
+/**
+ * Names each plan evaluator a test suite in the run already attaches with a
+ * different mapping: the suite's mapping is the one that runs. A server that
+ * predates the field sends none, and nothing is printed.
+ */
+export function reportShadowedEvaluators(result: RunPlanRunResult): void {
+  for (const { evaluatorId, suiteId } of result.shadowedEvaluators ?? []) {
+    console.log(
+      chalk.yellow(
+        `  Evaluator ${evaluatorId} is also attached by test suite ${suiteId} with a different mapping, so the suite's mapping is used. To change it, edit the suite's attachment or drop the evaluator from this plan.`,
+      ),
+    );
   }
 }
 
@@ -61,9 +64,7 @@ export function reportScheduledRun({
     console.log(`  ${chalk.gray("View:")}         ${chalk.underline(result.platformUrl)}`);
   }
   console.log();
-  console.log(
-    chalk.gray(`Or run it again with ${chalk.cyan("--wait")} to poll for completion.`),
-  );
+  console.log(chalk.gray(`Or run it again with ${chalk.cyan("--wait")} to poll for completion.`));
 }
 
 export interface EmitRunResultParams {
@@ -81,12 +82,8 @@ export interface EmitRunResultParams {
 
 /**
  * Says what the run did: one document under a machine format, the existing
- * blocks for a person.
- *
- * Under `--wait` the document is printed after the poll and carries the
- * outcome, the tallies and the per-run results. A timeout and a dead status
- * endpoint end on that same document, so a caller that parses stdout always
- * gets an answer rather than an empty stream.
+ * blocks for a person. Under `--wait` the document carries the outcome,
+ * tallies and per-run results, even on a timeout or dead status endpoint.
  */
 export async function emitRunResult({
   result,
@@ -99,7 +96,10 @@ export async function emitRunResult({
 
   // The skipped names are already inside the document, and prose printed before
   // it would corrupt the parser's stdout.
-  if (!machine) reportSkippedArchived(result);
+  if (!machine) {
+    reportSkippedArchived(result);
+    reportShadowedEvaluators(result);
+  }
 
   // A run that scheduled nothing can never see a completion arrive. Polling
   // would run out the full timeout and report a timeout for a run that is
@@ -114,9 +114,7 @@ export async function emitRunResult({
         table: () => {
           if (hasNothingToWaitFor) {
             console.log();
-            console.log(
-              chalk.yellow("  No jobs were scheduled: nothing to wait for."),
-            );
+            console.log(chalk.yellow("  No jobs were scheduled: nothing to wait for."));
             return;
           }
           reportScheduledRun({ result, note });
@@ -140,9 +138,7 @@ export async function emitRunResult({
       ...options,
       table: () => {
         console.log();
-        console.log(
-          `  ${chalk.gray("Batch Run ID:")} ${chalk.green(result.batchRunId)}`,
-        );
+        console.log(`  ${chalk.gray("Batch Run ID:")} ${chalk.green(result.batchRunId)}`);
         console.log();
       },
     },

@@ -2,13 +2,10 @@ import * as readline from "node:readline";
 
 import chalk from "chalk";
 
-import {
-  clearConfig,
-  isLoggedIn,
-  loadConfig,
-} from "@/cli/utils/governance/config";
+import { clearConfig, isLoggedIn, loadConfig } from "@/cli/utils/governance/config";
 import {
   DeviceFlowError,
+  LogoutUnfinishedError,
   logout as serverRevokeLogout,
 } from "@/cli/utils/governance/device-flow";
 import { scanTelemetryTargets } from "@/cli/utils/governance/telemetry-targets";
@@ -21,36 +18,36 @@ export interface LogoutOptions {
 }
 
 /**
- * Server-revoke the device refresh token AND clear the local
- * ~/.langwatch/config.json. Best-effort: the local clear happens even
- * when the remote revoke fails, so "logout" never leaves a usable token
- * on disk. Idempotent — safe when not logged in.
- *
- * Only the device session is cleared; the project SDK key in `$CWD/.env`
- * (`LANGWATCH_API_KEY`) is a separate, user-managed store and is never
- * touched.
+ * Revoke device token, clear config; best-effort local-first.
+ * Project key in .env/.LANGWATCH_API_KEY untouched.
  */
-const revokeAndClearSession = async (): Promise<void> => {
+/** False when the server kept the session to finish later; the local login is kept for that. */
+const revokeAndClearSession = async (): Promise<boolean> => {
   const cfg = loadConfig();
   if (!isLoggedIn(cfg)) {
     clearConfig();
-    return;
+    return true;
   }
-  if (cfg.refresh_token) {
-    try {
-      // Send both tokens so the access_token is invalidated immediately,
-      // not just at its 1h expiry.
-      await serverRevokeLogout(
-        { baseUrl: cfg.control_plane_url },
-        cfg.refresh_token,
-        cfg.access_token,
-      );
-    } catch (err) {
-      const msg = err instanceof DeviceFlowError ? err.message : String(err);
-      console.error(chalk.yellow(`warning: server-side revoke failed: ${msg}`));
+  try {
+    // Send every token held so each is invalidated now, not at its expiry.
+    // A `login --token` session has only an access token; it is revoked too.
+    await serverRevokeLogout(
+      { baseUrl: cfg.control_plane_url },
+      cfg.refresh_token,
+      cfg.access_token,
+    );
+  } catch (err) {
+    if (err instanceof LogoutUnfinishedError) {
+      console.error(chalk.yellow("Could not sign out of every organization yet."));
+      console.error(chalk.yellow("You are still logged in. Run `langwatch logout` again."));
+      return false;
     }
+    const msg = err instanceof DeviceFlowError ? err.message : String(err);
+    console.error(chalk.yellow(`warning: server-side revoke failed: ${msg}`));
+    console.error(chalk.yellow("Revoke this device on the devices page in LangWatch to finish."));
   }
   clearConfig();
+  return true;
 };
 
 const confirmProceed = async (question: string): Promise<boolean> => {
@@ -70,24 +67,17 @@ const confirmProceed = async (question: string): Promise<boolean> => {
 };
 
 /**
- * `langwatch logout` — the full un-wire. Revokes + clears the device
- * session (unless --keep-credentials) AND discovers and removes every
- * langwatch-authored telemetry block across the wrapped tools. Scans
- * first, shows exactly what it found, confirms (unless --yes), then
- * removes; only marker-bracketed blocks / known key sets are touched, so
- * surrounding user config is preserved.
+ * `langwatch logout`: revokes/clears the device session (unless
+ * --keep-credentials) and removes every langwatch-authored telemetry block
+ * -- scan, confirm (unless --yes), remove; only marker-bracketed blocks are touched.
  */
-export const logoutCommand = async (
-  options: LogoutOptions = {},
-): Promise<void> => {
+export const logoutCommand = async (options: LogoutOptions = {}): Promise<void> => {
   const present = scanTelemetryTargets().filter((t) => t.present);
   const willRevoke = !options.keepCredentials;
   const loggedIn = isLoggedIn(loadConfig());
 
   if (present.length === 0 && !(willRevoke && loggedIn)) {
-    console.log(
-      "Nothing to clean up — no telemetry wiring or device session found.",
-    );
+    console.log("Nothing to clean up — no telemetry wiring or device session found.");
     return;
   }
 
@@ -108,24 +98,30 @@ export const logoutCommand = async (
     }
   }
 
+  const removed = removeTargets(present);
+
+  if (willRevoke) {
+    const signedOut = await revokeAndClearSession();
+    if (loggedIn && signedOut) removed.push("LangWatch device session");
+  }
+
+  printRemoved(removed);
+};
+
+/** Removes each present block, returning the labels of those actually removed. */
+function removeTargets(present: ReturnType<typeof scanTelemetryTargets>): string[] {
   const removed: string[] = [];
   for (const t of present) {
     try {
       if (t.remove()) removed.push(t.label);
     } catch (err) {
-      console.log(
-        chalk.yellow(
-          `  ! Couldn't remove ${t.label}: ${(err as Error).message}`,
-        ),
-      );
+      console.log(chalk.yellow(`  ! Couldn't remove ${t.label}: ${(err as Error).message}`));
     }
   }
+  return removed;
+}
 
-  if (willRevoke) {
-    await revokeAndClearSession();
-    if (loggedIn) removed.push("LangWatch device session");
-  }
-
+function printRemoved(removed: readonly string[]): void {
   console.log();
   if (removed.length === 0) {
     console.log("Done — nothing needed removing.");
@@ -135,4 +131,4 @@ export const logoutCommand = async (
   for (const label of removed) {
     console.log(chalk.green(`  ✓ ${label}`));
   }
-};
+}

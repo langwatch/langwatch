@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
+	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -276,6 +280,16 @@ func TestErrFromBifrost_NoStatusFallsBackToClassify(t *testing.T) {
 	}
 }
 
+// A stream that never connected carries a 502 of Bifrost's own making.
+func TestErrFromBifrost_StreamThatNeverConnected(t *testing.T) {
+	berr := bfproviderutils.NewBifrostUpstreamConnectionError(bfschemas.ErrProviderDoRequest, errors.New("dial tcp: connection refused"))
+	require.Equal(t, http.StatusBadGateway, *berr.StatusCode)
+
+	err := errFromBifrost(context.Background(), berr, nil)
+
+	assert.True(t, herr.IsCode(err, domain.ErrProviderConnectionFailed), "got %v", err)
+}
+
 // Bifrost sums cache reads/writes into PromptTokens; the cache breakdown lives
 // on PromptTokensDetails. extractUsage must carry it onto domain.Usage so the
 // span can report the fresh input separately and the cost can price each
@@ -407,8 +421,12 @@ func TestParseAnthropicPassthroughUsage_MessageStartCarriesPromptAndCacheTokens(
 	if !ok {
 		t.Fatalf("expected message_start usage to parse")
 	}
-	if u.PromptTokens != 462 {
-		t.Fatalf("PromptTokens: want 462, got %d", u.PromptTokens)
+	// Anthropic's input_tokens leaves the cached tokens out: 462 + 34434 + 23759.
+	if u.PromptTokens != 58655 {
+		t.Fatalf("PromptTokens: want 58655, got %d", u.PromptTokens)
+	}
+	if u.BillableInputTokens() != 462 {
+		t.Fatalf("BillableInputTokens: want 462, got %d", u.BillableInputTokens())
 	}
 	// Cache tokens kept distinct — a silent swap would inflate billed
 	// input by ~12× since cache_creation costs ~1.25× input and
@@ -497,10 +515,10 @@ func TestParseAnthropicPassthroughUsage_MessageDeltaUpdatesCompletionTokens(t *t
 	if u.CompletionTokens != 42 {
 		t.Fatalf("CompletionTokens: want 42, got %d", u.CompletionTokens)
 	}
-	// message_delta carries no input-side counters; the iterator's
-	// merge logic keeps the last-seen message_start values for those.
+	// This message_delta carries no input-side counters; the iterator's
+	// merge logic keeps the message_start values for those.
 	if u.PromptTokens != 0 {
-		t.Fatalf("PromptTokens: want 0 (only message_start carries it), got %d", u.PromptTokens)
+		t.Fatalf("PromptTokens: want 0, got %d", u.PromptTokens)
 	}
 }
 
@@ -575,6 +593,7 @@ func TestMapProvider_CustomAndBaseURLOverrides(t *testing.T) {
 		{"groq is bifrost-native", domain.Credential{ProviderID: domain.ProviderGroq}, bfschemas.Groq},
 		{"cerebras is bifrost-native", domain.Credential{ProviderID: domain.ProviderCerebras}, bfschemas.Cerebras},
 		{"deepseek maps to vllm (openai-compat)", domain.Credential{ProviderID: domain.ProviderDeepSeek}, bfschemas.VLLM},
+		{"doubleword maps to vllm (openai-compat)", domain.Credential{ProviderID: domain.ProviderDoubleword}, bfschemas.VLLM},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -631,6 +650,46 @@ func TestCredentialToBifrostKey_DeepSeekDefaultsBaseURL(t *testing.T) {
 	}
 	if key.Value.Val != "sk-ds" {
 		t.Fatalf("key.Value = %q, want api key", key.Value.Val)
+	}
+}
+
+// Doubleword is hosted like DeepSeek: the key carries only an API key, so
+// the vLLM key must default to Doubleword's public endpoint, with the /v1
+// left off because Bifrost's vLLM provider appends it.
+//
+// @scenario "The gateway sends Doubleword traffic to Doubleword's public endpoint"
+func TestCredentialToBifrostKey_DoublewordDefaultsBaseURL(t *testing.T) {
+	key := credentialToBifrostKey(domain.Credential{
+		ID:         "mp-dw",
+		ProviderID: domain.ProviderDoubleword,
+		APIKey:     "sk-dw",
+	}, bfschemas.VLLM, nil)
+
+	if key.VLLMKeyConfig == nil {
+		t.Fatal("VLLMKeyConfig is nil: vLLM keys require a per-key URL")
+	}
+	if got := key.VLLMKeyConfig.URL.Val; got != "https://api.doubleword.ai" {
+		t.Fatalf("VLLMKeyConfig.URL = %q, want Doubleword public endpoint", got)
+	}
+	if key.Value.Val != "sk-dw" {
+		t.Fatalf("key.Value = %q, want api key", key.Value.Val)
+	}
+}
+
+// A base URL on the credential still wins over the hosted default, so a
+// Doubleword key bound to another region reaches that region.
+//
+// @scenario "A configured base URL still wins over the public endpoint"
+func TestCredentialToBifrostKey_DoublewordKeepsExplicitBaseURL(t *testing.T) {
+	key := credentialToBifrostKey(domain.Credential{
+		ID:         "mp-dw-region",
+		ProviderID: domain.ProviderDoubleword,
+		APIKey:     "sk-dw",
+		Extra:      map[string]string{"base_url": "https://api.eu.doubleword.ai/v1"},
+	}, bfschemas.VLLM, nil)
+
+	if got := key.VLLMKeyConfig.URL.Val; got != "https://api.eu.doubleword.ai" {
+		t.Fatalf("VLLMKeyConfig.URL = %q, want the configured endpoint", got)
 	}
 }
 
@@ -722,7 +781,7 @@ func TestCredentialToBifrostKey_Azure_APIVersionOverrideWarnsAndIsDropped(t *tes
 		t.Fatalf("AzureKeyConfig.Endpoint = %q, want the api_base endpoint even with api_version set", got)
 	}
 
-	entries := logs.FilterMessage("azure api_version override is ignored: bifrost v1.5 sets api-version itself").All()
+	entries := logs.FilterMessage("azure api_version override is ignored: bifrost sets api-version itself").All()
 	if len(entries) != 1 {
 		t.Fatalf("want 1 warning about the dropped api_version override, got %d", len(entries))
 	}

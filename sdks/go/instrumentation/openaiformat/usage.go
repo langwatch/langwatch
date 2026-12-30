@@ -15,7 +15,8 @@ type usagePayload struct {
 	CompletionTokens    int `json:"completion_tokens"`
 	TotalTokens         int `json:"total_tokens"`
 	PromptTokensDetails struct {
-		CachedTokens int `json:"cached_tokens"`
+		CachedTokens     int `json:"cached_tokens"`
+		CacheWriteTokens int `json:"cache_write_tokens"`
 	} `json:"prompt_tokens_details"`
 	CompletionTokensDetails struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
@@ -25,10 +26,10 @@ type usagePayload struct {
 // toGenAIUsage maps an OpenAI usage block onto the LangWatch GenAIUsage helper,
 // leaving fields nil (unrecorded) when the wire value is absent / zero.
 //
-// InputTokens carries the NON-CACHED input only. OpenAI reports cached_tokens as
-// a subset of prompt_tokens, whereas LangWatch costs the buckets additively
-// (input at the input rate plus cache-read at the cache-read rate), so the
-// cached portion is subtracted out here. That yields the same exclusive split
+// InputTokens carries the NON-CACHED input only. OpenAI reports cached_tokens and
+// cache_write_tokens as disjoint subsets of prompt_tokens, whereas LangWatch
+// costs the buckets additively (each at its own rate), so both are subtracted
+// out here. That yields the same exclusive split
 // Anthropic and Bedrock report natively, keeping the convention uniform across
 // instrumentations. Reporting prompt_tokens as-is would bill the cached tokens
 // twice. TotalTokens is left as the provider's reported total.
@@ -39,7 +40,8 @@ func (u *usagePayload) toGenAIUsage() langwatch.GenAIUsage {
 	}
 	// Clamped at zero: a provider reporting cached > prompt is bad data, and the
 	// field stays nil rather than going negative.
-	if nonCached := u.PromptTokens - u.PromptTokensDetails.CachedTokens; nonCached > 0 {
+	details := u.PromptTokensDetails
+	if nonCached := u.PromptTokens - details.CachedTokens - details.CacheWriteTokens; nonCached > 0 {
 		usage.InputTokens = langwatch.Int(nonCached)
 	}
 	if u.CompletionTokens > 0 {
@@ -48,8 +50,11 @@ func (u *usagePayload) toGenAIUsage() langwatch.GenAIUsage {
 	if u.TotalTokens > 0 {
 		usage.TotalTokens = langwatch.Int(u.TotalTokens)
 	}
-	if u.PromptTokensDetails.CachedTokens > 0 {
-		usage.CachedInputTokens = langwatch.Int(u.PromptTokensDetails.CachedTokens)
+	if details.CachedTokens > 0 {
+		usage.CachedInputTokens = langwatch.Int(details.CachedTokens)
+	}
+	if details.CacheWriteTokens > 0 {
+		usage.CacheCreationInputTokens = langwatch.Int(details.CacheWriteTokens)
 	}
 	if u.CompletionTokensDetails.ReasoningTokens > 0 {
 		usage.ReasoningTokens = langwatch.Int(u.CompletionTokensDetails.ReasoningTokens)
@@ -79,6 +84,7 @@ func mergeUsage(dst *langwatch.GenAIUsage, u *usagePayload) {
 	if u != nil && (u.PromptTokens > 0 || u.PromptTokensDetails.CachedTokens > 0) {
 		dst.InputTokens = src.InputTokens
 		dst.CachedInputTokens = src.CachedInputTokens
+		dst.CacheCreationInputTokens = src.CacheCreationInputTokens
 	}
 	if src.OutputTokens != nil {
 		dst.OutputTokens = src.OutputTokens

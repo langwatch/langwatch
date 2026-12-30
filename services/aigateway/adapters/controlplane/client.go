@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -26,10 +27,16 @@ type ClientOptions struct {
 	HTTPClient        *http.Client
 	Logger            *zap.Logger
 	GuardrailTimeouts GuardrailTimeouts
+	// SealingKeys opens sealed answers; nil holds none.
+	SealingKeys *SealingKeys
 	// UserAgent is the value sent in the User-Agent header on every outbound
 	// request to the control plane. Typically "langwatch-aigateway/<version>".
 	UserAgent string
 }
+
+// The control plane stops each guardrail itself, the longest at 15 s; waiting a
+// second more lets its limit and the guardrail's failure mode decide (ADR-213).
+const guardrailCheckTimeout = 16 * time.Second
 
 // GuardrailTimeouts configures per-direction budgets for guardrail evaluation.
 type GuardrailTimeouts struct {
@@ -49,6 +56,8 @@ type Client struct {
 	pollClient        *http.Client
 	logger            *zap.Logger
 	guardrailTimeouts GuardrailTimeouts
+	sealingKeys       *SealingKeys
+	sealingOffer      string
 }
 
 // NewClient creates a control plane client with the given options.
@@ -67,10 +76,10 @@ func NewClient(opts ClientOptions) *Client {
 		opts.Logger = zap.NewNop()
 	}
 	if opts.GuardrailTimeouts.Pre == 0 {
-		opts.GuardrailTimeouts.Pre = 5 * time.Second
+		opts.GuardrailTimeouts.Pre = guardrailCheckTimeout
 	}
 	if opts.GuardrailTimeouts.Post == 0 {
-		opts.GuardrailTimeouts.Post = 5 * time.Second
+		opts.GuardrailTimeouts.Post = guardrailCheckTimeout
 	}
 	if opts.GuardrailTimeouts.StreamChunk == 0 {
 		opts.GuardrailTimeouts.StreamChunk = 50 * time.Millisecond
@@ -96,16 +105,59 @@ func NewClient(opts ClientOptions) *Client {
 		pollClient:        pollClient,
 		logger:            opts.Logger,
 		guardrailTimeouts: opts.GuardrailTimeouts,
+		sealingKeys:       opts.SealingKeys,
+		sealingOffer:      strings.Join(opts.SealingKeys.IDs(), ","),
 	}
 }
 
-// ResolveKey exchanges a raw virtual key for a domain.Bundle.
-func (c *Client) ResolveKey(ctx context.Context, rawKey string) (*domain.Bundle, error) {
-	payload, _ := json.Marshal(map[string]string{"key_presented": rawKey})
+// forbiddenKeyRefusal reads a 403 from resolve-key. The control plane
+// distinguishes the reversible disable and the self-serve expiry from the
+// one-way revoke in its error code; forward the distinction so neither tenant
+// is told its credential is gone for good. The decoded code decides it, never
+// a substring of the body: the human-readable message travels in the same
+// payload and may name a code this is not. An unrecognized or undecodable 403
+// still reads as revoked, which is the safe answer for a gateway older than the
+// code.
+func forbiddenKeyRefusal(ctx context.Context, respBody []byte) error {
+	var rejection struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(respBody, &rejection)
+	switch rejection.Error.Code {
+	case "virtual_key_disabled":
+		return herr.New(ctx, domain.ErrKeyDisabled, herr.M{
+			"message": domain.KeyDisabledMessage,
+		})
+	case "permission_denied":
+		return herr.New(ctx, domain.ErrPermissionDenied, herr.M{
+			"message": "this key does not hold the permission the call needs",
+		})
+	case "project_required":
+		return herr.New(ctx, domain.ErrProjectRequired, herr.M{
+			"message": "this API key reaches more than one project; use a key bound to one project",
+		})
+	case "virtual_key_expired":
+		return herr.New(ctx, domain.ErrKeyExpired, herr.M{
+			"message": domain.KeyExpiredMessage,
+		})
+	}
+	return herr.New(ctx, domain.ErrKeyRevoked, herr.M{"message": domain.KeyRevokedMessage})
+}
+
+// ResolveKey exchanges a presented credential for a domain.Bundle: a raw
+// virtual key, or a license token with the id of the install presenting it.
+func (c *Client) ResolveKey(ctx context.Context, key domain.PresentedKey) (*domain.Bundle, error) {
+	body := map[string]string{"key_presented": key.Token}
+	if key.InstanceID != "" {
+		body["instance_id"] = key.InstanceID
+	}
+	payload, _ := json.Marshal(body)
 	endpoint, _ := url.JoinPath(c.baseURL, "/api/internal/gateway/resolve-key")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err)
+		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err).WithRetryable(true)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	c.setCommonHeaders(req)
@@ -113,57 +165,71 @@ func (c *Client) ResolveKey(ctx context.Context, rawKey string) (*domain.Bundle,
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err)
+		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err).WithRetryable(true)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	respBody, _ := io.ReadAll(resp.Body)
+
+	if refusal, ok := connectRefusal(resp.StatusCode, respBody); ok {
+		return nil, herr.New(ctx, refusal, nil)
+	}
 
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnauthorized:
 		return nil, herr.New(ctx, domain.ErrInvalidAPIKey, nil)
 	case resp.StatusCode == http.StatusForbidden:
-		// The control plane distinguishes the reversible disable and the
-		// self-serve expiry from the one-way revoke in its error code;
-		// forward the distinction so neither tenant is told its credential
-		// is gone for good. The decoded code decides it, never a substring
-		// of the body: the human-readable message travels in the same
-		// payload and may name a code this is not. An unrecognized or
-		// undecodable 403 still reads as revoked, which is the safe answer
-		// for a gateway older than the code.
-		var rejection struct {
-			Error struct {
-				Code string `json:"code"`
-			} `json:"error"`
-		}
-		_ = json.Unmarshal(respBody, &rejection)
-		switch rejection.Error.Code {
-		case "virtual_key_disabled":
-			return nil, herr.New(ctx, domain.ErrKeyDisabled, herr.M{
-				"message": "This key is disabled. An administrator can re-enable it; the key material is unchanged.",
-			})
-		case "virtual_key_expired":
-			return nil, herr.New(ctx, domain.ErrKeyExpired, herr.M{
-				"message": domain.KeyExpiredMessage,
-			})
-		}
-		return nil, herr.New(ctx, domain.ErrKeyRevoked, nil)
+		return nil, forbiddenKeyRefusal(ctx, respBody)
 	case resp.StatusCode != http.StatusOK:
-		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, fmt.Errorf("control plane returned %d", resp.StatusCode))
+		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, fmt.Errorf("control plane returned %d", resp.StatusCode)).WithRetryable(true)
 	}
 
 	var result struct {
 		Token string `json:"jwt"`
 	}
 	if err := json.Unmarshal(respBody, &result); err != nil {
-		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err)
+		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err).WithRetryable(true)
 	}
 
 	mapClaims, err := c.verifier.Verify(result.Token)
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err)
+		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err).WithRetryable(true)
 	}
 
 	return claimsToBundle(extractClaims(mapClaims)), nil
+}
+
+// connectRefusals are the control plane's refusals of a license token. Each is
+// final for the token as presented, so it has to reach the caller under its own
+// code: folded into the generic mapping, a wrong instance would read as a
+// revoked key and a missing instance id as a retryable upstream failure.
+var connectRefusals = map[string]herr.Code{
+	string(domain.ErrConnectInstanceRequired):     domain.ErrConnectInstanceRequired,
+	string(domain.ErrConnectLicenseNotRegistered): domain.ErrConnectLicenseNotRegistered,
+	string(domain.ErrConnectLicenseRevoked):       domain.ErrConnectLicenseRevoked,
+	string(domain.ErrConnectLicenseExpired):       domain.ErrConnectLicenseExpired,
+	string(domain.ErrConnectWrongInstance):        domain.ErrConnectWrongInstance,
+	string(domain.ErrConnectCredentialPending):    domain.ErrConnectCredentialPending,
+}
+
+// connectRefusal decodes a license token refusal from a 4xx answer, or the
+// pending answer from a 503. The decoded code decides it, never a substring.
+func connectRefusal(status int, body []byte) (herr.Code, bool) {
+	if status < http.StatusBadRequest || status > http.StatusServiceUnavailable {
+		return "", false
+	}
+	var rejection struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &rejection); err != nil {
+		return "", false
+	}
+	code, ok := connectRefusals[rejection.Error.Code]
+	if ok && status >= http.StatusInternalServerError && code != domain.ErrConnectCredentialPending {
+		return "", false
+	}
+	return code, ok
 }
 
 // Change is one mutation observed by the control plane that the gateway
@@ -312,6 +378,10 @@ func (c *Client) FetchConfig(ctx context.Context, vkID, ifNoneMatch string) (dom
 	if ifNoneMatch != "" && resp.StatusCode == http.StatusNotModified {
 		return domain.ConfigFetchResult{ETag: ifNoneMatch, NotModified: true}, nil
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		// The key no longer exists: a definitive answer, not an outage.
+		return domain.ConfigFetchResult{}, herr.New(ctx, domain.ErrInvalidAPIKey, nil)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch returned %d", resp.StatusCode)
 	}
@@ -326,6 +396,10 @@ func (c *Client) FetchConfig(ctx context.Context, vkID, ifNoneMatch string) (dom
 		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch body: %w", readErr)
 	}
 
+	body, err = c.sealingKeys.unsealAnswer(body, vkID)
+	if err != nil {
+		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch: %w", err)
+	}
 	var wire configWire
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return domain.ConfigFetchResult{}, err
@@ -339,13 +413,21 @@ func (c *Client) FetchConfig(ctx context.Context, vkID, ifNoneMatch string) (dom
 	if err != nil {
 		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch expires_at: %w", err)
 	}
+	// Malformed private endpoint bindings fail the whole fetch for the same
+	// reason: the caller keeps the bundle it holds rather than one whose
+	// bound hostnames would silently fall back to DNS.
+	privateEndpoints, err := wire.privateEndpoints()
+	if err != nil {
+		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch private_endpoints: %w", err)
+	}
 	// A response with no ETag header stores none, so the next fetch goes out
 	// unconditional and gets the config outright.
 	return domain.ConfigFetchResult{
-		Config:                wire.toDomain(),
+		Config:                withPrivateEndpoints(wire.toDomain(), privateEndpoints),
 		ETag:                  resp.Header.Get("ETag"),
 		VirtualKeyExpiresAt:   keyExpiry,
 		VirtualKeyExpiryKnown: keyExpiryKnown,
+		KeyInactive:           wire.Status != "" && wire.Status != "active",
 	}, nil
 }
 
@@ -428,6 +510,18 @@ type Claims struct {
 	// than the claim sees nothing at all; both decode to 0, which means the
 	// key never expires.
 	VirtualKeyExpiresAt int64
+	// SecretValidUntil is the secret_valid_until claim in unix seconds: the
+	// rotation grace end of a previous secret, 0 for any other credential.
+	SecretValidUntil int64
+	// ConnectServices is the connect_services claim: the hosted services the
+	// license behind the presented token is entitled to. Non-nil only when the
+	// control plane sent the claim, which it does for a license token and for
+	// nothing else, so an absent claim stays nil and a license entitled to
+	// nothing decodes to an empty non-nil slice.
+	ConnectServices []string
+	// LangWatchModelsOnly is the langwatch_models_only claim: the key reaches
+	// LangWatch's own models and nothing else.
+	LangWatchModelsOnly bool
 }
 
 func extractClaims(m map[string]any) *Claims {
@@ -450,21 +544,49 @@ func extractClaims(m map[string]any) *Claims {
 	if v, ok := m["vk_expires_at"].(float64); ok {
 		c.VirtualKeyExpiresAt = int64(v)
 	}
+	if v, ok := m["secret_valid_until"].(float64); ok {
+		c.SecretValidUntil = int64(v)
+	}
+	if v, ok := m["connect_services"].([]any); ok {
+		c.ConnectServices = connectServicesClaim(v)
+	}
+	if v, ok := m["langwatch_models_only"].(bool); ok {
+		c.LangWatchModelsOnly = v
+	}
 	return c
+}
+
+// connectServicesClaim reads the claim's array as service names. Built with a
+// zero-length make rather than a nil slice so a license entitled to nothing
+// still reports as a license credential.
+func connectServicesClaim(raw []any) []string {
+	services := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		if name, ok := entry.(string); ok && name != "" {
+			services = append(services, name)
+		}
+	}
+	return services
 }
 
 func claimsToBundle(c *Claims) *domain.Bundle {
 	b := &domain.Bundle{
-		VirtualKeyID:   c.VirtualKeyID,
-		ProjectID:      c.ProjectID,
-		TeamID:         c.TeamID,
-		OrganizationID: c.OrganizationID,
-		ExpiresAt:      time.Unix(c.ExpiresAt, 0),
+		VirtualKeyID:    c.VirtualKeyID,
+		ProjectID:       c.ProjectID,
+		TeamID:          c.TeamID,
+		OrganizationID:  c.OrganizationID,
+		ExpiresAt:       time.Unix(c.ExpiresAt, 0),
+		ConnectServices: c.ConnectServices,
+
+		LangWatchModelsOnly: c.LangWatchModelsOnly,
 	}
 	// A zero claim stays the zero time rather than becoming 1970, which every
 	// clock comparison would read as an expired key.
 	if c.VirtualKeyExpiresAt > 0 {
 		b.VirtualKeyExpiresAt = time.Unix(c.VirtualKeyExpiresAt, 0)
+	}
+	if c.SecretValidUntil > 0 {
+		b.SecretValidUntil = time.Unix(c.SecretValidUntil, 0)
 	}
 	return b
 }
@@ -473,6 +595,9 @@ func claimsToBundle(c *Claims) *domain.Bundle {
 func (c *Client) setCommonHeaders(req *http.Request) {
 	if c.userAgent != "" {
 		req.Header.Set("User-Agent", c.userAgent)
+	}
+	if c.sealingOffer != "" {
+		req.Header.Set(sealingKeysHdr, c.sealingOffer)
 	}
 }
 
@@ -511,6 +636,12 @@ func (c *Client) RefreshCodexToken(ctx context.Context, providerRowID string) (s
 			"body":        string(snippet),
 		})
 	}
+	body, err = c.sealingKeys.unsealAnswer(body, providerRowID)
+	if err != nil {
+		return "", "", herr.New(ctx, domain.ErrAuthUpstream, herr.M{
+			"reason": "codex refresh: sealed answer did not open",
+		}, err)
+	}
 	var parsed struct {
 		AccessToken string `json:"access_token"`
 		AccountID   string `json:"account_id"`
@@ -525,6 +656,19 @@ func (c *Client) RefreshCodexToken(ctx context.Context, providerRowID string) (s
 
 // signedPost is a helper for POST requests to the control plane.
 func (c *Client) signedPost(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	return c.signedPostVia(ctx, c.client, signedRequest{path: path, body: body})
+}
+
+// signedRequest is one signed POST: where it goes and what it carries.
+type signedRequest struct {
+	path string
+	body []byte
+}
+
+// signedPostVia is signedPost on a chosen client: the pooled one, or the
+// one bounded only by ctx.
+func (c *Client) signedPostVia(ctx context.Context, client *http.Client, sent signedRequest) (*http.Response, error) {
+	path, body := sent.path, sent.body
 	endpoint, _ := url.JoinPath(c.baseURL, path)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -533,5 +677,5 @@ func (c *Client) signedPost(ctx context.Context, path string, body []byte) (*htt
 	req.Header.Set("Content-Type", "application/json")
 	c.setCommonHeaders(req)
 	c.sign(req, body)
-	return c.client.Do(req)
+	return client.Do(req)
 }

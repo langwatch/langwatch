@@ -17,24 +17,24 @@ The [LangWatch MCP Server](https://www.npmjs.com/package/@langwatch/mcp-server) 
 
 Instead of manually reading docs and writing boilerplate code, just ask your AI assistant to instrument your codebase with LangWatch, and it will do it for you.
 
+<Note>
+**The server URL is `https://app.langwatch.ai/mcp`.** If you added LangWatch to your AI client before October 2026, update the connector's URL to this one. Self-hosted deployments use their own host followed by `/mcp`.
+</Note>
+
 ## Setup
 
-<Steps>
+Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, send an [API key](/platform/api-keys#create-a-personal-key) instead (see [Connect with an API key](#connect-with-an-api-key)), or [run the server locally](#run-it-locally-instead).
 
-<Step title="Get your API key">
-Go to [**Settings → API Keys**](https://app.langwatch.ai/settings/api-keys) and create a **personal API key**. This key connects your coding assistant to your LangWatch account for observability, prompts, and analytics tools. Documentation tools work without a key.
-
-See the [API Keys guide](/platform/api-keys#create-a-personal-key) for step-by-step instructions.
-</Step>
-
-<Step title="Configure your MCP">
+<Frame caption="The approval page your client opens after you sign in: pick the project it may use, then Allow.">
+  <img src="/images/mcp/mcp-authorize-light.png" alt="The Authorize MCP Connection page, asking to allow a client to use a LangWatch project" className="block dark:hidden" />
+  <img src="/images/mcp/mcp-authorize-dark.png" alt="The Authorize MCP Connection page, asking to allow a client to use a LangWatch project" className="hidden dark:block" />
+</Frame>
 
 <Tabs>
 <Tab title="Claude Desktop">
-1. Go to **Settings → Connectors**
-2. Click **Add custom connector**
-3. Enter the server URL: `https://app.langwatch.ai/sse`
-4. Click **Connect**: you'll be redirected to sign in and authorize access to your project
+1. Go to **Customize → Connectors**, click **+ Add**, then **Add custom connector**. On Team and Enterprise plans, an owner adds it under **Organization settings → Connectors → Add → Custom → Web**.
+2. Enter the server URL: `https://app.langwatch.ai/mcp`
+3. Click **Connect**: you'll be redirected to sign in and approve access to a project
 
 The same steps work in Claude Cowork and in Claude chat on the web.
 
@@ -42,96 +42,111 @@ The same steps work in Claude Cowork and in Claude chat on the web.
 </Tab>
 
 <Tab title="Claude Code">
-Run this command to add the MCP server:
+Add the server, then sign in:
 
 ```bash
-claude mcp add langwatch --env LANGWATCH_API_KEY=your-api-key-here -- npx -y @langwatch/mcp-server
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp
 ```
 
-Or add it manually to your `~/.claude.json`. Under the `mcpServers` object, add an entry named `langwatch` with these fields:
+In Claude Code, run `/mcp`, pick `langwatch` and choose **Authenticate**. Sign in to LangWatch in the browser window that opens and approve a project.
 
-- `command`: `npx`
-- `args`: `-y`, then the package name `@langwatch/mcp-server` on a separate token
-- `env.LANGWATCH_API_KEY`: your LangWatch API key
-
-See the [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp#plugin-provided-mcp-servers) for more details.
-
-<Info>
-This page intentionally describes the config in prose rather than as a JSON snippet. Some CLI agents (notably Gemini CLI 0.36.0 and earlier) parse `@`-prefixed runs as file paths and can crash with `ENAMETOOLONG` when a multi-line JSON snippet wraps the scoped package name in double quotes. See [#3104](https://github.com/langwatch/langwatch/issues/3104) for details. The bash `claude mcp add` form above is safe: the package name is followed by a whitespace terminator.
-</Info>
+See the [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp) for more details.
 </Tab>
 
 <Tab title="Copilot">
-Add to `.vscode/mcp.json` in your project (or use **MCP: Add Server** from the Command Palette).
+Add to `.vscode/mcp.json` in your project (or use **MCP: Add Server** from the Command Palette). Under the `servers` object, add an entry named `langwatch` with these fields:
 
-Under the `servers` object, add an entry named `langwatch` with these fields:
+- `type`: `http`
+- `url`: `https://app.langwatch.ai/mcp`
 
-- `type`: `stdio`
-- `command`: `npx`
-- `args`: `-y`, then the package name `@langwatch/mcp-server` on a separate token
-- `env.LANGWATCH_API_KEY`: your LangWatch API key
+VS Code opens a browser window to sign in the first time it connects.
 </Tab>
 
 <Tab title="Cursor">
 1. Open Cursor Settings
 2. Navigate to the **Tools and MCP** section in the sidebar
-3. Add the LangWatch MCP server. Under the `mcpServers` object, add an entry named `langwatch` with these fields:
-   - `command`: `npx`
-   - `args`: `-y`, then the package name `@langwatch/mcp-server` on a separate token
-   - `env.LANGWATCH_API_KEY`: your LangWatch API key
+3. Add the LangWatch MCP server. Under the `mcpServers` object, add an entry named `langwatch` with the field `url` set to `https://app.langwatch.ai/mcp`
+
+Cursor signs you in through your browser when it first connects.
 </Tab>
 
 <Tab title="ChatGPT">
-1. Go to **Settings → Connectors**
-2. Click **Add connector**
-3. Enter the server URL: `https://app.langwatch.ai/sse`
-4. Click **Connect**: you'll be redirected to sign in and authorize access to your project
-
-*Requires a Plus or Team plan.*
-</Tab>
-
-<Tab title="BoltAI, Other MCP Clients">
-For any MCP client that supports remote servers with OAuth:
-
-1. Add a new remote MCP server
-2. Enter the endpoint URL: `https://app.langwatch.ai/sse`
-3. Select **OAuth (browser)** authentication
-4. Click **Connect**: you'll be redirected to sign in and authorize access to your project
-
-The server supports OAuth Authorization Code + PKCE with Dynamic Client Registration, so any standards-compliant MCP client should work automatically. Clients that speak the Streamable HTTP transport can point at `https://app.langwatch.ai/mcp` instead.
+1. Turn on developer mode, then add a custom MCP server in ChatGPT's apps settings
+2. Enter the server URL: `https://app.langwatch.ai/mcp`
+3. Choose **OAuth** as the authentication
+4. Click **Connect**: you'll be redirected to sign in and approve access to a project
 </Tab>
 
 <Tab title="Other">
-For other MCP-compatible editors, add an entry named `langwatch` under the `mcpServers` object of your editor's MCP settings file with these fields:
+For any MCP client that supports remote servers:
+
+1. Add a new remote MCP server with the URL `https://app.langwatch.ai/mcp`
+2. Select **OAuth** authentication
+3. Connect, then sign in and approve a project in the browser window that opens
+
+The server speaks the Streamable HTTP transport and supports OAuth Authorization Code + PKCE with Dynamic Client Registration, so any standards-compliant MCP client should work automatically.
+</Tab>
+</Tabs>
+
+### Connect with an API key
+
+A client that cannot sign in can send an API key made in **Settings → API Keys** as a bearer token: add the header `Authorization: Bearer <your-api-key>` to the server `https://app.langwatch.ai/mcp`. The session opens for the key's project, and every tool answers to that key's own permissions: a read-only key can read traces and prompts, and is refused by name when a tool would write.
+
+A key bound to one project opens that project. A key that reaches several projects names one with the header `X-Project-Id: <project-id>`; send it whenever you need a particular project. A key granted one project directly, besides wider access, opens that project when it names none, as the REST API does.
+
+Without a project named, the server answers `400 project_required` and lists the projects the key may open, from the organization's first 50; the id of any project is on its **Settings** page. A revoked or unknown key is refused with `401`, including on a session it already opened.
+
+A session keeps the project it opened with. A later request naming another project in `X-Project-Id` is answered `400 mcp_session_project_mismatch`: open a new session for that project.
+
+For Claude Code:
+
+```bash
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key-here"
+```
+
+For a key that reaches several projects, add the project to the same command:
+
+```bash
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key-here" --header "X-Project-Id: your-project-id"
+```
+
+A project's own key (the older key shown with a project) still works for a shared project that allows it. A personal project's own key only sends traces: use an API key or sign in instead.
+
+### Run it locally instead
+
+Coding assistants can also run the MCP server on your machine with your API key and the project to work in. For Claude Code:
+
+```bash
+claude mcp add langwatch --env LANGWATCH_API_KEY=your-api-key-here --env LANGWATCH_PROJECT_ID=your-project-id -- npx -y @langwatch/mcp-server
+```
+
+For other editors, add an entry named `langwatch` under your editor's MCP servers with these fields:
 
 - `command`: `npx`
 - `args`: `-y`, then the package name `@langwatch/mcp-server` on a separate token
 - `env.LANGWATCH_API_KEY`: your LangWatch API key
+- `env.LANGWATCH_PROJECT_ID`: your LangWatch project ID
 
-Refer to your editor's MCP documentation for the specific configuration file location.
-</Tab>
-</Tabs>
+<Info>
+This page intentionally describes the config in prose rather than as a JSON snippet. Some CLI agents (notably Gemini CLI 0.36.0 and earlier) parse `@`-prefixed runs as file paths and can crash with `ENAMETOOLONG` when a multi-line JSON snippet wraps the scoped package name in double quotes. See [#3104](https://github.com/langwatch/langwatch/issues/3104) for details. The bash `claude mcp add` form above is safe: the package name is followed by a whitespace terminator.
+</Info>
 
-</Step>
+Once connected, open your AI assistant's chat and ask it to help with LangWatch tasks.
 
-<Step title="Start using it">
-Open your AI assistant chat (e.g., `Cmd/Ctrl + I` in Cursor, or `Cmd/Ctrl + Shift + P` > "Claude Code: Open Chat" in Claude Code) and ask it to help with LangWatch tasks.
-</Step>
-</Steps>
-
-### Configuration
+### Local server configuration
 
 | Environment Variable | CLI Argument | Description |
 |---------------------|-------------|-------------|
 | `LANGWATCH_API_KEY` | `--apiKey` | API key for authentication |
+| `LANGWATCH_PROJECT_ID` | `--projectId` | The project to work in; needed for a personal API key, which can reach several projects |
 | `LANGWATCH_ENDPOINT` | `--endpoint` | API endpoint (default: `https://app.langwatch.ai`) |
 
 ### Two Modes
 
 The MCP server runs in two modes:
 
-- **Local (stdio)**: Default. Runs as a subprocess of your coding assistant (Claude Code, Copilot, Cursor). API key set via `--apiKey` flag or `LANGWATCH_API_KEY` env var.
-- **Remote (HTTP/SSE)**: For chat assistants (Claude Desktop, ChatGPT, BoltAI, etc.). Hosted at `https://app.langwatch.ai`. Uses OAuth Authorization Code + PKCE, click Connect and sign in via your browser to authorize access to your project. Supports both SSE (`/sse`) and Streamable HTTP (`/mcp`) transports.
+- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project, or send an API key as a bearer token.
+- **Local (stdio)**: Runs as a subprocess of your coding assistant. API key set via `--apiKey` flag or `LANGWATCH_API_KEY` env var.
 
 ## Usage Examples
 
@@ -233,21 +248,38 @@ The AI assistant will:
 **Example transformation:**
 
 Before:
-```python
+<CodeGroup>
+```python title="chat.py"
 from openai import OpenAI
 
 client = OpenAI()
 
 def chat(message: str):
     response = client.chat.completions.create(
-        model="gpt-5-mini",
+        model="gpt-6-luna",
         messages=[{"role": "user", "content": message}]
     )
     return response.choices[0].message.content
 ```
 
+```typescript title="chat.ts"
+import { OpenAI } from "openai";
+
+const client = new OpenAI();
+
+async function chat(message: string) {
+  const response = await client.chat.completions.create({
+    model: "gpt-6-luna",
+    messages: [{ role: "user", content: message }],
+  });
+  return response.choices[0].message.content;
+}
+```
+</CodeGroup>
+
 After (automatically added by AI assistant):
-```python
+<CodeGroup>
+```python title="chat.py" {2,5,7-12}
 from openai import OpenAI
 import langwatch
 
@@ -262,11 +294,36 @@ def chat(message: str):
     )
 
     response = client.chat.completions.create(
-        model="gpt-5-mini",
+        model="gpt-6-luna",
         messages=[{"role": "user", "content": message}]
     )
     return response.choices[0].message.content
 ```
+
+```typescript title="chat.ts" {2-3,5-6,10-12}
+import { OpenAI } from "openai";
+import { setupObservability } from "langwatch/observability/node";
+import { getLangWatchTracer } from "langwatch/observability";
+
+setupObservability({ serviceName: "chatbot" });
+const tracer = getLangWatchTracer("chatbot");
+const client = new OpenAI();
+
+async function chat(message: string) {
+  return tracer.withActiveSpan("chat", async (span) => {
+    span.setInput(message);
+    span.setAttribute("langwatch.labels", ["document_parsing"]);
+    const response = await client.chat.completions.create({
+      model: "gpt-6-luna",
+      messages: [{ role: "user", content: message }],
+    });
+    const text = response.choices[0].message.content;
+    span.setOutput(text);
+    return text;
+  });
+}
+```
+</CodeGroup>
 
 ### Set Up Evaluations
 
@@ -390,6 +447,8 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 ### Evaluations (requires API key)
 
+`platform_get_monitor_results`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later. The hosted server has both already.
+
 | Tool | Description |
 |------|-------------|
 | `platform_list_evaluators` | List the saved evaluators in the project |
@@ -397,18 +456,47 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_create_evaluator` | Create a saved evaluator |
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
-| `platform_list_monitors` | List the online evaluations |
-| `platform_get_monitor` | Get an online evaluation with its evaluator, preconditions and sampling |
-| `platform_create_monitor` | Create an online evaluation |
-| `platform_update_monitor` | Update, enable or disable an online evaluation |
+| `platform_list_monitors` | List the online evaluations, with the result, runs and cost of the last 7 days when `results` is true |
+| `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
+| `platform_get_monitor_results` | Read what an online evaluation answered: its result, runs, cost and most frequent errors, the newest or failed results with their traces, its batches, or its topics |
+| `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
+| `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
+| `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
 | `platform_delete_monitor` | Delete an online evaluation |
 | `platform_experiment_list` | List the experiments in the project |
-| `platform_run_experiment` | Start an experiment run |
+| `platform_run_experiment` | Start an experiment run, optionally with a `concurrency` from 1 to 24: the cells that run at once, for that run only |
 | `platform_experiment_status` | Get the progress of a run |
 | `platform_experiment_list_runs` | List the runs of an experiment |
 | `platform_experiment_results` | Get the per-row results of a run |
 
 Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mcp-tools-ai-coding-agents). Annotation tools are `platform_list_annotations`, `platform_get_annotation`, `platform_create_annotation` and `platform_delete_annotation`.
+
+With an API key, the insight tools need a personal one: `platform_list_insights` lists your own insights, and `platform_get_insight` returns one of them, or one of the project's team insights, by its ID with its audience (`person` or `team`), the actions its card offers and its draft.
+
+The two insight tools need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+
+A project's own key stands for no person, so a client connected with it is not offered these two tools; an API key from Settings is.
+
+`platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
+
+### LangWatch models
+
+| Tool | Description |
+|------|-------------|
+| `platform_list_models` | List the models LangWatch hosts (`langwatch/...`) for the project, with what each does and its price |
+| `platform_get_credits` | Read the organization's prepaid credits: the balance, who pays, auto top-up and its monthly limit |
+
+`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions; on the hosted server it is asked in the session's project. A project's own key cannot list the models, so a client connected with it is not offered `platform_list_models`.
+
+Listing is not calling: a model is called through the LangWatch gateway with an API key that holds `models:call`, never with the OAuth sign-in. `platform_get_credits` reads the whole organization, so it needs an API key with `organization:view` at the organization and is not offered to a client that signed in.
+
+### Ingestion templates and keys
+
+These governance tools exist only on the hosted MCP server; a server you run locally does not offer them.
+
+A client connected with an API key or a project's own key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`; an API key needs `aiTools:view` in the project to list them, and `aiTools:manage` plus a person who owns the key to get one by id, as the REST routes ask.
+
+A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
 
 ### Organization Management (requires org-level API key)
 
@@ -424,7 +512,7 @@ Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mc
 | `platform_revoke_api_key` | Revoke an API key |
 
 <Info>
-Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message.
+Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, and a project's own key is no organization key, so neither is offered these tools. An API key from Settings is offered them, and each answers to that key's organization permissions.
 </Info>
 
 ### Tool Details
@@ -489,7 +577,7 @@ Create a new prompt in the LangWatch project.
 **Parameters:**
 - `name` (required): Prompt name
 - `messages` (required): Array of `{role, content}` messages
-- `model` (required): Model name (e.g., `"gpt-5-mini"`, `"claude-sonnet-4-5-20250929"`)
+- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-5-5"`)
 - `modelProvider` (required): Provider name (e.g., `"openai"`, `"anthropic"`)
 - `handle` (optional): URL-friendly handle
 - `description` (optional): Prompt description

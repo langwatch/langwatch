@@ -5,9 +5,9 @@
 // domain.Credential, and forwards the call to the gateway dispatcher.
 //
 // Three TS callsites talk to /proxy/v1/*:
-//   - platform/app/src/server/routes/playground.ts
+//   - modules/model-provider/process/src/transport/api-rest/playground.api.ts
 //   - langwatch/src/server/modelProviders/model.factory.ts
-//   - platform/app/src/server/modelProviders/utils.ts
+//   - modules/model-provider/process/src/services/model-provider-execution-handle.service.ts
 //
 // All three send the customer's provider credentials as
 // `x-litellm-<field>` headers. This file owns the header → Credential
@@ -16,11 +16,11 @@ package gatewayproxy
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 )
 
 // Header names — case-insensitive on the wire (Go canonicalizes via
@@ -68,6 +68,9 @@ const (
 func ParseCredentialFromHeaders(h http.Header) (domain.Credential, error) {
 	model := h.Get(headerModel)
 	customProvider := strings.ToLower(strings.TrimSpace(h.Get(headerCustomLLMProvider)))
+	if namesOpenRouter(model, customProvider) {
+		return openRouterCredential(h), nil
+	}
 
 	provider, ok := inferProvider(model, customProvider)
 	if !ok {
@@ -80,11 +83,12 @@ func ParseCredentialFromHeaders(h http.Header) (domain.Credential, error) {
 		Extra:      make(map[string]string),
 	}
 
-	//nolint:exhaustive // playground credential header extraction only models the provider shapes that ship credentials inline today; unmapped providers (e.g. ProviderVoyage) fall through with empty Extra.
+	// Only the provider shapes that ship credentials inline today are mapped;
+	// others (e.g. ProviderVoyage) fall through with an empty Extra.
 	switch provider {
 	case domain.ProviderOpenAI, domain.ProviderAnthropic, domain.ProviderGemini,
 		domain.ProviderXAI, domain.ProviderGroq, domain.ProviderCerebras,
-		domain.ProviderDeepSeek:
+		domain.ProviderMistral, domain.ProviderDeepSeek, domain.ProviderDoubleword:
 		cred.APIKey = h.Get(headerAPIKey)
 		if base := h.Get(headerAPIBase); base != "" {
 			cred.Extra["api_base"] = base
@@ -155,6 +159,8 @@ func ParseCredentialFromHeaders(h http.Header) (domain.Credential, error) {
 		if v := h.Get(headerVertexLocation); v != "" {
 			cred.Extra["vertex_location"] = v
 		}
+	default:
+		// No inline credentials to map (see the comment above the switch).
 	}
 
 	// Populate the Azure / Bedrock / Vertex deployment map from the requested
@@ -165,6 +171,31 @@ func ParseCredentialFromHeaders(h http.Header) (domain.Credential, error) {
 	cred = domain.WithDeploymentSelfMap(cred, BareModel(model))
 
 	return cred, nil
+}
+
+// namesOpenRouter reports whether the request is for an OpenRouter model,
+// with the same precedence inferProvider gives the two headers.
+func namesOpenRouter(model, customProvider string) bool {
+	if _, ok := providerForPrefix(customProvider); ok {
+		return false
+	}
+	if customProvider == "openrouter" {
+		return true
+	}
+	i := strings.IndexByte(model, '/')
+	return i > 0 && strings.EqualFold(model[:i], "openrouter")
+}
+
+// openRouterCredential is OpenRouter as an OpenAI-compatible endpoint, the
+// way the engine's workflow path sends it (litellm.OpenRouterCredential).
+func openRouterCredential(h http.Header) domain.Credential {
+	fields := litellm.OpenRouterCredential(h.Get(headerAPIKey), h.Get(headerAPIBase))
+	return domain.Credential{
+		ID:         "playground-inline-openrouter",
+		ProviderID: domain.ProviderOpenAI,
+		APIKey:     fields["api_key"],
+		Extra:      map[string]string{"api_base": fields["api_base"]},
+	}
 }
 
 // ErrMissingProvider is returned when ParseCredentialFromHeaders can't
@@ -210,8 +241,12 @@ func providerForPrefix(prefix string) (domain.ProviderID, bool) {
 		return domain.ProviderGroq, true
 	case "cerebras":
 		return domain.ProviderCerebras, true
+	case "mistral":
+		return domain.ProviderMistral, true
 	case "deepseek":
 		return domain.ProviderDeepSeek, true
+	case "doubleword":
+		return domain.ProviderDoubleword, true
 	}
 	return "", false
 }
@@ -224,10 +259,4 @@ func BareModel(model string) string {
 		return model[i+1:]
 	}
 	return model
-}
-
-// LookErrorMessage formats a typed missing-provider error for HTTP
-// callers. Kept as a helper so the handler can wrap consistently.
-func LookErrorMessage(err error) string {
-	return fmt.Sprintf("playground proxy: %s", err.Error())
 }

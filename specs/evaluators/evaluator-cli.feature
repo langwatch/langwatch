@@ -26,6 +26,41 @@ Feature: Evaluator CLI Commands
     When I run "langwatch evaluator get evaluator_abc123"
     Then I see evaluator metadata and configuration
 
+  @unit
+  Scenario: Get evaluator details by display name
+    Given my project has an evaluator named "Tone Check" with slug "tone-check"
+    When I run "langwatch evaluator get 'tone check'"
+    Then I see that evaluator's metadata and configuration
+
+  @unit
+  Scenario: Get evaluator by a display name two evaluators share
+    Given my project has two evaluators named "Twin" with ids "ev_1" and "ev_2"
+    When I run "langwatch evaluator get Twin"
+    Then I see an error listing both ids and asking me to pass the id
+
+  @unit
+  Scenario: Get evaluator by a name nothing matches
+    Given my project has no evaluator with id, slug or name "ghost"
+    When I run "langwatch evaluator get ghost"
+    Then I see an error that the evaluator was not found
+    And the error code is "evaluator_not_found"
+
+  @unit
+  Scenario: Delete an evaluator by display name is refused
+    Given my project has an evaluator named "Tone Check" with slug "tone-check"
+    When I run "langwatch evaluator delete 'Tone Check'"
+    Then I see an error that no evaluator has that id or slug
+    And the error says to find its id with "langwatch evaluator get <name>"
+    And nothing is deleted
+
+  @unit
+  Scenario: Update an evaluator by display name is refused
+    Given my project has an evaluator named "Tone Check" with slug "tone-check"
+    When I run "langwatch evaluator update 'Tone Check' --name 'Renamed'"
+    Then I see an error that no evaluator has that id or slug
+    And the error says to find its id with "langwatch evaluator get <name>"
+    And nothing is updated
+
   Scenario: Get evaluator that does not exist
     When I run "langwatch evaluator get nonexistent"
     Then I see an error that the evaluator was not found
@@ -37,9 +72,51 @@ Feature: Evaluator CLI Commands
   # Rejecting unknown types before the network, and listing the valid ones,
   # is specified in evaluator-create-validation.feature.
 
-  Scenario: Create an evaluator without required type
-    When I run "langwatch evaluator create 'My Evaluator'"
-    Then I see an error that the --type option is required
+  @unit
+  Scenario: Create an evaluator naming neither a type nor a code file
+    When I run "langwatch evaluator create 'My Evaluator'" without --type or --code
+    Then the command fails with a validation error asking for exactly one of --type or --code
+    And no evaluator is created
+
+  @unit
+  Scenario: Create an LLM judge with its settings and the answers that fail
+    When I run "langwatch evaluator create 'Rude' --type langevals/llm_category --fail-on rude,dismissive" and settings listing the categories polite, rude and dismissive
+    Then the evaluator is created with those settings
+    And the answers "rude" and "dismissive" count as a fail
+
+  @unit
+  Scenario: Create a judge whose failing category is called none
+    When I run "langwatch evaluator create" with --fail-on none
+    Then the answer "none" counts as a fail
+
+  @unit
+  Scenario: Create an evaluator that needs no model
+    When I run "langwatch evaluator create 'Too long' --type langwatch/query --settings '{"resultType":"matched"}'"
+    Then the evaluator is created with that type and those settings
+
+  @unit
+  Scenario: Create an evaluator with settings that are not a JSON object
+    When I run "langwatch evaluator create" with --settings that is not a JSON object
+    Then the command fails with a validation error naming --settings
+    And no evaluator is created
+
+  @unit
+  Scenario: Create a code evaluator with settings is refused
+    When I run "langwatch evaluator create" with --code and --settings
+    Then the command fails with a validation error
+    And no evaluator is created
+
+  @unit
+  Scenario: Change the answers that fail an evaluator
+    When I run "langwatch evaluator update my-evaluator --fail-on rude"
+    Then only that answer counts as a fail
+    And "--fail-on none" clears them
+
+  @unit
+  Scenario: An empty list of failing answers is refused
+    When I run "langwatch evaluator create" or "langwatch evaluator update" with --fail-on and no answer in it
+    Then the command fails with validation_error naming the flag
+    And no request is sent
 
   Scenario: Update an evaluator name
     Given my project has an evaluator with slug "my-evaluator"

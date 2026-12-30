@@ -258,6 +258,16 @@ Feature: Media rendering across trace surfaces
     Then the probe answers, matching what the file route already allows
     And a viewer holding neither trace nor scenario access is refused
 
+  @integration
+  Scenario: A probe is refused when the object's own permission is missing
+    Given a viewer who holds datasets:view on the project and nothing else
+    When the viewer probes a stored object kept as trace media
+    Then the probe is refused, naming the permission the object asks for
+    And the same viewer's probe of a dataset attachment answers
+    # The probe describes a read, so it can never be wider than the read. The
+    # first gate accepts any of the three media permissions because the object
+    # is not known yet; the second gate asks for the one its purpose names.
+
   # ===========================================================================
   # URL trust
   # ===========================================================================
@@ -283,3 +293,22 @@ Feature: Media rendering across trace surfaces
     When media is collected for the strips, list previews, or summary refs
     Then none of them are collected or folded into refs
     And external links remain visible as links in the raw text view
+
+  # A message's own picture part is drawn where it sits, not auto-mounted from
+  # collected content, so it may name an outside address. It loads through the
+  # image proxy, as markdown pictures do, never from the outside host.
+
+  @integration
+  Scenario: A message's picture at an outside address loads through the image proxy
+    Given a message part that shows a picture at an outside http(s) address,
+      as an image_url part, a bare image, or an image part with a url source
+    When a signed-in viewer reads the message in the conversation or transcript view
+    Then the picture is requested from /api/image-proxy?url= with that address
+    And the viewer's browser never asks the outside host itself
+
+  @integration
+  Scenario: A protocol-relative picture address never loads from the outside host
+    Given a message part whose picture address starts with // or with /\, or splits that with a tab or newline
+    When a viewer reads the message in the conversation view
+    Then the picture is requested from /api/image-proxy?url= with that address, which the proxy refuses
+    And the browser never resolves it against the outside host

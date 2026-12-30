@@ -46,7 +46,7 @@ func (a *App) coreDispatch(ctx context.Context, call *pipeline.Call) (*domain.Re
 				err = upstreamErrorFromResponse(resp)
 				resp = nil
 			}
-			return resp, stampUpstreamProvider(err, cred)
+			return resp, stampUpstream(err, call.Request, cred)
 		}, classifyProviderError)
 	call.Meta.Update(func(m *pipeline.Meta) { m.FallbackCount = countFallbacks(el) })
 	a.recordDispatch(ctx, call, creds, el)
@@ -71,7 +71,7 @@ func (a *App) coreDispatchStream(ctx context.Context, call *pipeline.Call) (doma
 		func(ctx context.Context, slotID string) (domain.StreamIterator, error) {
 			cred := findCredential(creds, slotID)
 			iter, err := a.providers.DispatchStream(ctx, call.Request, cred)
-			return iter, stampUpstreamProvider(err, cred)
+			return iter, stampUpstream(err, call.Request, cred)
 		}, classifyProviderError)
 	call.Meta.Update(func(m *pipeline.Meta) { m.FallbackCount = countFallbacks(el) })
 	provider, model := a.recordDispatch(ctx, call, creds, el)
@@ -96,13 +96,19 @@ func upstreamErrorFromResponse(resp *domain.Response) error {
 	}
 }
 
-// stampUpstreamProvider names the credential's provider on an upstream error
-// so the surviving error of a multi-provider chain says which account it
+// stampUpstream names the model and the credential's provider on an upstream
+// error, so the surviving error of a multi-provider chain says which account it
 // came from. A no-op for gateway-taxonomy errors and already-stamped ones.
-func stampUpstreamProvider(err error, cred domain.Credential) error {
+func stampUpstream(err error, req *domain.Request, cred domain.Credential) error {
 	var ue *domain.UpstreamError
-	if errors.As(err, &ue) && ue.Provider == "" {
+	if !errors.As(err, &ue) {
+		return err
+	}
+	if ue.Provider == "" {
 		ue.Provider = string(cred.ProviderID)
+	}
+	if ue.Model == "" {
+		ue.Model = resolvedModelID(req)
 	}
 	return err
 }
@@ -143,6 +149,12 @@ func translateWalkError(ctx context.Context, err error) error {
 //     iterated; with several simultaneous exclusions any of them is an
 //     accurate answer to "why was nothing dispatchable").
 func (a *App) candidateChain(ctx context.Context, call *pipeline.Call) ([]domain.Credential, error) {
+	if err := refuseUnentitledManagedModels(ctx, call.Bundle); err != nil {
+		return nil, err
+	}
+	if err := refuseLangWatchModelsKey(ctx, call.Bundle, call.Request.Model); err != nil {
+		return nil, err
+	}
 	creds, err := routableChain(ctx, call.Bundle, call.Request)
 	if err != nil {
 		return nil, err
@@ -185,6 +197,30 @@ func (a *App) candidateChain(ctx context.Context, call *pipeline.Call) ([]domain
 		return nil, pipeline.BudgetBreachError(ctx, lastExcluded.Budget)
 	}
 	return kept, nil
+}
+
+// refuseUnentitledManagedModels stops a license token whose contract does not
+// include managed models, before anything else about the request is resolved.
+//
+// It runs ahead of provider resolution on purpose. A license without the
+// entitlement reaches no provider at all, so letting the chain resolve first
+// would answer "no model provider configured for this organization", which
+// names the wrong thing and points the operator at settings that would not
+// fix it. An ordinary virtual key carries no services claim and is untouched.
+//
+// ADR-139 section 8; spec:
+// specs/self-hosting/connected-services/managed-models-provider.feature
+func refuseUnentitledManagedModels(ctx context.Context, bundle *domain.Bundle) error {
+	if !bundle.LicenseCredential() {
+		return nil
+	}
+	if bundle.EntitledToConnectService(domain.ConnectServiceManagedModels) {
+		return nil
+	}
+	return herr.New(ctx, domain.ErrConnectServiceNotEntitled, herr.M{
+		"message": "this license does not include managed models. Ask LangWatch to add the service to your contract",
+		"fault":   "customer",
+	})
 }
 
 // errProviderNotAllowed is the terminal answer when the provider allowlist
@@ -238,12 +274,10 @@ func (a *App) recordDispatch(ctx context.Context, call *pipeline.Call, creds []d
 	return provider, model
 }
 
-// dispatchedSlotID returns the id of the last credential slot the walk
-// actually dispatched against: the one that served the request on success,
-// the last one tried on failure. Slots the walk skipped without dialing
-// (open circuit, exhausted attempt budget, canceled context) do not count:
-// reporting one would attribute spend to a provider that never saw the
-// request.
+// dispatchedSlotID returns the last credential slot the walk dispatched
+// against. Slots skipped or ended without dialing (open circuit, exhausted
+// budget, canceled context, refused before dialing) never count: naming one
+// would attribute spend to a provider that never saw the request.
 func dispatchedSlotID(el *retry.EventLog) string {
 	events := el.Events()
 	for i := len(events) - 1; i >= 0; i-- {
@@ -252,7 +286,7 @@ func dispatchedSlotID(el *retry.EventLog) string {
 			continue
 		}
 		switch e.Reason {
-		case retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone:
+		case retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone, retry.ReasonNotDialed:
 			continue
 		default:
 			return e.SlotID
@@ -263,17 +297,13 @@ func dispatchedSlotID(el *retry.EventLog) string {
 
 // dispatchProvider names the provider this request went to. An explicit
 // or aliased model resolves its own provider; an implicit one does not, so
-// fall back to the credential that was actually dispatched against.
+// it names the provider of dispatchedSlotID, the slot the trace names too.
 func (a *App) dispatchProvider(call *pipeline.Call, creds []domain.Credential, el *retry.EventLog) string {
 	if call.Request.Resolved != nil && call.Request.Resolved.ProviderID != "" {
 		return string(call.Request.Resolved.ProviderID)
 	}
-	events := el.Events()
-	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].SlotID == "" {
-			continue
-		}
-		return string(findCredential(creds, events[i].SlotID).ProviderID)
+	if slotID := dispatchedSlotID(el); slotID != "" {
+		return string(findCredential(creds, slotID).ProviderID)
 	}
 	if len(creds) > 0 {
 		return string(creds[0].ProviderID)
@@ -346,6 +376,11 @@ func classifyProviderError(err error) retry.Reason {
 		return retry.ReasonContextDone
 	}
 
+	// A refusal the gateway wrote before dialing says nothing about the slot.
+	if domain.IsNotDialed(err) {
+		return retry.ReasonNotDialed
+	}
+
 	// Bifrost's own refusal to fail over outranks the status, so it is read
 	// BEFORE the UpstreamError branch. AllowFallbacks is set on answered
 	// responses too, and errors.As matches through the marker's Unwrap — so
@@ -393,6 +428,10 @@ func classifyProviderError(err error) retry.Reason {
 		// terminal 4xx, which recordBreaker credits as proof the slot is alive;
 		// crediting that here would force an open breaker closed on a provider
 		// that is genuinely down.
+		return retry.ReasonNotDialed
+	case herr.IsCode(err, domain.ErrUnsupportedParameter), herr.IsCode(err, domain.ErrBadRequest):
+		// The gateway refused or could not build the request before dialing,
+		// so the slot's health is unknown: no fallback, breaker untouched.
 		return retry.ReasonNotDialed
 	case herr.IsCode(err, domain.ErrRequestAbandoned):
 		// The caller went away. Says nothing about the slot, so it neither

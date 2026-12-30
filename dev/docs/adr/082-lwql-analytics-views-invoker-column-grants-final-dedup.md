@@ -34,7 +34,7 @@ first principles:
 **Normal views, always `SQL SECURITY INVOKER`, never `MATERIALIZED`.** A
 `DEFINER` view reads its sources as its definer, so the caller's row policies do
 not apply to it — measured against 25.10.2.65, a `DEFINER` view over a policed
-table returned *both* tenants' rows to the restricted identity. A
+table returned _both_ tenants' rows to the restricted identity. A
 `MATERIALIZED VIEW` defaults to `DEFINER`. Both are reported by
 `definerViewAuditQuery`, which must stay empty.
 
@@ -62,7 +62,7 @@ partitions, read as the restricted identity (`read_rows` from
 | `FINAL`    | 4,010         | 508      | 2,002         |
 
 The `IN`-tuple view is pathological in a way the repository pattern is not. Only
-its *outer* scope prunes: the `max()` subquery carries no predicate from the
+its _outer_ scope prunes: the `max()` subquery carries no predicate from the
 caller's query and has no way to receive one, so it reads the tenant's whole
 history on every query — a one-week question costs more than reading the entire
 table undeduplicated, and the gap widens linearly with retained history. Nor can
@@ -75,11 +75,11 @@ stale data, no error, no gap.
 correct across partitions (`do_not_merge_across_partitions_select_final` is 0 by
 default; a version whose business time moved into a different week still
 resolves to the newer row). The repository guidance against `FINAL` is about
-*point lookups* dragging heavy columns through an on-the-fly merge; these views
+_point lookups_ dragging heavy columns through an on-the-fly merge; these views
 scan partitions, where the merge is the cheap half.
 
 **Captured content leaves the attribute maps and reappears as gated columns.**
-Column grants cannot reach keys *inside* a `Map`, so each exposed map is filtered
+Column grants cannot reach keys _inside_ a `Map`, so each exposed map is filtered
 with `mapFilter` against the content keys the data-privacy policy already
 defines (`CONTENT_KEY_CATALOG`), plus their exploded forms (`gen_ai.prompt.` for
 `gen_ai.prompt.0.content`). Content is then re-exposed only as dedicated columns
@@ -100,7 +100,7 @@ never hand-listed.
   catalog columns and its tenant.** This is structural, not an oversight: an
   `INVOKER` view only works if the caller holds grants on every source column the
   body reads, so `SELECT(SpanAttributes)` on the span table is unavoidable — and
-  a caller who names the physical table directly reads that map *unfiltered*.
+  a caller who names the physical table directly reads that map _unfiltered_.
   Rows stay tenant-scoped (the policy is on the source), and the gateway's
   `allowedTables` is what keeps the physical name unwritable, but map-key content
   gating is enforced by the gateway rather than by the database. A `DEFINER` view
@@ -109,7 +109,7 @@ never hand-listed.
   policy) for an unproven one.
 
 - A source column referenced by its bare name inside a view body resolves to a
-  *projection alias* of the same name, not to the table's column. The span view
+  _projection alias_ of the same name, not to the table's column. The span view
   exposes a filtered `SpanAttributes` and reads captured input out of the
   unfiltered one; written bare, the second reference picked up the first's alias
   and the content-gated column came back empty for every span while every other
@@ -131,7 +131,7 @@ Exposing the modern analytics projections
 ([#6856](https://github.com/langwatch/langwatch/issues/6856)) brought the first
 source tables that are **not** `ReplacingMergeTree`s: `trace_analytics_rollup`
 and `evaluation_analytics_rollup` are `AggregatingMergeTree`s, whose rows for one
-sort key are *summed* rather than one superseding the others.
+sort key are _summed_ rather than one superseding the others.
 
 The decision above holds for them: `FINAL` is what those views use, except
 where the published grain is narrower than the source key — see the `GROUP BY`
@@ -139,7 +139,7 @@ render below. Measured
 against 25.10.2.65 with merges stopped and a bucket written as two parts, `FINAL`
 over an `AggregatingMergeTree` returns one row per sort key with each
 `SimpleAggregateFunction(sum, …)` column summed across the parts. What changes is
-what the catalog has to *say*, and — for one dataset — which strategy it uses.
+what the catalog has to _say_, and — for one dataset — which strategy it uses.
 
 **A catalog entry declares an aggregating source explicitly**
 (`LangWatchQLViewDedup.aggregating`), and such an entry declares no version column.
@@ -153,7 +153,7 @@ on the flag rather than on the absence.
 enforces it** against `system.tables.sorting_key` and `engine`. Stating the rule
 was not enough: under the shipped `final` strategy the engine collapses on the
 table's own `ORDER BY` and on nothing an entry says, so a wrong declaration does
-not change a single returned number — it changes the *diagnostic*, which then
+not change a single returned number — it changes the _diagnostic_, which then
 describes a grain the engine is not using and reports fan-out on joins that do
 not fan out (or stays silent on ones that do). The rule is true by construction
 now rather than by review.
@@ -186,7 +186,7 @@ merge. A column of such a view that is neither grain nor a summed measure is a
 provisioning error rather than an arbitrary value. The per-model breakdown is
 its own dataset, `model_usage_by_minute`, at the full key with span-fact
 measures only. This does not reopen the `argMax` rejection below: that was
-aggregation as a *dedup* device on a detail dataset, where the group keys are
+aggregation as a _dedup_ device on a detail dataset, where the group keys are
 the sort key and a caller's predicates on anything else stop pruning. Here the
 group keys are the published grain of a rollup — `TenantId` and the partition
 column `BucketStart` — which is exactly where a caller's predicates already go.
@@ -195,7 +195,7 @@ column `BucketStart` — which is exactly where a caller's predicates already go
 .strategy`), the one entry in the catalog that does not take the measured
 default. `evaluation_analytics` folds its progress watermark —
 `max(previous, event time)` — straight into `OccurredAt`, which is second in its
-sort key, so two lifecycle versions of one evaluation are two *keys*: `FINAL`
+sort key, so two lifecycle versions of one evaluation are two _keys_: `FINAL`
 merges neither into the other and returns both. That is not a visible duplicate;
 it is every `count`, `sum` and `avg` a caller writes over the dataset silently
 counting the evaluation once per version. The owning repository refuses `FINAL`
@@ -231,13 +231,77 @@ is the one number that genuinely differs — it counts a trace through its root
 span, so a trace whose root span never arrived contributes sums and no count,
 which the column description states.
 
+## Amendment: the catalogue names who may read (2026-09-30)
+
+The catalogue was a list of what exists; it now also says who may read each
+table and column. Every entry is `defineTableCatalogue({ sourceTable, access,
+columns })` in `LWQL_CATALOG`, every stored column is explicitly `"inherit"`,
+`"omit"` or `{ source?, access?, content? }`, and the compiler refuses a missing
+one. Analytics resolves the catalogue per principal and scope through authz before
+validating, so a table the caller lacks is refused with `TABLE_NOT_ALLOWED` and a
+column with `GATED_COLUMN`.
+
+The database side of this decision is unchanged. The restricted identity is still
+shared and its column grants still derive from the catalogue, now from its
+exposed sources, so per-user access is enforced in the application and the
+grants stay the tenant- and catalogue-scoped backstop. The shape and the rulings
+around it are in `dev/docs/ARCHITECTURE.md` §3.5.
+
+## Amendment: `metric_points` takes `FINAL` (2026-12-15)
+
+A derived view's grain is its source's sort key without the tenant, so the
+derivation counted every derived view as narrower than its key and pinned
+`in-tuple`, whose `max()` subquery groups the tenant's rows on every read. On
+`metric_points` that is about 250 bytes a point over the whole history: a
+one-week dashboard read peaked at 269 MiB behind one week of history and 732
+MiB behind four, and was refused at the 1 GB cap behind eight (four million
+points, fifty series a minute). Production saw these refusals.
+
+Analytics ADR-006 (amendment 2026-12-15) then gave the view an `in-tuple` twin
+floored on `TimeUnixMs`, so a bounded read groups only its window: that week
+now peaks at 80 to 85 MiB whatever the history. Two cases remain. A read with
+no time bound, allowed while ADR-010's flag is off, still groups the whole
+history and is refused behind eight weeks (905 MiB). And a point replayed with
+the same version counts twice until a merge, in the view and in the twin. The
+twin's set also grows with its window: 256 MiB for four weeks, 808 MiB for
+sixteen, and 800 MiB for one week of a tenant with ten times the series.
+
+`metric_data_points` now declares its grain as its whole sort key, so the view
+takes the shipped `FINAL` and its twin becomes analytics ADR-005's `FINAL` twin
+(amendment 2026-12-14): `FINAL PREWHERE TimeUnixMs >= lwql_floor`. That is
+exact here. The engine is `ReplacingMergeTree(DedupVersion)`, the view's
+version, on the view's key. `TimeUnixMs` sits in the key, so every version of a
+point shares it and the `PREWHERE` keeps or drops them together; it also fixes
+the partition, so no key's versions span partitions a bound prunes. A point
+replayed with the same version now counts once.
+
+Measured on ClickHouse 26.8 as the restricted reader, each read as the executor
+sends it, the `in-tuple` twin against this one (same answers for every bounded
+read): with merges stopped, the one-week read 80-85 MiB against 39-42 MiB and
+the unbounded read refused against 241 MiB; with merges running, a ten-times
+tenant's week 799-802 MiB against 124-166 MiB and its unbounded read refused
+against 138 MiB, and sixteen weeks of fifty series read over four weeks 256-265
+MiB against 106 MiB, over sixteen 806-808 MiB against 350-388 MiB, unbounded
+refused against 364-372 MiB; once merged, every `FINAL` read takes 5 to 16 MiB.
+`FINAL`'s peak follows the parts a read merges, not the points: about 25 MiB a
+part holding more than a block of one tenant's rows, so a read across some forty
+such unmerged parts would still refuse.
+
+Every other derived view is still `in-tuple` this way. The ones whose partition
+column cannot move between versions (`logs`, `metric_rollups`,
+`langy_usage_events`, the governance cost and KPI rollups among them) can take
+the same change after their writers are checked. The ones whose partition
+column moves between versions (`metric_series_definitions`, `session_metrics`,
+the usage estimates) cannot: a bound that prunes the newest version's partition
+would leave `FINAL` an older one.
+
 ## Alternatives considered
 
 **`DEFINER` view with a policed definer.** Would let the caller hold no grant on
 the physical tables at all, closing the map-key gap at the database layer. Not
 taken: it depends on `getSetting()` resolving in the caller's session while
 access resolves in the definer's, which is unmeasured, and it puts the model's
-whole isolation guarantee on a mechanism whose *documented* behaviour is to
+whole isolation guarantee on a mechanism whose _documented_ behaviour is to
 bypass row policies. Revisit only with a measurement, and only alongside the
 audit that would catch a mis-provisioned definer.
 
@@ -255,5 +319,5 @@ doubles aggregates, which is the failure mode nobody notices.
 - `platform/app/src/server/analytics/lwql/provisioning/catalogStatements.ts` — the generators, and
   the measurement on `SHIPPED_LWQL_DEDUP`
 - `platform/app/src/server/analytics/lwql/provisioning/__tests__/catalogStatements.integration.test.ts`
-- `specs/analytics/lwql-api.feature`
+- `specs/lwql/api.feature`
 - ADR-081 — the table-function and SSRF policy over the same identity

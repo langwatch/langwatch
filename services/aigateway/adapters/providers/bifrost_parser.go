@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
@@ -123,6 +124,12 @@ func buildEmbeddingRequest(
 		hasParams = true
 		return true
 	})
+	// Bedrock refuses a Cohere embed call with no input_type, which the OpenAI wire never sends;
+	// documents is what Cohere's own API assumes.
+	if _, ok := params.ExtraParams["input_type"]; !ok && provider == bfschemas.Bedrock && strings.Contains(model, "cohere.") {
+		params.ExtraParams["input_type"] = "search_document"
+		hasParams = true
+	}
 	if hasParams {
 		bfReq.Params = params
 	}
@@ -176,11 +183,20 @@ func buildChatRequest(
 			nil
 	}
 
-	messages, params, err := parseOpenAIChatRequest(req.Body)
+	body, err := withAcceptedCacheLifetimes(ctx, policyTarget{provider: provider, model: model}, req.Body)
 	if err != nil {
 		return nil, ctx, err
 	}
-	policy, err := applyParamPolicy(policyTarget{provider: provider, model: model}, req.Body, params)
+	messages, params, err := parseOpenAIChatRequest(body)
+	if err != nil {
+		return nil, ctx, err
+	}
+	if provider == bfschemas.Bedrock {
+		keepDocumentEncodings(body, messages)
+	}
+	policy, err := applyParamPolicy(policyTarget{
+		provider: provider, model: model, deployed: bedrockModelID(model, credentialFromContext(ctx)),
+	}, req.Body, params)
 	if err != nil {
 		return nil, ctx, err
 	}
@@ -342,8 +358,54 @@ func parseOpenAIChatRequest(body []byte) ([]bfschemas.ChatMessage, *bfschemas.Ch
 		return nil, nil, err
 	}
 	liftExtensionParams(body, &params)
+	if err := liftMessageCacheControl(body, messagesWrap.Messages); err != nil {
+		return nil, nil, err
+	}
 
 	return messagesWrap.Messages, &params, nil
+}
+
+// liftMessageCacheControl moves a message-level cache_control, which
+// ChatMessage has no field for, onto the message's last content block, where
+// the Anthropic and Bedrock converters read it. String content becomes one
+// text block; a last block with its own marker keeps it.
+func liftMessageCacheControl(body []byte, messages []bfschemas.ChatMessage) error {
+	var liftErr error
+	gjson.GetBytes(body, "messages").ForEach(func(index, msg gjson.Result) bool {
+		raw := msg.Get("cache_control")
+		i := int(index.Int())
+		if !raw.IsObject() || i >= len(messages) || messages[i].Content == nil {
+			return true
+		}
+		var cacheControl bfschemas.CacheControl
+		if err := sonic.UnmarshalString(raw.Raw, &cacheControl); err != nil {
+			liftErr = fmt.Errorf("parse messages.%d.cache_control: %w", i, err)
+			return false
+		}
+		markLastBlock(messages[i].Content, &cacheControl)
+		return true
+	})
+	return liftErr
+}
+
+// markLastBlock puts cacheControl on the content's last block. Empty string
+// content is left alone: Anthropic refuses an empty text block.
+func markLastBlock(content *bfschemas.ChatMessageContent, cacheControl *bfschemas.CacheControl) {
+	if content.ContentStr != nil {
+		if *content.ContentStr == "" {
+			return
+		}
+		content.ContentBlocks = []bfschemas.ChatContentBlock{{
+			Type:         bfschemas.ChatContentBlockTypeText,
+			Text:         content.ContentStr,
+			CacheControl: cacheControl,
+		}}
+		content.ContentStr = nil
+		return
+	}
+	if last := len(content.ContentBlocks) - 1; last >= 0 && content.ContentBlocks[last].CacheControl == nil {
+		content.ContentBlocks[last].CacheControl = cacheControl
+	}
 }
 
 // normalizeStopString accepts OpenAI's bare-string form of `stop`

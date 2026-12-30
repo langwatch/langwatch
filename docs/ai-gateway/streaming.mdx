@@ -6,13 +6,13 @@ sidebarTitle: Streaming
 
 ## Which endpoints stream
 
-| Endpoint | How you ask for a stream |
-|---|---|
-| `POST /v1/chat/completions` | `"stream": true` in the body |
-| `POST /v1/messages` | `"stream": true` in the body |
-| `POST /v1/responses` | `"stream": true` in the body |
+| Endpoint                                            | How you ask for a stream                         |
+| --------------------------------------------------- | ------------------------------------------------ |
+| `POST /v1/chat/completions`                         | `"stream": true` in the body                     |
+| `POST /v1/messages`                                 | `"stream": true` in the body                     |
+| `POST /v1/responses`                                | `"stream": true` in the body                     |
 | `POST /v1beta/models/{model}:streamGenerateContent` | The method name. The Gemini SDKs call it for you |
-| `POST /v1beta/models/{model}:streamGenerateAnswer` | The method name |
+| `POST /v1beta/models/{model}:streamGenerateAnswer`  | The method name                                  |
 
 `/v1/embeddings`, `/v1/audio/*`, `/v1/images/*` and `/v1/models` return one response and never stream. On the image routes a `stream` of `true`, or a `partial_images` above zero, answers `400` before any provider is contacted.
 
@@ -28,7 +28,7 @@ from openai import OpenAI
 client = OpenAI(base_url="https://gateway.langwatch.ai/v1", api_key="vk-lw-...")
 
 for chunk in client.chat.completions.create(
-    model="openai/gpt-5-mini",
+    model="openai/gpt-6-luna",
     messages=[{"role": "user", "content": "count to 5"}],
     stream=True,
 ):
@@ -49,6 +49,7 @@ with client.messages.stream(
     for text in stream.text_stream:
         print(text, end="")
 ```
+
   </Tab>
 </Tabs>
 
@@ -58,7 +59,7 @@ The frame shape follows the endpoint you called, not the provider that served th
 
 `POST /v1/chat/completions` sends OpenAI chunk objects, one per `data:` line, and closes with `data: [DONE]`.
 
-```
+```text
 data: {"id":"chatcmpl-...","choices":[{"delta":{"content":"1"}}]}
 
 data: [DONE]
@@ -76,7 +77,7 @@ Tool-call deltas arrive in the endpoint's own shape and keep their order. On `/v
 
 The gateway writes `200 OK` and the `text/event-stream` headers before the first frame, so a failure after that point cannot change the status. The gateway ends the stream with an `event: error` frame instead.
 
-```
+```text
 event: error
 data: {"type":"error","error":{"type":"provider_error","message":"upstream connection closed"}}
 ```
@@ -84,6 +85,21 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 `error.type` carries the provider's own discriminant when the provider named one, for example `insufficient_quota` or `overloaded_error`. For a failure the gateway raised, it carries the gateway error code. When the provider sent an error event of its own, that event body is forwarded unchanged instead of the frame above.
 
 Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
+
+### When the provider's stream ends too early
+
+A provider stream that closes before its final event (a chat chunk with a `finish_reason`, `response.completed`, `response.incomplete`, `response.failed`, or `message_stop`) is not a whole answer. The gateway ends the caller's stream with an `event: error` frame whose message is `the provider's stream ended before its final event`, and records the call as failed with the tokens the provider reported so far.
+
+The stream ends as soon as the provider's body ends, whether the provider then closes the connection or keeps it open for its next request. A body the provider stops before the length it stated also ends with this error. A whole answer that sends no `data: [DONE]` ends as a success when its body ends.
+
+A chat stream counts as whole only when a chunk carries a `finish_reason`: a `data: [DONE]` line alone does not make it whole, so a server that never sends a `finish_reason` gets an error at the end of every stream.
+
+A stream the provider closes before its first event also ends with an error, and how depends on the lane:
+
+- On the lanes where the gateway learns it before sending anything, the caller gets `502` with `the provider closed the stream before its first event`. A fallback provider is tried first when the virtual key has one, and its stream is what the caller then gets.
+- On the codex lane, on a LangWatch provider, on Mistral and on every Bedrock model (OpenAI models on Bedrock included, with or without a private endpoint), the gateway reads the stream only once it has sent `200 OK`. The caller gets `200` and then the `event: error` frame above, and no fallback runs. This also happens on other lanes when the library the gateway uses to reach the provider turns the empty stream into an event of its own.
+
+The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not checked.
 
 ## When a guardrail stops a stream
 
@@ -109,11 +125,11 @@ A failure after the first frame ends the stream with the error frame above. Send
 
 Providers report usage at the end of a stream, in their own shape.
 
-| Endpoint and provider | Where the usage arrives |
-|---|---|
-| `/v1/chat/completions` on OpenAI, Azure OpenAI, an OpenAI-compatible custom endpoint | The final data-only chunk, and only when the body carries `stream_options: {"include_usage": true}` |
-| `/v1/messages`, any provider | `message_start` carries the input and cache counters, `message_delta` carries the running `output_tokens` |
-| `/v1beta` on Gemini or Vertex | `usageMetadata` on the chunks that carry it |
+| Endpoint and provider                                                                | Where the usage arrives                                                                                   |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `/v1/chat/completions` on OpenAI, Azure OpenAI, an OpenAI-compatible custom endpoint | The final data-only chunk, and only when the body carries `stream_options: {"include_usage": true}`       |
+| `/v1/messages`, any provider                                                         | `message_start` carries the input and cache counters, `message_delta` carries the running `output_tokens` |
+| `/v1beta` on Gemini or Vertex                                                        | `usageMetadata` on the chunks that carry it                                                               |
 
 The gateway keeps the last non-zero counter it sees for each bucket, so an empty usage block late in the stream does not overwrite a real number.
 
@@ -123,7 +139,7 @@ You can still set it yourself to keep the call explicit:
 
 ```python
 for chunk in client.chat.completions.create(
-    model="openai/gpt-5-mini",
+    model="openai/gpt-6-luna",
     messages=[{"role": "user", "content": "count to 5"}],
     stream=True,
     stream_options={"include_usage": True},
@@ -131,12 +147,13 @@ for chunk in client.chat.completions.create(
     pass
 ```
 
-On `/v1/chat/completions`, a stream that closes with zero total tokens carries one more frame before `data: [DONE]`:
+On `/v1/chat/completions`, a stream that closes with zero total tokens carries one SSE comment line before `data: [DONE]`:
 
+```text
+: provider_did_not_report_usage_on_stream
 ```
-event: warning
-data: {"warning":"provider_did_not_report_usage_on_stream"}
-```
+
+Spec-compliant clients skip comment lines, so strict OpenAI-compatible parsers never see it as a chunk. It stays visible to `curl -N` and log scrapers.
 
 That stream debits zero tokens, so it passes budget enforcement without being counted. The `gateway_streaming_usage_missing_total` metric counts these per provider and model. Alert on any positive rate. See [Observability](/ai-gateway/observability#traffic-and-lifecycle).
 
@@ -145,7 +162,10 @@ That stream debits zero tokens, so it passes budget enforcement without being co
 A request without `stream: true` returns one JSON body. The gateway runs the response guardrails on the full body, and the fallback chain stays open for the whole call because the caller sees only the response that succeeded.
 
 <Warning>
-A proxy in front of a self-hosted gateway must not buffer responses. With buffering on, every frame is held until the provider finishes and the caller gets the whole stream at once. On an nginx ingress set `nginx.ingress.kubernetes.io/proxy-buffering: "off"`, and raise the read timeout above the longest stream you allow. See [DNS and TLS](/ai-gateway/self-hosting/dns-and-tls).
+  A proxy in front of a self-hosted gateway must not buffer responses. With buffering on, every
+  frame is held until the provider finishes and the caller gets the whole stream at once. On an
+  nginx ingress set `nginx.ingress.kubernetes.io/proxy-buffering: "off"`, and raise the read timeout
+  above the longest stream you allow. See [DNS and TLS](/ai-gateway/self-hosting/dns-and-tls).
 </Warning>
 
 **Also check:** [Parameter mapping](/ai-gateway/parameter-mapping) for what happens to a parameter the target provider has no field for, [Observability](/ai-gateway/observability) for the span attributes and the metrics.

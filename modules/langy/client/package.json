@@ -1,0 +1,40 @@
+{
+  "name": "@langwatch/langy-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The tokens Langy lends other modules: the panel the guided onboarding docks and kicks off (ARCHITECTURE.md §10.1), and the hook drawers use to wait for a floating Langy.",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@langwatch/browser-host": "workspace:*",
+    "@langwatch/langy-contract": "workspace:*",
+    "@langwatch/module": "workspace:*"
+  },
+  "devDependencies": {
+    "@langwatch/vitest-config": "workspace:*",
+    "@testing-library/react": "catalog:",
+    "@types/react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7"
+  }
+}

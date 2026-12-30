@@ -10,10 +10,10 @@ A guardrail is a project-scoped evaluator that the LangWatch AI Gateway runs inl
 
 A guardrail has three parts:
 
-| Part | Values |
-|---|---|
-| Evaluator | Any evaluator of the project that has an enabled monitor set to run as a guardrail. |
-| Direction | **Pre (request)**, **Post (response)** or **Stream chunk**. |
+| Part         | Values                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------- |
+| Evaluator    | Any evaluator of the project that has an enabled monitor set to run as a guardrail.     |
+| Direction    | **Pre (request)**, **Post (response)** or **Stream chunk**.                             |
 | Failure mode | Fail closed (default) or fail open. Decides what happens when the evaluator cannot run. |
 
 A virtual key attaches guardrails per direction. The gateway evaluates them on every request through that key.
@@ -22,26 +22,48 @@ A virtual key attaches guardrails per direction. The gateway evaluates them on e
 
 **Request.** Runs on the inbound prompt before it reaches the provider. The evaluator receives the `messages`, `tools` and `mcps` fields of the body, so a policy that inspects tool definitions sees them. A blocked request never reaches the provider and costs no tokens.
 
-**Response.** Runs on the full completion before it returns to the caller. The evaluator receives the assistant text of the first choice. A blocked response is replaced by the error below; the provider call has already been billed.
+**Response.** Runs on the full completion before it returns to the caller. A blocked response is replaced by the error below; the provider call has already been billed.
+
+The evaluator receives the text of the answer, then the name and the arguments of each tool call, from every choice. Any other part, such as a web search the provider ran, a tool's result or a picture, follows as its JSON. Reasoning is left out. That is the same for chat completions, Responses, Anthropic messages and Gemini.
+
+An answer with no text, tool call or other part to read, or one the gateway cannot read to its end, is checked as the whole body, reasoning included.
 
 **Stream chunk.** Runs on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
 
-The gateway waits up to 5 seconds for a request or response evaluation and 50 milliseconds for a stream chunk evaluation.
+An evaluation has a time limit, after which the failure mode decides:
+
+| Direction    | Time limit      | Time limit of PII Detection |
+| ------------ | --------------- | --------------------------- |
+| Request      | 12 seconds      | 15 seconds                  |
+| Response     | 12 seconds      | 15 seconds                  |
+| Stream chunk | 50 milliseconds | 50 milliseconds             |
+
+A guardrail on LangWatch Instant or LangWatch Evals is judged by the same model as the same evaluation run directly. When that model fails, or has not answered after 5 seconds, a fallback is asked once, where the route has one, within the same limit.
+
+On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When the list of guardrails takes longer, the call is refused with the retryable `503` below. If every guardrail of that direction fails open, the call goes through instead. When the evaluator of one guardrail takes longer, the failure mode of that guardrail decides and the others still run.
+
+On LangWatch Cloud, [PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for prose or chat messages of up to 8,000 characters. JSON with tool definitions is slower: 5 to 7 seconds for 8,000 characters and 9 to 11 seconds for 16,000. A check can take several seconds more when many run at the same time.
+
+Very long texts can reach the limit, for example about 32,000 characters of tool definitions. So can texts of a few thousand characters on a self-hosted model behind a URL, which reads up to 8,000 characters in one call.
+
+A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection does not finish within the limit of a stream chunk, so use it on the request or the response.
 
 ## Failure modes
 
 An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
 
-- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch to run the check, or the check does not answer within the timeout, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
+- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
-Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause.
+The `503` carries `"retryable": true`: the same request can pass when you send it again. After a check on the response, a retry calls the model again and is billed again.
 
-Several guardrails on the same direction run in parallel. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
+Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause. The first chunk of a stream let through this way also gets the `langwatch.guardrail.fail_open` mark and event above.
+
+Several guardrails on the same direction run in parallel, and the answer comes when the last one has finished or a first one blocks. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
 
 ## What a blocked caller gets
 
-```json
+```http
 HTTP/1.1 403 Forbidden
 Content-Type: application/json
 
@@ -49,17 +71,40 @@ Content-Type: application/json
   "error": {
     "type": "guardrail_blocked",
     "code": "guardrail_blocked",
-    "message": "<the evaluator's reason>",
+    "message": "Guardrail \"No secrets\" blocked the answer",
     "fault": "customer"
   }
 }
 ```
 
-The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. An evaluator's reason can quote the input that failed, so the message can contain the prompt text. The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
+The message depends on what the guardrail checked:
+
+- **The answer.** The message names the guardrail and says that it blocked the answer. It never has the evaluator's own reason, because a reason can quote the answer.
+- **The request.** The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. A reason can quote the prompt text.
+
+The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
 
 ## Requests that skip guardrails
 
-A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/conversation/get-signed-url`) carries a session declaration, not a prompt, and the conversation itself never passes through the gateway. The gateway skips every guardrail on it and sets `X-LangWatch-Guardrails-Not-Applied: realtime_session` on the response, so a skipped guardrail is visible instead of silent.
+Guardrails do not run on a voice session. A mint or a WebRTC call setup carries a session declaration, not a prompt, and its conversation goes from the client to the vendor. On a socket the gateway relays, the conversation is audio and live events that no guardrail can judge. When the key has guardrails, the gateway skips them on every voice route below and says so, so a skipped guardrail is visible instead of silent:
+
+- the response carries `X-LangWatch-Guardrails-Not-Applied: realtime_session`. On a socket it is on the `101 Switching Protocols` answer, before the first event.
+- the session's span carries `langwatch.guardrail.not_applied: realtime_session`, so the skip is on the trace for anyone reviewing sessions in Trace Explorer. A browser's WebSocket cannot read the upgrade answer's headers; a page that must know whether its own session was checked has to learn it from your server, which can read the header.
+
+A key without guardrails gets neither.
+
+| Route | Kind |
+| --- | --- |
+| `POST /v1/realtime/client_secrets` | Mint (OpenAI) |
+| `GET /v1/convai/conversation/get-signed-url` | Mint (ElevenLabs) |
+| `POST /v1/single-use-token/{token_type}` | Mint (ElevenLabs) |
+| `POST /v1/live/sessions`, `POST /v1/realtime/calls` | WebRTC call setup (OpenAI) |
+| `GET /v1/realtime` | Relayed socket (OpenAI Realtime) |
+| `GET /v1/live/sessions` | Relayed socket (OpenAI Live) |
+| `GET /v1beta/interactions/live` | Relayed socket (Gemini Live Interactions) |
+| `GET /v1/text-to-speech/{voice_id}/stream-input`, `.../multi-stream-input`, `/v1/text-to-dialogue/stream-input`, `/v1/speech-to-text/realtime` | Relayed socket (ElevenLabs) |
+
+`POST /v1/realtime/sessions/{session_id}/usage` and `/close` report a session's usage and end it, and run no guardrail. A usage report can be a whole vendor event, such as a transcription event with its `transcript`: the gateway reads only the ids and usage counts, and any conversation content in these bodies is not evaluated.
 
 ## Set up a guardrail
 
@@ -71,10 +116,12 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
     Open **AI Gateway, Guardrails** in the sidebar (`/gateway/guardrails`). Click **New guardrail**, pick the evaluator, the direction and the failure mode.
 
     <Frame caption="The New guardrail drawer. The evaluator list holds only the evaluators marked as guardrails in the previous step.">
+
   <img src="/images/ai-gateway/guardrail-drawer.png" alt="The New guardrail drawer with the name, evaluator, direction and failure mode fields" />
 </Frame>
 
     <Frame caption="The Guardrails list: one guardrail on the request, one on the response.">
+
   <img src="/images/ai-gateway/guardrails-list.png" alt="The Guardrails list with the Name, Direction, Evaluator and Failure mode columns" />
 </Frame>
   </Step>
@@ -82,6 +129,7 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
     Open the key's detail page under **AI Gateway, Virtual Keys** (`/gateway/virtual-keys/<id>`). In the **Guardrails** section, tick the guardrail under **Pre-request**, **Post-response** or **Stream chunk**, and click **Save guardrails**. The edit drawer has no guardrail field. Guardrails are project-scoped: the key must be scoped to that single project to attach them.
 
     <Frame caption="The Guardrails section of a key's detail page, with the request guardrail ticked.">
+
   <img src="/images/ai-gateway/vk-guardrails-attach.png" alt="The Guardrails section of a virtual key detail page with Pre-request and Post-response groups and the Save guardrails button" />
 </Frame>
   </Step>
@@ -89,8 +137,49 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
     Send a request the evaluator rejects and check the response for `403` and `"code": "guardrail_blocked"`. Open the trace in Trace Explorer: the span records `error.type` as `guardrail_blocked`.
 
     A stream chunk guardrail has no error response to read. Send a streaming request whose output the evaluator rejects: the stream ends early at the rejected chunk, with the usual `data: [DONE]` frame and no error frame.
+
   </Step>
 </Steps>
+
+## Choose an evaluator and a label
+
+A simpler setup is being rolled out gradually. When your project has it, the **New guardrail** drawer asks for the evaluator directly, and no monitor in guardrail mode is needed. Open the drawer from **AI Gateway, Guardrails**, or with **Add guardrail** on a virtual key's detail page, which also turns the new guardrail on for that key.
+
+| Field                               | What it sets                                                                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Evaluator                           | The evaluator that decides pass or fail.                                                                                                                    |
+| Version                             | The [deploy label](/evaluations/experiments/versions-and-deploy-labels) whose version runs. Without a label, the latest version runs.                       |
+| When it runs                        | Before the model call, after it, or on each streamed chunk.                                                                                                 |
+| Variables                           | What each variable of the evaluator reads: the input or the output of the call. Only the input exists before the model call, only the output in a chunk.   |
+| If the evaluator is slow or fails   | Stop the request (fail closed) or let it through (fail open). A streamed chunk goes through when its check fails or is slow; a block still stops the stream.                                                         |
+
+Only evaluators that answer fast can run on the gateway:
+
+- Decision models
+- Specialised models, such as PII Detection
+- Code and workflows
+
+LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models do not run on the gateway.
+
+To use an LLM judge on the gateway, set a decision model in **Settings > Model Providers**, under **Default Models**, **Instant Evals**, and choose it in the evaluator.
+
+The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
+
+Decision models do not check streamed chunks, so that combination is not available.
+
+LangWatch checks the version at the label on every request. When the label moves to an LLM judge, or to a version with required variables the guardrail does not map, the evaluator does not run and the failure mode decides.
+
+A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read. A name that appears only inside its own condition, such as `{% if policy %}{{policy}}{% endif %}`, can stay without one.
+
+An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
+
+PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+
+Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
+
+Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
+
+## Audit and permissions
 
 Creating, editing or archiving a guardrail is written to the audit log as `gateway.guardrail.created`, `gateway.guardrail.updated` or `gateway.guardrail.archived`. The `gatewayGuardrails:attach` permission in the project gates the attach step.
 

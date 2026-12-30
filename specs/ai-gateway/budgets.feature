@@ -3,9 +3,8 @@ Feature: AI Gateway — Budgets
   # Four scenarios below are bound to budget.service.unit.test.ts. The
   # remaining @unimplemented scenarios are split between two unbindable
   # categories: (1) gateway data-plane behaviour (HTTP 402 at admission,
-  # enforcement bucket-spend reads, monthly window reset, timezone
-  # handling), implemented in Go and out of scope for the TS parity
-  # check; and (2) UI page-level rendering
+  # enforcement bucket-spend reads, monthly window reset), implemented in
+  # Go and out of scope for the TS parity check; and (2) UI page-level rendering
   # (budget detail drawer, banners, list columns, audit history) — needs
   # component-test fixtures against the Gateway settings pages. All
   # aspirational pending those harnesses.
@@ -230,6 +229,42 @@ Feature: AI Gateway — Budgets
     Then gateway_budget_ledger_events collapses the duplicate via ReplacingMergeTree
     And gateway_budget_scope_totals does NOT double-count the spend
 
+  # The totals add up when a row is stored, so the look at the ledger before an insert is not enough
+  # for two senders that look at the same time. The server drops the second insert by its token. A
+  # server of one replica keeps no tokens unless its tables say so.
+  @integration
+  Scenario: Two senders of one debit count its spend once
+    Given two senders of the same request's debit that both find no debit stored
+    When both store it
+    Then the total of each budget counts the request once
+    And the ledger holds one row for each budget
+
+  @integration
+  Scenario: A second sender that knows one budget more charges only that one
+    Given two senders of the same request's debit that both find no debit stored
+    And the second one also charges a budget that the first one does not know
+    When both store it
+    Then the total of each budget counts the request once
+
+  @integration
+  Scenario: A repeated debit in one flush with another request takes nothing from that one
+    Given two senders of one request's debit and a sender of another request's debit to the same budget
+    When the server stores the repeated debit and the other request's debit in one flush
+    Then the total of the budget counts each request once
+
+  @unit
+  Scenario: A debit that fails has no insert under way
+    Given a request that charges two budgets, each with an insert of its own
+    When the insert of the first budget fails while the other one is under way
+    Then the debit fails with that failure once the other insert ended
+
+  @unit
+  Scenario: A debit is stored on a server that takes no insert token for a view
+    Given a ClickHouse server that refuses an async insert whose token counts for a view
+    When a request is debited
+    Then the debit is stored without a token
+    And the project's next debit is sent without a token at once
+
   @integration @unimplemented
   Scenario: Cost attribution uses provider-reported tokens × pricing catalog
     Given a gateway request completes with provider-reported usage
@@ -394,6 +429,13 @@ Feature: AI Gateway — Budgets
     # The debit records the provider it was dispatched to, so a filtered
     # budget accrues its own spend and nobody else's.
 
+  @unit
+  Scenario: A request refused before dialing attributes spend to no provider
+    Given a virtual key with two credentials in its fallback chain
+    When the gateway refuses the request on a credential before dialing it
+    Then the trace names only a credential that was actually dialed
+    And names none when no credential was dialed
+
   # ============================================================================
   # Where spend is read from
   # ============================================================================
@@ -432,6 +474,15 @@ Feature: AI Gateway — Budgets
     When a window starting at exactly that instant is requested
     Then the request is included
     And a window ending at exactly that instant excludes it
+
+  @integration
+  Scenario: Usage is read across an organization's projects in one statement
+    Given requests for one key that landed in two projects of the organization
+    When usage is read over the organization's projects
+    Then both requests are counted, each once
+    And a request in a project outside that set is not counted
+    # One statement per project fills the ClickHouse statement queue in an
+    # organization with many projects, and the Usage page is refused.
 
   @integration
   Scenario: A re-projected trace is counted once, at its latest cost
@@ -558,11 +609,46 @@ Feature: AI Gateway — Budgets
     And the next_reset_at is advanced to 2026-06-01T00:00Z
     And a "budget.window.reset" event is recorded
 
-  @integration @unimplemented
-  Scenario: Daily and weekly windows honor org-configured timezone
-    Given organization "acme" has timezone "Europe/Amsterdam"
-    When the daily budget resets
-    Then the reset fires at 00:00 Europe/Amsterdam, not UTC
+  # A budget's timezone moves its calendar boundaries to local midnight. The
+  # enforcement read, the bundle the gateway enforces on, and the period the
+  # API, CLI and UI report all take it from one function, so they agree.
+
+  @unit
+  Scenario: Day, week and month windows roll at midnight in the budget's timezone
+    Given a budget with window "day" and timezone "Europe/Amsterdam"
+    When the clock reads 2026-07-15T21:30Z
+    Then its current period started at 2026-07-14T22:00Z, which is 00:00 in Amsterdam
+    And its next reset is 2026-07-15T22:00Z, not 2026-07-16T00:00Z
+    And a "week" budget in that zone starts on Monday 00:00 Amsterdam time
+    And a "month" budget in that zone starts on the 1st at 00:00 Amsterdam time
+
+  @unit
+  Scenario: A local-midnight boundary stays at midnight across a daylight saving change
+    Given a budget with window "day" and timezone "America/New_York"
+    When the clocks spring forward on 2026-03-08
+    Then that day's period lasts 23 hours and the next one starts at 00:00 New York time
+    And when the clocks fall back on 2026-11-01 that day's period lasts 25 hours
+    And a "week" or "month" period spanning the change still starts and ends at local midnight
+
+  @unit
+  Scenario: Minute and hour windows roll on UTC whatever the budget's timezone
+    Given a budget with window "hour" and timezone "Asia/Kolkata"
+    When the clock reads 2026-07-15T10:45Z
+    Then its current period started at 2026-07-15T10:00Z, not 10:30Z
+    And its spend is still served from the calendar rollup
+
+  @unit
+  Scenario: A budget with no usable timezone rolls on UTC
+    Given a budget whose timezone is empty, missing or not a known IANA zone
+    Then its windows roll at 00:00 UTC exactly as before
+    And its spend is still served from the calendar rollup
+
+  @unit
+  Scenario: Spend for a non-UTC budget is read from its local period start
+    Given a budget with window "day" and timezone "Asia/Tokyo"
+    When spend is read for it
+    Then the read is floored at 00:00 Tokyo time rather than served from the UTC rollup
+    And a reset inside that local day floors the read at the reset instant until the next local midnight
 
   # ============================================================================
   # Anchored budget cycles
@@ -856,3 +942,31 @@ Feature: AI Gateway — Budgets
     When I read the template row
     Then spent_usd and spent_nano_usd are both null
     And the seats it is watching are reported as end_users_seen and end_users_over
+
+  # The config endpoint reads live spend from ClickHouse for every budget the
+  # key is bound by. A replica busy with a backup once held that read for 40s,
+  # past the gateway's 10s config fetch timeout, and the gateway answered 503
+  # for a key it was serving. The read is bounded; the stored spend ships
+  # instead of the key's whole config going missing.
+  @integration @regression
+  Scenario: A slow spend read does not hold up the key's config
+    Given a virtual key bound by a budget whose stored spend is 12.34 USD
+    And the ClickHouse spend read does not answer
+    When the gateway fetches the key's config
+    Then the config is returned within the spend read deadline plus overhead
+    And the budget ships its stored spend
+    And the abandoned spend read is cancelled
+
+  # Budget detail page: the scope target and ledger status come off the wire as
+  # read; the page renders what it is given rather than assuming a narrower shape.
+  @integration
+  Scenario: A budget whose scope target cannot be named still opens
+    Given a budget whose scope target is no longer resolvable
+    When a manager opens the budget's detail page
+    Then the page shows the budget's raw scope id in place of the target name
+
+  @integration
+  Scenario: A ledger line with an unrecognised status is still listed
+    Given a budget with a recent debit whose status the page does not know
+    When a manager opens the budget's detail page
+    Then the debit is listed with its status shown as the wire sent it, not lower-cased

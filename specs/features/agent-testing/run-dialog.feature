@@ -189,6 +189,14 @@ Feature: The run dialog
     And choosing it opens the instructions to set an agent up
 
   @integration
+  Scenario: The reason a refused run cannot start is readable without a mouse
+    Given a project with no agent and no prompt to test
+    When the run dialog is opened
+    Then Run is off
+    And the dialog reads "Choose an agent to run against." beside it
+    And the refused Run control is described by that sentence
+
+  @integration
   Scenario: A run with no target selected is refused
     Given the run dialog is open with no target selected
     When Run is chosen
@@ -196,13 +204,21 @@ Feature: The run dialog
     And the dialog stays open and says a target is needed
     And no run is scheduled
 
+  @integration
+  Scenario: The only agent of a project is not chosen for a scenario with no saved agent
+    Given a project with one agent and a scenario that has no saved agent
+    When the run dialog is opened
+    Then the agent card is not marked chosen
+    And Run sends no target and the dialog says a target is needed
+    And choosing the card marks it and Run sends that agent
+
   # --- Chips ---
 
   @integration
   Scenario: The chips read in one fixed order
     Given the run dialog is open with a prompt published and parameters declared
     When the customize chips are read
-    Then they read "Add parameters", "Compare agents", "Add a note", "Run against a prompt", "Custom simulation models", "Run multiple times" and "Add evaluators"
+    Then they read "Add parameters", "Compare agents", "Add a note", "Run against a prompt", "Custom simulation models", "Run multiple times", "Max parallel runs" and "Add evaluators"
 
   @integration
   Scenario: The note chip adds a note field
@@ -251,6 +267,29 @@ Feature: The run dialog
     When "Run multiple times" is chosen
     Then a repeat count can be given
     And the run repeats each scenario and target pair that many times
+
+  @integration
+  Scenario: The max parallel runs chip limits how many scenarios run at once
+    Given the run dialog is open
+    When "Max parallel runs" is chosen
+    Then a number field reads "Max parallel runs", set to 1, with "Leave empty to run every scenario at once. 1 runs them one at a time."
+    And the run saves the plan with that limit
+    And a number typed in its place is saved instead
+    And removing the block saves the plan with no limit
+
+  @integration
+  Scenario: A max parallel runs that is not a whole number holds the run
+    Given the run dialog with the "Max parallel runs" block open
+    When 0 is typed in its place and the run is pressed
+    Then the field says "Enter a whole number from 1 to 100, or leave it empty"
+    And no run starts
+    But an empty field runs with no limit
+
+  @integration
+  Scenario: A stored plan with a limit opens with its max parallel runs
+    Given a run plan saved with at most 2 runs in flight
+    When the run dialog opens on it
+    Then the max parallel runs block is shown holding 2
 
   # --- The parameter block ---
 
@@ -528,6 +567,12 @@ Feature: The run dialog
     And the run goes out with it as the plan's own evaluator
 
   @integration
+  Scenario: The evaluator list hides the evaluators the suite already attaches
+    Given the run dialog on a suite that attaches an evaluator
+    When "Add evaluator" is pressed under "On this run"
+    Then the evaluator list opens without that evaluator
+
+  @integration
   Scenario: The plan's own evaluator is edited in the evaluator editor with the run sources
     Given the run dialog with an evaluator of its own
     When its pill is chosen
@@ -607,6 +652,48 @@ Feature: The run dialog
     Given a suite that remembers the parameters of a run against a connected agent
     When the dialog opens on that same agent
     Then the parameter line still holds them
+
+  @integration
+  Scenario Outline: Picking an agent fills in the defaults it declares
+    Given the run dialog with parameter overrides added for a scenario that declares city with default Amsterdam
+    When the <kind> agent that declares world with default calm is picked
+    Then the parameter line holds city=Amsterdam and world=calm
+    And world is suggested as declared by that agent
+    And the run carries city=Amsterdam and world=calm
+
+    Examples:
+      | kind      |
+      | http      |
+      | code      |
+      | workflow  |
+      | connector |
+
+  @integration
+  Scenario: Switching agents swaps the defaults the dialog filled in
+    Given the run dialog with parameter overrides added on an agent that declares world with default calm
+    When another agent that declares tone with default formal is picked
+    Then the parameter line holds tone=formal and no longer holds world
+
+  @integration
+  Scenario: A saved run keeps its own values after the defaults were filled in
+    Given the run dialog with parameter overrides added on an agent that declares world with default calm
+    When a saved run against another agent that declares world with default stormy, holding world=calm, is picked
+    Then the parameter line holds world=calm as the saved run had it
+
+  @integration
+  Scenario: A saved line leaves a default the scenarios disagree on to the run
+    Given a suite of two scenarios that declare city with defaults Amsterdam and Berlin
+    And it remembers a run against an agent that declares world, holding world=stormy
+    When the dialog opens on that run
+    Then the parameter line holds world=stormy and no city
+    And each scenario takes its own city default when the run starts
+
+  @integration
+  Scenario: Switching agents never changes a typed line
+    Given the run dialog with parameter overrides added on an agent that declares world with default calm
+    And world=stormy has been typed on the line
+    When another agent that declares tone with default formal is picked
+    Then the parameter line still holds world=stormy as typed
 
   @integration
   Scenario: A run refused because every scenario is archived says so in the dialog

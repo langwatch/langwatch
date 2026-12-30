@@ -1,12 +1,5 @@
 /**
  * Single place where a configured LangWatch endpoint becomes a usable base URL.
- *
- * Most services build request URLs by concatenation — `${endpoint}/api/...` —
- * and every path already carries its own leading slash. A trailing slash on the
- * endpoint therefore yields `https://app.langwatch.ai//api/experiment/init`,
- * which the router does not match, and the caller gets an opaque
- * `{"error":"Not Found"}` with nothing pointing at the real cause. Normalizing
- * at the point of resolution keeps every call site free of that concern.
  */
 
 import { DEFAULT_ENDPOINT } from "./constants";
@@ -16,12 +9,6 @@ const isSet = (value: string | null | undefined): value is string =>
 
 /**
  * Trim surrounding whitespace and drop any trailing slashes.
- *
- * Scanned rather than matched with `/\/+$/`: a repeated character class bound
- * to an anchor backtracks from every start index, which is quadratic on a
- * string of many slashes. The endpoint is configuration rather than attacker
- * input, but a linear scan costs nothing and leaves no such edge to reason
- * about.
  */
 export const normalizeEndpoint = (endpoint: string): string => {
   const trimmed = endpoint.trim();
@@ -31,10 +18,9 @@ export const normalizeEndpoint = (endpoint: string): string => {
 };
 
 /**
- * Resolve the endpoint from an explicit value, then `LANGWATCH_ENDPOINT`, then
- * the cloud default. Blank values are treated as unset so that an empty
- * `LANGWATCH_ENDPOINT=` in a `.env` falls through to the default rather than
- * producing relative request URLs.
+ * Resolve the endpoint from an explicit value, then `LANGWATCH_ENDPOINT`, then the cloud
+ * default. Blank values are treated as unset so that an empty `LANGWATCH_ENDPOINT=` in a
+ * `.env` falls through to the default rather than producing relative request URLs.
  */
 export const resolveEndpoint = (endpoint?: string | null): string => {
   for (const candidate of [endpoint, process.env.LANGWATCH_ENDPOINT]) {
@@ -46,26 +32,41 @@ export const resolveEndpoint = (endpoint?: string | null): string => {
 };
 
 /**
- * The OTLP logs endpoint an environment asks for, per the OTel exporter spec:
- * the signal-specific variable wins and is used verbatim; the generic variable
- * is a base that `/v1/logs` hangs off. Null when neither is set, which means no
- * OTLP transport rather than a default one.
- *
- * It lives here rather than beside either of its callers because both need it
- * and their module graphs must stay apart. The CLI's live event channel loads
- * the OpenTelemetry logs pipeline and the card contract; the session context
- * hook is bundled into a zero-dependency single file that ships inside the
- * agent plugin. Reaching into the event channel for this one pure env read
- * would put the whole telemetry graph in that bundle.
+ * The OTLP logs endpoint an environment asks for, per the OTel exporter spec: the
+ * signal-specific variable wins and is used verbatim; the generic variable is a base that
+ * `/v1/logs` hangs off.
  */
-export const resolveLogsEndpoint = (
-  env: NodeJS.ProcessEnv = process.env,
-): string | null => {
+export const resolveLogsEndpoint = (env: NodeJS.ProcessEnv = process.env): string | null => {
   const signal = env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT?.trim();
   if (signal) return signal;
 
   const generic = env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
   if (generic) return `${normalizeEndpoint(generic)}/v1/logs`;
 
+  return null;
+};
+
+export const CLOUD_GATEWAY_URL = "https://gateway.langwatch.ai";
+export const LOCAL_GATEWAY_URL = "http://localhost:5563";
+const LOCAL_ENDPOINT = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+/**
+ * The AI gateway for an endpoint: the one named, the Cloud gateway for the Cloud endpoint, the
+ * local one for a localhost endpoint, else `null`, so a key never reaches a host its owner did
+ * not choose. Spec: specs/typescript-sdk/models-helper.feature.
+ */
+export const resolveGatewayUrl = ({
+  gatewayUrl,
+  endpoint,
+}: {
+  gatewayUrl?: string | null;
+  endpoint: string;
+}): string | null => {
+  for (const candidate of [gatewayUrl, process.env.LANGWATCH_GATEWAY_URL]) {
+    if (isSet(candidate)) return normalizeEndpoint(candidate);
+  }
+  const normalized = normalizeEndpoint(endpoint);
+  if (normalized === normalizeEndpoint(DEFAULT_ENDPOINT)) return CLOUD_GATEWAY_URL;
+  if (LOCAL_ENDPOINT.test(normalized)) return LOCAL_GATEWAY_URL;
   return null;
 };

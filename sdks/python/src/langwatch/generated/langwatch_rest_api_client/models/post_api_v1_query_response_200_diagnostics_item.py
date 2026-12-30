@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
-from attrs import field as _attrs_field
 
 from ..models.post_api_v1_query_response_200_diagnostics_item_code import PostApiV1QueryResponse200DiagnosticsItemCode
 from ..types import UNSET, Unset
@@ -22,18 +21,21 @@ T = TypeVar("T", bound="PostApiV1QueryResponse200DiagnosticsItem")
 class PostApiV1QueryResponse200DiagnosticsItem:
     """
     Attributes:
-        code (PostApiV1QueryResponse200DiagnosticsItemCode):
+        code (PostApiV1QueryResponse200DiagnosticsItemCode | str):
         message (str):
         meta (PostApiV1QueryResponse200DiagnosticsItemMeta | Unset):
     """
 
-    code: PostApiV1QueryResponse200DiagnosticsItemCode
+    code: PostApiV1QueryResponse200DiagnosticsItemCode | str
     message: str
     meta: PostApiV1QueryResponse200DiagnosticsItemMeta | Unset = UNSET
-    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        code = self.code.value
+        code: str
+        if isinstance(self.code, PostApiV1QueryResponse200DiagnosticsItemCode):
+            code = self.code.value
+        else:
+            code = self.code
 
         message = self.message
 
@@ -42,7 +44,7 @@ class PostApiV1QueryResponse200DiagnosticsItem:
             meta = self.meta.to_dict()
 
         field_dict: dict[str, Any] = {}
-        field_dict.update(self.additional_properties)
+
         field_dict.update(
             {
                 "code": code,
@@ -61,7 +63,19 @@ class PostApiV1QueryResponse200DiagnosticsItem:
         )
 
         d = dict(src_dict)
-        code = PostApiV1QueryResponse200DiagnosticsItemCode(d.pop("code"))
+
+        def _parse_code(data: object) -> PostApiV1QueryResponse200DiagnosticsItemCode | str:
+            try:
+                if not isinstance(data, str):
+                    raise TypeError()
+                code_code = PostApiV1QueryResponse200DiagnosticsItemCode(data)
+
+                return code_code
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(PostApiV1QueryResponse200DiagnosticsItemCode | str, data)
+
+        code = _parse_code(d.pop("code"))
 
         message = d.pop("message")
 
@@ -78,21 +92,4 @@ class PostApiV1QueryResponse200DiagnosticsItem:
             meta=meta,
         )
 
-        post_api_v1_query_response_200_diagnostics_item.additional_properties = d
         return post_api_v1_query_response_200_diagnostics_item
-
-    @property
-    def additional_keys(self) -> list[str]:
-        return list(self.additional_properties.keys())
-
-    def __getitem__(self, key: str) -> Any:
-        return self.additional_properties[key]
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        self.additional_properties[key] = value
-
-    def __delitem__(self, key: str) -> None:
-        del self.additional_properties[key]
-
-    def __contains__(self, key: str) -> bool:
-        return key in self.additional_properties

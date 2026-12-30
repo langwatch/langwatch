@@ -9,7 +9,7 @@ metadata:
 
 # Drive the Page the User Has Open
 
-Some pages accept live UI actions. When the turn context says the current page does, you can operate it directly: the action executes in the user's browser, they watch it happen, and the result comes back to you in the same command. When no browser answers, the platform applies the same action on the backend and tells you which happened.
+Some pages accept live UI actions. When the turn context says the current page does, you can operate it directly: the action executes in the user's browser, they watch it happen, and the result comes back to you in the same command. When no browser answers, the platform applies the same action on the backend and tells you which happened. In a team conversation the backend does not take over: when the member who sent the message has no page open that answers, an action on a saved document, `workbench get-state` included, is refused with `langy_ui_no_browser`.
 
 ## The three commands
 
@@ -61,3 +61,24 @@ All three print the platform's answer as JSON already, so parse what they print.
 `workbench.duplicateTarget`, `workbench.setTargetPrompt`, `workbench.updateTargetModel`, `workbench.setMapping`, `workbench.setEvaluatorMapping`, `workbench.addEvaluator`, `workbench.addTarget`, `workbench.setCellValue`, `workbench.addColumn`, `workbench.addRows`, `workbench.removeTarget`, `workbench.getState`, `workbench.run`.
 
 For the prompt improvement loop that uses these, follow the prompt-optimization skill.
+
+## Trace Explorer action kinds
+
+`explorer.setFilter`, `explorer.setTimeRange`, `explorer.setLens`, `explorer.setSort`, `explorer.setPage`, `explorer.select`, `explorer.getState`, `explorer.runInstantEval`.
+
+With no Explorer open, `explorer.setFilter`, `explorer.setTimeRange` and `explorer.setLens` answer `executedVia: "backend"` with an `href` to the Explorer in that state, and the card links there as "View in Trace Explorer". `explorer.getState` answers `source: "saved"` with the defaults and no count. The other kinds need an open page and are refused with `langy_ui_no_browser`.
+
+For choosing between driving the Explorer and answering with cards, follow the find-traces skill.
+
+## Online evaluation editor action kinds
+
+`monitor.getState`, `monitor.update`, `monitor.preview`, `monitor.test`.
+
+They act on the form the user has open for a new or existing online evaluation. Nothing is saved: the user presses the button. Follow the online-evaluations skill for the order to call them in.
+
+- **Your revision.** `monitor.getState` and `monitor.preview` answer a `revision`. After `monitor.update` it is in `state`. Send the last one back with `monitor.update`. `draft_changed` means the user changed one of your fields since: read `changed` and `state`, keep what they wrote, and send again only what is still wanted.
+- **One update.** Send every field that belongs together in one `monitor.update`. All of them land or none do. `refused` lists why in `issues`: fix those fields and send again.
+- **Undo.** Each part you wrote is lit on the page with Keep and Undo. Leave both to the user.
+- **The test.** `monitor.test` spends money, so the user is asked first, with the price. End your turn and wait for the answer. It answers when the test starts: read the verdicts with `monitor.getState`.
+
+With no editor open, every kind answers a link to a new online evaluation and writes nothing.

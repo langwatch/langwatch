@@ -1,21 +1,32 @@
 import json
 import logging
 import os
+import re
+from bisect import bisect_right
 from typing import Any, Literal, Optional
+
+import spacy
+import spacy.cli
 from langevals_core.base_evaluator import (
     BaseEvaluator,
+    EvaluationResult,
+    EvaluationResultSkipped,
     EvaluatorEntry,
     EvaluatorSettings,
     SingleEvaluationResult,
-    EvaluationResult,
-    EvaluationResultSkipped,
 )
-from pydantic import BaseModel, Field
-import spacy
-import spacy.cli
+from langevals_presidio.allcaps_names import (
+    could_hold_a_rewritten_name,
+    normalisation_justifies_span,
+    normalise_allcaps_runs,
+)
+from langevals_presidio.escaped_line_breaks import cover_escapes, read_escapes
+from langevals_presidio.first_person import without_first_person_names
+from langevals_presidio.surname_first import with_whole_surnames
 from presidio_analyzer import AnalyzerEngine
-from presidio_anonymizer import AnonymizerEngine
 from presidio_analyzer.nlp_engine import SpacyNlpEngine
+from presidio_anonymizer import AnonymizerEngine
+from pydantic import BaseModel, Field
 
 # Presidio's analyzer emits a WARNING for every requested entity that has
 # no recognizer in the active language. Our entity list intentionally
@@ -25,6 +36,40 @@ from presidio_analyzer.nlp_engine import SpacyNlpEngine
 # CloudWatch noise with no signal value: the "missing recognizer" facts
 # are static, not per-request, and known at configuration time.
 logging.getLogger("presidio-analyzer").setLevel(logging.ERROR)
+
+
+PERSON_ENTITY = "PERSON"
+LOCATION_ENTITY = "LOCATION"
+
+# The entities spaCy's NER finds, and so the ones that read capitals as a cue.
+# LOCATION is here because the model splits a name across both: in Titlecase
+# it reads Maria Fernanda as a person and Costa Pereira as a place.
+CASE_SENSITIVE_ENTITIES = (PERSON_ENTITY, LOCATION_ENTITY)
+
+# What may sit between a surname written first and the forename after it.
+SURNAME_FIRST_GAP = re.compile(r"\s*,\s*")
+
+
+def _person_starts(results: list[Any]) -> list[int]:
+    """Where each first-pass PERSON span starts, sorted, for `_precedes_person`."""
+    return sorted(result.start for result in results if result.entity_type == "PERSON")
+
+
+def _precedes_person(*, content: str, end: int, person_starts: list[int]) -> bool:
+    """Whether a comma and a first-pass PERSON span follow `end` (SURNAME, Forename).
+
+    Only the first person after `end` can sit behind a bare comma. The gap is
+    matched in place, so no candidate copies the text up to that person.
+    """
+    at = bisect_right(person_starts, end)
+    if at == len(person_starts):
+        return False
+    gap = SURNAME_FIRST_GAP.match(content, end)
+    return gap is not None and gap.end() == person_starts[at]
+
+
+def _covers(outer: Any, inner: Any) -> bool:
+    return outer.start <= inner.start and outer.end >= inner.end
 
 
 class PresidioPIIDetectionEntry(EvaluatorEntry):
@@ -54,10 +99,53 @@ class PresidioEntities(BaseModel):
     au_tfn: bool = False
     au_medicare: bool = False
     in_pan: bool = False
-    in_aadhaar: bool = False
+    in_aadhaar: bool = True
     in_vehicle_registration: bool = False
     in_voter: bool = False
     in_passport: bool = False
+    br_cpf: bool = True
+    ar_cuit: bool = True
+    br_pis: bool = True
+    ca_sin: bool = True
+    cl_rut: bool = True
+    mx_curp: bool = True
+    mx_rfc: bool = True
+    es_nif: bool = True
+    es_nie: bool = True
+    pt_cc: bool = True
+    fr_nir: bool = True
+    fr_nif: bool = True
+    nl_bsn: bool = True
+    be_nrn: bool = True
+    pl_pesel: bool = True
+    pl_nip: bool = True
+    se_personnummer: bool = True
+    no_fnr: bool = True
+    fi_personal_identity_code: bool = True
+    is_kennitala: bool = True
+    ee_lt_personal_code: bool = True
+    lv_personal_code: bool = True
+    cz_sk_birth_number: bool = True
+    ro_cnp: bool = True
+    si_emso: bool = True
+    rs_jmbg: bool = True
+    it_fiscal_code: bool = True
+    ie_pps: bool = True
+    uk_nino: bool = True
+    ch_ahv: bool = True
+    cn_ric: bool = True
+    hk_hkid: bool = True
+    tw_national_id: bool = True
+    jp_my_number: bool = True
+    kr_rrn: bool = True
+    my_nric: bool = True
+    th_tnin: bool = True
+    pk_cnic: bool = True
+    lk_nic: bool = True
+    tr_tckn: bool = True
+    ae_emirates_id: bool = True
+    za_id: bool = True
+    ru_snils: bool = True
 
 
 class PresidioPIIDetectionSettings(EvaluatorSettings):
@@ -127,13 +215,85 @@ class PresidioPIIDetectionEvaluator(
             nlp = spacy.load("en_core_web_lg")
             nlp.to_disk(os.path.join(cache_dir, "en_core_web_lg"))
 
-        cls.analyzer = AnalyzerEngine(
-            nlp_engine=SpacyNlpEngine(
-                models=[{"lang_code": "en", "model_name": "en_core_web_lg"}]
-            )
+        nlp_engine = SpacyNlpEngine(
+            models=[{"lang_code": "en", "model_name": "en_core_web_lg"}]
+        )
+        cls.analyzer = AnalyzerEngine(nlp_engine=nlp_engine)
+        cls.word_vectors = nlp_engine.nlp["en"].vocab.vectors
+        # Read once here: the set of entities English recognizers serve does not change per call.
+        cls.supported_entities = frozenset(
+            cls.analyzer.get_supported_entities(language="en")
         )
 
         super().preload()
+
+    def _results_from_normalised_casing(
+        self, *, content: str, entities: list[str], results: list[Any]
+    ) -> list[Any]:
+        """The `entities` spans only a case-normalised copy of `content` sees.
+
+        `entities` is case-sensitive only: the code, currency and identifier
+        recognisers need the capitals. Skipped when no rewritten word sits
+        beside another, since no span could pass without one. A one-word span
+        counts when a comma and a person from `results` follow it.
+        """
+        normalised = normalise_allcaps_runs(content)
+        if not could_hold_a_rewritten_name(original=content, normalised=normalised):
+            return []
+
+        person_starts = _person_starts(results)
+        return [
+            result
+            for result in self.analyzer.analyze(
+                text=normalised, entities=entities, language="en"
+            )
+            if result.score >= self.settings.min_threshold
+            and result.entity_type in entities
+            and normalisation_justifies_span(
+                original=content,
+                normalised=normalised,
+                start=result.start,
+                end=result.end,
+                vectors=self.word_vectors,
+                precedes_person=_precedes_person(
+                    content=content, end=result.end, person_starts=person_starts
+                ),
+            )
+        ]
+
+    def _merge_normalised_results(
+        self, *, content: str, entities: list[str], results: list[Any]
+    ) -> list[Any]:
+        """`results` with the normalised copy's case-sensitive spans folded in.
+
+        Where two case-sensitive spans overlap by cover, only the wider
+        survives, so `score` counts each name or place once and redaction
+        reaches the whole of it.
+        """
+        additions = self._results_from_normalised_casing(
+            content=content, entities=entities, results=results
+        )
+        if not additions:
+            return results
+
+        case_sensitive = [
+            result
+            for result in results
+            if result.entity_type in CASE_SENSITIVE_ENTITIES
+        ]
+        kept_additions = [
+            addition
+            for addition in additions
+            if not any(_covers(result, addition) for result in case_sensitive)
+        ]
+        superseded = {
+            id(result)
+            for result in case_sensitive
+            if any(_covers(addition, result) for addition in kept_additions)
+        }
+        return [
+            result for result in results if id(result) not in superseded
+        ] + kept_additions
 
     def evaluate(self, entry: PresidioPIIDetectionEntry) -> SingleEvaluationResult:
         content = "\n\n".join([entry.input or "", entry.output or ""]).strip()
@@ -161,10 +321,37 @@ class PresidioPIIDetectionEvaluator(
                 "Content exceeds the maximum length of 524288 bytes allowed by PII Detection"
             )
 
-        results = self.analyzer.analyze(text=content, entities=entities, language="en")
+        # Content that is not JSON keeps its escapes; detection reads them (escaped_line_breaks.py).
+        detected, runs = (content, []) if is_valid_json else read_escapes(content)
+        # Entities with no English recognizer (BR_CPF is proven on the platform side) are dropped;
+        # Presidio refuses a request that none of its recognizers can serve.
+        entities = [
+            entity for entity in entities if entity in self.supported_entities
+        ]
+        results = (
+            self.analyzer.analyze(text=detected, entities=entities, language="en")
+            if entities
+            else []
+        )
         results = [
             result for result in results if result.score >= self.settings.min_threshold
         ]
+
+        case_sensitive = [
+            entity for entity in CASE_SENSITIVE_ENTITIES if entity in entities
+        ]
+        if case_sensitive:
+            results = self._merge_normalised_results(
+                content=detected, entities=case_sensitive, results=results
+            )
+        if PERSON_ENTITY in entities:
+            results = with_whole_surnames(
+                content=detected,
+                results=results,
+                case_sensitive=CASE_SENSITIVE_ENTITIES,
+            )
+        results = without_first_person_names(content=detected, results=results)
+        results = cover_escapes(results, runs)
 
         findings = [
             f"{result.entity_type} (likelihood: {result.score})" for result in results

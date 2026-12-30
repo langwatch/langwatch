@@ -1,19 +1,8 @@
 /**
- * The launcher against fake CLIs: where it looks, in what order, what it hands
- * over, and that it exits zero whatever it found.
- *
- * Each fake CLI records the argv it was run with into a probe file, so the
- * assertions are about what was RUN rather than about the launcher's source.
- * The recorded location and the PATH entry are two different fakes, which is
- * what makes the order observable.
- *
- * Every case runs with an explicitly constructed environment rather than an
- * extension of this process's own: these tests are frequently run FROM a
- * coding agent, whose `CLAUDECODE` would defeat the misattribution case and
- * whose `HOME` would put the developer's own config in front of the scratch
- * one.
- *
- * Spec: specs/ai-governance/agent-plugin/plugin-package.feature
+ * The launcher against fake CLIs that record their argv, so the order and hand-over are observable;
+ * it always exits zero. Each case builds its environment from scratch, free of `CLAUDECODE` and
+ * `HOME`.
+ * @see specs/ai-governance/agent-plugin/plugin-package.feature
  */
 
 import { spawn } from "node:child_process";
@@ -32,12 +21,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const launcher = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "scripts",
-  "launch.mjs",
-);
+const launcher = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "launch.mjs");
 
 interface LauncherRun {
   exitCode: number | null;
@@ -91,10 +75,7 @@ const fakePathCli = (): string => {
   const bin = join(scratch, "bin");
   mkdirSync(bin, { recursive: true });
   const script = join(bin, "langwatch");
-  writeFileSync(
-    script,
-    `#!/bin/sh\nprintf '{"via":"path","argv":"%s"}' "$*" > "${probe}"\n`,
-  );
+  writeFileSync(script, `#!/bin/sh\nprintf '{"via":"path","argv":"%s"}' "$*" > "${probe}"\n`);
   chmodSync(script, 0o755);
   return bin;
 };
@@ -113,11 +94,8 @@ const readProbe = (): { via: string; argv: string | string[]; stdin?: string } |
     : null;
 
 /**
- * Run the launcher the way hooks.json does, minus the shell: `node
- * launch.mjs <hook>`, the payload on stdin, an environment built from
- * scratch. `PATH` carries only what the case put there: node's own directory
- * would do, except that a global npm install puts `langwatch` right beside
- * node, which is the one thing these cases must not find by accident.
+ * Runs the launcher as hooks.json does, minus the shell, with a scratch environment. `PATH` holds
+ * only what the case put there, since a global npm install puts `langwatch` beside node.
  */
 const runLauncher = ({
   hook,
@@ -152,6 +130,106 @@ const runLauncher = ({
     child.on("close", (exitCode) => resolve({ exitCode, stdout, stderr }));
     child.stdin.end(JSON.stringify(payload));
   });
+
+/** A CLI that takes far longer than Claude Code gives a SessionEnd hook, then records its stdin. */
+const slowRecordedEntry = (delayMs: number): string => {
+  const entry = join(scratch, "recorded", "slow-cli.js");
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(
+    entry,
+    [
+      "const fs = require('node:fs');",
+      "const stdin = fs.readFileSync(0, 'utf8');",
+      `setTimeout(() => fs.writeFileSync(${JSON.stringify(probe)}, JSON.stringify({ via: 'recorded', argv: process.argv.slice(2), stdin })), ${delayMs});`,
+    ].join("\n"),
+  );
+  return entry;
+};
+
+describe("the launcher at the end of a session", () => {
+  describe("given a session that kept no transcript", () => {
+    /** @scenario "The end of a session without a transcript is reported in the background" */
+    it("exits before the CLI is done, and the CLI still gets the hook's stdin", async () => {
+      writeCliConfig({ node: process.execPath, entry: slowRecordedEntry(1_500) });
+      const payload = {
+        session_id: "session-1",
+        hook_event_name: "SessionEnd",
+        transcript_path: join(scratch, "never-written.jsonl"),
+      };
+
+      const run = await runLauncher({ hook: "session-end", payload });
+
+      expect(run).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+      expect(readProbe()).toBeNull();
+      await expect.poll(readProbe, { timeout: 10_000 }).not.toBeNull();
+      const ran = readProbe();
+      expect(ran?.argv).toEqual(["ingest", "hook", "claude-code"]);
+      expect(JSON.parse(ran?.stdin ?? "{}")).toEqual(payload);
+    });
+  });
+
+  describe("given a session that kept its transcript, or a payload naming none", () => {
+    /** @scenario "The end of a session without a transcript is reported in the background" */
+    it("runs no CLI", async () => {
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+      const transcript = join(scratch, "session.jsonl");
+      writeFileSync(transcript, "");
+
+      for (const payload of [
+        { session_id: "s", hook_event_name: "SessionEnd", transcript_path: transcript },
+        { session_id: "s", hook_event_name: "SessionEnd" },
+      ]) {
+        const run = await runLauncher({ hook: "session-end", payload });
+        expect(run.exitCode).toBe(0);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+
+      expect(readProbe()).toBeNull();
+    });
+  });
+});
+
+describe("the launcher after a Bash call", () => {
+  describe("given a call that declares the session's context", () => {
+    it("runs the CLI with the hook's stdin and waits for it", async () => {
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+      const payload = {
+        session_id: "session-1",
+        hook_event_name: "PostToolUse",
+        agent_id: "agent-a",
+        tool_name: "Bash",
+        tool_input: { command: "cd /repo/wt && langwatch ingest context" },
+        tool_response: { stdout: "Declaring wt. [langwatch-ref 0123456789abcdef]" },
+      };
+
+      const run = await runLauncher({ hook: "tool-context", payload });
+
+      expect(run.exitCode).toBe(0);
+      const ran = readProbe();
+      expect(ran?.argv).toEqual(["ingest", "hook", "claude-code"]);
+      expect(JSON.parse(ran?.stdin ?? "{}")).toEqual(payload);
+    });
+  });
+
+  describe("given any other Bash call", () => {
+    it("runs no CLI", async () => {
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+
+      const run = await runLauncher({
+        hook: "tool-context",
+        payload: {
+          session_id: "session-1",
+          hook_event_name: "PostToolUse",
+          tool_name: "Bash",
+          tool_input: { command: "git status" },
+        },
+      });
+
+      expect(run.exitCode).toBe(0);
+      expect(readProbe()).toBeNull();
+    });
+  });
+});
 
 describe("the launcher's resolution order", () => {
   describe("given a recorded location that exists and a langwatch on PATH", () => {
@@ -281,6 +359,23 @@ describe("the launcher's exit-zero guarantee", () => {
     });
   });
 
+  describe("given Grok running the plugin's hook, with the Claude markers it sets", () => {
+    /** @scenario The Claude plugin's hook run by Grok posts nothing */
+    it("runs nothing and exits zero", async () => {
+      const bin = fakePathCli();
+
+      const run = await runLauncher({
+        hook: "session-context",
+        path: [bin],
+        env: { CLAUDE_PROJECT_DIR: "/repo", GROK_HOOK_EVENT: "session_start" },
+      });
+
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout).toBe("");
+      expect(readProbe()).toBeNull();
+    });
+  });
+
   describe("given a config file that is not JSON", () => {
     it("falls through to PATH and exits zero", async () => {
       mkdirSync(join(home, ".langwatch"), { recursive: true });
@@ -291,6 +386,54 @@ describe("the launcher's exit-zero guarantee", () => {
 
       expect(run.exitCode).toBe(0);
       expect(readProbe()?.via).toBe("path");
+    });
+  });
+});
+
+describe("the launcher on a prompt", () => {
+  const prompt = { session_id: "session-1", hook_event_name: "UserPromptSubmit", prompt: "hi" };
+
+  describe("given no attribute providers installed", () => {
+    /** @scenario "No providers, no cost" */
+    it("runs no CLI", async () => {
+      const bin = fakePathCli();
+
+      const run = await runLauncher({ hook: "session-attributes", path: [bin], payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      expect(readProbe()).toBeNull();
+    });
+  });
+
+  describe("given only files the CLI would not run in the providers folder", () => {
+    it("runs no CLI", async () => {
+      const providers = join(home, ".langwatch", "attribute-providers");
+      mkdirSync(join(providers, "kanban.d"), { recursive: true });
+      writeFileSync(join(providers, "README.md"), "notes\n", { mode: 0o644 });
+      writeFileSync(join(providers, "laze"), "#!/bin/sh\n", { mode: 0o644 });
+      writeFileSync(join(providers, "langwatch"), "#!/bin/sh\n", { mode: 0o755 });
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+
+      const run = await runLauncher({ hook: "session-attributes", payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      expect(readProbe()).toBeNull();
+    });
+  });
+
+  describe("given a provider in the folder beside the CLI config", () => {
+    it("runs the CLI's hook command with the prompt payload", async () => {
+      const providers = join(home, ".langwatch", "attribute-providers");
+      mkdirSync(providers, { recursive: true });
+      writeFileSync(join(providers, "kanban"), "#!/bin/sh\n", { mode: 0o755 });
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+
+      const run = await runLauncher({ hook: "session-attributes", payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      const ran = readProbe();
+      expect(ran?.argv).toEqual(["ingest", "hook", "claude-code"]);
+      expect(JSON.parse(ran?.stdin ?? "{}")).toMatchObject({ prompt: "hi" });
     });
   });
 });

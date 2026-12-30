@@ -92,6 +92,8 @@ Feature: LLM block — Studio signature node executes via the Go AI Gateway
       | openai/o3          |
       | openai/o4-preview  |
       | openai/gpt-5-mini  |
+      | openai/gpt-5.6-terra |
+      | openai/gpt-6-luna  |
 
   @integration @v1 @unimplemented
   Scenario: reasoning fields are normalized to a single canonical key before the gateway call
@@ -241,6 +243,21 @@ Feature: LLM block — Studio signature node executes via the Go AI Gateway
     Then the response Content carries that JSON string lifted from the tool_call
     And the engine extracts each declared output field from the JSON
 
+  @integration @v1
+  Scenario: a Bedrock Claude model that refuses a forced tool is asked to call it
+    Given a signature node with a json_schema response format on Claude Opus 5.5 or Sonnet 5.5, or a later release
+    When nlpgo builds the gateway request body
+    Then the body offers the synthesized tool with tool_choice "auto"
+    And a system message tells the model to answer only by calling it
+    And the response Content is the tool call's JSON, even when the model wrote text before it
+
+  @integration @v1
+  Scenario: a Bedrock Claude model that answers in prose fails the block
+    Given a structured-output node on a Bedrock Claude model that refuses a forced tool
+    When the model answers in prose, with no tool call and no JSON
+    Then the block fails and asks the reader to run it again or pick another model
+    And no output of the block carries the prose
+
   # ============================================================================
   # Multi-turn chat history preserved across signature nodes
   # ============================================================================
@@ -362,3 +379,23 @@ Feature: LLM block — Studio signature node executes via the Go AI Gateway
     Then the response status is 400
     And the response body.type names the parse failure
     And no gateway call is made
+
+  @unit @v1
+  Scenario: The runner reads cache-read and cache-write counts from every gateway usage shape
+    Given a gateway reply that reports cached tokens as read and write counts, as cached_tokens only, or as top-level Anthropic counts
+    When the runner parses the reply
+    Then the cache-read and cache-write counts are read from whichever shape carries them
+    And the prompt total stays the gateway's count with the cached tokens included
+
+  @unit @v1
+  Scenario: A signature node reports its cache counts in its node metrics
+    Given a gateway reply that reports cache-read and cache-write tokens but no prompt or completion tokens
+    When the signature node finishes
+    Then its node metrics carry the cache-read and cache-write counts
+
+  @unit @v1
+  Scenario: The LLM span carries cache counts only when the reply has them
+    Given a gateway reply with cache-read and cache-write tokens
+    When the LLM span ends
+    Then it carries the cache-read and cache-creation input token attributes
+    But a reply whose cache counts are zero leaves both attributes off the span

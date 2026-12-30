@@ -1,20 +1,20 @@
 {
+  "extends": "../../tsconfig.shared.json",
   "compilerOptions": {
-    "target": "ES2022",
+    // This package emits declarations only (tsup writes the JavaScript), so
+    // `noEmit` from the shared base is turned back off for them.
+    "noEmit": false,
+    "emitDeclarationOnly": true,
     "module": "ESNext",
     "declaration": true,
     "declarationMap": true,
     "outDir": "./dist",
-    "strict": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "allowJs": true,
     "checkJs": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "moduleResolution": "bundler",
     "rootDir": "../..",
-    // The evaluator catalog we import (services/langevals/ts-integration/evaluators.generated.ts)
+    // The evaluator catalog we import (modules/evaluator/contract/src/evaluators.catalogue.ts)
     // is Zod-first and imports `zod`, but lives outside this package's
     // node_modules tree, so plain resolution cannot find it. Point `zod` at this
     // package's own copy (a declared dependency) so the type-checker resolves it.
@@ -27,13 +27,15 @@
     "ignoreDeprecations": "6.0",
     "isolatedModules": true,
     "jsx": "preserve",
-    "incremental": true,
     "noUncheckedIndexedAccess": true,
-    "tsBuildInfoFile": "./tsconfig.tsbuildinfo"
+    "tsBuildInfoFile": "dist/tsconfig.typecheck.tsbuildinfo",
+    "composite": true
   },
-  "include": [
-    ".eslintrc.cjs",
-    "**/*.ts",
-  ],
-  "exclude": ["node_modules", "./dist/**/*", "./example/**/*"]
+  "files": [],
+  "include": [],
+  "references": [
+    {
+      "path": "./tsconfig.app.json"
+    }
+  ]
 }

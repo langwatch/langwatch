@@ -1,37 +1,27 @@
 /**
- * Example: Running LangWatch alongside another OTel-based SDK with
- * true provider isolation.
- *
- * LangWatch uses a dedicated TracerProvider — the global provider
- * (owned by the other SDK) is untouched. No cross-contamination.
- *
- * This example uses manual spans to demonstrate isolation. Spans
- * created via lwProvider.getTracer() go only to LangWatch. Spans
- * created via the global trace.getTracer() go only to the external SDK.
- *
- * Note: Auto-instrumentation libraries that emit through the global
- * OTel API (e.g. Vercel AI SDK's experimental_telemetry) will send
- * spans to the global provider, not the dedicated one. Use
- * lwProvider.getTracer() directly for LLM calls that must be isolated.
- *
- * Run: pnpm start
+ * Runs LangWatch alongside another OTel SDK via its own dedicated
+ * TracerProvider (the global one, owned by the other SDK, stays untouched).
+ * Auto-instrumentation via the global API is NOT isolated by this.
  */
 
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
-import { SimpleSpanProcessor, ConsoleSpanExporter } from "@opentelemetry/sdk-trace-base";
-import { trace } from "@opentelemetry/api";
+import { context, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { ConsoleSpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 
 // ── Step 1: Simulate another OTel SDK initializing first ────────────
-const externalProvider = new NodeTracerProvider({
-  spanProcessors: [new SimpleSpanProcessor(new ConsoleSpanExporter())],
+// 3.x has no NodeTracerProvider.register(): the context manager that carries
+// the active span across `await` is registered on its own.
+context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+const externalProvider = new TracerProvider({
+  spanProcessors: [new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() })],
 });
-externalProvider.register();
+trace.setGlobalTracerProvider(externalProvider);
 console.log("[External SDK] Global TracerProvider registered.\n");
 
 // ── Step 2: Create a dedicated provider for LangWatch ───────────────
 import { setupObservability } from "langwatch/observability/node";
 
-const lwProvider = new NodeTracerProvider();
+const lwProvider = new TracerProvider();
 
 const { shutdown } = setupObservability({
   tracerProvider: lwProvider,
@@ -55,7 +45,7 @@ async function main() {
   const llmTracer = lwProvider.getTracer("langwatch-llm");
   llmTracer.startActiveSpan("llm-call", (span) => {
     span.setAttribute("gen_ai.system", "openai");
-    span.setAttribute("gen_ai.request.model", "gpt-5-mini");
+    span.setAttribute("gen_ai.request.model", "gpt-6-luna");
     console.log("[LLM] 'llm-call' span → dedicated provider (LangWatch only)");
     span.end();
   });

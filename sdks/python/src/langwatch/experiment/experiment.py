@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 from opentelemetry import trace, context as otel_context
-from opentelemetry.trace import Span
+from opentelemetry.trace import Span, format_trace_id
 from pydantic import BaseModel, Field
 from typing import (
     TYPE_CHECKING,
@@ -24,6 +24,8 @@ from typing import (
     Literal,
     Optional,
     Sequence,
+    Set,
+    Tuple,
     TypeVar,
     TypedDict,
     Sized,
@@ -36,13 +38,17 @@ if TYPE_CHECKING:
 
     from langwatch.evaluation import EvaluationResultModel
 
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 from tqdm.auto import tqdm
 
 import langwatch
 from langwatch.attributes import AttributeKey
 from langwatch.domain import Money, TypedValueJson
-from langwatch.experiment._results_df import build_results_df
+from langwatch.experiment._results_df import (
+    FeedbackStatus,
+    build_results_df,
+    fetch_run_feedback,
+)
 from langwatch.http_client import create_client
 from langwatch.experiment.platform_run import (
     EvaluatorStats,
@@ -53,8 +59,12 @@ from langwatch.experiment.platform_run import (
     _print_summary,
 )
 from langwatch.telemetry.tracing import LangWatchTrace
-from langwatch.utils.auth import build_auth_headers
+from langwatch.utils.auth import build_request_headers
 from langwatch.utils.exceptions import better_raise_for_status
+from langwatch.utils.log_results_batching import (
+    is_payload_too_large,
+    send_log_results_in_parts,
+)
 from langwatch.utils.transformation import SerializableWithStringFallback
 
 from coolname import generate_slug  # type: ignore
@@ -125,6 +135,7 @@ def _scalar_or_json_entry(item: Any) -> Dict[str, Any]:
     if isinstance(item, (str, int, float, bool)) or item is None:
         return {"entry": item}
     return {"entry": json.dumps(item, cls=SerializableWithStringFallback)}
+
 
 ItemT = TypeVar("ItemT")
 
@@ -300,7 +311,7 @@ def _current_trace_id() -> str:
     With no span active this is OTel's all-zero invalid trace id, which reads
     as "no trace" wherever a trace id is expected.
     """
-    return format(trace.get_current_span().get_span_context().trace_id, "032x")
+    return format_trace_id(trace.get_current_span().get_span_context().trace_id)
 
 
 class Experiment:
@@ -328,6 +339,10 @@ class Experiment:
         self.last_sent = 0
         self.debounce_interval = 1  # 1 second
         self.threads: List[threading.Thread] = []
+        # Every row and verdict sent so far, by the identity the platform stores
+        # it under. Their counts go with the finishing batch.
+        self._sent_rows: Set[Tuple[int, str]] = set()
+        self._sent_evaluations: Set[Tuple[Optional[int], str, str]] = set()
         self.initialized = False
 
         # Target registry - tracks registered targets and their metadata
@@ -336,9 +351,7 @@ class Experiment:
         # Per-row, per-target outputs for compare(), independent of the batch
         # and of when it is flushed. Ordered so the rows the run has moved
         # past can be dropped once the map grows past its bound.
-        self._row_outputs: OrderedDict[int, Dict[str, _RecordedOutput]] = (
-            OrderedDict()
-        )
+        self._row_outputs: OrderedDict[int, Dict[str, _RecordedOutput]] = OrderedDict()
         self._row_outputs_lock = threading.Lock()
 
         # Track whether with_target() was used in the current iteration
@@ -367,8 +380,8 @@ class Experiment:
 
         with create_client(timeout=60) as client:
             response = client.post(
-                f"{langwatch.get_endpoint()}/api/experiment/init",
-                headers=build_auth_headers(langwatch.get_api_key() or ""),
+                f"{langwatch.get_endpoint()}/api/v1/experiment/init",
+                headers=build_request_headers(langwatch.get_api_key() or ""),
                 json={
                     "experiment_name": self.name,
                     "experiment_slug": self.experiment_slug,
@@ -386,7 +399,9 @@ class Experiment:
         self.experiment_slug = response_json["slug"]
 
         url_encoded_run_id = urllib.parse.quote(self.run_id)
-        self._run_url = f"{langwatch.get_endpoint()}{experiment_path}?runId={url_encoded_run_id}"
+        self._run_url = (
+            f"{langwatch.get_endpoint()}{experiment_path}?runId={url_encoded_run_id}"
+        )
         print(f"Follow the results at: {self._run_url}")
         self.initialized = True
 
@@ -416,7 +431,9 @@ class Experiment:
         self._cached_results_df = df
         return df
 
-    def _fetch_results_as_df(self, retries: int = 5, delay: float = 3.0) -> pd.DataFrame:
+    def _fetch_results_as_df(
+        self, retries: int = 5, delay: float = 3.0
+    ) -> pd.DataFrame:
         """Fetch per-row results from the platform and build a DataFrame."""
         # Imported lazily so importing langwatch.experiment does not require
         # pandas; it is only needed when reading per-row results back.
@@ -434,7 +451,7 @@ class Experiment:
         for attempt in range(retries):
             try:
                 with create_client(timeout=30) as client:
-                    response = client.get(url, headers=build_auth_headers(api_key))
+                    response = client.get(url, headers=build_request_headers(api_key))
 
                 if response.status_code == 404:
                     if attempt < retries - 1:
@@ -444,7 +461,15 @@ class Experiment:
 
                 if response.is_success:
                     data = response.json()
-                    return self._build_df_from_platform(data)
+                    feedback, status = fetch_run_feedback(
+                        endpoint=endpoint,
+                        api_key=api_key,
+                        experiment=self.experiment_slug,
+                        run_id=self.run_id,
+                    )
+                    return self._build_df_from_platform(
+                        data, feedback=feedback, feedback_status=status
+                    )
 
             except Exception:
                 if attempt < retries - 1:
@@ -454,9 +479,15 @@ class Experiment:
         return pd.DataFrame()
 
     @staticmethod
-    def _build_df_from_platform(data: Dict[str, Any]) -> pd.DataFrame:
+    def _build_df_from_platform(
+        data: Dict[str, Any],
+        feedback: Optional[List[Dict[str, Any]]] = None,
+        feedback_status: Optional[FeedbackStatus] = None,
+    ) -> pd.DataFrame:
         """Build a DataFrame from the platform API response (ExperimentRunWithItems)."""
-        return build_results_df(data)
+        return build_results_df(
+            data, feedback=feedback, feedback_status=feedback_status
+        )
 
     def _auto_display_results(self) -> None:
         """Fetch and display results after loop completion."""
@@ -487,6 +518,7 @@ class Experiment:
         try:
             from IPython.display import display
             from IPython import get_ipython
+
             if get_ipython() is not None:
                 display(df)
                 return
@@ -520,7 +552,9 @@ class Experiment:
         result = self._build_run_result()
         _print_summary(result)
 
-        should_exit = exit_on_failure if exit_on_failure is not None else not _is_notebook()
+        should_exit = (
+            exit_on_failure if exit_on_failure is not None else not _is_notebook()
+        )
         if should_exit and (result.failed > 0 or result.summary.failed_cells > 0):
             sys.exit(1)
 
@@ -529,6 +563,7 @@ class Experiment:
         # Imported lazily so importing langwatch.experiment does not require
         # pandas; this path only runs on DataFrames built from fetched results.
         import pandas as pd
+
         run_url = self._run_url or ""
         df = self.results
 
@@ -553,9 +588,15 @@ class Experiment:
             )
 
         # Flatten any MultiIndex so we can access columns uniformly.
-        flat = df.reset_index() if df.index.names and any(n is not None for n in df.index.names) else df
+        flat = (
+            df.reset_index()
+            if df.index.names and any(n is not None for n in df.index.names)
+            else df
+        )
 
-        passed_cols = [c for c in flat.columns if isinstance(c, str) and c.endswith("_passed")]
+        passed_cols = [
+            c for c in flat.columns if isinstance(c, str) and c.endswith("_passed")
+        ]
 
         total_passed = 0
         total_failed = 0
@@ -601,7 +642,9 @@ class Experiment:
 
                 avg_latency = 0.0
                 if "duration_ms" in sub.columns:
-                    dur_numeric = pd.to_numeric(sub["duration_ms"], errors="coerce").dropna()
+                    dur_numeric = pd.to_numeric(
+                        sub["duration_ms"], errors="coerce"
+                    ).dropna()
                     if not dur_numeric.empty:
                         avg_latency = float(dur_numeric.mean())
 
@@ -672,7 +715,13 @@ class Experiment:
         )
 
     def __repr__(self) -> str:
-        status = "finished" if self._finished else "running" if self.initialized else "not started"
+        status = (
+            "finished"
+            if self._finished
+            else "running"
+            if self.initialized
+            else "not started"
+        )
         parts = [f"Experiment(name={self.name!r}, status={status}"]
         if self.initialized:
             parts.append(f"run_id={self.run_id!r}")
@@ -790,9 +839,7 @@ class Experiment:
         last ``__anext__`` automatically and no extra call is needed.
         """
         if concurrency < 1:
-            raise ValueError(
-                f"concurrency must be >= 1, got {concurrency!r}"
-            )
+            raise ValueError(f"concurrency must be >= 1, got {concurrency!r}")
         if not self.initialized:
             # init() does a blocking HTTP call, run it off-loop.
             await asyncio.to_thread(self.init)
@@ -926,9 +973,7 @@ class Experiment:
         # Set iteration context (thread-safe via contextvars).
         # `started_at` lets implicit-target paths (log_response) compute a
         # real duration instead of reporting 0.
-        iter_ctx = IterationContext(
-            index=index, item=item, started_at=time.time()
-        )
+        iter_ctx = IterationContext(index=index, item=item, started_at=time.time())
         iter_token = _iteration_context.set(iter_ctx)
 
         # Reset target context at the start of each iteration to prevent pollution
@@ -938,12 +983,9 @@ class Experiment:
         # Determine if we should create an iteration trace:
         # - Don't create if evaluation uses targets (each target creates its own trace)
         # - Don't create if we're collecting submit() / asubmit() calls (not in_thread yet)
-        has_pending_submissions = (
-            len(self._futures) > 0 or len(self._async_tasks) > 0
-        )
-        should_create_iteration_trace = (
-            not self._evaluation_uses_targets
-            and (in_thread or not has_pending_submissions)
+        has_pending_submissions = len(self._futures) > 0 or len(self._async_tasks) > 0
+        should_create_iteration_trace = not self._evaluation_uses_targets and (
+            in_thread or not has_pending_submissions
         )
 
         iteration: Optional[IterationInfo] = None
@@ -969,9 +1011,7 @@ class Experiment:
                 )
             # Store for target() to potentially close early — in the current
             # (per-task) contextvar copy so sibling tasks don't see it.
-            _active_trace_token = _active_iteration_trace_ctx.set(
-                iteration["trace"]
-            )
+            _active_trace_token = _active_iteration_trace_ctx.set(iteration["trace"])
 
         start_time = time.time()
         try:
@@ -1107,14 +1147,27 @@ class Experiment:
             if len(targets) > 0:
                 body["targets"] = targets
 
+            for entry in self.batch["dataset"]:
+                self._sent_rows.add((entry.index, entry.target_id or ""))
+            for eval in self.batch["evaluations"]:
+                self._sent_evaluations.add(
+                    (eval.index, eval.target_id or "", eval.evaluator)
+                )
+
             if finished:
                 if not isinstance(body["timestamps"], dict):
                     body["timestamps"] = {}
                 body["timestamps"]["finished_at"] = int(time.time() * 1000)
+                # What the run reported in total, so a reader can tell results
+                # that are still being stored from a run that is whole.
+                body["expected"] = {
+                    "dataset": len(self._sent_rows),
+                    "evaluations": len(self._sent_evaluations),
+                }
 
             # Start a new thread to send the batch
             thread = threading.Thread(
-                target=Experiment._log_results,
+                target=Experiment._log_results_in_parts,
                 args=(langwatch.get_api_key(), body),
             )
             thread.start()
@@ -1125,17 +1178,25 @@ class Experiment:
             self.last_sent = time.time()
 
     @classmethod
+    def _log_results_in_parts(cls, api_key: str, body: Dict[str, Any]):
+        """Send one batch, as several requests when it is too large for one."""
+        send_log_results_in_parts(
+            body, post=lambda part: cls._log_results(api_key, part)
+        )
+
+    @classmethod
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=2, max=10),
+        retry=retry_if_exception(lambda error: not is_payload_too_large(error)),
         reraise=True,
     )
     def _log_results(cls, api_key: str, body: Dict[str, Any]):
         with create_client(timeout=60) as client:
             response = client.post(
-                f"{langwatch.get_endpoint()}/api/evaluations/batch/log_results",
+                f"{langwatch.get_endpoint()}/api/v1/evaluations/batch/log_results",
                 headers={
-                    **build_auth_headers(api_key),
+                    **build_request_headers(api_key),
                     "Content-Type": "application/json",
                 },
                 content=json.dumps(body, cls=SerializableWithStringFallback),
@@ -1219,15 +1280,15 @@ class Experiment:
 
         Args:
             name: Unique identifier for the target
-            metadata: Optional metadata for comparison (e.g., {"model": "gpt-4"})
+            metadata: Optional metadata for comparison (e.g., {"model": "gpt-6-luna"})
 
         Example:
             ```python
             for index, row in evaluation.loop(df.iterrows()):
                 def task(index, row):
-                    # Compare GPT-4 and Claude
-                    with evaluation.target("gpt-4", {"model": "openai/gpt-4"}):
-                        response = call_gpt4(row["question"])
+                    # Compare gpt-6-luna and Claude
+                    with evaluation.target("gpt-6-luna", {"model": "openai/gpt-6-luna"}):
+                        response = call_gpt(row["question"])
                         # target auto-inferred, use data= to record output
                         evaluation.log("quality", index=index, score=0.95,
                                        data={"output": response})
@@ -1307,7 +1368,7 @@ class Experiment:
                 },
             ) as span:
                 span_context = span.get_span_context()
-                trace_id = format(span_context.trace_id, "032x")
+                trace_id = format_trace_id(span_context.trace_id)
                 ctx.trace_id = trace_id
 
                 try:
@@ -1394,8 +1455,8 @@ class Experiment:
         Example:
             ```python
             # With explicit target
-            with evaluation.target("gpt-4", {"model": "openai/gpt-4"}):
-                response = call_gpt4(row["question"])
+            with evaluation.target("gpt-6-luna", {"model": "openai/gpt-6-luna"}):
+                response = call_gpt(row["question"])
                 evaluation.log_response(response)  # Store the output
                 evaluation.log("quality", index=index, score=0.95)  # Log metrics
 
@@ -1450,14 +1511,12 @@ class Experiment:
             try:
                 root_span = getattr(active_trace, "root_span", None)
                 otel_span = (
-                    getattr(root_span, "_span", None)
-                    if root_span is not None
-                    else None
+                    getattr(root_span, "_span", None) if root_span is not None else None
                 )
                 if otel_span is not None:
                     sc = otel_span.get_span_context()
                     if sc and sc.trace_id:
-                        trace_id = format(sc.trace_id, "032x")
+                        trace_id = format_trace_id(sc.trace_id)
             except Exception:
                 trace_id = None
             active_trace.__exit__(None, None, None)
@@ -1496,7 +1555,7 @@ class Experiment:
                 },
             ) as span:
                 span_context = span.get_span_context()
-                trace_id = format(span_context.trace_id, "032x")
+                trace_id = format_trace_id(span_context.trace_id)
 
         # Create and set target context (for subsequent log() calls)
         ctx = TargetContext(
@@ -1532,9 +1591,7 @@ class Experiment:
         # this log_response() call. Falls back to 0 if we somehow have no
         # iteration context (shouldn't happen in normal flow).
         duration_ms = (
-            int((time.time() - iter_started_at) * 1000)
-            if iter_started_at
-            else 0
+            int((time.time() - iter_started_at) * 1000) if iter_started_at else 0
         )
         batch_entry = BatchEntry(
             index=index,
@@ -1644,7 +1701,9 @@ class Experiment:
         ctx = _target_context.get()
 
         # Use context target if not explicitly provided
-        effective_target = target if target is not None else (ctx.target_id if ctx else None)
+        effective_target = (
+            target if target is not None else (ctx.target_id if ctx else None)
+        )
 
         # Register target if provided (explicit or from context)
         target_id: Optional[str] = None
@@ -1744,8 +1803,7 @@ class Experiment:
         duration: Optional[int] = None
 
         start_time = time.time()
-        result = langwatch.evaluations.evaluate(
-            span=langwatch.get_current_span(),
+        result = langwatch.evaluation.evaluate(
             slug=evaluator_id,
             name=name or evaluator_id,
             settings=settings,
@@ -1847,7 +1905,7 @@ class Experiment:
         Example:
             ```python
             for index, row in experiment.loop(df.iterrows()):
-                with experiment.target("gpt-5-mini"):
+                with experiment.target("gpt-6-luna"):
                     experiment.log_response(call_gpt(row["question"]))
 
                 with experiment.target("claude-sonnet-5"):
@@ -1981,9 +2039,7 @@ class Experiment:
         if requested is None:
             candidates = [target for target in registered if has_output(target)]
         else:
-            without_output = [
-                target for target in requested if not has_output(target)
-            ]
+            without_output = [target for target in requested if not has_output(target)]
             if without_output:
                 named = ", ".join(f"'{target}'" for target in without_output)
                 raise ValueError(
@@ -1992,9 +2048,7 @@ class Experiment:
                     f"has closed."
                 )
             candidates = [target for target in registered if target in requested]
-            candidates += [
-                target for target in requested if target not in candidates
-            ]
+            candidates += [target for target in requested if target not in candidates]
 
         if len(candidates) < 2:
             missing = [

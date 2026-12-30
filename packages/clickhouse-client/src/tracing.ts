@@ -1,31 +1,18 @@
 /**
- * Span and metric emission for a statement.
- *
- * Written against narrow ports rather than OpenTelemetry directly. The package
- * stays dependency-free, the host wires its own tracer, and a test asserts on a
- * recorded array instead of standing up an SDK.
- *
- * What is deliberately NOT recorded: the statement text and its parameters.
- * A span is shipped to whatever backend the host configured, and neither the
- * SQL nor the bound values have been through redaction - parameters carry ids,
- * and a hand-written statement can carry literals. This package already learned
- * that lesson at a different boundary, where unparsed request bodies reached a
- * third-party processor because nobody asked what was in them. The table name,
- * the tenant and the shape of the result are enough to find a slow or failing
- * query; the text of it belongs in the code, where it already is.
+ * Span and metric emission for a statement, against narrow ports so the
+ * package stays dependency-free. Deliberately does NOT record the statement
+ * text or parameters, since neither is redacted and could leak ids or literals.
  */
 
-import { quietly } from "./observability";
-import type { QueryRequest, QueryResult } from "./query";
+import { nowInstant } from "@langwatch/time";
+
+import type { InsertRequest, QueryRequest, QueryResult } from "./query.ts";
+import { quietly } from "./resilience.ts";
 
 /**
- * A failure, reduced to what is safe to ship.
- *
- * Deliberately not the error itself. A ClickHouse server error embeds the
- * failing statement in its message ("...(in query: SELECT ...)"), so handing
- * the raw error to a span backend re-opens the very hole the no-SQL rule above
- * closes - and does it on the failure path, where nobody looks until later.
- * The class and the server's error code are enough to group and alert on.
+ * A failure, reduced to what is safe to ship — never the raw error, since a
+ * ClickHouse server error embeds the failing statement in its message. The
+ * class and the server's error code are enough to group and alert on.
  */
 export interface QueryErrorDescriptor {
   name: string;
@@ -33,7 +20,7 @@ export interface QueryErrorDescriptor {
   status?: number | undefined;
 }
 
-export interface SpanPort {
+export interface Span {
   setAttribute(key: string, value: string | number | boolean): void;
   recordError(error: QueryErrorDescriptor): void;
   end(): void;
@@ -58,8 +45,8 @@ export function describeQueryError(error: unknown): QueryErrorDescriptor {
   };
 }
 
-export interface TracerPort {
-  startSpan(name: string): SpanPort;
+export interface Tracer {
+  startSpan(name: string): Span;
 }
 
 export interface QueryOutcome {
@@ -70,7 +57,7 @@ export interface QueryOutcome {
 }
 
 export interface TraceOptions {
-  tracer: TracerPort;
+  tracer: Tracer;
   /** Defaults to `clickhouse.query`. */
   spanName?: string | undefined;
   /** Called on every completion, success or failure. For counters. */
@@ -84,25 +71,34 @@ export const SPAN_ATTRIBUTES = {
   table: "db.sql.table",
   operation: "db.operation",
   tenant: "langwatch.tenant_id",
-  unscopedReason: "langwatch.unscoped_reason",
+  skipTenantCheck: "langwatch.skip_tenant_check",
   rows: "db.response.returned_rows",
   bytesRead: "db.response.read_bytes",
+  batchSize: "db.operation.batch.size",
+  server: "server.address",
+  target: "langwatch.clickhouse.target",
 } as const;
 
+/** The server a statement goes to: `shared`, or the organisation whose own server it is. */
+export interface StatementPlace {
+  target: string;
+  /** The host name alone: the endpoint's URL carries a login. */
+  serverAddress?: string | undefined;
+}
+
+/** What a write's span says about it: never the statement or the rows. */
+export type TracedWrite = Pick<InsertRequest, "tenantId" | "SKIP_TENANT_CHECK"> & {
+  table?: string | undefined;
+  rowCount?: number | undefined;
+};
 
 /**
- * Records one span per statement.
- *
- * {@link ClickHouseQueryClient} runs this *outside* the concurrency limiter, so
- * time spent waiting for a slot falls inside the span. That wait is latency the
- * caller experienced; a span opened after it would report a fast query on a
- * slow request.
- *
- * Every interaction with the host tracer is wrapped in `quietly`: a broken
- * tracer must not be able to fail a query that would otherwise have succeeded.
+ * Records one span per statement. Runs *outside* the concurrency limiter so
+ * queueing latency falls inside the span, and every tracer call is wrapped
+ * in `quietly` — a broken tracer must never fail an otherwise-good query.
  */
 export class QueryTracer {
-  private readonly tracer: TracerPort;
+  private readonly tracer: Tracer;
   private readonly spanName: string;
   private readonly onComplete: TraceOptions["onComplete"];
   private readonly now: () => number;
@@ -111,7 +107,7 @@ export class QueryTracer {
     tracer,
     spanName = "clickhouse.query",
     onComplete,
-    now = () => Date.now(),
+    now = () => nowInstant().epochMilliseconds,
   }: TraceOptions) {
     this.tracer = tracer;
     this.spanName = spanName;
@@ -122,38 +118,21 @@ export class QueryTracer {
   /** Run `task` inside a span describing `request`. */
   async trace<Row>({
     request,
+    place,
     task,
   }: {
     request: QueryRequest;
+    place?: StatementPlace | undefined;
     task: () => Promise<QueryResult<Row>>;
   }): Promise<QueryResult<Row>> {
-    let span: SpanPort | undefined;
-    quietly(() => {
-      span = this.tracer.startSpan(this.spanName);
-    });
     const startedAt = this.now();
-
-    quietly(() => {
-      if (span === undefined) return;
-      span.setAttribute(SPAN_ATTRIBUTES.system, "clickhouse");
-      span.setAttribute(SPAN_ATTRIBUTES.tenant, request.tenantId);
-      span.setAttribute(SPAN_ATTRIBUTES.operation, request.kind ?? "read");
-      if (request.table !== undefined) {
-        span.setAttribute(SPAN_ATTRIBUTES.table, request.table);
-      }
-      // Recorded so an audit can enumerate every statement that opted out of
-      // the tenant predicate, and why, without reading the code.
-      if (request.unscoped !== undefined) {
-        span.setAttribute(
-          SPAN_ATTRIBUTES.unscopedReason,
-          request.unscoped.reason,
-        );
-      }
-    });
-
-    try {
-      const result = await task();
-      quietly(() => {
+    return this.spanned({
+      name: this.spanName,
+      operation: request.kind ?? "read",
+      statement: request,
+      place,
+      task,
+      onSuccess: ({ span, result }) => {
         span?.setAttribute(SPAN_ATTRIBUTES.rows, result.rows.length);
         if (result.stats?.bytesRead !== undefined) {
           span?.setAttribute(SPAN_ATTRIBUTES.bytesRead, result.stats.bytesRead);
@@ -163,20 +142,99 @@ export class QueryTracer {
           durationMs: this.now() - startedAt,
           rowCount: result.rows.length,
         });
-      });
+      },
+      onFailure: (error) =>
+        this.onComplete?.({ request, durationMs: this.now() - startedAt, error }),
+    });
+  }
+
+  /** Run an insert or a command, which answers no rows, inside a span describing it. */
+  async traceWrite({
+    operation,
+    write,
+    place,
+    task,
+  }: {
+    operation: "insert" | "command";
+    write: TracedWrite;
+    place?: StatementPlace | undefined;
+    task: () => Promise<void>;
+  }): Promise<void> {
+    return this.spanned({
+      name: `clickhouse.${operation}`,
+      operation,
+      statement: write,
+      place,
+      task,
+    });
+  }
+
+  private async spanned<Result>({
+    name,
+    operation,
+    statement,
+    place,
+    task,
+    onSuccess,
+    onFailure,
+  }: {
+    name: string;
+    operation: string;
+    statement: TracedWrite;
+    place: StatementPlace | undefined;
+    task: () => Promise<Result>;
+    onSuccess?: ((input: { span: Span | undefined; result: Result }) => void) | undefined;
+    onFailure?: ((error: unknown) => void) | undefined;
+  }): Promise<Result> {
+    let span: Span | undefined;
+    quietly(() => {
+      span = this.tracer.startSpan(name);
+    });
+    quietly(() => {
+      if (span !== undefined) describeStatement({ span, operation, statement, place });
+    });
+
+    try {
+      const result = await task();
+      quietly(() => onSuccess?.({ span, result }));
       return result;
     } catch (error) {
       quietly(() => {
         span?.recordError(describeQueryError(error));
-        this.onComplete?.({
-          request,
-          durationMs: this.now() - startedAt,
-          error,
-        });
+        onFailure?.(error);
       });
       throw error;
     } finally {
       quietly(() => span?.end());
     }
+  }
+}
+
+function describeStatement({
+  span,
+  operation,
+  statement,
+  place,
+}: {
+  span: Span;
+  operation: string;
+  statement: TracedWrite;
+  place: StatementPlace | undefined;
+}): void {
+  span.setAttribute(SPAN_ATTRIBUTES.system, "clickhouse");
+  span.setAttribute(SPAN_ATTRIBUTES.tenant, statement.tenantId);
+  span.setAttribute(SPAN_ATTRIBUTES.operation, operation);
+  if (statement.table !== undefined) span.setAttribute(SPAN_ATTRIBUTES.table, statement.table);
+  // Known before the statement runs, so a failed insert says its size too.
+  if (statement.rowCount !== undefined) {
+    span.setAttribute(SPAN_ATTRIBUTES.batchSize, statement.rowCount);
+  }
+  if (place !== undefined) span.setAttribute(SPAN_ATTRIBUTES.target, place.target);
+  if (place?.serverAddress !== undefined) {
+    span.setAttribute(SPAN_ATTRIBUTES.server, place.serverAddress);
+  }
+  // Recorded so an audit can find every statement that skipped the tenant predicate.
+  if (statement.SKIP_TENANT_CHECK === true) {
+    span.setAttribute(SPAN_ATTRIBUTES.skipTenantCheck, true);
   }
 }

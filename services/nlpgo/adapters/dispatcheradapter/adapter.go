@@ -82,6 +82,7 @@ func (a *Adapter) dispatch(ctx context.Context, req app.GatewayRequest, typ doma
 	if err != nil {
 		return nil, err
 	}
+	cred.PrivateEndpoints = domain.NewPrivateEndpointSet(domain.PrivateEndpointsFromContext(ctx))
 	bare := bareModel(req.Model)
 	cred = domain.WithDeploymentSelfMap(cred, bare)
 	resp, err := a.disp.Dispatch(ctx, dispatcher.Request{
@@ -105,6 +106,9 @@ func (a *Adapter) dispatchStream(ctx context.Context, req app.GatewayRequest, ty
 	if err != nil {
 		return nil, err
 	}
+	// The workflow request's private endpoint bindings (ADR-203) ride on ctx
+	// from the HTTP handler; the dispatcher reads them off the credential.
+	cred.PrivateEndpoints = domain.NewPrivateEndpointSet(domain.PrivateEndpointsFromContext(ctx))
 	bare := bareModel(req.Model)
 	cred = domain.WithDeploymentSelfMap(cred, bare)
 	iter, err := a.disp.DispatchStream(ctx, dispatcher.Request{
@@ -144,7 +148,7 @@ type inlineCreds struct {
 	Gemini    map[string]string `json:"gemini,omitempty"`
 	Custom    map[string]string `json:"custom,omitempty"`
 	// Generic carries plain api-key providers (xai, groq, cerebras,
-	// deepseek); Provider disambiguates which one.
+	// deepseek, doubleword); Provider disambiguates which one.
 	Generic map[string]string `json:"generic,omitempty"`
 }
 
@@ -184,10 +188,11 @@ func toDomainCredential(ic inlineCreds) (domain.Credential, error) {
 		return vertexCred(ic.VertexAI), nil
 	case "gemini":
 		return apiKeyCred(domain.ProviderGemini, ic.Gemini), nil
-	case "xai", "groq", "cerebras", "deepseek":
-		// Plain api-key providers share the Generic slot. DeepSeek routes
-		// through the gateway's openai-compat (vLLM) path with its public
-		// endpoint as the default base URL; the rest are Bifrost-native.
+	case "xai", "groq", "cerebras", "mistral", "deepseek", "doubleword":
+		// Plain api-key providers share the Generic slot. DeepSeek and
+		// Doubleword route through the gateway's openai-compat (vLLM) path
+		// with their public endpoint as the default base URL; the rest are
+		// Bifrost-native.
 		return apiKeyCred(domain.ProviderID(ic.Provider), ic.Generic), nil
 	case "custom":
 		// Custom routes through Bifrost's openai-compat adapter — same
@@ -285,6 +290,9 @@ func bedrockCred(m map[string]string) domain.Credential {
 	if v := m["aws_bedrock_runtime_endpoint"]; v != "" {
 		extra["bedrock_runtime_endpoint"] = v
 	}
+	if v := m["api_base"]; v != "" {
+		extra["base_url"] = v // a stand-in runtime host such as llmsim; the gateway checks its allowlist
+	}
 	return domain.Credential{
 		ID:         inlineCredentialID(domain.ProviderBedrock),
 		ProviderID: domain.ProviderBedrock,
@@ -304,6 +312,9 @@ func vertexCred(m map[string]string) domain.Credential {
 	}
 	if v := m["vertex_location"]; v != "" {
 		extra["region"] = v
+	}
+	if v := m["api_base"]; v != "" {
+		extra["base_url"] = v // a stand-in host such as llmsim; the gateway's Vertex override
 	}
 	return domain.Credential{
 		ID:         inlineCredentialID(domain.ProviderVertex),

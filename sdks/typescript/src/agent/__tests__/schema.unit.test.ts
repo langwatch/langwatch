@@ -72,7 +72,10 @@ describe("toParameterSchema()", () => {
 
     it("reads a zod 4 schema through the same interface without touching zod", () => {
       const schema = toParameterSchema(
-        z.object({ model: z.enum(["gpt-5", "gpt-5-mini"]).default("gpt-5-mini"), plan: z.string() }),
+        z.object({
+          model: z.enum(["gpt-5", "gpt-5-mini"]).default("gpt-5-mini"),
+          plan: z.string(),
+        }),
       );
 
       expect(schema.type).toBe("object");
@@ -120,6 +123,8 @@ describe("parameterSpecsFromSchema()", () => {
         token: { type: "string" },
         weird: { type: ["number", "null"] },
         blob: { type: "object" },
+        customers: { type: "array", items: { $ref: "#/$defs/Customer" }, default: [] },
+        account: { $ref: "#/$defs/Account" },
       },
       required: ["retries", "token"],
     });
@@ -129,7 +134,9 @@ describe("parameterSpecsFromSchema()", () => {
       { name: "retries", type: "number", description: "How many", required: true },
       { name: "token", type: "string", required: true },
       { name: "weird", type: "number", required: false },
-      { name: "blob", type: "string", required: false },
+      { name: "blob", required: false },
+      { name: "customers", default: [], required: false },
+      { name: "account", required: false },
     ]);
   });
 });
@@ -157,6 +164,37 @@ describe("resolveParameterValues()", () => {
     });
   });
 
+  describe("when a definition has a JSON default", () => {
+    const jsonSpecs = parameterSpecsFromSchema(
+      toParameterSchema({ project: { default: { region: "eu" } }, customers: { default: [] } }),
+    );
+
+    it("declares it as an object or array and keeps the default as JSON", () => {
+      const schema = toParameterSchema({
+        project: { default: { region: "eu" } },
+        ids: { default: [] },
+      });
+      expect(schema.properties).toEqual({
+        project: { type: "object", default: { region: "eu" } },
+        ids: { type: "array", default: [] },
+      });
+      expect(resolveParameterValues({ specs: jsonSpecs, supplied: {} })).toEqual({
+        project: { region: "eu" },
+        customers: [],
+      });
+      expect(
+        resolveParameterValues({ specs: jsonSpecs, supplied: { project: { region: "us" } } }),
+      ).toMatchObject({ project: { region: "us" } });
+    });
+
+    it("hands each call its own copy of the default", () => {
+      const first = resolveParameterValues({ specs: jsonSpecs, supplied: {} });
+      (first.customers as unknown[]).push({ name: "Anna" });
+
+      expect(resolveParameterValues({ specs: jsonSpecs, supplied: {} }).customers).toEqual([]);
+    });
+  });
+
   describe("when a value is outside the options", () => {
     /** @scenario "A value outside the options is refused before the call" */
     it("refuses it with agent_parameter_invalid", () => {
@@ -180,18 +218,20 @@ describe("resolveParameterValues()", () => {
     });
 
     it("refuses text that is not a number", () => {
-      expect(() => resolveParameterValues({ specs, supplied: { plan: "pro", maxTools: "many" } })).toThrow(
-        /"maxTools" must be a number/,
-      );
+      expect(() =>
+        resolveParameterValues({ specs, supplied: { plan: "pro", maxTools: "many" } }),
+      ).toThrow(/"maxTools" must be a number/);
     });
   });
 
   describe("when a boolean arrives as text", () => {
     it("reads true and false and refuses anything else", () => {
-      expect(resolveParameterValues({ specs, supplied: { plan: "pro", verbose: "true" } }).verbose).toBe(true);
-      expect(() => resolveParameterValues({ specs, supplied: { plan: "pro", verbose: "yes" } })).toThrow(
-        /"verbose" must be true or false/,
-      );
+      expect(
+        resolveParameterValues({ specs, supplied: { plan: "pro", verbose: "true" } }).verbose,
+      ).toBe(true);
+      expect(() =>
+        resolveParameterValues({ specs, supplied: { plan: "pro", verbose: "yes" } }),
+      ).toThrow(/"verbose" must be true or false/);
     });
   });
 
@@ -199,6 +239,17 @@ describe("resolveParameterValues()", () => {
     it("passes it through", () => {
       const values = resolveParameterValues({ specs, supplied: { plan: "pro", extra: "x" } });
       expect(values.extra).toBe("x");
+    });
+  });
+  describe("when an untyped parameter receives an object or list", () => {
+    /** @scenario "A connected agent reads object values from params" */
+    it("passes the JSON on unchanged", () => {
+      const jsonSpecs = parameterSpecsFromSchema({
+        type: "object",
+        properties: { customers: { type: "array" }, project: { type: "object" } },
+      });
+      const supplied = { customers: [{ name: "Anna" }], project: { this: 12 } };
+      expect(resolveParameterValues({ specs: jsonSpecs, supplied })).toEqual(supplied);
     });
   });
 });

@@ -83,22 +83,56 @@ func (r *Request) ModelBodyPath() string {
 	if r.ElevenLabs != nil {
 		return ElevenLabsModelField
 	}
-	if r.Type == RequestTypeRealtimeSession {
+	if r.Type == RequestTypeRealtimeSession &&
+		(r.RealtimeSession == nil || r.RealtimeSession.Vendor != RealtimeVendorGemini) {
 		return "session.model"
 	}
 	return "model"
 }
 
-// TranscriptionUpload is the normalized content of a /v1/audio/transcriptions
-// multipart form: the audio file plus the OpenAI-wire optional parameters.
+// FormField is one text part of a multipart form, as the caller sent it.
+type FormField struct {
+	Name  string
+	Value string
+}
+
+// TranscriptionUpload is the normalized content of an audio transcription
+// multipart form: the audio and every text part beside it.
 type TranscriptionUpload struct {
 	File     []byte
 	Filename string
-	// Params holds the optional string form fields exactly as received
-	// (language, prompt, response_format, temperature). The dispatcher maps
-	// them onto the provider request; unknown fields are dropped by the
-	// router rather than forwarded blind.
+	// Params holds the first value of each text part, keyed by the part name
+	// without any "[]" suffix. It serves the dispatchers that map named
+	// fields onto a provider request.
 	Params map[string]string
+	// Fields holds every text part except the model, in the order and under
+	// the names the caller sent them, repeated parts included. A dispatcher
+	// that speaks the caller's wire forwards them as they are.
+	Fields []FormField
+}
+
+// Values returns every value sent under name or under name[], in order.
+func (u *TranscriptionUpload) Values(name string) []string {
+	var values []string
+	for _, f := range u.Fields {
+		if f.Name == name || f.Name == name+"[]" {
+			values = append(values, f.Value)
+		}
+	}
+	return values
+}
+
+// Streams reports whether the caller asked for the transcript as an event
+// stream.
+func (u *TranscriptionUpload) Streams() bool {
+	if u == nil {
+		return false
+	}
+	switch u.Params["stream"] {
+	case "true", "True", "TRUE", "1":
+		return true
+	}
+	return false
 }
 
 // ImageEditUpload is the normalized content of a /v1/images/edits multipart
@@ -160,37 +194,52 @@ func GeminiSurface() Surface {
 	return Surface{Name: "/v1beta", Providers: []ProviderID{ProviderGemini, ProviderVertex}}
 }
 
-// RequestType classifies the inbound endpoint.
-type RequestType string
+// DecisionsSurface is POST /v1/decisions: OpenAI's Decisions API, relayed
+// to the provider as the caller wrote it apart from the resolved model.
+// OpenAI and Azure OpenAI (at /openai/v1/decisions) serve this wire, so
+// only those credentials may receive the body.
+func DecisionsSurface() Surface {
+	return Surface{Name: "/v1/decisions", Providers: []ProviderID{ProviderOpenAI, ProviderAzure}}
+}
 
-const (
-	RequestTypeChat       RequestType = "chat"
-	RequestTypeMessages   RequestType = "messages"
-	RequestTypeEmbeddings RequestType = "embeddings"
-	RequestTypeResponses  RequestType = "responses"
-	// RequestTypePassthrough routes the body verbatim to the provider's
-	// native HTTP endpoint. Used for Gemini-native /v1beta paths where
-	// the inbound shape (Google GenAI SDK, gemini-cli) doesn't match any
-	// of the OpenAI/Anthropic-family schemas Bifrost exposes through its
-	// typed entry points.
-	RequestTypePassthrough RequestType = "passthrough"
-	// RequestTypeSpeech is POST /v1/audio/speech (OpenAI-wire TTS). The
-	// response body is binary audio, not JSON.
-	RequestTypeSpeech RequestType = "speech"
-	// RequestTypeTranscription is POST /v1/audio/transcriptions
-	// (OpenAI-wire multipart STT).
-	RequestTypeTranscription RequestType = "transcription"
-	// RequestTypeImageGeneration is POST /v1/images/generations
-	// (OpenAI-wire image generation). Non-streaming only.
-	RequestTypeImageGeneration RequestType = "image_generation"
-	// RequestTypeImageEdit is POST /v1/images/edits (OpenAI-wire multipart
-	// image edit). Non-streaming only.
-	RequestTypeImageEdit RequestType = "image_edit"
-	// RequestTypeRealtimeSession mints a vendor session credential for a
-	// realtime voice socket the gateway does not carry (ADR-097). Its spend
-	// record is admitted here and closed later, by the vendor's own report.
-	RequestTypeRealtimeSession RequestType = "realtime_session"
-)
+// GeminiDecisionsSurface is POST /v1beta/decisions: Google's Decisions API,
+// relayed to the provider as the caller wrote it apart from the resolved
+// model. Unlike the rest of /v1beta the model sits in the body, and Vertex
+// does not list the Gemini Decision models, so only a Gemini credential may
+// receive the body.
+func GeminiDecisionsSurface() Surface {
+	return Surface{Name: "/v1beta/decisions", Providers: []ProviderID{ProviderGemini}}
+}
+
+// SystemOneSurface is POST /v1/systemone: the System One wire of TypeSafe's
+// Jev and of Microsoft's decision models on Azure, relayed to the provider as
+// the caller wrote it apart from the resolved model. Only those two
+// credentials may receive the body.
+func SystemOneSurface() Surface {
+	return Surface{Name: "/v1/systemone", Providers: []ProviderID{ProviderTypeSafe, ProviderAzure}}
+}
+
+// LangWatchForwardSurface is a System One or Decisions call for one of
+// LangWatch's own models on a connected install: only the langwatch provider
+// slot may receive it, so it reaches LangWatch with the licence (ADR-271 d7).
+func LangWatchForwardSurface(route string) Surface {
+	return Surface{Name: route, Providers: []ProviderID{ProviderLangWatch}}
+}
+
+// IsSurfaceOnlyProvider reports a provider that answers its own raw-forward
+// route and no translated one, so its credentials never join another chain.
+func IsSurfaceOnlyProvider(p ProviderID) bool {
+	return SurfaceOnlyRoute(p).Name != ""
+}
+
+// SurfaceOnlyRoute is the one route a surface-only provider answers, or the
+// zero Surface for any other provider.
+func SurfaceOnlyRoute(p ProviderID) Surface {
+	if p == ProviderTypeSafe {
+		return SystemOneSurface()
+	}
+	return Surface{}
+}
 
 // RequestMetadata holds extracted fields for policy evaluation (guardrails, blocked patterns).
 type RequestMetadata struct {

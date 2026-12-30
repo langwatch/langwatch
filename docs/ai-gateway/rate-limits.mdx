@@ -1,6 +1,6 @@
 ---
 title: Rate limits
-description: Requests per minute and requests per day on a virtual key, enforced by each LangWatch AI Gateway replica.
+description: Requests per minute and requests per day on a virtual key, and the LangWatch models limit per organization, enforced by each LangWatch AI Gateway replica.
 sidebarTitle: Rate limits
 ---
 
@@ -13,7 +13,10 @@ A rate limit is a cap on how many requests a virtual key may send: requests per 
 Open the key under **AI Gateway > Virtual Keys**, click **Edit**, and fill in **Rate limits**: `rpm` and `rpd`. Leave a field empty for no limit on that dimension.
 
 <Frame caption="The Rate limits section of the Edit virtual key drawer: rpm set to 2 and rpd set to 500.">
-  <img src="/images/ai-gateway/vk-rate-limits.png" alt="The Edit virtual key drawer scrolled to Cache control, Rate limits, Realtime voice and Expiration, with rpm 2 and rpd 500" />
+  <img
+    src="/images/ai-gateway/vk-rate-limits.png"
+    alt="The Edit virtual key drawer scrolled to Cache control, Rate limits, Realtime voice and Expiration, with rpm 2 and rpd 500"
+  />
 </Frame>
 
 Over the API, set `config.rateLimits` on the key:
@@ -48,9 +51,29 @@ The response also carries `X-LangWatch-Handled-Error: rate_limited`. It carries 
 
 A 429 that comes from the provider is forwarded as the provider sent it, with the provider's `Retry-After` header and `X-LangWatch-Provider` naming the provider.
 
+## LangWatch models
+
+Calls to [LangWatch models](/ai-gateway/api/models#langwatch-models) with a LangWatch API key have one more limit: 600 requests per minute for each organization, counted on each gateway replica and shared by every key and project in the organization. Like a virtual key's limit it is a token bucket: an organization can send a burst of up to 600 calls at once, and the bucket then refills at 10 calls a second. A virtual key's rate limits do not apply to them.
+
+A call over the limit is refused before the model runs, so it is not charged. It answers HTTP 429 with the code `rate_limited` and a message that names the limit:
+
+```json
+{
+  "error": {
+    "type": "rate_limited",
+    "code": "rate_limited",
+    "message": "your organization is over its LangWatch models limit of 600 requests per minute; retry after a short wait",
+    "retryable": true,
+    "fault": "customer"
+  }
+}
+```
+
+Back off and retry. A self-hosted gateway sets the limit with `LW_GATEWAY_MODELS_ORG_RPM` (see [Configuration](/ai-gateway/self-hosting/config)).
+
 ## Permissions
 
-| Action | Permission |
-|---|---|
-| View a key's rate limits | `virtualKeys:view` |
+| Action                   | Permission           |
+| ------------------------ | -------------------- |
+| View a key's rate limits | `virtualKeys:view`   |
 | Edit a key's rate limits | `virtualKeys:update` |

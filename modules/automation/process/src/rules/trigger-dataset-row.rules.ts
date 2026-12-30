@@ -1,0 +1,109 @@
+/** A dataset row from a rows statement's selected columns (trigger-dataset-rows.feature). */
+export type TriggerDatasetCell = string | number;
+
+const TRACE_ID_COLUMN = "TraceId";
+const EVALUATION_ID_COLUMN = "EvaluationId";
+
+/** A selected value as a dataset cell: text and numbers as they are, the rest as JSON. */
+function deriveDatasetCell(value: unknown): TriggerDatasetCell | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "string" || typeof value === "number") return value;
+  if (typeof value === "boolean") return value ? 1 : 0;
+
+  return JSON.stringify(value);
+}
+
+/** The cells of one row; a column with no value is left out. */
+export function datasetCellsOf(
+  row: Readonly<Record<string, unknown>>,
+): Record<string, TriggerDatasetCell> {
+  const cells: Record<string, TriggerDatasetCell> = {};
+  for (const [column, value] of Object.entries(row)) {
+    const cell = deriveDatasetCell(value);
+    if (cell !== undefined) cells[column] = cell;
+  }
+
+  return cells;
+}
+
+/** The rows a statement returned for one trace; none read back means the trace id alone. */
+export function selectedRowsOfTrace(input: {
+  rows: readonly Readonly<Record<string, unknown>>[];
+  traceId: string;
+}): Readonly<Record<string, unknown>>[] {
+  const own = input.rows.filter((row) => row[TRACE_ID_COLUMN] === input.traceId);
+
+  return own.length > 0 ? own : [{ [TRACE_ID_COLUMN]: input.traceId }];
+}
+
+/** The evaluation a row is about, when the statement selected its id. */
+export function deriveRowEvaluationId(row: Readonly<Record<string, unknown>>): string | undefined {
+  const id = row[EVALUATION_ID_COLUMN];
+
+  return typeof id === "string" && id !== "" ? id : undefined;
+}
+
+/** A stored result a row with no selected id may be about, with the columns a row can show. */
+export type TriggerRowCandidate = Readonly<{
+  evaluationId: string;
+  evaluatorId: string | null;
+  evaluatorName: string | null;
+  evaluatorType: string | null;
+  status: string;
+  passed?: boolean | null;
+  score?: number | null;
+  label?: string | null;
+  reason?: string | null;
+}>;
+
+/** The selected columns a stored result can contradict, read as the row would show them. */
+const CANDIDATE_COLUMNS: Readonly<Record<string, (run: TriggerRowCandidate) => unknown>> = {
+  EvaluatorId: (run) => run.evaluatorId,
+  EvaluatorName: (run) => run.evaluatorName,
+  EvaluatorType: (run) => run.evaluatorType,
+  Status: (run) => run.status,
+  Passed: (run) => run.passed,
+  Score: (run) => run.score,
+  Label: (run) => run.label,
+  Reason: (run) => run.reason,
+};
+
+function asComparable(value: unknown): unknown {
+  return typeof value === "boolean" ? Number(value) : value;
+}
+
+/** Whether no column the row selected disagrees with a value the stored result holds. */
+function agreesWith(row: Readonly<Record<string, unknown>>, run: TriggerRowCandidate): boolean {
+  return Object.entries(CANDIDATE_COLUMNS).every(([column, read]) => {
+    const known = read(run);
+    if (!(column in row) || known === null || known === undefined) return true;
+    return asComparable(row[column]) === asComparable(known);
+  });
+}
+
+/**
+ * The evaluation each row is about: its selected id, else the latest candidate its columns agree
+ * with, one not given to an earlier row first. Candidates come latest first.
+ */
+export function assignRowEvaluationIds(input: {
+  rows: readonly Readonly<Record<string, unknown>>[];
+  candidates: readonly TriggerRowCandidate[];
+}): (string | undefined)[] {
+  const taken = new Set(input.rows.flatMap((row) => deriveRowEvaluationId(row) ?? []));
+  return input.rows.map((row) => {
+    const selected = deriveRowEvaluationId(row);
+    if (selected !== undefined) return selected;
+    const agreeing = input.candidates.filter((run) => agreesWith(row, run));
+    const chosen = agreeing.find((run) => !taken.has(run.evaluationId)) ?? agreeing[0];
+    if (chosen !== undefined) taken.add(chosen.evaluationId);
+    return chosen?.evaluationId;
+  });
+}
+
+/** The evaluation's variables beside the selected columns; a selected column keeps its value. */
+export function withEvaluationVariables(input: {
+  cells: Record<string, TriggerDatasetCell>;
+  inputs: Readonly<Record<string, unknown>>;
+}): Record<string, TriggerDatasetCell> {
+  return { ...datasetCellsOf(input.inputs), ...input.cells };
+}

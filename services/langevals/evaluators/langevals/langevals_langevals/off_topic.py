@@ -1,15 +1,16 @@
 import litellm
-from litellm import Choices, Message
 from litellm.files.main import ModelResponse
 from litellm.cost_calculator import completion_cost
-from litellm.utils import trim_messages, get_max_tokens
+from litellm.utils import trim_messages
+from langevals_core.token_budget import model_max_tokens
 
 from pydantic import BaseModel, Field
 from typing import Optional, List, Literal, cast
-import json
 
+from langevals_core.tool_calls import read_tool_call_arguments
 from langevals_core.litellm_patch import azure_api_version
 from langevals_core.base_evaluator import (
+    DEFAULT_MAX_TOKENS,
     BaseEvaluator,
     EvaluatorEntry,
     EvaluationResult,
@@ -66,7 +67,7 @@ class OffTopicEvaluator(BaseEvaluator[OffTopicEntry, OffTopicSettings, OffTopicR
     is_guardrail = True  # If the evaluator is a guardrail or not, a guardrail evaluator must return a boolean result on the `passed` result field in addition to the score
 
     def evaluate(self, entry: OffTopicEntry) -> SingleEvaluationResult:
-        vendor, model = self.settings.model.split("/")
+        vendor, model = self.settings.model.split("/", 1)
 
         content = entry.input or ""
         if not content:
@@ -80,14 +81,9 @@ class OffTopicEvaluator(BaseEvaluator[OffTopicEntry, OffTopicSettings, OffTopicR
         litellm_model = model if vendor == "openai" else f"{vendor}/{model}"
         prompt = f"You are an intent classification system. Your goal is to identify the intent of the message. Consider these intents and their following descriptions: {topics_descriptions}"
 
-        max_tokens_retrieved = get_max_tokens(litellm_model)
-        if max_tokens_retrieved is None:
-            raise ValueError("Model not mapped yet, cannot retrieve max tokens.")
-        llm_max_tokens: int = int(max_tokens_retrieved)
-        max_tokens = (
-            min(self.settings.max_tokens, llm_max_tokens)
-            if self.settings.max_tokens
-            else llm_max_tokens
+        max_tokens = min(
+            self.settings.max_tokens or DEFAULT_MAX_TOKENS,
+            model_max_tokens(litellm_model, default=DEFAULT_MAX_TOKENS),
         )
         messages = [
             {
@@ -141,9 +137,11 @@ class OffTopicEvaluator(BaseEvaluator[OffTopicEntry, OffTopicSettings, OffTopicR
             tool_choice={"type": "function", "function": {"name": "identify_intent"}},  # type: ignore
         )
         response = cast(ModelResponse, response)
-        choice = cast(Choices, response.choices[0])
-        arguments = json.loads(
-            cast(Message, choice.message).tool_calls[0].function.arguments
+        arguments = read_tool_call_arguments(
+            response,
+            "identify_intent",
+            required=["intent", "confidence"],
+            model=self.settings.model,
         )
         intent = arguments["intent"]
         confidence = arguments["confidence"]

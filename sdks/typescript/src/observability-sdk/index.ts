@@ -1,12 +1,14 @@
-export {
-  FilterableBatchSpanProcessor,
-  type SpanProcessingExcludeRule,
-} from "./processors";
+import "../internal/otel-api-guard";
+
+export { FilterableBatchSpanProcessor, type SpanProcessingExcludeRule } from "./processors";
 export {
   LangWatchExporter,
   type LangWatchExporterOptions,
   LangWatchTraceExporter,
   type LangWatchTraceExporterOptions,
+  type TraceFilter,
+  type Criteria,
+  type Match,
   LangWatchLogsExporter,
   type LangWatchLogsExporterOptions,
 } from "./exporters";
@@ -22,6 +24,7 @@ export {
 
 export {
   createLangWatchSpan,
+  endConversation,
   type LangWatchSpan,
   type SpanType,
   spanTypes,
@@ -41,22 +44,10 @@ export {
   type EvaluationTimestamps,
 } from "./evaluation";
 
-export {
-  getLangWatchLogger,
-  getLangWatchLoggerFromProvider,
-  type LangWatchLogger,
-} from "./logger";
-export {
-  getLangWatchTracer,
-  getLangWatchTracerFromProvider,
-  type LangWatchTracer,
-} from "./tracer";
+export { getLangWatchLogger, getLangWatchLoggerFromProvider, type LangWatchLogger } from "./logger";
+export { getLangWatchTracer, getLangWatchTracerFromProvider, type LangWatchTracer } from "./tracer";
 
-export {
-  getDataCaptureMode,
-  shouldCaptureInput,
-  shouldCaptureOutput,
-} from "./config.js";
+export { getDataCaptureMode, shouldCaptureInput, shouldCaptureOutput } from "./config.js";
 
 export {
   type SemConvAttributes,
@@ -65,3 +56,13 @@ export {
 } from "./semconv";
 
 export * as attributes from "./semconv/attributes";
+
+export {
+  BraidBaggageSpanProcessor,
+  type BraidOptions,
+  BraidSigningError,
+  type BraidSigningErrorCode,
+  BRAID_ENTRY_KEY_PATTERN,
+  BRAID_SIGNATURE_DOMAIN,
+  BRAID_SIGNATURE_KEY,
+} from "./braids";

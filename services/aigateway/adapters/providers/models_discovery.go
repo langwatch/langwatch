@@ -6,12 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"go.uber.org/zap"
@@ -111,13 +109,15 @@ const anthropicModelsAPIVersion = "2023-06-01"
 // prefixes IDs with "models/"; Groq nests its OpenAI surface under
 // /openai; the rest serve a stock /v1/models.
 var hostedModelCatalogs = map[domain.ProviderID]catalogProbe{
-	domain.ProviderOpenAI:    {modelsURL: "https://api.openai.com/v1/models"},
-	domain.ProviderAnthropic: {modelsURL: "https://api.anthropic.com/v1/models?limit=1000", headers: map[string]string{"anthropic-version": anthropicModelsAPIVersion}},
-	domain.ProviderGemini:    {modelsURL: "https://generativelanguage.googleapis.com/v1beta/openai/models", stripIDPrefix: "models/"},
-	domain.ProviderGroq:      {modelsURL: "https://api.groq.com/openai/v1/models"},
-	domain.ProviderXAI:       {modelsURL: "https://api.x.ai/v1/models"},
-	domain.ProviderCerebras:  {modelsURL: "https://api.cerebras.ai/v1/models"},
-	domain.ProviderDeepSeek:  {modelsURL: deepseekBaseURL + "/v1/models"},
+	domain.ProviderOpenAI:     {modelsURL: "https://api.openai.com/v1/models"},
+	domain.ProviderAnthropic:  {modelsURL: "https://api.anthropic.com/v1/models?limit=1000", headers: map[string]string{"anthropic-version": anthropicModelsAPIVersion}},
+	domain.ProviderGemini:     {modelsURL: "https://generativelanguage.googleapis.com/v1beta/openai/models", stripIDPrefix: "models/"},
+	domain.ProviderGroq:       {modelsURL: "https://api.groq.com/openai/v1/models"},
+	domain.ProviderXAI:        {modelsURL: "https://api.x.ai/v1/models"},
+	domain.ProviderCerebras:   {modelsURL: "https://api.cerebras.ai/v1/models"},
+	domain.ProviderMistral:    {modelsURL: mistralEUBaseURL + "/v1/models"},
+	domain.ProviderDeepSeek:   {modelsURL: deepseekBaseURL + "/v1/models"},
+	domain.ProviderDoubleword: {modelsURL: doublewordBaseURL + "/v1/models"},
 }
 
 // newModelsDiscoveryClient builds the HTTP client discovery probes use.
@@ -136,7 +136,7 @@ var hostedModelCatalogs = map[domain.ProviderID]catalogProbe{
 //     the host itself, so a name that answers with a public address then
 //     a private one (DNS rebinding) would otherwise slip past it.
 func newModelsDiscoveryClient(policy customerEndpointPolicy) *http.Client {
-	dialer := policyDialer(policy, modelsDiscoveryTimeout)
+	dialer := policy.egress.Dialer(modelsDiscoveryTimeout)
 	return &http.Client{
 		Timeout:   modelsDiscoveryTimeout,
 		Transport: &http.Transport{DialContext: dialer.DialContext},
@@ -144,40 +144,6 @@ func newModelsDiscoveryClient(policy customerEndpointPolicy) *http.Client {
 			return http.ErrUseLastResponse
 		},
 	}
-}
-
-// policyDialer builds a dialer that re-checks every resolved address against
-// the endpoint policy immediately before connecting. Shared by the direct
-// HTTP lanes that carry a customer credential to a customer-configured host:
-// catalog discovery and the realtime session mint.
-func policyDialer(policy customerEndpointPolicy, timeout time.Duration) *net.Dialer {
-	return &net.Dialer{
-		Timeout:   timeout,
-		KeepAlive: 30 * time.Second,
-		ControlContext: func(_ context.Context, _, address string, _ syscall.RawConn) error {
-			return policy.allowsDialAddress(address)
-		},
-	}
-}
-
-// allowsDialAddress applies the endpoint policy to a resolved
-// "host:port" the dialer is about to connect to. Host allowlisting is
-// intentionally not consulted here: the allowlist names hosts, and by
-// this point the name is gone. The pre-flight check is where an
-// allowlisted host earns its exemption.
-func (p customerEndpointPolicy) allowsDialAddress(address string) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return fmt.Errorf("customer endpoint address is not host:port")
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return fmt.Errorf("customer endpoint did not resolve to an IP address")
-	}
-	// Same classifier the pre-flight check runs, so a dial cannot reach an
-	// address the URL check would have refused. Not allowlisted: the
-	// allowlist names hosts, and by this point the name is gone.
-	return endpointAddressError(ip, p.blockLocal, false)
 }
 
 // discoveredCatalog is one round's answer: the models plus the gaps
@@ -330,6 +296,12 @@ func modelsDiscoveryCacheKey(creds []domain.Credential) string {
 			_, _ = sum.Write([]byte(field))
 			_, _ = sum.Write([]byte{0x1f})
 		}
+		// A binding decides where the probe connects, so a changed binding
+		// must not serve the catalog fetched through the old one.
+		if ep, bound := boundEndpointForCredential(cred); bound {
+			_, _ = sum.Write([]byte(ep.Identity()))
+			_, _ = sum.Write([]byte{0x1f})
+		}
 		for _, id := range deploymentMapModelIDs(cred) {
 			_, _ = sum.Write([]byte(id))
 			_, _ = sum.Write([]byte{0x1f})
@@ -386,10 +358,23 @@ func (r *BifrostRouter) ListModels(ctx context.Context, creds []domain.Credentia
 	return catalog.models, catalog.gaps, nil
 }
 
+// discoveryClientFor is the client a credential's catalog probe uses: the
+// shared discovery client, or for a base URL bound to a private endpoint the
+// binding's own pinned client, which never resolves the hostname (ADR-203).
+func (r *BifrostRouter) discoveryClientFor(cred domain.Credential) *http.Client {
+	if ep, bound := boundEndpointForCredential(cred); bound {
+		return r.privateClients.client(ep)
+	}
+	return r.discoveryHTTP
+}
+
 func (r *BifrostRouter) discoveryCache() *modelsDiscoveryCache {
 	r.discoveryOnce.Do(func() {
 		r.discoveryModels = &modelsDiscoveryCache{}
 		r.discoveryHTTP = newModelsDiscoveryClient(r.endpointPolicy)
+		if r.privateClients == nil {
+			r.privateClients = newPrivateEndpointClients(privateEndpointSeam{})
+		}
 	})
 	return r.discoveryModels
 }
@@ -465,7 +450,7 @@ func (r *BifrostRouter) discoverModels(ctx context.Context, creds []domain.Crede
 				}
 				return
 			}
-			ids, err := fetchUpstreamModels(ctx, r.discoveryHTTP, probe, cred.APIKey)
+			ids, err := fetchUpstreamModels(ctx, r.discoveryClientFor(cred), probe, cred.APIKey)
 			if err != nil {
 				if r.logger != nil {
 					r.logger.Warn("model discovery failed for endpoint, skipping",

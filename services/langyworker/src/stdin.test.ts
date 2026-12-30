@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
+
 import { describe, expect, it } from "vitest";
+
 import { attachJsonlReader } from "./stdin.js";
 
 function makeSource() {
@@ -28,6 +30,20 @@ describe("attachJsonlReader", () => {
       source.push('{"type":"pi');
       source.push('ng"}\n{"a":1}\n');
       expect(source.lines).toEqual(['{"type":"ping"}', '{"a":1}']);
+    });
+  });
+
+  describe("when one record spans many chunks", () => {
+    it("emits it whole once its LF arrives, and the next record after it", () => {
+      const source = makeSource();
+      const chunk = "x".repeat(64 * 1024);
+      source.push('{"data":"');
+      for (let i = 0; i < 64; i++) source.push(chunk);
+      source.push('"}\n{"a":1}');
+      expect(source.lines).toHaveLength(1);
+      expect(source.lines[0]?.length).toBe(64 * chunk.length + 11);
+      source.end();
+      expect(source.lines[1]).toBe('{"a":1}');
     });
   });
 

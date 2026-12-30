@@ -6,12 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
+	gatewaydomain "github.com/langwatch/langwatch/services/aigateway/domain"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/llmexecutor"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 	"github.com/langwatch/langwatch/services/nlpgo/domain"
@@ -71,7 +76,13 @@ func executeSyncHandler(application *app.App) http.HandlerFunc {
 			writeHandlerError(r.Context(), w, *herrErr)
 			return
 		}
+		privateEndpoints, herrErr := privateEndpointsFromHeader(r, req.ProjectID)
+		if herrErr != nil {
+			writeHandlerError(r.Context(), w, *herrErr)
+			return
+		}
 		ctx := enrichRequestLogContext(r.Context(), req)
+		ctx = gatewaydomain.WithPrivateEndpoints(ctx, privateEndpoints)
 		if req.Origin != "" {
 			ctx = withOrigin(ctx, req.Origin)
 		}
@@ -79,7 +90,9 @@ func executeSyncHandler(application *app.App) http.HandlerFunc {
 		ctx, span := startStudioSpan(ctx, req, req.APIKey)
 		defer span.End()
 		clog.Get(ctx).Info("execute_flow_received")
-		result, err := executor.Execute(ctx, *req)
+		runCtx, cancel := withCallerDeadline(withRunPriority(ctx, r), r)
+		defer cancel()
+		result, err := executor.Execute(runCtx, *req)
 		if err != nil {
 			span.RecordError(err)
 			// Use the enriched ctx so the request_failed line carries
@@ -99,8 +112,8 @@ func executeSyncHandler(application *app.App) http.HandlerFunc {
 // shapes the Studio client emits:
 //
 //  1. Discriminated event (preferred — matches the Python
-//     StudioClientEvent union sent by platform/app/src/server/workflows/
-//     runWorkflow.ts):
+//     StudioClientEvent union declared by
+//     modules/workflow/contract/src/studio-events.ts):
 //     {"type":"execute_flow"|"execute_component"|"execute_evaluation",
 //     "payload":{trace_id, workflow, inputs?, origin?, ...}}
 //
@@ -163,7 +176,7 @@ func decodeStudioClientEvent(r *http.Request, body []byte) (*app.WorkflowRequest
 		UntilNodeID string `json:"until_node_id,omitempty"`
 		ProjectID   string `json:"project_id,omitempty"`
 		// RunID is present only on execute_evaluation envelopes
-		// (platform/app/src/optimization_studio/hooks/useEvaluationExecution.ts).
+		// (modules/workflow/browser/src/ui/sections/optimization_studio/use-evaluation-execution.ts).
 		// Plumbed through to the engine so evaluation_state_change events
 		// carry the run_id Studio's reducer keys evaluations on.
 		RunID string `json:"run_id,omitempty"`
@@ -179,6 +192,11 @@ func decodeStudioClientEvent(r *http.Request, body []byte) (*app.WorkflowRequest
 		// parent workflow already owns the trace. Mirrors
 		// langwatch_nlp/studio/types/events.py:57 + execute_flow.py:53.
 		DoNotTrace bool `json:"do_not_trace,omitempty"`
+		// MaxAttachmentBytes is the per-file attachment limit the
+		// application resolved for the organization that owns the run.
+		// Absent or zero falls back to the
+		// X-LangWatch-Max-Attachment-Bytes header, then to the default.
+		MaxAttachmentBytes int64 `json:"max_attachment_bytes,omitempty"`
 	}
 	if err := json.Unmarshal(innerBytes, &inner); err != nil {
 		e := herr.New(r.Context(), domain.ErrBadRequest, herr.M{
@@ -201,6 +219,10 @@ func decodeStudioClientEvent(r *http.Request, body []byte) (*app.WorkflowRequest
 	if threadID == "" {
 		threadID = r.Header.Get("X-LangWatch-Thread-Id")
 	}
+	maxAttachmentBytes := inner.MaxAttachmentBytes
+	if maxAttachmentBytes <= 0 {
+		maxAttachmentBytes = headerMaxAttachmentBytes(r)
+	}
 	// Combine envelope-level do_not_trace with the workflow's
 	// enable_tracing setting (default true). Either being false
 	// suppresses the studio span. Mirrors execute_flow.py:53 logic
@@ -211,23 +233,40 @@ func decodeStudioClientEvent(r *http.Request, body []byte) (*app.WorkflowRequest
 	}
 
 	return &app.WorkflowRequest{
-		WorkflowJSON:      inner.Workflow,
-		Inputs:            normalizeInputs(inner.Inputs),
-		Origin:            origin,
-		TraceID:           inner.TraceID,
-		ProjectID:         inner.ProjectID,
-		ThreadID:          threadID,
-		NodeID:            inner.NodeID,
-		UntilNodeID:       inner.UntilNodeID,
-		APIKey:            peekWorkflowAPIKey(inner.Workflow),
-		WorkflowName:      peekWorkflowName(inner.Workflow),
-		Type:              peek.Type,
-		RunID:             inner.RunID,
-		WorkflowVersionID: inner.WorkflowVersionID,
-		EvaluateOn:        inner.EvaluateOn,
-		DatasetEntry:      inner.DatasetEntry,
-		DoNotTrace:        doNotTrace,
+		WorkflowJSON:       inner.Workflow,
+		Inputs:             normalizeInputs(inner.Inputs),
+		Origin:             origin,
+		TraceID:            inner.TraceID,
+		ProjectID:          inner.ProjectID,
+		ThreadID:           threadID,
+		NodeID:             inner.NodeID,
+		UntilNodeID:        inner.UntilNodeID,
+		APIKey:             peekWorkflowAPIKey(inner.Workflow),
+		WorkflowName:       peekWorkflowName(inner.Workflow),
+		Type:               peek.Type,
+		RunID:              inner.RunID,
+		WorkflowVersionID:  inner.WorkflowVersionID,
+		EvaluateOn:         inner.EvaluateOn,
+		DatasetEntry:       inner.DatasetEntry,
+		DoNotTrace:         doNotTrace,
+		MaxAttachmentBytes: maxAttachmentBytes,
 	}, nil
+}
+
+// headerMaxAttachmentBytes reads the per-file attachment limit off the
+// X-LangWatch-Max-Attachment-Bytes header, a decimal integer of bytes. A
+// missing, malformed or non-positive value is zero, which the engine reads as
+// "no limit named" and serves at the default.
+func headerMaxAttachmentBytes(r *http.Request) int64 {
+	v := strings.TrimSpace(r.Header.Get(app.MaxAttachmentBytesHeader))
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }
 
 // peekWorkflowName extracts the user-visible workflow name from raw
@@ -374,13 +413,13 @@ func normalizeInputs(v any) map[string]any {
 // decodeStudioStreamRequest reads the /go/studio/execute body, answers a
 // bare Studio control event in place, and decodes the workflow request.
 // Returns nil once the response has been written and the caller must stop.
-func decodeStudioStreamRequest(w http.ResponseWriter, r *http.Request) *app.WorkflowRequest {
+func decodeStudioStreamRequest(w http.ResponseWriter, r *http.Request) (*app.WorkflowRequest, []gatewaydomain.PrivateEndpoint) {
 	body, err := readStudioRequestBody(r, stagedPayloadClient)
 	if err != nil {
 		writeHandlerError(r.Context(), w, herr.New(r.Context(), domain.ErrBadRequest, herr.M{
 			"reason": "read_body",
 		}, err))
-		return nil
+		return nil, nil
 	}
 	// Studio fires `is_alive` (every ~7s) and `stop_execution` (on
 	// user-initiated stop) as bare control events with no workflow
@@ -397,15 +436,20 @@ func decodeStudioStreamRequest(w http.ResponseWriter, r *http.Request) *app.Work
 	// client-context disconnection.
 	if peeked := peekStudioControlEventType(body); peeked != "" {
 		emitStudioControlEvent(w, peeked)
-		return nil
+		return nil, nil
 	}
 
 	req, herrErr := decodeStudioClientEvent(r, body)
 	if herrErr != nil {
 		writeHandlerError(r.Context(), w, *herrErr)
-		return nil
+		return nil, nil
 	}
-	return req
+	privateEndpoints, herrErr := privateEndpointsFromHeader(r, req.ProjectID)
+	if herrErr != nil {
+		writeHandlerError(r.Context(), w, *herrErr)
+		return nil, nil
+	}
+	return req, privateEndpoints
 }
 
 // studioStreamContext folds the decoded request's identity, origin and
@@ -518,11 +562,12 @@ func executeStreamHandler(application *app.App, configuredHeartbeat, configuredI
 			}, errors.New("workflow executor missing from app")))
 			return
 		}
-		req := decodeStudioStreamRequest(w, r)
+		req, privateEndpoints := decodeStudioStreamRequest(w, r)
 		if req == nil {
 			return
 		}
-		ctx, span := startStudioSpan(studioStreamContext(r, req), req, req.APIKey)
+		streamCtx := gatewaydomain.WithPrivateEndpoints(studioStreamContext(r, req), privateEndpoints)
+		ctx, span := startStudioSpan(streamCtx, req, req.APIKey)
 		defer span.End()
 		clog.Get(ctx).Info("execute_flow_received", zap.Bool("stream", true))
 
@@ -547,7 +592,7 @@ func executeStreamHandler(application *app.App, configuredHeartbeat, configuredI
 			// The SSE error frame reaches the client; this line is the
 			// server-side trail for it (the engine stream failed to start).
 			clog.Get(ctx).Error("studio_stream_failed",
-				zap.String("fault", "platform"), zap.String("message", err.Error()))
+				zap.String("fault", "platform"), zap.String("cause", logsafe.Cause(err)))
 			out.write("error", map[string]any{"message": err.Error()})
 			return
 		}
@@ -561,8 +606,9 @@ func executeStreamHandler(application *app.App, configuredHeartbeat, configuredI
 //	data: {"type":"<type>","payload":{...}}\n\n
 //
 // matching the Python /studio/execute SSE contract that Studio's TS
-// parser expects (platform/app/src/app/api/workflows/post_event/post-event.ts
-// reads only `data:` lines and JSON.parses the rest). An optional
+// parser expects (modules/workflow/process/src/adapters/
+// workflow-studio-stream.adapter.ts reads only `data:` lines and JSON.parses
+// the rest). An optional
 // `event:` line is intentionally omitted — the TS parser ignores it
 // today and emitting it confused early SSE rounds-tripping. The
 // `payload` key is omitted entirely when the event has no payload
@@ -640,7 +686,7 @@ type PlaygroundProxy interface {
 //   - 400 on missing-provider/bad-body input errors.
 //   - 502 when the upstream provider returns an error or the
 //     dispatcher errors mid-stream.
-func proxyPassthroughHandler(proxy PlaygroundProxy) http.HandlerFunc {
+func proxyPassthroughHandler(proxy PlaygroundProxy, catalog litellm.OutputTokensLookup) http.HandlerFunc {
 	if proxy == nil {
 		// Fall back to the original 501 stub when the dispatcher isn't
 		// wired (eg. in tests that don't exercise the playground path).
@@ -651,7 +697,7 @@ func proxyPassthroughHandler(proxy PlaygroundProxy) http.HandlerFunc {
 			}, errors.New("playground proxy not wired")))
 		}
 	}
-	return playgroundProxyDispatch(proxy)
+	return playgroundProxyDispatch(proxy, catalog)
 }
 
 // versionHandler echoes basic identity so callers can verify they're

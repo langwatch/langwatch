@@ -1,29 +1,13 @@
 #!/usr/bin/env node
-// Runs the installed LangWatch CLI for one plugin hook event. The plugin has
-// no hook logic of its own: `hooks/hooks.json` runs this file with the event
-// name, and this file runs the matching CLI command with the hook's stdin, so
-// a hook fix reaches plugin users with the CLI itself.
-//
-// The CLI is looked up in two places, in order: the node binary and entry
-// script the CLI recorded about itself in its config (a Claude Code started
-// from a desktop app has a PATH with no version manager on it), then
-// `langwatch` on PATH. A recorded path that no longer exists is skipped.
-//
-// Both CLI commands accept and ignore arguments they do not know and always
-// exit zero, and this file exits zero whatever the CLI did, so a plugin from
-// any version runs with a CLI from any version and a hook is never why a
-// session broke.
-//
-// This file shares contracts with the CLI, never code: the two constants
-// below are pinned against the SDK by
+// Launcher constants are pinned against the SDK by
 // sdks/typescript/src/cli/__tests__/plugin-launcher-contract.unit.test.ts.
-// Importing anything from the SDK here would bring a build step back.
 import { spawn } from "node:child_process";
 import {
   accessSync,
   constants,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   statSync,
   writeFileSync,
@@ -44,6 +28,20 @@ const CLI_CONFIG = {
 const CLI_COMMANDS = {
   "session-context": ["ingest", "hook", "claude-code"],
   "session-guidance": ["ingest", "guidance", "claude-code"],
+  "session-end": ["ingest", "hook", "claude-code"],
+  "session-attributes": ["ingest", "hook", "claude-code"],
+  "tool-context": ["ingest", "hook", "claude-code"],
+};
+
+// The Bash command a tool-context hook passes on; every other call ends in the
+// launcher, so a Claude Code that ignores the hook's `if` filter pays no CLI start.
+const CONTEXT_COMMAND = /\b(?:langwatch|lw)\s+ingest\s+context\b/;
+
+// Executables other tools install so each prompt carries their attributes
+// (relative to the config directory, moved by the variable).
+const ATTRIBUTE_PROVIDERS = {
+  envVar: "LANGWATCH_ATTRIBUTE_PROVIDERS_DIR",
+  dir: ["attribute-providers"],
 };
 
 // Claude Code exports these into every hook it runs. Another Agent Plugins
@@ -53,8 +51,7 @@ const CLAUDE_MARKERS = ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_
 const NOT_INSTALLED =
   "LangWatch: the langwatch CLI is not installed, so this session's repository and branch are not being recorded. Install it with `npm install -g langwatch`, then run `langwatch login`.";
 
-const configPath = () =>
-  process.env[CLI_CONFIG.envVar] || join(homedir(), ...CLI_CONFIG.path);
+const configPath = () => process.env[CLI_CONFIG.envVar] || join(homedir(), ...CLI_CONFIG.path);
 
 function recordedCli() {
   try {
@@ -95,7 +92,10 @@ const readStdin = () =>
     let raw = "";
     const done = () => resolve(raw);
     setTimeout(done, 1_000).unref();
-    process.stdin.on("data", (chunk) => (raw += chunk)).on("end", done).on("error", done);
+    process.stdin
+      .on("data", (chunk) => (raw += chunk))
+      .on("end", done)
+      .on("error", done);
   });
 
 // One line, once per session, only where Claude Code reads it as context.
@@ -123,15 +123,112 @@ async function notifyNotInstalled() {
   );
 }
 
+// Claude Code cancels a plugin's SessionEnd hook after about 1.5 seconds and says so in
+// the terminal, so the CLI outlives the launcher here. Only a session that kept no
+// transcript needs it: that is how the CLI tells a tool's own run from a conversation.
+async function reportSessionEnd(cli, command) {
+  const raw = await readStdin();
+  let transcript;
+  try {
+    transcript = JSON.parse(raw).transcript_path;
+  } catch {
+    return;
+  }
+  if (!transcript || existsSync(transcript)) return;
+  const child = spawn(cli[0], [...cli.slice(1), ...command], {
+    stdio: ["pipe", "ignore", "ignore"],
+    shell: cli[0].endsWith(".cmd"),
+    detached: true,
+    windowsHide: true,
+  });
+  await new Promise((resolve) => {
+    child.on("error", resolve);
+    child.stdin.on("error", resolve);
+    child.stdin.end(raw, resolve);
+  });
+  child.unref();
+}
+
+// The Bash call that just declared the session's context: the CLI records each
+// declaration it printed for the thread (main or which subagent) that ran it.
+async function reportToolContext(cli, command) {
+  const raw = await readStdin();
+  let toolCommand;
+  try {
+    toolCommand = JSON.parse(raw).tool_input?.command;
+  } catch {
+    return;
+  }
+  if (typeof toolCommand !== "string" || !CONTEXT_COMMAND.test(toolCommand)) return;
+  const child = spawn(cli[0], [...cli.slice(1), ...command], {
+    stdio: ["pipe", "ignore", "ignore"],
+    shell: cli[0].endsWith(".cmd"),
+    windowsHide: true,
+  });
+  await new Promise((resolve) => {
+    child.on("error", resolve).on("close", resolve);
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(raw);
+  });
+}
+
+// The namespaces the CLI keeps for itself; a provider named after one is never run.
+const RESERVED_NAMESPACES = new Set([
+  "langwatch",
+  "session",
+  "vcs",
+  "gen_ai",
+  "user",
+  "claude_code",
+  "codex",
+  "otel",
+  "service",
+  "telemetry",
+  "event",
+  "prompt",
+]);
+
+function hasAttributeProviders() {
+  const dir =
+    (process.env[ATTRIBUTE_PROVIDERS.envVar] ?? "").trim() ||
+    join(dirname(configPath()), ...ATTRIBUTE_PROVIDERS.dir);
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return false;
+  }
+  // The CLI's own test: an executable regular file named by a namespace.
+  return names.some((name) => {
+    const namespace = name.replace(/\.[^.]*$/, "");
+    if (!/^[a-z][a-z0-9_]*$/.test(namespace) || RESERVED_NAMESPACES.has(namespace)) return false;
+    try {
+      const file = join(dir, name);
+      if (!statSync(file).isFile()) return false;
+      accessSync(file, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 async function main() {
   const hook = process.argv[2];
   const command = CLI_COMMANDS[hook];
   if (!command || !CLAUDE_MARKERS.some((name) => (process.env[name] ?? "").trim())) return;
+  // Every prompt runs this hook, so with no provider installed it ends here,
+  // before the CLI is looked up or started.
+  if (hook === "session-attributes" && !hasAttributeProviders()) return;
+  // Grok runs Claude Code's plugin hooks with Claude's markers set; its own hook reports.
+  if ((process.env.GROK_HOOK_EVENT ?? "").trim()) return;
   const cli = recordedCli() ?? cliOnPath();
   if (!cli) {
     if (hook === "session-context") await notifyNotInstalled();
     return;
   }
+  if (hook === "session-end") return reportSessionEnd(cli, command);
+  if (hook === "tool-context") return reportToolContext(cli, command);
   const child = spawn(cli[0], [...cli.slice(1), ...command], {
     stdio: "inherit",
     shell: cli[0].endsWith(".cmd"),
@@ -142,6 +239,5 @@ async function main() {
 // The exit is forced rather than left to the event loop: reading stdin refs
 // that handle, and a client that never closes the pipe would otherwise keep
 // the hook alive past its answer. Everything written above is drained first.
-main()
-  .catch(() => undefined)
-  .finally(() => process.exit(0));
+await main().catch(() => undefined);
+process.exit(0);

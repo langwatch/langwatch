@@ -1,0 +1,51 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "tsBuildInfoFile": "dist/tsconfig.test.tsbuildinfo"
+  },
+  "include": [
+    "src/**/__tests__/**/*.ts",
+    "src/**/__mocks__/**/*.ts",
+    "src/**/tests/**/*.ts",
+    "src/**/*.test.ts",
+    "src/**/*.test.*.ts",
+    "src/**/*.spec.ts",
+    "src/**/*.spec.*.ts",
+    "src/**/*.stories.ts",
+    "src/**/*.stories.*.ts",
+    "src/**/*.bench.ts",
+    "src/**/*.bench.*.ts",
+    "src/**/__bench__/**/*.ts",
+    "src/**/testing.ts"
+  ],
+  "references": [
+    {
+      "path": "./tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/clickhouse-migrations/tsconfig.build.json"
+    },
+    {
+      "path": "../../dataset/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../notification/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../stored-object/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/test-harness/tsconfig.build.json"
+    },
+    {
+      "path": "../../user/process/tsconfig.build.json"
+    }
+  ],
+  "exclude": [
+    "src/__tests__/testing.ts",
+    "src/__tests__/support/trace-removal-reads-over-memory.test-fakes.ts",
+    "src/repositories/clickhouse/__tests__/stored-span-row.test-fakes.ts"
+  ]
+}

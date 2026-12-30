@@ -1,15 +1,15 @@
 import litellm
 from litellm.cost_calculator import completion_cost
-from litellm.utils import get_max_tokens
-from litellm import Choices, Message
+from langevals_core.token_budget import model_max_tokens
 from litellm.files.main import ModelResponse
 from litellm.utils import trim_messages
 from pydantic import Field
 from typing import List, Optional, Literal, cast
-import json
 
+from langevals_core.tool_calls import read_tool_call_arguments
 from langevals_core.litellm_patch import azure_api_version
 from langevals_core.base_evaluator import (
+    DEFAULT_MAX_TOKENS,
     BaseEvaluator,
     EvaluatorEntry,
     ConversationEntry,
@@ -55,7 +55,7 @@ class QueryResolutionEvaluator(
     def evaluate(
         self, entry: QueryResolutionEntry
     ) -> SingleEvaluationResult:
-        vendor, model = self.settings.model.split("/")
+        vendor, model = self.settings.model.split("/", 1)
 
         content = entry.conversation or []
         conversation = ""
@@ -70,14 +70,9 @@ class QueryResolutionEvaluator(
         litellm_model = model if vendor == "openai" else f"{vendor}/{model}"
         prompt = f"You are an accurate Query Resolution Evaluator. Your goal is to find out if all of the user querries were resolved in the conversation with the chatbot."
 
-        max_tokens_retrieved = get_max_tokens(litellm_model)
-        if max_tokens_retrieved is None:
-            raise ValueError("Model not mapped yet, cannot retrieve max tokens.")
-        llm_max_tokens: int = int(max_tokens_retrieved)
-        max_tokens = (
-            min(self.settings.max_tokens, llm_max_tokens)
-            if self.settings.max_tokens
-            else llm_max_tokens
+        max_tokens = min(
+            self.settings.max_tokens or DEFAULT_MAX_TOKENS,
+            model_max_tokens(litellm_model, default=DEFAULT_MAX_TOKENS),
         )
         messages = [
             {
@@ -135,9 +130,11 @@ class QueryResolutionEvaluator(
             },
         )
         response = cast(ModelResponse, response)
-        choice = cast(Choices, response.choices[0])
-        arguments = json.loads(
-            cast(Message, choice.message).tool_calls[0].function.arguments
+        arguments = read_tool_call_arguments(
+            response,
+            "query_resolution_evaluator",
+            required=["reasoning", "queries_total", "queries_answered"],
+            model=self.settings.model,
         )
 
         cost = completion_cost(completion_response=response, prompt=prompt)

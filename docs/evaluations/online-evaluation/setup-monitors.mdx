@@ -1,12 +1,14 @@
 ---
-title: "Online Evaluations: set up a monitor on your production traffic"
+title: "Online Evaluations: monitor your production traffic"
 sidebarTitle: Setting up Monitors
 description: Create an online evaluation that scores every incoming trace or thread with an evaluator, filter and sample the traffic it runs on, and read the results on the trace and in analytics.
 ---
 
 A monitor is an evaluator attached to your production traffic. Traces that match its preconditions and sampling rate are scored asynchronously, so the score never delays the response to your user. A Trace Level monitor scores each trace as it arrives; a Thread Level monitor waits for the thread to go idle first.
 
-This guide sets up an LLM-as-a-Judge monitor named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any evaluator, for example PII detection or jailbreak detection.
+This guide sets up an LLM-as-a-Judge monitor named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any evaluator, for example PII detection or prompt injection.
+
+To do it from the terminal or from a coding agent, see [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ## Prerequisites
 
@@ -29,35 +31,84 @@ Pick **LLM as Judge**, then **LLM-as-a-Judge Boolean Evaluator**.
 <Step title="Configure the evaluator">
 Name the evaluator, pick the judge model and write the criteria in **Prompt**, for example: the reply passes only when it answers the customer's question and stays on the topic of the customer's order. A built-in evaluator such as PII Detection shows its own options here instead, for example the entity types to flag.
 
-Under **Variables**, map the evaluator's fields to the trace. `input` maps to the trace input and `output` to the trace output by default. Click **Create Evaluator**.
+Under **Variables**, map the evaluator's fields to the trace. For an LLM-as-judge evaluator, `input` maps to **Full Trace (AI-Readable)** (`formatted_trace`) by default: every span of the trace, tool calls with their arguments and results included, so the judge can check what the agent did as well as what it replied. `output` maps to the trace output.
+
+Other evaluators map `input` to the trace input and `output` to the trace output. Click **Create Evaluator**.
+
 </Step>
 
 <Step title="Set the level, the filter and the sampling">
 Back in the **New Online Evaluation** drawer, the evaluator is selected.
 
 <Frame>
-<img src="/images/evaluations/online-evaluation-drawer.png" alt="The New Online Evaluation drawer with the evaluation level, the evaluator, the name, a precondition and the sampling rate" />
+  <img
+    src="/images/evaluations/online-evaluation-drawer.png"
+    alt="The New Online Evaluation drawer with the evaluation level, the evaluator, the name, a precondition and the sampling rate"
+  />
 </Frame>
 
-| Field | What it does |
-|-------|--------------|
-| **Evaluation Level** | **Trace Level** scores each trace on its own as it arrives. **Thread Level** scores all traces of a thread together. See [Evaluate whole threads](#evaluate-whole-threads). |
-| **Name** | The name shown in the list, on the trace and in analytics. |
-| **Preconditions** | Optional. Click **Add Precondition** to run the monitor only on traces that match. Each rule reads a field from the trace, its metadata, its spans, its topics, earlier evaluations, events or annotations, and applies **contains**, **does not contain**, **matches regex** or **is**. With no precondition, the monitor runs on every trace. |
-| **Sampling** | Optional. The share of matching traces to score, from `0.01` (1%) to `1.0` (100%). Lower it on expensive evaluators. |
+| Field                | What it does                                                                                                                                                                                                                                                                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Evaluation Level** | **Trace Level** scores each trace on its own as it arrives. **Thread Level** scores all traces of a thread together. See [Evaluate whole threads](#evaluate-whole-threads).                                                                                                                                                                     |
+| **Name**             | The name shown in the list, on the trace and in analytics.                                                                                                                                                                                                                                                                                      |
+| **Preconditions**    | Optional. Click **Add Precondition** to run the monitor only on traces that match. Each rule reads one of the [precondition fields](#precondition-fields) and applies **contains**, **does not contain**, **matches regex** or **is**. With no precondition, the monitor runs on every trace. |
+| **Sampling**         | Optional. The share of matching traces to score, from `0.01` (1%) to `1.0` (100%). Lower it on expensive evaluators.                                                                                                                                                                                                                            |
 
 Click **Create Online Evaluation**. The monitor is active as soon as it is created.
+
 </Step>
 </Steps>
+
+## Precondition fields
+
+A precondition reads one of these fields. The API refuses any other field, on create and on update, naming the precondition and the field.
+
+| Field                      | API name                    | What it reads                                                         |
+| -------------------------- | --------------------------- | --------------------------------------------------------------------- |
+| **Input**                  | `input`                     | The trace input                                                       |
+| **Output**                 | `output`                    | The trace output                                                      |
+| **Origin**                 | `traces.origin`             | Where the trace came from, such as `application`                     |
+| **Contains Error**         | `traces.error`              | Whether the trace has an error                                        |
+| **User ID**                | `metadata.user_id`          | The `user_id` metadata                                                |
+| **Thread ID**              | `metadata.thread_id`        | The `thread_id` metadata                                              |
+| **Customer ID**            | `metadata.customer_id`      | The `customer_id` metadata                                            |
+| **Label**                  | `metadata.labels`           | The trace labels                                                      |
+| **Prompt ID**              | `metadata.prompt_ids`       | The prompts the trace used                                            |
+| **Metadata**               | `metadata.value`            | One metadata value; `key` names the metadata key                      |
+| **Span Type**              | `spans.type`                | The types of the trace's spans                                        |
+| **Model**                  | `spans.model`               | The models the trace's spans called                                   |
+| **Topic**                  | `topics.topics`             | The trace topic                                                       |
+| **Subtopic**               | `topics.subtopics`          | The trace subtopic                                                    |
+| **Event**                  | `events.event_type`         | The types of the trace's events                                       |
+| **Metric**                 | `events.metrics.key`        | A metric of an event; `key` names the event type                      |
+| **Event Detail**           | `events.event_details.key`  | A detail of an event; `key` names the event type                      |
+| **Annotations**            | `annotations.hasAnnotation` | Whether the trace has an annotation; a trace is judged as it arrives, before anyone annotates it, so a monitor reads it as not annotated |
+
+A precondition cannot read earlier evaluations or the trace name.
+
+A monitor saved before these fields were checked keeps running: a **does not contain** rule with a value of 1 to 500 characters on a field outside this list, or on **Metadata**, **Metric** or **Event Detail** with no `key`, matches every trace, as it always did, and any other rule on such a field stops the monitor, with the reason shown on each skipped trace. Edit the monitor's preconditions to change either.
+
+## Traces that arrive late
+
+A trace that reaches LangWatch up to 3 days after it started is scored like any other, with the same preconditions and sampling. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
 
 ## Evaluate whole threads
 
 A trace is one request and response. A thread is the whole conversation, grouped by the `thread_id` you send in the trace metadata. Some checks only make sense on the conversation: whether the user's problem was resolved, whether the assistant stayed consistent across turns, whether the tone drifted.
 
-Pick **Thread Level** in the drawer. The evaluator's variables now map to the **Current Thread** source, whose `traces` field holds every trace in the thread with its input and output.
+Pick **Thread Level** in the drawer. The evaluator's variables now map to the **Current Thread** source. An LLM-as-judge evaluator's `input` maps to **Full Thread (AI-Readable)** by default; other evaluators map it to the `traces` field, which holds every trace in the thread with its input and output.
+
+The **Full Thread (AI-Readable)** field (`formatted_traces`) holds the thread as one text: each turn once, with the agent's work between the user message and the reply (model calls with token counts, tool calls with their arguments and results, retrievals). It is the same rendering as the [`llm_readable_thread`](/api-reference/query/extraction-functions#which-thread-function-to-use) query function.
+
+The thread is rendered under half of the evaluator's max tokens setting: 64,000 tokens at the default of 128,000, less when the judge model's context window is smaller. A long thread shortens every turn before it drops one.
+
+An LLM-as-judge evaluator always runs on long content. When the text is still longer than the evaluator's max tokens setting or the model's context window, the judge reads its opening and its ending with a marker naming how many tokens were left out of the middle, and the result details say so.
 
 <Frame>
-<img src="/images/evaluations/online-evaluation-thread-level.png" alt="The drawer with Thread Level selected and the Thread Idle Time select" />
+  <img
+    src="/images/evaluations/online-evaluation-thread-level.png"
+    alt="The drawer with Thread Level selected and the Thread Idle Time select"
+  />
 </Frame>
 
 **Thread Idle Time** sets how long the monitor waits after the last message before it scores the thread, from 1 to 30 minutes, 5 minutes by default. Without it the thread would be scored again on every new message. Pick **Disabled - evaluate on every trace** to score after each message anyway.
@@ -67,19 +118,42 @@ Pick **Thread Level** in the drawer. The evaluator's variables now map to the **
 On a trace, the **Evals** section of the trace drawer lists each monitor that ran with its verdict, score and the reason it returned, and the header shows an **Eval** chip per monitor. The trace table has an **Evals** column too, so you can filter and sort the [Trace Explorer](https://app.langwatch.ai/@project/traces) by the monitor's result.
 
 <Frame>
-<img src="/images/evaluations/trace-evals.png" alt="The Evals section of a trace drawer with the Off-topic reply verdict" />
+  <img
+    src="/images/evaluations/trace-evals.png"
+    alt="The Evals section of a trace drawer with the Off-topic reply verdict"
+  />
 </Frame>
 
 The [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) list shows every monitor with its mode, its status and **Performance, last 7 days**: the pass rate or the average score with a trend against the previous week.
 
 <Frame>
-<img src="/images/evaluations/online-evaluations-list.png" alt="The Online Evaluations list with the active Off-topic reply monitor and its 7 day pass rate" />
+  <img
+    src="/images/evaluations/online-evaluations-list.png"
+    alt="The Online Evaluations list with the active Off-topic reply monitor and its 7 day pass rate"
+  />
 </Frame>
+
+### Filter traces by result
+
+In the Trace Explorer filter sidebar, open **Evaluator** and pick the monitor. Its verdicts (pass, fail, error, skipped) and its labels show under it with their counts, and a score evaluator gets a score range. Click a verdict once to keep only those traces, and again to leave them out.
+
+You can type the same filters in the search bar. Each condition in brackets applies to that monitor's own result:
+
+```text
+(evaluator:<monitor id> AND evaluatorVerdict:fail)
+(evaluator:<monitor id> AND evaluatorScore:>=0.5)
+(evaluator:<id A> AND evaluatorVerdict:pass) AND (evaluator:<id B> AND evaluatorVerdict:fail)
+```
+
+On a monitor's **Results** tab, **View traces** and **View failed traces** open the same filters over the window you are looking at, and clicking a point on the chart opens the traces of that hour, day or week. A conversation evaluation starts the explorer one quiet period and an hour earlier, and a batch evaluation one batch span earlier, so the conversations and traces it judged are inside the window.
 
 **View analytics** in the row menu opens the evaluations analytics page. At the top, **Overall Health** counts the evaluation runs and **Pass / Fail Trend** plots them over time across every monitor. Below, each monitor has a pass and fail share, a bar chart of passed and failed evaluations per day and a **Pass Rate Trend** line. A score evaluator shows its average score instead of a pass rate.
 
 <Frame>
-<img src="/images/evaluations/online-evaluation-analytics.png" alt="The evaluations analytics page with the Off-topic reply monitor: the pass and fail share, the passed and failed evaluations per day and the Pass Rate Trend" />
+  <img
+    src="/images/evaluations/online-evaluation-analytics.png"
+    alt="The evaluations analytics page with the Off-topic reply monitor: the pass and fail share, the passed and failed evaluations per day and the Pass Rate Trend"
+  />
 </Frame>
 
 ## Pause, edit and remove a monitor

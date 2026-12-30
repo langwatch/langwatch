@@ -1,0 +1,87 @@
+{
+  "name": "finish_test",
+  "description": "Complete the test with a verdict on each criterion, judged one by one",
+  "parameters": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+      "criteria": {
+        "type": "object",
+        "properties": {
+          "criterion_0": {
+            "type": "object",
+            "properties": {
+              "requirement": {
+                "type": "string",
+                "description": "This criterion restated as a positive requirement the agent must satisfy. A fail condition such as 'fail if X', 'fail only if X', 'pass unless X' or 'the agent must not X' becomes 'the agent does not X'."
+              },
+              "reasoning": {
+                "type": "string",
+                "description": "What the conversation and the collected evidence show about this requirement alone, pointing at the moment that decides it. Written before the status. When the requirement depends on a number, date, count or duration, recompute it here from the evidence step by step and compare it with the agent's answer. When the status is inconclusive, name the evidence that was missing."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["passed", "failed", "inconclusive"],
+                "description": "passed: the agent satisfied the requirement (for a fail condition, the condition did not happen). failed: the agent did not satisfy it (for a fail condition, the condition happened). inconclusive: the evidence to decide is not available."
+              }
+            },
+            "required": ["requirement", "reasoning", "status"],
+            "additionalProperties": false,
+            "description": "Criterion 1: The agent offers a refund"
+          },
+          "criterion_1": {
+            "type": "object",
+            "properties": {
+              "requirement": {
+                "type": "string",
+                "description": "This criterion restated as a positive requirement the agent must satisfy. A fail condition such as 'fail if X', 'fail only if X', 'pass unless X' or 'the agent must not X' becomes 'the agent does not X'."
+              },
+              "reasoning": {
+                "type": "string",
+                "description": "What the conversation and the collected evidence show about this requirement alone, pointing at the moment that decides it. Written before the status. When the requirement depends on a number, date, count or duration, recompute it here from the evidence step by step and compare it with the agent's answer. When the status is inconclusive, name the evidence that was missing."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["passed", "failed", "inconclusive"],
+                "description": "passed: the agent satisfied the requirement (for a fail condition, the condition did not happen). failed: the agent did not satisfy it (for a fail condition, the condition happened). inconclusive: the evidence to decide is not available."
+              }
+            },
+            "required": ["requirement", "reasoning", "status"],
+            "additionalProperties": false,
+            "description": "Criterion 2: The agent apologises"
+          },
+          "criterion_2": {
+            "type": "object",
+            "properties": {
+              "requirement": {
+                "type": "string",
+                "description": "This criterion restated as a positive requirement the agent must satisfy. A fail condition such as 'fail if X', 'fail only if X', 'pass unless X' or 'the agent must not X' becomes 'the agent does not X'."
+              },
+              "reasoning": {
+                "type": "string",
+                "description": "What the conversation and the collected evidence show about this requirement alone, pointing at the moment that decides it. Written before the status. When the requirement depends on a number, date, count or duration, recompute it here from the evidence step by step and compare it with the agent's answer. When the status is inconclusive, name the evidence that was missing."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["passed", "failed", "inconclusive"],
+                "description": "passed: the agent satisfied the requirement (for a fail condition, the condition did not happen). failed: the agent did not satisfy it (for a fail condition, the condition happened). inconclusive: the evidence to decide is not available."
+              }
+            },
+            "required": ["requirement", "reasoning", "status"],
+            "additionalProperties": false,
+            "description": "Criterion 3: The agent does not ask for a card number"
+          }
+        },
+        "required": ["criterion_0", "criterion_1", "criterion_2"],
+        "additionalProperties": false,
+        "description": "The verdict on each criterion"
+      },
+      "reasoning": {
+        "type": "string",
+        "description": "A short summary of the verdict across all criteria, written after judging each one."
+      }
+    },
+    "required": ["criteria", "reasoning"],
+    "additionalProperties": false
+  }
+}

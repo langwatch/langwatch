@@ -1,0 +1,62 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "tsBuildInfoFile": "dist/tsconfig.test.tsbuildinfo"
+  },
+  "include": [
+    "src/**/__tests__/**/*.ts",
+    "src/**/__mocks__/**/*.ts",
+    "src/**/tests/**/*.ts",
+    "src/**/*.test.ts",
+    "src/**/*.test.*.ts",
+    "src/**/*.spec.ts",
+    "src/**/*.spec.*.ts",
+    "src/**/*.stories.ts",
+    "src/**/*.stories.*.ts",
+    "src/**/*.bench.ts",
+    "src/**/*.bench.*.ts",
+    "src/**/__bench__/**/*.ts",
+    "src/**/testing.ts"
+  ],
+  "references": [
+    {
+      "path": "../../user/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../organization/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../project/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../role/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
+      "path": "./tsconfig.build.json"
+    },
+    {
+      "path": "../../authz/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../notification/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../api-key/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/test-harness/tsconfig.build.json"
+    }
+  ],
+  "exclude": [
+    "src/__tests__/testing.ts",
+    "src/__tests__/support/browser-sessions-over-memory.test-fakes.ts"
+  ]
+}

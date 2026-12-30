@@ -23,12 +23,44 @@ type Bundle struct {
 	// ExpiresAt is when this bundle's JWT expires (for cache refresh).
 	ExpiresAt time.Time
 
+	// ConnectServices lists the hosted services the license behind this bundle
+	// is entitled to, from the resolve-key answer's connect_services claim.
+	//
+	// Non-nil ONLY when the presented credential was a license token, which is
+	// what tells a connected install's traffic apart from an ordinary virtual
+	// key's: a license entitled to nothing decodes to an empty non-nil slice,
+	// a virtual key leaves the claim absent and the field nil. An entitlement
+	// check therefore asks "is this non-nil" first and never refuses a key the
+	// registry knows nothing about.
+	ConnectServices []string
+
 	// VirtualKeyExpiresAt is the terminal validity instant of the KEY itself,
 	// from the vk_expires_at claim. Unlike ExpiresAt, which is a refresh
 	// boundary a grace window may be built on, nothing extends this one: past
 	// it the key is finished and the request is refused. The zero value means
 	// the key has no expiration date and never runs out.
 	VirtualKeyExpiresAt time.Time
+
+	// SecretValidUntil is the end of the rotation grace when the presented
+	// credential is a rotated key's previous secret, from the
+	// secret_valid_until claim; zero otherwise. Only a new token sets it: a
+	// config refresh describes the key, not the secret, and leaves it as is.
+	SecretValidUntil time.Time
+
+	// LangWatchModelsOnly marks a bundle resolved from a LangWatch key, from
+	// the langwatch_models_only claim: it reaches LangWatch's own models only.
+	LangWatchModelsOnly bool
+}
+
+// ServesUntil is the instant this bundle stops being servable from cache: the
+// earlier of the key's own expiration date and the presented secret's grace
+// end. The zero value means neither applies.
+func (b *Bundle) ServesUntil() time.Time {
+	until := b.VirtualKeyExpiresAt
+	if !b.SecretValidUntil.IsZero() && (until.IsZero() || b.SecretValidUntil.Before(until)) {
+		until = b.SecretValidUntil
+	}
+	return until
 }
 
 // KeyExpired reports whether the virtual key's own expiration date has passed
@@ -42,11 +74,42 @@ func (b *Bundle) KeyExpired(now time.Time) bool {
 	return !b.VirtualKeyExpiresAt.IsZero() && !now.Before(b.VirtualKeyExpiresAt)
 }
 
+// SecretEnded reports whether the presented secret's rotation grace has ended
+// at instant now. The key itself may still serve its current secret, so an
+// ended secret is an unknown credential, not an expired key.
+func (b *Bundle) SecretEnded(now time.Time) bool {
+	return !b.SecretValidUntil.IsZero() && !now.Before(b.SecretValidUntil)
+}
+
+// ConnectServiceManagedModels is the entitlement a license needs before its
+// traffic may reach the platform's own models. Spelled the way the license
+// registry, the install's opt-in and the hosted routes all spell it.
+const ConnectServiceManagedModels = "managed_models"
+
+// LicenseCredential reports whether this bundle was resolved from a license
+// token rather than from a virtual key.
+func (b *Bundle) LicenseCredential() bool {
+	return b.ConnectServices != nil
+}
+
+// EntitledToConnectService reports whether the license behind this bundle
+// includes one hosted service. A bundle that is not a license credential is
+// entitled to nothing: the caller asks LicenseCredential first.
+func (b *Bundle) EntitledToConnectService(service string) bool {
+	return slices.Contains(b.ConnectServices, service)
+}
+
 // BundleConfig holds the policy knobs configured per virtual key.
 type BundleConfig struct {
 	// Credentials is the ordered fallback chain of provider credentials.
 	// Populated from the config endpoint so they travel with policy config.
 	Credentials []Credential
+
+	// PrivateEndpoints are the private endpoint bindings of the key's
+	// organization (ADR-203), from the config endpoint's private_endpoints.
+	// Decode also stamps them onto every credential above, which is how they
+	// reach the provider router on each request. Empty keeps today's rules.
+	PrivateEndpoints []PrivateEndpoint
 
 	// ModelAliases maps friendly names to canonical provider/model pairs.
 	ModelAliases map[string]ModelAlias
@@ -72,6 +135,10 @@ type BundleConfig struct {
 	// CacheRules lists priority-ordered cache control rules.
 	CacheRules []CacheRule
 
+	// A2ATargets lists the agents this key may reach through /a2a/{target},
+	// project-scoped entries already preferred over org-wide ones of the same name.
+	A2ATargets []A2ATarget
+
 	// TraceProjectID is the project customer traces are EXPORTED to. It is NOT
 	// necessarily the VK's own project: the control plane stores a destination on
 	// the key when it is created, and a key shared across a team or organization
@@ -95,6 +162,11 @@ type BundleConfig struct {
 	// non-skip, the customer trace bridge emits a SECOND gen_ai span into the
 	// mirror project at the tier's fidelity (see pkg/customertracebridge).
 	MirrorTier string
+
+	// TraceContent is the key's trace content setting ("content" |
+	// "structural" | ""), materialized from its config by the control plane.
+	// Structural leaves the message bodies off its spans; empty reads as content.
+	TraceContent string
 
 	// VKDisplayPrefix is the VK's public display prefix (e.g. "vk-lw-…").
 	// Carried so rule matchers can target VKs by prefix without leaking the
@@ -137,6 +209,10 @@ type BundleConfig struct {
 	// only to name the routing-exclusion reason. Empty when the key is not on a
 	// routing policy.
 	RoutingPolicyName string
+
+	// HostedModels lists the LangWatch models a LangWatch key may call, from
+	// the config payload's hosted_models.
+	HostedModels []HostedModel
 }
 
 // ExcludedModelProvider is a ModelProvider row the control plane dropped from a
@@ -240,6 +316,23 @@ func (c BundleConfig) ReadSpelling(spelling string) ResolvedModel {
 	}
 
 	return ResolvedModel{ModelID: spelling, Source: ModelSourceImplicit}
+}
+
+// ReadName reads the model a request names: the target of the key's alias
+// when the name is one, else the spelling itself. The resolver and the routes
+// that pick a lane before it read names this way, so an alias and its target
+// are never told apart.
+func (c BundleConfig) ReadName(name string) ResolvedModel {
+	alias, ok := c.ModelAliases[name]
+	if !ok {
+		return c.ReadSpelling(name)
+	}
+	resolved := ResolvedModel{ModelID: alias.Model, ProviderID: alias.ProviderID}
+	if alias.ProviderID == "" {
+		resolved = c.ReadSpelling(alias.Model)
+	}
+	resolved.Source = ModelSourceAlias
+	return resolved
 }
 
 // RoutingHandles lists the handles of the key's dispatchable credentials,
@@ -355,6 +448,11 @@ type ConfigFetchResult struct {
 	// read as "this key never expires": a refresh against an older control
 	// plane would then lift the cap off a key whose own token says it expires.
 	VirtualKeyExpiryKnown bool
+
+	// KeyInactive is set when the response says the key is revoked or
+	// disabled. The request path learns that from the key resolution; a
+	// holder that only re-reads config by id learns it here.
+	KeyInactive bool
 }
 
 // Routing modes carried on the bundle wire (contract §4.2 routing_mode).
@@ -500,6 +598,9 @@ type GuardrailsConfig struct {
 	StreamChunk      []GuardrailEntry
 	RequestFailOpen  bool
 	ResponseFailOpen bool
+	// ResponseReadsRequest is set when a response guardrail reads the request
+	// too. The request is sent again only then: it can be a whole conversation.
+	ResponseReadsRequest bool
 }
 
 // GuardrailEntry identifies a single guardrail policy.
@@ -511,6 +612,21 @@ type GuardrailEntry struct {
 // HasAny reports whether any guardrails are configured.
 func (g GuardrailsConfig) HasAny() bool {
 	return len(g.Pre) > 0 || len(g.Post) > 0 || len(g.StreamChunk) > 0
+}
+
+// NotAppliedTo names why these guardrails do not run on a request of type t,
+// or "" when they run or there are none. The reason is what the caller reads
+// in X-LangWatch-Guardrails-Not-Applied and on the request's span.
+func (g GuardrailsConfig) NotAppliedTo(t RequestType) string {
+	if !g.HasAny() {
+		return ""
+	}
+	// A voice session carries a session declaration, not a prompt, and its
+	// conversation is audio no guardrail can judge (ADR-097).
+	if t == RequestTypeRealtimeSession {
+		return "realtime_session"
+	}
+	return ""
 }
 
 // IDs returns the guardrail IDs for the given direction.

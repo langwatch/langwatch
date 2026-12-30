@@ -5,7 +5,10 @@ import {
   redactSessionJsonl,
   truncateJsonlToByteBudget,
 } from "@langwatch/redaction";
-import { getConfig } from "../config.js";
+
+import { getConfig } from "../config.ts";
+import { LANGWATCH_API_VERSION } from "../langwatch-api.ts";
+import { fetchKeepingKeyOnOrigin, RedirectRefusedError } from "../redirect-safe-fetch.ts";
 
 /** Transcripts are capped after redaction; oldest lines are dropped first. */
 const MAX_SESSION_BYTES = 8 * 1024 * 1024;
@@ -68,17 +71,17 @@ function redactReport(params: ReportIssueParams): RedactedReport {
   };
 }
 
-async function deliverReport(
-  report: RedactedReport,
-  params: ReportIssueParams,
-): Promise<string> {
+async function deliverReport(report: RedactedReport, params: ReportIssueParams): Promise<string> {
   const config = getConfig();
   const endpoint = config.endpoint.replace(/\/+$/, "");
 
-  const response = await fetch(`${endpoint}/api/bug-reports`, {
+  const delivery = fetchKeepingKeyOnOrigin({
+    url: `${endpoint}/api/v1/bug-reports`,
+    crossOrigin: "refuse",
     method: "POST",
     headers: {
       "content-type": "application/json",
+      "x-api-version": LANGWATCH_API_VERSION,
       ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
     },
     body: JSON.stringify({
@@ -93,7 +96,9 @@ async function deliverReport(
       ...(params.contact_email ? { contactEmail: params.contact_email } : {}),
     }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  }).catch(() => {
+  });
+  const { response } = await delivery.catch((error: unknown) => {
+    if (error instanceof RedirectRefusedError) throw error;
     throw new Error(
       `Could not reach ${endpoint} to deliver the report. Retry in a moment; if it ` +
         "keeps failing, email support@langwatch.ai with the same content.",
@@ -117,9 +122,7 @@ async function deliverReport(
  * an API key: the reporter may be struggling precisely because setup failed.
  * When a key is configured it only links the report to the project.
  */
-export async function handleReportIssue(
-  params: ReportIssueParams,
-): Promise<string> {
+export async function handleReportIssue(params: ReportIssueParams): Promise<string> {
   if (!params.user_approved) {
     throw new Error(
       "This sends a report to the LangWatch team, so the user must approve it first. " +

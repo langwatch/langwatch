@@ -21,6 +21,13 @@ Feature: Billing spend events, one durable record per gateway request
       And its attribution is already resolved
 
     @unit
+    Scenario: A request that names no model opens no spend record
+      Given a request whose body names no model
+      When it enters the gateway pipeline
+      Then no admit or fail command is emitted
+      And the caller is answered with the missing-model error
+
+    @unit
     Scenario: A gateway rejection admits and fails with its own taxonomy token
       Given a request a budget or guardrail rejects
       When the gateway refuses it
@@ -207,8 +214,40 @@ Feature: Billing spend events, one durable record per gateway request
     Scenario: A worker without the spend pipeline refuses the command instead of acknowledging it
       Given a worker whose build does not register the gateway spend pipeline
       When a confirm command for that pipeline reaches it
-      Then the command is rejected so another worker retries it
-      And the rejection names the gateway request at error level
+      Then the command is rejected so another worker runs it
+      And the rejection names the gateway request at warn level
+
+    # The same rule one tier earlier. The API process is where the drained
+    # batch arrives, and it can only queue a command on a pipeline it has
+    # registered. A door that answered 200 without one would let the drainer
+    # delete the spool segment that held the only copy of the charge.
+
+    @integration
+    Scenario: The ingest door accepts a drained batch and prices it on the way in
+      Given a process that registered the gateway spend pipeline
+      When a signed batch of outcomes reaches the ingest door
+      Then every record is accepted and queued under its own command
+      And the queued outcome carries a cost the wire never sent
+
+    @integration
+    Scenario: A process that registered no spend pipeline refuses the whole batch
+      Given a process with no gateway spend registration
+      When a signed batch of outcomes reaches the ingest door
+      Then the batch is refused with the code the gateway's drainer spools against
+      And nothing is acknowledged, so the spool segment is kept
+
+    # Registering the definition is not the same decision as running it. The
+    # pipeline mounts process managers that write budgets and ship a
+    # customer's webhooks, and those belong to the process that claims the
+    # shared queue; a tier that produced onto the queue and also drained it
+    # would be doing the worker's work inside a web request.
+
+    @unit
+    Scenario: The tier that ingests registers the pipeline as a producer only
+      Given the process that serves the ingest door
+      When it registers the gateway spend pipeline
+      Then it registers the same pipeline, aggregate and commands the worker does
+      And it mounts none of that pipeline's process managers
 
   Rule: Attribution the gateway cannot see is resolved once, at ingest
 
@@ -304,6 +343,34 @@ Feature: Billing spend events, one durable record per gateway request
       Then the status stays confirmed and the attribution fills in
 
     @unit
+    Scenario: An outcome that arrives before its admission takes the time the request started
+      Given an outcome that states when its request was admitted and no admission yet
+      When it folds
+      Then the record is dated at the admission, not at the outcome
+
+    @unit
+    Scenario: Usage reports of a realtime session are dated at the start of the session
+      Given a realtime session whose usage reports have no admission of their own
+      When two reports sent at different times fold
+      Then both records are dated at the time the session was opened
+
+    @unit
+    Scenario: A later admission does not move the time of a stored record
+      Given an outcome that does not state when its request was admitted
+      When the admission folds afterwards
+      Then the record keeps the time it was stored with
+      # The table is partitioned by month. A time that moves across a month end leaves a
+      # second copy in the other month, and ClickHouse never merges the two.
+
+    @integration
+    Scenario: A request across a month end counts in one month
+      Given a request that starts before a UTC month end and ends after it
+      And its outcome is stored before its admission
+      When its admission is stored too
+      Then the spend record has one row
+      And its cost is in the month the request started, and not in the next one
+
+    @unit
     Scenario: An outcome states the attribution its admission has not delivered
       Given an outcome that carries its own attribution and no admission yet
       When it folds
@@ -359,7 +426,7 @@ Feature: Billing spend events, one durable record per gateway request
     Scenario: A confirmation carries the attribution its admission carried
       Given a gateway request admitted against an organization and virtual key
       When the gateway emits its confirmation
-      Then the confirmation states the same organization, key, end user and trace
+      Then the confirmation states the same organization, key and end user
 
     @unit
     Scenario: A failure carries the attribution its admission carried
@@ -372,6 +439,34 @@ Feature: Billing spend events, one durable record per gateway request
       Given a request whose end user was resolved at admission
       When the outcome is built after the body was materialized
       Then it states the end user the admission stated
+
+    # The record opens before the request's trace does. The gateway's own trace
+    # is never named: the project cannot open it.
+    @unit
+    Scenario: A spend record names the trace the request landed in
+      Given a caller that sent no traceparent
+      When its request is answered, or fails at the provider
+      Then the admission names no trace
+      And the outcome names the trace the project sees the request in
+
+    @unit
+    Scenario: A refused request names no trace and is recorded as before
+      Given a caller that sent no traceparent
+      When a budget refuses its request
+      Then no trace is written for it and its spend record names none
+      And it is admitted once and fails once, with no usage
+
+    @unit
+    Scenario: A session mint's open record names the trace it was minted in
+      Given a caller that sent no traceparent
+      When it mints a realtime session
+      Then the admission names the trace of the mint
+
+    @unit
+    Scenario: A caller's own trace is named from the admission on
+      Given a caller that sent a traceparent
+      When its request is answered
+      Then the admission and the outcome name the caller's trace
 
     @integration
     Scenario: Ingest joins the control-plane attribution onto outcomes too
@@ -496,6 +591,13 @@ Feature: Billing spend events, one durable record per gateway request
       Given more open admissions than one sweep may settle
       When the sweeper reads the open admissions
       Then it receives the cap's worth, oldest first, and the newest is left for the next sweep
+
+    @integration
+    Scenario: Admissions a moved organization left behind do not use up the sweep's cap
+      Given an organization that moved to another ClickHouse server left more open admissions behind than one sweep may settle
+      And another organization's later admission is open on the same server
+      When the sweeper reads that server's open admissions
+      Then it receives the later admission
 
   Rule: Replay re-delivers, the consumer's dedup decides
 

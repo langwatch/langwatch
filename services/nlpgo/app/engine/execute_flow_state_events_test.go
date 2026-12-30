@@ -166,7 +166,8 @@ func TestExecuteStream_ExecuteComponentDoesNotEmitWorkflowStateEvents(t *testing
 // for long evaluations (mirrors Python's EvaluationReporting.evaluate_
 // and_report → queue.put_nowait per row).
 func TestExecuteStream_EvaluationEmitsEvaluationStateEvents(t *testing.T) {
-	eng := New(Options{})
+	results := (&batchRecorder{}).serve(t)
+	eng := New(Options{LangWatchBaseURL: results.URL})
 	wf := &dsl.Workflow{
 		WorkflowID: "wf_eval",
 		APIKey:     "k",

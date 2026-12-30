@@ -4,22 +4,24 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
-from attrs import field as _attrs_field
 
 from ..models.patch_api_triggers_by_id_response_200_action import PatchApiTriggersByIdResponse200Action
-from ..models.patch_api_triggers_by_id_response_200_alert_type_type_1 import (
-    PatchApiTriggersByIdResponse200AlertTypeType1,
+from ..models.patch_api_triggers_by_id_response_200_alert_type_type_0 import (
+    PatchApiTriggersByIdResponse200AlertTypeType0,
 )
-from ..models.patch_api_triggers_by_id_response_200_alert_type_type_2_type_1 import (
-    PatchApiTriggersByIdResponse200AlertTypeType2Type1,
-)
-from ..models.patch_api_triggers_by_id_response_200_alert_type_type_3_type_1 import (
-    PatchApiTriggersByIdResponse200AlertTypeType3Type1,
-)
+from ..models.patch_api_triggers_by_id_response_200_kind import PatchApiTriggersByIdResponse200Kind
 
 if TYPE_CHECKING:
     from ..models.patch_api_triggers_by_id_response_200_action_params import PatchApiTriggersByIdResponse200ActionParams
     from ..models.patch_api_triggers_by_id_response_200_filters import PatchApiTriggersByIdResponse200Filters
+    from ..models.patch_api_triggers_by_id_response_200_graph_alert_type_0 import (
+        PatchApiTriggersByIdResponse200GraphAlertType0,
+    )
+    from ..models.patch_api_triggers_by_id_response_200_report_type_0 import PatchApiTriggersByIdResponse200ReportType0
+    from ..models.patch_api_triggers_by_id_response_200_templates import PatchApiTriggersByIdResponse200Templates
+    from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0 import (
+        PatchApiTriggersByIdResponse200ValueAlertType0,
+    )
 
 
 T = TypeVar("T", bound="PatchApiTriggersByIdResponse200")
@@ -32,12 +34,35 @@ class PatchApiTriggersByIdResponse200:
         id (str):
         name (str):
         action (PatchApiTriggersByIdResponse200Action):
-        action_params (PatchApiTriggersByIdResponse200ActionParams):
+        action_params (PatchApiTriggersByIdResponse200ActionParams): Where this automation delivers, with every
+            credential value replaced by the `[redacted]` placeholder. Which channel is configured, which destination is set
+            and which header names are in play all survive; the values never leave; a Slack automation names its connection
+            by `slackIntegrationId` and carries no secret. Sending the placeholder back on an update keeps the stored value.
+            The rule this automation fires by is not here: it is stated in `graphAlert` or `report`, and sending it in this
+            field is refused.
+        graph_alert (None | PatchApiTriggersByIdResponse200GraphAlertType0): The rule an alert fires by. Null for
+            anything that is not one.
+        report (None | PatchApiTriggersByIdResponse200ReportType0): What a report renders and when. Null for anything
+            else.
+        value_alert (None | PatchApiTriggersByIdResponse200ValueAlertType0): The rule an alert on a query's value fires
+            by. Null for anything else.
         filters (PatchApiTriggersByIdResponse200Filters):
+        filter_query (None | str):
+        query (None | str): The LangWatchQL statement this automation matches by.
+        monitor_id (None | str): The online evaluation it follows up on.
+        paused_with_evaluation (bool): True while the online evaluation it follows up on is paused, by hand, by its
+            error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap,
+            since it reports the window the cap stopped. Derived, never written.
+        kind (PatchApiTriggersByIdResponse200Kind): What this automation is about: matching traces, a metric crossing a
+            threshold, or a schedule.
+        custom_graph_id (None | str):
+        notification_cadence (None | str):
+        trace_debounce_ms (float | None):
+        templates (PatchApiTriggersByIdResponse200Templates): The Liquid templates this automation's message is rendered
+            from. Absent fields render the LangWatch default for the channel.
         active (bool):
         message (None | str):
-        alert_type (None | PatchApiTriggersByIdResponse200AlertTypeType1 |
-            PatchApiTriggersByIdResponse200AlertTypeType2Type1 | PatchApiTriggersByIdResponse200AlertTypeType3Type1):
+        alert_type (None | PatchApiTriggersByIdResponse200AlertTypeType0):
         created_at (str):
         updated_at (str):
         platform_url (str):
@@ -47,21 +72,37 @@ class PatchApiTriggersByIdResponse200:
     name: str
     action: PatchApiTriggersByIdResponse200Action
     action_params: PatchApiTriggersByIdResponse200ActionParams
+    graph_alert: None | PatchApiTriggersByIdResponse200GraphAlertType0
+    report: None | PatchApiTriggersByIdResponse200ReportType0
+    value_alert: None | PatchApiTriggersByIdResponse200ValueAlertType0
     filters: PatchApiTriggersByIdResponse200Filters
+    filter_query: None | str
+    query: None | str
+    monitor_id: None | str
+    paused_with_evaluation: bool
+    kind: PatchApiTriggersByIdResponse200Kind
+    custom_graph_id: None | str
+    notification_cadence: None | str
+    trace_debounce_ms: float | None
+    templates: PatchApiTriggersByIdResponse200Templates
     active: bool
     message: None | str
-    alert_type: (
-        None
-        | PatchApiTriggersByIdResponse200AlertTypeType1
-        | PatchApiTriggersByIdResponse200AlertTypeType2Type1
-        | PatchApiTriggersByIdResponse200AlertTypeType3Type1
-    )
+    alert_type: None | PatchApiTriggersByIdResponse200AlertTypeType0
     created_at: str
     updated_at: str
     platform_url: str
-    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.patch_api_triggers_by_id_response_200_graph_alert_type_0 import (
+            PatchApiTriggersByIdResponse200GraphAlertType0,
+        )
+        from ..models.patch_api_triggers_by_id_response_200_report_type_0 import (
+            PatchApiTriggersByIdResponse200ReportType0,
+        )
+        from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0 import (
+            PatchApiTriggersByIdResponse200ValueAlertType0,
+        )
+
         id = self.id
 
         name = self.name
@@ -70,7 +111,49 @@ class PatchApiTriggersByIdResponse200:
 
         action_params = self.action_params.to_dict()
 
+        graph_alert: dict[str, Any] | None
+        if isinstance(self.graph_alert, PatchApiTriggersByIdResponse200GraphAlertType0):
+            graph_alert = self.graph_alert.to_dict()
+        else:
+            graph_alert = self.graph_alert
+
+        report: dict[str, Any] | None
+        if isinstance(self.report, PatchApiTriggersByIdResponse200ReportType0):
+            report = self.report.to_dict()
+        else:
+            report = self.report
+
+        value_alert: dict[str, Any] | None
+        if isinstance(self.value_alert, PatchApiTriggersByIdResponse200ValueAlertType0):
+            value_alert = self.value_alert.to_dict()
+        else:
+            value_alert = self.value_alert
+
         filters = self.filters.to_dict()
+
+        filter_query: None | str
+        filter_query = self.filter_query
+
+        query: None | str
+        query = self.query
+
+        monitor_id: None | str
+        monitor_id = self.monitor_id
+
+        paused_with_evaluation = self.paused_with_evaluation
+
+        kind = self.kind.value
+
+        custom_graph_id: None | str
+        custom_graph_id = self.custom_graph_id
+
+        notification_cadence: None | str
+        notification_cadence = self.notification_cadence
+
+        trace_debounce_ms: float | None
+        trace_debounce_ms = self.trace_debounce_ms
+
+        templates = self.templates.to_dict()
 
         active = self.active
 
@@ -78,11 +161,7 @@ class PatchApiTriggersByIdResponse200:
         message = self.message
 
         alert_type: None | str
-        if isinstance(self.alert_type, PatchApiTriggersByIdResponse200AlertTypeType1):
-            alert_type = self.alert_type.value
-        elif isinstance(self.alert_type, PatchApiTriggersByIdResponse200AlertTypeType2Type1):
-            alert_type = self.alert_type.value
-        elif isinstance(self.alert_type, PatchApiTriggersByIdResponse200AlertTypeType3Type1):
+        if isinstance(self.alert_type, PatchApiTriggersByIdResponse200AlertTypeType0):
             alert_type = self.alert_type.value
         else:
             alert_type = self.alert_type
@@ -94,14 +173,26 @@ class PatchApiTriggersByIdResponse200:
         platform_url = self.platform_url
 
         field_dict: dict[str, Any] = {}
-        field_dict.update(self.additional_properties)
+
         field_dict.update(
             {
                 "id": id,
                 "name": name,
                 "action": action,
                 "actionParams": action_params,
+                "graphAlert": graph_alert,
+                "report": report,
+                "valueAlert": value_alert,
                 "filters": filters,
+                "filterQuery": filter_query,
+                "query": query,
+                "monitorId": monitor_id,
+                "pausedWithEvaluation": paused_with_evaluation,
+                "kind": kind,
+                "customGraphId": custom_graph_id,
+                "notificationCadence": notification_cadence,
+                "traceDebounceMs": trace_debounce_ms,
+                "templates": templates,
                 "active": active,
                 "message": message,
                 "alertType": alert_type,
@@ -119,6 +210,16 @@ class PatchApiTriggersByIdResponse200:
             PatchApiTriggersByIdResponse200ActionParams,
         )
         from ..models.patch_api_triggers_by_id_response_200_filters import PatchApiTriggersByIdResponse200Filters
+        from ..models.patch_api_triggers_by_id_response_200_graph_alert_type_0 import (
+            PatchApiTriggersByIdResponse200GraphAlertType0,
+        )
+        from ..models.patch_api_triggers_by_id_response_200_report_type_0 import (
+            PatchApiTriggersByIdResponse200ReportType0,
+        )
+        from ..models.patch_api_triggers_by_id_response_200_templates import PatchApiTriggersByIdResponse200Templates
+        from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0 import (
+            PatchApiTriggersByIdResponse200ValueAlertType0,
+        )
 
         d = dict(src_dict)
         id = d.pop("id")
@@ -129,7 +230,100 @@ class PatchApiTriggersByIdResponse200:
 
         action_params = PatchApiTriggersByIdResponse200ActionParams.from_dict(d.pop("actionParams"))
 
+        def _parse_graph_alert(data: object) -> None | PatchApiTriggersByIdResponse200GraphAlertType0:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                graph_alert_type_0 = PatchApiTriggersByIdResponse200GraphAlertType0.from_dict(data)
+
+                return graph_alert_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PatchApiTriggersByIdResponse200GraphAlertType0, data)
+
+        graph_alert = _parse_graph_alert(d.pop("graphAlert"))
+
+        def _parse_report(data: object) -> None | PatchApiTriggersByIdResponse200ReportType0:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                report_type_0 = PatchApiTriggersByIdResponse200ReportType0.from_dict(data)
+
+                return report_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PatchApiTriggersByIdResponse200ReportType0, data)
+
+        report = _parse_report(d.pop("report"))
+
+        def _parse_value_alert(data: object) -> None | PatchApiTriggersByIdResponse200ValueAlertType0:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                value_alert_type_0 = PatchApiTriggersByIdResponse200ValueAlertType0.from_dict(data)
+
+                return value_alert_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PatchApiTriggersByIdResponse200ValueAlertType0, data)
+
+        value_alert = _parse_value_alert(d.pop("valueAlert"))
+
         filters = PatchApiTriggersByIdResponse200Filters.from_dict(d.pop("filters"))
+
+        def _parse_filter_query(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        filter_query = _parse_filter_query(d.pop("filterQuery"))
+
+        def _parse_query(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        query = _parse_query(d.pop("query"))
+
+        def _parse_monitor_id(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        monitor_id = _parse_monitor_id(d.pop("monitorId"))
+
+        paused_with_evaluation = d.pop("pausedWithEvaluation")
+
+        kind = PatchApiTriggersByIdResponse200Kind(d.pop("kind"))
+
+        def _parse_custom_graph_id(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        custom_graph_id = _parse_custom_graph_id(d.pop("customGraphId"))
+
+        def _parse_notification_cadence(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        notification_cadence = _parse_notification_cadence(d.pop("notificationCadence"))
+
+        def _parse_trace_debounce_ms(data: object) -> float | None:
+            if data is None:
+                return data
+            return cast(float | None, data)
+
+        trace_debounce_ms = _parse_trace_debounce_ms(d.pop("traceDebounceMs"))
+
+        templates = PatchApiTriggersByIdResponse200Templates.from_dict(d.pop("templates"))
 
         active = d.pop("active")
 
@@ -140,47 +334,18 @@ class PatchApiTriggersByIdResponse200:
 
         message = _parse_message(d.pop("message"))
 
-        def _parse_alert_type(
-            data: object,
-        ) -> (
-            None
-            | PatchApiTriggersByIdResponse200AlertTypeType1
-            | PatchApiTriggersByIdResponse200AlertTypeType2Type1
-            | PatchApiTriggersByIdResponse200AlertTypeType3Type1
-        ):
+        def _parse_alert_type(data: object) -> None | PatchApiTriggersByIdResponse200AlertTypeType0:
             if data is None:
                 return data
             try:
                 if not isinstance(data, str):
                     raise TypeError()
-                alert_type_type_1 = PatchApiTriggersByIdResponse200AlertTypeType1(data)
+                alert_type_type_0 = PatchApiTriggersByIdResponse200AlertTypeType0(data)
 
-                return alert_type_type_1
+                return alert_type_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            try:
-                if not isinstance(data, str):
-                    raise TypeError()
-                alert_type_type_2_type_1 = PatchApiTriggersByIdResponse200AlertTypeType2Type1(data)
-
-                return alert_type_type_2_type_1
-            except (TypeError, ValueError, AttributeError, KeyError):
-                pass
-            try:
-                if not isinstance(data, str):
-                    raise TypeError()
-                alert_type_type_3_type_1 = PatchApiTriggersByIdResponse200AlertTypeType3Type1(data)
-
-                return alert_type_type_3_type_1
-            except (TypeError, ValueError, AttributeError, KeyError):
-                pass
-            return cast(
-                None
-                | PatchApiTriggersByIdResponse200AlertTypeType1
-                | PatchApiTriggersByIdResponse200AlertTypeType2Type1
-                | PatchApiTriggersByIdResponse200AlertTypeType3Type1,
-                data,
-            )
+            return cast(None | PatchApiTriggersByIdResponse200AlertTypeType0, data)
 
         alert_type = _parse_alert_type(d.pop("alertType"))
 
@@ -195,7 +360,19 @@ class PatchApiTriggersByIdResponse200:
             name=name,
             action=action,
             action_params=action_params,
+            graph_alert=graph_alert,
+            report=report,
+            value_alert=value_alert,
             filters=filters,
+            filter_query=filter_query,
+            query=query,
+            monitor_id=monitor_id,
+            paused_with_evaluation=paused_with_evaluation,
+            kind=kind,
+            custom_graph_id=custom_graph_id,
+            notification_cadence=notification_cadence,
+            trace_debounce_ms=trace_debounce_ms,
+            templates=templates,
             active=active,
             message=message,
             alert_type=alert_type,
@@ -204,21 +381,4 @@ class PatchApiTriggersByIdResponse200:
             platform_url=platform_url,
         )
 
-        patch_api_triggers_by_id_response_200.additional_properties = d
         return patch_api_triggers_by_id_response_200
-
-    @property
-    def additional_keys(self) -> list[str]:
-        return list(self.additional_properties.keys())
-
-    def __getitem__(self, key: str) -> Any:
-        return self.additional_properties[key]
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        self.additional_properties[key] = value
-
-    def __delitem__(self, key: str) -> None:
-        del self.additional_properties[key]
-
-    def __contains__(self, key: str) -> bool:
-        return key in self.additional_properties

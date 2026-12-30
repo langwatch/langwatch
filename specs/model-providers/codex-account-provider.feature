@@ -43,6 +43,97 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     When the code expires before I approve it
     Then the surface says the sign-in timed out and offers to start again
 
+  @unit
+  Scenario: A code approved by a different OpenAI account stores nothing
+    Given I started a Codex sign-in for my project
+    When an OpenAI account whose email is not my LangWatch email approves the code
+    Then no provider is created and no tokens are stored
+    And the surface says the approving account must use my LangWatch email
+    And nothing about the approving account is shown
+
+  @unit
+  Scenario: A code approved by my own OpenAI account connects
+    Given I started a Codex sign-in for my project
+    When my OpenAI account, with the same verified email as my LangWatch account, approves the code
+    Then the provider is connected and names my account email and plan
+
+  @unit
+  Scenario: An unconfirmed LangWatch email cannot connect a ChatGPT account
+    Given my LangWatch email is not confirmed
+    And I started a Codex sign-in for my project
+    When an OpenAI account with that same email approves the code
+    Then no provider is created and no tokens are stored
+    And the surface asks me to confirm my LangWatch email first
+
+  @unit
+  Scenario: An install without email connects the starter's own ChatGPT account
+    Given the install sends no email, so my LangWatch email cannot be confirmed
+    And I started a Codex sign-in for my project
+    When my OpenAI account with my LangWatch email approves the code
+    Then the provider is connected
+
+  @unit
+  Scenario: An approving account whose email OpenAI has not verified cannot connect
+    Given I started a Codex sign-in for my project
+    When an OpenAI account with my email approves the code, but OpenAI says that email is not verified
+    Then no provider is created and no tokens are stored
+    And the surface says that ChatGPT account isn't mine
+
+  @unit
+  Scenario: A refused sign-in code cannot be retried
+    Given my Codex sign-in was refused because another account approved it
+    When the same code is polled again
+    Then the poll is refused as expired and OpenAI is not asked
+
+  @unit
+  Scenario: A sign-in code finishes only once
+    Given my Codex sign-in finished
+    When the same code is polled again
+    Then the poll is refused as expired and OpenAI is not asked
+
+  @unit
+  Scenario: Only the person who started the sign-in can finish it
+    Given a teammate started a Codex sign-in for our project
+    When I poll that sign-in
+    Then the poll is refused as expired and OpenAI is not asked
+
+  @unit
+  Scenario: A project has one live sign-in code at a time
+    Given I started a Codex sign-in for my project
+    When I start another one
+    Then only the newest code can finish the sign-in
+
+  @unit
+  Scenario: A newer sign-in is never overwritten by an older one
+    Given an earlier Codex sign-in for our provider was approved but has not finished saving
+    When a newer sign-in for the same provider connects
+    And the earlier one then finishes
+    Then the newer connection is the one stored
+
+  @unit
+  Scenario: A completion that lost its claim stores nothing
+    Given my approved Codex sign-in is finishing
+    When its completion claim lapses before the provider is written
+    Then the poll is refused as expired and no tokens are stored
+
+  @unit
+  Scenario: A code replaced while the issuer answers stores nothing
+    Given my approved Codex sign-in is finishing
+    When a newer sign-in is started for the project before the code is spent
+    Then the poll is refused as expired and no tokens are stored
+
+  @unit
+  Scenario: Polling a sign-in is rate limited per person and project
+    Given I started a Codex sign-in for my project
+    When I poll it more often than the sign-in allows
+    Then the extra polls are refused before OpenAI is asked
+
+  @unit
+  Scenario: Starting a sign-in is rate limited per person and project
+    Given I started Codex sign-ins for my project as often as the window allows
+    When I start one more
+    Then the start is refused before OpenAI is asked
+
   Scenario: Tokens are stored encrypted and scoped like any provider credential
     Given I completed the Codex sign-in
     Then the OAuth tokens are stored encrypted on the provider row
@@ -250,3 +341,85 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     When a scenario run is prefetched for a workflow, code, or HTTP target
     Then the prefetch succeeds
     Because those target types never resolve the FAST-role coding default for the agent under test
+
+  # Topic clustering is a FAST-role feature, but it names its topics inside
+  # the evaluation service, which calls the provider itself. Codex is only
+  # reachable through the AI gateway, so clustering is the one fast assist
+  # Codex cannot serve. The skip happens when the model is resolved, so a
+  # project that already set Codex as its Fast default needs no data change.
+  @unit
+  Scenario: Topic clustering never runs on a Codex coding default
+    Given a project whose FAST role default is a codex model
+    When topic clustering resolves its model
+    Then it does not get the codex model
+    And it uses a model set for topic clustering at a wider scope, if there is one
+    And with nothing else set, it fails as "this model can't be used here", not as an unknown error
+
+  @unit
+  Scenario: A refused Codex clustering model logs as a customer setup issue
+    Given topic clustering is refused because its model is a codex model
+    When the clustering run handles the refusal
+    Then it is classified as the customer's to fix
+    And it logs at warning level, not as an error that pages anyone
+
+  @unit
+  Scenario: A clustering run refused for its Codex model is recorded as failed
+    Given topic clustering is refused because its model is a codex model
+    When the clustering run handles the refusal
+    Then the run is recorded as failed on its first attempt, without retries
+    And the run status carries a code the topic clustering settings page explains
+
+  @unit
+  Scenario: Saving model defaults still works over a stored Codex clustering model
+    Given a saved default-models config holds a codex model for topic clustering from before Codex was kept off it
+    When the whole config is saved again with another model changed
+    Then the save succeeds
+    And the codex model is dropped from topic clustering, which falls back to the cascade
+
+  @unit
+  Scenario: Saving a config whose only model is a stored Codex clustering model is refused, not deleted
+    Given a saved default-models config whose only model is a codex model for topic clustering
+    When the config is saved again without clearing it
+    Then the save is refused as a validation error asking for another model
+    And the config and its scopes are kept
+
+  @unit
+  Scenario: A config left with only retired keys is removed on save, not refused
+    Given a saved default-models config whose only model sits under a feature key that no longer exists
+    When the config is saved again
+    Then the config is removed, as any config with nothing left in it is
+    And no Codex restriction error is raised
+
+  @unit
+  Scenario: Newly picking a Codex model for topic clustering is still refused
+    Given a saved default-models config with no topic clustering model
+    When a codex model is picked for topic clustering and the config is saved
+    Then the save is refused as a validation error naming the restriction
+
+  # No process composes the AI gateway road for the in-process fast assists yet,
+  # so a codex model that reaches in-process execution fails on every attempt.
+  # The refusal is typed so a background caller can stop instead of retrying.
+  @regression
+  Scenario: A codex model this process cannot execute is refused with a typed code
+    Given a fast assist whose resolved model is a codex model
+    And the process composes no AI gateway road for codex models
+    When the assist asks for its model handle
+    Then it is refused with the code "model_execution_unavailable"
+    And the refusal is not reworded as a generic AI call failure
+
+  # ── Where Codex is reached ─────────────────────────────────────────────────
+
+  Rule: Codex is reached at a configured base, the real vendor unless the deployment names another
+
+    @unit
+    Scenario: A Codex base that is unset or blank reaches OpenAI
+      Given CODEX_OAUTH_ISSUER and the gateway's CODEX_API_BASE are unset or exported blank
+      When a device sign-in, a token refresh or a codex model call is made
+      Then it goes to auth.openai.com and chatgpt.com/backend-api/codex
+
+    @unit
+    Scenario: Codex is reached at the bases the deployment configures
+      Given CODEX_OAUTH_ISSUER and the gateway's CODEX_API_BASE name URLs
+      When a device sign-in, a token refresh or a codex model call is made
+      Then it goes to those bases, the verification page included
+      And a value that is not a URL is refused at boot

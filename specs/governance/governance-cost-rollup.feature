@@ -10,6 +10,12 @@ Feature: Daily cost rollup that can always be rebuilt and never lies
   Background:
     Given an organization with recorded cost events
 
+  @unit
+  Scenario: Every cost summary read passes the tenant guard
+    When each summary read the costs screen makes runs through the tenant guard
+    Then none is refused as a statement that could read another tenant's rows
+    And each stays scoped to the one tenant it names
+
   @integration
   Scenario: A day's spend lands as one summary row per dimension combination
     When cost events for one day and one dimension combination are processed
@@ -100,6 +106,14 @@ Feature: Daily cost rollup that can always be rebuilt and never lies
     # meant to catch.
 
   @unit
+  Scenario: A pulled item delivered twice is counted once
+    Given a day already summarizing one pulled item
+    When the same observation or retraction of that item is delivered again
+    Then the day's summary is unchanged
+    # A missed hand-off re-sends the single event rather than rebuilding the
+    # day, which spans many items; this is what makes that re-send safe.
+
+  @unit
   Scenario: The watchdog compares the amount in the currency it was billed in
     Given a summary row in a currency other than dollars that disagrees with its events
     When the comparator runs
@@ -128,33 +142,18 @@ Feature: Daily cost rollup that can always be rebuilt and never lies
   @integration
   Scenario: The comparator counts a summary that drifted from its events
     Given a summary row that no longer matches the sum of its events
-    When the scheduled comparator runs
+    When the comparator runs for that day
     # Reported = the mismatch metric increments (prom-client counter,
     # labelled by cost source, org in the log line). Wave 1 surfaces
     # signals and sends nothing — no alert fires anywhere.
     Then the drift metric counts the mismatch
     And the mismatch details are in the log
 
-  # The comparator checks the billed lane alone. It once checked the
-  # gateway lane too, and the scheduled rows it created for that half are
-  # still in the database; they are marked inactive at start and a start
-  # never recreates them. A row that fires anyway, racing that boot step,
-  # settles as delivered so the scheduler does not retry the slot.
-
-  @integration
-  Scenario: The nightly rollup check covers the billed lane alone
-    Given a scheduled check of the metered lane left over from before
-    When the app starts
-    Then that scheduled check is marked inactive
-    And a later start leaves it inactive
-    And the billed lane's check stays active
-
-  @integration
-  Scenario: A leftover metered check that fires anyway settles quietly
-    Given a scheduled check of the metered lane that fires after all
-    When it runs
-    Then it completes without an error
-    And that slot is not retried
+  # The comparator checks the billed lane alone. It is no longer run by a
+  # nightly schedule at all: a pulled charge marks its own day and the day
+  # is compared at the next 04:23 UTC. See cost-rollup-watch.feature, which
+  # owns that behaviour and the two scenarios about leftover scheduled rows
+  # that used to sit here — the rows are deleted and nothing creates them.
 
   @unit
   Scenario: The summary's lag behind the event log is measured
@@ -221,16 +220,13 @@ Feature: Daily cost rollup that can always be rebuilt and never lies
 
   @integration
   Scenario: A correction still retracts its earlier version after the summary is rebuilt
-    Given a day summarized from a bill issued in one currency
-    And the summary rebuilt from its recorded history
+    Given a day's bill pulled in one currency, its filed cell held in the ledger's own persisted state
     When the provider reissues that same bill in another currency
-    Then the amount held under the first currency is retracted
-    And the day holds the reissued amount only
-    # Where a charge landed the first time is written down beside the
-    # summary as it is built, out of the same events, so a rebuild
-    # reproduces it. Held only in memory it would be lost by every
-    # restart, and looked for by searching the day it would mean reading
-    # every row of that day on every correction.
+    Then the amount held under the first currency is retracted from the filed cell
+    And the retraction reads no summary, so rebuilding the summary cannot lose it
+    # Where a charge landed the first time is written down in the ledger
+    # process's own persisted state, not in the summary. A rebuild of the
+    # summary therefore leaves it untouched, and a restart does not lose it.
 
   @integration
   Scenario: A cell priced in another currency is not a cell we hold no amount for

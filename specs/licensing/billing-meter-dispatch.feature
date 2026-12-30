@@ -5,7 +5,7 @@ Feature: Billing Meter Dispatch
   # reporting worker (cross-project event aggregation, SaaS-mode skip,
   # crash recovery with two-phase checkpoint, transient-error retry,
   # event deduplication). Backend code lives in
-  # ee/billing/services/usageReportingService and the billingMeterDispatch subscriber;
+  # billing's usage-reporting service and its usageMonthCounted peer subscriber;
   # the integration-test fixture covers happy-path Stripe report submission
   # but not the worker-loop / recovery / dedup paths — all aspirational
   # pending the worker-test harness.
@@ -63,6 +63,29 @@ Feature: Billing Meter Dispatch
     When the usage reporting job runs for the organization
     Then the error is re-thrown for the worker to retry
 
+  # Stripe forgets a meter event identifier after 24 hours, so a pending total
+  # first written longer ago could be charged twice if it were sent again. Its
+  # meter summary cannot tell this send apart from others, so it is held.
+
+  @unit
+  Scenario: A pending total first written less than 23 hours ago is sent again
+    Given a pending total first written less than 23 hours ago
+    When the report runs
+    Then the pending total is sent again under its own identifier
+
+  @unit
+  Scenario: A pending total first written more than 23 hours ago is held for an operator
+    Given a pending total first written more than 23 hours ago
+    When the report runs
+    Then nothing is sent to Stripe and the pending total stays
+    And an alarm names the organization, the month, the meter and the total
+
+  @unit
+  Scenario: A pending total with no recorded start is held for an operator
+    Given a pending total written before its start was recorded
+    When the report runs, however recently the checkpoint was touched
+    Then nothing is sent to Stripe and an alarm is raised
+
   # ============================================================================
   # Billing Dispatch Subscriber — Post-Fold Side Effect
   # ============================================================================
@@ -101,6 +124,25 @@ Feature: Billing Meter Dispatch
     Given an organization on usage-based pricing and another on tiered pricing
     When the billing lookup runs for each of them and for an unused id
     Then it answers usage_billed, not_usage_billed, and not_found respectively
+
+  @unit
+  Scenario: An older month_counted arriving after a newer one changes nothing
+    Given the checkpoint has applied the month_counted event with the newer id
+    When a report carrying an older month_counted event id runs
+    Then no usage is reported and the checkpoint is unchanged
+
+  @unit
+  Scenario: A retry does not overwrite a newer pending total
+    Given a report failed transiently and saved its pending total
+    When its retry and a newer month_counted report are both queued
+    Then the retry carries its own month_counted event id
+    And it does not replace the newer report in the queue
+
+  @unit
+  Scenario: A fractional Instant Evals value reports
+    Given an Instant Evals meter delta of 1.2345 dollars
+    When it is reported to Stripe
+    Then the meter event carries the value "1.2345"
 
   # ============================================================================
   # Known Limitations (v1)

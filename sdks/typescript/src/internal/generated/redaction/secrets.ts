@@ -1,90 +1,50 @@
-/**
- * Native, lightweight secrets redaction.
- *
- * Scrubs credentials (cloud + provider API keys, JWTs, private-key blocks,
- * database-URL passwords, bearer tokens) out of free text, plus a key-name pass
- * for obviously-sensitive attribute names. Runs in-process: no external
- * service, all patterns precompiled and linear-time. Detected secrets are
- * replaced with the typed `[SECRET]` marker, which the trace view reads back
- * and which keeps the secrets evaluator able to flag a credential that was
- * already scrubbed at ingestion.
- *
- * Matching works in three layers, because a list of known vendors alone cannot
- * keep up with the number of services that mint API keys:
- *
- *  1. Known shapes. Exact prefixes for cloud and developer-service credentials,
- *     the highest-precision layer and the one that names the vendor.
- *  2. Shape alone. A vendor-style prefix followed by a high-entropy body catches
- *     a key from a service nobody has ever added to the list.
- *  3. Context. A credential named in prose and then given a value is redacted
- *     even when the value has no recognisable shape at all.
- *
- * Layers 2 and 3 are gated on Shannon entropy and character-class mix, because
- * over-redaction is a bug of the same severity as a leak: the terminal replay
- * and the trace explorer are worth nothing if identifiers, hashes and model
- * names come back as placeholders. `__tests__/secrets.unit.test.ts` carries an
- * adversarial negative corpus that pins that limit.
- *
- * Shared across the platform: the ingestion pipeline redacts every span with
- * these rules, and the `langwatch` CLI ships a verbatim mirror (see
- * `sessionReport.ts`) so issue reports are scrubbed with the exact same rules
- * before leaving the user's machine.
- */
-import { SECRET_MARKER } from "./markers.js";
+/** In-process credential redaction: scrubs API keys, JWTs, tokens from free text. */
+import {
+  allReadings,
+  CUT_REACH,
+  type JsonReading,
+  MAX_SCAN_LENGTH,
+  mayHoldJson,
+  mergeRanges,
+  type ReplaceRule,
+  type ScanWindow,
+  sourceRange,
+  TextScan,
+} from "./jsonEscapes.ts";
+import { SECRET_MARKER } from "./markers.ts";
 
 /** The placeholder a redacted secret is replaced with. */
 export const SECRETS_REDACTION_MARKER = SECRET_MARKER;
 const REPLACEMENT = SECRETS_REDACTION_MARKER;
 
-/** Inputs longer than this are passed through untouched, mirroring the PII size budget. */
-const MAX_SCAN_LENGTH = 250_000;
-
 interface ValueRule {
   id: string;
   description: string;
   regex: RegExp;
-  /** Builds the replacement for one match; defaults to the full marker. Groups
-   *  let a rule keep the non-secret context (scheme/user/host, the `Bearer `
-   *  prefix). */
+  /** How much of the match goes, when not all up to the first quote. */
+  keptLength?: (match: string) => number;
+  /** Builds replacement for one match; defaults to full marker. Groups preserve context. */
   render?: (...groups: string[]) => string;
-  /**
-   * Second-stage test for rules whose regex is deliberately loose, taking the
-   * match and its capture groups. A match that fails it is left verbatim and
-   * not counted, which is what lets the entropy and context rules describe a
-   * broad shape in the pattern and then decide on the candidate itself.
-   */
+  /** Second-stage test: accepts or rejects a candidate after regex match. */
   accept?: (groups: string[]) => boolean;
-  /**
-   * Cheap whole-string guard run before the regex. Skips the scan entirely when
-   * the input cannot contain a match, which keeps the broad rules off the bill
-   * for the many strings that are ordinary prose.
-   */
+  /** Cheap guard to skip scan if input cannot contain a match. */
   precondition?: (text: string) => boolean;
-  /**
-   * Text the rule requires in front of the match but leaves out of it, written
-   * to end at the match. A rule anchors on its own literal for speed and reads
-   * what precedes it in a lookbehind; the credential still begins where that
-   * lookbehind begins, so the reported span has to start there too. Applied to
-   * the text before the match, and only by the detection path: redaction never
-   * rewrites what the match does not cover.
-   */
+  /** Pattern that must precede the match but is left out of the reported span. */
   precededBy?: RegExp;
+  /**
+   * The pieces to read for a value that has no greatest length. No match may be possible past the
+   * last one, or a pattern that fails there is tried again from every start.
+   */
+  windowsOf?: (text: string) => ScanWindow[];
 }
 
-/**
- * Entropy is measured over at most this many leading characters. A greedy match
- * can span a whole log line, and scoring the sample rather than the line keeps
- * the cost per candidate constant without changing the verdict: key material is
- * uniformly random, so its first 256 characters score like all of it.
- */
+/** Entropy sample size: score leading chars, not full greedy match. */
 const ENTROPY_SAMPLE_LENGTH = 256;
 
 /** Shannon entropy of `value` in bits per character, over a bounded sample. */
 function shannonEntropyBits(value: string): number {
   const sample =
-    value.length > ENTROPY_SAMPLE_LENGTH
-      ? value.slice(0, ENTROPY_SAMPLE_LENGTH)
-      : value;
+    value.length > ENTROPY_SAMPLE_LENGTH ? value.slice(0, ENTROPY_SAMPLE_LENGTH) : value;
   const counts = new Map<string, number>();
   for (const char of sample) {
     counts.set(char, (counts.get(char) ?? 0) + 1);
@@ -121,31 +81,15 @@ const TOKEN_START = String.raw`(?<![A-Za-z0-9_-])`;
 const TOKEN_END = String.raw`(?![A-Za-z0-9_-])`;
 
 /**
- * Prefixes minted by developer services whose keys turn up in coding-agent
- * transcripts. Kept as one alternation compiled once, so the whole known-vendor
- * layer costs a single pass rather than one pass per vendor.
- *
- * Two deliberate omissions. Twilio's `AC…` and `SK…` SIDs are public account
- * identifiers, and its actual auth token is bare 32-hex, indistinguishable from
- * an MD5 digest, so matching it on shape would redact every hash in a trace;
- * the context rule covers `TWILIO_AUTH_TOKEN=…` instead. PostHog's `phc_` is a
- * client-side project key that ships inside published web bundles by design,
- * and blanking it would hide legitimate telemetry configuration, so only the
- * personal `phx_` key is matched.
+ * Prefixes minted by developer services, alternated into one pass. Twilio's
+ * bare 32-hex token matches via `TWILIO_AUTH_TOKEN=` context instead;
+ * PostHog's public `phc_` key ships in bundles by design, so only `phx_` matches.
  */
 const VENDOR_KEY_PATTERNS = [
-  // LangWatch's own API, ingest and legacy personal-access tokens, minted as
-  // `{prefix}{lookupId}_{secret}` by
-  // platform/app/src/server/api-key/api-key-token.utils.ts. Matched on the
-  // prefix plus three body characters, like every other known vendor, so a
-  // truncated or short-bodied one still redacts: `sk-lw-` would otherwise reach
-  // only the generic `sk-` rule and its 20-character floor, and `ik-lw-`
-  // nothing at all. The three-character floor is what keeps the bare prefix,
-  // which documentation and error messages print on its own, from reading as a
-  // key.
-  // The prefixes are duplicated rather than imported because this package is
-  // shared with the SDK and stays dependency-free; a test pins them to the
-  // constants so the two cannot drift.
+  // LangWatch's own token prefixes, minted by modules/api-key/contract/src/api-key.tokens.ts.
+  // The 3-body-char floor keeps a bare prefix (printed alone in docs/errors) from matching as a
+  // key. Duplicated here rather than imported so this package stays dependency-free; a test pins
+  // them to the constants so the two cannot drift.
   String.raw`(?:sk|ik|pat|vk)-lw-[A-Za-z0-9_-]{3,}`,
   // GitLab personal, project, deploy, runner and agent tokens.
   String.raw`gl(?:pat|rt|dt|soat|ptt|cbt|imt|agent|ffct)-[A-Za-z0-9_-]{20,}`,
@@ -205,40 +149,52 @@ const SHAPED_TOKEN_MAX_BODY = 120;
 const SHAPED_TOKEN_MIN_ENTROPY = 3.9;
 
 /**
- * Does this token body look like key material rather than an identifier?
- *
- * Requiring two characters of each class is what separates a random body from
- * the things that surround it in a trace: a git SHA and a lowercase UUID carry
- * no uppercase, a screaming-snake-case constant carries no lowercase, and a
- * camelCase identifier carries no digits. A genuinely random base64url body of
- * this length clears all three with room to spare.
- *
- * The body class accepts standard base64 (`+` and `/`) as well as base64url.
- * Without it a `+` or `/` landing early in the body cut the match short of the
- * length floor and the key was missed: measured at a 57% miss rate for
- * standard-base64 bodies against 0.5% for base64url, and 100% for an AWS
- * secret access key, which is 40 characters of standard base64. Adding the two
- * characters was measured on a real trace corpus at 232 further matches and no
- * new false positives, and it needs no vendor to be named.
+ * Two chars of each class (upper/lower/digit) separates random bytes from
+ * SHAs and camelCase identifiers. Base64's `+`/`/` are included too: excluding
+ * them missed AWS secret keys and halved recall on base64 bodies.
  */
 function isKeyShapedBody(body: string): boolean {
-  if (
-    body.length < SHAPED_TOKEN_MIN_BODY ||
-    body.length > SHAPED_TOKEN_MAX_BODY
-  ) {
+  if (body.length < SHAPED_TOKEN_MIN_BODY || body.length > SHAPED_TOKEN_MAX_BODY) {
     return false;
   }
   const { lower, upper, digit } = countCharClasses(body);
   if (lower < 2 || upper < 2 || digit < 2) return false;
+  if (isWordSlug(body)) return false;
   return shannonEntropyBits(body) >= SHAPED_TOKEN_MIN_ENTROPY;
 }
 
+const SLUG_MIN_SEGMENTS = 4;
+const SLUG_LETTERS_SEGMENT = /^[A-Za-z]{1,12}$/;
+const SLUG_TAG_SEGMENT = /^[A-Za-z0-9]{1,6}$/;
+const SLUG_WORD_SEGMENT = /^(?:[a-z]{4,}|[A-Z]{4,}|[A-Z][a-z]{3,})$/;
+const SLUG_RANDOM_SEGMENT = /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])/;
+const SLUG_MAX_RANDOM_SEGMENTS = 1;
+const SLUG_MIN_WORDS = 2;
+
 /**
- * Prefixes that announce a digest or an encoding rather than a vendor. A
- * content hash has exactly the entropy of key material and none of the
- * sensitivity, and it is written in the same `prefix-body` form: `sha512-…` in
- * a lockfile, `blake3-…` in a build manifest. Redacting those would turn a
- * dependency diff into placeholders for no gain.
+ * Whether a body is a model-id-like name (`NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4`), not key
+ * material: four or more short parts, two of them ordinary words, at most one mixing lower, upper
+ * and digit (`Qwen3` passes, `x7Kq2-Lm9Tv` does not).
+ */
+function isWordSlug(body: string): boolean {
+  const segments = body.split(/[-_]/);
+  if (segments.length < SLUG_MIN_SEGMENTS) return false;
+  let words = 0;
+  let randomLooking = 0;
+  for (const segment of segments) {
+    if (!SLUG_LETTERS_SEGMENT.test(segment) && !SLUG_TAG_SEGMENT.test(segment)) {
+      return false;
+    }
+    if (SLUG_WORD_SEGMENT.test(segment)) words += 1;
+    if (SLUG_RANDOM_SEGMENT.test(segment)) randomLooking += 1;
+  }
+  return words >= SLUG_MIN_WORDS && randomLooking <= SLUG_MAX_RANDOM_SEGMENTS;
+}
+
+/**
+ * Digest/encoding prefixes, not vendors. A content hash has key-material
+ * entropy but none of the sensitivity, so redacting `sha512-…`/`blake3-…`
+ * would turn a lockfile or build-manifest diff into placeholders for no gain.
  */
 const DIGEST_PREFIXES = new Set([
   "sha1",
@@ -270,14 +226,9 @@ const DIGEST_PREFIXES = new Set([
 ]);
 
 /**
- * The middle segment that turns a prefixed hex string into a credential.
- *
- * An all-hex body carries no uppercase and no symbols, so the character-mix gate
- * on the shape rule turns it away, and it must: in a tracing product a bare hex
- * run is far more likely to be a commit, a trace id or a digest than a key. The
- * Stripe family (`sk_live_…`, `pk_test_…`) and everything modelled on it says so
- * in the token itself, and that middle word is the only thing separating
- * `acme_live_<32 hex>` from `commit_<40 hex>`. Nothing here fires without it.
+ * The middle word that turns a prefixed hex string into a credential — an
+ * all-hex body is more often a commit or trace id than a key, so `live`/`key`/
+ * `secret` is what separates `acme_live_<hex>` from `commit_<hex>`.
  */
 const HEX_BODY_CREDENTIAL_SEGMENTS = [
   "live",
@@ -315,20 +266,9 @@ const IDENTIFIER_PREFIXES = new Set([
 ]);
 
 /**
- * Prefixes that name a RECORD, in this product or in the APIs it talks to.
- *
- * `prefix_<random body>` is how this product and most of its neighbours mint an
- * id, which is the same shape a key is minted in and carries the same entropy.
- * The difference is not measurable from the string, so it has to be named: a
- * sweep of real traces found the shape rule redacting `project_…`, `card_…`,
- * `scenario_…`, `langyconv_…` and OpenAI's own `chatcmpl-…`, and those are
- * attributes the product groups and attributes traces by. Redaction is
- * irreversible at ingestion, so eating an id is worse than missing a key.
- *
- * On the swept corpus this costs no recall at all: no credential in it used any
- * of these prefixes. `toolu_` is here for the same reason, having previously
- * survived only by being two characters under the length floor, which is not a
- * margin anyone should rely on.
+ * Prefixes that name a RECORD, not a key — same shape/entropy as one, so it
+ * must be named explicitly. Redaction is irreversible at ingestion, so eating
+ * an id is worse than missing a key.
  */
 const RECORD_ID_PREFIXES = new Set([
   "project",
@@ -361,6 +301,7 @@ const RECORD_ID_PREFIXES = new Set([
   "toolu",
   "asst",
   "file",
+  "storedobject",
   "batch",
   "evt",
   "acct",
@@ -369,13 +310,51 @@ const RECORD_ID_PREFIXES = new Set([
 ]);
 
 /**
- * Keys that are published on purpose. PostHog's `phc_` is a client-side project
- * key that ships inside web bundles by design, so blanking it hides legitimate
- * telemetry configuration and protects nothing. The vendor-list comment has
- * always said so; the shape rule was catching it anyway, which is the same
+ * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`): lower case word, `_`, then
+ * a 29-character body with a zero-padded head. A token is kept only when what is left once its ids
+ * are cut out is short lower case words (a path, `channel_<id>_reply`), so a glued key is redacted.
+ */
+const CHAT_RECORD_ID_PREFIXES = ["agent", "message", "channel", "workspace", "feeditem"];
+const CHAT_RECORD_ID = `(?:${CHAT_RECORD_ID_PREFIXES.join("|")})_000[A-Za-z0-9]{26}`;
+const CHAT_RECORD_ID_IN_TOKEN = new RegExp(
+  `[_+/-]*(?<![A-Za-z0-9])${CHAT_RECORD_ID}(?![A-Za-z0-9])[_+/-]*`,
+  "g",
+);
+/** Capped so a long lower case run, which could be a lower case key, still goes. */
+const PLAIN_WORD_REGEX = /^[a-z]{1,16}$/;
+
+function isChatRecordIdToken({ token }: { token: string }): boolean {
+  const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
+  if (rest === token) return false;
+  const segments = rest.split(/[\n/_+-]+/).filter(Boolean);
+  return segments.every((segment) => PLAIN_WORD_REGEX.test(segment));
+}
+
+/**
+ * Keys published on purpose. PostHog's `phc_` ships in bundles by design, so
+ * blanking it protects nothing — the shape rule caught it anyway, the same
  * over-redaction as eating a record id.
  */
 const PUBLIC_KEY_PREFIXES = new Set(["phc"]);
+
+/**
+ * The tail of a stored media reference (`<projectId>/storedobject_<id>`, then at most one
+ * `/<file name>`, ending the token) is an address, not key material, even when the project id has
+ * a key's shape. Each run of the file name is letters only or digits only.
+ */
+const STORED_OBJECT_PATH_TAIL_REGEX =
+  /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}(?:\/((?:[A-Za-z]+|[0-9]+)(?:[_-](?:[A-Za-z]+|[0-9]+))*))?$/;
+/** The body after a `shaped_api_key` prefix. */
+const FILE_NAME_AFTER_PREFIX_REGEX = /^[A-Za-z][A-Za-z0-9]{1,11}[_-](.+)$/;
+
+/** A stored media tail whose file name, if any, is not itself a prefixed key (`zyq_<body>`). */
+function isStoredObjectPathTail(body: string): boolean {
+  const tail = STORED_OBJECT_PATH_TAIL_REGEX.exec(body);
+  if (!tail) return false;
+  const fileName = tail[1];
+  if (fileName === undefined) return true;
+  return !isKeyShapedBody(FILE_NAME_AFTER_PREFIX_REGEX.exec(fileName)?.[1] ?? "");
+}
 
 /** Every prefix that announces something other than a credential. */
 function isNonCredentialPrefix(prefix: string): boolean {
@@ -408,8 +387,7 @@ const PLACEHOLDER_VALUE_REGEX =
  * or a SCREAMING_SNAKE name. The underscore is required on the bare form so an
  * all-uppercase secret (a base32 TOTP seed, say) is not mistaken for a name.
  */
-const ENV_REFERENCE_REGEX =
-  /^(?:\$[A-Za-z_][A-Za-z0-9_]*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)$/;
+const ENV_REFERENCE_REGEX = /^(?:\$[A-Za-z_][A-Za-z0-9_]*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)$/;
 
 /** `process.env.OPENAI_API_KEY`, `config.auth.token`: code, not key material. */
 const CODE_EXPRESSION_REGEX = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/;
@@ -421,13 +399,9 @@ const CONTEXT_VALUE_MIN_LENGTH = 16;
 const CONTEXT_VALUE_MIN_ENTROPY = 2.9;
 
 /**
- * Does this value, already introduced by a word like "api key" or "password",
- * carry an actual credential?
- *
- * The keyword has done most of the work, so this stage is looser than the
- * shape-only one: it accepts bare hex and bare base32, which the shape rule
- * rejects. It rejects the three things that follow a credential keyword and are
- * not credentials: a placeholder, an environment-variable reference, and a URL.
+ * Does a value already introduced by a keyword carry a credential? Looser
+ * than the shape-only rule, but rejects what commonly follows a keyword and
+ * isn't one: a placeholder, an env-var reference, a URL.
  */
 function isCredentialValue(value: string): boolean {
   if (value.length < CONTEXT_VALUE_MIN_LENGTH) return false;
@@ -447,18 +421,9 @@ const LOOSE_VALUE_MIN_LENGTH = 20;
 const LOOSE_VALUE_MIN_ENTROPY = 3.4;
 
 /**
- * The bar a value has to clear when the separator was only whitespace.
- *
- * `key: <value>` is a statement about the value; `key <value>` is usually a
- * sentence. Accepting the loose separator on the same terms as the strict one
- * matched 5,816 further spans across 309 distinct shapes on a real corpus, and
- * most of them were prose. Requiring the value to look like key material in its
- * own right, rather than merely following a credential word, brings that to 338
- * spans over 19 shapes at roughly 87% precision.
- *
- * "Looks like key material" is deliberately narrow: a long hex or base32 run,
- * or a mixed body carrying both digits and same-case letters. An English word
- * clears none of them.
+ * The bar when the separator was only whitespace (`key <value>` vs `key:
+ * <value>`): must look like key material, which cut false positives from
+ * 5,816 spans to 338, ~87% precision.
  */
 function isKeyMaterial(value: string): boolean {
   if (value.length < LOOSE_VALUE_MIN_LENGTH) return false;
@@ -473,10 +438,8 @@ function isKeyMaterial(value: string): boolean {
 
 /**
  * Words that turn a bare `key` into a credential. Shared by the name rule and
- * the free-text cue below, so the two cannot drift: they disagreed once, and
- * the cue treating an unqualified `key` as proof of a credential meant a map
- * entry like `{"key":"<content hash>"}` was destroyed at ingestion while the
- * same value on its own was correctly kept.
+ * the free-text cue below so the two cannot drift — an unqualified `key` alone
+ * is not proof of a credential; it as often names an ordinary map entry.
  */
 const CREDENTIAL_QUALIFIERS = new Set([
   "master",
@@ -502,21 +465,31 @@ const CREDENTIAL_QUALIFIERS = new Set([
 const QUALIFIER_ALTERNATION = [...CREDENTIAL_QUALIFIERS].join("|");
 
 /**
- * Words that introduce a credential, allowing the compound spellings that show
- * up in prose, environment files and JSON alike (`api key`, `API_KEY`,
- * `x-api-key`, `client_secret`).
- *
- * `key` is the one noun that needs a qualifier in front of it. Every other noun
- * here names a credential on its own, but `key` names a map entry at least as
- * often as a secret, and JSON, OTLP attributes and config dictionaries are full
- * of `key` fields holding ids and hashes.
+ * Words that introduce a credential, incl. compound spellings (`api key`,
+ * `x-api-key`). `key` alone needs a qualifier — unqualified, it names an
+ * ordinary map entry in JSON/OTLP/config dictionaries at least as often.
  */
 const CREDENTIAL_KEYWORD =
   String.raw`(?:x[_.\- ]?)?(?:` +
   String.raw`(?:${QUALIFIER_ALTERNATION})[_.\- ]?(?:api[_.\- ]?)?key` +
   String.raw`|(?:${QUALIFIER_ALTERNATION})?[_.\- ]?(?:api[_.\- ]?)?` +
-  String.raw`(?:token|secret|password|passwd|pwd|credentials?|authorization|cookie)` +
+  String.raw`(?:token|secret|password|passwd|passphrase|pwd|credentials?|authorization|cookie)` +
   String.raw`)`;
+
+/**
+ * One character of an assigned value. A bracket ends it only as template syntax: an opener
+ * closed later (`<your-password>`, `getPassword()`, `${TOKEN}`) or a closer ending the run.
+ * `$(` and `${` always end it; a lone `<`, `>` or `]` in a typed password is a symbol.
+ */
+const ASSIGNED_VALUE_PLAIN = "[^\\s\"'`,;<>(){}\\[\\]\\\\]";
+const ASSIGNED_VALUE_RUN_AHEAD = "[^\\s\"'`,;\\\\]{0,64}?";
+const ASSIGNED_VALUE_CHAR = [
+  ASSIGNED_VALUE_PLAIN,
+  ...["<>", "()", "{}", "[]"].map(
+    ([open = "", close = ""]) => `(?<!\\$)\\${open}(?!${ASSIGNED_VALUE_RUN_AHEAD}\\${close})`,
+  ),
+  `[>)}\\]](?=${ASSIGNED_VALUE_PLAIN})`,
+].join("|");
 
 /**
  * A base64 payload after `Basic `, as opposed to the English word that follows
@@ -528,30 +501,36 @@ function isBasicAuthPayload(value: string): boolean {
   return digit > 0 || (lower > 0 && upper > 0);
 }
 
+/** The label of a private key's opening and closing line, with the dashes after it. */
+const PEM_KEY_LABEL = "(?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----";
+
 /**
- * Built-in value patterns. Each regex carries the global flag and is matched
- * only through `String.prototype.replace` (never `.test`/`.exec`, which carry
- * `lastIndex` state on global regexes). Patterns use anchors/boundaries so a
- * secret-shaped substring inside a longer identifier does not fire.
- *
- * Order matters: the precise vendor rules run before the broad shape and
- * context rules, so a recognised credential is reported under the vendor that
- * minted it rather than as a generic match.
+ * Built-in value patterns. Never `.test` one: a global regex carries `lastIndex`. Precise vendor
+ * rules run first, so a match reports under its vendor. A rule that can fail after a long run
+ * matches that run and declines it, or it is read again from every start.
  */
 const VALUE_RULES: ValueRule[] = [
   {
     id: "pem_private_key",
     description: "PEM private key block",
-    regex:
-      /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
+    // Up to its closing line. Past a quote also up to the next block, for a block that is cut
+    // short in one string must not hide a whole one in the next.
+    regex: new RegExp(
+      `-----BEGIN ${PEM_KEY_LABEL}[^"'\`]*?` +
+        `(?:-----END ${PEM_KEY_LABEL}|["'\`][\\s\\S]*?(?:-----END ${PEM_KEY_LABEL}|(?=-----BEGIN ${PEM_KEY_LABEL})))`,
+      "g",
+    ),
+    keptLength: keptLengthOfKeyBlock,
+    windowsOf: keyBlockWindows,
   },
   {
     // PuTTY's own private-key format, which carries no PEM armour. The body
-    // runs to the end of the file, so it is clamped at the next blank line
-    // rather than allowed to swallow the rest of the payload.
+    // runs to the end of the file, so it is clamped at the next blank line or
+    // quote rather than allowed to swallow the rest of the payload.
     id: "putty_private_key",
     description: "PuTTY private key file",
-    regex: /PuTTY-User-Key-File-\d+:[\s\S]*?(?:\n\s*\n|$)/g,
+    regex: /PuTTY-User-Key-File-\d+:[\s\S]*?(?:(?=["'`])|\n\s*\n|$)/g,
+    windowsOf: (text) => [{ from: 0, to: text.length }],
   },
   {
     // A kubeconfig embeds the client certificate and its key as base64. The
@@ -573,14 +552,16 @@ const VALUE_RULES: ValueRule[] = [
     regex: /\b(?:gh[posru]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g,
   },
   {
-    // Provider secret keys share the `sk-` namespace: OpenAI (`sk-proj-...`,
-    // legacy `sk-...`), Anthropic (`sk-ant-...`), LangWatch (`sk-lw-...`), and
-    // others. The body is base64url, so it includes `_` and `-` and has no inner
-    // word boundary; matching the whole token and stopping at the next non-key
-    // char catches modern keys a `[A-Za-z0-9]+\b` rule misses.
+    // Provider secret keys share the `sk-` namespace (OpenAI `sk-proj-`, Anthropic `sk-ant-`,
+    // LangWatch `sk-lw-`). The base64url body has `_` and `-`, so the whole token is matched up to
+    // the next non-key char. A key glued to a chat record id by `_` is caught here first, so the id
+    // before it stays readable; any other `_sk-` (`cache_sk-learn-...`) is a name, not a key.
     id: "provider_api_key",
     description: "Provider API key (sk-...)",
-    regex: /\bsk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
+    regex: new RegExp(
+      `(?:\\b|(?<=(?<![A-Za-z0-9])${CHAT_RECORD_ID}_))` + "sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])",
+      "g",
+    ),
   },
   {
     id: "stripe_secret_key",
@@ -606,29 +587,22 @@ const VALUE_RULES: ValueRule[] = [
   {
     id: "jwt",
     description: "JSON Web Token",
-    regex: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+    // A header with no payload after it is matched alone, then declined.
+    regex: /\beyJ[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)?/g,
+    accept: ([, payload]) => Boolean(payload),
   },
   {
     id: "url_credentials",
     description: "Password embedded in a connection URL",
-    // scheme://user:password@host -> keep everything but the password. The
-    // scheme length is bounded (real schemes are short) so a long run of
-    // name-like characters costs constant backtracking per position instead
-    // of a quadratic scan on huge inputs.
-    //
-    // The scheme sits in a lookbehind so that the first character the engine
-    // must find is the literal `:`. With the scheme inside the match the
-    // pattern starts with a character class, every lowercase letter in the
-    // text is a candidate start, and each one costs up to 30 characters of
-    // scheme scan before it fails: 6.2 ms on a 200 KB payload, more than every
-    // other rule together. Anchored on `:` the same payload costs 0.09 ms.
-    // The scheme stays outside the match and therefore untouched, which is
-    // what the rule already did with it.
+    // scheme://user:password@host -> keep everything but the password. The scheme sits in a
+    // lookbehind so the engine anchors on the literal `:` instead of scanning from every
+    // lowercase letter: unanchored this cost 6.2ms on a 200KB payload (more than every other
+    // rule combined); anchored, 0.09ms. The scheme stays outside the match and untouched.
     regex: /(?<=[a-z][a-z0-9+.-]{0,30})(:\/\/[^\s:@/]+:)([^\s:@/]+)(@)/gi,
     // The same scheme the lookbehind reads, so a reported match still spans the
     // whole URL rather than starting at the colon.
     precededBy: /[a-z][a-z0-9+.-]{0,30}$/i,
-    render: (_m, prefix, _password, at) => `${prefix}${REPLACEMENT}${at}`,
+    render: (...[, prefix = "", , at = ""]) => `${prefix}${REPLACEMENT}${at}`,
   },
   {
     id: "bearer_token",
@@ -643,8 +617,7 @@ const VALUE_RULES: ValueRule[] = [
     // in prose is a sentence, not a header, and matching it redacted one.
     id: "authorization_scheme_token",
     description: "Non-Bearer authorization scheme token",
-    regex:
-      /\b(Authorization:\s*(?:Token|SSWS|GenieKey|Splunk|OAuth)\s+)[A-Za-z0-9._~+/-]{10,}=*/gi,
+    regex: /\b(Authorization:\s*(?:Token|SSWS|GenieKey|Splunk|OAuth)\s+)[A-Za-z0-9._~+/-]{10,}=*/gi,
     render: (_m, prefix) => `${prefix}${REPLACEMENT}`,
   },
   {
@@ -667,28 +640,18 @@ const VALUE_RULES: ValueRule[] = [
         `([0-9a-f]{${HEX_BODY_MIN},${HEX_BODY_MAX}})${TOKEN_END}`,
       "gi",
     ),
-    accept: (groups) =>
-      !IDENTIFIER_PREFIXES.has((groups[1] ?? "").toLowerCase()),
+    accept: (groups) => !IDENTIFIER_PREFIXES.has((groups[1] ?? "").toLowerCase()),
     precondition: (text) => text.includes("_"),
   },
   {
-    // The layer that catches a vendor nobody has heard of. A short prefix, a
-    // separator and a high-entropy body is the shape almost every modern key is
-    // minted in, and it needs no vendor knowledge at all.
-    //
-    // The prefix may be upper, lower or mixed case: plenty of vendors mint
-    // `LW_…` or `Xy_…`, and restricting it to lowercase missed them. That also
-    // makes the prefix the shape of a screaming-snake environment variable
-    // NAME, which must survive as a bare name, and does: `AWS_SECRET_ACCESS_KEY`
-    // and `DATABASE_URL_PRODUCTION` are dictionary words with no digits and no
-    // lowercase, so the length floor and the character-mix gate turn them both
-    // away. The digest check lowercases the prefix so `SHA512-…` is still
-    // recognised as a digest.
-    //
-    // A declined match consumes the text it spanned, so in principle a benign
-    // outer match could hide a secret further inside the same unbroken token.
-    // It cannot in practice: a body containing key material inherits that
-    // material's entropy and character mix, so the outer match is accepted and
+    // The layer that catches a vendor nobody has heard of: a short prefix, a separator and a
+    // high-entropy body, needing no vendor knowledge. The prefix may be upper, lower or mixed
+    // case since plenty of vendors mint `LW_…` or `Xy_…`; that also makes it the shape of a
+    // screaming-snake env var NAME, but the length floor and character-mix gate turn those away.
+
+    // A declined match consumes the text it spanned, so in principle an outer match could hide
+    // secret material further inside the same token. It cannot in practice: a body containing
+    // key material inherits that material's entropy and mix, so the outer match is accepted and
     // the secret is redacted along with its prefix.
     id: "shaped_api_key",
     description: "High-entropy API key with a vendor-style prefix",
@@ -698,7 +661,9 @@ const VALUE_RULES: ValueRule[] = [
     ),
     accept: (groups) =>
       !isNonCredentialPrefix(groups[1] ?? "") &&
-      isKeyShapedBody(groups[2] ?? ""),
+      !isStoredObjectPathTail(groups[2] ?? "") &&
+      isKeyShapedBody(groups[2] ?? "") &&
+      !isChatRecordIdToken({ token: groups[0] ?? "" }),
     precondition: (text) => text.includes("_") || text.includes("-"),
   },
   {
@@ -708,35 +673,26 @@ const VALUE_RULES: ValueRule[] = [
     // they write "key:".
     id: "sensitive_assignment",
     description: "Value assigned to a credential-named field",
-    // One capture for everything that introduces the value, one for the value
-    // itself, so the replacement puts the sentence back and swaps only the
-    // credential.
-    // `key is <value>` was accepted as a separator too, and across a 236 MB
-    // corpus of real traces it caught zero credentials while being the sole
-    // source of English-prose redactions: "a bare digest of an API key is
-    // offline-checkable" lost the words after "key is". A cue that only ever
-    // fires on prose is not a cue, so the strict separator is `:` or `=`.
-    //
-    // A whitespace separator is accepted on a HIGHER bar instead of not at
-    // all, because `Authorization <token>` and `key <token>` do carry real
-    // credentials. Ungated it matched 5,816 further spans over 309 shapes,
-    // mostly prose; gated on the value looking like key material in its own
-    // right it matches 338 over 19 at roughly 87% precision.
-    //
-    // The value class excludes backslash. Span content arrives JSON-encoded,
-    // so a literal two-character `\n` sits inside the text; letting a value run
-    // through one carried it across logical lines and past the `$VAR` and
-    // code-expression guards, which is why `api_key = $OPENAI_API_KEY` was kept
-    // with a real newline and redacted with an escaped one.
+    // `key is <value>` was rejected as a strict separator: on real traces it caught zero
+    // credentials while being the sole source of prose false-positives. Whitespace is accepted
+    // instead on a higher bar — the value must look like key material (see `isKeyMaterial`) —
+    // which is what keeps `Authorization <token>` and `key <token>` while rejecting prose.
+
+    // The value class excludes backslash: span content arrives JSON-encoded, so a literal `\n`
+    // is two characters, and letting a value run through one carried it across logical lines and
+    // past the `$VAR`/code-expression guards — `api_key = $OPENAI_API_KEY` was kept with a real
+    // newline and redacted with an escaped one.
     regex: new RegExp(
       `((?:^|[\\W_])(?:${CREDENTIAL_KEYWORD})(?:\\s+[A-Za-z]{1,8}){0,2}["'\`]?` +
         `(?:\\s*[:=]{1,2}\\s*|[ \\t?-]+)["'\`]?)` +
-        `([^\\s"'\`,;<>(){}\\[\\]\\\\]{${CONTEXT_VALUE_MIN_LENGTH},})`,
+        `((?:${ASSIGNED_VALUE_CHAR}){${CONTEXT_VALUE_MIN_LENGTH},})(?=(\\()?)`,
       "gi",
     ),
     accept: (groups) => {
       const introduction = groups[1] ?? "";
       const value = groups[2] ?? "";
+      // A bare identifier followed by `(` is a function call: `password = getPasswordFromVault()`.
+      if (groups[3] && /^[A-Za-z_$][\w$]*$/.test(value)) return false;
       const strict = /[:=]\s*["'`]?$/.test(introduction);
       return strict ? isCredentialValue(value) : isKeyMaterial(value);
     },
@@ -751,27 +707,9 @@ export const BUILTIN_SECRET_RULES: readonly {
 }[] = VALUE_RULES.map(({ id, description }) => ({ id, description }));
 
 /**
- * The rules that judge a token by its own SHAPE.
- *
- * Every other value rule needs the text to name the credential, either with a
- * namespace the vendor really mints (`sk-`, `ghp_`, `AKIA`, `glpat-`), with
- * armour, with a URL that carries a password, with an `Authorization` scheme,
- * or with a credential keyword in front of the value. A record id carries none
- * of those, so none of those rules can take one.
- *
- * These two read the token and nothing else. `shaped_api_key` asks only whether
- * the body looks random enough, and a record id minted as `prefix_<random body>`
- * looks exactly that random: that rule is what took `scenario.run_id` in
- * production. `prefixed_hex_api_key` asks for an all-hex body behind a middle
- * word (`live`, `test`, `key`, `secret`), and those are ordinary English words
- * that any product is free to put in an id of its own, so it reads a shape too
- * rather than a name a vendor owns.
- *
- * They are therefore the only rules that can take an identifier, and the only
- * ones a caller ever has cause to turn off. Offered as a named list so a caller
- * states which layer it is turning off rather than hard-coding rule ids, and so
- * a new shape rule joins the list here instead of being forgotten at every call
- * site.
+ * Rules that judge a token by SHAPE alone — the only ones that can take an
+ * identifier (this took `scenario.run_id` in production) and the only ones a
+ * caller has cause to turn off.
  */
 export const SHAPE_ONLY_SECRET_RULE_IDS: readonly string[] = [
   "prefixed_hex_api_key",
@@ -805,13 +743,9 @@ const CREDENTIAL_NOUNS = new Set([
 ]);
 
 /**
- * Split an attribute name into words, on separators AND on CamelCase
- * boundaries.
- *
- * The separator-only rule this backs was blind to every camelCase and
- * PascalCase name, which is most of them in a JSON payload: `signingSecret`,
- * `bearerToken`, `SecretAccessKey` and AWS Secrets Manager's own `SecretString`
- * all read as one opaque word and none of them fired.
+ * Split an attribute name into words, on separators AND CamelCase boundaries: a separator-only
+ * split is blind to camelCase/PascalCase names like `signingSecret`, `bearerToken` or AWS's own
+ * `SecretString`, which read as one opaque word and never fire.
  */
 function tokenizeAttributeName(name: string): string[] {
   return name
@@ -838,26 +772,16 @@ export function isSensitiveAttributeKey(key: string): boolean {
 }
 
 /**
- * A pattern that already states where it may start is compiled exactly as
- * written: the author has said what they meant, so nothing is added.
- *
- * The lookbehind arm is `(?<=` or `(?<!` specifically, never a bare `(?<`: a
- * named capture group opens the same way, so the looser test read
- * `(?<key>sk-.*)` as an anchor, skipped the guard, and let that pattern shred
- * `task-notification` exactly like the unguarded `sk-.*` it exists to tame.
+ * A pattern that states where it may start is compiled as-is. The lookbehind
+ * arm must be `(?<=`/`(?<!`, never bare `(?<` — a named capture group opens
+ * the same way, and a looser test once shredded `task-notification`.
  */
 const SELF_ANCHORED_PATTERN = /^(?:\^|\\b|\\B|\(\?<[=!])/;
 
 /**
- * Give a hand-written pattern the word boundary it almost certainly meant.
- *
- * A pattern like `sk-.*` reads as "a key starting with sk-", but as a regex it
- * also matches the `sk-` inside `task-notification`, and everything a customer
- * types is applied to every string the pipeline stores. Adding the boundary
- * makes the pattern mean what it looks like it means. The alternation is
- * wrapped too, so `a|b` gets the guard on both branches rather than on `a`
- * alone, and the group is non-capturing so the author's own groups keep their
- * numbers.
+ * Gives a hand-written pattern the word boundary it almost certainly meant:
+ * `sk-.*` also matches the `sk-` inside `task-notification`. The wrapping
+ * group is non-capturing, so the author's own groups keep their numbers.
  */
 function guardCustomPattern(pattern: string): string {
   if (SELF_ANCHORED_PATTERN.test(pattern)) return pattern;
@@ -865,17 +789,14 @@ function guardCustomPattern(pattern: string): string {
 }
 
 /**
- * Strings carrying no credential of any kind: ordinary agent prose, a
- * transcript tag, a source path, a timestamp, a model name. A custom pattern
- * that matches one of these is not describing a credential, and because a match
- * replaces text irreversibly at ingestion, such a pattern destroys trace
- * content instead of protecting it. The transcript tag is the one a customer
- * actually lost to a pattern of `sk-.*`.
+ * Strings carrying no credential: agent prose, a transcript tag, a source
+ * path, a timestamp, a model name. Matching one destroys trace content
+ * irreversibly instead of protecting it — a customer has lost a tag this way.
  */
 const ORDINARY_TEXT_PROBES = [
   "the user asked the agent to summarise the meeting notes",
   "<task-notification>",
-  "platform/app/src/server/traces/trace.service.ts",
+  "modules/trace/process/src/services/trace-legacy-read.service.ts",
   "2026-08-10T14:32:11.482Z",
   "claude-opus-5",
   // The identifiers a tracing product is made of. Without these a pattern like
@@ -888,14 +809,9 @@ const ORDINARY_TEXT_PROBES = [
 ] as const;
 
 /**
- * The first piece of ordinary text a custom secret pattern would eat, or `null`
- * when it only matches credential-shaped strings. Callers use this to refuse or
- * warn about a pattern at the point it is written, rather than discovering it
- * from a corrupted transcript weeks later.
- *
- * The probe is compiled through the exact guard the ingestion path applies, so
- * what this reports is what would really happen. Without that, a settings-page
- * warning and the runtime would be describing two different regexes.
+ * The first ordinary-text probe a custom pattern would eat, or `null` if it
+ * only matches credential-shaped strings — warns when the pattern is written,
+ * not weeks later from a corrupted transcript. Uses the exact ingestion guard.
  */
 export function overBroadSecretPatternProbe(pattern: string): string | null {
   // A blank pattern is an empty row the customer has not finished typing, not a
@@ -917,34 +833,80 @@ export function overBroadSecretPatternProbe(pattern: string): string | null {
 }
 
 /**
- * Compile user-supplied pattern strings into case-insensitive global regexes,
- * silently dropping any that fail to compile (the service validates them with
- * `isSafeRegex` before they are ever stored, so this is a last-resort guard).
- * Each is given a leading word boundary unless it already carries one.
+ * Compiles user pattern strings into case-insensitive global regexes, silently
+ * dropping any that fail (a last-resort guard; the service already validates
+ * with `isSafeRegex`). Each gets a leading word boundary unless it has one.
  */
 export function compileSecretPatterns(patterns: readonly string[]): RegExp[] {
   const compiled: RegExp[] = [];
   for (const pattern of patterns) {
-    try {
-      compiled.push(new RegExp(guardCustomPattern(pattern), "gi"));
-    } catch {
-      // Skip an uncompilable pattern rather than throwing in the hot path.
-    }
+    const guarded = findGuardedPattern(pattern);
+    if (guarded) compiled.push(guarded);
   }
   return compiled;
 }
 
 /**
- * A secret value lives inside a single quoted string (a JSON value, a header
- * line, a log field), so it can never legitimately contain a quote or backtick.
- * We clamp every match at the first such character so a greedy custom pattern
- * like `sk-.*` redacts only the credential and leaves the closing quote (and the
- * rest of the surrounding JSON) intact, instead of swallowing the line. Newlines
- * are deliberately excluded: `.*` already stops at them, and the multi-line PEM
- * rule must keep spanning them. Single-line built-in rules never match a quote,
- * so the clamp is a no-op for them.
+ * One custom pattern, guarded, or undefined when it does not compile — the
+ * service checks them with `isSafeRegex` before they are stored, so an
+ * uncompilable one is skipped rather than thrown in the hot path.
+ */
+function findGuardedPattern(pattern: string): RegExp | undefined {
+  try {
+    return new RegExp(guardCustomPattern(pattern), "gi");
+  } catch {
+    return void 0;
+  }
+}
+
+/**
+ * A secret value can never contain a quote or backtick, so clamping at the
+ * first one stops a greedy pattern like `sk-.*` from eating the rest of the
+ * line. Newlines are excluded — the multi-line PEM rule must keep spanning them.
  */
 const VALUE_BOUNDARY = /["'`]/;
+
+const PEM_BEGIN = new RegExp(`-----BEGIN ${PEM_KEY_LABEL}`, "g");
+const PEM_END = new RegExp(`-----END ${PEM_KEY_LABEL}`, "g");
+
+/**
+ * One piece for each closing line, from the first opening line before it that a slice of text
+ * would hold too, or the last one for a longer block. An opening line far above it is only text.
+ */
+function keyBlockWindows(text: string): ScanWindow[] {
+  const openings = Array.from(text.matchAll(PEM_BEGIN), ({ index }) => index);
+  const windows: ScanWindow[] = [];
+  let next = 0;
+  for (const { index, 0: closing } of text.matchAll(PEM_END)) {
+    const to = index + closing.length;
+    let from: number | undefined;
+    for (; next < openings.length && openings[next]! < index; next++) {
+      if (from === undefined || to - from > MAX_SCAN_LENGTH) from = openings[next];
+    }
+    if (from !== undefined) windows.push({ from, to });
+  }
+  return windows;
+}
+
+/** How far a rule reads a text that is scanned in one go. */
+function readLength(rule: ValueRule, text: string): number {
+  return rule.windowsOf === undefined ? text.length : (rule.windowsOf(text).at(-1)?.to ?? 0);
+}
+
+/** The opening line of a PEM block. */
+const PEM_OPENING = /^-----[^-]+-----/;
+/** What does not belong in a PEM block whose lines are strings of their own, as in an array. */
+const NOT_IN_QUOTED_KEY = /[^\s"'`,+A-Za-z0-9/=\\]|\\(?![nr"])/;
+const KEY_MATERIAL_RUN = /[A-Za-z0-9+/=]{16}/;
+
+/** The whole of a block whose lines are separate strings, any other up to its first quote. */
+function keptLengthOfKeyBlock(match: string): number {
+  const inside = match.slice(PEM_OPENING.exec(match)?.[0].length ?? 0);
+  const end = inside.search(NOT_IN_QUOTED_KEY);
+  const isQuoted =
+    inside.startsWith("-----END ", end) && KEY_MATERIAL_RUN.test(inside.slice(0, end));
+  return isQuoted ? match.length : keptLengthAtBoundary(match);
+}
 
 /** Length of `match` up to the first structural boundary char (or its full length). */
 function keptLengthAtBoundary(match: string): number {
@@ -953,12 +915,9 @@ function keptLengthAtBoundary(match: string): number {
 }
 
 /**
- * The same clamp for a hand-written pattern, widened to whitespace and angle
- * brackets. A trailing `.*` is the commonest thing in a custom pattern and it
- * runs to the end of the line, so without this a single credential match takes
- * the rest of the log line, the rest of the XML tag, and the sentence after it
- * with it. A credential never contains a space or a bracket, so stopping there
- * costs nothing and bounds the blast radius of a pattern written in haste.
+ * The same clamp, widened to whitespace and angle brackets: a trailing `.*`
+ * in a custom pattern otherwise runs to the end of the line, taking the rest
+ * of the log line or XML tag with it. A credential never contains either.
  */
 const CUSTOM_VALUE_BOUNDARY = /[\s"'`<>]/;
 
@@ -973,133 +932,64 @@ export interface SecretsRedactionResult {
 }
 
 /**
- * What one matched rule leaves behind, or `null` to decline the match and put
- * the text back exactly as it was found. A broad rule gets the final say on its
- * own candidate here; rules that keep surrounding context (url password, bearer
- * prefix) are tightly bounded already, so they render without the clamp.
+ * What one matched rule leaves behind, or `null` to decline and restore the
+ * original text. Context-preserving rules (url password, bearer prefix) skip
+ * the clamp below — they're already tightly bounded, so nothing else needed.
  */
 function replacementFor(rule: ValueRule, args: string[]): string | null {
   const full = args[0] ?? "";
   if (rule.accept && !rule.accept(args)) return null;
   if (rule.render) return rule.render(...args);
-  const kept = keptLengthAtBoundary(full);
+  const kept = (rule.keptLength ?? keptLengthAtBoundary)(full);
   if (kept === 0) return null;
   return REPLACEMENT + full.slice(kept);
 }
 
 /**
- * Cut oversized text into scannable pieces, preferring a newline boundary so a
- * credential is not split down the middle.
- *
- * Returning long text untouched, which is what this replaced, was a hard
- * bypass rather than a budget: an 885 KB agent input carrying a live provider
- * key went through ingestion completely unscanned, and anything over the limit
- * was a reliable way to smuggle one past redaction. Slicing keeps the per-pass
- * cost bounded while leaving no unscanned region.
- */
-function sliceForScan(text: string): string[] {
-  if (text.length <= MAX_SCAN_LENGTH) return [text];
-  const slices: string[] = [];
-  let start = 0;
-  while (start < text.length) {
-    const end = sliceEndAfter(text, start);
-    slices.push(text.slice(start, end));
-    start = end;
-  }
-  return slices;
-}
-
-/**
- * Where the slice starting at `start` may end WITHOUT splitting a credential.
- *
- * A boundary that lands mid-token is the same leak this slicing exists to
- * close: neither half matches any rule, so the credential passes through in two
- * readable pieces. Every cut therefore lands on whitespace, which no
- * single-line credential contains, and if the window holds no whitespace at all
- * the cut moves forward to the next one rather than falling inside the run.
- *
- * A PEM block is the exception that whitespace alone does not cover, since it
- * spans newlines by design. An unterminated `-----BEGIN` pulls its `-----END`
- * into the same slice.
+ * Where a slice may end: on whitespace, since a mid-token split matches no rule on either half.
+ * What a cut still splits, such as a label from its value, `windowsAroundCuts` finds.
  */
 function sliceEndAfter(text: string, start: number): number {
   const target = Math.min(start + MAX_SCAN_LENGTH, text.length);
   if (target >= text.length) return text.length;
 
-  let end: number;
   const lastSpace = text.slice(start, target).search(/\s(?=\S*$)/);
-  if (lastSpace > 0) {
-    end = start + lastSpace;
-  } else {
-    // The whole window is one unbroken run, so cutting at `target` would land
-    // mid-token. Look ahead for the whitespace that ends the run, but only so
-    // far: past this much the run is an order of magnitude longer than any
-    // credential, and cutting inside it cannot split one. Without the cap a
-    // payload carrying no whitespace at all would come back as a single slice,
-    // which is the unbounded scan the budget exists to prevent.
-    const lookahead = text.slice(target, target + SAFE_CUT_LOOKAHEAD);
-    const next = lookahead.search(/\s/);
-    end =
-      next === -1
-        ? Math.min(target + SAFE_CUT_LOOKAHEAD, text.length)
-        : target + next;
-  }
-
-  const begin = text.lastIndexOf(PEM_BEGIN, end);
-  const close = text.indexOf(PEM_END, begin);
-  // `close >= end` implies the block opened inside this slice and closes past
-  // its end, so the cut moves out to take the whole block. A missing END gives
-  // -1, which fails that same test, so an unterminated block is left alone.
-  if (begin >= start && close >= end) {
-    end = close + PEM_END.length;
-  }
-  return end;
+  if (lastSpace > 0) return start + lastSpace;
+  // The whole slice is one unbroken run, such as compact JSON: look ahead for whitespace, but
+  // not without end, or the payload would not be cut at all.
+  const next = text.slice(target, target + SAFE_CUT_LOOKAHEAD).search(/\s/);
+  return next === -1 ? Math.min(target + SAFE_CUT_LOOKAHEAD, text.length) : target + next;
 }
 
-/**
- * How far past the budget a cut may hunt for whitespace. Comfortably longer
- * than any credential this file matches, so a run that outlasts it can be cut
- * without splitting one.
- */
+/** How far past the budget a cut may hunt for whitespace. */
 const SAFE_CUT_LOOKAHEAD = 4_096;
 
-const PEM_BEGIN = "-----BEGIN";
-const PEM_END = "-----END";
-
 /**
- * Redact secrets from one string. Runs every built-in value rule, then any
- * caller-supplied custom patterns. Returns the scrubbed text and how many
- * secrets were replaced.
- *
- * `skipRuleIds` names built-in rules to leave out of this one scan. It reaches
- * the built-in rules only: a custom pattern is a decision the customer made
- * about their own data and always runs. See
- * {@link SHAPE_ONLY_SECRET_RULE_IDS} for the one list a caller has cause to
- * pass.
+ * Redacts secrets from one string: built-in rules, any custom patterns, then `laterRules`, a
+ * caller's own. `skipRuleIds` reaches only the built-ins: a custom pattern is the customer's own
+ * decision and always runs. See {@link SHAPE_ONLY_SECRET_RULE_IDS}.
  */
 export function redactSecretsInText({
   text,
   customPatterns = [],
   skipRuleIds,
+  laterRules = [],
 }: {
   text: string;
   customPatterns?: readonly RegExp[];
   skipRuleIds?: readonly string[];
+  laterRules?: readonly ReplaceRule[];
 }): SecretsRedactionResult {
   if (typeof text !== "string" || text.length === 0) {
     return { text, redactedCount: 0 };
   }
-  const skipped = toSkipSet(skipRuleIds);
-  if (text.length > MAX_SCAN_LENGTH) {
-    let total = 0;
-    const pieces = sliceForScan(text).map((slice) => {
-      const scanned = redactOneSlice(slice, customPatterns, skipped);
-      total += scanned.redactedCount;
-      return scanned.text;
-    });
-    return { text: pieces.join(""), redactedCount: total };
+  if (mayHoldJson(text) || laterRules.length > 0 || text.length > MAX_SCAN_LENGTH) {
+    const scan = new TextScan(text);
+    const rules = secretRules({ customPatterns, skipRuleIds });
+    const redactedCount = scan.replace([...rules, ...laterRules]);
+    return { text: scan.redacted(), redactedCount };
   }
-  return redactOneSlice(text, customPatterns, skipped);
+  return redactShortText(text, customPatterns, toSkipSet(skipRuleIds));
 }
 
 /**
@@ -1107,14 +997,125 @@ export function redactSecretsInText({
  * absent or empty list becomes `null`, which the rule loop reads as "run
  * everything" without a lookup per rule.
  */
-function toSkipSet(
-  skipRuleIds: readonly string[] | undefined,
-): ReadonlySet<string> | null {
+function toSkipSet(skipRuleIds: readonly string[] | undefined): ReadonlySet<string> | null {
   if (!skipRuleIds || skipRuleIds.length === 0) return null;
   return new Set(skipRuleIds);
 }
 
-function redactOneSlice(
+/** The rules of `redactSecretsInText` for a `TextScan`, which reads what JSON escapes stand for. */
+export function secretRules({
+  customPatterns = [],
+  skipRuleIds,
+}: {
+  customPatterns?: readonly RegExp[];
+  skipRuleIds?: readonly string[];
+}): ReplaceRule[] {
+  const skipped = toSkipSet(skipRuleIds);
+  const builtIn = VALUE_RULES.filter((rule) => !skipped?.has(rule.id)).map((rule): ReplaceRule => ({
+    regex: rule.regex,
+    replacementOf: (groups) => replacementFor(rule, groups),
+    mayMatch: rule.precondition,
+    windowsOf: rule.windowsOf ?? builtInWindows,
+  }));
+  const custom = customPatterns.map((regex): ReplaceRule => ({
+    regex,
+    replacementOf: customReplacementFor,
+    windowsOf: customWindows,
+  }));
+  return [...builtIn, ...custom];
+}
+
+/** What no value of a built-in rule holds, but for the rules that read the whole text. */
+const BUILT_IN_VALUE_END = /[\s"'`,;<>(){}[\]\\]/g;
+const builtInWindows = (view: string): ScanWindow[] =>
+  scanWindows({ view, valueEnd: BUILT_IN_VALUE_END, longest: MAX_SCAN_LENGTH });
+
+const CUSTOM_VALUE_END = new RegExp(CUSTOM_VALUE_BOUNDARY, "g");
+/** A custom pattern may read a text again from every start, so the piece around a cut is short. */
+const CUSTOM_WINDOW_LENGTH = 4 * CUT_REACH;
+const customWindows = (view: string): ScanWindow[] =>
+  scanWindows({ view, valueEnd: CUSTOM_VALUE_END, longest: CUSTOM_WINDOW_LENGTH });
+
+/**
+ * Cuts oversized text into pieces, then adds one around every cut for what a cut splits: a value,
+ * or a value and its label. A match at the edge of a piece is left to the piece that also shows
+ * what stands beside it, for a rule may turn a value down for that, such as the bracket of a call.
+ */
+function scanWindows({
+  view,
+  valueEnd,
+  longest,
+}: {
+  view: string;
+  valueEnd: RegExp;
+  longest: number;
+}): ScanWindow[] {
+  const slices: ScanWindow[] = [];
+  const cuts: number[] = [];
+  const endAfter = nextIndexOf({ view, pattern: valueEnd });
+  for (let from = 0; from < view.length;) {
+    const to = sliceEndAfter(view, from);
+    const seenFrom = Math.max(0, from - CUT_REACH);
+    const openFrom = to < view.length ? to - CUT_REACH : Infinity;
+    slices.push({ from, to, seenFrom, openFrom, valueEnd: endAfter(to) });
+    if (to < view.length) cuts.push(to);
+    from = to;
+  }
+  return [...slices, ...windowsAroundCuts({ view, cuts, valueEnd, longest })];
+}
+
+/**
+ * One window around each cut. It ends where a value there does, so a rule judges a long one whole.
+ * Of a value that goes on for more than `longest` it judges that much, to bound the cost.
+ */
+function windowsAroundCuts({
+  view,
+  cuts,
+  valueEnd,
+  longest,
+}: {
+  view: string;
+  cuts: readonly number[];
+  valueEnd: RegExp;
+  longest: number;
+}): ScanWindow[] {
+  const endAfter = nextIndexOf({ view, pattern: valueEnd });
+  return cuts.map((cut) => {
+    const from = Math.max(0, cut - CUT_REACH);
+    const startsBefore = cut + CUT_REACH;
+    const to = Math.min(endAfter(startsBefore), cut + longest);
+    const seenFrom = Math.max(0, from - CUT_REACH);
+    const openFrom = to < view.length ? cut : Infinity;
+    return { from, to, seenFrom, startsBefore, openFrom, valueEnd: endAfter(to) };
+  });
+}
+
+/** Finds the first match at or after a position, else the end of the view; positions only grow. */
+function nextIndexOf({
+  view,
+  pattern,
+}: {
+  view: string;
+  pattern: RegExp;
+}): (position: number) => number {
+  let known = { from: 0, index: -1 };
+  return (position) => {
+    if (position < known.from || position > known.index) {
+      pattern.lastIndex = position;
+      known = { from: position, index: pattern.exec(view)?.index ?? view.length };
+    }
+    return known.index;
+  };
+}
+
+/** What a custom pattern's match becomes, or null when nothing of it is a value. */
+function customReplacementFor(groups: string[]): string | null {
+  const full = groups[0] ?? "";
+  const kept = keptLengthForCustomPattern(full);
+  return kept === 0 ? null : REPLACEMENT + full.slice(kept);
+}
+
+function redactShortText(
   text: string,
   customPatterns: readonly RegExp[],
   skipped: ReadonlySet<string> | null,
@@ -1125,21 +1126,22 @@ function redactOneSlice(
   for (const rule of VALUE_RULES) {
     if (skipped?.has(rule.id)) continue;
     if (rule.precondition && !rule.precondition(result)) continue;
-    result = result.replace(rule.regex, (...args: string[]) => {
+    const end = readLength(rule, result);
+    const read = result.slice(0, end).replace(rule.regex, (...args: string[]) => {
       const replacement = replacementFor(rule, args);
       if (replacement === null) return args[0] ?? "";
       redactedCount++;
       return replacement;
     });
+    result = read + result.slice(end);
   }
 
   for (const pattern of customPatterns) {
     result = result.replace(pattern, (...args: string[]) => {
-      const full = args[0] ?? "";
-      const kept = keptLengthForCustomPattern(full);
-      if (kept === 0) return full;
+      const replacement = customReplacementFor(args);
+      if (replacement === null) return args[0] ?? "";
       redactedCount++;
-      return REPLACEMENT + full.slice(kept);
+      return replacement;
     });
   }
 
@@ -1156,17 +1158,9 @@ export interface SecretMatch {
 }
 
 /**
- * Detect secrets in one string WITHOUT redacting it: returns the rule that
- * matched and where, so the secrets evaluator can report a leak (and which
- * kind) while leaving the text alone. Shares the exact rule set used by
- * `redactSecretsInText`, including `skipRuleIds`, so what the evaluator flags
- * is what redaction scrubs.
- *
- * Uses `matchAll`, which clones the regex internally, so the module-level global
- * rules keep `lastIndex === 0` just like the `.replace` path. Detection scans
- * the original text while redaction rewrites the string between rules, so
- * matches that cover the same credential are collapsed here to keep one leak
- * counted once.
+ * Detects secrets WITHOUT redacting: returns which rule matched and where, so
+ * an evaluator can report a leak. Shares the exact rule set with
+ * `redactSecretsInText`; overlapping matches for one credential collapse to one.
  */
 export function detectSecretsInText({
   text,
@@ -1177,31 +1171,34 @@ export function detectSecretsInText({
   customPatterns?: readonly RegExp[];
   skipRuleIds?: readonly string[];
 }): SecretMatch[] {
-  if (
-    typeof text !== "string" ||
-    text.length === 0 ||
-    text.length > MAX_SCAN_LENGTH
-  ) {
+  if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) {
     return [];
   }
 
   const skipped = toSkipSet(skipRuleIds);
-  const matches: SecretMatch[] = [];
-  for (const rule of VALUE_RULES) {
-    if (skipped?.has(rule.id)) continue;
-    matches.push(...matchesOfRule(rule, text));
-  }
-  for (const pattern of customPatterns) {
-    matches.push(...matchesOfCustomPattern(pattern, text));
-  }
-  return withoutOverlaps(matches);
+  const rules = VALUE_RULES.filter((rule) => !skipped?.has(rule.id));
+  const matchesIn = (readings: readonly JsonReading[]): SecretMatch[] => {
+    const scan = (find: (view: string) => SecretMatch[]): SecretMatch[] =>
+      readings.flatMap((reading) =>
+        find(reading.view).map((match) => ({ ...match, ...sourceRange(reading, match) })),
+      );
+    return withoutOverlaps([
+      ...rules.flatMap((rule) => scan((view) => matchesOfRule(rule, view))),
+      ...customPatterns.flatMap((regex) => scan((view) => matchesOfCustomPattern(regex, view))),
+    ]);
+  };
+  // Apart, as in redaction: a match in a decoded reading may cover only part of one as written.
+  const readings = allReadings(text);
+  const decoded = matchesIn(readings.filter(({ boundaries }) => boundaries === undefined));
+  const asWritten = matchesIn(readings.filter(({ boundaries }) => boundaries !== undefined));
+  return mergeRanges([...decoded, ...asWritten]);
 }
 
 /** Every span one built-in rule claims in `text`, after its own accept test. */
 function matchesOfRule(rule: ValueRule, text: string): SecretMatch[] {
   if (rule.precondition && !rule.precondition(text)) return [];
   const found: SecretMatch[] = [];
-  for (const match of text.matchAll(rule.regex)) {
+  for (const match of text.slice(0, readLength(rule, text)).matchAll(rule.regex)) {
     if (ruleDeclines(rule, match)) continue;
     const kept = claimedLength(rule, match);
     if (kept === 0) continue;
@@ -1235,14 +1232,13 @@ function lengthPrecedingMatch({
 
 /** Whether a rule's second-stage test rejects this candidate. */
 function ruleDeclines(rule: ValueRule, match: RegExpMatchArray): boolean {
-  return (
-    rule.accept !== undefined && !rule.accept(match as unknown as string[])
-  );
+  return rule.accept !== undefined && !rule.accept(match);
 }
 
 /** How much of a match the rule claims: all of it, or up to the value boundary. */
 function claimedLength(rule: ValueRule, match: RegExpMatchArray): number {
-  return rule.render ? match[0].length : keptLengthAtBoundary(match[0]);
+  if (rule.render) return match[0].length;
+  return (rule.keptLength ?? keptLengthAtBoundary)(match[0]);
 }
 
 /** Every span one caller-supplied pattern claims in `text`. */
@@ -1263,20 +1259,15 @@ function matchesOfCustomPattern(pattern: RegExp, text: string): SecretMatch[] {
 }
 
 /**
- * Collapse matches covering the same credential. The layers overlap by design:
- * `api_key: sk-proj-...` is at once a provider key, a vendor-shaped token and a
- * named assignment. The evaluator scores by match count, so reporting one
- * credential three times would claim three leaks. Rules are visited
- * most-specific first, so the vendor that minted the key wins over the generic
- * shape and the surrounding context.
+ * Collapses matches covering the same credential — layers overlap by design,
+ * so the evaluator would triple-count one leak without this. Most-specific
+ * rule wins over the generic shape and surrounding context.
  */
 function withoutOverlaps(matches: SecretMatch[]): SecretMatch[] {
   const kept: SecretMatch[] = [];
   for (const match of matches) {
-    const overlaps = kept.some(
-      (other) => match.start < other.end && other.start < match.end,
-    );
+    const overlaps = kept.some((other) => match.start < other.end && other.start < match.end);
     if (!overlaps) kept.push(match);
   }
-  return kept.sort((a, b) => a.start - b.start);
+  return kept.toSorted((a, b) => a.start - b.start);
 }

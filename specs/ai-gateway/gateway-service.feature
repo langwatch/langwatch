@@ -285,6 +285,12 @@ Feature: Gateway service — public HTTP surface and operational basics
     # Bindings: services/aigateway/config_test.go
 
     @unit @regression
+    Scenario: a fail-closed limit out of range or under the long-poll hold is refused
+      Given LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS is 10, or a nanosecond count
+      When the gateway starts
+      Then startup fails with an error naming the variable
+
+    @unit @regression
     Scenario: an absurd seconds value is refused instead of overflowing a duration
       Given a seconds-valued env var is set to a nanosecond-scale number
       When the gateway loads its configuration
@@ -407,6 +413,13 @@ Feature: Gateway service — public HTTP surface and operational basics
       Then the provider receives the decoded JSON body
       And the forwarded upstream headers carry no "Content-Encoding"
 
+    @unit
+    Scenario: the passthrough lane never forwards a key query parameter
+      Given a valid VK
+      When I call /v1beta/models/gemini-2.5-flash:streamGenerateContent with the query "alt=sse;x=1&key=<vk>"
+      Then the provider receives the query "alt=sse;x=1"
+      And every other query byte reaches the provider exactly as sent
+
     @integration
     Scenario: a content coding the gateway cannot decode is a bad request
       Given a valid VK
@@ -446,6 +459,14 @@ Feature: Gateway service — public HTTP surface and operational basics
       Then the response status is 413
       And error.type equals "payload_too_large"
       And no provider dispatch occurs
+
+    # The OpenAI clients serialise `input` before `model`, so a large embeddings
+    # batch puts `model` past the peek window.
+    @integration
+    Scenario: a model field past the peek window still routes the request
+      When I POST /v1/embeddings with a 64 KiB input array followed by "model"
+      Then the response status is 200
+      And the provider receives that model and the whole body
 
   Rule: A request with no model says where THAT surface expects one
 
@@ -540,6 +561,14 @@ Feature: Gateway service — public HTTP surface and operational basics
       Then helm template fails and names the grace period the drain would need
       And raising terminationGracePeriodSeconds to that number renders
 
+    @unit
+    Scenario: the voice call drain reaches the pod and fits its grace period
+      Given a values file sets shutdown.voiceDrainSeconds
+      Then the pod receives it as LW_GATEWAY_VOICE_DRAIN_SECONDS
+      And helm template fails when terminationGracePeriodSeconds cannot cover it plus 30s to end the remaining calls and 5s of slack
+      # Brokered voice calls run on their own clock from the same SIGTERM, so
+      # a deploy does not cut a call off at the request timeout.
+
     Scenario: stuck handler beyond timeout is force-killed
       Given a handler that blocks past the shutdown timeout
       When SIGTERM drain reaches the timeout
@@ -575,11 +604,44 @@ Feature: Gateway service — public HTTP surface and operational basics
       Then verification fails with 401
       And no WARN log is emitted
 
-    Scenario: INTERNAL_SECRET follows the same dual-key pattern
-      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS is set
-      When a gateway→app internal call's HMAC signature verifies against either key
+  Rule: Internal secret rotation
+
+    # The control plane side, and the three-roll order, are in
+    # modules/gateway/specs/gateway-internal-secret-rotation.feature.
+
+    @unit
+    Scenario: the gateway accepts internal calls signed with the current or the previous internal secret
+      Given env LW_GATEWAY_INTERNAL_SECRET = "new-key"
+      And env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS = "old-key"
+      When a call to /internal/* arrives signed with "new-key" or "old-key"
       Then the request proceeds
-      Pair with LW_GATEWAY_JWT_SECRET_PREVIOUS rotate in a single operation for contract consistency
+
+    @unit
+    Scenario: the gateway refuses internal calls signed with any other secret during a rotation
+      Given env LW_GATEWAY_INTERNAL_SECRET = "new-key"
+      And env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS = "old-key"
+      When a call to /internal/* arrives signed with "random-other-key"
+      Then it is refused with 401 invalid_signature
+
+    @unit
+    Scenario: the gateway ignores a previous internal secret shorter than the minimum length
+      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS = "unset"
+      When a call to /internal/* arrives signed with "unset"
+      Then it is refused with 401 invalid_signature
+      And a call signed with LW_GATEWAY_INTERNAL_SECRET still proceeds
+
+    @unit
+    Scenario: the gateway refuses to boot with a previous secret shorter than the minimum length
+      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS or LW_GATEWAY_JWT_SECRET_PREVIOUS is set to fewer than 32 characters
+      When the gateway loads its config
+      Then it refuses to start and names the variable
+
+    @unit
+    Scenario: without a previous internal secret the gateway accepts the current one only
+      Given env LW_GATEWAY_INTERNAL_SECRET_PREVIOUS is unset
+      When a call to /internal/* arrives signed with any key other than LW_GATEWAY_INTERNAL_SECRET
+      Then it is refused with 401 invalid_signature
+      And the gateway keeps signing its own calls to the control plane with LW_GATEWAY_INTERNAL_SECRET
 
   Rule: Effective-config structured log on boot (iter 27, `d70adf6`)
 
@@ -633,3 +695,94 @@ Feature: Gateway service — public HTTP surface and operational basics
       When the Helm chart's rendered value and the self-hosting docs are read
       Then all three state the same number of bytes
       And changing any one of them alone fails the build
+
+  Rule: Browser pages call /v1 only from the origins an operator allows
+
+    # A browser voice client holds its own virtual key and posts the call
+    # setup from the page. CORS is opt-in through
+    # LW_GATEWAY_CORS_ALLOWED_ORIGINS: exact origins, or "*".
+
+    @unit
+    Scenario: A gateway with no allowed origins sends no CORS headers
+      Given no allowed origins are configured
+      When a page posts to /v1/chat/completions with an Origin header
+      Then the response carries no Access-Control header
+      And a preflight OPTIONS is answered 405 as before
+
+    @unit
+    Scenario: A request from an allowed origin is answered with that origin
+      Given "https://app.example.com" is an allowed origin
+      When that page posts to /v1/chat/completions with a valid key
+      Then the response is 200 with Access-Control-Allow-Origin "https://app.example.com"
+      And the response varies on Origin
+      And the response has no Access-Control-Allow-Credentials header
+
+    @unit
+    Scenario: A page can read the session id and the other gateway headers
+      Given "https://app.example.com" is an allowed origin
+      When that page calls /v1
+      Then Access-Control-Expose-Headers names X-LangWatch-Session-Id and X-LangWatch-Gateway-Request-Id
+      And it names Location, Retry-After, X-LangWatch-Budget-Warning and X-LangWatch-Guardrails-Not-Applied
+
+    @unit
+    Scenario: A refusal carries the CORS headers so the page can read it
+      Given "https://app.example.com" is an allowed origin
+      When that page is refused with 401 or 402
+      Then the refusal carries Access-Control-Allow-Origin "https://app.example.com"
+
+    @unit
+    Scenario: A preflight is answered without a key and without running the request
+      Given "https://app.example.com" is an allowed origin
+      When that page sends a preflight OPTIONS for a /v1 route with no key
+      Then the response is 204 with Access-Control-Allow-Methods and Access-Control-Max-Age "600"
+      And Access-Control-Allow-Headers reflects the requested headers
+      And neither auth nor the request pipeline runs
+
+    @unit
+    Scenario: A request from an origin that is not allowed gets no CORS headers
+      Given "https://app.example.com" is an allowed origin
+      When a page on another origin posts to /v1/chat/completions
+      Then the request is served as it is with CORS off
+      And the response carries no Access-Control header
+
+    @unit
+    Scenario: A gateway that allows every origin answers with a wildcard
+      Given the allowed origins are "*"
+      When a page on any origin calls /v1
+      Then the response has Access-Control-Allow-Origin "*"
+      And the response has no Access-Control-Allow-Credentials header
+
+    @unit
+    Scenario: Routes outside /v1 never send CORS headers
+      Given the allowed origins are "*"
+      When a page requests a health or debug route
+      Then the response carries no Access-Control header
+
+    @unit
+    Scenario: A WebSocket handshake is left untouched
+      Given "https://app.example.com" is an allowed origin
+      When that page opens a WebSocket under /v1
+      Then the handshake passes through with no CORS header added
+
+    @unit
+    Scenario: A malformed allowed origin stops the gateway at boot
+      Given LW_GATEWAY_CORS_ALLOWED_ORIGINS holds a value that is not scheme://host[:port]
+      When the gateway loads its configuration
+      Then it refuses to start and names the variable
+
+    # Binding: charts/gateway/tests/shutdown-values.sh.
+    @unit
+    Scenario: the allowed browser origins an operator sets reach the pod
+      Given a values file that sets security.corsAllowedOrigins
+      When the gateway chart is rendered
+      Then the ConfigMap carries them comma-joined as LW_GATEWAY_CORS_ALLOWED_ORIGINS
+      And the default render leaves the value empty
+
+    # Binding: charts/gateway/tests/shutdown-values.sh.
+    @unit
+    Scenario: extra CA certificates an operator names are trusted by the pod
+      Given a values file that sets security.extraCACertsConfigMap to a ConfigMap name
+      When the gateway chart is rendered
+      Then the pod mounts that ConfigMap read-only at /etc/langwatch/ca
+      And SSL_CERT_DIR names /etc/langwatch/ca
+      And the default render mounts no CA ConfigMap and sets no SSL_CERT_DIR

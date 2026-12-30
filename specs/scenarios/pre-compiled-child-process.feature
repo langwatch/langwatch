@@ -23,8 +23,8 @@ Feature: Pre-compiled Scenario Child Process
     dropped silently.
   - In development, tsx is used for fast iteration; in production, the
     pre-compiled bundle is required — packaged deployments carry no tsx
-  - Bundle output lives at dist/server/scenario-child-process.cjs relative to
-    the langwatch package root
+  - The child is its own app, @langwatch/scenario-child; its bundle lives at
+    dist/server/scenario-child-process.cjs relative to that package root
   - The build step is integrated into the existing build pipeline
 
   Background:
@@ -108,7 +108,15 @@ Feature: Pre-compiled Scenario Child Process
   Scenario: Processor spawns child process using tsx in development
     Given NODE_ENV is "development"
     When the scenario processor spawns a child process
-    Then it invokes "pnpm exec tsx" with the TypeScript source file
+    Then it runs the TypeScript source in node itself, with tsx loaded
+    And node resolves the tsx loader from the scenario child's package root
+    And the child is one process, so a cancel's stop signal ends the run
+
+  @integration
+  Scenario: A child spawned from source in development keeps the worker's IPC channel
+    Given no current pre-compiled bundle
+    When the worker spawns a child from the TypeScript source with an IPC channel
+    Then the child can send the worker a message over IPC
 
   @integration
   Scenario: Child process receives job data via stdin

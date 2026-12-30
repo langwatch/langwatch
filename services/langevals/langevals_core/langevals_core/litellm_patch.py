@@ -1,13 +1,33 @@
+import copy
+import inspect
 import os
 from tempfile import mkdtemp
 from typing import Optional
+from urllib.parse import urlsplit
 import warnings
-import litellm
-import litellm.cost_calculator
-from openai import OpenAI, AzureOpenAI
+
+import anyio
+import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
+from openai import AsyncOpenAI, Omit, OpenAI
 import json
 
+from langevals_core.egress import (
+    EgressDestinationRefusedError,
+    Fence,
+    bare_host,
+    egress_refusal,
+    install_egress_fence,
+    server_egress_policy,
+)
+from langevals_core.engine_proxy import (
+    engine_route_admits,
+    without_redirects_for_engine_credential,
+)
+from langevals_core.model_capabilities import output_tokens_parameter
+from langevals_core.model_pricing import register_langwatch_model_pricing
+from langevals_core.on_import import when_imported
 from langevals_core.request_env import current_request_env
+from langevals_core.usage_ledger import record_usage
 
 # Necessary for running DSPy on AWS lambdas
 os.environ["DSP_CACHEDIR"] = mkdtemp()
@@ -54,14 +74,26 @@ REASONING_OFF = "none"
 # where the behavior changes: openai/gpt-5.6-sol-pro, azure/gpt-5.6-sol and
 # openai/gpt-5.5-sol all accept the combination, and some reasoning models
 # refuse to run with their reasoning off at all. A model joins this set once it
-# has actually been observed to need it.
+# has been observed to need it; one that refuses at runtime is retried with
+# reasoning off and remembered in `tool_reasoning_off_models`.
 TOOL_REASONING_INCOMPATIBLE_MODELS = frozenset(
     {
         "openai/gpt-5.6-luna",
         "openai/gpt-5.6-sol",
         "openai/gpt-5.6-terra",
+        "openai/gpt-6-astra",
+        "openai/gpt-6-luna",
+        "openai/gpt-6-sol",
+        "openai/gpt-6.1-sol",
+        "openai/gpt-6.1-terra",
     }
 )
+
+# Models seen refusing function tools with reasoning on in this process.
+tool_reasoning_off_models: set[str] = set()
+
+# Models seen refusing any temperature but the default in this process.
+temperature_pinned_models: set[str] = set()
 
 
 class ToolReasoningConflictError(Exception):
@@ -109,6 +141,156 @@ def tool_reasoning_conflict(
     return ToolReasoningConflictError(kwargs.get("model"))
 
 
+# Models seen refusing a forced tool_choice in this process, so later calls go
+# straight to "auto" instead of paying a refused round trip first.
+# Example: bedrock/global.anthropic.claude-opus-5-5 refuses it on every call.
+forced_tool_choice_refusers: set[str] = set()
+
+# Sent after an answer that skipped the function the evaluator forced, or
+# called it without every required field (Claude Sonnet 5 sometimes writes the
+# remaining fields as markup inside the first text field).
+TOOL_CALL_REMINDER = (
+    "Answer only by calling the `{name}` function, with every required field "
+    "({fields}) as its own argument. Write no tags or other fields inside a text field."
+)
+
+
+def is_forced_tool_choice(tool_choice) -> bool:
+    if isinstance(tool_choice, dict):
+        return True
+    return tool_choice in ("required", "any")
+
+
+def forced_tool_name(kwargs: dict) -> Optional[str]:
+    """The one function a forced tool_choice names, or None for "any tool"."""
+    tool_choice = kwargs.get("tool_choice")
+    if isinstance(tool_choice, dict):
+        function = tool_choice.get("function") or {}
+        return function.get("name") or tool_choice.get("name")
+    tools = kwargs.get("tools") or []
+    if len(tools) == 1:
+        return (tools[0].get("function") or {}).get("name")
+    return None
+
+
+def forced_tool_choice_refused(kwargs: dict, exception: BaseException) -> bool:
+    """Whether the provider refused a tool_choice that forces a function:
+    Claude Opus 5.5 always ('tool_choice: type "tool" and "any" are not
+    supported'), Claude with thinking on ("...when tool_choice forces tool use")."""
+    if not kwargs.get("tools") or not is_forced_tool_choice(kwargs.get("tool_choice")):
+        return False
+    message = str(exception).lower()
+    if "tool_choice" not in message:
+        return False
+    return any(
+        marker in message
+        for marker in ("not supported", "thinking", "forces tool use", "not compatible")
+    )
+
+
+def required_fields(kwargs: dict, name: Optional[str]) -> list[str]:
+    """The fields the named tool's own schema marks required."""
+    for tool in kwargs.get("tools") or []:
+        function = tool.get("function") or {}
+        if name is None or function.get("name") == name:
+            return list((function.get("parameters") or {}).get("required") or [])
+    return []
+
+
+def tool_calls_of(response) -> list:
+    try:
+        return response.choices[0].message.tool_calls or []
+    except (AttributeError, IndexError, TypeError):
+        return []
+
+
+def calls_tool(response, name: Optional[str]) -> bool:
+    tool_calls = tool_calls_of(response)
+    if name is None:
+        return len(tool_calls) > 0
+    return any(getattr(call.function, "name", None) in (name, None) for call in tool_calls)
+
+
+def calls_tool_completely(response, kwargs: dict) -> bool:
+    """Whether the answer calls the forced function with a JSON object that
+    carries every field the tool's schema requires."""
+    name = forced_tool_name(kwargs)
+    for call in tool_calls_of(response):
+        called = getattr(call.function, "name", None)
+        if name is not None and called not in (name, None):
+            continue
+        try:
+            arguments = json.loads(call.function.arguments)
+        except (TypeError, ValueError):
+            return False
+        if not isinstance(arguments, dict):
+            return False
+        return all(
+            arguments.get(field) is not None
+            for field in required_fields(kwargs, name or called)
+        )
+    return False
+
+
+def with_reminder(kwargs: dict) -> dict:
+    name = forced_tool_name(kwargs)
+    reminder = {
+        "role": "user",
+        "content": TOOL_CALL_REMINDER.format(
+            name=name or "provided",
+            fields=", ".join(required_fields(kwargs, name)) or "all of them",
+        ),
+    }
+    return {**kwargs, "messages": [*(kwargs.get("messages") or []), reminder]}
+
+
+def auto_tool_choice_attempts(kwargs: dict):
+    """The retries once a forced tool_choice is refused: tool_choice "auto",
+    then, if that answer skipped the function or left a field out, once more
+    with a reminder. Callers stop at the first complete call. A stream cannot
+    be read before it is handed back, so it gets the first attempt only."""
+    relaxed = {**kwargs, "tool_choice": "auto"}
+    yield relaxed
+    if not kwargs.get("stream"):
+        yield with_reminder(relaxed)
+
+
+USAGE_FIELDS = ("prompt_tokens", "completion_tokens", "total_tokens")
+
+
+def with_usage_of(response, earlier: list):
+    """A copy of `response` with the token usage of the `earlier` attempts
+    added, so the cost read from the answer covers every call it took. The
+    provider's own response and usage objects are left as they came."""
+    usage = getattr(response, "usage", None)
+    if usage is None or not earlier:
+        return response
+    combined = copy.copy(usage)
+    for previous in earlier:
+        previous_usage = getattr(previous, "usage", None)
+        for field in USAGE_FIELDS:
+            added = getattr(previous_usage, field, None)
+            if isinstance(added, int):
+                setattr(combined, field, (getattr(combined, field, None) or 0) + added)
+    summed = copy.copy(response)
+    summed.usage = combined
+    return summed
+
+
+def needs_reminder(response, kwargs: dict) -> bool:
+    """A forced call that reached the function without every required field.
+    An answer with no call at all (a refusal, a content filter) is not asked
+    again: the reminder would not change it, and neither is a stream, which
+    cannot be read before it is handed back."""
+    if kwargs.get("stream"):
+        return False
+    if not kwargs.get("tools") or not is_forced_tool_choice(kwargs.get("tool_choice")):
+        return False
+    if not calls_tool(response, forced_tool_name(kwargs)):
+        return False
+    return not calls_tool_completely(response, kwargs)
+
+
 def apply_tool_reasoning_compatibility(kwargs: dict) -> dict:
     """
     Switch reasoning off for the models that reject function tools while it is
@@ -118,25 +300,66 @@ def apply_tool_reasoning_compatibility(kwargs: dict) -> dict:
     specific reasoning effort keeps it and gets the provider's own answer
     rather than having its intent silently rewritten. A request carrying no
     tools is left alone, since the incompatibility is only about tools and
-    reasoning is worth having on the calls that can use it. And a model outside
-    the allowlist is left alone, since disabling reasoning is itself rejected by
-    models that only work with it on.
+    reasoning is worth having on the calls that can use it. And a model that is
+    neither in the allowlist nor in `tool_reasoning_off_models` (seen refusing
+    in this process) is left alone, since disabling reasoning is itself
+    rejected by models that only work with it on.
     """
     if kwargs.get(REASONING_EFFORT_PARAM) is not None:
         return kwargs
     if not kwargs.get("tools"):
         return kwargs
-    if kwargs.get("model") not in TOOL_REASONING_INCOMPATIBLE_MODELS:
+    model = kwargs.get("model")
+    if model not in TOOL_REASONING_INCOMPATIBLE_MODELS and model not in tool_reasoning_off_models:
         return kwargs
 
-    kwargs[REASONING_EFFORT_PARAM] = REASONING_OFF
-    return kwargs
+    return with_reasoning_off(kwargs)
+
+
+def with_reasoning_off(kwargs: dict) -> dict:
+    """The request with reasoning switched off. The parameter is also named in
+    allowed_openai_params: litellm does not know every new model takes a
+    reasoning effort, and drop_params would strip it unsent."""
+    allowed = list(kwargs.get("allowed_openai_params") or [])
+    if REASONING_EFFORT_PARAM not in allowed:
+        allowed.append(REASONING_EFFORT_PARAM)
+    return {**kwargs, REASONING_EFFORT_PARAM: REASONING_OFF, "allowed_openai_params": allowed}
+
+
+def temperature_refused(kwargs: dict, exception: BaseException) -> bool:
+    """Whether the provider refused the temperature because the model only
+    takes its default ("'temperature' does not support 0 with this model.
+    Only the default (1) value is supported.")."""
+    if kwargs.get("temperature") in (None, 1, 1.0):
+        return False
+    message = str(exception).lower()
+    return "temperature" in message and "only the default (1)" in message
+
+
+def adjusted_after_refusal(kwargs: dict, exception: BaseException) -> Optional[dict]:
+    """The request to send again after a refusal the provider said how to
+    avoid, or None when the refusal belongs to the caller. Each adjustment
+    applies once per request, and the model is remembered so later calls are
+    sent adjusted from the start. A reasoning effort the caller chose is kept."""
+    model = kwargs.get("model")
+    if (
+        kwargs.get(REASONING_EFFORT_PARAM) is None
+        and tool_reasoning_conflict(kwargs, exception) is not None
+    ):
+        if model:
+            tool_reasoning_off_models.add(model)
+        return with_reasoning_off(kwargs)
+    if temperature_refused(kwargs, exception):
+        if model:
+            temperature_pinned_models.add(model)
+        return {**kwargs, "temperature": 1.0}
+    return None
 
 
 # The gpt-5 models that DO accept a temperature, so the family test does not
 # claim them: the image models take one, the text models do not
-# (`platform/app/src/server/modelProviders/llmModels.json` is the catalog this
-# was read from — 46 of the family refuse, these two accept).
+# (`modules/model-provider/contract/src/catalog/model-catalog.json`
+# is the catalogue this was read from — 46 of the family refuse, these two accept).
 #
 # The exceptions are listed rather than inverting this into an allowlist of the
 # 46, because the two errors are not symmetric. Pinning a model that would have
@@ -167,14 +390,15 @@ def is_temperature_pinned_model(model: Optional[str]) -> bool:
     return "gpt-5" in name
 
 
-def apply_gpt5_temperature_compatibility(
+def apply_temperature_compatibility(
     kwargs: dict, requested_model: Optional[str] = None
 ) -> dict:
     """
-    Pin temperature to the default for the gpt-5-family models that accept only
-    that value and reject every other with a BadRequestError ("'temperature'
-    does not support 0.0 with this model. Only the default (1) value is
-    supported.").
+    Pin temperature to the default for the models that accept only that value
+    and reject every other with a BadRequestError ("'temperature' does not
+    support 0.0 with this model. Only the default (1) value is supported."):
+    the gpt-5 family by name, and any model in `temperature_pinned_models`,
+    seen refusing in this process.
 
     drop_params cannot cover this: it strips parameters a model does not
     support at all, and these models do support temperature — they restrict
@@ -199,11 +423,75 @@ def apply_gpt5_temperature_compatibility(
     if not (
         is_temperature_pinned_model(kwargs.get("model"))
         or is_temperature_pinned_model(requested_model)
+        or kwargs.get("model") in temperature_pinned_models
     ):
         return kwargs
     if kwargs.get("temperature") in (None, 1, 1.0):
         return kwargs
     kwargs["temperature"] = 1.0
+    return kwargs
+
+
+def is_claude_model(model: Optional[str]) -> bool:
+    """
+    Whether this model is an Anthropic Claude model, on any route.
+
+    Matched anywhere in the string rather than after the provider prefix,
+    because the routes disagree about where the name sits:
+    `anthropic/claude-sonnet-4-5`, `bedrock/anthropic.claude-sonnet-4-5-v1:0`,
+    `vertex_ai/claude-sonnet-4-5` and a Bedrock inference-profile ARN all
+    carry it differently. No other vendor names a model "claude".
+    """
+    return "claude" in model.lower() if model else False
+
+
+def apply_anthropic_sampling_compatibility(kwargs: dict) -> dict:
+    """
+    Keep only one sampling parameter for Claude models, which reject a
+    request naming both with a BadRequestError ("`temperature` and `top_p`
+    cannot both be specified for this model. Please use only one.").
+
+    drop_params cannot cover this either: each parameter is supported on its
+    own — the model restricts the combination. The temperature is the one
+    kept, because evaluators default to temperature 0 for deterministic
+    verdicts, so it is the knob their determinism actually lives in; a top_p
+    riding alongside it is the one whose absence changes a verdict least.
+
+    Applied to every Claude model rather than only the generations known to
+    refuse, on the same asymmetry as the gpt-5 list above: dropping a top_p
+    from a call that also names a temperature costs almost nothing on a
+    model that would have accepted both, while keeping it fails the call
+    outright and the evaluation reaches no verdict at all.
+    """
+    if not is_claude_model(kwargs.get("model")):
+        return kwargs
+    if kwargs.get("temperature") is None or kwargs.get("top_p") is None:
+        return kwargs
+    del kwargs["top_p"]
+    return kwargs
+
+
+def apply_output_tokens_parameter(
+    kwargs: dict, requested_model: Optional[str] = None
+) -> dict:
+    """
+    Send the output token limit under the name the catalog records for the
+    model. OpenAI's reasoning models refuse `max_tokens`, and litellm renames it
+    only for the models it recognises by name.
+
+    Looked up by the model the caller named, before any Azure deployment
+    rewrite, since a deployment name says nothing about the model behind it. A
+    limit the caller already sent as `max_completion_tokens` is kept.
+    """
+    if kwargs.get("max_tokens") is None:
+        return kwargs
+    model = requested_model or kwargs.get("model")
+    if output_tokens_parameter(model) != "max_completion_tokens":
+        return kwargs
+
+    limit = kwargs.pop("max_tokens")
+    if kwargs.get("max_completion_tokens") is None:
+        kwargs["max_completion_tokens"] = limit
     return kwargs
 
 
@@ -296,14 +584,213 @@ def request_credentials(kwargs: dict) -> None:
                 break
 
 
+class RequestEndpointWithoutKeyError(ValueError):
+    """A request named where a call goes without naming the credential sent there."""
+
+
+# The call arguments that choose where a model call is sent.
+ENDPOINT_ARGUMENTS = ("api_base", "base_url", "aws_bedrock_runtime_endpoint", "azure_endpoint")
+
+
+def _key_arguments(model: str) -> tuple:
+    provider = _model_provider(model)
+    if provider == "bedrock":
+        return ("aws_access_key_id", "aws_secret_access_key")
+    if provider == "vertex_ai":
+        return ("vertex_credentials",)
+    return ("api_key",)
+
+
+def _chosen_by_request(kwargs: dict, env: dict, argument: str) -> bool:
+    value = kwargs.get(argument)
+    supplied = {value for value in env.values() if isinstance(value, str)}
+    return isinstance(value, str) and value != "" and value in supplied
+
+
+def refuse_request_endpoint_without_key(kwargs: dict, env: dict) -> None:
+    """The server's own credentials only ever go to endpoints the server chose."""
+
+    def from_request(argument: str) -> bool:
+        return _chosen_by_request(kwargs, env, argument)
+
+    if not any(from_request(argument) for argument in ENDPOINT_ARGUMENTS):
+        return
+    if all(from_request(argument) for argument in _key_arguments(kwargs.get("model") or "")):
+        return
+    raise RequestEndpointWithoutKeyError(
+        "A request that sets the model endpoint must also supply the credential for it"
+    )
+
+
+class VertexServiceAccountKeyRequiredError(ValueError):
+    """Vertex AI credentials that are not the service account key the provider documents."""
+
+    def __init__(self):
+        super().__init__(
+            "Vertex AI credentials must be a Google Cloud service account key in JSON"
+            ' ("type": "service_account")'
+        )
+
+
+# The token endpoints a Google Cloud service account key names.
+GOOGLE_TOKEN_URIS = frozenset(
+    {"https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"}
+)
+
+
+def is_service_account_key(credentials) -> bool:
+    """A service account key, as JSON or already parsed, and not an OAuth client file."""
+    try:
+        key = json.loads(credentials) if isinstance(credentials, str) else credentials
+    except ValueError:
+        return False
+    if not isinstance(key, dict):
+        return False
+    token_uri = key.get("token_uri")
+    names_google_token_endpoint = "token_uri" not in key or (
+        isinstance(token_uri, str) and token_uri in GOOGLE_TOKEN_URIS
+    )
+    return (
+        key.get("type") == "service_account"
+        and names_google_token_endpoint
+        and "installed" not in key
+        and "web" not in key
+    )
+
+
+# litellm reads its Vertex credentials under either name.
+VERTEX_CREDENTIAL_ARGUMENTS = ("vertex_credentials", "vertex_ai_credentials")
+
+
+def refuse_vertex_credentials_other_than_a_service_account_key(
+    kwargs: dict, env: dict, settings_prefix: str
+) -> None:
+    """Checks what the caller and the request supplied, never the server's own environment.
+
+    Runs before the server's credentials are merged into kwargs. An absent or
+    empty credential is not checked here.
+    """
+    supplied = [kwargs.get(argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS] + [
+        env.get(settings_prefix + argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS
+    ]
+    for credentials in supplied:
+        if credentials is None or (isinstance(credentials, str) and not credentials.strip()):
+            continue
+        if not is_service_account_key(credentials):
+            raise VertexServiceAccountKeyRequiredError()
+
+
+# litellm falls back to server variables named like these (OPENAI_BASE_URL,
+# AZURE_API_BASE, AWS_BEDROCK_RUNTIME_ENDPOINT, ...) when a call names no endpoint.
+_SERVER_ENDPOINT_SUFFIXES = ("_API_BASE", "_BASE_URL", "_ENDPOINT")
+
+
+def _endpoint_host(url: str) -> str:
+    """An http(s) endpoint's host as the fence compares it, or "" for anything else."""
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.hostname or ""
+    except ValueError:
+        return ""
+    return bare_host(host) if parts.scheme.lower() in ("http", "https") else ""
+
+
+def _server_endpoint_hosts() -> set:
+    """The hosts of the endpoints the server's own environment names."""
+    return {
+        _endpoint_host(value)
+        for name, value in os.environ.items()
+        if name.upper().endswith(_SERVER_ENDPOINT_SUFFIXES)
+    }
+
+
+def egress_fence(kwargs: dict, env: dict) -> Fence:
+    """The fence one call runs under; a request-chosen endpoint is judged up front.
+
+    A server-chosen endpoint is admitted by host: the one the call names, or,
+    for a call that names none, those the server's environment names, which
+    litellm falls back to. Every connection, redirects included, is judged again."""
+    request_fence = Fence(policy=server_egress_policy())
+    endpoints = [
+        (argument, kwargs[argument])
+        for argument in ENDPOINT_ARGUMENTS
+        if isinstance(kwargs.get(argument), str) and kwargs[argument] != ""
+    ]
+    admitted = set() if endpoints else _server_endpoint_hosts()
+    for argument, value in endpoints:
+        # The engine proxy a bound call goes to was named by the app's header (ADR-203).
+        if _chosen_by_request(kwargs, env, argument) and not engine_route_admits(
+            value, env, kwargs.get("model")
+        ):
+            request_fence.judge_url(value)
+        else:
+            admitted.add(_endpoint_host(value))
+    return Fence(policy=request_fence.policy, admitted_hosts=frozenset(admitted - {""}))
+
+
+def fenced_lazy_stream(response, fence: Fence):
+    """A stream litellm opens on first read opens under the call's fence too."""
+    make_call = getattr(response, "make_call", None)
+    if make_call is None or getattr(response, "completion_stream", None) is not None:
+        return response
+    if inspect.iscoroutinefunction(make_call):
+
+        async def fenced_make_call(*args, **kwargs):
+            with fence.active():
+                return await make_call(*args, **kwargs)
+
+    else:
+
+        def fenced_make_call(*args, **kwargs):
+            with fence.active():
+                return make_call(*args, **kwargs)
+
+    response.make_call = fenced_make_call
+    return response
+
+
+def _raise_egress_refusal(exception: Exception) -> None:
+    """A refusal a client library wrapped as a connection error, raised as itself."""
+    refusal = egress_refusal(exception)
+    if refusal is not None and refusal is not exception:
+        raise EgressDestinationRefusedError(refusal.code, str(refusal)) from exception
+
+
+def azure_gateway_client(kwargs: dict, is_async: bool) -> OpenAI | AsyncOpenAI:
+    """The client for an Azure API gateway call: the call's own key and no OpenAI
+    organisation or project header. A call without a key is refused.
+    """
+    api_key = kwargs.get("api_key")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise RequestEndpointWithoutKeyError(
+            "A request that sets the model endpoint must also supply the credential for it"
+        )
+    client_class = AsyncOpenAI if is_async else OpenAI
+    return client_class(
+        api_key=api_key,
+        base_url=kwargs["api_base"],
+        default_query={"api-version": kwargs["api_version"]},
+        default_headers={"OpenAI-Organization": Omit(), "OpenAI-Project": Omit()},
+    )
+
+
 def patch_litellm_params(kwargs):
+    return _patch_litellm_params(kwargs)[0]
+
+
+def _patch_litellm_params(kwargs, is_async: bool = False) -> tuple[dict, Fence]:
     kwargs["drop_params"] = True
     # Caching on disk is timing out for some reason, disable it
     kwargs["cache"] = {"no-cache": True, "no-store": True}
 
     request_env = current_request_env()
 
+    # Read before request_credentials fills the key from the request's env.
+    call_api_key = kwargs.get("api_key")
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_"
+    )
 
     # The server environment is the fallback for vertex, after the request env
     # had its turn through the table above and only when the caller named
@@ -332,6 +819,16 @@ def patch_litellm_params(kwargs):
 
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
+    # A gateway call takes only the key named for it, never one the env filled in. A key the
+    # server's own environment names is kept; the check below still refuses it for an endpoint
+    # the request chose.
+    gateway_call = request_env.get("X_LITELLM_use_azure_gateway") or kwargs.get("use_azure_gateway")
+    named_key = request_env.get("X_LITELLM_api_key") or os.environ.get("X_LITELLM_api_key")
+    if gateway_call and call_api_key is None and not named_key:
+        kwargs.pop("api_key", None)
+    refuse_request_endpoint_without_key(kwargs, request_env)
+    # Before the azure rewrite below, which moves api_base into a client object.
+    fence = egress_fence(kwargs, request_env)
 
     # Azure patches. Kept before the rewrite: a deployment name is arbitrary
     # ("prod-judge"), so after this block there is nothing left in the model
@@ -359,10 +856,7 @@ def patch_litellm_params(kwargs):
 
             kwargs["api_base"] += kwargs["model"]
 
-        kwargs["client"] = OpenAI(
-            base_url=kwargs["api_base"],
-            default_query={"api-version": kwargs["api_version"]},
-        )
+        kwargs["client"] = azure_gateway_client(kwargs, is_async)
 
         del kwargs["api_base"]
         del kwargs["use_azure_gateway"]
@@ -374,14 +868,25 @@ def patch_litellm_params(kwargs):
     # Same position for the same reason: the model name is now final, and an
     # explicit X_LITELLM_temperature has landed — a value the model refuses
     # is normalized rather than sent to fail.
-    kwargs = apply_gpt5_temperature_compatibility(
+    kwargs = apply_temperature_compatibility(
         kwargs, requested_model=requested_model
     )
+    # Same position again: both sampling knobs have landed by now, wherever
+    # each came from — an evaluator argument or a request's X_LITELLM_*
+    # setting — so this is the first point the conflict is even visible.
+    kwargs = apply_anthropic_sampling_compatibility(kwargs)
+    # The limit can arrive from an evaluator argument or a request's
+    # X_LITELLM_max_tokens, so this too waits until both have landed.
+    kwargs = apply_output_tokens_parameter(kwargs, requested_model=requested_model)
 
-    return kwargs
+    return kwargs, fence
 
 
 def patch_litellm_embedding_params(kwargs):
+    return _patch_litellm_embedding_params(kwargs)[0]
+
+
+def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
     kwargs["drop_params"] = True
 
     request_env = current_request_env()
@@ -393,6 +898,9 @@ def patch_litellm_embedding_params(kwargs):
         kwargs["model"] = "azure/" + embeddings_deployment
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_EMBEDDINGS_"
+    )
 
     for key, value in {**os.environ, **request_env}.items():
         if key.startswith("X_LITELLM_EMBEDDINGS_"):
@@ -404,8 +912,9 @@ def patch_litellm_embedding_params(kwargs):
 
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
+    refuse_request_endpoint_without_key(kwargs, request_env)
 
-    return kwargs
+    return kwargs, egress_fence(kwargs, request_env)
 
 
 # The unpatched litellm entry points. Tests replace these to capture the
@@ -414,43 +923,143 @@ def patch_litellm_embedding_params(kwargs):
 originals: dict = {}
 
 
+def patch_litellm_on_import() -> None:
+    """Patch litellm the moment anything imports it; litellm itself loads only
+    when an evaluator uses it."""
+    when_imported("litellm", lambda _litellm: patch_litellm())
+
+
 def patch_litellm():
+    # Importing litellm here can run this function through the import hook first.
+    import litellm
+    import litellm.cost_calculator
+
     if originals:
         return
+    # litellm loads .env at import, so the server environment can be fuller now.
+    _alias_baseline_azure_env()
+    install_egress_fence()
+    # aiohttp keeps its own DNS cache and connection pool, which the fence cannot
+    # judge; httpx connections are pinned and judged before every write.
+    litellm.disable_aiohttp_transport = True
+    register_langwatch_model_pricing()
     originals["completion"] = litellm.completion
     originals["acompletion"] = litellm.acompletion
     originals["embedding"] = litellm.embedding
     originals["completion_cost"] = litellm.cost_calculator.completion_cost
 
-    def patched_completion(*args, **kwargs):
-        kwargs = patch_litellm_params(kwargs)
+    def complete_with_auto_tool_choice(args, kwargs):
+        responses = []
+        for attempt in auto_tool_choice_attempts(kwargs):
+            responses.append(originals["completion"](*args, **attempt))
+            if calls_tool_completely(responses[-1], kwargs):
+                break
+        return with_usage_of(responses[-1], responses[:-1])
 
+    async def acomplete_with_auto_tool_choice(args, kwargs):
+        responses = []
+        for attempt in auto_tool_choice_attempts(kwargs):
+            responses.append(await originals["acompletion"](*args, **attempt))
+            if calls_tool_completely(responses[-1], kwargs):
+                break
+        return with_usage_of(responses[-1], responses[:-1])
+
+    def complete_forced(args, kwargs):
+        response = originals["completion"](*args, **kwargs)
+        if not needs_reminder(response, kwargs):
+            return response
+        return with_usage_of(originals["completion"](*args, **with_reminder(kwargs)), [response])
+
+    async def acomplete_forced(args, kwargs):
+        response = await originals["acompletion"](*args, **kwargs)
+        if not needs_reminder(response, kwargs):
+            return response
+        retry = await originals["acompletion"](*args, **with_reminder(kwargs))
+        return with_usage_of(retry, [response])
+
+    def complete(args, kwargs):
+        if kwargs.get("model") in forced_tool_choice_refusers and is_forced_tool_choice(
+            kwargs.get("tool_choice")
+        ):
+            return complete_with_auto_tool_choice(args, kwargs)
         try:
-            return originals["completion"](*args, **kwargs)
+            return complete_forced(args, kwargs)
         except Exception as exception:
-            conflict = tool_reasoning_conflict(kwargs, exception)
-            if conflict is not None:
-                raise conflict from exception
-            raise
+            if not forced_tool_choice_refused(kwargs, exception):
+                raise
+            forced_tool_choice_refusers.add(kwargs.get("model"))
+            return complete_with_auto_tool_choice(args, kwargs)
+
+    async def acomplete(args, kwargs):
+        if kwargs.get("model") in forced_tool_choice_refusers and is_forced_tool_choice(
+            kwargs.get("tool_choice")
+        ):
+            return await acomplete_with_auto_tool_choice(args, kwargs)
+        try:
+            return await acomplete_forced(args, kwargs)
+        except Exception as exception:
+            if not forced_tool_choice_refused(kwargs, exception):
+                raise
+            forced_tool_choice_refusers.add(kwargs.get("model"))
+            return await acomplete_with_auto_tool_choice(args, kwargs)
+
+    def patched_completion(*args, **kwargs):
+        requested_model = kwargs.get("model")
+        kwargs, fence = _patch_litellm_params(kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=False)
+        while True:
+            try:
+                with fence.active():
+                    response = complete(args, kwargs)
+                record_usage(requested_model, response)
+                return fenced_lazy_stream(response, fence)
+            except Exception as exception:
+                _raise_egress_refusal(exception)
+                adjusted = adjusted_after_refusal(kwargs, exception)
+                if adjusted is None:
+                    conflict = tool_reasoning_conflict(kwargs, exception)
+                    if conflict is not None:
+                        raise conflict from exception
+                    raise
+                kwargs = adjusted
 
     litellm.completion = patched_completion
 
     async def patched_acompletion(*args, **kwargs):
-        kwargs = patch_litellm_params(kwargs)
-
-        try:
-            return await originals["acompletion"](*args, **kwargs)
-        except Exception as exception:
-            conflict = tool_reasoning_conflict(kwargs, exception)
-            if conflict is not None:
-                raise conflict from exception
-            raise
+        requested_model = kwargs.get("model")
+        # Judging a request-chosen endpoint may look its name up: off the event loop.
+        kwargs, fence = await anyio.to_thread.run_sync(_patch_litellm_params, kwargs, True)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=True)
+        while True:
+            try:
+                with fence.active():
+                    response = await acomplete(args, kwargs)
+                record_usage(requested_model, response)
+                return fenced_lazy_stream(response, fence)
+            except Exception as exception:
+                _raise_egress_refusal(exception)
+                adjusted = adjusted_after_refusal(kwargs, exception)
+                if adjusted is None:
+                    conflict = tool_reasoning_conflict(kwargs, exception)
+                    if conflict is not None:
+                        raise conflict from exception
+                    raise
+                kwargs = adjusted
 
     litellm.acompletion = patched_acompletion
 
     def patched_embedding(*args, **kwargs):
-        kwargs = patch_litellm_embedding_params(kwargs)
-        return originals["embedding"](*args, **kwargs)
+        requested_model = kwargs.get("model")
+        kwargs, fence = _patch_litellm_embedding_params(kwargs)
+        kwargs = without_redirects_for_engine_credential(kwargs, is_async=False)
+        try:
+            with fence.active():
+                response = originals["embedding"](*args, **kwargs)
+        except Exception as exception:
+            _raise_egress_refusal(exception)
+            raise
+        record_usage(requested_model, response)
+        return response
 
     litellm.embedding = patched_embedding
 

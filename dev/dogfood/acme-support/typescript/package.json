@@ -2,13 +2,13 @@
   "name": "acme-support",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "description": "ACME shop support agent, the demo application for LangWatch dogfooding",
+  "type": "module",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "start": "tsx src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "start": "node src/server.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.79",
@@ -20,10 +20,9 @@
     "zod": "^4.0.14"
   },
   "devDependencies": {
-    "@langwatch/scenario": "^1.5.0",
+    "@langwatch/scenario": "^1.8.2",
     "@types/node": "^24.0.0",
-    "tsx": "^4.20.0",
     "typescript": "^5.9.0",
-    "vitest": "^4.1.0"
+    "vitest": "^5.0.0"
   }
 }

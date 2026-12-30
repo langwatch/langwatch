@@ -21,11 +21,21 @@ httpx
 # Data modelling / validation, ubiquitous in user code.
 pydantic
 
+# What the format check reads SQL, markdown and a JSON Schema with, and what the context checks
+# compare texts with (ADR-287). Pinned to the versions langevals judged with, because another
+# version can give another verdict.
+sqlglot[rs]==28.9.0
+markdown==3.11.4
+jsonschema==4.26.0
+rapidfuzz==3.14.5
+
 # The LangWatch Python SDK, so code blocks can fetch prompts, datasets, and
 # emit traces. Pulls pydantic + httpx (already here) + otel + python-liquid;
 # it does NOT require pandas/numpy.
 #
 # Installed from sdks/python/ in the monorepo, not from PyPI. The Dockerfile
 # COPYs it into /tmp/langwatch-sdk/ so the sandbox gets the same version as
-# the commit that built the image.
+# the commit that built the image. Its langwatch-ksuid dependency is the
+# workspace package packages/ksuid-python, COPYd into /tmp/langwatch-ksuid/.
+/tmp/langwatch-ksuid
 /tmp/langwatch-sdk

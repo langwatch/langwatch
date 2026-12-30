@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/oklog/ulid/v2"
 	"go.uber.org/zap"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -35,6 +34,7 @@ import (
 	"github.com/langwatch/langwatch/services/aigateway/adapters/providers"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/ratelimit"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/spendemitter"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/voicesession"
 )
 
 // Deps holds validated infrastructure adapters needed by the gateway.
@@ -48,13 +48,17 @@ type Deps struct {
 	Auth          *authresolver.Service
 	Providers     *providers.BifrostRouter
 	RateLimiter   *ratelimit.Limiter
-	BudgetChecker *budget.Checker
-	Policy        *policy.Matcher
-	Cache         *cacherules.Evaluator
-	Models        *modelresolver.Resolver
-	Health        *health.Registry
-	Metrics       *gatewaymetrics.Recorder
-	Breaker       *breaker.Registry
+	// ModelsOrgLimiter holds the LangWatch models safety limit, per organization.
+	ModelsOrgLimiter *ratelimit.Limiter
+	BudgetChecker    *budget.Checker
+	// Voice supervises brokered voice calls and ends them on shutdown.
+	Voice   *voicesession.Manager
+	Policy  *policy.Matcher
+	Cache   *cacherules.Evaluator
+	Models  *modelresolver.Resolver
+	Health  *health.Registry
+	Metrics *gatewaymetrics.Recorder
+	Breaker *breaker.Registry
 	// Spend emission (nil when LW_GATEWAY_SPEND_ENABLED is off).
 	SpendEmitter *spendemitter.Emitter
 	SpendSpool   *spendemitter.Spool
@@ -73,13 +77,13 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	}
 	logger := clog.New(ctx, cfg.Log)
 	ctx = clog.Set(ctx, logger)
-	nodeID := resolveNodeID(ctx)
+	nodeID := otelsetup.ResolveNodeID(logger)
 
 	// Built first so every adapter below can be handed the recorder it
 	// reports into. Holds no resources and starts no goroutines.
 	metrics := gatewaymetrics.New()
 
-	otelProvider, err := cfg.OTel.Configure(ctx, nodeID)
+	otelProvider, err := cfg.OTel.Configure(ctx, nodeID, metrics.OTelProducer())
 	if err != nil {
 		return ctx, nil, fmt.Errorf("otel init: %w", err)
 	}
@@ -118,6 +122,10 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	if err != nil {
 		return ctx, nil, fmt.Errorf("hmac signer init: %w", err)
 	}
+	sealingKeys, err := controlplane.ParseSealingKeys(cfg.ControlPlane.ConfigSealingKey, cfg.ControlPlane.ConfigSealingKeyPrev)
+	if err != nil {
+		return ctx, nil, fmt.Errorf("config sealing keys: %w", err)
+	}
 	verifier := jwtverify.NewJWTVerifier(
 		cfg.ControlPlane.JWTSecret,
 		cfg.ControlPlane.JWTSecretPrev,
@@ -128,10 +136,11 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	userAgent := fmt.Sprintf("langwatch-aigateway/%s", svcInfo.Version)
 
 	cpClient := controlplane.NewClient(controlplane.ClientOptions{
-		BaseURL:   cfg.ControlPlane.BaseURL,
-		Sign:      signer.Sign,
-		Verifier:  verifier,
-		UserAgent: userAgent,
+		BaseURL:     cfg.ControlPlane.BaseURL,
+		Sign:        signer.Sign,
+		Verifier:    verifier,
+		UserAgent:   userAgent,
+		SealingKeys: sealingKeys,
 		// Custom transport: OTel instrumentation wraps the pooled inner
 		// transport so every control-plane RPC gets a span automatically,
 		// and the metrics round-tripper wraps that so every RPC is also
@@ -152,27 +161,33 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	})
 
 	authSvc, err := authresolver.New(authresolver.Options{
-		Resolver:      cpClient,
-		ConfigFetcher: cpClient,
-		ChangePoller:  changePollerAdapter{client: cpClient},
-		Logger:        logger,
-		Metrics:       metrics,
-		SoftBump:      time.Duration(cfg.AuthCache.SoftBumpSeconds) * time.Second,
-		HardGrace:     time.Duration(cfg.AuthCache.HardGraceSeconds) * time.Second,
-		ConfigTTL:     time.Duration(cfg.AuthCache.ConfigTTLSeconds) * time.Second,
+		Resolver:        cpClient,
+		ConfigFetcher:   cpClient,
+		ChangePoller:    changePollerAdapter{client: cpClient},
+		Logger:          logger,
+		Metrics:         metrics,
+		SoftBump:        time.Duration(cfg.AuthCache.SoftBumpSeconds) * time.Second,
+		HardGrace:       time.Duration(cfg.AuthCache.HardGraceSeconds) * time.Second,
+		ConfigTTL:       time.Duration(cfg.AuthCache.ConfigTTLSeconds) * time.Second,
+		FailClosedAfter: time.Duration(cfg.AuthCache.FailClosedAfterSeconds) * time.Second,
+		KeyRecheckAfter: time.Duration(cfg.AuthCache.KeyRecheckAfterSeconds) * time.Second,
+		KeyRecheckWait:  time.Duration(cfg.AuthCache.KeyRecheckWaitSeconds) * time.Second,
 	})
 	if err != nil {
 		return ctx, nil, fmt.Errorf("auth service init: %w", err)
 	}
 
 	router, err := providers.NewBifrostRouter(ctx, providers.BifrostOptions{
-		Logger:                        logger,
-		BlockLocalHTTPCalls:           cfg.BlockLocalHTTPCalls,
-		RequireHTTPSCustomerEndpoints: cfg.RequireHTTPSCustomerEndpoints,
-		AllowedEndpointHosts:          splitAllowedHosts(cfg.AllowedProxyHosts),
+		Logger:                         logger,
+		BlockLocalHTTPCalls:            cfg.BlockLocalHTTPCalls,
+		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
+		AllowedEndpointHosts:           splitAllowedHosts(cfg.AllowedProxyHosts),
+		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
+		BedrockAllowedRegions:          splitAllowedHosts(cfg.BedrockAllowedRegions),
 		// The control plane owns codex OAuth sessions; the router calls back
 		// through it to refresh a 401'd access token once.
-		CodexRefresher: cpClient,
+		CodexRefresher:  cpClient,
+		CodexBackendURL: codexBackendURL(cfg.CodexAPIBase),
 	})
 	if err != nil {
 		return ctx, nil, fmt.Errorf("bifrost init: %w", err)
@@ -182,6 +197,10 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	if err != nil {
 		return ctx, nil, fmt.Errorf("ratelimit init: %w", err)
 	}
+	modelsOrgLimiter, err := ratelimit.New(ratelimit.Options{Metrics: metrics, DimensionPrefix: "models_org_"})
+	if err != nil {
+		return ctx, nil, fmt.Errorf("models org ratelimit init: %w", err)
+	}
 
 	budgetChecker := budget.NewChecker(budget.CheckerOptions{
 		Logger:  logger,
@@ -189,6 +208,19 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 		// Attributed-user templates enforce per end user through a cached
 		// control-plane bucket read; everything else stays bundle-local.
 		Buckets: budget.NewCachedBucketSpend(cpClient),
+	})
+
+	voice := voicesession.NewManager(voicesession.Options{
+		Registry:        cpClient,
+		Vendor:          voicesession.NewOpenAIVendor(router.VoiceHTTPClient(), providers.OpenAIVoiceEndpoint),
+		RelayEndpoint:   providers.VoiceRelayEndpoint,
+		CheckCredential: router.CheckVoiceCredential,
+		Budget:          budgetChecker.Precheck,
+		Keys:            authSvc,
+		Metrics:         metrics,
+		Logger:          logger,
+		MaxSessions:     cfg.Voice.MaxSupervisedSessions,
+		DrainBudget:     time.Duration(cfg.Voice.DrainSeconds) * time.Second,
 	})
 
 	// Per-credential circuit breaker. A provider that keeps failing is
@@ -277,25 +309,27 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	}
 
 	return ctx, &Deps{
-		Logger:        logger,
-		NodeID:        nodeID,
-		OTel:          otelProvider,
-		TraceBridge:   bridge,
-		TraceRegistry: projectRegistry,
-		ControlPlane:  cpClient,
-		Auth:          authSvc,
-		Providers:     router,
-		RateLimiter:   limiter,
-		BudgetChecker: budgetChecker,
-		Policy:        policy.NewMatcher(),
-		Cache:         cacherules.NewEvaluator(),
-		Models:        modelresolver.New(),
-		Health:        probes,
-		Metrics:       metrics,
-		Breaker:       circuits,
-		SpendEmitter:  spendEmitterAdapter,
-		SpendSpool:    spendSpool,
-		SpendDrainer:  spendDrainer,
+		Logger:           logger,
+		NodeID:           nodeID,
+		OTel:             otelProvider,
+		TraceBridge:      bridge,
+		TraceRegistry:    projectRegistry,
+		ControlPlane:     cpClient,
+		Auth:             authSvc,
+		Providers:        router,
+		RateLimiter:      limiter,
+		ModelsOrgLimiter: modelsOrgLimiter,
+		BudgetChecker:    budgetChecker,
+		Voice:            voice,
+		Policy:           policy.NewMatcher(),
+		Cache:            cacherules.NewEvaluator(),
+		Models:           modelresolver.New(),
+		Health:           probes,
+		Metrics:          metrics,
+		Breaker:          circuits,
+		SpendEmitter:     spendEmitterAdapter,
+		SpendSpool:       spendSpool,
+		SpendDrainer:     spendDrainer,
 		// Started here rather than at the top of NewDeps so the one line saying
 		// profiling is on lands wherever the rest of this service's logs do —
 		// `logger` above is the collector-teed one.
@@ -329,14 +363,4 @@ func (a changePollerAdapter) PollChanges(ctx context.Context, organizationID, si
 		}
 	}
 	return out, next, nil
-}
-
-func resolveNodeID(ctx context.Context) string {
-	hostname, err := os.Hostname()
-	if err != nil {
-		id := ulid.Make().String()
-		clog.Get(ctx).Warn("hostname_unavailable", zap.Error(err), zap.String("fallback_node_id", id))
-		return id
-	}
-	return hostname
 }

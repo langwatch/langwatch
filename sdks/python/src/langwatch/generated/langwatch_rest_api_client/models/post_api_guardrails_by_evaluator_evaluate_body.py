@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
+from attrs import field as _attrs_field
 
 from ..types import UNSET, Unset
 
@@ -11,8 +12,8 @@ if TYPE_CHECKING:
     from ..models.post_api_guardrails_by_evaluator_evaluate_body_data import (
         PostApiGuardrailsByEvaluatorEvaluateBodyData,
     )
-    from ..models.post_api_guardrails_by_evaluator_evaluate_body_settings import (
-        PostApiGuardrailsByEvaluatorEvaluateBodySettings,
+    from ..models.post_api_guardrails_by_evaluator_evaluate_body_settings_type_0 import (
+        PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0,
     )
 
 
@@ -23,32 +24,38 @@ T = TypeVar("T", bound="PostApiGuardrailsByEvaluatorEvaluateBody")
 class PostApiGuardrailsByEvaluatorEvaluateBody:
     """
     Attributes:
-        data (PostApiGuardrailsByEvaluatorEvaluateBodyData): What the evaluator scores. Which fields are required
-            depends on the evaluator; its own entry under Built-in Evaluators lists them.
-        settings (PostApiGuardrailsByEvaluatorEvaluateBodySettings | Unset): Per-call overrides of the evaluator's
-            settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults.
         trace_id (None | str | Unset): Attaches the result to a trace you already sent
         evaluation_id (None | str | Unset): Supply your own id to make the call idempotent
         evaluator_id (None | str | Unset):
         name (None | str | Unset): Overrides the name the result is recorded under
+        data (PostApiGuardrailsByEvaluatorEvaluateBodyData | Unset): The evaluator's variables. While online evaluations
+            run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none;
+            before it, this field is required.
+        settings (None | PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0 | Unset): Per-call overrides of the
+            evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own
+            defaults.
         as_guardrail (bool | None | Unset): Evaluate as a guardrail: a skipped or failed evaluation answers `passed`
-            rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.
+            rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so
+            does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails
+            path sets this for you. Default: False.
+        thread_id (str | Unset): Guardrails only: the conversation this request belongs to. Its stored traces are read
+            into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
     """
 
-    data: PostApiGuardrailsByEvaluatorEvaluateBodyData
-    settings: PostApiGuardrailsByEvaluatorEvaluateBodySettings | Unset = UNSET
     trace_id: None | str | Unset = UNSET
     evaluation_id: None | str | Unset = UNSET
     evaluator_id: None | str | Unset = UNSET
     name: None | str | Unset = UNSET
-    as_guardrail: bool | None | Unset = UNSET
+    data: PostApiGuardrailsByEvaluatorEvaluateBodyData | Unset = UNSET
+    settings: None | PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0 | Unset = UNSET
+    as_guardrail: bool | None | Unset = False
+    thread_id: str | Unset = UNSET
+    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        data = self.data.to_dict()
-
-        settings: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.settings, Unset):
-            settings = self.settings.to_dict()
+        from ..models.post_api_guardrails_by_evaluator_evaluate_body_settings_type_0 import (
+            PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0,
+        )
 
         trace_id: None | str | Unset
         if isinstance(self.trace_id, Unset):
@@ -74,21 +81,29 @@ class PostApiGuardrailsByEvaluatorEvaluateBody:
         else:
             name = self.name
 
+        data: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.data, Unset):
+            data = self.data.to_dict()
+
+        settings: dict[str, Any] | None | Unset
+        if isinstance(self.settings, Unset):
+            settings = UNSET
+        elif isinstance(self.settings, PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0):
+            settings = self.settings.to_dict()
+        else:
+            settings = self.settings
+
         as_guardrail: bool | None | Unset
         if isinstance(self.as_guardrail, Unset):
             as_guardrail = UNSET
         else:
             as_guardrail = self.as_guardrail
 
-        field_dict: dict[str, Any] = {}
+        thread_id = self.thread_id
 
-        field_dict.update(
-            {
-                "data": data,
-            }
-        )
-        if settings is not UNSET:
-            field_dict["settings"] = settings
+        field_dict: dict[str, Any] = {}
+        field_dict.update(self.additional_properties)
+        field_dict.update({})
         if trace_id is not UNSET:
             field_dict["trace_id"] = trace_id
         if evaluation_id is not UNSET:
@@ -97,8 +112,14 @@ class PostApiGuardrailsByEvaluatorEvaluateBody:
             field_dict["evaluator_id"] = evaluator_id
         if name is not UNSET:
             field_dict["name"] = name
+        if data is not UNSET:
+            field_dict["data"] = data
+        if settings is not UNSET:
+            field_dict["settings"] = settings
         if as_guardrail is not UNSET:
             field_dict["as_guardrail"] = as_guardrail
+        if thread_id is not UNSET:
+            field_dict["thread_id"] = thread_id
 
         return field_dict
 
@@ -107,19 +128,11 @@ class PostApiGuardrailsByEvaluatorEvaluateBody:
         from ..models.post_api_guardrails_by_evaluator_evaluate_body_data import (
             PostApiGuardrailsByEvaluatorEvaluateBodyData,
         )
-        from ..models.post_api_guardrails_by_evaluator_evaluate_body_settings import (
-            PostApiGuardrailsByEvaluatorEvaluateBodySettings,
+        from ..models.post_api_guardrails_by_evaluator_evaluate_body_settings_type_0 import (
+            PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0,
         )
 
         d = dict(src_dict)
-        data = PostApiGuardrailsByEvaluatorEvaluateBodyData.from_dict(d.pop("data"))
-
-        _settings = d.pop("settings", UNSET)
-        settings: PostApiGuardrailsByEvaluatorEvaluateBodySettings | Unset
-        if isinstance(_settings, Unset):
-            settings = UNSET
-        else:
-            settings = PostApiGuardrailsByEvaluatorEvaluateBodySettings.from_dict(_settings)
 
         def _parse_trace_id(data: object) -> None | str | Unset:
             if data is None:
@@ -157,6 +170,30 @@ class PostApiGuardrailsByEvaluatorEvaluateBody:
 
         name = _parse_name(d.pop("name", UNSET))
 
+        _data = d.pop("data", UNSET)
+        data: PostApiGuardrailsByEvaluatorEvaluateBodyData | Unset
+        if isinstance(_data, Unset):
+            data = UNSET
+        else:
+            data = PostApiGuardrailsByEvaluatorEvaluateBodyData.from_dict(_data)
+
+        def _parse_settings(data: object) -> None | PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0 | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                settings_type_0 = PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0.from_dict(data)
+
+                return settings_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0 | Unset, data)
+
+        settings = _parse_settings(d.pop("settings", UNSET))
+
         def _parse_as_guardrail(data: object) -> bool | None | Unset:
             if data is None:
                 return data
@@ -166,14 +203,34 @@ class PostApiGuardrailsByEvaluatorEvaluateBody:
 
         as_guardrail = _parse_as_guardrail(d.pop("as_guardrail", UNSET))
 
+        thread_id = d.pop("thread_id", UNSET)
+
         post_api_guardrails_by_evaluator_evaluate_body = cls(
-            data=data,
-            settings=settings,
             trace_id=trace_id,
             evaluation_id=evaluation_id,
             evaluator_id=evaluator_id,
             name=name,
+            data=data,
+            settings=settings,
             as_guardrail=as_guardrail,
+            thread_id=thread_id,
         )
 
+        post_api_guardrails_by_evaluator_evaluate_body.additional_properties = d
         return post_api_guardrails_by_evaluator_evaluate_body
+
+    @property
+    def additional_keys(self) -> list[str]:
+        return list(self.additional_properties.keys())
+
+    def __getitem__(self, key: str) -> Any:
+        return self.additional_properties[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self.additional_properties[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self.additional_properties[key]
+
+    def __contains__(self, key: str) -> bool:
+        return key in self.additional_properties

@@ -102,6 +102,23 @@ Feature: Handled errors — what the customer actually reads
     Then the description points at the key and its permissions
     And it does not suggest retrying, because a retry cannot succeed
 
+  # Providers that write a code of their own send it instead of the status:
+  # Bedrock "access_denied", Anthropic "authentication_error", OpenAI
+  # "invalid_api_key". They mean the same thing and read the same way.
+  @unit @bdd @handled-errors @presentation
+  Scenario: A provider's own access code reads as a refused credential
+    Given a handled error carries the code "llm_upstream_error"
+    And its reason is the provider's own code for a refused key or refused access
+    When the client surfaces it
+    Then the description points at the key and its access to the model
+
+  @unit @bdd @handled-errors @presentation
+  Scenario: A provider that does not know the model gets its own remediation copy
+    Given a handled error carries the code "llm_upstream_error"
+    And its reason says the provider does not serve the model
+    When the client surfaces it
+    Then the description says to check the model name or pick another model
+
   @unit @bdd @handled-errors @presentation
   Scenario: A provider rate limit gets its own remediation copy
     Given a handled error carries the code "llm_upstream_error"
@@ -153,6 +170,47 @@ Feature: Handled errors — what the customer actually reads
       # docs are an extra destination, not a second phrasing, so they never
       # compete with the description
 
+  @unit @bdd @handled-errors @presentation
+  Scenario: A tip written for an API caller is not shown to a person
+    Given a handled error carries a tip that points at a meta field
+    When it is surfaced, inline or as a toast
+    Then that tip is not shown
+    And the tips a person can act on still are
+      # meta is for agents and logs, never rendered, so a tip naming it is noise
+
+  @unit @bdd @handled-errors @presentation
+  Scenario: Hiding a tip written for an API caller never leaves a person without a next step
+    Given an error code has a tip that points at a meta field
+    When a person meets that error
+    Then they still read a next step, from its description or from a tip written for them
+      # the person's action goes in the registry description or a tip of its own, never beside meta
+
+  @unit @bdd @handled-errors @presentation
+  Scenario: A search that ran out of memory is told to read less, not to narrow the time range
+    Given the registry entry for "query_memory_exceeded"
+    When its description and tips are read
+    Then the description names no view, since filters and built-in charts raise the code too
+    And the first tip is scoped to LWQL and names trace_metrics instead of traces, and evaluation_metrics instead of evaluations
+    And the column, filter and aggregate tips are scoped to spans and logs
+    And none of them tell the reader to narrow the time range
+
+  # One code, lwql_unavailable, has causes that pass and causes that last. The
+  # error's `retryable` says which, and every transport carries it, so the
+  # copy and the tips can follow it without a second code.
+  @unit @bdd @handled-errors @presentation
+  Scenario: An analytics SQL refusal a retry can clear says to try again shortly
+    Given LangWatchQL cannot answer because a pushed key map is still filling in, an organisation's server is not answering, or a read the gate needs failed
+    When the refusal reaches a person or an API caller
+    Then it is marked retryable
+    And its title, description and tips say to try again shortly
+
+  @unit @bdd @handled-errors @presentation
+  Scenario: An analytics SQL refusal that lasts gives the setup step and no retry
+    Given LangWatchQL cannot answer because it is not set up where the data is, no LangWatchQL server or identity is configured, or the key map holds a conflict or an unreadable mode
+    When the refusal reaches a person or an API caller
+    Then it is not marked retryable
+    And its title, description and tips send the reader to an administrator, never to a retry
+
   @unit @integration @bdd @handled-errors @presentation
   Scenario: Technical detail stops at the trace id
     Given a handled error carries meta and a chain of reasons
@@ -169,6 +227,14 @@ Feature: Handled errors — what the customer actually reads
     Then it is woven into the description
     But when it is absent, or of an unexpected type
     Then the description falls back rather than rendering the raw value
+    And a time, memory or scan refusal whose meta sets ignoresTimeRange is told only which limit it hit, with no time range or filter step
+
+  @unit @bdd @handled-errors @presentation
+  Scenario: The refusal names the reserved parameter the caller actually supplied
+    Given a lwql_reserved_parameter_supplied error whose meta names the parameters actually supplied
+    When it is surfaced to a customer
+    Then the description names exactly the parameters that were supplied
+    And it does not name a reserved parameter the request never sent
 
   @unit @integration @bdd @handled-errors @presentation
   Scenario: An unhandled failure says nothing, but stays traceable
@@ -226,12 +292,13 @@ Feature: Handled errors — what the customer actually reads
     Then the customer reads the calm generic message instead
 
     Examples:
-      | shape                           |
-      | a database driver's diagnostic  |
-      | a socket error code             |
-      | a stack frame                   |
-      | a socket address with a port    |
-      | longer than a sentence or two   |
+      | shape                                       |
+      | a database driver's diagnostic              |
+      | a socket error code                         |
+      | a stack frame                               |
+      | a socket address with a port                |
+      | longer than a sentence or two               |
+      | a request router's missing-procedure answer |
       # deliberately narrow: a bare address a person typed ("The IP 10.0.0.1 is
       # not allowed as a webhook destination") is real copy and must survive
 
@@ -347,3 +414,11 @@ Feature: Handled errors — what the customer actually reads
     When a call site renders an error's raw message into a toast instead
     Then the suite fails and names the file and line
       # a type cannot catch this: `error.message` is a perfectly good string
+
+  @unit @bdd @handled-errors @presentation
+  Scenario: An account under review reads as one clean message
+    Given a person whose account is under sign-up review is refused a key
+    When the refusal is shown to them
+    Then it opens with "Your account is being reviewed."
+    And no sentence or clause in it is said twice
+    And an API or CLI caller is still told that reading and setting up keep working

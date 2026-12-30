@@ -114,7 +114,7 @@ hook_doc_named() {
 # "pre-upgrade,pre-rollback" and against "pre-upgrade" alone, and the whole
 # point of these assertions is which lifecycle events are covered.
 hook_events_of() {
-  printf '%s\n' "$1" | awk -F': ' '/helm.sh\/hook:/ { gsub(/ /, "", $2); print $2; exit }'
+  awk -F': ' '/helm.sh\/hook:/ { gsub(/ /, "", $2); print $2; exit }' <<<"$1"
 }
 
 # Prints one component Deployment, the same way workers-shutdown.sh does.
@@ -209,8 +209,8 @@ test_default_install_renders_the_hook() {
   expect_absent "default hook" "$workers_block" "helm.sh/hook" || return 0
 
   local job_weight rbac_weight
-  job_weight=$(printf '%s\n' "$pre" | awk -F'"' '/helm.sh\/hook-weight/ { print $2; exit }')
-  rbac_weight=$(printf '%s\n' "$block" | hook_doc Role | awk -F'"' '/helm.sh\/hook-weight/ { print $2; exit }')
+  job_weight=$(awk -F'"' '/helm.sh\/hook-weight/ { print $2; exit }' <<<"$pre")
+  rbac_weight=$(printf '%s\n' "$block" | hook_doc Role | awk -F'"' '/helm.sh\/hook-weight/ && !seen { print $2; seen = 1 }')
   expect_numbers "default hook" "the Job's weight=${job_weight}" "the Role's weight=${rbac_weight}" || return 0
   if [ "$rbac_weight" -ge "$job_weight" ]; then
     fail "default hook" \
@@ -238,11 +238,11 @@ test_hook_scales_workers_to_zero_and_waits() {
 }
 
 wait_seconds_of() {
-  printf '%s' "$1" | awk -F'=' '/^ *timeout=/ { gsub(/ /, "", $2); print $2; exit }'
+  awk -F'=' '/^ *timeout=/ { gsub(/ /, "", $2); print $2; exit }' <<<"$1"
 }
 
 deadline_seconds_of() {
-  printf '%s' "$1" | awk '/activeDeadlineSeconds:/ { print $2; exit }'
+  awk '/activeDeadlineSeconds:/ { print $2; exit }' <<<"$1"
 }
 
 # Asserts one profile's wait outlasts the grace period that profile grants.
@@ -322,7 +322,7 @@ test_workers_come_back_after_the_app_rollout() {
   expect_contains "post hook" "$post" '[ "$available" -ge "$updated" ]' || return 0
 
   # And then restore the count the release names, not a hardcoded 1.
-  replicas=$(printf '%s' "$post" | awk -F'=' '/^ *replicas=/ { gsub(/ /, "", $2); print $2; exit }')
+  replicas=$(awk -F'=' '/^ *replicas=/ { gsub(/ /, "", $2); print $2; exit }' <<<"$post")
   if [ "$replicas" != "1" ]; then
     fail "post hook" "the post-upgrade Job restores '${replicas:-<absent>}' replicas, expected the chart's workers.replicaCount of 1"
     return
@@ -331,7 +331,7 @@ test_workers_come_back_after_the_app_rollout() {
 
   # The Job deadline has to cover both waits, or it kills itself before it can
   # bring the workers back.
-  app_wait=$(printf '%s' "$post" | awk -F'=' '/^ *app_timeout=/ { gsub(/ /, "", $2); print $2; exit }')
+  app_wait=$(awk -F'=' '/^ *app_timeout=/ { gsub(/ /, "", $2); print $2; exit }' <<<"$post")
   deadline=$(deadline_seconds_of "$post")
   expect_numbers "post hook" "app_timeout=${app_wait}" "activeDeadlineSeconds=${deadline}" || return 0
   if [ "$deadline" -le "$app_wait" ]; then
@@ -370,7 +370,7 @@ test_rollout_check_waits_for_the_new_pod() {
   local post prelude workdir got
   post=$(hook_block "" | hook_doc_named "$POST_JOB")
   prelude=$(hook_script_prelude "$post")
-  if ! printf '%s\n' "$prelude" | grep -q 'app_rollout_done()'; then
+  if ! grep -q 'app_rollout_done()' <<<"$prelude"; then
     fail "rollout check" "could not extract app_rollout_done from the rendered ${POST_JOB} Job"
     return
   fi
@@ -428,9 +428,43 @@ test_dataplane_renders_no_hook() {
   echo "ok   [dataplane] no stored-objects PVC and no hooks"
 }
 
-# @scenario "An install without workers gets no upgrade steps"
-test_no_workers_renders_no_hook() {
-  expect_no_hook "workers off" "--set workers.enabled=false"
+# A release without workers runs the worker as a sidecar in each app pod, so the
+# upgrade still runs. specs/upgrade/entry-points.feature binds the scenario.
+test_no_workers_runs_a_worker_sidecar() {
+  local out app
+  out=$(render "--set workers.enabled=false --set workers.terminationGracePeriodSeconds=90")
+  expect_absent "workers off" "$out" "langwatch/templates/workers/deployment.yaml" || return 0
+  app=$(render "--set workers.enabled=false --set workers.terminationGracePeriodSeconds=90 -s templates/app/deployment.yaml")
+  expect_contains "workers off" "$app" "- name: lw-app" || return 0
+  expect_contains "workers off" "$app" "- name: lw-workers" || return 0
+  expect_contains "workers off" "$app" "workingDir: /app/apps/worker" || return 0
+  expect_contains "workers off" "$app" "terminationGracePeriodSeconds: 90" || return 0
+  expect_absent "workers on" "$(render "-s templates/app/deployment.yaml")" "- name: lw-workers" || return 0
+  echo "ok   [workers off] the app pod runs the worker as a sidecar with the longer grace period"
+}
+
+# With metrics on and no workers Deployment, the sidecar scrapes on 9465 so it does not
+# clash with the api's 9464; the scrape annotation keeps naming the api.
+test_sidecar_metrics_port_differs_from_the_api() {
+  local flags="--set app.telemetry.metrics.enabled=true --set app.telemetry.metrics.apiKey.value=k"
+  local off on
+  off=$(render "--set workers.enabled=false $flags -s templates/app/deployment.yaml")
+  expect_contains "sidecar metrics" "$off" 'value: "9465"' || return 0
+  expect_contains "sidecar metrics" "$off" 'value: "9464"' || return 0
+  expect_contains "sidecar metrics" "$off" 'prometheus.io/port: "9464"' || return 0
+  on=$(render "$flags -s templates/workers/deployment.yaml")
+  expect_absent "workers on" "$on" 'value: "9465"' || return 0
+  echo "ok   [workers off, metrics on] the sidecar scrapes on 9465, the api on 9464"
+}
+
+test_no_pre_roll_job_without_serialised_upgrades() {
+  local label flags
+  for label in knob-off dataplane; do
+    flags="--set app.storedObjects.localFilesystem.serializeUpgrades=false"
+    [ "$label" = dataplane ] && flags="$DATAPLANE"
+    expect_absent "$label" "$(render "$flags")" "langwatch/templates/app/migrate-pre-roll-job.yaml" || return 0
+  done
+  echo "ok   [pre-roll] no pre-roll Job with the knob off or a dataplane configured"
 }
 
 # @scenario "An operator can turn the upgrade steps off"
@@ -478,9 +512,9 @@ test_hook_rbac_is_scoped() {
   expect_contains "rbac scope" "$role" 'resources: ["deployments"]' || return 0
   expect_contains "rbac scope" "$role" 'resources: ["deployments/scale"]' || return 0
   local deployment_verbs scale_verbs pod_verbs
-  deployment_verbs=$(printf '%s\n' "$role" | awk '/resources: \["deployments"\]/ { want=1 } want && /verbs:/ { print; exit }')
-  scale_verbs=$(printf '%s\n' "$role" | awk '/resources: \["deployments\/scale"\]/ { want=1 } want && /verbs:/ { print; exit }')
-  pod_verbs=$(printf '%s\n' "$role" | awk '/resources: \["pods"\]/ { want=1 } want && /verbs:/ { print; exit }')
+  deployment_verbs=$(awk '/resources: \["deployments"\]/ { want=1 } want && /verbs:/ { print; exit }' <<<"$role")
+  scale_verbs=$(awk '/resources: \["deployments\/scale"\]/ { want=1 } want && /verbs:/ { print; exit }' <<<"$role")
+  pod_verbs=$(awk '/resources: \["pods"\]/ { want=1 } want && /verbs:/ { print; exit }' <<<"$role")
 
   expect_contains "rbac scope" "$deployment_verbs" 'verbs: ["get"]' || return 0
   expect_contains "rbac scope" "$scale_verbs" 'verbs: ["get", "patch"]' || return 0
@@ -512,7 +546,7 @@ test_hook_is_upgrade_only_and_tolerates_a_missing_deployment() {
   for label in pre post; do
     if [ "$label" = "pre" ]; then job="$pre"; else job="$post"; fi
     expect_contains "first install" "$job" 'if ! deployment_exists; then' || return 0
-    guard_exit=$(printf '%s\n' "$job" | awk '/deployment_exists; then/ { want=1 } want && /^ *exit / { print $2; exit }')
+    guard_exit=$(awk '/deployment_exists; then/ { want=1 } want && /^ *exit / { print $2; exit }' <<<"$job")
     if [ "$guard_exit" != "0" ]; then
       fail "first install" "the ${label} Job must exit 0 when the Deployment is missing, it exits '${guard_exit:-<absent>}'"
       return
@@ -590,7 +624,7 @@ test_post_hook_restores_workers_even_when_the_app_is_slow() {
 
   # Nothing between the wait and the scale-up may exit, or a slow app would
   # leave the workers at 0.
-  tail_of_script=$(printf '%s\n' "$post" | awk '/waiting up to %ss for the %s rollout/ { want=1 } want && /scale_workers "\$replicas"/ { exit } want { print }')
+  tail_of_script=$(awk '/waiting up to %ss for the %s rollout/ { want=1 } want && /scale_workers "\$replicas"/ { exit } want { print }' <<<"$post")
   if [ -z "$tail_of_script" ]; then
     fail "post hook resilience" "could not find the rollout wait ahead of the scale back up"
     return
@@ -622,13 +656,179 @@ test_failed_hook_does_not_block_the_next_upgrade() {
   echo "ok   [delete policy] all ${doc_count} hook documents replace themselves before the next attempt and keep a failed Job"
 }
 
+# Prints the whole shell script a hook Job runs, dedented out of the rendered
+# YAML literal block.
+hook_script() {
+  printf '%s\n' "$1" | awk '
+    /^            - \|$/ { grab = 1; next }
+    !grab { next }
+    /^$/ { print ""; next }
+    /^              / { print substr($0, 15); next }
+    { exit }
+  '
+}
+
+fingerprint_of() {
+  awk -F'"' '/^ *fingerprint=/ { print $2; exit }' <<<"$1"
+}
+
+# Runs a hook script against a fake kubectl. Every kubectl call is logged to
+# $workdir/calls. The live workers fingerprint is FAKE_LIVE_FINGERPRINT; a
+# rollout question about the app answers FAKE_APP_STATE on the first call and
+# a settled state afterwards, and one about the workers answers
+# FAKE_WORKERS_STATE.
+run_hook_script() {
+  local script="$1" workdir="$2"
+  printf '%s\n' "$script" > "$workdir/hook.sh"
+  cat > "$workdir/kubectl" <<'FAKE'
+#!/bin/sh
+printf '%s\n' "$*" >> "$FAKE_DIR/calls"
+case "$*" in
+  *"jsonpath={.metadata.annotations"*) printf '%s' "$FAKE_LIVE_FINGERPRINT" ;;
+  *"jsonpath={.metadata.generation"*)
+    case "$*" in
+      *" lw-app "*)
+        n=$(cat "$FAKE_DIR/app-asks" 2>/dev/null || echo 0)
+        echo $((n + 1)) > "$FAKE_DIR/app-asks"
+        if [ "$n" -eq 0 ]; then printf '%s' "$FAKE_APP_STATE"; else printf '5|5|1|1|1|1|'; fi
+        ;;
+      *) printf '%s' "$FAKE_WORKERS_STATE" ;;
+    esac
+    ;;
+esac
+exit 0
+FAKE
+  chmod +x "$workdir/kubectl"
+  : > "$workdir/calls"
+  rm -f "$workdir/app-asks"
+  PATH="$workdir:$PATH" FAKE_DIR="$workdir" sh "$workdir/hook.sh" >/dev/null 2>&1
+}
+
+# @scenario "A sync that re-applies the running release leaves the workers up"
+test_unchanged_release_leaves_the_workers_up() {
+  local block pre post workers_block fingerprint annotation workdir
+  block=$(hook_block "")
+  pre=$(printf '%s\n' "$block" | hook_doc_named "$PRE_JOB")
+  post=$(printf '%s\n' "$block" | hook_doc_named "$POST_JOB")
+  fingerprint=$(fingerprint_of "$pre")
+  if [ -z "$fingerprint" ]; then
+    fail "unchanged sync" "the ${PRE_JOB} Job renders no fingerprint"
+    return
+  fi
+
+  # The workers Deployment carries the same fingerprint the drain Job compares,
+  # on its metadata, so a new value never rolls a pod.
+  workers_block=$(render_component "workers" "")
+  annotation=$(awk -F'"' '/langwatch.ai\/stored-objects-upgrade-fingerprint:/ { print $2; exit }' <<<"$workers_block")
+  if [ "$annotation" != "$fingerprint" ]; then
+    fail "unchanged sync" "the workers Deployment carries '${annotation:-<absent>}', the drain Job compares '${fingerprint}'"
+    return
+  fi
+  local template_annotations
+  template_annotations=$(printf '%s\n' "$workers_block" | awk '/^  template:/ { want=1 } want { print }')
+  expect_absent "unchanged sync" "$template_annotations" "stored-objects-upgrade-fingerprint" || return 0
+
+  # A second render of the same release gives the same fingerprint.
+  if [ "$(fingerprint_of "$(hook_block "" | hook_doc_named "$PRE_JOB")")" != "$fingerprint" ]; then
+    fail "unchanged sync" "two renders of the same release disagree on the fingerprint"
+    return
+  fi
+
+  workdir=$(mktemp -d)
+  FAKE_LIVE_FINGERPRINT="$fingerprint" FAKE_APP_STATE='5|5|1|1|1|1|' FAKE_WORKERS_STATE='3|3|1|1|1|1|' \
+    run_hook_script "$(hook_script "$pre")" "$workdir"
+  if grep -q 'patch' "$workdir/calls"; then
+    fail "unchanged sync" "the drain Job scaled the workers although the release did not change"
+    rm -rf "$workdir"
+    return
+  fi
+  FAKE_APP_STATE='5|5|1|1|1|1|' FAKE_WORKERS_STATE='3|3|1|1|1|1|' \
+    run_hook_script "$(hook_script "$post")" "$workdir"
+  if grep -q 'patch' "$workdir/calls"; then
+    fail "unchanged sync" "the restore Job scaled the workers although both Deployments had settled"
+    rm -rf "$workdir"
+    return
+  fi
+  rm -rf "$workdir"
+  echo "ok   [unchanged sync] matching fingerprint and settled Deployments leave the workers untouched"
+}
+
+# @scenario "A changed release still stands the workers down"
+test_changed_release_still_stands_the_workers_down() {
+  local block pre post changed workdir
+  block=$(hook_block "")
+  pre=$(printf '%s\n' "$block" | hook_doc_named "$PRE_JOB")
+  post=$(printf '%s\n' "$block" | hook_doc_named "$POST_JOB")
+
+  changed=$(fingerprint_of "$(hook_block "--set app.resources.requests.cpu=999m" | hook_doc_named "$PRE_JOB")")
+  if [ -z "$changed" ] || [ "$changed" = "$(fingerprint_of "$pre")" ]; then
+    fail "changed release" "changing a value did not change the fingerprint"
+    return
+  fi
+
+  workdir=$(mktemp -d)
+  # A live Deployment from before the fingerprint existed carries none.
+  for live in "$changed" ""; do
+    FAKE_LIVE_FINGERPRINT="$live" run_hook_script "$(hook_script "$pre")" "$workdir"
+    if ! grep -q 'patch deployment lw-workers --subresource=scale --type=merge -p {"spec":{"replicas":0}}' "$workdir/calls"; then
+      fail "changed release" "the drain Job did not scale the workers to 0 for live fingerprint '${live:-<absent>}'"
+      rm -rf "$workdir"
+      return
+    fi
+  done
+
+  # The app is still rolling when the restore Job starts.
+  FAKE_APP_STATE='6|5|1|0|1|1|' FAKE_WORKERS_STATE='3|3|1|1|1|1|' \
+    run_hook_script "$(hook_script "$post")" "$workdir"
+  if ! grep -q '"replicas":0' "$workdir/calls" || ! grep -q '"replicas":1' "$workdir/calls"; then
+    fail "changed release" "the restore Job did not stand the workers down and bring them back while the app rolled"
+    rm -rf "$workdir"
+    return
+  fi
+  rm -rf "$workdir"
+  echo "ok   [changed release] a new fingerprint or a rolling app still orders the rollout"
+}
+
+# The fingerprint matches, but the last sync left a rollout unfinished: the app
+# or the workers. A matching fingerprint says the release was applied, not that
+# it rolled out, so the drain must still run.
+#
+# @scenario "A matching fingerprint with an unfinished rollout still drains"
+test_matching_fingerprint_with_unfinished_rollout_still_drains() {
+  local pre fingerprint workdir which app_state workers_state
+  pre=$(hook_block "" | hook_doc_named "$PRE_JOB")
+  fingerprint=$(fingerprint_of "$pre")
+  workdir=$(mktemp -d)
+  for which in app workers; do
+    if [ "$which" = "app" ]; then
+      app_state='6|5|1|0|1|1|'; workers_state='3|3|1|1|1|1|'
+    else
+      app_state='5|5|1|1|1|1|'; workers_state='3|3|1|1|1|0|'
+    fi
+    FAKE_LIVE_FINGERPRINT="$fingerprint" FAKE_APP_STATE="$app_state" FAKE_WORKERS_STATE="$workers_state" \
+      run_hook_script "$(hook_script "$pre")" "$workdir"
+    if ! grep -q '"replicas":0' "$workdir/calls"; then
+      fail "unfinished rollout" "a matching fingerprint with an unfinished ${which} rollout skipped the drain"
+      rm -rf "$workdir"
+      return
+    fi
+  done
+  rm -rf "$workdir"
+  echo "ok   [unfinished rollout] a matching fingerprint with an unfinished app or workers rollout still drains"
+}
+
 test_default_install_renders_the_hook
 test_hook_scales_workers_to_zero_and_waits
+test_unchanged_release_leaves_the_workers_up
+test_matching_fingerprint_with_unfinished_rollout_still_drains
+test_changed_release_still_stands_the_workers_down
 test_wait_outlasts_the_grace_period
 test_workers_come_back_after_the_app_rollout
 test_rollout_check_waits_for_the_new_pod
 test_dataplane_renders_no_hook
-test_no_workers_renders_no_hook
+test_no_workers_runs_a_worker_sidecar
+test_sidecar_metrics_port_differs_from_the_api
+test_no_pre_roll_job_without_serialised_upgrades
 test_knob_off_renders_no_hook
 test_hook_rbac_is_scoped
 test_hook_is_upgrade_only_and_tolerates_a_missing_deployment

@@ -48,6 +48,21 @@ func TestBuildGuardrails(t *testing.T) {
 		assert.Empty(t, got.StreamChunk)
 	})
 
+	t.Run("a response guardrail that reads the request asks for it", func(t *testing.T) {
+		var catalog []guardrailWire
+		require.NoError(t, json.Unmarshal([]byte(`[
+			{"id":"gr-both","evaluator_id":"ev-1","reads_request":true},
+			{"id":"gr-reply","evaluator_id":"ev-2"}
+		]`), &catalog))
+		attached := func(id string) domain.GuardrailsConfig {
+			return buildGuardrails(catalog, []guardrailAttachmentWire{
+				{Direction: "post", GuardrailIDs: []string{id}},
+			})
+		}
+		assert.True(t, attached("gr-both").ResponseReadsRequest)
+		assert.False(t, attached("gr-reply").ResponseReadsRequest)
+	})
+
 	t.Run("evaluator_slug is preferred and evaluator_id is the fallback", func(t *testing.T) {
 		catalog := []guardrailWire{
 			{ID: "gr-slug", EvaluatorSlug: "tox-v3", EvaluatorID: "ev-slug"},
@@ -174,6 +189,30 @@ func TestProviderSlotToCredential_BaseURL(t *testing.T) {
 		})
 		assert.Empty(t, cred.Extra["base_url"])
 	})
+}
+
+// A managed Bedrock row names its private runtime endpoint as a Bedrock
+// credential field, never base_url: hosted gateways refuse a plain-http or
+// private base_url, while the Bedrock field has its own amazonaws.com check.
+//
+// Spec: specs/ai-gateway/managed-bedrock-vpce-endpoint.feature
+/** @scenario "The config bundle keeps a Bedrock row's runtime endpoint on the credential" */
+func TestProviderSlotToCredential_BedrockRuntimeEndpoint(t *testing.T) {
+	cred := providerSlotToCredential(providerSlotWire{
+		ID:   "mp-bedrock",
+		Type: "bedrock",
+		Credentials: map[string]interface{}{
+			"access_key":               "temporary-key",
+			"secret_key":               "temporary-secret",
+			"session_token":            "temporary-token",
+			"region":                   "eu-west-1",
+			"bedrock_runtime_endpoint": "http://vpce-0abc.vpce.amazonaws.com",
+		},
+	})
+	assert.Equal(t, domain.ProviderBedrock, cred.ProviderID)
+	assert.Equal(t, "http://vpce-0abc.vpce.amazonaws.com", cred.Extra["bedrock_runtime_endpoint"])
+	assert.Equal(t, "temporary-token", cred.Extra["session_token"])
+	assert.Empty(t, cred.Extra["base_url"])
 }
 
 // The control-plane writes aliases in "provider/model" form, which is a
@@ -459,15 +498,23 @@ func TestConfigWire_KeyExpiry(t *testing.T) {
 // design and therefore silent: the cap would quietly stop following a changed
 // date. Pin both the field and its unit.
 func TestControlPlaneMaterialiserEmitsTheKeyExpiry(t *testing.T) {
-	src := readControlPlaneSource(t, "src", "server", "gateway", "config.materialiser.ts")
+	src := readControlPlaneSource(t,
+		"modules", "gateway", "process", "src", "services",
+		"gateway-config-materialisation.service.ts")
 
 	// Whitespace-tolerant: a formatter may break the expression across lines
 	// without breaking the contract it expresses.
-	if !regexp.MustCompile(`expires_at:\s*expiresAtWire\(\s*vk\.expiresAt\s*\)`).MatchString(src) {
-		t.Error("config.materialiser.ts no longer emits expires_at from the key's own date")
+	if !regexp.MustCompile(`expires_at:\s*toExpiresAtWire\(\s*vk\.expiresAt\s*\)`).MatchString(src) {
+		t.Error("gateway-config-materialisation.service.ts no longer emits expires_at from the key's own date")
 	}
-	if !regexp.MustCompile(`Math\.floor\(\s*expiresAt\.getTime\(\)\s*/\s*1000\s*\)`).MatchString(src) {
-		t.Error("config.materialiser.ts no longer emits expires_at in unix SECONDS; milliseconds would push the date out of reach")
+
+	// toExpiresAtWire's own seconds conversion now lives in the shared
+	// wire-rules module the materialiser calls through to.
+	rulesSrc := readControlPlaneSource(t,
+		"modules", "gateway", "process", "src", "rules",
+		"gateway-config-wire.rules.ts")
+	if !regexp.MustCompile(`Math\.floor\(\s*expiresAt\.epochMilliseconds\s*/\s*1000\s*\)`).MatchString(rulesSrc) {
+		t.Error("gateway-config-wire.rules.ts no longer emits expires_at in unix SECONDS; milliseconds would push the date out of reach")
 	}
 }
 
@@ -523,4 +570,59 @@ func TestConfigWire_BudgetsValidUntil(t *testing.T) {
 	t.Run("is zero when the key has no budgets at all", func(t *testing.T) {
 		assert.True(t, (&configWire{}).toDomain().Budget.ValidUntil.IsZero())
 	})
+}
+
+// A null or absent allow list admits any key of the project; an empty list
+// admits none. Decoding the two the same way would open a restricted target.
+func TestConfigWire_A2ATargetAllowList(t *testing.T) {
+	cases := []struct {
+		name       string
+		field      string
+		wantPolicy bool
+		wantIDs    []string
+	}{
+		{"null admits any key", `,"allowed_virtual_key_ids":null`, false, nil},
+		{"absent admits any key", ``, false, nil},
+		{"empty list denies every key", `,"allowed_virtual_key_ids":[]`, true, []string{}},
+		{"listed keys are kept", `,"allowed_virtual_key_ids":["vk_a"]`, true, []string{"vk_a"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var wire configWire
+			require.NoError(t, json.Unmarshal(
+				[]byte(`{"a2a_targets":[{"name":"billing","upstream_url":"https://billing.acme.test"`+tc.field+`}]}`),
+				&wire,
+			))
+			targets := wire.toDomain().A2ATargets
+			require.Len(t, targets, 1)
+			if !tc.wantPolicy {
+				assert.Nil(t, targets[0].Policy)
+				return
+			}
+			require.NotNil(t, targets[0].Policy)
+			assert.Equal(t, tc.wantIDs, targets[0].Policy.AllowedVirtualKeyIDs)
+		})
+	}
+}
+
+// @scenario "A tiered listed price reaches the gateway with its tiers beside the first one"
+func TestConfigWire_HostedModelTiersDecode(t *testing.T) {
+	var wire configWire
+	require.NoError(t, json.Unmarshal([]byte(`{"hosted_models":[{"id":"langwatch/judge-preview","owned_by":"langwatch",`+
+		`"pricing":{"input_per_1m_tokens_usd":0.24,"output_per_1m_tokens_usd":0,"is_average":true,"tiers":[`+
+		`{"below_input_tokens":8000,"input_per_1m_tokens_usd":0.24,"pricing_version":"v1"},`+
+		`{"input_per_1m_tokens_usd":1.57,"charged_from":"2027-01-01"}]}}]}`), &wire))
+
+	cfg := wire.toDomain()
+
+	require.Len(t, cfg.HostedModels, 1)
+	tiers := cfg.HostedModels[0].Pricing.Tiers
+	require.Len(t, tiers, 2)
+	require.NotNil(t, tiers[0].BelowInputTokens)
+	assert.Equal(t, 8000, *tiers[0].BelowInputTokens)
+	assert.InDelta(t, 0.24, tiers[0].InputPer1MTokensUSD, 1e-9)
+	assert.Equal(t, "v1", tiers[0].PricingVersion)
+	assert.Nil(t, tiers[1].BelowInputTokens)
+	assert.InDelta(t, 1.57, tiers[1].InputPer1MTokensUSD, 1e-9)
+	assert.Equal(t, "2027-01-01", tiers[1].ChargedFrom)
 }

@@ -3,8 +3,7 @@ Feature: Evaluator error details reach the UI
   I want to see the actual error message when an evaluator fails
   So that I can fix the underlying problem (bad credentials, unreachable endpoint, bad settings) without guessing
 
-  # The frontend "errored row" render is now covered by
-  # platform/app/src/components/traces/__tests__/EvaluationStatusItem.error.integration.test.tsx.
+  # The frontend "errored row" render has no test since the test-only EvaluationStatusItem was deleted.
   # The backend (langevals + monitor pipeline) side still needs a dedicated
   # integration harness — the existing evaluator-pipeline tests don't assert
   # on the EvaluationReportedEvent error/errorDetails fields. Tracked here.
@@ -19,8 +18,8 @@ Feature: Evaluator error details reach the UI
 
   @integration @unimplemented
   Scenario: langevals returns status=error with a detail message
-    Given a monitor configured for azure/content_safety
-    And the Azure Safety provider is configured with an endpoint that rejects the request
+    Given a monitor configured for ragas/faithfulness
+    And its model provider is configured with an endpoint that rejects the request
     When the pipeline executes the monitor for a trace
     Then the emitted EvaluationReportedEvent has status "error"
     And the emitted event carries the real failure message in the error field

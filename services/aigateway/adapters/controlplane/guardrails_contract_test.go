@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -173,20 +174,23 @@ func TestContentForPacksEachDirectionUnderItsOwnKey(t *testing.T) {
 	}
 }
 
-// monorepoRoot and controlPlaneRoot locate the TypeScript side relative to this
-// package. The control plane is the @langwatch/web app, which ADR-076 moved from
-// <root>/langwatch to <root>/platform/app.
-var (
-	monorepoRoot     = filepath.Join("..", "..", "..", "..")
-	controlPlaneRoot = controlPlaneRootFor(monorepoRoot)
-)
+// monorepoRoot locates the TypeScript side relative to this package. The
+// control plane used to be one application package at a fixed path; the
+// feature extraction deleted it and split its gateway half into
+// <root>/modules/gateway. That is the second such move -- ADR-076 was
+// the first -- and each one broke this file, which is why the layout is derived
+// in exactly one function.
+//
+// The files these tests read now span several packages, so a source read is
+// addressed from the repository root.
+var monorepoRoot = filepath.Join("..", "..", "..", "..")
 
 // controlPlaneRootFor derives the control plane's location from a repo root.
-// Both the package-level controlPlaneRoot and controlPlaneVerdict resolve the
-// layout through here, so a future move cannot repoint one and leave the other
-// stale -- which is the drift ADR-076 already caused once.
+// Every caller resolves the layout through here, so a future move cannot
+// repoint one site and leave another stale -- which is the drift ADR-076
+// already caused once.
 func controlPlaneRootFor(root string) string {
-	return filepath.Join(root, "platform", "app")
+	return filepath.Join(root, "modules", "gateway", "process")
 }
 
 // The two witnesses that decide skip-versus-fail. Neither is a bare directory:
@@ -198,15 +202,18 @@ func controlPlaneRootFor(root string) string {
 // produce, so these are a named repo-root manifest and a package identity.
 const (
 	workspaceManifest   = "pnpm-workspace.yaml"
-	controlPlanePackage = "@langwatch/web"
+	controlPlanePackage = "@langwatch/gateway-process"
 )
 
 // readControlPlaneSource reads one control plane source file, or ends the test.
+// The parts are repository-relative: the contract is stated across the gateway
+// feature package, its contract package, the trace package and the enterprise
+// governance package, and no shared prefix spans all four.
 func readControlPlaneSource(t *testing.T, parts ...string) string {
 	t.Helper()
 	requireControlPlane(t)
 
-	path := filepath.Join(append([]string{controlPlaneRoot}, parts...)...)
+	path := filepath.Join(append([]string{monorepoRoot}, parts...)...)
 	source, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("control plane source %s is missing or unreadable, which means the two sides have drifted: %v", path, err)
@@ -467,9 +474,9 @@ func TestControlPlaneVerdictDecidesEachWitnessCombination(t *testing.T) {
 type controlPlaneFixture struct {
 	hasWorkspaceManifest           bool   // pnpm-workspace.yaml at the repo root
 	hasUnreadableWorkspaceManifest bool   // pnpm-workspace.yaml exists but will not stat
-	hasControlPlaneDir             bool   // platform/app exists, possibly empty
-	manifest                       string // written to platform/app/package.json when set
-	isManifestDirectory            bool   // platform/app/package.json exists but cannot be read
+	hasControlPlaneDir             bool   // controlPlaneRootFor(root) exists, possibly empty
+	manifest                       string // written to controlPlaneRootFor(root)/package.json when set
+	isManifestDirectory            bool   // that package.json exists but cannot be read
 }
 
 // build materializes the fixture under t.TempDir() and returns the repo root.
@@ -478,7 +485,7 @@ func (f controlPlaneFixture) build(t *testing.T) string {
 
 	root := t.TempDir()
 	if f.hasWorkspaceManifest {
-		writeControlPlaneFile(t, filepath.Join(root, workspaceManifest), "packages:\n  - platform/app\n")
+		writeControlPlaneFile(t, filepath.Join(root, workspaceManifest), "packages:\n  - \"packages/**\"\n")
 	}
 	if f.hasUnreadableWorkspaceManifest {
 		// A symlink pointing at itself stats as ELOOP rather than ENOENT,
@@ -590,15 +597,17 @@ func TestRequireControlPlaneDispatchesTheVerdictItWasGiven(t *testing.T) {
 // here keeps a rename on the TypeScript side from silently breaking the gateway.
 /** @scenario "the data plane and the control plane agree on the wire shape" */
 func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
-	text := readControlPlaneSource(t, "src", "server", "routes", "gateway-internal.ts")
+	text := readControlPlaneSource(t,
+		"modules", "gateway", "contract", "src",
+		"gateway-internal.schemas.ts")
 
-	start := strings.Index(text, "const guardrailCheckRequestSchema")
+	start := strings.Index(text, "const gatewayInternalGuardrailCheckSchema")
 	if start < 0 {
-		t.Fatal("guardrailCheckRequestSchema not found in the control plane route")
+		t.Fatal("gatewayInternalGuardrailCheckSchema not found in the gateway contract")
 	}
 	end := strings.Index(text[start:], "});")
 	if end < 0 {
-		t.Fatal("could not delimit guardrailCheckRequestSchema")
+		t.Fatal("could not delimit gatewayInternalGuardrailCheckSchema")
 	}
 	schema := text[start : start+end]
 
@@ -610,16 +619,24 @@ func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
 	if strings.Contains(schema, `"pre"`) || strings.Contains(schema, `"post"`) {
 		t.Error("control plane request schema still accepts the storage enum values instead of the wire directions")
 	}
+	if !strings.Contains(schema, "direction: z.enum(GUARDRAIL_WIRE_DIRECTIONS)") {
+		t.Error("control plane request schema no longer reads its directions from GUARDRAIL_WIRE_DIRECTIONS")
+	}
 
 	// The accepted directions live in one exported constant so both the route
 	// and this test read the same source of truth. The schema used to inline
 	// the storage enum instead, so every live gateway call failed validation.
-	service := readControlPlaneSource(t, "src", "server", "gateway", "guardrailEvaluation.service.ts")
-	for _, direction := range []string{"request", "response", "stream_chunk"} {
-		if !strings.Contains(service, `"`+direction+`"`) {
-			t.Errorf("control plane does not accept direction %q", direction)
-		}
+	directions := readControlPlaneSource(t,
+		"modules", "gateway", "contract", "src",
+		"gateway-guardrail.ts")
+	const directionsMarker = `export const GUARDRAIL_WIRE_DIRECTIONS = ["request", "response", "stream_chunk"] as const;`
+	if !strings.Contains(directions, directionsMarker) {
+		t.Errorf("GUARDRAIL_WIRE_DIRECTIONS no longer reads %s", directionsMarker)
 	}
+
+	service := readControlPlaneSource(t,
+		"modules", "gateway", "process", "src", "rules",
+		"gateway-guardrail-verdict.rules.ts")
 
 	// Both sides must name the verdict field "decision" and agree on the values
 	// it can carry. The Go struct read "action" once, which is absent from the
@@ -637,6 +654,15 @@ func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
 			t.Errorf("decision block mapped to %v", verdict.Action)
 		}
 	}
+	for _, reason := range []string{"", "guardrail did not answer in time"} {
+		verdict, err := verdictFor(guardrailCheckResponse{Decision: "allow", Reason: reason})
+		if err != nil {
+			t.Fatalf("allow with reason %q: %v", reason, err)
+		}
+		if verdict.Action != domain.GuardrailAllow || verdict.FailedOpen != (reason != "") || verdict.FailOpenReason != reason {
+			t.Errorf("allow with reason %q mapped to %+v", reason, verdict)
+		}
+	}
 	if _, err := verdictFor(guardrailCheckResponse{Decision: "approve"}); err == nil {
 		t.Error("a decision the control plane cannot emit must be treated as drift, not allowed")
 	}
@@ -646,7 +672,7 @@ func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
 // declares, so the values are never hardcoded twice.
 func controlPlaneDecisions(t *testing.T, service string) []string {
 	t.Helper()
-	const marker = "export type GuardrailDecision ="
+	const marker = "type GuardrailDecision ="
 	start := strings.Index(service, marker)
 	if start < 0 {
 		t.Fatal("GuardrailDecision is no longer declared by the control plane")
@@ -663,6 +689,47 @@ func controlPlaneDecisions(t *testing.T, service string) []string {
 		t.Fatal("the GuardrailDecision union is empty")
 	}
 	return decisions
+}
+
+// A response check carries the request only when a guardrail reads it: the
+// request can be a whole conversation, sent twice for nothing otherwise.
+func TestEvaluatePostSendsTheRequestOnlyWhenItIsRead(t *testing.T) {
+	var sent guardrailCheckRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = guardrailCheckRequest{}
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		_, _ = w.Write([]byte(`{"decision":"allow"}`))
+	}))
+	defer srv.Close()
+
+	signer, err := NewSigner("test-secret", "node-1")
+	require.NoError(t, err)
+	client := NewClient(ClientOptions{
+		BaseURL:    srv.URL,
+		Sign:       signer.Sign,
+		Verifier:   jwtverify.NewJWTVerifier("jwt-secret", ""),
+		HTTPClient: srv.Client(),
+	})
+	req := &domain.Request{Body: []byte(`{"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"lookup"}]}`)}
+	resp := &domain.Response{Body: []byte(`{"choices":[{"message":{"content":"hello"}}]}`)}
+
+	for _, readsRequest := range []bool{true, false} {
+		t.Run(fmt.Sprintf("reads the request: %t", readsRequest), func(t *testing.T) {
+			bundle := &domain.Bundle{Config: domain.BundleConfig{
+				Guardrails: domain.GuardrailsConfig{
+					Post:                 []domain.GuardrailEntry{{ID: "guard_1", Evaluator: "tone"}},
+					ResponseReadsRequest: readsRequest,
+				},
+			}}
+			_, err := client.EvaluatePost(context.Background(), bundle, req, resp)
+			require.NoError(t, err)
+
+			require.Equal(t, "response", sent.Direction)
+			require.Equal(t, "hello", sent.Content.Output)
+			require.Equal(t, readsRequest, len(sent.Content.Messages) > 0)
+			require.Equal(t, readsRequest, len(sent.Content.Tools) > 0)
+		})
+	}
 }
 
 // The stream-chunk direction is the one that fails open by design, so a slow
@@ -719,6 +786,42 @@ func TestEvaluateChunkFailsOpenVisibly(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, stamped, "contract 7b requires the bypass on the span: %+v", spans[0].Attributes)
+}
+
+// @scenario "a guardrail that failed open is reported with its allow"
+func TestVerdictSaysWhichGuardrailsFailedOpen(t *testing.T) {
+	const allowed = `{"decision":"allow","reason":null,"policies_triggered":[],"failed_open":[{"id":"gr-1","reason":"no verdict in time"},{"id":"gr-2","reason":"archived"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(allowed))
+	}))
+	defer srv.Close()
+
+	signer, err := NewSigner("test-secret", "node-1")
+	require.NoError(t, err)
+	client := NewClient(ClientOptions{
+		BaseURL:    srv.URL,
+		Sign:       signer.Sign,
+		Verifier:   jwtverify.NewJWTVerifier("jwt-secret", ""),
+		HTTPClient: srv.Client(),
+	})
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	ctx, span := provider.Tracer("test").Start(context.Background(), "gateway.request")
+
+	pre, err := client.EvaluatePre(ctx, &domain.Bundle{}, &domain.Request{Body: []byte(`{"messages":[]}`)})
+	require.NoError(t, err)
+	chunk, err := client.EvaluateChunk(ctx, &domain.Bundle{}, &domain.Request{}, []byte("partial"))
+	require.NoError(t, err)
+	span.End()
+
+	for _, verdict := range []domain.GuardrailVerdict{pre, chunk} {
+		require.Equal(t, domain.GuardrailAllow, verdict.Action)
+		require.True(t, verdict.FailedOpen)
+		require.Equal(t, "gr-1: no verdict in time; gr-2: archived", verdict.FailOpenReason)
+	}
+	require.Contains(t, exporter.GetSpans()[0].Attributes,
+		attribute.String("langwatch.guardrail.stream_chunk_fail_open", chunk.FailOpenReason))
 }
 
 // A chunk the control plane actually cleared must not be reported as a bypass.

@@ -1,10 +1,13 @@
-import { scopedApiKey } from "@/internal/credentialContext";
 import { formatApiErrorForOperation } from "@/client-sdk/services/_shared/format-api-error";
 import type {
   ManagementRole,
   ManagementScopeType,
 } from "@/client-sdk/services/_shared/management-types";
+import { mergeHeaders } from "@/client-sdk/services/_shared/merge-headers";
+import { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
 import { throwIfHandledError } from "@/client-sdk/services/_shared/throw-handled-error";
+import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
+import { scopedApiKey } from "@/internal/credentialContext";
 import { resolveEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
@@ -27,11 +30,7 @@ export interface ApiKeyBindingInput {
  * from the bindings alone; `restricted` additionally requires an explicit
  * permissions list, which is what a CUSTOM binding grants.
  */
-export const API_KEY_PERMISSION_MODES = [
-  "all",
-  "readonly",
-  "restricted",
-] as const;
+export const API_KEY_PERMISSION_MODES = ["all", "readonly", "restricted"] as const;
 
 export type ApiKeyPermissionMode = (typeof API_KEY_PERMISSION_MODES)[number];
 
@@ -47,10 +46,9 @@ export interface ApiKeyInfo {
 }
 
 /**
- * One key as GET /:id and PATCH /:id report it. `roleBindings` is the shape
- * the listing publishes; `bindings` is the same set in the shape a write
- * accepts, so reading a key back after a write is a comparison rather than a
- * translation.
+ * One key as GET /:id and PATCH /:id report it. `roleBindings` is the shape the listing
+ * publishes; `bindings` is the same set in the shape a write accepts, so reading a key
+ * back after a write is a comparison rather than a translation.
  */
 export interface ApiKeyDetail extends ApiKeyInfo {
   keyType: "personal" | "service";
@@ -98,6 +96,8 @@ export class ApiKeysApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "ApiKeysApiError";
@@ -115,6 +115,7 @@ export class ApiKeysApiService {
 
   private headers(): Record<string, string> {
     return {
+      ...buildSdkIdentityHeaders(),
       Authorization: `Bearer ${this.apiKey}`,
       "Content-Type": "application/json",
     };
@@ -123,15 +124,10 @@ export class ApiKeysApiService {
   private async request<T>(operation: string, path: string, init?: RequestInit): Promise<T> {
     const response = await langwatchFetch(`${this.endpoint}${path}`, {
       ...init,
-      headers: { ...this.headers(), ...(init?.headers ?? {}) },
+      headers: mergeHeaders(this.headers(), init?.headers),
     });
     if (!response.ok) {
-      let parsedBody: unknown;
-      try {
-        parsedBody = await response.json();
-      } catch {
-        parsedBody = await response.text();
-      }
+      const parsedBody = await readFailedBody(response);
       const message = formatApiErrorForOperation({
         operation,
         error: parsedBody,
@@ -143,7 +139,7 @@ export class ApiKeysApiService {
         status: response.status,
         message,
       });
-      throw new ApiKeysApiError(message, operation, parsedBody);
+      throw new ApiKeysApiError(message, operation, parsedBody, response.status);
     }
     return (await response.json()) as T;
   }
@@ -151,7 +147,7 @@ export class ApiKeysApiService {
   async list(): Promise<ApiKeyInfo[]> {
     const { data } = await this.request<{ data: ApiKeyInfo[] }>(
       "list API keys",
-      "/api/api-keys",
+      "/api/v1/api-keys",
     );
     return data;
   }
@@ -159,28 +155,21 @@ export class ApiKeysApiService {
   async get(id: string): Promise<ApiKeyDetail> {
     return this.request<ApiKeyDetail>(
       `fetch API key "${id}"`,
-      `/api/api-keys/${encodeURIComponent(id)}`,
+      `/api/v1/api-keys/${encodeURIComponent(id)}`,
     );
   }
 
   async create(input: CreateApiKeyInput): Promise<CreatedApiKey> {
-    return this.request<CreatedApiKey>(
-      "create API key",
-      "/api/api-keys",
-      { method: "POST", body: JSON.stringify(input) },
-    );
+    return this.request<CreatedApiKey>("create API key", "/api/v1/api-keys", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   }
 
-  async update({
-    id,
-    input,
-  }: {
-    id: string;
-    input: UpdateApiKeyInput;
-  }): Promise<ApiKeyDetail> {
+  async update({ id, input }: { id: string; input: UpdateApiKeyInput }): Promise<ApiKeyDetail> {
     return this.request<ApiKeyDetail>(
       `update API key "${id}"`,
-      `/api/api-keys/${encodeURIComponent(id)}`,
+      `/api/v1/api-keys/${encodeURIComponent(id)}`,
       { method: "PATCH", body: JSON.stringify(input) },
     );
   }
@@ -188,7 +177,7 @@ export class ApiKeysApiService {
   async revoke(id: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(
       `revoke API key "${id}"`,
-      `/api/api-keys/${encodeURIComponent(id)}`,
+      `/api/v1/api-keys/${encodeURIComponent(id)}`,
       { method: "DELETE" },
     );
   }

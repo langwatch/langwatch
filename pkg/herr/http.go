@@ -43,16 +43,17 @@ type ErrorResponse struct {
 // TypeScript side uses everywhere. Emitting both means a consumer can read
 // whichever its transport taught it and always get the same answer.
 type ErrorBody struct {
-	Type    string      `json:"type"`
-	Code    string      `json:"code"`
-	Message string      `json:"message"`
-	Meta    M           `json:"meta,omitempty"`
-	TraceID string      `json:"trace_id,omitempty"`
-	SpanID  string      `json:"span_id,omitempty"`
-	Reasons []ErrorBody `json:"reasons,omitempty"`
-	Tips    []string    `json:"tips,omitempty"`
-	DocsURL string      `json:"docs_url,omitempty"`
-	Fault   string      `json:"fault,omitempty"`
+	Type      string      `json:"type"`
+	Code      string      `json:"code"`
+	Message   string      `json:"message"`
+	Retryable bool        `json:"retryable"`
+	Meta      M           `json:"meta,omitempty"`
+	TraceID   string      `json:"trace_id,omitempty"`
+	SpanID    string      `json:"span_id,omitempty"`
+	Reasons   []ErrorBody `json:"reasons,omitempty"`
+	Tips      []string    `json:"tips,omitempty"`
+	DocsURL   string      `json:"docs_url,omitempty"`
+	Fault     string      `json:"fault,omitempty"`
 }
 
 // HandledErrorHeader marks an HTTP response body as a LangWatch-authored herr
@@ -74,8 +75,14 @@ type ErrorRecorder interface {
 // tips, docs_url, fault.
 // Not exposed: stack traces, non-herr reasons (replaced with "unknown").
 func WriteHTTP(w http.ResponseWriter, err error) {
+	WriteHTTPRecorded(w, err, err)
+}
+
+// WriteHTTPRecorded is WriteHTTP for an error whose text can quote the request:
+// the caller is answered from err, and the request log records recorded.
+func WriteHTTPRecorded(w http.ResponseWriter, err, recorded error) {
 	if rec := findErrorRecorder(w); rec != nil {
-		rec.RecordError(err)
+		rec.RecordError(recorded)
 	}
 
 	var e E
@@ -150,7 +157,7 @@ func FromBody(body ErrorBody) E {
 	if body.Fault != "" {
 		meta["fault"] = body.Fault
 	}
-	e := E{Code: Code(code), Meta: meta}
+	e := E{Code: Code(code), Meta: meta, Retryable: body.Retryable}
 	if tid, err := trace.TraceIDFromHex(body.TraceID); err == nil {
 		e.TraceID = tid
 	}
@@ -163,11 +170,11 @@ func FromBody(body ErrorBody) E {
 	return e
 }
 
-// validFaults is the shared three-value fault contract — the TS side
+// validFaults is the shared fault contract — the TS side
 // (HandledErrorFault, and the nlpgo envelope schema) accepts exactly these.
 // Anything else in Meta["fault"] is dropped rather than emitted, so a typo
 // can't fail parsing downstream.
-var validFaults = map[string]bool{"customer": true, "platform": true, "provider": true}
+var validFaults = map[string]bool{"customer": true, "platform": true, "provider": true, "presumed_platform": true}
 
 // reservedMetaKeys are promoted to first-class ErrorBody fields and stripped
 // from the exposed Meta.
@@ -196,9 +203,10 @@ func metaStrings(m M, key string) []string {
 
 func toErrorBody(e E) ErrorBody {
 	body := ErrorBody{
-		Type:    string(e.Code),
-		Code:    string(e.Code),
-		Message: string(e.Code),
+		Type:      string(e.Code),
+		Code:      string(e.Code),
+		Message:   string(e.Code),
+		Retryable: e.Retryable,
 	}
 
 	if msg := metaString(e.Meta, "message"); msg != "" {

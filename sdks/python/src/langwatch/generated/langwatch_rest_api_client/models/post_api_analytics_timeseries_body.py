@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.post_api_analytics_timeseries_body_group_by import PostApiAnalyticsTimeseriesBodyGroupBy
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
@@ -21,17 +20,21 @@ T = TypeVar("T", bound="PostApiAnalyticsTimeseriesBody")
 class PostApiAnalyticsTimeseriesBody:
     """
     Attributes:
-        start_date (float | str):
-        end_date (float | str):
+        start_date (float | str): Epoch milliseconds, or an ISO 8601 date string.
+        end_date (float | str): Epoch milliseconds, or an ISO 8601 date string.
         series (list[PostApiAnalyticsTimeseriesBodySeriesItem]):
         time_zone (str):
         query (str | Unset):
         filters (PostApiAnalyticsTimeseriesBodyFilters | Unset):
         trace_ids (list[str] | Unset):
         negate_filters (bool | Unset):
-        group_by (PostApiAnalyticsTimeseriesBodyGroupBy | Unset):
+        exclude_origins (list[str] | Unset):
+        group_by (str | Unset):
         group_by_key (str | Unset):
+        online_results_only (bool | Unset):
+        latest_per_conversation (bool | Unset):
         time_scale (int | Literal['full'] | Unset):
+        should_skip_previous_period (bool | Unset):
     """
 
     start_date: float | str
@@ -42,9 +45,13 @@ class PostApiAnalyticsTimeseriesBody:
     filters: PostApiAnalyticsTimeseriesBodyFilters | Unset = UNSET
     trace_ids: list[str] | Unset = UNSET
     negate_filters: bool | Unset = UNSET
-    group_by: PostApiAnalyticsTimeseriesBodyGroupBy | Unset = UNSET
+    exclude_origins: list[str] | Unset = UNSET
+    group_by: str | Unset = UNSET
     group_by_key: str | Unset = UNSET
+    online_results_only: bool | Unset = UNSET
+    latest_per_conversation: bool | Unset = UNSET
     time_scale: int | Literal["full"] | Unset = UNSET
+    should_skip_previous_period: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -73,17 +80,25 @@ class PostApiAnalyticsTimeseriesBody:
 
         negate_filters = self.negate_filters
 
-        group_by: str | Unset = UNSET
-        if not isinstance(self.group_by, Unset):
-            group_by = self.group_by.value
+        exclude_origins: list[str] | Unset = UNSET
+        if not isinstance(self.exclude_origins, Unset):
+            exclude_origins = self.exclude_origins
+
+        group_by = self.group_by
 
         group_by_key = self.group_by_key
+
+        online_results_only = self.online_results_only
+
+        latest_per_conversation = self.latest_per_conversation
 
         time_scale: int | Literal["full"] | Unset
         if isinstance(self.time_scale, Unset):
             time_scale = UNSET
         else:
             time_scale = self.time_scale
+
+        should_skip_previous_period = self.should_skip_previous_period
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -103,12 +118,20 @@ class PostApiAnalyticsTimeseriesBody:
             field_dict["traceIds"] = trace_ids
         if negate_filters is not UNSET:
             field_dict["negateFilters"] = negate_filters
+        if exclude_origins is not UNSET:
+            field_dict["excludeOrigins"] = exclude_origins
         if group_by is not UNSET:
             field_dict["groupBy"] = group_by
         if group_by_key is not UNSET:
             field_dict["groupByKey"] = group_by_key
+        if online_results_only is not UNSET:
+            field_dict["onlineResultsOnly"] = online_results_only
+        if latest_per_conversation is not UNSET:
+            field_dict["latestPerConversation"] = latest_per_conversation
         if time_scale is not UNSET:
             field_dict["timeScale"] = time_scale
+        if should_skip_previous_period is not UNSET:
+            field_dict["shouldSkipPreviousPeriod"] = should_skip_previous_period
 
         return field_dict
 
@@ -151,25 +174,26 @@ class PostApiAnalyticsTimeseriesBody:
 
         negate_filters = d.pop("negateFilters", UNSET)
 
-        _group_by = d.pop("groupBy", UNSET)
-        group_by: PostApiAnalyticsTimeseriesBodyGroupBy | Unset
-        if isinstance(_group_by, Unset):
-            group_by = UNSET
-        else:
-            group_by = PostApiAnalyticsTimeseriesBodyGroupBy(_group_by)
+        exclude_origins = cast(list[str], d.pop("excludeOrigins", UNSET))
+
+        group_by = d.pop("groupBy", UNSET)
 
         group_by_key = d.pop("groupByKey", UNSET)
+
+        online_results_only = d.pop("onlineResultsOnly", UNSET)
+
+        latest_per_conversation = d.pop("latestPerConversation", UNSET)
 
         def _parse_time_scale(data: object) -> int | Literal["full"] | Unset:
             if isinstance(data, Unset):
                 return data
-            time_scale_type_0 = cast(Literal["full"], data)
-            if time_scale_type_0 != "full":
-                raise ValueError(f"timeScale_type_0 must match const 'full', got '{time_scale_type_0}'")
-            return time_scale_type_0
+            if data in ("full",):
+                return cast(int | Literal["full"] | Unset, data)
             return cast(int | Literal["full"] | Unset, data)
 
         time_scale = _parse_time_scale(d.pop("timeScale", UNSET))
+
+        should_skip_previous_period = d.pop("shouldSkipPreviousPeriod", UNSET)
 
         post_api_analytics_timeseries_body = cls(
             start_date=start_date,
@@ -180,9 +204,13 @@ class PostApiAnalyticsTimeseriesBody:
             filters=filters,
             trace_ids=trace_ids,
             negate_filters=negate_filters,
+            exclude_origins=exclude_origins,
             group_by=group_by,
             group_by_key=group_by_key,
+            online_results_only=online_results_only,
+            latest_per_conversation=latest_per_conversation,
             time_scale=time_scale,
+            should_skip_previous_period=should_skip_previous_period,
         )
 
         post_api_analytics_timeseries_body.additional_properties = d

@@ -1,0 +1,417 @@
+/**
+ * @vitest-environment node
+ * A language check over the evaluate API, before and after the upgrade moved it, with the real
+ * evaluation, evaluator and monitor modules over memory. Only the decision model is stood in.
+ * @see modules/evaluator/specs/retired-evaluators.feature
+ */
+import { AnalyticsApi } from "@langwatch/analytics-contract";
+import { AnnotationApi } from "@langwatch/annotation-contract";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
+import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
+import { DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
+import { EvaluationApi } from "@langwatch/evaluation-contract";
+import { EvaluatorApi, LANGUAGE_DETECTION } from "@langwatch/evaluator-contract";
+import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { InstantEvalJudgeApi, instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
+import {
+  ModelNotConfiguredError,
+  ModelProviderApi,
+  type ModelProviderExecution,
+} from "@langwatch/model-provider-contract";
+import { MonitorApi } from "@langwatch/monitor-contract";
+import { monitorsOverMemory } from "@langwatch/monitor-process/testing";
+import { NotificationService } from "@langwatch/notification-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
+import { bootInstalledProcess } from "@langwatch/process";
+import { memoryStores } from "@langwatch/process-stores";
+import { testPeer } from "@langwatch/process/testing";
+import { ProjectApi } from "@langwatch/project-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
+import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
+import { WorkflowApi } from "@langwatch/workflow-contract";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  EVALUATION_TEST_CONFIG,
+  installableEvaluation,
+} from "../../app/__tests__/evaluation.fixture.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
+
+const PROJECT_ID = "project-1";
+const caller = { type: "user", id: "user_ada" } as const;
+const FRENCH = { check_for: "output_matches_language", expected_language: "FR" };
+const DUTCH_REPLY = { input: "Waar is mijn bestelling?", output: "Uw bestelling komt morgen aan." };
+const FRENCH_REPLY = { ...DUTCH_REPLY, output: "Votre commande arrive demain." };
+const PROJECT_MODEL = "openai/gpt-5-mini";
+
+const stops: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
+});
+
+/**
+ * The door over one stored check. The model says a Dutch reply is wrong only when French is asked
+ * for, so a check that lost its language would pass the reply.
+ */
+async function doorOver({
+  config = {},
+  parameters = {},
+  isModelSetUp = true,
+  isSaas = true,
+  isEditorOn = !isSaas,
+  hasAzureKeys = false,
+}: {
+  config?: Record<string, unknown>;
+  parameters?: Record<string, string>;
+  isModelSetUp?: boolean;
+  /** Self-hosted has no LangWatch Instant: only the project's normal model can judge there. */
+  isSaas?: boolean;
+  /** The new online evaluation editor, with which a guardrail call fails closed (ADR-282). */
+  isEditorOn?: boolean;
+  /** The project has an Azure Safety provider with its keys. */
+  hasAzureKeys?: boolean;
+} = {}) {
+  const asked: string[] = [];
+  const evaluators = evaluatorOverMemory({ isSaas });
+  const judgeStructured: ModelProviderApi["judgeStructured"] = async (call) => {
+    const { schema, ...sent } = call;
+    const text = JSON.stringify(sent);
+    asked.push(`${call.model}: ${text}`);
+    const result = text.includes("is not in French") && text.includes(DUTCH_REPLY.output);
+    const object = schema.parse({ reasoning: "Read.", result });
+    const cache = { cacheReadInputTokens: 0, cacheWriteInputTokens: 0 };
+    const usage = { inputTokens: 80, outputTokens: 8, reasoningTokens: 0, ...cache };
+    return { object, model: PROJECT_MODEL, usage, costUsd: 0.0004 };
+  };
+  const exact = { evaluatorType: "langevals/exact_match", settings: {} };
+  const ids = { id: "french", projectId: PROJECT_ID, caller };
+  await evaluators.create({
+    ...ids,
+    name: "French",
+    slug: "french",
+    type: "evaluator",
+    config: exact,
+  });
+  // Only an earlier release could create one that names a retired id.
+  const retired = { evaluatorType: LANGUAGE_DETECTION, ...config };
+  await evaluators.update({ ...ids, data: { config: retired } });
+  const monitors = monitorsOverMemory({ evaluators, seed: [] });
+  const monitor = await monitors.create({
+    projectId: PROJECT_ID,
+    name: "French replies",
+    checkType: LANGUAGE_DETECTION,
+    preconditions: [],
+    parameters,
+    mappings: {},
+    sample: 1,
+    executionMode: "AS_GUARDRAIL",
+    evaluatorId: "french",
+  });
+
+  const process = await bootInstalledProcess({
+    role: "api",
+    modules: [installableEvaluation],
+    config: { evaluation: { ...EVALUATION_TEST_CONFIG, isSaas } },
+    stores: memoryStores(),
+    peers: [
+      testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
+      testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
+      testPeer({
+        token: WorkflowApi,
+        instance: createApiFixture<WorkflowApi>({ findEvaluatorWorkflows: async () => [] }),
+      }),
+      testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
+      testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
+      testPeer({
+        token: ModelProviderApi,
+        instance: createApiFixture<ModelProviderApi>({
+          resolveDecisionModel: async () => ({ kind: "langwatch" }),
+          listDecisionModelsForProject: async () => [],
+          findResolvedDefault: async () => null,
+          getExecutionProviders: async () =>
+            hasAzureKeys
+              ? {
+                  azure_safety: createApiFixture<ModelProviderExecution>({
+                    provider: "azure_safety",
+                    enabled: true,
+                    customKeys: {
+                      AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.test",
+                      AZURE_CONTENT_SAFETY_KEY: "test",
+                    },
+                  }),
+                }
+              : ({} as Record<string, ModelProviderExecution>),
+          resolveModelForFeature: async ({ featureKey, projectId }) => {
+            const role = "DEFAULT" as const;
+            const displayName = "New evaluator model";
+            if (!isModelSetUp) {
+              const refused = { featureKey, role, featureDisplayName: displayName, projectId };
+              throw new ModelNotConfiguredError(refused);
+            }
+            const feature = { key: featureKey, role, displayName, description: "" };
+            return { model: PROJECT_MODEL, source: "role_default", scope: "project", feature };
+          },
+          assertEvaluatorModelEnabled: async () => {},
+          judgeStructured,
+        }),
+      }),
+      testPeer({
+        token: FeatureFlagApi,
+        instance: createApiFixture<FeatureFlagApi>({
+          isEnabled: async (flag) =>
+            flag === "release_online_evaluations_editor" ? isEditorOn : !isSaas,
+        }),
+      }),
+      testPeer({ token: EvaluatorApi, instance: evaluators }),
+      testPeer({ token: MonitorApi, instance: monitors }),
+      testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
+      testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
+      testPeer({
+        token: InstantEvalJudgeApi,
+        instance: createApiFixture<InstantEvalJudgeApi>({
+          judge: async ({ questions }) => {
+            if (!isSaas) throw new Error("a self-hosted install has no LangWatch Instant");
+            const instructions = questions[0]?.instructions ?? "";
+            asked.push(instructions);
+            const probability = instructions.includes("The right language is French.")
+              ? 0.97
+              : 0.02;
+            return {
+              outcome: "judged",
+              judgement: isModelSetUp
+                ? {
+                    verdicts: [{ questionId: "judge", probability }],
+                    inputTokens: 80,
+                    isTextTruncated: false,
+                  }
+                : instantEvalSkipped("classifier_not_configured"),
+              priceUsd: 0,
+            };
+          },
+          routedSearchCall: async () => ({ outcome: "unrouted" }),
+        }),
+      }),
+      testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
+      testPeer({
+        token: ProjectApi,
+        instance: createApiFixture<ProjectApi>({
+          findOrganizationId: async () => "organization-1",
+        }),
+      }),
+      testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
+      testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
+      testPeer({
+        token: DataRetentionApi,
+        instance: createApiFixture<DataRetentionApi>({
+          getPlatformDefaultRetentionDays: () => 30,
+          getResolvedForProject: async () => ({ traces: 365, scenarios: 30, experiments: 30 }),
+        }),
+      }),
+    ],
+  });
+  stops.push(() => process.stop());
+  // The queue the verdict is reported on: bootInstalledProcess opens no event pipeline.
+  const evaluation = new Proxy(process.service(EvaluationApi), {
+    get: (target, key, receiver) =>
+      key === "reportEvaluation" ? async () => undefined : Reflect.get(target, key, receiver),
+  });
+  const rest = createRestRuntime({
+    authorization: restTestAuthorization(),
+    identity: {
+      authorize: () => ({ permitted: true }) as never,
+      authenticate: () => ({
+        actor: { type: "user", id: "user-1" },
+        scope: { tier: "project", id: PROJECT_ID },
+      }),
+    },
+  });
+  const app = rest.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
+    app: () => evaluation,
+    onError: (error, context) => context.json({ error: String(error) }, 500),
+  });
+  const call = async (path: string, extra: Record<string, unknown> = {}) => {
+    const response = await app.fetch(
+      new Request(`http://api.test/api/${path}/evaluate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ data: DUTCH_REPLY, ...extra }),
+      }),
+    );
+    return (await response.json()) as Record<string, unknown>;
+  };
+  const move = () =>
+    evaluators.moveToEngines({
+      projectId: PROJECT_ID,
+      dryRun: false,
+      monitorParameters: { french: [parameters] },
+    });
+  return { call, move, asked, monitorSlug: monitor.slug };
+}
+
+describe("a check that wants a French reply, given a Dutch one", () => {
+  /** @scenario "A language is kept wherever a run reads it from" */
+  it("fails when the call by the old id names the language", async () => {
+    const { call, asked } = await doorOver();
+
+    const named = await call(`evaluations/${LANGUAGE_DETECTION}`, { settings: FRENCH });
+    const unnamed = await call(`evaluations/${LANGUAGE_DETECTION}`);
+
+    expect(named).toMatchObject({ status: "processed", passed: false, score: 0, label: "true" });
+    expect(unnamed).toMatchObject({ status: "processed", passed: true });
+    expect(asked).toHaveLength(2);
+  });
+
+  /** @scenario "A language is kept wherever a run reads it from" */
+  it.each([
+    ["the evaluator's settings", { config: { settings: FRENCH } }, "evaluations/evaluators/french"],
+    ["the top level of its config", { config: FRENCH }, "evaluations/evaluators/french"],
+    ["its online evaluation", { parameters: FRENCH }, undefined],
+  ])("fails before and after the move with the language in %s", async (_where, stored, path) => {
+    const { call, move, asked, monitorSlug } = await doorOver({
+      ...stored,
+      isEditorOn: true,
+    });
+    const door = path ?? `guardrails/${monitorSlug}`;
+
+    const before = await call(door);
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+    const after = await call(door);
+
+    expect(before).toMatchObject({ status: "processed", passed: false, score: 0 });
+    expect(after).toMatchObject({ status: "processed", passed: false, score: 0 });
+    expect(asked[1]).toBe(asked[0]);
+  });
+});
+
+describe("a guardrail call by the old id", () => {
+  const guardrail = `guardrails/${encodeURIComponent(LANGUAGE_DETECTION)}`;
+
+  /** @scenario "A guardrail by the old id that was not judged does not pass" */
+  it("does not pass when its judge answers an error", async () => {
+    const { call } = await doorOver({ isModelSetUp: false });
+
+    expect(await call(guardrail)).toMatchObject({ status: "error", passed: false });
+  });
+
+  /** @scenario "A guardrail by the old id that was not judged does not pass" */
+  it("does not pass when there is no language to compare with", async () => {
+    const { call, asked } = await doorOver();
+
+    const answered = await call(guardrail, { data: { ...DUTCH_REPLY, input: " " } });
+
+    expect(answered).toMatchObject({
+      status: "skipped",
+      passed: false,
+      details: expect.stringContaining("no expected language"),
+    });
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A guardrail whose service was never set up still lets the text through" */
+  it.each([false, true])("passes with no keys, the new editor on: %s", async (isEditorOn) => {
+    const { call, asked } = await doorOver({ isEditorOn });
+
+    expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
+      status: "skipped",
+      passed: true,
+      details: expect.stringContaining("Azure Safety provider not configured"),
+    });
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "With the new editor off a guardrail that was not judged answers as it did before" */
+  it.each([false, true])(
+    "has its keys and its judge fails, the new editor on: %s",
+    async (isEditorOn) => {
+      const setUp = { hasAzureKeys: true, isModelSetUp: false, isEditorOn };
+      const { call, asked } = await doorOver(setUp);
+
+      expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
+        status: "error",
+        passed: !isEditorOn,
+      });
+      // With the editor off no model of the project's own is left to ask.
+      expect(asked).toHaveLength(isEditorOn ? 1 : 0);
+    },
+  );
+
+  /** @scenario "With the new editor off a guardrail that is sent no text passes" */
+  it.each([false, true])("sent no text, the new editor on: %s", async (isEditorOn) => {
+    const { call, asked } = await doorOver({ isEditorOn });
+
+    const answered = await call("guardrails/langevals%2Fcompetitor_llm", {
+      data: { input: "", output: "" },
+    });
+
+    expect(answered["passed"]).toBe(!isEditorOn);
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "With no model at all the result says what to set up" */
+  it("does not pass on a self-hosted install with no model, and says what to set up", async () => {
+    const { call } = await doorOver({ isSaas: false, isModelSetUp: false });
+
+    expect(await call(guardrail)).toMatchObject({
+      status: "error",
+      passed: false,
+      details: expect.stringContaining("Settings > Model Providers"),
+    });
+  });
+});
+
+describe("a guardrail that wants a French reply, on a self-hosted install with no decision model", () => {
+  const byOldId = `guardrails/${encodeURIComponent(LANGUAGE_DETECTION)}`;
+
+  /** @scenario "A self-hosted guardrail without a decision model still judges" */
+  it("is judged by the project's normal model when called by the old id", async () => {
+    const { call, asked } = await doorOver({ isSaas: false });
+
+    const dutch = await call(byOldId, { settings: FRENCH });
+    const french = await call(byOldId, { settings: FRENCH, data: FRENCH_REPLY });
+
+    expect(dutch).toMatchObject({
+      status: "processed",
+      passed: false,
+      label: "true",
+      details: expect.stringContaining(`on ${PROJECT_MODEL}.`),
+    });
+    expect(french).toMatchObject({ status: "processed", passed: true, label: "false" });
+    expect(asked).toHaveLength(2);
+    for (const each of asked) expect(each.startsWith(`${PROJECT_MODEL}: `)).toBe(true);
+  });
+
+  /** @scenario "A self-hosted guardrail without a decision model still judges" */
+  it.each([
+    ["the evaluator's settings", { config: { settings: FRENCH } }, "evaluators/french"],
+    ["its online evaluation", { parameters: FRENCH }, undefined],
+  ])(
+    "is judged before and after the move with the language in %s",
+    async (_where, stored, path) => {
+      const { call, move, monitorSlug } = await doorOver({ ...stored, isSaas: false });
+      const door = `guardrails/${path ?? monitorSlug}`;
+
+      const before = [await call(door), await call(door, { data: FRENCH_REPLY })];
+      expect(await move()).toMatchObject({
+        items: [{ outcome: "moved", after: { engineKind: "llm_judge" } }],
+      });
+      const after = [await call(door), await call(door, { data: FRENCH_REPLY })];
+
+      for (const [dutch, french] of [before, after]) {
+        expect(dutch).toMatchObject({ status: "processed", passed: false });
+        expect(french).toMatchObject({ status: "processed", passed: true });
+      }
+    },
+  );
+});

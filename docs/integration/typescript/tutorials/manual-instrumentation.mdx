@@ -25,7 +25,8 @@ The `withActiveSpan` method is the recommended approach for manual instrumentati
 ### Basic Usage
 
 ```typescript
-import { getLangWatchTracer, SpanStatusCode } from "langwatch";
+import { SpanStatusCode } from "@opentelemetry/api";
+import { getLangWatchTracer } from "langwatch";
 
 const tracer = getLangWatchTracer("my-service");
 
@@ -63,7 +64,7 @@ await tracer.withActiveSpan("risky-operation", async (span) => {
     // Error is automatically recorded and span status is set to ERROR
     span.setStatus({
       code: SpanStatusCode.ERROR,
-      message: error.message
+      message: error.message,
     });
     span.recordException(error);
     throw error; // Re-throw to maintain error flow
@@ -119,14 +120,14 @@ await tracer.withActiveSpan("custom-operation", async (span) => {
     "custom.campaign_id": "summer-2024",
     "custom.user_tier": "premium",
     "custom.operation_type": "batch_processing",
-    "llm.model": "gpt-5-mini",
-    "llm.temperature": 0.7
+    "llm.model": "gpt-6-luna",
+    "llm.temperature": 0.7,
   });
 
   // Add events to track important milestones
   span.addEvent("processing_started", {
     timestamp: Date.now(),
-    batch_size: 1000
+    batch_size: 1000,
   });
 
   // Your business logic
@@ -134,7 +135,7 @@ await tracer.withActiveSpan("custom-operation", async (span) => {
 
   span.addEvent("processing_completed", {
     timestamp: Date.now(),
-    processed_count: result.length
+    processed_count: result.length,
   });
 
   span.setOutput(result);
@@ -145,7 +146,9 @@ await tracer.withActiveSpan("custom-operation", async (span) => {
 ```
 
 <Tip>
-For consistent attribute naming and TypeScript autocomplete support, use semantic conventions. See our [Semantic Conventions](/integration/typescript/tutorials/semantic-conventions) guide for best practices.
+  For consistent attribute naming and TypeScript autocomplete support, use semantic conventions. See
+  our [Semantic Conventions](/integration/typescript/tutorials/semantic-conventions) guide for best
+  practices.
 </Tip>
 
 ### Conditional Span Creation
@@ -193,7 +196,7 @@ tracer.startActiveSpan("my-operation", (span) => {
   } catch (error) {
     span.setStatus({
       code: SpanStatusCode.ERROR,
-      message: error.message
+      message: error.message,
     });
     span.recordException(error);
     throw error;
@@ -219,7 +222,7 @@ try {
 } catch (error) {
   span.setStatus({
     code: SpanStatusCode.ERROR,
-    message: error.message
+    message: error.message,
   });
   span.recordException(error);
   throw error;
@@ -250,7 +253,7 @@ async function processWithContext(userId: string) {
   } catch (error) {
     span.setStatus({
       code: SpanStatusCode.ERROR,
-      message: error.message
+      message: error.message,
     });
     span.recordException(error);
     throw error;
@@ -265,12 +268,14 @@ async function processWithContext(userId: string) {
 Implement error handling for manual span management:
 
 ```typescript
+import { getLangWatchTracer } from "langwatch";
+
 class SpanManager {
   private tracer = getLangWatchTracer("my-service");
 
   async executeWithSpan<T>(
     operationName: string,
-    operation: (span: Span) => Promise<T>
+    operation: (span: Span) => Promise<T>,
   ): Promise<T> {
     const span = this.tracer.startSpan(operationName);
 
@@ -281,7 +286,7 @@ class SpanManager {
     } catch (error) {
       span.setStatus({
         code: SpanStatusCode.ERROR,
-        message: error.message
+        message: error.message,
       });
       span.recordException(error);
       throw error;
@@ -311,30 +316,33 @@ Configure custom exporters alongside LangWatch:
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 
 const handle = setupObservability({
   // Use custom span processors
   spanProcessors: [
-    new BatchSpanProcessor(new OTLPTraceExporter({
-      url: 'https://custom-collector.com/v1/traces'
-    }))
+    new BatchSpanProcessor({
+      exporter: new OTLPTraceExporter({
+        url: "https://custom-collector.com/v1/traces",
+      }),
+    }),
   ],
 
   // Or use a single trace exporter
   traceExporter: new OTLPTraceExporter({
-    url: 'https://custom-collector.com/v1/traces'
-  })
+    url: "https://custom-collector.com/v1/traces",
+  }),
 });
 ```
 
 ### Span Filtering
 
-Implement span filtering to control which spans are processed:
+Implement span filtering to control which spans are exported. Each rule matches the span name (`span_name`) or the name of the tracer that made it (`instrumentation_scope_name`); `matchOperation` is `exact_match`, `includes`, `starts_with` or `ends_with`. A span that matches any rule is dropped:
 
 ```typescript
 import { FilterableBatchSpanProcessor, LangWatchExporter } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 
 const processor = new FilterableBatchSpanProcessor(
   new LangWatchExporter({
@@ -342,15 +350,14 @@ const processor = new FilterableBatchSpanProcessor(
     projectId: "your-project-id", // Required for service API keys
   }),
   [
-    { attribute: "http.url", value: "/health" },
-    { attribute: "span.type", value: "health" },
-    { attribute: "custom.ignore", value: "true" }
-  ]
+    { fieldName: "span_name", matchValue: "/health", matchOperation: "includes" },
+    { fieldName: "instrumentation_scope_name", matchValue: "health-checks", matchOperation: "exact_match" },
+  ],
 );
 
 const handle = setupObservability({
-  langwatch: 'disabled',
-  spanProcessors: [processor]
+  langwatch: "disabled",
+  spanProcessors: [processor],
 });
 ```
 
@@ -359,22 +366,28 @@ const handle = setupObservability({
 Configure multiple exporters for different destinations:
 
 ```typescript
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { JaegerExporter } from "@opentelemetry/exporter-jaeger";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { LangWatchExporter } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 
 const handle = setupObservability({
+  langwatch: "disabled", // the LangWatchExporter below is the only LangWatch path
   serviceName: "my-service",
   spanProcessors: [
     // Send to Jaeger for debugging
-    new BatchSpanProcessor(new JaegerExporter({
-      endpoint: "http://localhost:14268/api/traces"
-    })),
+    new BatchSpanProcessor({
+      exporter: new OTLPTraceExporter({
+        url: "http://localhost:4318/v1/traces", // Jaeger's OTLP receiver
+      }),
+    }),
     // Send to LangWatch for production monitoring
-    new BatchSpanProcessor(new LangWatchExporter({
-      apiKey: process.env.LANGWATCH_API_KEY
-    }))
-  ]
+    new BatchSpanProcessor({
+      exporter: new LangWatchExporter({
+        apiKey: process.env.LANGWATCH_API_KEY,
+      }),
+    }),
+  ],
 });
 ```
 
@@ -383,24 +396,22 @@ const handle = setupObservability({
 Optimize batch processing for high-volume applications:
 
 ```typescript
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 import { LangWatchExporter } from "langwatch";
 
-const batchProcessor = new BatchSpanProcessor(
-  new LangWatchExporter({
-    apiKey: process.env.LANGWATCH_API_KEY
+const batchProcessor = new BatchSpanProcessor({
+  exporter: new LangWatchExporter({
+    apiKey: process.env.LANGWATCH_API_KEY,
   }),
-  {
-    maxQueueSize: 2048, // Maximum number of spans in queue
-    maxExportBatchSize: 512, // Maximum spans per batch
-    scheduledDelayMillis: 5000, // Export interval
-    exportTimeoutMillis: 30000, // Export timeout
-  }
-);
+  maxQueueSize: 2048, // Maximum number of spans in queue
+  maxExportBatchSize: 512, // Maximum spans per batch
+  scheduledDelayMillis: 5000, // Export interval
+  exportTimeoutMillis: 30000, // Export timeout
+});
 
 const handle = setupObservability({
-  langwatch: 'disabled', // Disabled we report to LangWatch via the `batchProcessor`
-  spanProcessors: [batchProcessor]
+  langwatch: "disabled", // Disabled we report to LangWatch via the `batchProcessor`
+  spanProcessors: [batchProcessor],
 });
 ```
 
@@ -409,7 +420,8 @@ const handle = setupObservability({
 When using manual span management, consider these performance implications:
 
 <Warning>
-Manual span management requires careful attention to memory usage and proper cleanup to avoid memory leaks.
+  Manual span management requires careful attention to memory usage and proper cleanup to avoid
+  memory leaks.
 </Warning>
 
 1. **Memory Usage**: Manually created spans consume memory until explicitly ended
@@ -428,27 +440,23 @@ Manual span management requires careful attention to memory usage and proper cle
 </Card>
 
 <Card title="Manual Control" icon="settings">
-  - Use manual span management only when needed
-  - Always end spans in finally blocks
-  - Use try-catch-finally patterns consistently
+  - Use manual span management only when needed - Always end spans in finally blocks - Use
+  try-catch-finally patterns consistently
 </Card>
 
 <Card title="Context Management" icon="context">
-  - Propagate span context across async boundaries
-  - Use context.with() for async operations
-  - Maintain span hierarchy properly
+  - Propagate span context across async boundaries - Use context.with() for async operations -
+  Maintain span hierarchy properly
 </Card>
 
 <Card title="Attributes and Events" icon="attributes">
-  - Add meaningful custom attributes for filtering
-  - Use consistent attribute naming conventions
-  - Include relevant business context
+  - Add meaningful custom attributes for filtering - Use consistent attribute naming conventions -
+  Include relevant business context
 </Card>
 
 <Card title="Performance" icon="performance">
-  - Implement appropriate sampling strategies
-  - Use batch processors for high volume
-  - Monitor observability overhead
+  - Implement appropriate sampling strategies - Use batch processors for high volume - Monitor
+  observability overhead
 </Card>
 
 <Card title="Error Handling" icon="error">
@@ -474,6 +482,7 @@ await tracer.withActiveSpan("my-operation", async (span) => {
   return await processData();
 });
 ```
+
 </Tab>
 
 <Tab title="startActiveSpan">
@@ -496,6 +505,7 @@ tracer.startActiveSpan("my-operation", (span) => {
   }
 });
 ```
+
 </Tab>
 
 <Tab title="startSpan (Manual)">
@@ -517,11 +527,14 @@ try {
   span.end();
 }
 ```
+
 </Tab>
 </Tabs>
 
 <Info>
-The `withActiveSpan` method provides the best balance of ease of use, safety, and functionality. Only use manual span management when you need specific control over span lifecycle or context propagation that `withActiveSpan` cannot provide.
+  The `withActiveSpan` method provides the best balance of ease of use, safety, and functionality.
+  Only use manual span management when you need specific control over span lifecycle or context
+  propagation that `withActiveSpan` cannot provide.
 </Info>
 
 ## Related Documentation
@@ -535,5 +548,7 @@ For more advanced observability patterns and best practices:
 - **[Framework Integrations](/integration/overview)** - Framework-specific instrumentation approaches
 
 <Tip>
-Combine manual instrumentation with [Semantic Conventions](/integration/typescript/tutorials/semantic-conventions) for consistent, maintainable observability across your application.
+  Combine manual instrumentation with [Semantic
+  Conventions](/integration/typescript/tutorials/semantic-conventions) for consistent, maintainable
+  observability across your application.
 </Tip>

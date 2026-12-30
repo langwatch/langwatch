@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/ed25519"
 	"net/http"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
 	"github.com/langwatch/langwatch/pkg/otelsetup"
+	gatewaydomain "github.com/langwatch/langwatch/services/aigateway/domain"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 	"github.com/langwatch/langwatch/services/nlpgo/domain"
 )
@@ -33,6 +36,9 @@ type RouterDeps struct {
 	// in-process aigateway dispatcher. nil → /go/proxy/v1/* returns the
 	// 501 stub (used by tests that don't exercise the playground path).
 	PlaygroundProxy PlaygroundProxy
+	// ModelCatalog names the output token limit each model takes on
+	// /go/proxy/v1/*. nil keeps the engine's name rule for every model.
+	ModelCatalog litellm.OutputTokensLookup
 	// StreamHeartbeat is the is_alive_response cadence for
 	// /go/studio/execute, from the operator's
 	// NLPGO_ENGINE_STREAM_HEARTBEAT_SECONDS. Zero → DefaultStreamHeartbeat.
@@ -42,12 +48,23 @@ type RouterDeps struct {
 	// NLPGO_ENGINE_STREAM_IDLE_TIMEOUT_SECONDS. Zero →
 	// DefaultStreamIdleTimeout.
 	StreamIdleTimeout time.Duration
+	// InternalSecret is the secret shared with the LangWatch app, from the
+	// operator's LANGWATCH_NLP_INTERNAL_SECRET. Every /go/* route requires
+	// it in the X-LangWatch-NLP-Secret header. Empty leaves those routes
+	// open, which is what lets an install configured before this variable
+	// existed keep serving; see RequireInternalSecret.
+	InternalSecret string
 	// OTel is the OpenTelemetry provider whose `ForceFlush` is called
 	// after each /go/studio/* request, so spans for the just-finished
 	// workflow ship to the collector before the Lambda runtime freezes
 	// the process. nil → no per-request flush (tests, dev runs without
 	// telemetry).
 	OTel *otelsetup.Provider
+	// PrivateEndpointsVerifyKeys check the signed private endpoint bindings
+	// the app sends (ADR-203), from LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY. An
+	// envelope verifies under any of them. Empty refuses every request that
+	// carries bindings; requests without them keep today's endpoint rules.
+	PrivateEndpointsVerifyKeys []ed25519.PublicKey
 }
 
 // NewRouter assembles the chi router.
@@ -72,7 +89,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 		r.Get("/startupz", deps.Health.Startup)
 	}
 
+	// The health routes above stay open: Kubernetes probes and the compose
+	// healthcheck call them, and they report liveness only. Everything the
+	// app actually drives lives under /go and is guarded.
 	r.Route("/go", func(g chi.Router) {
+		g.Use(RequireInternalSecret(deps.InternalSecret))
+		g.Use(withPrivateEndpointsVerifyKeys(deps.PrivateEndpointsVerifyKeys))
 		g.Get("/version", versionHandler(deps.Version))
 		g.Route("/studio", func(s chi.Router) {
 			if deps.OTel != nil {
@@ -81,8 +103,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			s.Post("/execute_sync", executeSyncHandler(deps.App))
 			s.Post("/execute", executeStreamHandler(deps.App, deps.StreamHeartbeat, deps.StreamIdleTimeout))
 		})
-		g.HandleFunc("/proxy/v1/*", proxyPassthroughHandler(deps.PlaygroundProxy))
-		g.HandleFunc("/proxy/v1beta/*", proxyPassthroughHandler(deps.PlaygroundProxy))
+		g.HandleFunc("/proxy/v1/*", proxyPassthroughHandler(deps.PlaygroundProxy, deps.ModelCatalog))
+		g.HandleFunc("/proxy/v1beta/*", proxyPassthroughHandler(deps.PlaygroundProxy, deps.ModelCatalog))
 	})
 
 	// Anything outside /go/* and the health routes gets a typed 502 with
@@ -155,4 +177,11 @@ func registerErrorStatuses() {
 	herr.RegisterStatus(domain.ErrUpstreamHTTP, http.StatusBadGateway)
 	herr.RegisterStatus(domain.ErrChildUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrGatewayUnavailable, http.StatusBadGateway)
+	// Refusals the in-process dispatcher makes of a caller; the playground
+	// proxy forwards them as the 4xx they are rather than as a 502.
+	herr.RegisterStatus(gatewaydomain.ErrRateLimited, http.StatusTooManyRequests)
+	herr.RegisterStatus(gatewaydomain.ErrBudgetExceeded, http.StatusPaymentRequired)
+	herr.RegisterStatus(gatewaydomain.ErrModelNotAllowed, http.StatusBadRequest)
+	herr.RegisterStatus(gatewaydomain.ErrProviderNotBound, http.StatusBadRequest)
+	herr.RegisterStatus(gatewaydomain.ErrModelNotRecognized, http.StatusBadRequest)
 }

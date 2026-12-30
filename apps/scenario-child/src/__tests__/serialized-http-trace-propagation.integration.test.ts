@@ -1,0 +1,208 @@
+/**
+ * Integration test for OTEL trace context propagation through the HTTP agent adapter.
+ * @vitest-environment node
+ */
+
+import {
+  installTestTracing,
+  type InstalledTestTracing,
+} from "@langwatch/observability/trace/testing";
+import { type AgentInput, AgentRole } from "@langwatch/scenario";
+import type { HttpAgentData } from "@langwatch/scenario-contract";
+import { context, trace } from "@opentelemetry/api";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+import { createOtelEchoServer } from "./support/otel-echo-server.ts";
+import { createNativeHttpAgentAdapter } from "./support/test-scenario-http.fixture.ts";
+
+const W3C_TRACEPARENT_REGEX = /^00-([a-f0-9]{32})-([a-f0-9]{16})-([0-9]{2})$/;
+
+describe("HTTP trace context propagation", () => {
+  let provider: TracerProvider;
+  let exporter: InMemorySpanExporter;
+  let tracing: InstalledTestTracing;
+  let echoServer: Awaited<ReturnType<typeof createOtelEchoServer>>;
+
+  beforeAll(async () => {
+    exporter = new InMemorySpanExporter();
+    provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    });
+    tracing = installTestTracing({ provider });
+
+    echoServer = await createOtelEchoServer();
+  });
+
+  afterAll(async () => {
+    await echoServer.close();
+    await tracing.uninstall();
+  });
+
+  afterEach(() => {
+    exporter.reset();
+  });
+
+  function createConfig(overrides?: Partial<HttpAgentData>): HttpAgentData {
+    return {
+      type: "http",
+      agentId: "test-agent",
+      url: echoServer.url,
+      method: "POST",
+      headers: [],
+      secrets: {},
+      outputPath: "$.choices[0].message.content",
+      ...overrides,
+    };
+  }
+
+  function createInput(overrides?: Partial<AgentInput>): AgentInput {
+    return {
+      threadId: "thread-1",
+      messages: [{ role: "user", content: "Hello" }],
+      newMessages: [{ role: "user", content: "Hello" }],
+      requestedRole: AgentRole.AGENT,
+      scenarioState: {} as AgentInput["scenarioState"],
+      scenarioConfig: {} as AgentInput["scenarioConfig"],
+      ...overrides,
+    };
+  }
+
+  describe("given an active OTEL trace context", () => {
+    describe("when the adapter makes a request", () => {
+      /** @scenario "Direct HTTP adapter injects traceparent header" */
+      it("includes a valid W3C traceparent header", async () => {
+        const tracer = trace.getTracer("test");
+        const span = tracer.startSpan("test-scenario");
+        const ctx = trace.setSpan(context.active(), span);
+
+        try {
+          await context.with(ctx, async () => {
+            const adapter = createNativeHttpAgentAdapter({
+              config: createConfig(),
+            });
+            await adapter.call(createInput());
+          });
+        } finally {
+          span.end();
+        }
+
+        const requests = echoServer.getReceivedRequests();
+        expect(requests).toHaveLength(1);
+
+        const traceparent = requests[0]!.headers.traceparent;
+        expect(traceparent).toBeDefined();
+        expect(traceparent).toMatch(W3C_TRACEPARENT_REGEX);
+      });
+    });
+  });
+
+  describe("given a multi-turn conversation", () => {
+    describe("when the adapter makes requests for multiple turns", () => {
+      /** @scenario "Same trace ID is propagated across all turns of a conversation" */
+      it("propagates the same trace ID across all turns", async () => {
+        const tracer = trace.getTracer("test");
+        const span = tracer.startSpan("multi-turn-scenario");
+        const expectedTraceId = span.spanContext().traceId;
+        const ctx = trace.setSpan(context.active(), span);
+
+        try {
+          await context.with(ctx, async () => {
+            const adapter = createNativeHttpAgentAdapter({
+              config: createConfig(),
+            });
+
+            // Simulate 3 turns
+            await adapter.call(
+              createInput({
+                messages: [{ role: "user", content: "Turn 1" }],
+                newMessages: [{ role: "user", content: "Turn 1" }],
+              }),
+            );
+            await adapter.call(
+              createInput({
+                messages: [
+                  { role: "user", content: "Turn 1" },
+                  { role: "assistant", content: "I can help with that." },
+                  { role: "user", content: "Turn 2" },
+                ],
+                newMessages: [{ role: "user", content: "Turn 2" }],
+              }),
+            );
+            await adapter.call(
+              createInput({
+                messages: [
+                  { role: "user", content: "Turn 1" },
+                  { role: "assistant", content: "I can help with that." },
+                  { role: "user", content: "Turn 2" },
+                  { role: "assistant", content: "I can help with that." },
+                  { role: "user", content: "Turn 3" },
+                ],
+                newMessages: [{ role: "user", content: "Turn 3" }],
+              }),
+            );
+          });
+        } finally {
+          span.end();
+        }
+
+        const requests = echoServer.getReceivedRequests();
+        // Filter to just this test's requests (last 3)
+        const turnRequests = requests.slice(-3);
+        expect(turnRequests).toHaveLength(3);
+
+        const traceIds = turnRequests.map((req) => {
+          const traceparent = req.headers.traceparent as string;
+          const match = traceparent.match(W3C_TRACEPARENT_REGEX);
+          return match?.[1];
+        });
+
+        // All 3 turns use the same trace ID
+        expect(traceIds[0]).toBe(expectedTraceId);
+        expect(traceIds[1]).toBe(expectedTraceId);
+        expect(traceIds[2]).toBe(expectedTraceId);
+      });
+    });
+  });
+
+  describe("given custom headers are configured", () => {
+    describe("when the adapter makes a request", () => {
+      /** @scenario "Trace headers coexist with custom headers" */
+      it("preserves custom headers alongside trace context headers", async () => {
+        const tracer = trace.getTracer("test");
+        const span = tracer.startSpan("custom-headers-scenario");
+        const ctx = trace.setSpan(context.active(), span);
+
+        try {
+          await context.with(ctx, async () => {
+            const adapter = createNativeHttpAgentAdapter({
+              config: createConfig({
+                headers: [
+                  { key: "X-Custom-Auth", value: "token-abc" },
+                  { key: "X-Request-Source", value: "test-suite" },
+                ],
+              }),
+            });
+            await adapter.call(createInput());
+          });
+        } finally {
+          span.end();
+        }
+
+        const requests = echoServer.getReceivedRequests();
+        const lastRequest = requests[requests.length - 1]!;
+
+        // Custom headers are present
+        expect(lastRequest.headers["x-custom-auth"]).toBe("token-abc");
+        expect(lastRequest.headers["x-request-source"]).toBe("test-suite");
+
+        // Trace header is also present
+        expect(lastRequest.headers.traceparent).toMatch(W3C_TRACEPARENT_REGEX);
+      });
+    });
+  });
+});

@@ -66,6 +66,50 @@ Feature: Coding-agent cost, one formula on every surface
     # registry or the agent's own pricing went stale.
 
   @unit
+  Scenario: A model call's computed and reported figures share one model label
+    Given a Claude Code call whose span names the request id "claude-opus-4-8[1m]"
+    And whose api_request event names the served model "claude-opus-4-8"
+    When the cost-drift canary records both figures
+    Then both counters carry the model label "claude-opus-4-8"
+    # Otherwise the per-model drift ratio reads the 1M-window share of calls as missing cost.
+
+  # Counted once per fact the session fold dedupes on (tenant:trace:span,
+  # tenant:record), never per event id. Its hashed key survives dispatch in the
+  # shared queue for twice the queue's longest retry chain (longestRetryChainMs,
+  # about 8.5h, so about 17h); only cost-bearing records hold one.
+
+  @unit
+  Scenario: A span contributed twice is counted once in computed cost
+    Given a model call's span contributed to its session
+    When the same span is contributed again under a new event
+    Then the computed-cost counter carries the call's cost once
+
+  @unit
+  Scenario: A log contributed twice is counted once in reported cost
+    Given an api_request log record contributed to its session
+    When the same record is contributed again under a new event
+    Then the reported-cost counter carries the record's cost once
+
+  @integration
+  Scenario: A span contributed again after the queue window is counted once
+    Given a model call's span whose cost-drift job has already run
+    When the same span is contributed again more than a minute later
+    Then the computed-cost counter carries the call's cost once
+
+  @integration
+  Scenario: A span contributed by two processes is counted once
+    Given two worker processes staging onto one shared queue
+    When each contributes the same span
+    Then the computed-cost counter carries the call's cost once
+
+  @unit
+  Scenario: A record with no cost queues no cost job
+    Given a span that is not a model call
+    And a log record that is not an api_request, or an api_request with no cost
+    When each is contributed to its session
+    Then no cost-drift job is queued for it, so it holds no long-lived dedup key
+
+  @unit
   Scenario: A logs-only agent keeps its reported cost as the session cost
     Given an agent whose telemetry has no spans and reports cost on its api_request events
     When the session fold prices the session
@@ -77,6 +121,24 @@ Feature: Coding-agent cost, one formula on every surface
     Given a session that touched more traces, sub-agents or files than the fold retains
     When the Usage tab renders the session
     Then each saturated card states the value as a lower bound, not an exact count
+
+  # The Usage tab's cards count the whole session, so its per-call chart reads
+  # every turn of the session too, not only the turn that is open. Each turn's
+  # read is the one the Terminal tab makes, so opening both tabs reads it once.
+
+  @integration
+  Scenario: The per-call chart draws every model call of the session
+    Given a session of three turns opened on its last
+    When the Usage tab reads the session's calls
+    Then the chart holds every turn's model calls in the order the session made them
+    And a trace outside any session draws its own calls
+
+  @unit
+  Scenario: The per-call chart says when it draws fewer calls than the session made
+    Given a session of six model calls whose chart could read only four
+    When the Usage tab renders the session
+    Then the chart says it draws four of the session's six calls
+    And a chart holding every call carries no such note
 
   @unit
   Scenario: The terminal footer states the session total next to the running figure

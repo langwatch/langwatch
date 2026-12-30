@@ -291,6 +291,61 @@ Feature: The scenarios table
     And the model overrides block is open on that judge
     And the turn limits stay behind their chip
 
+  # --- Parameters (decision 2026-12-10: scenario fixtures are dropped) ---
+  # A value is a scalar or any JSON object or list. An untyped row reads text that starts with
+  # "{" or "[" as JSON; a row typed "string" keeps all text as text.
+
+  @integration
+  Scenario: A plain row holding an object saves the object and reopens the same
+    Given a scenario being edited
+    When the plain row "account" is given { "this": 12 } and the scenario is saved
+    Then the save sends "account" as the object {"this": 12}
+    And reopening the scenario shows {"this":12} on one line in that row
+
+  @integration
+  Scenario: A plain row holding a list saves the list
+    Given a scenario being edited
+    When the plain row "seats" is given [1,2] and the scenario is saved
+    Then the save sends "seats" as the list [1, 2]
+
+  @integration
+  Scenario: A plain row whose JSON does not parse blocks the save, while quoted text saves as text
+    Given a scenario being edited
+    When the plain row "account" is given { broken
+    Then that row says "Not valid JSON"
+    And saving sends nothing
+    When the row is given "{ broken" in quotes instead and the scenario is saved
+    Then the save sends "account" as the text { broken
+
+  @integration
+  Scenario: A row typed as text keeps JSON-looking text as text
+    Given a stored scenario whose "note" parameter is typed "string"
+    When the row is given { "this": 12 } and the scenario is saved
+    Then the save sends "note" as the text { "this": 12 }
+
+  @integration
+  Scenario: A stored list of objects opens as a plain row and saves back unchanged
+    Given a stored scenario whose "users" parameter defaults to a list of two user objects
+    When its editor is opened
+    Then "users" reads as a plain row showing the list as one line of JSON, the field grown to fit it
+    And no fixture card, "+ Fixture" button or field chips show
+    When it is saved without touching the parameters
+    Then the save sends "users" unchanged
+
+  @integration
+  Scenario: The parameters open as one JSON object and back
+    Given a stored scenario with the parameter "plan" and a "users" list of objects
+    When "View as JSON" is chosen
+    Then one JSON object holds "plan" and "users"
+    And while the JSON does not parse the view cannot go back to rows
+    And once it parses, the rows read what the JSON holds
+
+  @unit
+  Scenario: The parameter rows turn into declarations and back
+    Given declarations of a typed scalar, an object, a list and a secret
+    When they are read as rows and turned back into declarations
+    Then the scalar keeps its type and description, the object and the list their values, and the secret stays
+
   @integration
   Scenario: Clicking the Run button does not open the row
     Given a scenario row with a last run

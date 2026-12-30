@@ -7,8 +7,8 @@ description: "Create and manage scenario execution events to power the Simulatio
 
 The Simulations visualizer is powered by a single endpoint that receives events from your test runs. All events are sent via a `POST` request to the following endpoint:
 
-```
-/api/scenario-events
+```text
+/api/v1/scenario-events
 ```
 
 The request body should be a JSON object representing one of the event types described below. These events allow LangWatch to reconstruct the entire history of your simulation sets, batches, and individual scenario runs.
@@ -19,40 +19,58 @@ For a detailed look at the request and response models, see the [Create Event en
 
 All scenario events share a common set of properties to identify and organize them:
 
--   `type`: The specific type of the event.
--   `timestamp`: A Unix timestamp (in milliseconds) of when the event occurred.
--   `batchRunId`: An ID that groups all scenarios run within the same test execution or process.
--   `scenarioId`: A stable identifier for a specific scenario (e.g., "test_vegetarian_recipe").
--   `scenarioRunId`: A unique ID for a single execution of a scenario.
--   `scenarioSetId`: The top-level grouping for a collection of scenarios, which defaults to `"default"`.
+- `type`: The specific type of the event.
+- `timestamp`: A Unix timestamp (in milliseconds) of when the event occurred.
+- `batchRunId`: An ID that groups all scenarios run within the same test execution or process.
+- `scenarioId`: A stable identifier for a specific scenario (e.g., "test_vegetarian_recipe").
+- `scenarioRunId`: A unique ID for a single execution of a scenario.
+- `scenarioSetId`: The top-level grouping for a collection of scenarios, which defaults to `"default"`.
 
 ---
 
 ## Event Types
 
-There are three main types of events that you can send.
+There are four types of events that you can send.
 
 ### 1. `SCENARIO_RUN_STARTED`
 
 This event marks the beginning of a new scenario run.
 
--   **`metadata`**:
-    -   `name`: The display name of the scenario.
-    -   `description`: A longer description of what the scenario tests.
+- **`metadata`**:
+  - `name`: The display name of the scenario.
+  - `description`: A longer description of what the scenario tests.
 
 ### 2. `SCENARIO_MESSAGE_SNAPSHOT`
 
 This event captures the state of the conversation at a specific point in time. It includes an array of messages exchanged between the user, agent, and tools.
 
--   **`messages`**: An array of message objects. The schema for these messages (user, assistant, tool, etc.) is detailed in the OpenAPI specification.
+- **`messages`**: An array of message objects. The schema for these messages (user, assistant, tool, etc.) is detailed in the OpenAPI specification.
 
 ### 3. `SCENARIO_RUN_FINISHED`
 
 This event marks the end of a scenario run and includes the final results.
 
--   **`status`**: The final status of the run (`SUCCESS`, `FAILED`, `ERROR`, etc.).
--   **`results`**: An object containing the final verdict from a Judge Agent, including:
-    -   `verdict`: The final outcome (`success`, `failure`).
-    -   `reasoning`: The explanation for the verdict.
-    -   `metCriteria`: A list of criteria that were satisfied.
-    -   `unmetCriteria`: A list of criteria that were not met.
+- **`status`**: The final status of the run (`SUCCESS`, `FAILED`, `ERROR`, etc.).
+- **`results`**: An object containing the final verdict from a Judge Agent, including:
+  - `verdict`: The final outcome (`success`, `failure`).
+  - `reasoning`: The explanation for the verdict.
+  - `metCriteria`: A list of criteria that were satisfied.
+  - `unmetCriteria`: A list of criteria that were not met.
+
+### 4. `SCENARIO_HOOKS_RECORDED`
+
+Send this event to report the setup and teardown your test runner ran for a scenario run. LangWatch never runs these hooks for a run you send yourself: your own setup and teardown code creates and deletes the test data, and this event shows what they did on the run page.
+
+- **`hooks`**: An object with an optional `setup` and an optional `teardown`. A hook you did not run is absent. Each one has:
+  - `status`: How the hook ended: `ok`, `failed`, `timed_out`, `skipped` or `not_run`.
+  - `durationMs`: How long the hook took, in milliseconds.
+  - `traceId`: The trace the hook ran under, if there was one.
+  - `state`: Setup's state, or the state teardown was given.
+  - `returned`: What teardown returned.
+  - `changes`: What the hook changed, a list of plain sentences: at most 50, each at most 500 characters, 16 KiB in all.
+  - `stateTooLarge` and `returnedTooLarge`: `true` when the state or the returned object was over the size limit, so no copy is kept.
+  - `changesTooLarge`: `true` when the changes broke one of their limits, so none of them is kept.
+  - `error`: The error message of a hook that did not end `ok`.
+  - `refused`: `true` when the hook was refused before it ran.
+
+A run whose setup did not end `ok` is shown as **Not scored**. A teardown that fails does not change the verdict. See [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).

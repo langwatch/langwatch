@@ -12,7 +12,13 @@ app:
   replicaCount: 1
   resources:
     requests: { cpu: 250m, memory: 1Gi }
-    limits:   { cpu: 1, memory: 3Gi }
+    limits: { cpu: 1, memory: 3Gi }
+  # The pre-roll migration Job sizes itself apart from the app: an upgrade across
+  # several releases can need more memory than serving does.
+  migrations:
+    resources:
+      requests: { cpu: 250m, memory: 1Gi }
+      limits: { cpu: 1, memory: 4Gi }
 
 workers:
   enabled: true
@@ -20,13 +26,15 @@ workers:
   # Same image as the app: needs ~2Gi to cold-load via tsx without OOM-restarts.
   resources:
     requests: { cpu: 250m, memory: 768Mi }
-    limits:   { cpu: 1, memory: 2Gi }
+    limits: { cpu: 1, memory: 2Gi }
 
 langwatch_nlp:
   replicaCount: 1
+  # Every code run starts Python and takes about 0.25 CPU seconds, so 500m
+  # handles under 2 a second and a burst does not drain.
   resources:
     requests: { cpu: 100m, memory: 512Mi }
-    limits:   { cpu: 500m, memory: 1Gi }
+    limits: { cpu: 1, memory: 1Gi }
 
 langevals:
   replicaCount: 1
@@ -34,7 +42,7 @@ langevals:
   # not a reservation, so it costs nothing until an evaluator loads a model.
   resources:
     requests: { cpu: 100m, memory: 768Mi }
-    limits:   { cpu: 500m, memory: 4Gi }
+    limits: { cpu: 500m, memory: 4Gi }
   extraEnvs:
     - { name: DISABLE_EVALUATORS_PRELOAD, value: "true" }
 
@@ -57,16 +65,21 @@ postgresql:
       size: 2Gi
     resources:
       requests: { cpu: 100m, memory: 256Mi }
-      limits:   { cpu: 500m, memory: 512Mi }
+      limits: { cpu: 500m, memory: 512Mi }
 
 redis:
   chartManaged: true
   master:
     persistence:
       size: 1Gi
+    # Redis holds every queued job, so its ceiling (half the limit) is the
+    # backlog the workers can fall behind by before sends are refused. A
+    # measured evaluation backlog takes ~36KiB per trace with 150 online
+    # evaluation monitors (~240B per queued evaluation): 512MiB holds ~14k
+    # traces behind at that load, ~100k with 20 monitors.
     resources:
-      requests: { cpu: 50m, memory: 64Mi }
-      limits:   { cpu: 250m, memory: 256Mi }
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { cpu: 250m, memory: 1Gi }
 
 prometheus:
   chartManaged: true
@@ -78,7 +91,7 @@ prometheus:
       size: 2Gi
     resources:
       requests: { cpu: 50m, memory: 128Mi }
-      limits:   { cpu: 250m, memory: 512Mi }
+      limits: { cpu: 250m, memory: 512Mi }
 
 cronjobs:
   enabled: false
