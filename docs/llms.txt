@@ -386,6 +386,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [AutoGen Instrumentation](https://langwatch.ai/docs/integration/python/integrations/autogen.md): Integrate AutoGen applications with LangWatch to trace multi-agent interactions and run systematic AI agent evaluations.
 - [AG2 Instrumentation](https://langwatch.ai/docs/integration/python/integrations/ag2.md): Send AG2 agent traces to LangWatch with the built-in telemetry middleware to see agent turns, model calls and tool executions.
 - [Docker Agent Integration](https://langwatch.ai/docs/integration/docker-agent.md): Send Docker Agent traces to LangWatch with its built-in OpenTelemetry export to see agent runs, model calls and tool calls.
+- [Open Agent Spec Instrumentation](https://langwatch.ai/docs/integration/python/integrations/agent-spec.md): Trace agents defined with Oracle's Open Agent Specification in LangWatch, with an example that runs on LangGraph.
 - [mcp-use Integration](https://langwatch.ai/docs/integration/mcp-use.md): Trace mcp-use agents with LangWatch in Python and TypeScript to see agent runs, model calls and MCP tool calls.
 - [assistant-ui Integration](https://langwatch.ai/docs/integration/typescript/integrations/assistant-ui.md): Trace the chat route behind an assistant-ui app with LangWatch, with one conversation per thread.
 - [Vercel Chat SDK Integration](https://langwatch.ai/docs/integration/typescript/integrations/vercel-chat-sdk.md): Trace Vercel Chat SDK bots with LangWatch, from the incoming message to the model call and the reply.

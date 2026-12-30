@@ -571,6 +571,7 @@
               "integration/python/integrations/autogen",
               "integration/python/integrations/ag2",
               "integration/docker-agent",
+              "integration/python/integrations/agent-spec",
               "integration/mcp-use",
               "integration/typescript/integrations/assistant-ui",
               "integration/typescript/integrations/vercel-chat-sdk",

@@ -1,0 +1,105 @@
+---
+title: Open Agent Spec Instrumentation
+sidebarTitle: Open Agent Spec
+description: Trace agents defined with Oracle's Open Agent Specification in LangWatch, with an example that runs on LangGraph.
+keywords: open agent spec, agent spec, oracle, pyagentspec, wayflow, langgraph, openinference, langwatch, tracing, observability
+---
+
+[Open Agent Spec](https://github.com/oracle/agent-spec) describes agents in a format that several runtimes can execute, such as LangGraph and WayFlow. The LangGraph, CrewAI and WayFlow runtimes report what an agent does as Agent Spec traces. OpenInference has a span processor that exports those traces over OpenTelemetry, and you point it at LangWatch.
+
+## Installation
+
+```bash
+pip install "pyagentspec[langgraph]" openinference-instrumentation-agentspec opentelemetry-exporter-otlp-proto-http
+```
+
+## Usage
+
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
+
+This agent has one tool and runs on LangGraph:
+
+```python
+import os
+
+from openinference.instrumentation.agentspec import OpenInferenceSpanProcessor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from pyagentspec.adapters.langgraph import AgentSpecLoader
+from pyagentspec.agent import Agent
+from pyagentspec.llms import OpenAiConfig
+from pyagentspec.llms.openaicompatibleconfig import OpenAIAPIType
+from pyagentspec.property import StringProperty
+from pyagentspec.tools import ServerTool
+from pyagentspec.tracing.trace import Trace
+
+processor = OpenInferenceSpanProcessor(
+    span_exporter=OTLPSpanExporter(
+        endpoint="https://app.langwatch.ai/api/otel/v1/traces",
+        headers={"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"},
+    ),
+    mask_sensitive_information=False,
+)
+
+get_weather = ServerTool(
+    name="get_weather",
+    description="Get the weather for a city",
+    inputs=[StringProperty(title="city")],
+    outputs=[StringProperty(title="weather")],
+)
+
+agent = Agent(
+    name="weather_agent",
+    llm_config=OpenAiConfig(
+        name="openai",
+        model_id="gpt-6-luna",
+        api_type=OpenAIAPIType.RESPONSES,
+    ),
+    system_prompt="You answer questions about the weather.",
+    tools=[get_weather],
+)
+
+runnable = AgentSpecLoader(
+    tool_registry={"get_weather": lambda city: f"It is sunny in {city}."}
+).load_component(agent)
+
+
+def ask(question: str) -> str:
+    # One Agent Spec trace per question, so each one is its own trace in LangWatch
+    with Trace(
+        name="weather_agent", span_processors=[processor], shutdown_on_exit=False
+    ):
+        result = runnable.invoke({"messages": [{"role": "user", "content": question}]})
+    return result["messages"][-1].content
+
+
+print(ask("What is the weather in Paris?"))
+
+processor.shutdown()
+```
+
+`processor.shutdown()` sends the spans that are still waiting. In a server, call it once when the server stops.
+
+<Warning>
+  `mask_sensitive_information=False` sends messages, tool input and tool output. They can hold personal data and secrets. Leave the option out to mask them.
+</Warning>
+
+<Note>
+  The package also has an `AgentSpecInstrumentor`. It opens one Agent Spec trace for the whole process, so every call lands in the same trace. For anything that runs more than once, use `Trace` as above.
+</Note>
+
+## Check it worked
+
+Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `AgentExecution[weather_agent]` span with its model calls and the `ToolExecution[get_weather]` span.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the script runs in.
+
+## Related
+
+- [LangGraph](/integration/python/integrations/langgraph) - Trace LangGraph agents you write by hand
+- [OpenTelemetry Integration Guide](/integration/opentelemetry/guide) - The endpoint and headers for any OpenTelemetry exporter
+- [Agent Spec tracing](https://oracle.github.io/agent-spec/development/agentspec/tracing.html) - The spans that Agent Spec defines
