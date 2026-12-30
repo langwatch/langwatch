@@ -251,6 +251,26 @@ describe("resolveDoublewordEntries", () => {
     });
   });
 
+  describe("when the list no longer names a model with a shutdown date", () => {
+    /** @scenario The catalog sync keeps the price of a model Doubleword retired */
+    it("keeps that model's entry already in the catalog", () => {
+      const retired: LLMModelEntry = {
+        ...mapDoublewordModel({ model: FLASH, now: NOW })!,
+        id: "doubleword/moonshotai/kimi-k3",
+      };
+      const entries = resolveDoublewordEntries({
+        fetched: [FLASH],
+        previousModels: { ...previousModels, [retired.id]: retired },
+        excludeIds: new Set(),
+        now: NOW,
+      });
+      expect(entries.map((e) => e.id)).toEqual([
+        "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "doubleword/moonshotai/kimi-k3",
+      ]);
+    });
+  });
+
   describe("when a listed model's realtime tariff has no price", () => {
     it("keeps that model's entry already in the catalog", () => {
       const previousVision = mapDoublewordModel({ model: VISION_NO_CACHE, now: NOW })!;

@@ -85,6 +85,12 @@ Feature: Doubleword model provider
     And Kimi K3 is still offered from the other providers that serve it
 
   @unit
+  Scenario: The catalog sync keeps the price of a model Doubleword retired
+    Given the catalog lists Kimi K3 for Doubleword, which has a shutdown date
+    When the sync reads a model list that no longer names Kimi K3
+    Then its entry already in the catalog is kept, so old traces keep their price
+
+  @unit
   Scenario: The catalog sync keeps the Doubleword models when it cannot read the list
     Given the catalog already lists Doubleword models
     When the sync runs without a Doubleword platform key or the request fails

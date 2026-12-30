@@ -1,4 +1,8 @@
-import type { LLMModelEntry, LLMModelPricing } from "@langwatch/model-provider-contract";
+import {
+  modelIdsWithShutdownDate,
+  type LLMModelEntry,
+  type LLMModelPricing,
+} from "@langwatch/model-provider-contract";
 import { type Instant, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
@@ -208,8 +212,8 @@ export function mapDoublewordModels({
 
 /**
  * The Doubleword entries a sync run writes. With no list, a list with no priced model (an
- * inference key lists no prices), or a listed model whose realtime tariff has no price, the
- * entries already on disk are kept, so a bad run does not delete them. `excludeIds` always wins.
+ * inference key lists no prices), or a listed model whose realtime tariff has no price, the entries
+ * already on disk are kept. So is a model with a shutdown date: old traces are priced by it.
  */
 export function resolveDoublewordEntries({
   fetched,
@@ -225,14 +229,19 @@ export function resolveDoublewordEntries({
   const mapped = fetched ? mapDoublewordModels({ models: fetched, excludeIds, now }) : [];
   if (mapped.length > 0) {
     const mappedIds = new Set(mapped.map((entry) => entry.id));
-    const unpricedKept = (fetched ?? [])
-      .filter((model) => pickRealtimeTariff({ model, now }))
-      .map((model) => previousModels[catalogIdOf(model)])
+    const keptIds = new Set([
+      ...(fetched ?? []).filter((model) => pickRealtimeTariff({ model, now })).map(catalogIdOf),
+      ...modelIdsWithShutdownDate,
+    ]);
+    const kept = [...keptIds]
+      .map((id) => previousModels[id])
       .filter(
         (entry): entry is LLMModelEntry =>
-          entry !== undefined && !mappedIds.has(entry.id) && !excludeIds.has(entry.id),
+          entry?.provider === DOUBLEWORD_PROVIDER &&
+          !mappedIds.has(entry.id) &&
+          !excludeIds.has(entry.id),
       );
-    return [...mapped, ...unpricedKept];
+    return [...mapped, ...kept];
   }
   return Object.values(previousModels).filter(
     (model) => model.provider === DOUBLEWORD_PROVIDER && !excludeIds.has(model.id),
