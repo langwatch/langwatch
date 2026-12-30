@@ -57709,6 +57709,13 @@ LangWatch integrates with these AI frameworks
     arrow
   />
   <Card
+    title="Microsoft Agent Framework"
+    icon="robot"
+    href="/integration/python/integrations/microsoft-agent-framework"
+    horizontal
+    arrow
+  />
+  <Card
     title="Spring AI"
     icon="/images/logos/spring-boot.svg"
     href="/integration/java/integrations/spring-ai"
@@ -60558,6 +60565,112 @@ def my_custom_llamaindex_app(user_question: str):
 ```
 
 This approach allows you to combine the automatic tracing capabilities of LlamaIndex with the rich metadata and custom attributes provided by LangWatch.
+
+---
+
+# FILE: ./integration/python/integrations/microsoft-agent-framework.mdx
+
+---
+title: Microsoft Agent Framework Instrumentation
+sidebarTitle: Microsoft Agent Framework
+description: Trace Microsoft Agent Framework agents in Python with LangWatch to see agent runs, model calls and tool calls.
+keywords: microsoft agent framework, agent framework, azure, python, opentelemetry, langwatch, tracing, observability
+---
+
+[Microsoft Agent Framework](https://github.com/microsoft/agent-framework) builds agents and workflows in Python and .NET. The Python packages create OpenTelemetry spans by themselves, so you only choose where the spans go. This page covers Python.
+
+## Installation
+
+```bash
+pip install langwatch agent-framework-core agent-framework-openai
+```
+
+## Usage
+
+<Info>
+  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
+</Info>
+
+```python
+import asyncio
+
+import langwatch
+from agent_framework import Agent
+from agent_framework.observability import enable_sensitive_telemetry
+from agent_framework.openai import OpenAIChatClient
+
+langwatch.setup()
+
+# Adds messages, instructions, tool arguments and tool results to the spans
+enable_sensitive_telemetry()
+
+
+def get_weather(city: str) -> str:
+    """Get the weather for a city."""
+    return f"It is sunny in {city}."
+
+
+agent = Agent(
+    client=OpenAIChatClient(model="gpt-6-luna"),
+    name="WeatherAgent",
+    instructions="You answer questions about the weather.",
+    tools=[get_weather],
+)
+
+
+async def main():
+    result = await agent.run("What is the weather in Paris?")
+    print(result)
+
+
+asyncio.run(main())
+```
+
+<Warning>
+  Messages can hold personal data and secrets, and Microsoft advises this setting only for development and testing. Leave out `enable_sensitive_telemetry()` to keep messages, instructions, tool arguments and tool results out. Names, descriptions, tool definitions, timings and token counts are still sent.
+</Warning>
+
+## Without the LangWatch SDK
+
+You can use the framework's own setup function with the OTLP exporter over HTTP:
+
+```bash
+pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
+```
+
+```python
+import os
+
+from agent_framework.observability import (
+    configure_otel_providers,
+    enable_sensitive_telemetry,
+)
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+
+configure_otel_providers(
+    exporters=[
+        OTLPSpanExporter(
+            endpoint="https://app.langwatch.ai/api/otel/v1/traces",
+            headers={"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"},
+        )
+    ]
+)
+enable_sensitive_telemetry()
+```
+
+Use this in place of `langwatch.setup()`. LangWatch accepts OTLP over HTTP only, and the framework uses gRPC unless you tell it otherwise, so keep the `http` exporter.
+
+## Check it worked
+
+Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `invoke_agent` span with its `chat` and `execute_tool` spans.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the script runs in.
+
+## Related
+
+- [Semantic Kernel](/integration/python/integrations/semantic-kernel) - Trace Semantic Kernel applications
+- [AutoGen](/integration/python/integrations/autogen) - Trace AutoGen agents
+- [Capturing metadata](/integration/python/tutorials/capturing-metadata) - Add the user, the conversation and your own fields to a trace
 
 ---
 
