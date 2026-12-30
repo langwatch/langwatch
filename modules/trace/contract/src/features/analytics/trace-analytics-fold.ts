@@ -7,12 +7,7 @@ import {
 import { resolveTraceNameFromSpan } from "../attribute/trace-name-resolution.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 import { MAX_PROCESSED_SPANS } from "../ingest/trace-storage-anchor.ts";
-import {
-  accumulateSpanTokens,
-  extractSpanCacheTokens,
-  extractSpanModels,
-  isSpanTokenAccumulationSkipped,
-} from "../span/span-cost-metrics.ts";
+import { accumulateSpanTokens, extractSpanModels } from "../span/span-cost-metrics.ts";
 import { accumulateSpanStatus } from "../span/span-status-fold.ts";
 import { accumulateSpanTiming } from "../span/span-timing-fold.ts";
 
@@ -21,27 +16,6 @@ export const OUTPUT_SOURCE = {
   EXPLICIT: "explicit",
   INFERRED: "inferred",
 } as const;
-
-// Reserved keys for cache/reasoning token sums (per-span numbers don't reach
-// the attribute allowlist, so we fold sums here instead of adding CH columns)
-export const RESERVED_CACHE_READ_TOKENS = "langwatch.reserved.cache_read_tokens";
-export const RESERVED_CACHE_CREATION_TOKENS = "langwatch.reserved.cache_creation_tokens";
-export const RESERVED_REASONING_TOKENS = "langwatch.reserved.reasoning_tokens";
-
-/** Add a non-negative delta to a running sum held as a string attribute. Mutates the map. */
-export function addReservedTokenSum({
-  attributes,
-  key,
-  delta,
-}: {
-  attributes: Record<string, string>;
-  key: string;
-  delta: number;
-}): void {
-  if (delta <= 0) return;
-  const prior = Number(attributes[key] ?? "0");
-  attributes[key] = String((Number.isFinite(prior) ? prior : 0) + delta);
-}
 
 /** The incoming models first (deduplicated, non-empty), then the earlier ones not repeated. */
 export function mergeModelsMostRecentFirst({
@@ -55,36 +29,6 @@ export function mergeModelsMostRecentFirst({
   if (fresh.length === 0) return existing;
   const rest = existing.filter((m) => !fresh.includes(m));
   return [...fresh, ...rest];
-}
-
-/**
- * Roll this span's cache/reasoning token counts into the trace-level
- * running sums on reserved attribute keys. A `skip_token_accumulation`
- * span contributes nothing, same gate as prompt/completion tokens.
- */
-function accumulateReservedTokenSums(
-  attributes: Record<string, string>,
-  span: NormalizedSpan,
-): void {
-  const cacheTokens = isSpanTokenAccumulationSkipped(span)
-    ? { cacheReadTokens: 0, cacheCreationTokens: 0, reasoningTokens: 0 }
-    : extractSpanCacheTokens(span);
-
-  addReservedTokenSum({
-    attributes,
-    key: RESERVED_CACHE_READ_TOKENS,
-    delta: cacheTokens.cacheReadTokens,
-  });
-  addReservedTokenSum({
-    attributes,
-    key: RESERVED_CACHE_CREATION_TOKENS,
-    delta: cacheTokens.cacheCreationTokens,
-  });
-  addReservedTokenSum({
-    attributes,
-    key: RESERVED_REASONING_TOKENS,
-    delta: cacheTokens.reasoningTokens,
-  });
 }
 
 /**
@@ -116,7 +60,7 @@ export function foldSpanUsageIntoTrace({
     totalDurationMs: state.totalDurationMs,
   });
   const attributes = { ...state.attributes };
-  accumulateReservedTokenSums(attributes, span);
+  Object.assign(attributes, tokens.usageAttributes);
   const models = mergeModelsMostRecentFirst({
     existing: state.models,
     incoming: extractSpanModels(span),
@@ -180,7 +124,7 @@ export function foldSpanIntoTraceAnalytics({
     outputMediaRefs: null,
   });
 
-  accumulateReservedTokenSums(attributes, span);
+  Object.assign(attributes, tokens.usageAttributes);
 
   const models = mergeModelsMostRecentFirst({
     existing: state.models,

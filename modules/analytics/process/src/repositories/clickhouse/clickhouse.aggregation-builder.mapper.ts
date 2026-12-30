@@ -696,6 +696,9 @@ const SPAN_MODEL_KEY_EXPR = `multiIf(SpanAttributes['gen_ai.response.model'] != 
  */
 const SPAN_NOT_SKIPPED = `SpanAttributes['langwatch.reserved.skip_token_accumulation'] != 'true'`;
 
+/** Report gate: mirrors isSpanUsageReport, a span whose usage restates its own model calls. */
+const SPAN_IS_REPORT = `SpanAttributes['langwatch.reserved.usage_report'] = 'true'`;
+
 /**
  * Span token read mirroring SpanCostService.extractTokenMetrics:
  * `Math.max(0, coerceToNumber(value) ?? 0)`.
@@ -730,54 +733,66 @@ function buildSpanModelPartitionJoin(spanTimeFilter: string): string {
   // spanModelPartitionMissExpr compares it with ts.SpanCount to detect an incomplete scan and
   // fall back to whole-trace attribution. The per-trace total is a second GROUP BY, not a window:
   // a window buffers every bucket row in memory, while both aggregations spill to disk.
-  const bucketColumns = [
-    "SpanModelCost",
-    "SpanModelNonBilledCost",
-    "SpanModelPromptTokens",
-    "SpanModelCompletionTokens",
-    "SpanModelCacheReadTokens",
-    "SpanModelCacheWriteTokens",
-    "SpanModelReasoningTokens",
-  ];
+  const metrics = [
+    ["Cost", contribution("coalesce(Cost, 0)")],
+    ["NonBilledCost", contribution("coalesce(NonBilledCost, 0)")],
+    ["PromptTokens", contribution(spanTokenReadExpr("gen_ai.usage.input_tokens"))],
+    ["CompletionTokens", contribution(spanTokenReadExpr("gen_ai.usage.output_tokens"))],
+    [
+      "CacheReadTokens",
+      contribution(
+        spanFirstPositiveExpr([
+          "gen_ai.usage.cache_read.input_tokens",
+          "gen_ai.usage.cached_tokens",
+        ]),
+      ),
+    ],
+    [
+      "CacheWriteTokens",
+      contribution(spanFirstPositiveExpr(["gen_ai.usage.cache_creation.input_tokens"])),
+    ],
+    ["ReasoningTokens", contribution(spanFirstPositiveExpr(["gen_ai.usage.reasoning_tokens"]))],
+  ] as const;
+  const names = metrics.map(([name]) => name);
+  // A trace totals max(calls, reports) per metric: calls keep their bucket, and a report's
+  // bucket gets only its share of what the calls do not cover (agent-span-token-reports.feature).
+  const uncoveredShare = (name: string) =>
+    `if(TraceReport${name} > 0, greatest(TraceReport${name} - TraceCall${name}, 0) / TraceReport${name}, 0)`;
+  const bucketTuple = names.flatMap((name) => [`BucketCall${name}`, `BucketReport${name}`]);
   return `LEFT JOIN (
         SELECT
           TenantId,
           TraceId,
           TraceSpanCount,
           bucket.1 AS SpanModelKey,
-          ${bucketColumns.map((column, index) => `bucket.${index + 2} AS ${column}`).join(",\n          ")}
+          ${names
+            .map(
+              (name, index) =>
+                `bucket.${2 * index + 2} + bucket.${2 * index + 3} * ${uncoveredShare(name)} AS SpanModel${name}`,
+            )
+            .join(",\n          ")}
         FROM (
           SELECT
             TenantId,
             TraceId,
             sum(BucketSpanCount) AS TraceSpanCount,
-            groupArray(tuple(SpanModelKey, ${bucketColumns.join(", ")})) AS buckets
+            ${names.map((name) => `sum(BucketCall${name}) AS TraceCall${name}, sum(BucketReport${name}) AS TraceReport${name}`).join(",\n            ")},
+            groupArray(tuple(SpanModelKey, ${bucketTuple.join(", ")})) AS buckets
           FROM (
             SELECT
               TenantId,
               TraceId,
               SpanModelKey,
               count() AS BucketSpanCount,
-              sum(SpanCost) AS SpanModelCost,
-              sum(SpanNonBilledCost) AS SpanModelNonBilledCost,
-              sum(SpanPromptTokens) AS SpanModelPromptTokens,
-              sum(SpanCompletionTokens) AS SpanModelCompletionTokens,
-              sum(SpanCacheReadTokens) AS SpanModelCacheReadTokens,
-              sum(SpanCacheWriteTokens) AS SpanModelCacheWriteTokens,
-              sum(SpanReasoningTokens) AS SpanModelReasoningTokens
+              ${names.map((name) => `sumIf(Span${name}, NOT SpanIsReport) AS BucketCall${name}, sumIf(Span${name}, SpanIsReport) AS BucketReport${name}`).join(",\n              ")}
             FROM (
               SELECT
                 TenantId,
                 TraceId,
                 SpanId,
                 ${SPAN_MODEL_KEY_EXPR} AS SpanModelKey,
-                ${contribution("coalesce(Cost, 0)")} AS SpanCost,
-                ${contribution("coalesce(NonBilledCost, 0)")} AS SpanNonBilledCost,
-                ${contribution(spanTokenReadExpr("gen_ai.usage.input_tokens"))} AS SpanPromptTokens,
-                ${contribution(spanTokenReadExpr("gen_ai.usage.output_tokens"))} AS SpanCompletionTokens,
-                ${contribution(spanFirstPositiveExpr(["gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cached_tokens"]))} AS SpanCacheReadTokens,
-                ${contribution(spanFirstPositiveExpr(["gen_ai.usage.cache_creation.input_tokens"]))} AS SpanCacheWriteTokens,
-                ${contribution(spanFirstPositiveExpr(["gen_ai.usage.reasoning_tokens"]))} AS SpanReasoningTokens
+                max(${SPAN_IS_REPORT}) AS SpanIsReport,
+                ${metrics.map(([name, expr]) => `${expr} AS Span${name}`).join(",\n                ")}
               FROM stored_spans
               WHERE ${tenantSet()} ${spanTimeFilter}
               GROUP BY TenantId, TraceId, SpanId, SpanModelKey
@@ -789,17 +804,10 @@ function buildSpanModelPartitionJoin(spanTimeFilter: string): string {
         ARRAY JOIN buckets AS bucket
         WHERE ((
           SpanModelKey != 'unknown'
-          OR SpanModelCost > 0
-          OR SpanModelNonBilledCost > 0
-          OR SpanModelPromptTokens > 0
-          OR SpanModelCompletionTokens > 0
-          OR SpanModelCacheReadTokens > 0
-          OR SpanModelCacheWriteTokens > 0
-          OR SpanModelReasoningTokens > 0
+          ${names.map((name) => `OR SpanModel${name} > 0`).join("\n          ")}
         ))
       ) ${smd} ON ${ts}.TenantId = ${smd}.TenantId AND ${ts}.TraceId = ${smd}.TraceId`;
 }
-
 /**
  * Condition under which a model-grouped trace falls back to WHOLE-TRACE attribution under
  * its primary model (`Models[1]`, or `'unknown'`), keeping every trace an exact

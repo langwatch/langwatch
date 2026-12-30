@@ -100,11 +100,11 @@ describe("canonicaliseLogRecord()", () => {
 });
 
 describe("orderedSpanCanonicalisers()", () => {
-  it("runs all twenty canonicalisers, the fallback and then the fresh-input pass last", () => {
+  it("runs all twenty-one canonicalisers, the fallback, usage restatement and fresh-input last", () => {
     const ids = orderedSpanCanonicalisers({ codexScopes }).map(({ id }) => id);
 
-    expect(ids).toHaveLength(20);
-    expect(ids.slice(-2)).toEqual(["fallback", "fresh-input"]);
+    expect(ids).toHaveLength(21);
+    expect(ids.slice(-3)).toEqual(["fallback", "usage-restatement", "fresh-input"]);
   });
 });
 

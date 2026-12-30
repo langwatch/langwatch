@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
+import { foldUsageSums, readCacheSums, type UsageSums, ZERO_USAGE } from "./span-usage-sums.ts";
 
 const numericValueSchema = z.union([
   z.number().finite(),
@@ -57,7 +58,8 @@ export type SpanTokenAccumulationState = Pick<
   | "tokensEstimated"
   | "timeToFirstTokenMs"
   | "timeToLastTokenMs"
->;
+> &
+  Pick<TraceSummaryData, "attributes">;
 
 export interface SpanTokenAccumulation {
   totalPromptTokenCount: number | null;
@@ -70,6 +72,8 @@ export interface SpanTokenAccumulation {
   timeToFirstTokenMs: number | null;
   timeToLastTokenMs: number | null;
   tokensPerSecond: number | null;
+  /** Reserved trace attributes to write: the cache, reasoning and usage sums. */
+  usageAttributes: Record<string, string>;
 }
 
 function coerceToNumber(value: unknown): number | null {
@@ -154,6 +158,11 @@ export function isSpanCostNonBillable(span: NormalizedSpan): boolean {
 /** A redundant usage copy (e.g. codex's echo span) is excluded from trace totals. */
 export function isSpanTokenAccumulationSkipped(span: NormalizedSpan): boolean {
   return markerIsTrue(span.spanAttributes[ATTR_KEYS.LANGWATCH_RESERVED_SKIP_TOKEN_ACCUMULATION]);
+}
+
+/** A span whose usage restates its own model calls (an agent's total). */
+export function isSpanUsageReport(span: NormalizedSpan): boolean {
+  return markerIsTrue(span.spanAttributes[ATTR_KEYS.LANGWATCH_RESERVED_USAGE_REPORT]);
 }
 
 /** What a price lookup reads from a span: its attributes, first model and token counts. */
@@ -335,12 +344,24 @@ export function accumulateSpanTokens({
   const metrics = isSpanTokenAccumulationSkipped(span)
     ? { promptTokens: 0, completionTokens: 0, cost: 0, estimated: false }
     : { ...extractSpanTokenCounts(span), cost: spanCost };
-  const totalPromptTokenCount = (state.totalPromptTokenCount ?? 0) + metrics.promptTokens;
-  const totalCompletionTokenCount =
-    (state.totalCompletionTokenCount ?? 0) + metrics.completionTokens;
-  const totalCost = (state.totalCost ?? 0) + metrics.cost;
-  const nonBilledCost =
-    (state.nonBilledCost ?? 0) + (isSpanCostNonBillable(span) ? metrics.cost : 0);
+  const attributes = state.attributes;
+  const usage = spanUsageOf({ span, metrics });
+  const folded = foldUsageSums({
+    totals: {
+      promptTokens: state.totalPromptTokenCount ?? 0,
+      completionTokens: state.totalCompletionTokenCount ?? 0,
+      cost: state.totalCost ?? 0,
+      nonBilledCost: state.nonBilledCost ?? 0,
+      ...readCacheSums(attributes),
+    },
+    attributes,
+    usage,
+    isReport: isSpanUsageReport(span),
+  });
+  const totalPromptTokenCount = folded.totals.promptTokens;
+  const totalCompletionTokenCount = folded.totals.completionTokens;
+  const totalCost = folded.totals.cost;
+  const nonBilledCost = folded.totals.nonBilledCost;
 
   const timing = extractSpanTokenTiming(span);
   let timeToFirstTokenMs = state.timeToFirstTokenMs;
@@ -374,5 +395,25 @@ export function accumulateSpanTokens({
     timeToFirstTokenMs,
     timeToLastTokenMs,
     tokensPerSecond,
+    usageAttributes: folded.attributes,
+  };
+}
+
+/** One span's additive usage; a skipped copy adds nothing. */
+function spanUsageOf({
+  span,
+  metrics,
+}: {
+  span: NormalizedSpan;
+  metrics: { promptTokens: number; completionTokens: number; cost: number };
+}): UsageSums {
+  if (isSpanTokenAccumulationSkipped(span)) return ZERO_USAGE;
+
+  return {
+    promptTokens: metrics.promptTokens,
+    completionTokens: metrics.completionTokens,
+    cost: metrics.cost,
+    nonBilledCost: isSpanCostNonBillable(span) ? metrics.cost : 0,
+    ...extractSpanCacheTokens(span),
   };
 }

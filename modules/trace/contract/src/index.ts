@@ -2,6 +2,7 @@ export * from "./features/span/span-cost-metrics.ts";
 export * from "./features/span/span-rollup-contribution.ts";
 export * from "./features/span/span-storability.ts";
 export * from "./features/span/span-status-fold.ts";
+export * from "./features/span/span-usage-sums.ts";
 export * from "./features/span/span-timing-fold.ts";
 export * from "./features/analytics/trace-analytics-fold.ts";
 export * from "./features/attribute/trace-attribute-accumulation.ts";

@@ -2,7 +2,7 @@ import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 import {
   RESERVED_CACHE_CREATION_TOKENS,
   RESERVED_CACHE_READ_TOKENS,
-} from "./trace-analytics-fold.ts";
+} from "../span/span-usage-sums.ts";
 
 /**
  * Every token a trace's model calls processed: the input left after the cache, the output, and

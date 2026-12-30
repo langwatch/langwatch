@@ -35,6 +35,7 @@ import {
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
   anchorStorageTime,
   MAX_PROCESSED_SPANS,
+  foldLogUsageSums,
   foldSpanUsageIntoTrace,
   spanStorabilityOf,
   UNSTORABLE_SPAN_SKIPPED,
@@ -66,11 +67,6 @@ const AI_SPAN_TYPES = new Set(["llm", "agent", "tool", "rag"]);
  */
 const TRACE_SUMMARY_READ_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-// Reserved keys for cache/reasoning token sums (per-span numbers don't reach
-// the attribute allowlist, so we fold sums here instead of adding CH columns)
-const RESERVED_CACHE_READ_TOKENS = "langwatch.reserved.cache_read_tokens";
-const RESERVED_CACHE_CREATION_TOKENS = "langwatch.reserved.cache_creation_tokens";
-const RESERVED_REASONING_TOKENS = "langwatch.reserved.reasoning_tokens";
 /**
  * Anthropic's cache-creation split by TTL, summed across the trace's model
  * calls. Rides ONLY api_response_body log events (no span attribute carries
@@ -574,9 +570,11 @@ export class TraceSummaryFoldProjection
   private static applyLogTotals({
     state,
     contribution,
+    mergedAttributes,
   }: {
     state: TraceSummaryData;
     contribution: LogContribution;
+    mergedAttributes: Record<string, string>;
   }): Pick<
     TraceSummaryData,
     "models" | "totalCost" | "nonBilledCost" | "totalPromptTokenCount" | "totalCompletionTokenCount"
@@ -610,6 +608,19 @@ export class TraceSummaryFoldProjection
       totalCompletionTokenCount = (totalCompletionTokenCount ?? 0) + outputTokens;
     }
 
+    const sums = foldLogUsageSums({
+      attributes: mergedAttributes,
+      liftedAttributes: contribution.liftedAttributes,
+      nonBillable: contribution.nonBillable,
+    });
+    if (sums.reportsSeen) {
+      Object.assign(mergedAttributes, sums.attributes);
+      totalCost = sums.totals.cost;
+      nonBilledCost = sums.totals.nonBilledCost;
+      totalPromptTokenCount = sums.totals.promptTokens;
+      totalCompletionTokenCount = sums.totals.completionTokens;
+    }
+
     return {
       models,
       totalCost,
@@ -636,7 +647,11 @@ export class TraceSummaryFoldProjection
 
     const io = TraceSummaryFoldProjection.applyLogIO({ state, contribution, mergedAttributes });
     TraceSummaryFoldProjection.mergeLiftedAttributes({ contribution, mergedAttributes });
-    const totals = TraceSummaryFoldProjection.applyLogTotals({ state, contribution });
+    const totals = TraceSummaryFoldProjection.applyLogTotals({
+      state,
+      contribution,
+      mergedAttributes,
+    });
 
     // Same trace-level model metadata stamp the span path applies, so
     // log-only (Path B) traces also surface `metadata.model`.
@@ -734,28 +749,11 @@ export class TraceSummaryFoldProjection
       outputMediaRefs: io.outputMediaRefs,
     });
 
-    // Roll the per-span cache / reasoning token counts into trace-level sums.
-    // The merged attribute map only carries identity/metadata keys, so the
-    // raw gen_ai.usage.cache_* numbers never reach the drawer — fold the sums
-    // in under reserved keys the popover reads directly.
+    // The cache, reasoning and usage sums live on reserved trace attributes the popover reads.
+    Object.assign(attributes, tokens.usageAttributes);
     const cacheTokens = runtime.spanCost.isTokenAccumulationSkipped(span)
       ? { cacheReadTokens: 0, cacheCreationTokens: 0, reasoningTokens: 0 }
       : runtime.spanCost.extractCacheTokens(span);
-    TraceSummaryFoldProjection.addReservedTokenSum(
-      attributes,
-      RESERVED_CACHE_READ_TOKENS,
-      cacheTokens.cacheReadTokens,
-    );
-    TraceSummaryFoldProjection.addReservedTokenSum(
-      attributes,
-      RESERVED_CACHE_CREATION_TOKENS,
-      cacheTokens.cacheCreationTokens,
-    );
-    TraceSummaryFoldProjection.addReservedTokenSum(
-      attributes,
-      RESERVED_REASONING_TOKENS,
-      cacheTokens.reasoningTokens,
-    );
     TraceSummaryFoldProjection.recordContextSize({ attributes, span, cacheTokens });
 
     const newModels = runtime.spanCost.extractModelsFromSpan(span);

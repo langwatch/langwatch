@@ -35,6 +35,7 @@ import { PiCanonicaliserService } from "./piCanonicaliser.ts";
 import { SpringAICanonicaliserService } from "./springAiCanonicaliser.ts";
 import { StrandsCanonicaliserService } from "./strandsCanonicaliser.ts";
 import { TraceloopCanonicaliserService } from "./traceloopCanonicaliser.ts";
+import { UsageRestatementCanonicaliserService } from "./usageRestatementCanonicaliser.ts";
 import { canonicaliseVercelCore } from "./vercel/vercelCore.ts";
 import { canonicaliseVercelIO } from "./vercel/vercelIo.ts";
 import { VertexAdkCanonicaliserService } from "./vertex-adk/vertexAdkCanonicaliser.ts";
@@ -105,6 +106,8 @@ export function orderedSpanCanonicalisers({
     HaystackCanonicaliserService.create(),
     LegacyOtelCanonicaliserService.create(),
     FallbackCanonicaliserService.create(),
+    // Reads the operation and usage every source above has canonicalised.
+    UsageRestatementCanonicaliserService.create(),
     // Restates input counts that include the cache, once every source has named its buckets.
     FreshInputCanonicaliserService.create(),
   ];
