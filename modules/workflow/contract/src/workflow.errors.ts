@@ -154,10 +154,24 @@ export class WorkflowRunnerStartingError extends HandledError {
     super(
       "workflow_runner_starting",
       "The workflow runner is still starting. Nothing ran yet; try again in a few minutes.",
-      { httpStatus: 503, fault: "platform", ...remediation("workflow_runner_starting") },
+      {
+        httpStatus: 503,
+        fault: "platform",
+        retryable: true,
+        meta: { retryAfterMs: WORKFLOW_RUNNER_STARTING_RETRY_AFTER_MS },
+        ...remediation("workflow_runner_starting"),
+      },
     );
     this.name = "WorkflowRunnerStartingError";
   }
+}
+
+/** How long a caller that retries waits before trying a starting runner again. */
+export const WORKFLOW_RUNNER_STARTING_RETRY_AFTER_MS = 30_000;
+
+/** By code, so it holds for an error that crossed a module boundary. */
+export function isWorkflowRunnerStarting(error: unknown): boolean {
+  return HandledError.isHandled(error) && error.code === "workflow_runner_starting";
 }
 
 /** A dispatched Studio LLM node must name its model. */

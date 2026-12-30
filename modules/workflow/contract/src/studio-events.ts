@@ -127,7 +127,7 @@ export type StudioServerEvent =
       };
     }
   | { type: "debug"; payload: { message: string } }
-  | { type: "error"; payload: { message: string } }
+  | { type: "error"; payload: { message: string; error_type?: string } }
   | { type: "done" };
 
 /** The workflow's own lifecycle facts, apart from its runs, which peers react to (§9). */

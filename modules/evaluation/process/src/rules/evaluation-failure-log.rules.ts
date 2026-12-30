@@ -63,9 +63,15 @@ export function isCustomerFixable(error: unknown): error is HandledError {
 
 /**
  * A refusal that a later attempt clears: an evaluator service or judge provider that is not up,
- * or a run key whose grants the authz projection has not landed yet.
+ * a run key whose grants the authz projection has not landed yet, or a starting workflow runner.
  */
 export function isRetriedLater(error: HandledError): boolean {
   if (!error.retryable) return false;
-  return error.code === "evaluator_execution_error" || error.code === "authz_grant_not_confirmed";
+  return RETRIED_LATER_CODES.has(error.code);
 }
+
+const RETRIED_LATER_CODES: ReadonlySet<string> = new Set([
+  "authz_grant_not_confirmed",
+  "evaluator_execution_error",
+  "workflow_runner_starting",
+]);

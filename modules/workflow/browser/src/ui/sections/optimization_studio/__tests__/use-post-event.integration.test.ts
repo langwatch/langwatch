@@ -274,6 +274,24 @@ describe("given the heartbeat stream", () => {
     });
   });
 
+  describe("when a whole-workflow run fails with a coded error frame", () => {
+    /** @scenario "A Studio run that meets a starting runner tells the person to try again" */
+    it("toasts the code, so the registered sentence shows instead of the generic one", () => {
+      const store = createMockStore();
+      const { result } = renderHook(() =>
+        useHandleServerMessage({ workflowStore: store, alertOnComponent: vi.fn() }),
+      );
+
+      result.current({
+        type: "error",
+        payload: { message: "still starting", error_type: "workflow_runner_starting" },
+      });
+
+      const toast = toastCreate.mock.calls.at(-1)?.[0] as { error?: { code?: string } };
+      expect(toast?.error?.code).toBe("workflow_runner_starting");
+    });
+  });
+
   describe("when the engine answers is_alive", () => {
     it("marks the studio connected", () => {
       const store = createMockStore();

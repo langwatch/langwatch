@@ -13,13 +13,17 @@ import {
   UpdateFunctionCodeCommand,
   UpdateFunctionConfigurationCommand,
 } from "@aws-sdk/client-lambda";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { NLP_INTERNAL_SECRET_ENV } from "@langwatch/process/nlp-internal-secret";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
   buildStudioLambdaEnvironment,
   type StudioLambdaConfig,
 } from "../../rules/nlp-lambda-config.rules.ts";
+import { readOrganizationNetworks } from "../../rules/nlp-lambda-placement.rules.ts";
+import { NlpLambdaPlacementService } from "../../services/nlp-lambda-placement.service.ts";
 import { AwsNlpLambdaArnResolverChannel } from "../aws.nlp-lambda-arn-resolver.channel.ts";
 
 const ARN = "arn:aws:lambda:eu-central-1:123:function:langwatch_nlp-project-1";
@@ -72,8 +76,11 @@ function resolver(options: {
   rejectConcurrencyReadWith?: Error;
   /** Collects each poll wait in milliseconds. */
   waits?: number[];
+  /** How long each GetFunction takes on the test's clock. */
+  readLatencyMs?: number;
 }) {
   const sent: Sent[] = [];
+  const clock = { ms: 0 };
   let read = 0;
   let plainRead = 0;
   const lambda = {
@@ -106,6 +113,7 @@ function resolver(options: {
 
       const answer = options.reads[Math.min(read, options.reads.length - 1)];
       read += 1;
+      clock.ms += options.readLatencyMs ?? 0;
       if (answer instanceof Error) return Promise.reject(answer);
 
       return Promise.resolve(answer);
@@ -121,9 +129,12 @@ function resolver(options: {
       config: options.config ?? CONFIG,
       wait: (ms: number) => {
         options.waits?.push(ms);
+        clock.ms += ms;
         return Promise.resolve();
       },
+      now: () => clock.ms,
     }),
+    clock,
   };
 }
 
@@ -1110,13 +1121,20 @@ describe("given a placement in an organization's private endpoint network", () =
   });
 
   describe("given a project of an organization the map does not name", () => {
-    // The placement names none of its project's other functions: no named organization owns it.
-    const outside = {
-      functionName: "langwatch_nlp-project-1",
-      securityGroupIds: ["sg-1"],
-      siblingFunctionNames: [],
-      foreignSecurityGroupIds: ["sg-0ac0e001", "sg-0bbbe002", "sg-0ccce003"],
-    };
+    // Placed by the real service: the map names three organizations, none of them the project's.
+    const outsidePlacement = () =>
+      NlpLambdaPlacementService.create({
+        modelProviders: createApiFixture<ModelProviderApi>({
+          privateEndpointScopeForProject: () =>
+            Promise.resolve({ kind: "unbound", organizationId: "org_unlisted" }),
+        }),
+        networks: readOrganizationNetworks({
+          org_acme: ["sg-0ac0e001"],
+          org_acme_two: ["sg-0bbbe002"],
+          org_acme_three: ["sg-0ccce003"],
+        }).networks,
+        sharedSecurityGroupIds: ["sg-1"],
+      }).placeFor({ projectId: "project-1" });
     const concurrencyReads = (sent: Sent[]) =>
       sent.filter((call) => call.name === "GetFunctionConcurrencyCommand").length;
     const throttled = () =>
@@ -1127,7 +1145,7 @@ describe("given a placement in an organization's private endpoint network", () =
       for (const reads of [deployedIn(["sg-1"]), [new NotFound(), { Configuration: READY }]]) {
         const { sent, subject } = resolver({ config: ORDERED, reads });
 
-        await subject.resolve({ projectId: "project-1", placement: outside });
+        await subject.resolve({ projectId: "project-1", placement: await outsidePlacement() });
 
         expect(concurrencyReads(sent)).toBe(0);
       }
@@ -1141,7 +1159,7 @@ describe("given a placement in an organization's private endpoint network", () =
       });
 
       await expect(
-        subject.resolve({ projectId: "project-1", placement: outside }),
+        subject.resolve({ projectId: "project-1", placement: await outsidePlacement() }),
       ).resolves.toMatchObject({ arn: ARN });
     });
   });
@@ -1199,13 +1217,23 @@ describe("given a placement in an organization's private endpoint network", () =
 
     /** @scenario "The first function in an organization's network answers try again while it starts" */
     it("answers that the runner is still starting, before the run begins", async () => {
-      const waited: number[] = [];
-      const { subject } = resolver({ reads: pendingFor(200), waits: waited });
+      const { clock, subject } = resolver({ reads: pendingFor(200) });
 
       await expect(
         subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
       ).rejects.toMatchObject({ code: "workflow_runner_starting", httpStatus: 503 });
-      expect(waited.reduce((sum, ms) => sum + ms, 0)).toBeLessThan(20_000);
+      expect(clock.ms).toBeLessThan(20_000);
+    });
+
+    /** @scenario "The first function in an organization's network answers try again while it starts" */
+    it("answers within 20 seconds when every read of the function is slow", async () => {
+      const { clock, subject } = resolver({ reads: pendingFor(200), readLatencyMs: 200 });
+
+      await expect(
+        subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
+      ).rejects.toMatchObject({ code: "workflow_runner_starting" });
+      expect(clock.ms).toBeGreaterThanOrEqual(15_000);
+      expect(clock.ms).toBeLessThan(20_000);
     });
 
     it("answers the same to a pod that finds it still starting", async () => {
@@ -1232,6 +1260,49 @@ describe("given a placement in an organization's private endpoint network", () =
       const { subject } = resolver({ reads: pendingFor(200) });
 
       await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow(/poll window/);
+    });
+
+    it("waits the short window right after moving a function into the network", async () => {
+      const { clock, subject } = resolver({
+        config: ORDERED,
+        reads: [
+          ...deployedIn(["sg-1"]).slice(0, 2),
+          ...Array.from({ length: 200 }, () => ({ Configuration: { ...READY, State: "Pending" } })),
+        ],
+      });
+
+      await expect(
+        subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
+      ).rejects.toMatchObject({ code: "workflow_runner_starting" });
+      expect(clock.ms).toBeLessThan(20_000);
+    });
+  });
+
+  describe("when an organization's function that already ran takes a configuration update", () => {
+    /** @scenario "An organization's function that already ran waits as long as a plain one" */
+    it("waits the usual window, as a plain function does", async () => {
+      const updating = {
+        Configuration: {
+          ...READY,
+          Environment: { Variables: buildStudioLambdaEnvironment(ORDERED) },
+          VpcConfig: { ...READY.VpcConfig, SecurityGroupIds: PLACEMENT.securityGroupIds },
+          LastUpdateStatus: "InProgress",
+        },
+      };
+      const { clock, subject } = resolver({
+        config: { ...ORDERED, codeBlockTimeoutSeconds: 300 },
+        reads: [
+          deployedIn(PLACEMENT.securityGroupIds)[0],
+          deployedIn(PLACEMENT.securityGroupIds)[1],
+          ...Array.from({ length: 40 }, () => updating),
+          { Configuration: READY },
+        ],
+      });
+
+      await expect(
+        subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
+      ).resolves.toMatchObject({ arn: ARN });
+      expect(clock.ms).toBeGreaterThan(15_000);
     });
   });
 

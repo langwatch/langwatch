@@ -1,5 +1,9 @@
 import { createLogger } from "@langwatch/observability";
-import type { ExecuteSyncRelayEvent } from "@langwatch/workflow-contract";
+import {
+  isWorkflowRunnerStarting,
+  WORKFLOW_RUNNER_STARTING_RETRY_AFTER_MS,
+  type ExecuteSyncRelayEvent,
+} from "@langwatch/workflow-contract";
 
 import type { WorkflowNlpRuntime } from "../app/workflow.app.ts";
 import {
@@ -8,6 +12,11 @@ import {
 } from "../channels/workflow-nlp-lambda.channel.ts";
 
 const logger = createLogger("langwatch:workflows:execute-sync-relay");
+
+/** A queued turn has no one to try it again, so it waits for a starting runner: 6 × 30 s. */
+const RUNNER_STARTING_RETRIES = 6;
+
+type Wait = (ms: number) => Promise<void>;
 
 /**
  * Runs a scenario child's turn on its project's own engine and answers the engine's status and
@@ -18,12 +27,17 @@ export class WorkflowExecuteSyncRelayService {
   static create(options: {
     runtime: WorkflowNlpRuntime;
     turnCeilingMs: number;
+    wait?: Wait | undefined;
   }): WorkflowExecuteSyncRelayService {
     return new WorkflowExecuteSyncRelayService(options);
   }
 
   private constructor(
-    private readonly options: { runtime: WorkflowNlpRuntime; turnCeilingMs: number },
+    private readonly options: {
+      runtime: WorkflowNlpRuntime;
+      turnCeilingMs: number;
+      wait?: Wait | undefined;
+    },
   ) {}
 
   async relay({
@@ -36,13 +50,7 @@ export class WorkflowExecuteSyncRelayService {
     signal: AbortSignal;
   }): Promise<Response> {
     try {
-      const answer = await this.options.runtime.dispatch({
-        projectId,
-        body: event,
-        origin: "scenario",
-        signal,
-        timeoutMs: this.options.turnCeilingMs,
-      });
+      const answer = await this.dispatchOnceStarted({ projectId, event, signal });
       return new Response(await answer.text(), { status: answer.status });
     } catch (error) {
       if (error instanceof NlpInvokeTimeoutError) {
@@ -55,5 +63,37 @@ export class WorkflowExecuteSyncRelayService {
       }
       throw error;
     }
+  }
+
+  /** The runner refuses before anything runs while it starts, so trying again is safe. */
+  private async dispatchOnceStarted({
+    projectId,
+    event,
+    signal,
+  }: {
+    projectId: string;
+    event: ExecuteSyncRelayEvent;
+    signal: AbortSignal;
+  }) {
+    const wait = this.options.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const dispatch = () =>
+      this.options.runtime.dispatch({
+        projectId,
+        body: event,
+        origin: "scenario",
+        signal,
+        timeoutMs: this.options.turnCeilingMs,
+      });
+    for (let retry = 0; retry < RUNNER_STARTING_RETRIES; retry += 1) {
+      try {
+        return await dispatch();
+      } catch (error) {
+        if (!isWorkflowRunnerStarting(error) || signal.aborted) throw error;
+        logger.info({ projectId }, "the project's runner is still starting; the turn waits for it");
+        await wait(WORKFLOW_RUNNER_STARTING_RETRY_AFTER_MS);
+      }
+    }
+
+    return dispatch();
   }
 }

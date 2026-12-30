@@ -137,9 +137,43 @@ Feature: A project's function joins its organization's private endpoint network
   Scenario: The first function in an organization's network answers try again while it starts
     Given a new function in an organization's network that AWS takes minutes to start
     When the project runs
-    Then the run waits less than 20 seconds
+    Then the run waits less than 20 seconds, however slowly AWS answers each read
     And it answers that the workflow runner is still starting, before anything runs
     And a function in the deployment's own network keeps the usual wait
+
+  @unit
+  Scenario: An organization's function that already ran waits as long as a plain one
+    Given a project's organization function has run for weeks
+    When a configuration update makes it wait before it answers
+    Then it gets the usual wait, not the short one
+    And the short wait applies only right after a create or a network move
+
+  @unit
+  Scenario: A queued online evaluation that meets a starting runner is tried again
+    Given a project's workflow runner is still starting
+    When a queued online evaluation runs its workflow evaluator
+    Then the evaluation goes back to the queue after a pause
+    And it is not saved as failed
+
+  @unit
+  Scenario: A queued code evaluation that meets a starting runner is tried again
+    Given a project's workflow runner is still starting
+    When a queued online evaluation runs its code evaluator
+    Then the error reaches the queue, which tries the evaluation again
+
+  @unit
+  Scenario: A queued scenario run that meets a starting runner waits for it
+    Given a project's workflow runner is still starting
+    When a scenario or agent test run sends its turn to the project's workflow
+    Then the turn waits for the runner and answers once it is up
+    And after three minutes it answers that the runner is still starting
+
+  @unit @integration
+  Scenario: A Studio run that meets a starting runner tells the person to try again
+    Given a project's workflow runner is still starting
+    When the person runs the whole workflow in Studio
+    Then the error frame carries the code of the starting runner
+    And the screen shows the sentence that says wait and try again
 
   @unit
   Scenario: A project outside the map makes no extra AWS call

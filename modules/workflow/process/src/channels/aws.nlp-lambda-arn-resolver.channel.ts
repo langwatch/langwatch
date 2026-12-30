@@ -20,6 +20,7 @@ import {
   type GetFunctionCommandOutput,
 } from "@aws-sdk/client-lambda";
 import type { Logger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
 import { WorkflowRunnerStartingError } from "@langwatch/workflow-contract";
 
 import {
@@ -41,10 +42,8 @@ const LOG_GROUP_ROOT = "/aws/lambda/";
 const LOG_RETENTION_DAYS = 365;
 const READY_POLL_ATTEMPTS = 60;
 const READY_POLL_INTERVAL_MS = 500;
-/** A function's first network interface in a new set of groups can take minutes (AWS docs). */
 /** Under the 20 s an open Studio tab waits for its first event; then the run answers "starting". */
-const NEW_NETWORK_READY_POLL_ATTEMPTS = 30;
-const NEW_NETWORK_READY_POLL_INTERVAL_MS = 500;
+const NEW_NETWORK_READY_DEADLINE_MS = 15_000;
 
 type Patience = "usual" | "new_network";
 
@@ -56,6 +55,8 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     logger?: Pick<Logger, "info" | "warn"> | undefined;
     /** Injected so a test drives the poll loop without real time. */
     wait?: (ms: number) => Promise<void>;
+    /** The clock the new-network deadline reads, in epoch milliseconds. */
+    now?: () => number;
   }): AwsNlpLambdaArnResolverChannel {
     return new AwsNlpLambdaArnResolverChannel(options);
   }
@@ -67,6 +68,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       config: StudioLambdaConfig;
       logger?: Pick<Logger, "info" | "warn"> | undefined;
       wait?: (ms: number) => Promise<void>;
+      now?: () => number;
     },
   ) {}
 
@@ -79,7 +81,6 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       securityGroupIds: this.options.config.securityGroupIds,
     };
     const { functionName } = placement;
-    const patience = this.patienceFor(placement);
     const existing = await this.tryReadConfiguration(functionName);
     // Also on an existing function, so a stop a failed run did not carry lands on the next one.
     // A project outside the map has no other function to read: it pays no call here.
@@ -92,8 +93,9 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
           unprotected: false,
         };
 
-    // A retry or another pod may find the first function still starting.
-    await this.pollUntilReady(functionName, patience);
+    // A function still being created, by this run or another pod's, may need a new interface.
+    const fresh = !existing || existing.State === "Pending" || synced.moved === true;
+    await this.pollUntilReady(functionName, this.patienceFor({ placement, fresh }));
 
     const arn = synced.current.FunctionArn;
     if (!arn) {
@@ -108,12 +110,11 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     };
   }
 
-  /** A network with groups beyond the deployment's own may need a new interface. */
-  private patienceFor(placement: NlpLambdaPlacement): Patience {
+  /** Only a function just created in, or moved to, a network beyond the deployment's own. */
+  private patienceFor(input: { placement: NlpLambdaPlacement; fresh: boolean }): Patience {
     const shared = this.options.config.securityGroupIds;
-    return placement.securityGroupIds.some((group) => !shared.includes(group))
-      ? "new_network"
-      : "usual";
+    const beyond = input.placement.securityGroupIds.some((group) => !shared.includes(group));
+    return input.fresh && beyond ? "new_network" : "usual";
   }
 
   private ownImage(): { imageUri: string; imageOrder: number | undefined } {
@@ -191,7 +192,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       for (const sibling of siblings) if (await this.stopped(sibling)) return true;
       return false;
     };
-    if (siblings.length === 0 || !(await anyStopped())) return;
+    if (!(await anyStopped())) return;
     await this.options.lambda.send(
       new PutFunctionConcurrencyCommand({
         FunctionName: functionName,
@@ -261,6 +262,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     imageUri: string;
     imageOrder: number | undefined;
     unprotected?: boolean;
+    moved?: boolean;
   }> {
     const read = () =>
       this.options.lambda.send(new GetFunctionCommand({ FunctionName: input.functionName }));
@@ -276,14 +278,18 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     });
     if (network === "moved") {
       // The rollout checks below read the function as it is after the move.
-      await this.pollUntilReady(input.functionName, this.patienceFor(input.placement));
+      await this.pollUntilReady(
+        input.functionName,
+        this.patienceFor({ placement: input.placement, fresh: true }),
+      );
       details = await read();
       current = details.Configuration ?? current;
     }
 
     const rolled = await this.rollOut({ ...input, details, current });
     // A move left for the next run still lets the image and the settings land now.
-    return network === "lacking" ? { ...rolled, unprotected: true } : rolled;
+    if (network === "lacking") return { ...rolled, unprotected: true };
+    return network === "moved" ? { ...rolled, moved: true } : rolled;
   }
 
   /** The image and the configuration, unless a newer release or an unreadable order forbids it. */
@@ -414,7 +420,10 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     } catch (error) {
       // Another pod's update landed or is landing: judge the network it leaves, not the old read.
       if (isUpdateInProgress(error) || nameOf(error) === "PreconditionFailedException") {
-        await this.pollUntilReady(input.functionName, this.patienceFor(input.placement));
+        await this.pollUntilReady(
+          input.functionName,
+          this.patienceFor({ placement: input.placement, fresh: true }),
+        );
         const now = await this.tryReadConfiguration(input.functionName);
         if (placed(now)) return "moved";
         deployedGroups = now?.VpcConfig?.SecurityGroupIds ?? deployedGroups;
@@ -569,32 +578,40 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
 
   private async pollUntilReady(functionName: string, patience: Patience = "usual"): Promise<void> {
     const wait = this.options.wait ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
-    const [attempts, intervalMs] =
-      patience === "new_network"
-        ? [NEW_NETWORK_READY_POLL_ATTEMPTS, NEW_NETWORK_READY_POLL_INTERVAL_MS]
-        : [READY_POLL_ATTEMPTS, READY_POLL_INTERVAL_MS];
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      const config = await this.tryReadConfiguration(functionName);
-      if (!config) {
-        throw new Error(`The studio Lambda ${functionName} disappeared while it was starting.`);
-      }
-
-      if (config.State === "Active" && config.LastUpdateStatus === "Successful") return;
-
-      if (config.State === "Failed" || config.LastUpdateStatus === "Failed") {
-        throw new Error(
-          `The studio Lambda ${functionName} did not start: ${
-            config.StateReason ?? config.LastUpdateStatusReason ?? "AWS gave no reason"
-          }`,
-        );
-      }
-
-      await wait(intervalMs);
+    const now = this.options.now ?? (() => nowInstant().epochMilliseconds);
+    // A point in time, so slow reads count against it as well as the pauses between them.
+    const deadline = patience === "new_network" ? now() + NEW_NETWORK_READY_DEADLINE_MS : undefined;
+    for (let attempt = 0; deadline !== undefined || attempt < READY_POLL_ATTEMPTS; attempt += 1) {
+      if (isReady({ functionName, config: await this.tryReadConfiguration(functionName) })) return;
+      if (deadline !== undefined && now() >= deadline) throw new WorkflowRunnerStartingError();
+      const left = deadline === undefined ? READY_POLL_INTERVAL_MS : deadline - now();
+      await wait(Math.min(READY_POLL_INTERVAL_MS, left));
     }
 
-    if (patience === "new_network") throw new WorkflowRunnerStartingError();
     throw new Error(`The studio Lambda ${functionName} was still not ready after the poll window.`);
   }
+}
+
+/** True once the function answers; throws when it is gone or failed to start. */
+function isReady({
+  functionName,
+  config,
+}: {
+  functionName: string;
+  config: FunctionConfiguration | null;
+}): boolean {
+  if (!config) {
+    throw new Error(`The studio Lambda ${functionName} disappeared while it was starting.`);
+  }
+  if (config.State === "Failed" || config.LastUpdateStatus === "Failed") {
+    throw new Error(
+      `The studio Lambda ${functionName} did not start: ${
+        config.StateReason ?? config.LastUpdateStatusReason ?? "AWS gave no reason"
+      }`,
+    );
+  }
+
+  return config.State === "Active" && config.LastUpdateStatus === "Successful";
 }
 
 function nameOf(error: unknown): string {

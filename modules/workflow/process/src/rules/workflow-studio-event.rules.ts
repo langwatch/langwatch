@@ -1,3 +1,4 @@
+import { HandledError } from "@langwatch/handled-error";
 import type { StudioClientEvent, StudioServerEvent } from "@langwatch/workflow-contract";
 
 /** The event types the engine accepts, stated as a set rather than a `switch` nothing can reach. */
@@ -36,9 +37,11 @@ export function studioFailureFrame({
 }): StudioServerEvent {
   const errorMessage = error instanceof Error ? error.message : String(error);
   const nodeId = "node_id" in message.payload ? message.payload.node_id : undefined;
+  // The code lets the screen show the registered sentence, such as "try again in a few minutes".
+  const coded = HandledError.isHandled(error) ? { error_type: error.code } : {};
 
   if (typeof nodeId !== "string" || !nodeId) {
-    return { type: "error", payload: { message: errorMessage } };
+    return { type: "error", payload: { message: errorMessage, ...coded } };
   }
 
   return {
@@ -48,6 +51,7 @@ export function studioFailureFrame({
       execution_state: {
         status: "error",
         error: errorMessage,
+        ...coded,
         timestamps: { finished_at: finishedAtMs },
       },
     },
