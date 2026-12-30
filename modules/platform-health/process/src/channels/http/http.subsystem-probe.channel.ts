@@ -5,7 +5,7 @@ export class HttpSubsystemProbeChannel implements SubsystemProbeChannel {
   readonly #publicBaseUrl: string;
 
   private constructor(publicBaseUrl: string) {
-    this.#publicBaseUrl = publicBaseUrl;
+    this.#publicBaseUrl = publicBaseUrl.replace(/\/$/, "");
   }
 
   static create({ publicBaseUrl }: { publicBaseUrl: string }): HttpSubsystemProbeChannel {
