@@ -15,6 +15,7 @@ import {
   successSchema,
   type RouteResponse,
 } from "@langwatch/api/rest";
+import { withModelWarnings } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   PromptApi,
@@ -32,6 +33,7 @@ import {
   promptWindowQuerySchema,
   renameTagInputSchema,
   promptWireSchema,
+  savedPromptWireSchema,
   syncInputSchema,
   tagDefinitionSchema,
   tagParamsSchema,
@@ -355,27 +357,29 @@ export const promptRest = defineRestRouter(PromptApi)
   .withAudit("prompts.create")
   .withInput(createPromptInputSchema)
   .withPermission("prompts:create", { legacyKey: "legacy_project_key_prompts_write" })
-  .withOutput(promptWireSchema)
+  .withOutput(savedPromptWireSchema)
   .withMiddlewareContext(promptRestContext)
   .withDocs({
     description: "Create a new prompt with default initial version",
     responses: {
       ...baseResponses,
-      200: buildStandardSuccessResponse(promptWireSchema),
+      200: buildStandardSuccessResponse(savedPromptWireSchema),
       409: conflictResponses[409],
     },
   })
   .handle(async ({ app, input, scope }, project) => {
-    const answered = await app.createWithTags({
-      projectId: scope.id,
-      organizationId: project.organizationId,
-      ...input,
-    });
+    const { organizationId } = project;
+    const { model } = input;
+    const warnings = await app.checkModelsForSave({ projectId: scope.id, organizationId, model });
+    const answered = await app.createWithTags({ projectId: scope.id, organizationId, ...input });
 
-    return {
-      ...apiResponsePromptWithVersionDataSchema.parse(answered),
-      platformUrl: project.promptsUrl,
-    };
+    return withModelWarnings({
+      answer: {
+        ...apiResponsePromptWithVersionDataSchema.parse(answered),
+        platformUrl: project.promptsUrl,
+      },
+      warnings,
+    });
   })
 
   .post("/api/prompts/:id{.+?}/sync", "postApiPromptsByIdSync")
@@ -396,17 +400,26 @@ export const promptRest = defineRestRouter(PromptApi)
       },
     },
   })
-  .handle(async ({ app, input, scope }, project) =>
-    app.syncAndAnnounce({
+  .handle(async ({ app, input, scope }, project) => {
+    const { organizationId } = project;
+    const warnings = await app.checkModelsForSave({
+      projectId: scope.id,
+      organizationId,
+      idOrHandle: input.id,
+      model: input.configData.model,
+    });
+    const answer = await app.syncAndAnnounce({
       idOrHandle: input.id,
       localConfigData: input.configData,
       localVersion: input.localVersion,
       projectId: scope.id,
-      organizationId: project.organizationId,
+      organizationId,
       commitMessage: input.commitMessage,
       parameters: input.parameters,
-    }),
-  )
+    });
+
+    return withModelWarnings({ answer, warnings });
+  })
 
   .put("/api/prompts/:id{.+}", "putApiPromptsById")
   .keepsRecords()
@@ -416,13 +429,13 @@ export const promptRest = defineRestRouter(PromptApi)
   .withPermission("prompts:update", { legacyKey: "legacy_project_key_prompts_write" })
   // `tags` moves a deployment tag onto the new version, so it asks what the tag route asks.
   .withPermissionWhenPresent({ field: "tags", permission: "prompts:manage" })
-  .withOutput(promptWireSchema)
+  .withOutput(savedPromptWireSchema)
   .withMiddlewareContext(promptRestContext)
   .withDocs({
     description: "Update a prompt",
     responses: {
       ...baseResponses,
-      200: buildStandardSuccessResponse(promptWireSchema),
+      200: buildStandardSuccessResponse(savedPromptWireSchema),
       404: notFoundResponse,
       409: conflictResponses[409],
       422: {
@@ -433,18 +446,17 @@ export const promptRest = defineRestRouter(PromptApi)
   })
   .handle(async ({ app, input, scope }, project) => {
     const { id, tags, ...data } = input;
-    const answered = await app.updateWithTags({
-      idOrHandle: id,
-      projectId: scope.id,
-      organizationId: project.organizationId,
-      data,
-      tags,
-    });
+    const prompt = { idOrHandle: id, projectId: scope.id, organizationId: project.organizationId };
+    const warnings = await app.checkModelsForSave({ ...prompt, model: data.model });
+    const answered = await app.updateWithTags({ ...prompt, data, tags });
 
-    return {
-      ...apiResponsePromptWithVersionDataSchema.parse(answered),
-      platformUrl: project.promptsUrl,
-    };
+    return withModelWarnings({
+      answer: {
+        ...apiResponsePromptWithVersionDataSchema.parse(answered),
+        platformUrl: project.promptsUrl,
+      },
+      warnings,
+    });
   })
 
   .delete("/api/prompts/:id{.+}", "deleteApiPromptsById")

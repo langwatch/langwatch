@@ -1,4 +1,5 @@
 import { makeRequest } from "./langwatch-api.ts";
+import type { ModelWarnings } from "./tools/model-warnings.ts";
 
 export interface MonitorEndRule {
   onEndedAttribute: boolean;
@@ -30,7 +31,7 @@ export interface MonitorQueryFields {
   evaluatorLabel?: string | null;
 }
 
-export interface MonitorSummary extends MonitorQueryFields {
+export interface MonitorSummary extends MonitorQueryFields, ModelWarnings {
   id: string;
   name: string;
   slug: string;

@@ -49,6 +49,7 @@ import type {
   TranslateInput,
   TranslateOutput,
 } from "./model-provider.ts";
+import type { ModelSaveWarning, ModelsToSave } from "./model-save-check.ts";
 import type { BuiltInModel, DecisionModelChoice } from "./model-selection.ts";
 import type {
   LangevalsModelCall,
@@ -312,6 +313,13 @@ export interface ModelProviderApi {
    * provider is unconfigured, disabled or does not serve it.
    */
   assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
+  /**
+   * Checks the models a create or an update names for the first time, for every public door alike.
+   * One its provider shuts down within 30 days is answered with a warning. Only the provider's own
+   * API is judged: a custom model, or a provider at an address of its own, always passes.
+   * @throws ModelShutDownError when one was shut down already.
+   */
+  checkModelsForSave(input: ModelsToSave): Promise<ModelSaveWarning[]>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
   /**

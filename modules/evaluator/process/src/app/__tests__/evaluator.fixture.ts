@@ -116,6 +116,7 @@ export function createEvaluatorTestApp(
           : "openai/text-embedding-3-large",
       ),
     ),
+    checkModelsForSave: async () => [],
     ...input.modelProviders,
   });
 

@@ -10,6 +10,7 @@ from ..types import UNSET, Unset
 if TYPE_CHECKING:
     from ..models.post_api_scenarios_response_201_fields import PostApiScenariosResponse201Fields
     from ..models.post_api_scenarios_response_201_parameters_item import PostApiScenariosResponse201ParametersItem
+    from ..models.post_api_scenarios_response_201_warnings_item import PostApiScenariosResponse201WarningsItem
 
 
 T = TypeVar("T", bound="PostApiScenariosResponse201")
@@ -43,6 +44,8 @@ class PostApiScenariosResponse201:
         fields (PostApiScenariosResponse201Fields | Unset): The value this scenario carries for each field its test
             suite declares, keyed by field identifier. A field with no value has no key. Absent on servers that predate
             suite fields.
+        warnings (list[PostApiScenariosResponse201WarningsItem] | Unset): Present when the model just saved shuts down
+            within 30 days.
     """
 
     id: str
@@ -60,6 +63,7 @@ class PostApiScenariosResponse201:
     min_turns: int | None | Unset = UNSET
     test_suite_id: None | str | Unset = UNSET
     fields: PostApiScenariosResponse201Fields | Unset = UNSET
+    warnings: list[PostApiScenariosResponse201WarningsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         id = self.id
@@ -125,6 +129,13 @@ class PostApiScenariosResponse201:
         if not isinstance(self.fields, Unset):
             fields = self.fields.to_dict()
 
+        warnings: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.warnings, Unset):
+            warnings = []
+            for warnings_item_data in self.warnings:
+                warnings_item = warnings_item_data.to_dict()
+                warnings.append(warnings_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -154,6 +165,8 @@ class PostApiScenariosResponse201:
             field_dict["testSuiteId"] = test_suite_id
         if fields is not UNSET:
             field_dict["fields"] = fields
+        if warnings is not UNSET:
+            field_dict["warnings"] = warnings
 
         return field_dict
 
@@ -161,6 +174,7 @@ class PostApiScenariosResponse201:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.post_api_scenarios_response_201_fields import PostApiScenariosResponse201Fields
         from ..models.post_api_scenarios_response_201_parameters_item import PostApiScenariosResponse201ParametersItem
+        from ..models.post_api_scenarios_response_201_warnings_item import PostApiScenariosResponse201WarningsItem
 
         d = dict(src_dict)
         id = d.pop("id")
@@ -252,6 +266,15 @@ class PostApiScenariosResponse201:
         else:
             fields = PostApiScenariosResponse201Fields.from_dict(_fields)
 
+        _warnings = d.pop("warnings", UNSET)
+        warnings: list[PostApiScenariosResponse201WarningsItem] | Unset = UNSET
+        if _warnings is not UNSET:
+            warnings = []
+            for warnings_item_data in _warnings:
+                warnings_item = PostApiScenariosResponse201WarningsItem.from_dict(warnings_item_data)
+
+                warnings.append(warnings_item)
+
         post_api_scenarios_response_201 = cls(
             id=id,
             name=name,
@@ -268,6 +291,7 @@ class PostApiScenariosResponse201:
             min_turns=min_turns,
             test_suite_id=test_suite_id,
             fields=fields,
+            warnings=warnings,
         )
 
         return post_api_scenarios_response_201

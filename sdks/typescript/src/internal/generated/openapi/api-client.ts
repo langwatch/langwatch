@@ -10429,6 +10429,17 @@ export interface operations {
                         } | null;
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -10795,6 +10806,17 @@ export interface operations {
                         } | null;
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -13387,6 +13409,17 @@ export interface operations {
                             [key: string]: components["schemas"]["JsonValue"];
                         };
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -14369,6 +14402,17 @@ export interface operations {
                             [key: string]: components["schemas"]["JsonValue"];
                         };
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -14832,6 +14876,17 @@ export interface operations {
                                 [key: string]: unknown;
                             };
                         };
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -15057,6 +15112,17 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -15228,6 +15294,17 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -15375,6 +15452,17 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };

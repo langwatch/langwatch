@@ -1,6 +1,7 @@
 import { updateScenario as apiUpdateScenario } from "../langwatch-api-scenarios.ts";
 import type { ScenarioFieldValues } from "../schemas/suite-fields.ts";
 import { formatScenarioFields } from "./format-scenario.ts";
+import { modelWarningLines } from "./model-warnings.ts";
 
 /**
  * Handles the platform_update_scenario MCP tool: updates a scenario and
@@ -33,6 +34,7 @@ export async function handleUpdateScenario(params: {
     lines.push(`**Test suite**: ${result.testSuiteId}`);
   }
   lines.push(...formatScenarioFields(result.fields));
+  lines.push(...modelWarningLines(result));
 
   return lines.join("\n");
 }

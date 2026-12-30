@@ -15,6 +15,7 @@ import {
   readMonitorDefaults,
 } from "./create-monitor.ts";
 import { monitorLevelLabel, monitorQueryLines, monitorRunLines } from "./format-monitor.ts";
+import { modelWarningLines } from "./model-warnings.ts";
 
 export type UpdateMonitorParams = {
   id: string;
@@ -125,6 +126,7 @@ export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<
       ...(monitor.level ? [`- Level: ${monitorLevelLabel(monitor.level)}`] : []),
       ...monitorRunLines(monitor),
       ...monitorQueryLines(monitor),
+      ...modelWarningLines(monitor),
     ].join("\n"),
   );
 }

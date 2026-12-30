@@ -15,6 +15,7 @@ import {
   type RestSpendingStart,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
+import { withModelWarnings } from "@langwatch/model-provider-contract";
 import {
   MonitorApi,
   monitorAppliedTemplatesSchema,
@@ -28,6 +29,7 @@ import {
   monitorRestDeletedSchema,
   monitorRestIdParamsSchema,
   monitorRestResponseSchema,
+  savedMonitorRestResponseSchema,
   monitorRestToggledSchema,
   monitorRestToggleInputSchema,
   monitorRestUpdateInputSchema,
@@ -344,7 +346,7 @@ export function createMonitorsRest(): Readonly<{
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
       .withPermission("evaluations:create")
-      .withOutput(monitorRestResponseSchema)
+      .withOutput(savedMonitorRestResponseSchema)
       .withStatus(201)
       .withDocs({
         tags: ["Monitors"],
@@ -352,16 +354,17 @@ export function createMonitorsRest(): Readonly<{
           "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
       })
       .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope, actor }, project) =>
-        monitorWire({
-          app,
-          projectSlug: project.projectSlug,
-          monitor: await app.create({
-            ...createInputOf({ input, projectId: scope.id }),
-            ...monitorWriterOf(actor),
-          }),
-        }),
-      )
+      .handle(async ({ app, input, scope, actor }, project) => {
+        const { parameters } = input;
+        const warnings = await app.checkModelsForSave({ projectId: scope.id, parameters });
+        const monitor = await app.create({
+          ...createInputOf({ input, projectId: scope.id }),
+          ...monitorWriterOf(actor),
+        });
+        const answer = monitorWire({ app, projectSlug: project.projectSlug, monitor });
+
+        return withModelWarnings({ answer, warnings });
+      })
 
       .patch("/:id", "patchApiMonitorsById")
       .spends()
@@ -373,7 +376,7 @@ export function createMonitorsRest(): Readonly<{
       // An update that switches the monitor off is a disable, and the toggle's click covers it.
       .withConfirmation(monitorConfirmation("disable"))
       .confirmsSpending(updateSpends)
-      .withOutput(monitorRestResponseSchema)
+      .withOutput(savedMonitorRestResponseSchema)
       .withDocs({
         tags: ["Monitors"],
         description: "Update a monitor (name, enabled state, settings, etc.)",
@@ -382,12 +385,16 @@ export function createMonitorsRest(): Readonly<{
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor }, project) => {
         const { id, ...changes } = input;
-
-        return monitorWire({
-          app,
-          projectSlug: project.projectSlug,
-          monitor: await app.patch({ id, projectId: scope.id, changes, ...monitorWriterOf(actor) }),
+        const projectId = scope.id;
+        const warnings = await app.checkModelsForSave({
+          projectId,
+          id,
+          parameters: changes.parameters,
         });
+        const monitor = await app.patch({ id, projectId, changes, ...monitorWriterOf(actor) });
+        const answer = monitorWire({ app, projectSlug: project.projectSlug, monitor });
+
+        return withModelWarnings({ answer, warnings });
       })
 
       // Enabling or disabling changes the monitor that already exists — an `:update`.

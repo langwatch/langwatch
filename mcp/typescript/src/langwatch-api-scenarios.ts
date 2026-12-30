@@ -1,9 +1,10 @@
 import { makeRequest } from "./langwatch-api.ts";
 import type { ScenarioFieldValues } from "./schemas/suite-fields.ts";
+import type { ModelWarnings } from "./tools/model-warnings.ts";
 
 // --- Scenario types ---
 
-export interface ScenarioSummary {
+export interface ScenarioSummary extends ModelWarnings {
   id: string;
   name: string;
   situation: string;

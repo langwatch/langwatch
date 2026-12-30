@@ -61862,6 +61862,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -63332,6 +63366,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -123781,6 +123849,40 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -126262,6 +126364,40 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -132855,6 +132991,40 @@
                     },
                     "platformUrl": {
                       "type": "string"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -136061,6 +136231,40 @@
                     },
                     "platformUrl": {
                       "type": "string"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -137382,6 +137586,40 @@
                         "remoteConfigData"
                       ],
                       "additionalProperties": false
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -138989,6 +139227,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -139814,6 +140086,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -140328,6 +140634,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [

@@ -1,8 +1,9 @@
 import { makeRequest } from "./langwatch-api.ts";
+import type { ModelWarnings } from "./tools/model-warnings.ts";
 
 // --- Evaluator types ---
 
-export interface EvaluatorSummary {
+export interface EvaluatorSummary extends ModelWarnings {
   id: string;
   projectId: string;
   name: string;

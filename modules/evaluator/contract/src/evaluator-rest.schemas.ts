@@ -1,3 +1,4 @@
+import { modelSaveWarningsField } from "@langwatch/model-provider-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -76,6 +77,17 @@ const evaluatorWireSchemaDefinition = z.object({
 });
 export interface EvaluatorWireSchema extends Named<typeof evaluatorWireSchemaDefinition> {}
 export const evaluatorWireSchema: EvaluatorWireSchema = evaluatorWireSchemaDefinition;
+
+const savedEvaluatorWireSchemaDefinition = z.object({
+  ...evaluatorWireSchema.shape,
+  warnings: modelSaveWarningsField,
+});
+export interface SavedEvaluatorWireSchema extends Named<
+  typeof savedEvaluatorWireSchemaDefinition
+> {}
+/** What a create or an update answers: the saved item, and what to know of its model. */
+export const savedEvaluatorWireSchema: SavedEvaluatorWireSchema =
+  savedEvaluatorWireSchemaDefinition;
 
 const evaluatorIdParamsSchemaDefinition = z.object({
   id: z.string().min(1).describe("The evaluator id."),

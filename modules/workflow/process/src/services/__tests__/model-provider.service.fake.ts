@@ -79,6 +79,9 @@ export class TestModelProviderService implements ModelProviderApi {
   assertEvaluatorModelEnabled(): Promise<void> {
     return Promise.resolve();
   }
+  checkModelsForSave(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
   prepareEvaluatorModelEnv(): Promise<{
     env: Record<string, string>;
     headers: Record<string, string>;

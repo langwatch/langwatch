@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from ..models.post_api_monitors_response_201_end_rule_type_0 import PostApiMonitorsResponse201EndRuleType0
     from ..models.post_api_monitors_response_201_match_plan_type_0 import PostApiMonitorsResponse201MatchPlanType0
     from ..models.post_api_monitors_response_201_schedule_type_0 import PostApiMonitorsResponse201ScheduleType0
+    from ..models.post_api_monitors_response_201_warnings_item import PostApiMonitorsResponse201WarningsItem
 
 
 T = TypeVar("T", bound="PostApiMonitorsResponse201")
@@ -57,6 +58,8 @@ class PostApiMonitorsResponse201:
             still spent after this time stops it again.
         match_plan (None | PostApiMonitorsResponse201MatchPlanType0 | Unset): Which conditions run on the arriving trace
             and which need the conversation or the window.
+        warnings (list[PostApiMonitorsResponse201WarningsItem] | Unset): Present when the model just saved shuts down
+            within 30 days.
     """
 
     id: str
@@ -87,6 +90,7 @@ class PostApiMonitorsResponse201:
     daily_cap_usd: float | None | Unset = UNSET
     capped_until: None | str | Unset = UNSET
     match_plan: None | PostApiMonitorsResponse201MatchPlanType0 | Unset = UNSET
+    warnings: list[PostApiMonitorsResponse201WarningsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.post_api_monitors_response_201_end_rule_type_0 import PostApiMonitorsResponse201EndRuleType0
@@ -191,6 +195,13 @@ class PostApiMonitorsResponse201:
         else:
             match_plan = self.match_plan
 
+        warnings: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.warnings, Unset):
+            warnings = []
+            for warnings_item_data in self.warnings:
+                warnings_item = warnings_item_data.to_dict()
+                warnings.append(warnings_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -232,6 +243,8 @@ class PostApiMonitorsResponse201:
             field_dict["cappedUntil"] = capped_until
         if match_plan is not UNSET:
             field_dict["matchPlan"] = match_plan
+        if warnings is not UNSET:
+            field_dict["warnings"] = warnings
 
         return field_dict
 
@@ -240,6 +253,7 @@ class PostApiMonitorsResponse201:
         from ..models.post_api_monitors_response_201_end_rule_type_0 import PostApiMonitorsResponse201EndRuleType0
         from ..models.post_api_monitors_response_201_match_plan_type_0 import PostApiMonitorsResponse201MatchPlanType0
         from ..models.post_api_monitors_response_201_schedule_type_0 import PostApiMonitorsResponse201ScheduleType0
+        from ..models.post_api_monitors_response_201_warnings_item import PostApiMonitorsResponse201WarningsItem
 
         d = dict(src_dict)
         id = d.pop("id")
@@ -411,6 +425,15 @@ class PostApiMonitorsResponse201:
 
         match_plan = _parse_match_plan(d.pop("matchPlan", UNSET))
 
+        _warnings = d.pop("warnings", UNSET)
+        warnings: list[PostApiMonitorsResponse201WarningsItem] | Unset = UNSET
+        if _warnings is not UNSET:
+            warnings = []
+            for warnings_item_data in _warnings:
+                warnings_item = PostApiMonitorsResponse201WarningsItem.from_dict(warnings_item_data)
+
+                warnings.append(warnings_item)
+
         post_api_monitors_response_201 = cls(
             id=id,
             name=name,
@@ -440,6 +463,7 @@ class PostApiMonitorsResponse201:
             daily_cap_usd=daily_cap_usd,
             capped_until=capped_until,
             match_plan=match_plan,
+            warnings=warnings,
         )
 
         return post_api_monitors_response_201

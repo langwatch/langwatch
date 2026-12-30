@@ -9,7 +9,7 @@ import { describe, it, expect } from "vitest";
 import { isOutputAware, registerOutputOptions, emitsResult } from "../output";
 import { installOutputHarness } from "./output-harness";
 
-const { logged } = installOutputHarness();
+const { logged, warned } = installOutputHarness();
 
 /** A program shaped like the real one: positional options, globals registered. */
 const buildProgram = (register: (program: Command) => void): Command => {
@@ -81,6 +81,31 @@ describe("emitsResult", () => {
         { name: "first", "config.evaluatorType": "llm" },
         { name: "second", "config.evaluatorType": "regex" },
       ]);
+    });
+  });
+
+  describe("when the saved item warns about its model", () => {
+    const message = "GPT-6 Luna shuts down on 14 January 2027. Pick another model before then.";
+    const data = { id: "a1", warnings: [{ code: "model_shutting_down", message }] };
+    const program = () =>
+      buildProgram((p) => {
+        emitsResult(p.command("create"), () => ({ data, table: () => console.log("SAVED") }));
+      });
+
+    /** @scenario "The CLI prints the warning of a save" */
+    it("prints it on stderr for a person", async () => {
+      await program().parseAsync(["create"], { from: "user" });
+
+      expect(logged).toEqual(["SAVED"]);
+      expect(warned).toEqual([`Warning: ${message}\n`]);
+    });
+
+    /** @scenario "The CLI prints the warning of a save" */
+    it("leaves it in the output for a machine", async () => {
+      await program().parseAsync(["create", "-o", "json"], { from: "user" });
+
+      expect(JSON.parse(logged[0]!)).toEqual(data);
+      expect(warned).toEqual([]);
     });
   });
 

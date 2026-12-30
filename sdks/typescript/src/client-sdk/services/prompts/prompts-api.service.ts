@@ -43,6 +43,7 @@ const syncResultSchema = z.object({
     })
     .passthrough()
     .optional(),
+  warnings: z.array(z.object({ message: z.string() }).passthrough()).optional(),
 });
 
 export type AssignTagResult = NonNullable<
@@ -63,6 +64,8 @@ export interface SyncResult {
     remoteConfigData: ConfigData;
     remoteParameters?: RuntimeParameters;
   };
+  /** What the save warned about, such as that the provider shuts the model down soon. */
+  warnings?: { message: string }[];
 }
 
 /**
@@ -462,6 +465,7 @@ export class PromptsApiService {
       action: parsed.data.action,
       prompt: parsed.data.prompt as SyncResult["prompt"],
       conflictInfo: parsed.data.conflictInfo as SyncResult["conflictInfo"],
+      ...(parsed.data.warnings ? { warnings: parsed.data.warnings } : {}),
     };
   }
 }

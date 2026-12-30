@@ -2176,6 +2176,16 @@ const presentations = {
       return `Pick a different default model for ${featureDisplayName} in your project's model settings.`;
     },
   },
+  model_shut_down: {
+    title: "This model was shut down",
+    describe: (error) => {
+      const model = str(error, "model", "The model");
+      const replacement = str(error, "replacement", "");
+      return `${model} no longer answers at its provider. ${
+        replacement ? `Pick another model, for example ${replacement}.` : "Pick another model."
+      }`;
+    },
+  },
   model_provider_disabled: {
     title: "This model provider is turned off",
     describe: () =>

@@ -96,6 +96,8 @@ import {
   type PrivateModelEndpointUnbindInput,
   type PrivateModelEndpointUpdateInput,
   type StaffPrivateModelEndpoint,
+  type ModelSaveWarning,
+  type ModelsToSave,
 } from "@langwatch/model-provider-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
@@ -176,6 +178,7 @@ import { ModelProviderLangevalsExecutionService } from "../services/model-provid
 import { ModelProviderOpsFactsService } from "../services/model-provider-ops-facts.service.ts";
 import { ModelProviderPlatformSpendHandOffService } from "../services/model-provider-platform-spend-hand-off.service.ts";
 import { ModelProviderPlaygroundService } from "../services/model-provider-playground.service.ts";
+import { ModelProviderSaveCheckService } from "../services/model-provider-save-check.service.ts";
 import { ModelProviderStructuredGenerationService } from "../services/model-provider-structured-generation.service.ts";
 import { ModelProviderTextGenerationService } from "../services/model-provider-text-generation.service.ts";
 import { ModelProviderUsageMeteringService } from "../services/model-provider-usage-metering.service.ts";
@@ -552,6 +555,7 @@ export class ModelProviderModule implements ModelProviderApi {
   #vertexDropWarned = false;
   readonly #playground: ModelProviderPlaygroundService;
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
+  readonly #saveCheck: ModelProviderSaveCheckService;
   readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #judgeStructured: ModelProviderJudgeStructuredService;
@@ -670,6 +674,7 @@ export class ModelProviderModule implements ModelProviderApi {
       modelProviders: this,
       environment,
     });
+    this.#saveCheck = ModelProviderSaveCheckService.create({ modelProviders: this });
     const metering = ModelProviderUsageMeteringService.create({
       spend: infrastructure.spend,
       handOff: this.#platformSpendHandOff,
@@ -776,6 +781,10 @@ export class ModelProviderModule implements ModelProviderApi {
 
   assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void> {
     return this.#evaluatorModelEnv.assertEnabled(input);
+  }
+
+  checkModelsForSave(input: ModelsToSave): Promise<ModelSaveWarning[]> {
+    return this.#saveCheck.check(input);
   }
 
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown> {

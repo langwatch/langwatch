@@ -22,7 +22,11 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
-import { DEFAULT_MODEL, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  DEFAULT_MODEL,
+  ModelProviderApi,
+  type ModelSaveWarning,
+} from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import { PresenceApi } from "@langwatch/presence-contract";
 import type { FeatureSetup } from "@langwatch/process";
@@ -145,6 +149,7 @@ import {
   ScenarioBatchStoppedError,
   scenarioConfig,
   type ScenarioServerConfig,
+  type ScenarioModelCheck,
 } from "@langwatch/scenario-contract";
 import { SecretApi } from "@langwatch/secret-contract";
 import { credentialsSecret, nlpInternalSecret, sessionSecret } from "@langwatch/secrets";
@@ -249,6 +254,8 @@ interface ScenarioAppDependencies {
   connectedTargets: ConnectedTargetService;
   /** What a run's target agent declares, read before its parameters resolve. */
   targetAgents: Pick<AgentApi, "getReferenceStates">;
+  /** Checks the judge and simulator models a public door saves. */
+  modelProviders: Pick<ModelProviderApi, "checkModelsForSave">;
   /** The platform's own links, in the interface the project's release flag names. */
   platformLinks: ScenarioPlatformLinkService;
   /** The runs and batches a simulation produced, as the run drawer and the public API read them. */
@@ -471,6 +478,7 @@ export class ScenarioModule implements ScenarioApi {
         modelProviders: setup.dependencies.modelProviders,
         timeoutMs: setup.config.generateTimeoutMs,
       }),
+      modelProviders: peers.modelProviders,
       judgePreviewChat: JudgePreviewChatService.create({
         judges: peers.judges,
         availability: judgePreviewAvailability,
@@ -777,6 +785,14 @@ export class ScenarioModule implements ScenarioApi {
    * than in each door because "who last touched this" is a property of the act, not of the
    * transport it arrived over.
    */
+  async checkModelsForSave(input: ScenarioModelCheck): Promise<ModelSaveWarning[]> {
+    const { projectId, saved } = input;
+    const models = [input.simulatorModel, input.judgeModel].flatMap((model) => model ?? []);
+    if (models.length === 0) return [];
+    const savedModels = [saved?.simulatorModel, saved?.judgeModel].flatMap((model) => model ?? []);
+    return this.#dependencies.modelProviders.checkModelsForSave({ projectId, models, savedModels });
+  }
+
   async create(
     input: Omit<ScenarioCreateInput, "lastUpdatedById">,
     by: ScenarioCaller,

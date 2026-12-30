@@ -6,6 +6,7 @@ import { Option, type Command } from "commander";
  */
 import type * as yaml from "js-yaml";
 
+import { printModelWarnings } from "./modelWarnings";
 import { setOutputFormat } from "./outputScope";
 import { parsePositiveIntOrNull } from "./positiveInt";
 
@@ -454,6 +455,7 @@ export const emitsResult = <Args extends unknown[]>(
     const resolved = resolveActionOutputOptions(actionCommand);
     if (resolved.format === "table") {
       result.table();
+      printModelWarnings(result.data);
       return;
     }
     const out = projectResult(

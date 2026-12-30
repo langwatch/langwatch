@@ -2,7 +2,7 @@ import { type AuthzPermission, PermissionDeniedError } from "@langwatch/authoriz
 import { AuthzApi } from "@langwatch/authz-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommands } from "@langwatch/eventing";
-import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { ModelProviderApi, type ModelSaveWarning } from "@langwatch/model-provider-contract";
 /**
  * The prompt library's application: what its doors call.
  */
@@ -40,6 +40,7 @@ import {
   type PromptUsageCount,
   promptConfig,
   type PromptServerConfig,
+  type PromptModelCheck,
 } from "@langwatch/prompt-contract";
 import { nowInstant } from "@langwatch/time";
 import { WorkflowApi } from "@langwatch/workflow-contract";
@@ -114,6 +115,8 @@ type PromptAppDependencies = Readonly<{
   prompts: PromptService;
   projects: ProjectApi;
   permissions: AuthzApi | null;
+  /** Absent only on the read-only twin, which saves nothing. */
+  modelProviders: Pick<ModelProviderApi, "checkModelsForSave"> | null;
   members: PromptInfrastructure;
   library: PromptLibraryService;
   tagCatalogue: PromptTagCatalogueService;
@@ -204,6 +207,7 @@ export class PromptModule implements PromptApi {
       prompts,
       projects: dependencies.projects,
       permissions: dependencies.permissions,
+      modelProviders: dependencies.modelProviders,
       execution: PromptExecutionService.create({
         workflow: dependencies.workflow,
         authz: dependencies.permissions,
@@ -237,6 +241,7 @@ export class PromptModule implements PromptApi {
       prompts: input.prompts,
       projects: input.projects,
       permissions: null,
+      modelProviders: null,
       execution: null,
       members: {
         prompts: input.prompts,
@@ -961,6 +966,20 @@ export class PromptModule implements PromptApi {
     organizationId: string;
   }): Promise<VersionedPrompt> {
     return this.#dependencies.library.getByAddress(input);
+  }
+
+  async checkModelsForSave(input: PromptModelCheck): Promise<ModelSaveWarning[]> {
+    const { projectId, organizationId, idOrHandle, model } = input;
+    if (!model) return [];
+    const { modelProviders } = this.#dependencies;
+    if (!modelProviders) {
+      throw new Error("The prompt reader holds no model provider peer on this process");
+    }
+    const saved = idOrHandle
+      ? await this.findByIdOrHandle({ idOrHandle, projectId, organizationId })
+      : null;
+    const savedModels = saved ? [saved.model] : [];
+    return modelProviders.checkModelsForSave({ projectId, models: [model], savedModels });
   }
 
   async createWithTags(

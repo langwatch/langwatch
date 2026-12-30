@@ -1,3 +1,4 @@
+import type { ModelSaveWarning } from "@langwatch/model-provider-contract";
 import { moduleApi } from "@langwatch/module";
 import type { z } from "zod";
 
@@ -66,6 +67,15 @@ export interface PromptUsageCount {
   readonly prompts: number;
   readonly firstPromptAt?: number;
 }
+
+/** The model a save names, and the prompt it goes to. */
+export type PromptModelCheck = Readonly<{
+  projectId: string;
+  organizationId: string;
+  /** The prompt an update or a sync writes; absent on a create. */
+  idOrHandle?: string;
+  model?: string;
+}>;
 
 /** Callable prompt operations shared by process peers after composition. */
 export interface PromptApi {
@@ -231,6 +241,11 @@ export interface PromptApi {
     projectId: string;
     organizationId: string;
   }): Promise<VersionedPrompt>;
+  /**
+   * Checks the models a save through a public door names for the first time.
+   * @throws ModelShutDownError when a model's provider already shut it down.
+   */
+  checkModelsForSave(input: PromptModelCheck): Promise<ModelSaveWarning[]>;
   createWithTags(
     input: CreatePromptCommand & { organizationId: string; tags?: string[] },
   ): Promise<ApiResponsePrompt>;

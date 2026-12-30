@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The scenario application: what every scenario door calls, and what peer features such as Suite reach it by.
 
-Peers call these through the token, declared at `../contract/src/scenario.api.ts:280`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/scenario.api.ts:290`; nothing else in this package is public.
 
 #### `generateScenario`
 
@@ -210,6 +210,14 @@ The same read, archived rows included; a miss is `found: false`, not a refusal.
 
 ```typescript
 readByIdIncludingArchived(input: ScenarioIdInput): Promise<ScenarioLookup>;
+```
+
+#### `checkModelsForSave`
+
+Checks the models a save through a public door names for the first time.
+
+```typescript
+checkModelsForSave(input: ScenarioModelCheck): Promise<ModelSaveWarning[]>;
 ```
 
 #### `create`
@@ -566,13 +574,13 @@ Permission `scenarios:create`. Declared at `src/transport/scenario-agent-test.re
 Answers at `/api/v1/agents/:id/test`.
 
 ```typescript
-// Params: agentTestRestParamsSchema, ../contract/src/scenario-rest.schemas.ts:315
+// Params: agentTestRestParamsSchema, ../contract/src/scenario-rest.schemas.ts:326
 interface Params {
   id: string;
 }
-// Body: testAgentBodySchema, ../contract/src/scenario-rest.schemas.ts:320
+// Body: testAgentBodySchema, ../contract/src/scenario-rest.schemas.ts:331
 type Body = Record<string, unknown>;
-// Response: agentTestRunResponseSchema, ../contract/src/scenario-rest.schemas.ts:331
+// Response: agentTestRunResponseSchema, ../contract/src/scenario-rest.schemas.ts:342
 interface Response {
   scenarioRunId: string;
   batchRunId: string;
@@ -829,7 +837,7 @@ type Response = unknown;
 
 |             |                                            |
 | ----------- | ------------------------------------------ |
-| Declared at | `src/transport/scenario.rest.ts:134`       |
+| Declared at | `src/transport/scenario.rest.ts:155`       |
 | Base URL    | `/api/scenarios`, twin `/api/v1/scenarios` |
 | Addressing  | dated                                      |
 | Credential  | project                                    |
@@ -839,24 +847,24 @@ type Response = unknown;
 
 Get all scenarios for a project
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:139`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:160`.
 
 Answers at `/api/scenarios`, `/api/v1/scenarios`; also, undocumented, `/api/scenarios/2026-08-07`, `/api/v1/scenarios/2026-08-07`, `/api/scenarios/latest`, `/api/v1/scenarios/latest`.
 
 ```typescript
-// Response: z.array(scenarioRestResponseWithPlatformUrlSchema) (inline, src/transport/scenario.rest.ts:141)
+// Response: z.array(scenarioRestResponseWithPlatformUrlSchema) (inline, src/transport/scenario.rest.ts:162)
 ```
 
 #### `GET /:id` · `getApiScenariosById`
 
 Get a specific scenario by ID
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:160`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:181`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
 ```typescript
-// Params: scenarioRestIdParamsSchema, ../contract/src/scenario-rest.schemas.ts:290
+// Params: scenarioRestIdParamsSchema, ../contract/src/scenario-rest.schemas.ts:301
 interface Params {
   id: string;
 }
@@ -867,54 +875,54 @@ type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ..
 
 Create a new scenario
 
-Permission `scenarios:create`. Declared at `src/transport/scenario.rest.ts:184`.
+Permission `scenarios:create`. Declared at `src/transport/scenario.rest.ts:205`.
 
 Answers at `/api/scenarios`, `/api/v1/scenarios`; also, undocumented, `/api/scenarios/2026-08-07`, `/api/v1/scenarios/2026-08-07`, `/api/scenarios/latest`, `/api/v1/scenarios/latest`.
 
 ```typescript
-type Body = z.infer<typeof scenarioRestCreateSchema>; // ../contract/src/scenario-rest.schemas.ts:251
-type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:114
+type Body = z.infer<typeof scenarioRestCreateSchema>; // ../contract/src/scenario-rest.schemas.ts:262
+type Response = z.infer<typeof savedScenarioRestResponseSchema>; // ../contract/src/scenario-rest.schemas.ts:125
 ```
 
 #### `PUT /:id` · `putApiScenariosById`
 
 Update an existing scenario
 
-Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:240`.
+Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:264`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:290
-type Body = z.infer<typeof scenarioRestUpdateSchema>; // ../contract/src/scenario-rest.schemas.ts:283
-type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:114
+type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:301
+type Body = z.infer<typeof scenarioRestUpdateSchema>; // ../contract/src/scenario-rest.schemas.ts:294
+type Response = z.infer<typeof savedScenarioRestResponseSchema>; // ../contract/src/scenario-rest.schemas.ts:125
 ```
 
 #### `PATCH /:id` · `patchApiScenariosById`
 
 Update an existing scenario
 
-Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:272`.
+Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:299`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:290
-type Body = z.infer<typeof scenarioRestUpdateSchema>; // ../contract/src/scenario-rest.schemas.ts:283
-type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ../contract/src/scenario-rest.schemas.ts:114
+type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:301
+type Body = z.infer<typeof scenarioRestUpdateSchema>; // ../contract/src/scenario-rest.schemas.ts:294
+type Response = z.infer<typeof savedScenarioRestResponseSchema>; // ../contract/src/scenario-rest.schemas.ts:125
 ```
 
 #### `DELETE /:id` · `deleteApiScenariosById`
 
 Archive (soft-delete) a scenario
 
-Permission `scenarios:manage`. Declared at `src/transport/scenario.rest.ts:307`.
+Permission `scenarios:manage`. Declared at `src/transport/scenario.rest.ts:337`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:290
-// Response: scenarioRestArchivedSchema, ../contract/src/scenario-rest.schemas.ts:305
+type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:301
+// Response: scenarioRestArchivedSchema, ../contract/src/scenario-rest.schemas.ts:316
 interface Response {
   id: string;
   archived: boolean;
@@ -925,18 +933,18 @@ interface Response {
 
 List the saved versions of a scenario, newest first. A scenario saved before versions were recorded closes its history with a synthesized Created entry.
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:333`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:363`.
 
 Answers at `/api/scenarios/:id/versions`, `/api/v1/scenarios/:id/versions`; also, undocumented, `/api/scenarios/2026-08-07/:id/versions`, `/api/v1/scenarios/2026-08-07/:id/versions`, `/api/scenarios/latest/:id/versions`, `/api/v1/scenarios/latest/:id/versions`.
 
 ```typescript
-type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:290
-// Query: scenarioRestListVersionsQuerySchema, ../contract/src/scenario-rest.schemas.ts:198
+type Params = z.infer<typeof scenarioRestIdParamsSchema>; // ../contract/src/scenario-rest.schemas.ts:301
+// Query: scenarioRestListVersionsQuerySchema, ../contract/src/scenario-rest.schemas.ts:209
 interface Query {
   limit?: number;
   cursor?: number;
 }
-// Response: scenarioRestVersionListResponseSchema, ../contract/src/scenario-rest.schemas.ts:155
+// Response: scenarioRestVersionListResponseSchema, ../contract/src/scenario-rest.schemas.ts:166
 interface Response {
   versions: {
     version: number;
@@ -955,17 +963,17 @@ interface Response {
 
 Get one saved version of a scenario, with the name, situation, criteria, labels and parameters as that version saved them.
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:371`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:401`.
 
 Answers at `/api/scenarios/:id/versions/:version`, `/api/v1/scenarios/:id/versions/:version`; also, undocumented, `/api/scenarios/2026-08-07/:id/versions/:version`, `/api/v1/scenarios/2026-08-07/:id/versions/:version`, `/api/scenarios/latest/:id/versions/:version`, `/api/v1/scenarios/latest/:id/versions/:version`.
 
 ```typescript
-// Params: scenarioRestIdVersionParamsSchema, ../contract/src/scenario-rest.schemas.ts:299
+// Params: scenarioRestIdVersionParamsSchema, ../contract/src/scenario-rest.schemas.ts:310
 interface Params {
   id: string;
   version: number;
 }
-type Response = z.infer<typeof scenarioRestVersionDetailResponseSchema>; // ../contract/src/scenario-rest.schemas.ts:183
+type Response = z.infer<typeof scenarioRestVersionDetailResponseSchema>; // ../contract/src/scenario-rest.schemas.ts:194
 ```
 
 ### `createSimulationRunsRest`
@@ -1542,9 +1550,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                                  | Environment variable                      | Declared at                              |
 | ------ | ----------------------------------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:304`            |
-| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:305`            |
-| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:307`            |
+| secret | `voiceSessionSigning`                                 | `CREDENTIALS_SECRET`                      | `src/app/scenario.app.ts:311`            |
+| secret | `voiceSessionSigningFallback`                         | `NEXTAUTH_SECRET`                         | `src/app/scenario.app.ts:312`            |
+| secret | `nlpInternal`                                         | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/scenario.app.ts:314`            |
 | config | `langwatchEndpoint`                                   | `LANGWATCH_ENDPOINT`                      | `../contract/src/scenario.config.ts:96`  |
 | config | `voicePublicBaseUrl`                                  | `VOICE_PUBLIC_BASE_URL`                   | `../contract/src/scenario.config.ts:98`  |
 | config | `voiceTunnel`                                         | `VOICE_TUNNEL`                            | `../contract/src/scenario.config.ts:100` |

@@ -254,7 +254,9 @@ export function createMonitorTestApp(
       users: input.users ?? createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
       analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
-      modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
+      modelProviders:
+        input.modelProviders ??
+        createApiFixture<ModelProviderApi>({ checkModelsForSave: async () => [] }),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
         getPiiCheckTerms: async () => ({

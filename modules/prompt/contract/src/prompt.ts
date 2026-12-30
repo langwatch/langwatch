@@ -1,3 +1,4 @@
+import { modelSaveWarningsField } from "@langwatch/model-provider-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -235,6 +236,7 @@ const promptSyncResultSchemaDefinition = z
       })
       .strict()
       .optional(),
+    warnings: modelSaveWarningsField,
   })
   .strict();
 export interface PromptSyncResultSchema extends Named<typeof promptSyncResultSchemaDefinition> {}

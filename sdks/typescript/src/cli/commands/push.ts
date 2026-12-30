@@ -20,6 +20,7 @@ import type { PromptsConfig, PromptsLock, SyncResult } from "../types";
 import { resolveCredentials } from "../utils/apiKey";
 import { FileManager } from "../utils/fileManager";
 import { ensureProjectInitialized } from "../utils/init";
+import { printModelWarnings } from "../utils/modelWarnings";
 import { createSpinner } from "../utils/spinner";
 
 // Handle conflict resolution - show diff and ask user to choose
@@ -272,6 +273,15 @@ const pushLocalPrompt = async ({
     localVersion: currentVersion,
     commitMessage: `Synced from local file: ${path.basename(filePath)}`,
   });
+
+  const { warnings = [] } = syncResult;
+  if (warnings.length > 0) {
+    pushSpinner.stop();
+    printModelWarnings({
+      warnings: warnings.map(({ message }) => ({ message: `${promptName}: ${message}` })),
+    });
+    pushSpinner.start();
+  }
 
   const relativePath = path.relative(process.cwd(), filePath);
 

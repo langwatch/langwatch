@@ -55,6 +55,42 @@ describe("pushPrompts", () => {
     vi.clearAllMocks();
   });
 
+  describe("when the save warns about the prompt's model", () => {
+    /** @scenario The CLI prints the warning of a save */
+    it("prints the warning with the prompt's name on stderr", async () => {
+      const message = "GPT-6 Luna shuts down on 14 January 2027. Pick another model before then.";
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
+        model: "openai/gpt-6-luna",
+        messages: [{ role: "system", content: "test" }],
+        parameters: {},
+      });
+      mockSync.mockResolvedValue({
+        action: "created",
+        prompt: { version: 1, versionId: "v1" },
+        warnings: [{ message }],
+      });
+      const result: SyncResult = {
+        fetched: [],
+        pushed: [],
+        unchanged: [],
+        cleaned: [],
+        errors: [],
+      };
+
+      await pushPrompts({
+        config: { prompts: { tone: "file:prompts/tone.prompt.yaml" } },
+        lock: { lockfileVersion: 1, prompts: {} },
+        promptsApiService,
+        result,
+      });
+
+      expect(stderr).toHaveBeenCalledWith(`Warning: tone: ${message}\n`);
+      expect(result.pushed).toEqual([{ name: "tone", version: 1 }]);
+      stderr.mockRestore();
+    });
+  });
+
   describe("when local config has response_format with schema", () => {
     it("sends outputs with json_schema type (response_format derived server-side)", async () => {
       const responseSchema = {

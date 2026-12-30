@@ -14,6 +14,7 @@ import {
   monitorRunLines,
   variableNames,
 } from "./format-monitor.ts";
+import { modelWarningLines } from "./model-warnings.ts";
 
 export type MonitorToolResult = {
   content: { type: "text"; text: string }[];
@@ -194,6 +195,7 @@ export async function handleCreateMonitor(params: CreateMonitorParams): Promise<
           ]
         : []),
       `To be told when it fails, call platform_create_trigger with monitorId "${monitor.id}" and query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '${monitor.id}' AND Passed = 0".`,
+      ...modelWarningLines(monitor),
     ].join("\n"),
   );
 }

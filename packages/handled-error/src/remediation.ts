@@ -1196,6 +1196,15 @@ const registry = {
     docsPath: "/platform/model-providers",
   },
 
+  model_shut_down: {
+    tips: [
+      "meta.replacement is a model to use instead, by the id a save takes; it is absent when no single model fits",
+      "Only a new model is refused: a save that keeps the model an item already has goes through",
+      "If your own endpoint still serves the model, set that endpoint's address on the provider or add the model as a custom model, then save again",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
   model_input_unsupported: {
     tips: [
       "meta.kinds names the media the message carried (image, audio) that the model in meta.model does not read",

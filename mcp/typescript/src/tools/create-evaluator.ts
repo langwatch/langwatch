@@ -3,6 +3,7 @@ import {
   createEvaluator as apiCreateEvaluator,
   getEvaluatorType,
 } from "../langwatch-api-evaluators.ts";
+import { modelWarningLines } from "./model-warnings.ts";
 
 /**
  * Handles the platform_create_evaluator MCP tool: creates an evaluator
@@ -31,6 +32,8 @@ export async function handleCreateEvaluator(params: {
   if (Array.isArray(result.fields) && result.fields.length > 0) {
     lines.push(`**Input Fields**: ${result.fields.map((f) => f.identifier).join(", ")}`);
   }
+
+  lines.push(...modelWarningLines(result));
 
   return lines.join("\n");
 }
