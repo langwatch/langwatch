@@ -1,0 +1,75 @@
+---
+title: Docker Agent Integration
+sidebarTitle: Docker Agent
+description: Send Docker Agent traces to LangWatch with its built-in OpenTelemetry export to see agent runs, model calls and tool calls.
+keywords: docker agent, cagent, docker, opentelemetry, otlp, langwatch, tracing, observability
+---
+
+[Docker Agent](https://docs.docker.com/ai/docker-agent/) runs AI agents that you describe in a YAML file. It has a built-in OpenTelemetry exporter, so you send its traces to LangWatch with environment variables and the `--otel` flag.
+
+## Prerequisites
+
+- [Docker Agent installed](https://docs.docker.com/ai/docker-agent/getting-started/installation/)
+- An API key for your model provider
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
+## Setup
+
+<Steps>
+<Step title="Write an agent file">
+  Skip this step if you already have one.
+
+```yaml agent.yaml
+agents:
+  root:
+    model: openai/gpt-6-luna
+    description: A helpful assistant
+    instruction: You are a helpful assistant.
+```
+
+</Step>
+
+<Step title="Set the environment variables">
+  Use the base endpoint. Docker Agent adds `/v1/traces` to it.
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://app.langwatch.ai/api/otel"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${LANGWATCH_API_KEY}"
+```
+
+</Step>
+
+<Step title="Turn on message content">
+  Docker Agent leaves prompts and responses out of its traces by default. Set this variable to see them in LangWatch:
+
+```bash
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
+```
+
+  <Warning>
+    Messages can hold personal data and secrets. Leave the variable unset to keep prompts and responses out.
+  </Warning>
+</Step>
+
+<Step title="Run the agent with tracing on">
+
+```bash
+docker agent run agent.yaml --otel
+```
+
+</Step>
+</Steps>
+
+## Check it worked
+
+Send the agent a message. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the run, its model calls and its tool calls.
+
+If no trace appears, run the agent with `--otel --debug` and read the debug log, which is `~/.cagent/cagent.debug.log` by default.
+
+## Related
+
+- [OpenTelemetry Integration Guide](/integration/opentelemetry/guide) - The endpoint and headers for any OpenTelemetry exporter
+- [API Keys](/platform/api-keys) - Create a key and choose what it can reach

@@ -569,6 +569,7 @@
               "integration/python/integrations/crew-ai",
               "integration/python/integrations/autogen",
               "integration/python/integrations/ag2",
+              "integration/docker-agent",
               "integration/python/integrations/semantic-kernel",
               "integration/java/integrations/spring-ai",
               "integration/python/integrations/promptflow",
