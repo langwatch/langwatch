@@ -58,6 +58,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	inputs.DocumentedCommands = append(inputs.DocumentedCommands, commands...)
 	inputs.DocumentedTools = append(inputs.DocumentedTools, tools...)
+	inputs.AppLinks, err = LoadAppLinks(*root, AppLinkRoots)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
 
 	// Non-nil so -json renders no findings as [] rather than null.
 	findings := docsscan.Check(inputs)
@@ -76,7 +81,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if len(findings) == 0 {
 		fmt.Fprintf(
 			stdout,
-			"%s is sound: %d pages, %d navigation entries, %d redirects, release %s, %d documented commands and %d code names held against the CLI and the MCP server.\n",
+			"%s is sound: %d pages, %d navigation entries, %d redirects, release %s, %d documented commands and %d code names held against the CLI and the MCP server, %d docs links in the product resolved.\n",
 			*docsDir,
 			len(inputs.ContentPages),
 			len(inputs.NavPages),
@@ -84,6 +89,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			inputs.ChartVersion,
 			len(inputs.DocumentedCommands),
 			len(inputs.DocumentedTools),
+			len(inputs.AppLinks),
 		)
 		return 0
 	}

@@ -52,8 +52,8 @@ describe.skipIf(!scratchClickHouseUrl)("repairing every migrated table", () => {
         query: `INSERT INTO ${table} (TenantId, _retention_days) VALUES ('${PROJECT}', 49)`,
       });
     }
-    // The repair refuses to start without the part log, which a new server only makes on a flush.
-    await stored.flushPartLogs();
+    // A fresh server has no system.part_log until its first flush, and the repair reads it.
+    await client.command({ query: "SYSTEM FLUSH LOGS" });
   }, 240_000);
 
   afterAll(async () => {

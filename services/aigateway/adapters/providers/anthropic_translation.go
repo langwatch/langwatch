@@ -269,7 +269,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 	return &domain.Response{
 		Body:       body,
 		StatusCode: http.StatusOK,
-		Usage:      extractResponsesUsage(resp),
+		Usage:      extractResponsesUsage(resp, webSearchStepsOf(cred.ProviderID)),
 	}, nil
 }
 
@@ -357,12 +357,13 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	return &anthropicTranslatedStreamIterator{
-		ch:         ch,
-		bfCtx:      bfCtx,
-		framer:     newAnthropicStreamFramer("", modelForClient(req, model)),
-		logger:     r.logger,
-		gemini:     isGemini(cred, model),
-		wantsUsage: provider == bfschemas.Bedrock,
+		ch:          ch,
+		bfCtx:       bfCtx,
+		framer:      newAnthropicStreamFramer("", modelForClient(req, model)),
+		logger:      r.logger,
+		gemini:      isGemini(cred, model),
+		wantsUsage:  provider == bfschemas.Bedrock,
+		searchSteps: webSearchStepsOf(cred.ProviderID),
 	}, nil
 }
 

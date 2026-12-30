@@ -75358,6 +75358,10 @@ When deep detection does not run, LangWatch applies the Essential level and mark
 
 Where the LangWatch PII Redaction Model does not run, Strict finds names and places with a rule-based check inside LangWatch. A self-hosted operator can send that text to [Presidio](/self-hosting/security#pii-redaction) instead. It does not hide names in every script, for example Hebrew, Japanese, Korean or Thai, and the model finds more. A name inside a file name, a path, a handle or an id can stay.
 
+So can a surname no list holds with no first name, initials or title before it, and a place that is also an ordinary word, such as Reading, unless it is the whole value of a field such as `city`. A place of several words, such as Buenos Aires, can stay wholly or in part in a sentence, and a place in small letters can stay even in such a field.
+
+In text written in capitals, a surname no list holds, such as HOLLISTER, and a surname that is also an everyday word, such as DOE or SNOW, can stay, even after a first name, and the first name can stay with it. A word that can also be a name or a place, such as GRACE, WILL or US, can be hidden.
+
 Under Strict this check also hides a passport, driving licence, identity card, medical record, customer, employee, policy, claim or licence plate number and a SWIFT code, each only straight after the words or the attribute name that name it, as `[PERSONAL_ID_NUMBER]`. The same check hides an IBAN written in groups, and a Dutch citizen service number near a word such as "BSN". [What the rule-based check covers](/self-hosting/security#pii-redaction).
 
 The `customer_id` of a trace, in its metadata or as an attribute of its own, stays readable, since traces are grouped by it.
@@ -75805,6 +75809,8 @@ Secret fields you leave out keep their stored value while the endpoint stays the
 In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without one, or with an empty value, keeps the stored value of the header with the same `key`, or of the header named in `storedKey` when you rename it. An entry without a value that matches no stored header is refused with `model_provider_header_value_required`. Sending `extraHeaders` replaces the list, so a stored header you leave out is removed.
 
 A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
+
+For Vertex AI, enter the service account key again when you change the location or the project. A save that leaves both as they were keeps the key. The location has to be a Google Cloud location, such as `us-central1`, `global` or `eu`.
 
 ## Custom models
 
@@ -89230,6 +89236,11 @@ LangWatch includes a built-in PII redaction pipeline step that automatically det
   - It misses many names written in small letters, and can hide words that are not names
   - It does not hide a name used as a JSON key, such as `{"Julia Brandt": 4}`
   - A name inside a file name, a path, a handle or an id can stay, such as `reports/julia_brandt.pdf` or `@julia-b`
+  - A surname no list holds is hidden after a first name, initials or a short title, such as "J. R. Hollister" or "Mr Hollister". It can stay when it stands alone, or after one letter and a full stop that open a line or follow a word such as "Option", as in a list of options
+  - Countries and the largest cities written with a capital, such as Paris or Tokyo, are hidden wherever they stand. A listed place that is also an ordinary word, such as Reading, can stay in a sentence and is hidden when it is the whole value of a field such as `city` or `country`
+  - A place no list holds can stay, even in such a field, and so can a place in small letters, such as "reading". A listed place of several words, such as "Buenos Aires" or "Czech Republic", can stay wholly or in part in a sentence; as the whole value of such a field it is hidden. A place of several words no list holds, such as "Great Britain", can stay even there
+  - In text written in capitals, such as a system prompt line, an error message or SQL, ordinary words such as TO, IN and FROM stay
+  - In text written in capitals, a surname no list holds, such as HOLLISTER, and a surname that is also an everyday word, such as DOE, SNOW or DO, can stay, even after a first name; in "JOHN SNOW CALLED" the whole name stays. A word that can also be a name or a place, such as GRACE, WILL, HALL, MARK, GREEN or US, can be hidden
 - Presidio fallback: the `ops_pii_presidio_fallback_enabled` flag, off by default, sends that text to Presidio in your LangEvals over HTTP instead, where Presidio is set up. If Presidio fails and Google credentials are set, the text goes to Google DLP. Without them, or with `LANGWATCH_DISABLE_GOOGLE_DLP=true`, the batch fails; it does not go back to the rule-based check
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
