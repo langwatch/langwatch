@@ -123,6 +123,7 @@ function wholeNamesIn({
   const rows = fullNamesIn({
     tokens,
     isIntroduced: (at) => !isAfterThingName({ tokens, at }) && isIntroduced({ tokens, at }),
+    isLabelled: (at) => isAfterNameLabel({ tokens, at }),
   });
   return rows.flatMap(({ first, last }) => {
     const { start = 0 } = tokens[first] ?? {};
@@ -144,10 +145,36 @@ const THINGS: ReadonlySet<string> = new Set(
   ),
 );
 
-function isAfterThingName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+function isAfterThingName({
+  tokens,
+  at,
+  things = THINGS,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+  things?: ReadonlySet<string>;
+}): boolean {
   const [thing, name] = [tokens[at - 2], tokens[at - 1]];
   if (!thing || name?.lower !== "name" || !/^[ _-]$/.test(name.gap)) return false;
-  return THINGS.has(thing.lower);
+  return things.has(thing.lower);
+}
+
+/** What a "name" can be of in a form label, where its value is no person's name. */
+const THING_NAMES: ReadonlySet<string> = new Set(
+  [
+    ...THINGS,
+    "product company organisation organization org business brand model class function test variable field column",
+  ]
+    .join(" ")
+    .split(" "),
+);
+
+/** Whether a word is the value of a form label for a person, such as "NAME: JOHN DOE". */
+function isAfterNameLabel({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const [label, gap] = [tokens[at - 1], tokens[at]?.gap ?? ""];
+  if (!label || label.cue !== "named") return false;
+  if (!/^[*_]*[ \t]{0,2}[:=][*_]*[ \t]{0,2}$/.test(gap)) return false;
+  return !isAfterThingName({ tokens, at, things: THING_NAMES });
 }
 
 /** Whether a place is inside a JSON key, or in the value of one that names a model or a tool. */

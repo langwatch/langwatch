@@ -207,6 +207,14 @@ Feature: Finding names and places inside the process
     And so is a name or a place beside such a word, such as "TO DENVER", or of several words, such as "LAS VEGAS"
 
   @unit
+  Scenario: A name after a label for a person is hidden whole
+    Given a label such as "NAME:", "SURNAME:" or "PATIENT:" before a name in capitals whose surname is an everyday word or an abbreviation
+    When the process looks for names and places
+    Then the whole name is one finding, a person, such as "NAME: JOHN DOE"
+    And no word after the name is taken for part of it, such as "DOB" in "NAME: JOHN DOE, DOB 1980"
+    And ordinary words in capitals stay readable, such as "FIELD" in a sentence about form fields
+
+  @unit
   Scenario: A surname after initials or a title is found with them
     Given initials or a title such as "Mr." before a capitalised word that is no ordinary word, such as "J. R. Hollister"
     When the process looks for names and places

@@ -330,6 +330,34 @@ describe("given text in capitals, initials and the best known places", () => {
     expect(hidden(text)).toBe(expected);
   });
 
+  /** @scenario "A name after a label for a person is hidden whole" */
+  it.each([
+    ["NAME: JOHN DOE", "NAME: [PERSON]"],
+    ["PATIENT: JANE DOE", "PATIENT: [PERSON]"],
+    ["NAME: J. DOE", "NAME: [PERSON]"],
+    ["NAME: JOHN VAN DER BERG", "NAME: [PERSON]"],
+    ["NAME: JOHN DOE, DOB 1980", "NAME: [PERSON], DOB 1980"],
+    ["SURNAME: DOE", "SURNAME: [PERSON]"],
+    ["NAME: John Doe", "NAME: [PERSON]"],
+  ])("hides the whole name after a label in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "A name after a label for a person is hidden whole" */
+  it.each(["NAME: FIELD", "What is the FIELD in this form?", "Fill in the FIELD below"])(
+    "keeps the ordinary word after a name label or in a sentence in %s",
+    (text) => {
+      expect(hidden(text)).toBe(text);
+    },
+  );
+
+  /** @scenario "A name after a label for a person is hidden whole" */
+  it("reads a long text of labelled names no slower than any text", () => {
+    const plain = quickestReadOf("Julia Brandt from Rotterdam called about her order. ");
+
+    expect(quickestReadOf("NAME: JOHN DOE. ")).toBeLessThan(12 * plain);
+  });
+
   /** @scenario "Ordinary words in capitals stay readable" */
   it("hides the middle letter of a name in capitals with it", () => {
     expect(hidden("JOHN A SMITH")).toMatch(/^\[[A-Z]+\]$/);
