@@ -104,22 +104,38 @@ func (c stepCommand) runs(script string) bool {
 }
 
 // valueOptions take the next word as their value, which is no file the run is narrowed to. An
-// option that narrows it to a folder, such as --dir, is left out.
+// option that narrows it to a folder or files, such as --dir or --exclude, is left out.
 var valueOptions = []string{
-	"--config", "-c", "--outputFile", "--reporter", "--coverage", "--exclude", "--bail", "--retry",
+	"--config", "-c", "--outputFile", "--reporter", "--coverage", "--bail", "--retry",
 	"--maxWorkers", "--pool", "--environment", "--mode", "--testTimeout", "--hookTimeout", "--filter", "-F",
 }
 
+// booleanOptions take no value, so the word after one can still be a file filter.
+var booleanOptions = []string{"--coverage.enabled"}
+
 // namesFiles is whether a run's arguments narrow it to a file or folder: a word that is neither an
 // option nor an option's value. After an option not in valueOptions, only a path is taken for one.
+// Redirections are skipped, targets included, because words after one still reach the command.
 func namesFiles(arguments []string) bool {
 	previous := ""
-	for _, word := range arguments {
+	for i := 0; i < len(arguments); i++ {
+		word := arguments[i]
+		if word == "|" || word == "|&" {
+			return false
+		}
+		if consumesNext, redirect := redirection(word); redirect {
+			if consumesNext && i+1 < len(arguments) {
+				i++
+			}
+			continue
+		}
+		name, _, _ := strings.Cut(word, "=")
+		if name == "--exclude" {
+			return true
+		}
 		option := previous
 		previous = word
 		switch {
-		case word == "|" || strings.Contains(word, ">"):
-			return false
 		case strings.HasPrefix(word, "-"), strings.HasPrefix(word, "$"):
 			continue
 		case takesValue(option):
@@ -134,11 +150,34 @@ func namesFiles(arguments []string) bool {
 	return false
 }
 
+// redirection says whether a word is a shell redirection and, unless its target is attached or is
+// a file descriptor such as in 2>&1, whether the next word is that target.
+func redirection(word string) (consumesNext, ok bool) {
+	at := strings.IndexAny(word, "<>")
+	if at < 0 {
+		return false, false
+	}
+	if prefix := word[:at]; prefix != "" && prefix != "&" && strings.Trim(prefix, "0123456789") != "" {
+		return false, false
+	}
+	rest := word[at:]
+	switch {
+	case strings.HasPrefix(rest, ">>"), strings.HasPrefix(rest, "<<"):
+		rest = rest[2:]
+	case strings.HasPrefix(rest, ">&"), strings.HasPrefix(rest, "<&"):
+		return rest[2:] == "", true
+	default:
+		rest = rest[1:]
+	}
+	return rest == "", true
+}
+
 // takesValue is whether the option's value is the next word. A dotted option, such as
-// --outputFile.json, takes one as its parent does; bare --coverage takes none.
+// --outputFile.json or --coverage.provider, takes one as its parent does; bare --coverage and
+// boolean options such as --coverage.enabled take none.
 func takesValue(option string) bool {
 	name, _, dotted := strings.Cut(option, ".")
-	if strings.Contains(option, "=") || (name == "--coverage" && !dotted) {
+	if strings.Contains(option, "=") || (name == "--coverage" && !dotted) || slices.Contains(booleanOptions, option) {
 		return false
 	}
 	return slices.Contains(valueOptions, name)

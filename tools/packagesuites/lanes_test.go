@@ -192,6 +192,21 @@ func TestUnrunElsewhereWantsAStepOfThePackageItself(t *testing.T) {
 		"a file after coverage":    {job("", "pnpm --filter @fix/a exec vitest run --coverage src/x.test.ts"), false},
 		"its output in a file":     {job("", "pnpm --filter @fix/a test 2>&1 | tee out/a.log"), true},
 		"only one folder":          {job("", "pnpm --filter @fix/a exec vitest run --dir src/unit"), false},
+		"a file excluded by an option": {
+			job("", "pnpm --filter @fix/a test --exclude '**/*.integration.test.ts'"), false,
+		},
+		"a file after a redirection": {
+			job("", "pnpm --filter @fix/a test > out/a.log src/x.test.ts"), false,
+		},
+		"a plain redirection": {
+			job("", "pnpm --filter @fix/a test > out/a.log"), true,
+		},
+		"a file after coverage enabled": {
+			job("", "pnpm --filter @fix/a exec vitest run --coverage.enabled src/x.test.ts"), false,
+		},
+		"a coverage provider": {
+			job("", "pnpm --filter @fix/a exec vitest run --coverage.provider v8"), true,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, projects := workspace(t, map[string]string{
