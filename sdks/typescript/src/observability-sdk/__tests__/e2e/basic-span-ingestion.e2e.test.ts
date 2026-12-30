@@ -14,6 +14,7 @@ import {
   getTraceIdFromSpan,
   expectSpanAttribute,
   expectSpanAttributeWithTrace,
+  expectTraceMetadata,
 } from "./e2e-utils";
 
 describe("Basic Span Ingestion E2E", () => {
@@ -54,8 +55,14 @@ describe("Basic Span Ingestion E2E", () => {
         span.setStatus({ code: SpanStatusCode.OK });
       });
 
-      // Verify trace ingestion
-      const trace = await expectTraceToBeIngested(setup.client, traceId!, 1);
+      // Verify trace ingestion, then wait for the metadata, which is written after the span
+      const ingested = await expectTraceToBeIngested(setup.client, traceId!, 1);
+      const metadata = await expectTraceMetadata({
+        client: setup.client,
+        traceId: traceId!,
+        key: "customer_id",
+      });
+      const trace = { ...ingested, metadata };
       const span = trace.spans?.[0];
 
       expect(span).toBeTruthy();
