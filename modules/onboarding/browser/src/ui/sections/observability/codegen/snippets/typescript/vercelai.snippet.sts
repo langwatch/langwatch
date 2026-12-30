@@ -1,5 +1,5 @@
 import { setupObservability } from "langwatch/observability/node"; // +
-import { generateText, registerTelemetry } from "ai";
+import { generateText, registerTelemetry } from "ai"; // +
 import { OpenTelemetry } from "@ai-sdk/otel"; // +
 import { openai } from "@ai-sdk/openai";
 

@@ -214,7 +214,7 @@ describe("OTel GenAI Semantic Conventions v1.38.0", () => {
       });
     });
 
-    describe("when gen_ai.response.time_to_first_chunk is negative and the client key is valid", () => {
+    describe("when only the client time to first chunk is valid", () => {
       /** @scenario "AI SDK 7's time to first chunk becomes the time to first token" */
       it("falls back to gen_ai.client.operation.time_to_first_chunk", () => {
         const result = canonicalisation.canonicalizeSpanAttributes({

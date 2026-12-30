@@ -27,4 +27,12 @@ describe("given a conversation that speaks of a tool", () => {
       true,
     );
   });
+
+  /** @scenario "A step that only mentions a tool still shows its text" */
+  it.each(["metadata", "langwatch.metadata", "ai.telemetry.metadata", "ai.settings.context"])(
+    "takes no tool named in custom metadata under %s",
+    (record) => {
+      expect(declaresToolStep({ [`${record}.tool_name`]: "search" })).toBe(false);
+    },
+  );
 });

@@ -206,9 +206,8 @@ export class GenAiSpanService {
     if (canFillTimeToFirstToken) {
       attrs.delete(timeToFirstChunkKey);
       ctx.setAttr(ATTR_KEYS.GEN_AI_SERVER_TIME_TO_FIRST_TOKEN, timeToFirstChunkSeconds * 1000);
-      ctx.recordRule(
-        `${GEN_AI_RULE_PREFIX}:${useResponseKey ? "response" : "client.operation"}.time_to_first_chunk`,
-      );
+      const source = useResponseKey ? "response" : "client.operation";
+      ctx.recordRule(`${GEN_AI_RULE_PREFIX}:${source}.time_to_first_chunk`);
     }
   }
 

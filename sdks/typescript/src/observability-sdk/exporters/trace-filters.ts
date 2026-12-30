@@ -124,7 +124,8 @@ export function valueMatches(value: string, rule: Match): boolean {
 
 /**
  * Checks if a span is from the Vercel AI SDK (scope name 'ai' or 'gen_ai', case-insensitive).
- * AI SDK 6 and earlier emit 'ai'; `@ai-sdk/otel` (AI SDK 7) emits 'gen_ai'.
+ * AI SDK 6 and earlier emit 'ai'; `@ai-sdk/otel` (AI SDK 7) emits 'gen_ai', the generic GenAI
+ * scope name, so another library's spans under 'gen_ai' pass too.
  * @param span - Span to check
  */
 export function isVercelAiSpan(span: ReadableSpan): boolean {
