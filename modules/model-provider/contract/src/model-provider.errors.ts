@@ -917,6 +917,8 @@ export class AiCallFailedError extends HandledError {
   readonly model: string | undefined;
   /** What the call cost when the model answered and the answer was refused; for our own books. */
   readonly costUsd: number | undefined;
+  /** The HTTP status the provider answered; for the log, never for the customer. */
+  readonly providerStatus: number | undefined;
 
   constructor({
     featureKey,
@@ -926,6 +928,7 @@ export class AiCallFailedError extends HandledError {
     retryable = true,
     model,
     costUsd,
+    providerStatus,
     reasons,
   }: {
     featureKey: string;
@@ -936,6 +939,7 @@ export class AiCallFailedError extends HandledError {
     retryable?: boolean;
     model?: string;
     costUsd?: number;
+    providerStatus?: number;
     /** The wrapped failure, so a handled cause keeps its code on the chain. */
     reasons?: readonly Error[];
   }) {
@@ -957,6 +961,7 @@ export class AiCallFailedError extends HandledError {
     this.#originalErrorMessage = originalErrorMessage;
     this.model = model;
     this.costUsd = costUsd;
+    this.providerStatus = providerStatus;
   }
 
   /**

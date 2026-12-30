@@ -42,7 +42,9 @@ export type EvaluationRetiredEvaluatorDeps = Readonly<{
    * Whether the project has the new editor, and whether it can call the model a check was saved
    * with. A process without it reads the editor as off.
    */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "isOn" | "assertModelEnabled"> | undefined;
+  llmJudge?:
+    | Pick<EvaluationLlmJudgeService, "isOn" | "assertModelEnabled" | "isLangevalsAzure">
+    | undefined;
   /** Which keys a check that called Azure Content Safety or OpenAI's moderation API has. */
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   /**
@@ -143,12 +145,13 @@ export class EvaluationRetiredEvaluatorService {
     return evaluator.envVars.every((name) => Boolean(env[name]));
   }
 
-  /** The judge a run is answered by; none for an evaluator that still answers itself. */
+  /** The judge a run is answered by; none for one that still answers itself, as on Azure. */
   async judgesOf(input: {
     projectId: string;
     evaluatorType: string;
     settings: Record<string, unknown> | null | undefined;
   }): Promise<(RetiredRunJudge | RagasJudge)[]> {
+    if (await this.deps.llmJudge?.isLangevalsAzure(input)) return [];
     const asked = ragasJudgesOf(input);
     return asked.length > 0 ? asked : this.retiredJudgesOf(input);
   }

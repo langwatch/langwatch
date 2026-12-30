@@ -104,6 +104,7 @@ function buildService() {
       isOn: async () => false,
       judgeHere: async () => ({ kind: "elsewhere" }),
       assertModelEnabled: async () => undefined,
+      isLangevalsAzure: async () => false,
       judge: async ({ data }) => {
         judged.push(data);
         return { status: "processed", score: 1, passed: true };

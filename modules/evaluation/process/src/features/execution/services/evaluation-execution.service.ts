@@ -16,6 +16,7 @@ import {
   type CodeEvaluatorConfig,
   type EvaluatorApi,
   type EvaluatorTypes,
+  findEvaluatorDefinitions,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
   isExactCheckType,
@@ -112,7 +113,10 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled" | "isOn">;
+  llmJudge?: Pick<
+    EvaluationLlmJudgeService,
+    "judgeHere" | "judge" | "assertModelEnabled" | "isOn" | "isLangevalsAzure"
+  >;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
@@ -437,7 +441,8 @@ export class EvaluationExecutionService {
     });
   }
 
-  private runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
+  private async runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    if (await this.isAzureOnLangevals(run)) return this.runEvaluator(run);
     return this.modelJudges.answer({ run, runEvaluator: (params) => this.runEvaluator(params) });
   }
 
@@ -448,11 +453,19 @@ export class EvaluationExecutionService {
       return this.customEvaluations.run({ ...params, data: data.data });
     }
 
+    const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
+    const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
+    const check = { data: data.data, settings, droppedCategories };
+    const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
+    const [definition] = findEvaluatorDefinitions(evaluatorType);
+    if (definition && (await this.isAzureOnLangevals(params))) {
+      return this.langevalsRun.run({ ...run, evaluatorType, evaluator: definition });
+    }
+
     const builtInType = evaluatorType as EvaluatorTypes;
     const evaluator = AVAILABLE_EVALUATORS[builtInType];
     if (!evaluator) throw new EvaluatorNotFoundError(evaluatorType);
 
-    const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
     if (here?.kind === "judged") return here.result;
 
@@ -463,13 +476,10 @@ export class EvaluationExecutionService {
     }
 
     const isQueued = params.monitor?.queued === true;
-    const check = { data: data.data, settings, droppedCategories };
     if (isNativeEvaluatorType(builtInType)) {
       return this.nativeRun.run({ ...check, builtInType });
     }
 
-    const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
-    const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
     if (isComparisonEvaluator(builtInType)) {
       return this.deps.comparisons.run({ ...run, evaluatorType: builtInType, isQueued });
     }
@@ -480,5 +490,11 @@ export class EvaluationExecutionService {
       return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });
     }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
+  }
+
+  /** Whether langevals answers the run because its model is on Azure (ADR-292). */
+  private async isAzureOnLangevals({ data, monitor, ...run }: RunEvaluationParams) {
+    if (data.type !== "default" || !this.deps.llmJudge) return false;
+    return this.deps.llmJudge.isLangevalsAzure({ ...run, engine: monitor?.engine });
   }
 }

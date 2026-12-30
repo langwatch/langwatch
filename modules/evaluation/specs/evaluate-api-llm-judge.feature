@@ -29,6 +29,36 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a comparison is called over the evaluate API
     Then the comparison judge answers it, and langevals is not called
 
+  # --- Azure, until the NLP service sends what langevals sends (ADR-292) ---
+
+  @unit
+  Scenario: A check on an Azure model is still answered by langevals
+    Given a project with release_online_evaluations_editor off
+    And a check whose model is on Azure, behind a gateway with its own API version and headers
+    When an LLM judge, a comparison, a RAGAS check or a retired check of langevals runs
+    Then langevals is asked with the check's own type, data and settings, and the provider's settings
+    And no judge is asked in the app
+
+  @unit
+  Scenario: A check on Azure runs the same for an online evaluation and a draft
+    Given a project with release_online_evaluations_editor off and a judge on an Azure model
+    When it runs as an online evaluation, over the evaluate API and as a draft
+    Then langevals is asked each time
+    And a retired check is prepared with its own settings, not those of the judge it became
+
+  @unit
+  Scenario: A check langevals cannot answer the same way is judged in the app
+    When a judge runs on Vertex or OpenAI
+    Or a judge runs on Azure with the editor on
+    Or a judge on Azure has several messages, examples, files, conditions or a setting langevals does not know
+    Then it is asked through judgeStructured and langevals is never called
+
+  @unit
+  Scenario: A check on Azure is judged in the app where no langevals is set up
+    Given a server that names no langevals service
+    When a judge on an Azure model runs as an evaluation or a guardrail
+    Then it is asked through judgeStructured and langevals is never called
+
   # --- What the caller reads ---
 
   @unit

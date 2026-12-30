@@ -1,11 +1,11 @@
-import {
-  type AVAILABLE_EVALUATORS,
-  type EvaluatorApi,
-  type EvaluatorTypes,
-  type SingleEvaluationResult,
+import type {
+  EvaluatorApi,
+  EvaluatorDefinition,
+  SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 
+import { langevalsSettingsOf } from "../../../rules/evaluation-langevals-azure.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
 
@@ -36,8 +36,8 @@ export class EvaluationLangevalsRunService {
     onlineEvaluation,
   }: {
     projectId: string;
-    evaluatorType: EvaluatorTypes;
-    evaluator: (typeof AVAILABLE_EVALUATORS)[EvaluatorTypes];
+    evaluatorType: string;
+    evaluator: EvaluatorDefinition;
     data: Record<string, unknown>;
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
@@ -55,7 +55,7 @@ export class EvaluationLangevalsRunService {
     const result = await this.deps.langevalsClient.evaluate({
       evaluatorType,
       data,
-      settings: settings ?? {},
+      settings: langevalsSettingsOf({ evaluatorType, settings }),
       env,
       headers,
       idempotencyKey,

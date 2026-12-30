@@ -1,0 +1,335 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
+ */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import type { LangevalsEvaluateParams } from "../../../evaluators/services/langevals-evaluator.service.ts";
+import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
+import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../evaluation-retired-evaluator.service.ts";
+
+type RunInput = Parameters<EvaluationExecutionService["executeForData"]>[0];
+
+const MODEL = "azure/gpt-5-mini";
+const PROMPT = "Return false when the output is rude";
+const DATA = { input: "Hello", output: "Go away", contexts: ["Be kind"] };
+/** An Azure provider behind an API gateway, with a version and a header of its own. */
+const GATEWAY = {
+  env: {
+    X_LITELLM_model: MODEL,
+    X_LITELLM_api_base: "https://gateway.acme.test/azure",
+    X_LITELLM_use_azure_gateway: "true",
+    X_LITELLM_api_version: "2024-10-21",
+    X_LITELLM_extra_headers: '{"x-team":"support"}',
+  },
+  headers: { "x-langwatch-private-endpoints": "signed" },
+};
+const PASS_FAIL: EvaluatorEngine = { kind: "llm_judge", resultType: "pass_fail" };
+
+type Setup = { isEditorOn?: boolean; hasLangevals?: boolean; env?: Record<string, string> };
+
+function setup({ isEditorOn = false, hasLangevals = true, env = GATEWAY.env }: Setup = {}) {
+  const langevals: LangevalsEvaluateParams[] = [];
+  const asked: (string | undefined)[] = [];
+  const compared: string[] = [];
+  const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
+  const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
+  const models = createApiFixture<ModelProviderApi>({
+    assertEvaluatorModelEnabled: async () => {},
+    judgeStructured: async ({ model }) => {
+      asked.push(model);
+      throw new Error("judged in the app");
+    },
+  });
+  const llmJudge = EvaluationLlmJudgeService.create({
+    models,
+    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
+    projects,
+    evaluators,
+    media: judgeFiles(),
+    hasLangevals,
+  });
+  const modelEnvResolver = { resolveForEvaluator: async () => ({ ...GATEWAY, env }) };
+  const judgeModels = {
+    decisionModels: createApiFixture<ModelProviderApi>(),
+    projectModels: { findModelToCall: async () => null },
+    isSaas: true,
+    modelEnvResolver,
+    llmJudge,
+  };
+  const service = EvaluationExecutionService.create({
+    ...judgeModels,
+    comparisons: {
+      run: async ({ evaluatorType }) => {
+        compared.push(evaluatorType);
+        return { status: "processed", details: "compared in the app" };
+      },
+    },
+    traces: createApiFixture(),
+    runs: { findTraceEvaluations: async () => [] },
+    authz: createApiFixture(),
+    spanDigest: createApiFixture(),
+    langevalsClient: {
+      evaluate: async (params) => {
+        langevals.push(params);
+        return { status: "processed", passed: true, details: "langevals" };
+      },
+    },
+    evaluators,
+    workflowExecutor: createApiFixture(),
+    judges: createApiFixture(),
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects,
+    privacy: createApiFixture<DataPrivacyApi>(),
+    media: judgeFiles(),
+  });
+  const run = (input: Partial<RunInput> = {}) =>
+    service.executeForData({
+      projectId: "project-1",
+      evaluatorType: "langevals/llm_boolean",
+      data: { type: "default", data: DATA },
+      settings: { model: MODEL, prompt: PROMPT },
+      ...input,
+    });
+  return {
+    run,
+    langevals,
+    asked,
+    compared,
+    retired: EvaluationRetiredEvaluatorService.create(judgeModels),
+  };
+}
+
+const monitor = (engine: EvaluatorEngine) => ({
+  id: "monitor-1",
+  isGuardrail: false,
+  isThreadLevel: false,
+  engine,
+});
+
+describe("a check whose model is on Azure", () => {
+  describe("given a project with release_online_evaluations_editor off", () => {
+    /** @scenario "A check on an Azure model is still answered by langevals" */
+    it.each([
+      "langevals/llm_boolean",
+      "langevals/llm_score",
+      "langevals/llm_category",
+      "langevals/select_best_compare",
+      "langevals/pairwise_compare",
+      "langevals/off_topic",
+      "langevals/competitor_llm",
+      "langevals/competitor_llm_function_call",
+      "langevals/llm_answer_match",
+      "langevals/query_resolution",
+      "langevals/sentiment",
+      "ragas/faithfulness",
+      "ragas/response_context_precision",
+      "ragas/response_context_recall",
+      "ragas/response_relevancy",
+      "ragas/factual_correctness",
+      "ragas/rubrics_based_scoring",
+      "ragas/sql_query_equivalence",
+      "ragas/summarization_score",
+    ])("asks langevals for %s with the provider's own settings", async (evaluatorType) => {
+      const { run, langevals, asked, compared } = setup();
+      const settings = { model: MODEL, prompt: PROMPT };
+
+      const result = await run({ evaluatorType, settings });
+
+      expect(langevals).toEqual([
+        expect.objectContaining({ evaluatorType, data: DATA, settings, ...GATEWAY }),
+      ]);
+      expect(result).toEqual({ status: "processed", passed: true, details: "langevals" });
+      expect([...asked, ...compared]).toEqual([]);
+    });
+
+    /** @scenario "A check on an Azure model is still answered by langevals" */
+    it.each([
+      { address: "a plain resource", base: "https://acme.openai.azure.com" },
+      {
+        address: "a full deployment",
+        base: "https://acme.openai.azure.com/openai/deployments/judge/chat/completions",
+      },
+      { address: "a regional host", base: "https://eastus.api.cognitive.microsoft.com" },
+    ])("sends the address of $address as it is saved", async ({ base }) => {
+      const env = {
+        X_LITELLM_model: MODEL,
+        X_LITELLM_api_base: base,
+        X_LITELLM_api_version: "2024-10-21",
+      };
+      const { run, langevals, asked } = setup({ env });
+
+      await run();
+
+      expect(langevals).toEqual([expect.objectContaining({ env })]);
+      expect(asked).toEqual([]);
+    });
+
+    it("sends a prompt that names another field as it is written", async () => {
+      const { run, langevals } = setup();
+      const settings = { model: MODEL, prompt: "Compare with {{expected_output}}" };
+
+      await run({ settings });
+
+      expect(langevals[0]?.settings).toEqual(settings);
+    });
+
+    /** @scenario "A check on an Azure model is still answered by langevals" */
+    it("sends a retired check's own settings, never those of the judge it became", async () => {
+      const { run, langevals } = setup();
+      const settings = { model: MODEL, max_tokens: 8192, allowed_topics: [{ topic: "travel" }] };
+
+      await run({ evaluatorType: "langevals/off_topic", settings });
+
+      expect(langevals).toHaveLength(1);
+      expect(langevals[0]).toMatchObject({ evaluatorType: "langevals/off_topic", data: DATA });
+      expect(langevals[0]?.settings).toEqual(settings);
+    });
+
+    it("sends the prompt alone when the judge saved it as its one message", async () => {
+      const { run, langevals } = setup();
+      const messages = [{ role: "system", content: PROMPT }];
+
+      await run({ settings: { model: MODEL, prompt: PROMPT, messages } });
+
+      expect(langevals[0]?.settings).toEqual({ model: MODEL, prompt: PROMPT });
+    });
+
+    it("leaves out a pairwise prompt the comparison cannot fill", async () => {
+      const { run, langevals } = setup();
+      const prompt = "{candidate_a_output} or {candidate_b_output}?";
+
+      await run({
+        evaluatorType: "langevals/select_best_compare",
+        settings: { model: MODEL, prompt },
+      });
+
+      expect(langevals[0]?.settings).toEqual({ model: MODEL });
+    });
+
+    /** @scenario "A check on Azure runs the same for an online evaluation and a draft" */
+    it.each([
+      { from: "an online evaluation", engine: { ...PASS_FAIL }, id: "monitor-1" },
+      { from: "a draft", engine: { ...PASS_FAIL }, id: undefined },
+    ])("asks langevals for $from", async ({ engine, id }) => {
+      const { run, langevals, asked } = setup();
+
+      await run({ monitor: { ...monitor(engine), ...(id ? { id } : {}) } });
+
+      expect(langevals).toHaveLength(1);
+      expect(asked).toEqual([]);
+    });
+
+    /** @scenario "A check on Azure runs the same for an online evaluation and a draft" */
+    it.each(["langevals/off_topic", "ragas/faithfulness"])(
+      "names no judge in place of %s",
+      async (evaluatorType) => {
+        const { retired } = setup();
+        const check = { projectId: "project-1", evaluatorType, settings: { model: MODEL } };
+
+        await expect(retired.judgesOf(check)).resolves.toEqual([]);
+      },
+    );
+  });
+
+  describe("given a check langevals does not answer the same way", () => {
+    const example = {
+      annotationId: "annotation-1",
+      variables: { output: "Go away" },
+      expected: { passed: false },
+      note: "",
+    };
+
+    /** @scenario "A check langevals cannot answer the same way is judged in the app" */
+    it.each<{ name: string; input: Partial<RunInput>; isEditorOn?: boolean }>([
+      { name: "Vertex", input: { settings: { model: "vertex_ai/gemini-3", prompt: PROMPT } } },
+      { name: "OpenAI", input: { settings: { model: "openai/gpt-6-luna", prompt: PROMPT } } },
+      { name: "the editor on", input: {}, isEditorOn: true },
+      {
+        name: "several messages",
+        input: {
+          settings: {
+            model: MODEL,
+            prompt: PROMPT,
+            messages: [
+              { role: "system", content: PROMPT },
+              { role: "user", content: "Judge it" },
+            ],
+          },
+        },
+      },
+      {
+        name: "examples",
+        input: { monitor: monitor({ ...PASS_FAIL, examples: [example] }) },
+      },
+      {
+        name: "list scoring",
+        input: {
+          evaluatorType: "langevals/llm_score",
+          settings: { model: MODEL, prompt: PROMPT, score_from_list: "share" },
+        },
+      },
+      {
+        name: "a prompt condition",
+        input: {
+          settings: { model: MODEL, prompt: "{% if input %}Read {{input}}{% endif %} Be fair" },
+        },
+      },
+      ...[
+        { named_fields_only: true },
+        { over_max_tokens: "skip" },
+        { skip_when_missing: ["output"] },
+      ].map((option) => ({
+        name: `the setting ${Object.keys(option).join()}`,
+        input: { settings: { model: MODEL, prompt: PROMPT, ...option } },
+      })),
+      {
+        name: "a file of the trace",
+        input: {
+          traceMedia: { input: { text: "Hello", files: [{} as never] } },
+        },
+      },
+    ])("never asks langevals for a judge with $name", async ({ input, isEditorOn = false }) => {
+      const { run, langevals } = setup({ isEditorOn });
+
+      await run(input).catch(() => undefined);
+
+      expect(langevals).toEqual([]);
+    });
+
+    /** @scenario "A check on Azure is judged in the app where no langevals is set up" */
+    it.each([
+      { as: "an evaluation", isGuardrail: false },
+      { as: "a guardrail", isGuardrail: true },
+    ])("asks the judge in the app for $as with no langevals", async ({ isGuardrail }) => {
+      const { run, langevals, asked } = setup({ hasLangevals: false });
+
+      await run({ isGuardrail }).catch(() => undefined);
+
+      expect(asked).toEqual([MODEL]);
+      expect(langevals).toEqual([]);
+    });
+
+    it("asks the judge in the app with the editor on", async () => {
+      const { run, asked } = setup({ isEditorOn: true });
+
+      await run().catch(() => undefined);
+
+      expect(asked).toEqual([MODEL]);
+    });
+  });
+});
