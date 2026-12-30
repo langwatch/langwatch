@@ -14,13 +14,18 @@ import { NlpLambdaPlacementService } from "../nlp-lambda-placement.service.ts";
 
 const ACME = "org_acme";
 
-function placements(scopes: Record<string, PrivateEndpointScope>, raw: unknown) {
-  const asked: string[] = [];
+function placements(
+  scopes: Record<string, PrivateEndpointScope>,
+  raw: unknown,
+  { failing = false }: { failing?: boolean } = {},
+) {
+  const asked: { projectId: string; organizationIds?: readonly string[] | undefined }[] = [];
   const service = NlpLambdaPlacementService.create({
     modelProviders: {
-      privateEndpointScopeForProject: ({ projectId }) => {
-        asked.push(projectId);
-        return Promise.resolve(scopes[projectId] ?? { kind: "unbound" });
+      privateEndpointScopeForProject: (input) => {
+        asked.push(input);
+        if (failing) return Promise.reject(new Error("scope read failed"));
+        return Promise.resolve(scopes[input.projectId] ?? { kind: "unbound" });
       },
     },
     networks: readOrganizationNetworks(raw).networks,
@@ -51,6 +56,21 @@ describe("NlpLambdaPlacementService", () => {
       securityGroupIds: ["sg-shared"],
     });
     expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A run whose organization the deployment does not name reads no bindings" */
+  it("asks only about the organizations the deployment names", async () => {
+    const { service, asked } = placements({}, { [ACME]: ["sg-0ac0e0001"] });
+
+    await service.placeFor({ projectId: "project_b" });
+
+    expect(asked).toEqual([{ projectId: "project_b", organizationIds: [ACME] }]);
+  });
+
+  it("fails the run, and names no function, when the scope cannot be read", async () => {
+    const { service } = placements({}, { [ACME]: ["sg-0ac0e0001"] }, { failing: true });
+
+    await expect(service.placeFor({ projectId: "project_a" })).rejects.toThrow("scope read failed");
   });
 
   /** @scenario "Stopping a project's runners covers every function it may run on" */

@@ -90,3 +90,18 @@ Feature: A project's function joins its organization's private endpoint network
     When the call fails
     Then the reason says it could not connect to the private endpoint
     And it names no local proxy address or port
+
+  @unit
+  Scenario: A run whose organization the deployment does not name reads no bindings
+    Given the deployment names organization "org_acme"
+    When a project of another organization starts a run
+    Then the run asks only whether the project belongs to a named organization
+    And no bindings are read for it
+
+  @unit
+  Scenario: A run whose private endpoint scope cannot be read fails
+    Given the deployment names organization "org_acme"
+    And the private endpoint scope of the project cannot be read
+    When the project starts a run
+    Then the run fails
+    And no function is created or moved for it

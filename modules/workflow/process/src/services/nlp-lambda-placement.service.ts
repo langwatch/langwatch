@@ -40,7 +40,10 @@ export class NlpLambdaPlacementService {
     const scope =
       networks.size === 0
         ? { kind: "unbound" as const }
-        : await this.options.modelProviders.privateEndpointScopeForProject({ projectId });
+        : await this.options.modelProviders.privateEndpointScopeForProject({
+            projectId,
+            organizationIds: [...networks.values()].map((network) => network.organizationId),
+          });
     const placed = placeNlpLambda({ projectId, scope, networks, sharedSecurityGroupIds });
     if (placed.problem) {
       this.options.logger?.error(

@@ -102,9 +102,16 @@ export class PrivateModelEndpointService {
   }
 
   /** The organization a project's model calls reach private endpoints for; unbound when none. */
-  async scopeForProject({ projectId }: { projectId: string }): Promise<PrivateEndpointScope> {
+  async scopeForProject({
+    projectId,
+    organizationIds,
+  }: {
+    projectId: string;
+    organizationIds?: readonly string[] | undefined;
+  }): Promise<PrivateEndpointScope> {
     const organizationId = await this.#projects.findOrganizationId(projectId);
     if (!organizationId) return { kind: "unbound" };
+    if (organizationIds && !organizationIds.includes(organizationId)) return { kind: "unbound" };
     const bindings = await this.bindingsForOrganization({ organizationId });
     return bindings.length > 0 ? { kind: "bound", organizationId } : { kind: "unbound" };
   }

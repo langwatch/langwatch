@@ -507,8 +507,14 @@ export interface ModelProviderApi {
   privateEndpointBindingsForProject(input: {
     projectId: string;
   }): Promise<PrivateEndpointBindingWire[]>;
-  /** Whether the project's organization has a bound private endpoint, and which organization. */
-  privateEndpointScopeForProject(input: { projectId: string }): Promise<PrivateEndpointScope>;
+  /**
+   * Whether the project's organization has a bound private endpoint, and which organization.
+   * With `organizationIds`, any other organization is unbound without reading its bindings.
+   */
+  privateEndpointScopeForProject(input: {
+    projectId: string;
+    organizationIds?: readonly string[] | undefined;
+  }): Promise<PrivateEndpointScope>;
   /**
    * A project's bindings for nlpgo (ADR-203), signed for it, plus the project id; valid for
    * `ttlSeconds` (default 15 min). Empty when nothing is bound; throws

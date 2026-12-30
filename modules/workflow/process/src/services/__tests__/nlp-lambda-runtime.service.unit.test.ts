@@ -581,3 +581,21 @@ describe("given a project that moves between organizations", () => {
     );
   });
 });
+
+describe("given a project whose private endpoint scope cannot be read", () => {
+  /** @scenario "A run whose private endpoint scope cannot be read fails" */
+  it("fails the run and creates or moves no function", async () => {
+    const placements = NlpLambdaPlacementService.create({
+      modelProviders: {
+        privateEndpointScopeForProject: () => Promise.reject(new Error("scope read failed")),
+      },
+      networks: readOrganizationNetworks({ org_acme: ["sg-0ac0e0001"] }).networks,
+      sharedSecurityGroupIds: ["sg-shared"],
+    });
+    const resolve = vi.fn();
+    const subject = runtime({ cache: new SharedCache(), resolver: { resolve }, placements });
+
+    await expect(subject.resolveArn(PROJECT)).rejects.toThrow("scope read failed");
+    expect(resolve).not.toHaveBeenCalled();
+  });
+});

@@ -1132,7 +1132,10 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#privateEndpoints.bindingsForProject(input);
   }
 
-  privateEndpointScopeForProject(input: { projectId: string }): Promise<PrivateEndpointScope> {
+  privateEndpointScopeForProject(input: {
+    projectId: string;
+    organizationIds?: readonly string[] | undefined;
+  }): Promise<PrivateEndpointScope> {
     return this.#privateEndpoints.scopeForProject(input);
   }
 

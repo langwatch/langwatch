@@ -98,6 +98,20 @@ describe("PrivateModelEndpointService", () => {
       });
     });
 
+    describe("when the engine asks only about the organizations its deployment names", () => {
+      it("answers unbound for an Acme project when Acme is not named, without reading bindings", async () => {
+        expect(
+          await service.scopeForProject({ projectId: "acme-prod", organizationIds: [RIVAL] }),
+        ).toEqual({ kind: "unbound" });
+      });
+
+      it("names Acme as bound when Acme is named", async () => {
+        expect(
+          await service.scopeForProject({ projectId: "acme-prod", organizationIds: [ACME] }),
+        ).toEqual({ kind: "bound", organizationId: ACME });
+      });
+    });
+
     describe("when the engine asks the same for a project of an organization with no bindings", () => {
       it("answers unbound", async () => {
         expect(await service.scopeForProject({ projectId: "rival-prod" })).toEqual({

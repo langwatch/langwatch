@@ -472,10 +472,10 @@ privateEndpointBindingsForProject(input: { projectId: string; }): Promise<Privat
 
 #### `privateEndpointScopeForProject`
 
-Whether the project's organization has a bound private endpoint, and which organization.
+Whether the project's organization has a bound private endpoint, and which organization. With `organizationIds`, any other organization is unbound without reading its bindings.
 
 ```typescript
-privateEndpointScopeForProject(input: { projectId: string }): Promise<PrivateEndpointScope>;
+privateEndpointScopeForProject(input: { projectId: string; organizationIds?: readonly string[] | undefined; }): Promise<PrivateEndpointScope>;
 ```
 
 #### `privateEndpointsHeadersForProject`
