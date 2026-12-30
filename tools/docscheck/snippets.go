@@ -4,16 +4,21 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 
 	"github.com/langwatch/langwatch/pkg/docsscan"
 )
 
 // SnippetRoots hold the setup examples the app's onboarding shows, the same
-// examples as the integration pages, and the docs snippets pages import.
+// examples as the integration pages.
 var SnippetRoots = []string{
 	"modules/onboarding/browser/src/ui/sections/observability/codegen/snippets",
 	"modules/trace/browser/src/ui/sections/onboarding/observability/codegen/snippets",
-	"docs/snippets",
+}
+
+// snippetRootsWith adds the snippets folder of the docs site at docsDir, which pages import.
+func snippetRootsWith(docsDir string) []string {
+	return append(slices.Clone(SnippetRoots), filepath.Join(docsDir, "snippets"))
 }
 
 // LoadSnippetAuthorizationKeys reads every snippet under roots for

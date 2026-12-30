@@ -112,7 +112,7 @@ func productRoots() map[string]string {
 		}
 		files[dir+"/.keep"] = ""
 	}
-	for _, dir := range SnippetRoots {
+	for _, dir := range snippetRootsWith("docs") {
 		files[dir+"/.keep"] = ""
 	}
 	return files

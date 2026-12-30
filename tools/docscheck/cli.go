@@ -63,7 +63,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	snippetKeys, err := LoadSnippetAuthorizationKeys(*root, SnippetRoots)
+	snippetKeys, err := LoadSnippetAuthorizationKeys(*root, snippetRootsWith(*docsDir))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2

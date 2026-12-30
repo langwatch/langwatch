@@ -1,6 +1,9 @@
 package docscheck
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -34,6 +37,24 @@ func TestRunReportsABareKeyInADocsSnippet(t *testing.T) {
 	code, out := run(root)
 	if code != 1 || !strings.Contains(out, "bare-authorization-key: docs/snippets/shared.mdx:2") {
 		t.Fatalf("Run() = %d, %q; want the docs snippet reported at its own line", code, out)
+	}
+}
+
+// @scenario "An Authorization header that sends a bare key is reported"
+func TestRunReadsTheSnippetsOfTheDocsFolderItIsGiven(t *testing.T) {
+	root := repoWithSurfaces(t, "## A\n")
+	if err := os.Rename(filepath.Join(root, "docs"), filepath.Join(root, "manual")); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, root, map[string]string{
+		"manual/snippets/shared.mdx": "```yaml\nheaders:\n  Authorization: ${LANGWATCH_API_KEY}\n```\n",
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"-root", root, "-docs", "manual"}, &stdout, &stderr)
+	out := stdout.String() + stderr.String()
+	if code != 1 || !strings.Contains(out, "bare-authorization-key: manual/snippets/shared.mdx:3") {
+		t.Fatalf("Run(-docs manual) = %d, %q; want the snippet under manual reported", code, out)
 	}
 }
 
