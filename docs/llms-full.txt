@@ -6478,7 +6478,7 @@ OpenAI shuts down `whisper-1` and the `gpt-4o-transcribe` family on 2027-02-26. 
 
 On OpenAI and Azure OpenAI credentials the gateway does not keep a list of accepted parts. `chunking_strategy`, `include[]`, `timestamp_granularities[]`, `languages[]`, `keywords[]`, `known_speaker_names[]`, `known_speaker_references[]` and any part the provider adds later reach the provider unchanged.
 
-A credential with OpenAI's regional address as its `base_url`, such as `https://eu.api.openai.com/v1`, is an OpenAI credential here. A `base_url` that names your own OpenAI-compatible server follows the rules for other providers.
+A credential with OpenAI's regional address as its `base_url`, such as `https://eu.api.openai.com/v1`, is an OpenAI credential here. It must be `https`, with no port, query or path other than `/v1`. A `base_url` that names your own OpenAI-compatible server, or one served through a private endpoint, follows the rules for other providers.
 
 On other providers the gateway forwards `language`, `prompt`, `response_format`, `temperature`, `include[]` and `timestamp_granularities[]`.
 

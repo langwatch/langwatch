@@ -93,10 +93,10 @@ func (r *BifrostRouter) openAIAudioEndpoint(cred domain.Credential, resource str
 // no path but the version. A port or user info makes it another address.
 func isOpenAIBaseURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.User != nil || strings.ContainsAny(raw, "?#") {
 		return false
 	}
-	if path := strings.TrimSuffix(u.Path, "/"); path != "" && path != "/v1" {
+	if path := strings.TrimSuffix(u.EscapedPath(), "/"); path != "" && path != "/v1" {
 		return false
 	}
 	host := strings.ToLower(u.Host)
