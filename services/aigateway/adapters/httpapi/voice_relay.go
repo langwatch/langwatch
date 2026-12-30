@@ -304,6 +304,7 @@ func openAIRealtimeSocketHandler(deps RouterDeps) http.HandlerFunc {
 		vendorModel := domain.RealtimeWireModel(cred, gjson.GetBytes(ticket.Body, "session.model").String())
 		header := http.Header{}
 		header.Set(domain.RealtimeAuth(cred))
+		domain.SetAzureExtraHeaders(header, cred)
 		socket.relay(voicesession.RelayCall{
 			Ticket:             ticket,
 			Path:               "/v1/realtime",

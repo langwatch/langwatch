@@ -492,6 +492,33 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    describe("when the Azure address answers 404", () => {
+      /** @scenario "A judge whose Azure address answers 404 says what to check" */
+      it("names the endpoint, the deployment name and the API version", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            model: "azure/gpt-6-luna",
+            originalErrorMessage: "Resource not found",
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute({
+          ...judgeRun,
+          settings: { ...judgeRun.settings, model: "azure/gpt-6-luna" },
+        });
+
+        expect(result.error).toMatch(
+          /^Azure OpenAI: Nothing was found at the address .+ endpoint, the deployment name and the API version/,
+        );
+        expect(result.error).not.toContain("://");
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_address_not_found");
+      });
+    });
+
     describe("when the provider's content filter refuses the judged content", () => {
       /** @scenario "The native judge's failure names the provider and what to do" */
       it("records an error naming the provider and the filter, on a queued run too", async () => {

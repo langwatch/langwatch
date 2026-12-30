@@ -15,7 +15,9 @@ import (
 // own, which Claude on Azure and both families on Vertex share.
 func answersInChat(call translatedResponses) bool {
 	switch call.cred.ProviderID {
-	case domain.ProviderAzure, domain.ProviderGemini:
+	case domain.ProviderAzure:
+		return !isClaudeOnAzure(call.cred, call.model)
+	case domain.ProviderGemini:
 		return false
 	case domain.ProviderVertex:
 		return call.provider == bfschemas.Vertex && !bfschemas.IsAnthropicModel(call.model) &&
@@ -111,7 +113,7 @@ func (r *BifrostRouter) dispatchResponsesAsChatStream(ctx context.Context, c cha
 		it.cancel = cancel
 		return it, nil
 	}
-	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, chat)
+	ch, berr := r.streamChat(c.bfCtx, chat, c.call.cred)
 	if berr != nil {
 		return nil, openError(ctx, berr, bifrostResponseHeaders(c.bfCtx))
 	}

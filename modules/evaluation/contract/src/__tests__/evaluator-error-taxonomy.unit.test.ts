@@ -94,6 +94,12 @@ const CASES = [
     "User: arn:aws:iam::1:user/x is not authorized to perform: bedrock:InvokeModel",
     "evaluator_credential_invalid",
   ],
+  ["Resource not found", "evaluator_address_not_found"],
+  ["provider error: Not Found", "evaluator_address_not_found"],
+  [
+    "The API deployment for this resource does not exist. If you created it within the last 5 minutes, wait.",
+    "evaluator_address_not_found",
+  ],
   ["The provided model identifier is invalid.", "evaluator_model_retired"],
   ["model: claude-no-such-model", "evaluator_model_retired"],
   ["Invalid model: mistral-no-such-model", "evaluator_model_retired"],

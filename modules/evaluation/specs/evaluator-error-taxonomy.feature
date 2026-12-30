@@ -32,6 +32,8 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | 400 {"detail":[{"type":"string_type","msg":"Input should be a valid string"}]}                       | evaluator_output_format      |
       | The judge model answered without calling the verdict tool                                            | evaluator_no_verdict         |
       | The security token included in the request is invalid.                                                | evaluator_credential_invalid |
+      | Resource not found                                                                                   | evaluator_address_not_found  |
+      | The API deployment for this resource does not exist. If you created it within the last 5 minutes, wait. | evaluator_address_not_found  |
       | The provided model identifier is invalid.                                                            | evaluator_model_retired      |
       | No provider on this key serves the model "no-such-model"                                             | evaluator_model_disabled     |
       | Your request was flagged as potentially violating our usage policy                                   | evaluator_content_filtered   |
@@ -191,6 +193,14 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     Given an LLM judge whose provider refuses the project's key
     When the judge call fails
     Then the result is an error filed under evaluator_credential_invalid with a reference to the log line
+
+  @unit
+  Scenario: A judge whose Azure address answers 404 says what to check
+    Given an LLM judge on an Azure provider whose endpoint, deployment name or api-version is wrong
+    When Azure or the gateway in front of it answers 404
+    Then the error starts with "Azure OpenAI" and names the endpoint, the deployment name and the API version
+    And it does not say that the model is retired
+    And it names no address
 
   @unit
   Scenario: The native judge's failure names the provider and what to do

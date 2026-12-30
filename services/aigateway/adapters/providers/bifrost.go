@@ -115,6 +115,8 @@ type BifrostRouter struct {
 	ambientAWS bool
 	// allowedBedrockRegions is BifrostOptions.BedrockAllowedRegions.
 	allowedBedrockRegions []string
+	// azureRoutes keeps which route an own Azure address answered on.
+	azureRoutes *azureRouteMemory
 	// privateProxy tunnels calls pinned to a private endpoint (ADR-203);
 	// see private_endpoint_bifrost.go. Shared with the account.
 	privateProxy *privateEndpointProxy
@@ -189,7 +191,6 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 			anthropicCompat:          compatEndpoints,
 			openAIBaseURL:            opts.OpenAIBackendURL,
 			mistralBaseURL:           opts.MistralBackendURL,
-			logger:                   opts.Logger,
 			egressProxy:              egressProxy,
 			privateProxy:             privateProxy,
 			privateEndpointCACertPEM: opts.privateEndpointSeam.caCertPEM,
@@ -243,6 +244,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		ambientAWS:         opts.AllowAmbientBedrockCredentials,
 
 		allowedBedrockRegions: opts.BedrockAllowedRegions,
+		azureRoutes:           newAzureRouteMemory(),
 		privateProxy:          privateProxy,
 		privateClients:        newPrivateEndpointClients(opts.privateEndpointSeam),
 	}, nil
@@ -390,7 +392,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		if responsesNeedTranslation(cred, model) {
 			return r.dispatchResponsesTranslated(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 		}
-		return r.dispatchResponses(ctx, req, r.responsesProvider(cred, provider), model, cred)
+		return r.dispatchNativeResponses(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 	}
 
 	if req.Type == domain.RequestTypeEmbeddings {
@@ -656,7 +658,10 @@ func (r *BifrostRouter) dispatchEmbeddings(
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	resp, berr := r.bf.EmbeddingRequest(bfCtx, bfReq)
+	call := azureDispatch{ctx: bfCtx, cred: cred, op: azureEmbeddingsOp, provider: &bfReq.Provider, model: &bfReq.Model}
+	resp, berr := sendAzure(r, call, func() (*bfschemas.BifrostEmbeddingResponse, *bfschemas.BifrostError) {
+		return r.bf.EmbeddingRequest(bfCtx, bfReq)
+	})
 	if berr != nil {
 		if answer, ok := r.responseFromBifrostError(berr, bfCtx, req.Type); ok {
 			return answer, nil
@@ -852,7 +857,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		if responsesNeedTranslation(cred, model) {
 			return r.dispatchResponsesTranslatedStream(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 		}
-		return r.dispatchResponsesStream(ctx, req, r.responsesProvider(cred, provider), model, cred)
+		return r.dispatchNativeResponsesStream(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 	}
 
 	if req.Type == domain.RequestTypePassthrough {
@@ -916,7 +921,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, stream: true, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
 		return nil, err
 	}
-	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
+	ch, berr := r.streamChat(bfCtx, bfReq, cred)
 	if berr != nil {
 		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
@@ -1561,7 +1566,7 @@ func firstInt(usage gjson.Result, paths ...string) int {
 type credCtxKey struct{}
 
 func withCredential(ctx context.Context, cred domain.Credential) context.Context {
-	return context.WithValue(ctx, credCtxKey{}, cred)
+	return withAzureExtraHeaders(context.WithValue(ctx, credCtxKey{}, cred), cred)
 }
 
 func credentialFromContext(ctx context.Context) domain.Credential {
@@ -1582,16 +1587,6 @@ type account struct {
 	openAIBaseURL string
 	// mistralBaseURL replaces mistralEUBaseURL in tests. Empty in production.
 	mistralBaseURL string
-	// logger is passed to credentialToBifrostKey for the dropped
-	// api_version warning. May be nil.
-	logger *zap.Logger
-	// warnedAzureAPIVersionIDs tracks credential IDs that have already
-	// logged the dropped-api_version warning, so a long-lived account
-	// (dispatched to concurrently by bifrost's worker pool) warns at most
-	// once per credential rather than once per dispatch. Bounded by the
-	// number of distinct Azure credential IDs seen over this process's
-	// lifetime, not by request volume.
-	warnedAzureAPIVersionIDs sync.Map
 	// egressProxy carries every provider connection. Bifrost's own dialer
 	// resolves the host again and always admits loopback; a proxy dial
 	// replaces it, so the egress policy is the only rule (allowlist included).
@@ -1620,27 +1615,8 @@ func (a *account) GetKeysForProvider(ctx context.Context, provider bfschemas.Mod
 			keyProvider = endpoint.baseType
 		}
 	}
-	key := credentialToBifrostKey(cred, keyProvider, a.azureAPIVersionWarnLogger(cred))
+	key := credentialToBifrostKey(cred, keyProvider)
 	return []bfschemas.Key{key}, nil
-}
-
-// azureAPIVersionWarnLogger returns the account's logger only on the first
-// sight of a credential that carries an api-version override, and nil
-// thereafter. GetKeysForProvider sits on bifrost's per-request key-selection
-// path, so without this a static configuration fact would be logged on every
-// dispatch. LoadOrStore is the atomic check-and-set: exactly one of a set of
-// concurrent first dispatches keeps the logger. Suppressing by nil-ing the
-// logger is only sound while credentialToBifrostKey uses it for that one
-// warning — if it ever logs anything else, move this dedup into
-// warnIgnoredAzureAPIVersion instead.
-func (a *account) azureAPIVersionWarnLogger(cred domain.Credential) *zap.Logger {
-	if cred.Extra["api_version"] == "" {
-		return a.logger
-	}
-	if _, alreadyWarned := a.warnedAzureAPIVersionIDs.LoadOrStore(cred.ID, struct{}{}); alreadyWarned {
-		return nil
-	}
-	return a.logger
 }
 
 // ProviderRequestTimeoutSeconds is the gateway-wide upstream request timeout,
@@ -1765,19 +1741,9 @@ func (a *account) egressProxyConfig() *bfschemas.ProxyConfig {
 	return &bfschemas.ProxyConfig{Type: bfschemas.HTTPProxy, URL: &proxyURL, Username: &user, Password: &password}
 }
 
-// warnIgnoredAzureAPIVersion logs when a caller supplied an Azure api_version
-// override that bifrost no longer forwards. logger may be nil.
-func warnIgnoredAzureAPIVersion(cred domain.Credential, logger *zap.Logger) {
-	if v := cred.Extra["api_version"]; v != "" && logger != nil {
-		logger.Warn("azure api_version override is ignored: bifrost sets api-version itself",
-			zap.String("api_version", v))
-	}
-}
-
 // credentialToBifrostKey converts a domain.Credential into bifrost's Key
-// format. logger may be nil (e.g. bare tests); used only to warn on a
-// dropped api_version override.
-func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProvider, logger *zap.Logger) bfschemas.Key {
+// format.
+func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProvider) bfschemas.Key {
 	k := bfschemas.Key{
 		ID:     cred.ID,
 		Name:   cred.ID,
@@ -1801,10 +1767,6 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// with an empty endpoint → Bifrost "endpoint not set" (#5760). Mirrors the
 		// dual-name tolerance credBaseURL already applies to vLLM.
 		endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
-		// bifrost v1.5 dropped the per-key api-version field; the Azure
-		// provider now injects its own and a caller-supplied override is
-		// no longer forwarded (see the warning below).
-		warnIgnoredAzureAPIVersion(cred, logger)
 		// bifrost v1.5 moved model->deployment mapping off AzureKeyConfig onto
 		// Key.Aliases, resolved uniformly via Aliases.Resolve.
 		k.Aliases = keyAliases(cred.DeploymentMap)
@@ -1975,7 +1937,7 @@ func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider,
 		}
 		base = endpoint.baseType
 	}
-	key := credentialToBifrostKey(cred, provider, nil)
+	key := credentialToBifrostKey(cred, provider)
 	if endpointRequiredAndMissing(base, key) {
 		return domain.ConfigProblemEndpointMissing
 	}
@@ -2442,7 +2404,8 @@ const mistralEUBaseURL = "https://api.eu.mistral.ai"
 func isURLDerivedProvider(provider bfschemas.ModelProvider) bool {
 	return strings.HasPrefix(string(provider), anthropicCompatPrefix) ||
 		strings.HasPrefix(string(provider), geminiCompatPrefix) ||
-		strings.HasPrefix(string(provider), openAICompatPrefix)
+		strings.HasPrefix(string(provider), openAICompatPrefix) ||
+		strings.HasPrefix(string(provider), azureOwnPrefix)
 }
 
 // credentialIsAgentPlatform reports whether a Gemini credential names the

@@ -551,16 +551,16 @@ func TestDirectAudioEndpoint(t *testing.T) {
 
 	got, ok := router.directAudioEndpoint(audioCall{cred: openAIAudioCredential(), model: "gpt-4o-mini-tts"}, "speech")
 	require.True(t, ok)
-	assert.Equal(t, audioEndpoint{"https://api.openai.com/v1/audio/speech", "Authorization", "Bearer sk-secret"}, got)
+	assert.Equal(t, audioEndpoint{url: "https://api.openai.com/v1/audio/speech", authHeader: "Authorization", authValue: "Bearer sk-secret"}, got)
 
 	got, ok = router.directAudioEndpoint(audioCall{cred: azure, model: "gpt-4o-mini-tts"}, "speech")
 	require.True(t, ok)
-	assert.Equal(t, audioEndpoint{"https://acme.openai.azure.com/openai/v1/audio/speech", "api-key", "az-key"}, got)
+	assert.Equal(t, audioEndpoint{url: "https://acme.openai.azure.com/openai/v1/audio/speech", authHeader: "api-key", authValue: "az-key"}, got)
 
 	got, ok = router.directAudioEndpoint(audioCall{cred: azure, model: "gpt-4o-transcribe"}, "transcriptions")
 	require.True(t, ok)
 	assert.Equal(t, "https://acme.openai.azure.com/openai/deployments/transcribe-prod/audio/transcriptions"+
-		"?api-version="+azureAudioAPIVersion, got.url)
+		"?api-version="+azureDefaultAPIVersion, got.url)
 
 	// Transcription behind a base URL and every other provider answer through
 	// Bifrost. A keyless or blank Azure credential gets no direct audio
@@ -590,7 +590,7 @@ func TestOpenAISpeechGoesToTheCredentialAddress(t *testing.T) {
 		got, ok := (&BifrostRouter{}).directAudioEndpoint(audioCall{cred: cred, model: "gpt-4o-mini-tts"}, "speech")
 
 		require.True(t, ok)
-		assert.Equal(t, audioEndpoint{"https://eu.api.openai.com/v1/audio/speech", "Authorization", "Bearer sk-secret"}, got)
+		assert.Equal(t, audioEndpoint{url: "https://eu.api.openai.com/v1/audio/speech", authHeader: "Authorization", authValue: "Bearer sk-secret"}, got)
 	}
 }
 

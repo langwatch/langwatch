@@ -55,6 +55,7 @@ func (v *OpenAIVendor) hangupURL(call domain.BrokeredVoiceSession) string {
 func (v *OpenAIVendor) Attach(ctx context.Context, call domain.BrokeredVoiceSession) (*websocket.Conn, error) {
 	header := http.Header{}
 	header.Set(domain.RealtimeAuth(call.Credential))
+	domain.SetAzureExtraHeaders(header, call.Credential)
 	//nolint:bodyclose // coder/websocket closes the handshake response body itself.
 	conn, resp, err := websocket.Dial(ctx, v.attachURL(call), &websocket.DialOptions{
 		HTTPClient: v.client,
@@ -78,6 +79,7 @@ func (v *OpenAIVendor) Hangup(ctx context.Context, call domain.BrokeredVoiceSess
 		return err
 	}
 	req.Header.Set(domain.RealtimeAuth(call.Credential))
+	domain.SetAzureExtraHeaders(req.Header, call.Credential)
 	resp, err := v.client.Do(req)
 	if err != nil {
 		return err

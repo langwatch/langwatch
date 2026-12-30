@@ -35,6 +35,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_model_disabled",
   "evaluator_hosted_models_off",
   "evaluator_model_retired",
+  "evaluator_address_not_found",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
   "evaluator_instant_evals_limit_reached",
@@ -215,6 +216,14 @@ const CAUSE_RULES: readonly CauseRule[] = [
     pattern:
       "provider \\S+ is not (?:configured|enabled)|is configured but disabled|no model configured|not in the models list|model provider is disabled|not enabled for this project|no provider on this key serves",
     hint: "The evaluator's model or its provider is not enabled for this project. Enable it in Settings > Model Providers, or pick another model for the evaluator.",
+  },
+  {
+    // Azure's own words for a wrong endpoint, version or deployment, and a gateway's bare 404.
+    cause: "evaluator_address_not_found",
+    kind: "evaluator_error",
+    pattern:
+      "resource not found|deploymentnotfound|api deployment [^.]{0,60}does not exist|404 page not found|(?:^|: )not found$",
+    hint: "Nothing was found at the address the evaluator's model was called on. Check the endpoint, the deployment name and the API version in Settings > Model Providers.",
   },
   {
     cause: "evaluator_model_retired",
