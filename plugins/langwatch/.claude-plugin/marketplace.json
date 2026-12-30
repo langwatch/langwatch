@@ -1,5 +1,6 @@
 {
   "name": "langwatch",
+  "description": "LangWatch plugins for Claude Code",
   "owner": {
     "name": "LangWatch",
     "url": "https://langwatch.ai"
