@@ -87,6 +87,16 @@ func TestExportedTestSupportReachesDependants(t *testing.T) {
 	assertReaches(t, "packages/core/src/__tests__/support/rows.ts", "@fix/core")
 }
 
+// @scenario "Test support behind a testing entry reaches the dependants that import it"
+func TestSupportBehindATestingEntryReachesDependants(t *testing.T) {
+	_, _, graph := reachWorkspace(t, map[string]string{
+		"packages/core/package.json": `{"scripts":{"test":"vitest run"},"exports":{"./testing":{"default":"./src/testing.ts"}}}`,
+	})
+	reached, known := graph.Reached([]string{"packages/core/src/__tests__/support/rows.ts"})
+	require.True(t, known)
+	assert.ElementsMatch(t, []string{"@fix/core", "@fix/lib", "@fix/app"}, sortedNames(reached))
+}
+
 // @scenario "An input of a target that writes code reaches the dependants"
 func TestABuildInputReachesDependants(t *testing.T) {
 	assertReaches(t, "skills/a/SKILL.md", "@fix/lib", "@fix/app")

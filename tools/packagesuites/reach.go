@@ -126,7 +126,10 @@ func readJSON(file string, into any) error {
 	return nil
 }
 
-// exportsTestFiles is true for a manifest whose exports name a test support file.
+// testingEntry is an entry for tests, which may re-export support files under __tests__.
+var testingEntry = regexp.MustCompile(`(^|/)testing(-[a-z-]+)?[/.]`)
+
+// exportsTestFiles is true for a manifest whose exports name test support or an entry for tests.
 func exportsTestFiles(manifest string) bool {
 	var read struct {
 		Exports any `json:"exports"`
@@ -137,7 +140,7 @@ func exportsTestFiles(manifest string) bool {
 func namesTestFile(exported any) bool {
 	switch value := exported.(type) {
 	case string:
-		return testSupport.MatchString(value)
+		return testSupport.MatchString(value) || testingEntry.MatchString(value)
 	case []any:
 		return slices.ContainsFunc(value, namesTestFile)
 	case map[string]any:

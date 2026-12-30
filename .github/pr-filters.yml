@@ -83,6 +83,8 @@ e2e:
   - "pnpm-workspace.yaml"
   - "package.json"
   - ".npmrc"
+  - "nx.json"
+  - "dev/nx/**"
   - ".github/workflows/e2e-ci.yml"
   - "cmd/waitcontainers/**"
   - "tools/waitcontainers/**"

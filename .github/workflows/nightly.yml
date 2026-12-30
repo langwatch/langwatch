@@ -826,6 +826,7 @@ jobs:
       - name: Write the dashboard
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          SCHEDULE: ${{ github.event.schedule }}
           PUBLISH: ${{ github.ref_name == github.event.repository.default_branch && '--publish' || '--no-publish' }}
         run: node --experimental-strip-types .github/scripts/nightly-dashboard.ts --sections sections "$PUBLISH"
 

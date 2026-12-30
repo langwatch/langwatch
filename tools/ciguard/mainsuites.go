@@ -141,13 +141,14 @@ func matrixProblems(job suitesJob) []string {
 func stepProblems(steps []suitesStep) []string {
 	var problems []string
 	sharded, cached := false, 0
-	for _, step := range steps {
+	for i := range steps {
+		step := &steps[i]
 		if strings.Contains(step.Env["PACKAGE_SUITES_SHARD"], "strategy.job-total") {
 			sharded = true
 		}
 		if strings.Contains(step.With["restore-keys"], shardCacheKey) && strings.Contains(step.With["key"], shardCacheKey) {
 			cached++
-			problems = append(problems, cacheKeyProblems(step)...)
+			problems = append(problems, cacheKeyProblems(*step)...)
 		}
 	}
 	if !sharded {
@@ -242,7 +243,8 @@ func needsJob(needs yaml.Node, name string) bool {
 }
 
 func runsScript(steps []suitesStep, script string) bool {
-	for _, step := range steps {
+	for i := range steps {
+		step := &steps[i]
 		if strings.Contains(step.Run, script) {
 			return true
 		}

@@ -165,9 +165,12 @@ export const renderNightlyDashboard = ({
 export const failedJobs = ({ jobs }: { jobs: JobOutcome[] }): { metric: string }[] =>
   jobs.filter((job) => job.result === "failure").map((job) => ({ metric: job.title }));
 
-/** The section for a job that left no report: a weekly one that was skipped is not missing. */
-export const missingSection = ({ job, result }: { job: NightlyJob; result: string }): string =>
-  job.weekly && result === "skipped"
+/** The Monday cron of nightly.yml, the one that also starts the weekly jobs. */
+const WEEKLY_SCHEDULE = "0 1 * * 1";
+
+/** The section for a job that left no report: a weekly one is not missing on another night. */
+export const missingSection = ({ job, schedule }: { job: NightlyJob; schedule: string }): string =>
+  job.weekly && schedule !== "" && schedule !== WEEKLY_SCHEDULE
     ? `## ${job.title}\n\nRuns on Mondays; not tonight.\n`
     : `## ${job.title}\n\nNo report tonight: the job did not leave one. Its log is in the run.\n`;
 
@@ -188,10 +191,7 @@ if (isEntrypoint()) {
   const sections = JOBS.filter((job) => job.section).map((job) =>
     job.section && files.includes(job.section)
       ? readFileSync(join(dir, job.section), "utf8")
-      : missingSection({
-          job,
-          result: jobs.find((outcome) => outcome.id === job.id)?.result ?? "not run",
-        }),
+      : missingSection({ job, schedule: process.env.SCHEDULE ?? "" }),
   );
   const date = new Date().toISOString().slice(0, 10);
   const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;

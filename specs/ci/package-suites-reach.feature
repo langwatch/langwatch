@@ -39,6 +39,12 @@ Feature: A pull request runs the package suites its change can reach, on the sha
       And a change to one of its test files still reaches the package only
 
     @unit
+    Scenario: Test support behind a testing entry reaches the dependants that import it
+      Given a package whose manifest exports src/testing.ts, which re-exports a file under __tests__
+      When a support file under its __tests__ changes
+      Then its dependants are reached
+
+    @unit
     Scenario: An input of a target that writes code reaches the dependants
       Given a package whose build reads a file outside its folder
       When that file changes

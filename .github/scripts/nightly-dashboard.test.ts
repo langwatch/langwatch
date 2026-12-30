@@ -38,7 +38,7 @@ void describe("given tonight's nightly jobs", () => {
 
   void describe("when a job left no report", () => {
     /** @scenario "A night without the flaky-test hunt says when it runs" */
-    void it("says Mondays for the skipped hunt, and missing for any other", () => {
+    void it("says Mondays for the hunt on another night, and missing for any other", () => {
       const byId = (id: string) => {
         const job = JOBS.find((item) => item.id === id);
         assert.ok(job, id);
@@ -46,12 +46,14 @@ void describe("given tonight's nightly jobs", () => {
       };
       const hunt = byId("flaky-report");
       assert.match(
-        missingSection({ job: hunt, result: "skipped" }),
+        missingSection({ job: hunt, schedule: "0 1 * * 0,2-6" }),
         /Runs on Mondays; not tonight/,
       );
-      assert.match(missingSection({ job: hunt, result: "failure" }), /No report tonight/);
+      // A hunt that Monday or a manual run started, then failed or was cancelled.
+      assert.match(missingSection({ job: hunt, schedule: "0 1 * * 1" }), /No report tonight/);
+      assert.match(missingSection({ job: hunt, schedule: "" }), /No report tonight/);
       assert.match(
-        missingSection({ job: byId("hygiene-report"), result: "skipped" }),
+        missingSection({ job: byId("hygiene-report"), schedule: "0 1 * * 0,2-6" }),
         /No report tonight/,
       );
     });

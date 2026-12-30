@@ -58,6 +58,9 @@ jobs:
               - 'pnpm-workspace.yaml'
               - 'package.json'
               - '.npmrc'
+              # How the bundle is built: this suite is where a pull request loads it.
+              - 'nx.json'
+              - 'dev/nx/**'
               - '.github/workflows/e2e-ci.yml'
               - 'cmd/waitcontainers/**'
               - 'tools/waitcontainers/**'

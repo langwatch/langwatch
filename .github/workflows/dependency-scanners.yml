@@ -9,8 +9,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "**/*.go"
-      - "*/go.mod"
-      - "*/go.sum"
+      - "**/go.mod"
+      - "**/go.sum"
       - "go.work"
       - "go.work.sum"
       - ".github/workflows/dependency-scanners.yml"
@@ -18,8 +18,8 @@ on:
     branches: [main]
     paths:
       - "**/*.go"
-      - "*/go.mod"
-      - "*/go.sum"
+      - "**/go.mod"
+      - "**/go.sum"
       - "go.work"
       - "go.work.sum"
       - ".github/workflows/dependency-scanners.yml"

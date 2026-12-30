@@ -143,6 +143,10 @@ func siteFilter(t *testing.T, key string) []string {
 	}
 	var patterns []string
 	for line := range strings.SplitSeq(block, "\n") {
+		text := strings.TrimSpace(line)
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
 		item, ok := strings.CutPrefix(line, "              - ")
 		if !ok {
 			break
