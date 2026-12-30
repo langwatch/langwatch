@@ -104,14 +104,17 @@ export class EvaluationRetiredEvaluatorService {
   /** The run's result: a retired id's from the judge it means, any other from its own evaluator. */
   async answer({
     run,
+    chatModels,
     runEvaluator,
   }: {
     run: RunEvaluationParams;
+    /** Those the run was already looked up in, so that its providers are not read again. */
+    chatModels: ProjectChatModels | undefined;
     runEvaluator: (run: RunEvaluationParams) => Promise<SingleEvaluationResult>;
   }): Promise<SingleEvaluationResult> {
     const [skipped] = await this.findSkips(run);
     if (skipped) return skipped;
-    const [judge] = await this.retiredJudgesOf(run);
+    const [judge] = await this.retiredJudgesOf({ ...run, chatModels });
     if (!judge) return runEvaluator(run);
     const { evaluatorType, settings, engine } = judge;
     const reading = this.readingOf({ judge, data: run.data.data });
@@ -171,7 +174,7 @@ export class EvaluationRetiredEvaluatorService {
    */
   async langevalsRunsOf<Check extends LangevalsRunCheck>(
     check: Check,
-    chatModels = this.#chatModelsOf(check.projectId),
+    { chatModels }: Pick<SavedCheck, "chatModels"> = this.chatModelsOf(check.projectId),
   ): Promise<Check[]> {
     const { llmJudge } = this.deps;
     const named = await this.#onProjectModel(check);
@@ -183,8 +186,8 @@ export class EvaluationRetiredEvaluatorService {
   }
 
   /** The project's chat models for one choice, however many of its models are asked about. */
-  #chatModelsOf(projectId: string): ProjectChatModels | undefined {
-    return this.deps.llmJudge?.chatModelsOf({ projectId });
+  chatModelsOf(projectId: string): Pick<SavedCheck, "chatModels"> {
+    return { chatModels: this.deps.llmJudge?.chatModelsOf({ projectId }) };
   }
 
   /** An online LLM judge or a RAGAS check saved without a model, on the model its judge asks. */
@@ -204,10 +207,10 @@ export class EvaluationRetiredEvaluatorService {
     evaluatorType: string;
     settings: Record<string, unknown> | null | undefined;
   }): Promise<(RetiredRunJudge | RagasJudge)[]> {
-    const chatModels = this.#chatModelsOf(input.projectId);
-    if ((await this.langevalsRunsOf(input, chatModels)).length > 0) return [];
+    const lookup = this.chatModelsOf(input.projectId);
+    if ((await this.langevalsRunsOf(input, lookup)).length > 0) return [];
     const asked = ragasJudgesOf(input);
-    return asked.length > 0 ? asked : this.retiredJudgesOf({ ...input, chatModels });
+    return asked.length > 0 ? asked : this.retiredJudgesOf({ ...input, ...lookup });
   }
 
   /** The judge a retired evaluator's id means, on the model that can answer for the project. */
@@ -215,7 +218,7 @@ export class EvaluationRetiredEvaluatorService {
     projectId,
     evaluatorType,
     settings,
-    chatModels = this.#chatModelsOf(projectId),
+    chatModels = this.chatModelsOf(projectId).chatModels,
   }: Omit<SavedCheck, "chatModels"> &
     Partial<Pick<SavedCheck, "chatModels">> & { evaluatorType: string }): Promise<
     RetiredRunJudge[]

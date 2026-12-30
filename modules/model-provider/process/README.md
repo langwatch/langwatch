@@ -748,7 +748,7 @@ interface Input {
 
 // llmModelCost.createOrUpdate
 type Input = z.infer<typeof modelCostWriteTrpcInputSchema>; // ../contract/src/model-cost.trpc-schemas.ts:128
-type Output = z.infer<typeof modelCostSchema>; // ../contract/src/model-provider.ts:731
+type Output = z.infer<typeof modelCostSchema>; // ../contract/src/model-provider.ts:733
 
 // llmModelCost.delete
 // Input: modelCostDeleteTrpcInputSchema, ../contract/src/model-cost.trpc-schemas.ts:37
@@ -888,7 +888,7 @@ interface Input {
     scopeId: string;
   }[];
 }
-type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:385
+type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:387
 
 // modelProvider.testConnection
 // Input: modelProviderTestConnectionTrpcInputSchema, ../contract/src/model-provider.trpc-schemas.ts:186
@@ -898,7 +898,7 @@ interface Input {
   actorId?: string;
   modelProviderId: string;
 }
-type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:385
+type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:387
 
 // modelProvider.codexSignInStart
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
@@ -951,7 +951,7 @@ interface Output {
 
 // modelProvider.codexStatus
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
-// Output: modelProviderCodexStatusSchema, ../contract/src/model-provider.ts:414
+// Output: modelProviderCodexStatusSchema, ../contract/src/model-provider.ts:416
 type Output =
   | {
       connected: false;
@@ -980,7 +980,7 @@ interface Input {
   provider: string;
   customBaseUrl?: string;
 }
-type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:385
+type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:387
 
 // modelProvider.getResolvedDefault
 // Input: modelDefaultResolvedTrpcInputSchema, ../contract/src/model-provider.trpc-schemas.ts:259
@@ -998,7 +998,7 @@ type Output = {
 
 // modelProvider.getDefaultModelsForProject
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
-type Output = z.infer<typeof modelDefaultSnapshotSchema>; // ../contract/src/model-provider.ts:580
+type Output = z.infer<typeof modelDefaultSnapshotSchema>; // ../contract/src/model-provider.ts:582
 
 // modelProvider.setRoleAssignmentForScope
 // Input: modelDefaultRoleAssignmentTrpcInputSchema, ../contract/src/model-provider.trpc-schemas.ts:271
@@ -1055,7 +1055,7 @@ interface Input {
   }[];
   excludeConfigId?: string;
 }
-type Output = z.infer<typeof modelDefaultInheritedValuesSchema>; // ../contract/src/model-provider.ts:709
+type Output = z.infer<typeof modelDefaultInheritedValuesSchema>; // ../contract/src/model-provider.ts:711
 ```
 
 ### `privateModelEndpoint`

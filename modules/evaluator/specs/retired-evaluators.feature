@@ -167,9 +167,17 @@ Feature: A retired evaluator is a judge with a prompt you can read
   @unit
   Scenario: A default model behind the project's own address keeps its own dates
     Given a project whose normal evaluator model has the name of one its vendor shut down
-    And the provider is saved with an address of the project's own, with or without that model listed
+    And its calls go to an address that is not the vendor's, with or without that model listed
+    And that address is saved on the provider, or only in the server's settings
     When an older check is evaluated
     Then the normal model is asked
+
+  @unit
+  Scenario: A vendor's own address, regional or not, keeps the vendor's dates
+    Given a provider saved with the vendor's own address, such as "https://eu.api.openai.com/v1"
+    And an older check saved with a model that vendor shut down
+    When the check is evaluated or moved
+    Then the project's normal model is asked or saved
 
   @unit
   Scenario: The project's providers are read once to choose a model

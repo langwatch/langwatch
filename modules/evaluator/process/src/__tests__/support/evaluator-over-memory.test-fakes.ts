@@ -50,6 +50,18 @@ const AZURE_SAFETY_PROVIDER: ModelProviderExecution = {
   embeddingsUnsupported: false,
 };
 
+/** OpenAI on its own address in Europe, listing a model it shut down. */
+export const OPENAI_IN_EUROPE: Record<string, ModelProviderExecution> = {
+  openai: {
+    ...AZURE_SAFETY_PROVIDER,
+    id: "provider-openai",
+    provider: "openai",
+    name: "OpenAI",
+    customKeys: { OPENAI_API_KEY: "key", OPENAI_BASE_URL: "https://eu.api.openai.com/v1" },
+    customModels: [{ id: "gpt-5-mini", label: "gpt-5-mini", type: "chat" }],
+  },
+};
+
 /** The execution providers of a project, with or without its own Azure Content Safety keys. */
 export function executionProviders({
   azureSafety,

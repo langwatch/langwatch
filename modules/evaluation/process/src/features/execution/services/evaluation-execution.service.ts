@@ -442,14 +442,12 @@ export class EvaluationExecutionService {
   }
 
   /** Langevals answers a check on Azure, or the judge a retired check became there (ADR-292). */
-  private async runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const [sent] = await this.modelJudges.langevalsRunsOf(run);
-    if (sent) return this.langevalsRun.runAsSaved(sent);
-    const runEvaluator = async (asked: RunEvaluationParams) => {
-      const [rewritten] = asked === run ? [] : await this.modelJudges.langevalsRunsOf(asked);
-      return rewritten ? this.langevalsRun.runAsSaved(rewritten) : this.runEvaluator(asked);
-    };
-    return this.modelJudges.answer({ run, runEvaluator });
+  private runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    return this.modelJudges.answer({
+      run,
+      runAtLangevals: (sent) => this.langevalsRun.runAsSaved(sent),
+      runEvaluator: (asked) => this.runEvaluator(asked),
+    });
   }
 
   private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {

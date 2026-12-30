@@ -34,6 +34,7 @@ import {
   ownAnthropic,
   ownAzure,
   ownBedrock,
+  openAiInEurope,
   openAiOff,
   ownProxy,
   ownProxyWithoutList,
@@ -515,6 +516,16 @@ describe("a run that names a retired evaluator", () => {
         expect(sent.map((call) => call.model)).toEqual([projectModel]);
       },
     );
+
+    /** @scenario "A vendor's own address, regional or not, keeps the vendor's dates" */
+    it("asks the normal model for one OpenAI shut down, on OpenAI's address in Europe", async () => {
+      const install = { isSaas: false, judge: notSetUp, projectModel: PROJECT_MODEL };
+      const { run, sent } = setup({ ...install, providers: openAiInEurope });
+
+      await run({ settings: { model: "openai/gpt-5-mini" } });
+
+      expect(sent.map((call) => call.model)).toEqual([PROJECT_MODEL]);
+    });
 
     /** @scenario "The project's providers are read once to choose a model" */
     it.each([

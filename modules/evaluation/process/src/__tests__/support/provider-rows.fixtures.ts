@@ -65,6 +65,14 @@ export const openAiOff = rowsOf({
   openai: { enabled: false, customKeys: { OPENAI_API_KEY: "test-key" } },
 });
 
+/** OpenAI on its own address in Europe, listing a model it shut down. */
+export const openAiInEurope = rowsOf({
+  openai: {
+    customKeys: { OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: "https://eu.api.openai.com/v1" },
+    customModels: [chat("gpt-5-mini")],
+  },
+});
+
 const OWN_ADDRESS = { OPENAI_BASE_URL: "https://inference.acme.test/v1" };
 
 /** The project's own address, which serves a model under a name OpenAI shut down. */

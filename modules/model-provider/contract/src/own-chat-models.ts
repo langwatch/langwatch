@@ -15,6 +15,7 @@ import {
 import {
   isShutDownModel,
   modelShutdownOf,
+  type UpcomingModelShutdown,
   upcomingModelShutdownOf,
 } from "./catalog/model-shutdowns.ts";
 import { isSameGeneration, pickNewestFastChatModel } from "./catalog/model-tiers.ts";
@@ -22,13 +23,12 @@ import { providerModelIdOf } from "./catalog/provider-catalogue-vendors.ts";
 import { getStaticModelCostRates } from "./catalog/static-model-costs.ts";
 import { blendedPriceOf, isRankableByPrice } from "./catalog/tier-targets.ts";
 import { findMatchingModelCost } from "./model-cost.ts";
-import { isSameEndpoint, OPENAI_DEFAULT_BASE_URL } from "./model-listing-import.ts";
 import { findModelProviderDefinition, modelProviders } from "./model-provider-registry.ts";
 import type { ModelProviderExecution } from "./model-provider.ts";
 
 type ProviderRow = Pick<
   ModelProviderExecution,
-  "enabled" | "isSystem" | "customKeys" | "customModels"
+  "enabled" | "isSystem" | "customKeys" | "customModels" | "serverAddress"
 >;
 
 const isSet = (value: unknown) => typeof value === "string" && value.trim() !== "";
@@ -46,20 +46,31 @@ function isOwnChatProvider({ provider, row }: { provider: string; row: ProviderR
   return ownFields.some((field) => isSet(row.customKeys?.[field]));
 }
 
-/** The vendors' own addresses, which a row may name as well. */
-const VENDOR_ADDRESSES = [
-  OPENAI_DEFAULT_BASE_URL,
-  "https://api.anthropic.com",
-  "https://api.mistral.ai",
-];
+/** The hosts of the vendors whose address a row can change; a regional one is below its host. */
+const VENDOR_HOSTS = ["api.openai.com", "api.anthropic.com", "mistral.ai"];
 
-/** Whether the row names an address other than the vendor's, which decides what it serves. */
-function hasOwnAddress(row: Pick<ModelProviderExecution, "customKeys"> | undefined): boolean {
-  return Object.entries(row?.customKeys ?? {}).some(([key, value]) => {
-    if (typeof value !== "string" || !isSet(value)) return false;
-    if (!key.endsWith("_BASE_URL") && !key.endsWith("_ENDPOINT")) return false;
-    return !VENDOR_ADDRESSES.some((address) => isSameEndpoint(value, address));
-  });
+/** Whether an address is a vendor's own, as https://eu.api.openai.com/v1 is OpenAI's. */
+function isVendorAddress(address: string): boolean {
+  const [, named = ""] =
+    /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#@]*@)?([^/?#:]*)/i.exec(address) ?? [];
+  const host = named.toLowerCase();
+  return VENDOR_HOSTS.some((vendor) => host === vendor || host.endsWith(`.${vendor}`));
+}
+
+type AddressedRow = Pick<ModelProviderExecution, "customKeys" | "serverAddress">;
+
+/**
+ * Whether the row's calls go to an address that is not the vendor's, which decides what it serves:
+ * the one saved on it, else the one in the server's settings.
+ */
+function hasOwnAddress(row: AddressedRow | undefined): boolean {
+  const saved = Object.entries(row?.customKeys ?? {}).flatMap(([key, value]) =>
+    typeof value === "string" && isSet(value) && /_(BASE_URL|ENDPOINT)$/.test(key)
+      ? [value.trim()]
+      : [],
+  );
+  const addresses = saved.length > 0 ? saved : [row?.serverAddress ?? ""].filter(isSet);
+  return addresses.some((address) => !isVendorAddress(address));
 }
 
 /** The catalogue entry of a listed model, on a host the catalogue does not know as well. */
@@ -70,9 +81,8 @@ function catalogueIdOf(model: string): string {
 }
 
 /** Whether the model's own vendor shut it down there, or does within the notice window. */
-function isEnding(modelId: string): boolean {
-  return modelShutdownOf({ modelId }).isShutDown || upcomingModelShutdownOf({ modelId }).isUpcoming;
-}
+const isEnding = (modelId: string) =>
+  modelShutdownOf({ modelId }).isShutDown || upcomingModelShutdownOf({ modelId }).isUpcoming;
 
 /** Whether a model takes the tool a judge answers with, as far as the catalogue knows it. */
 function takesJudgeTool({ supportedParameters }: Pick<ModelMetadata, "supportedParameters">) {
@@ -153,7 +163,7 @@ export function ownChatModelsOf(providers: Readonly<Record<string, ProviderRow>>
 /** A named model, and the rows of the project that may serve it. */
 type NamedModel = Readonly<{
   model: string;
-  providers: Readonly<Record<string, Pick<ModelProviderExecution, "customKeys">>>;
+  providers: Readonly<Record<string, AddressedRow>>;
 }>;
 
 /** Whether a model runs behind an address of the project's own, which keeps its own dates. */
@@ -171,4 +181,10 @@ export function isShutDownFor(named: NamedModel): boolean {
 /** Whether a model is shut down for the project, or is within the notice window. */
 export function isEndingFor(named: NamedModel): boolean {
   return isEnding(named.model) && !isAtOwnAddress(named);
+}
+
+/** The day a model that still answers for the project ends, where that is within the window. */
+export function upcomingShutdownFor(named: NamedModel): UpcomingModelShutdown {
+  if (isAtOwnAddress(named)) return { isUpcoming: false };
+  return upcomingModelShutdownOf({ modelId: named.model });
 }

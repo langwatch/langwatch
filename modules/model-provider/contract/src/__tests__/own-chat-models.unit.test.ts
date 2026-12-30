@@ -7,10 +7,14 @@ import {
   modelShutdownOf,
   ownChatModelsOf,
   pickServedModelMetadata,
+  upcomingShutdownFor,
 } from "@langwatch/model-provider-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Row = Pick<ModelProviderExecution, "enabled" | "isSystem" | "customKeys" | "customModels">;
+type Row = Pick<
+  ModelProviderExecution,
+  "enabled" | "isSystem" | "customKeys" | "customModels" | "serverAddress"
+>;
 
 const row = (overrides: Partial<Row>): Row => ({
   enabled: true,
@@ -281,14 +285,53 @@ describe("isShutDownFor", () => {
     }
   });
 
-  it("is true where the saved address is the vendor's own", () => {
-    const customKeys = { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "https://api.openai.com/v1" };
+  /** @scenario "A vendor's own address, regional or not, keeps the vendor's dates" */
+  it.each([
+    { model, field: "OPENAI_BASE_URL", address: "https://api.openai.com/v1" },
+    { model, field: "OPENAI_BASE_URL", address: "https://eu.api.openai.com/v1" },
+    { model, field: "OPENAI_BASE_URL", address: "https://US.api.openai.com" },
+    {
+      model: "anthropic/claude-opus-4-1",
+      field: "ANTHROPIC_BASE_URL",
+      address: "https://api.anthropic.com",
+    },
+    {
+      model: "mistral/devstral-2512",
+      field: "MISTRAL_BASE_URL",
+      address: "https://api.eu.mistral.ai/v1",
+    },
+  ])("is true at $address, the vendor's own", ({ model, field, address }) => {
+    const provider = model.split("/")[0] ?? "";
+    const saved = row({ customKeys: { [field]: address } });
 
-    expect(isShutDownFor({ model, providers: { openai: row({ customKeys }) } })).toBe(true);
+    expect(isShutDownFor({ model, providers: { [provider]: saved } })).toBe(true);
+    expect(
+      isShutDownFor({ model, providers: { [provider]: row({ serverAddress: address }) } }),
+    ).toBe(true);
+  });
+
+  it.each(["https://api.openai.com.acme.test/v1", "https://acme.test/api.openai.com"])(
+    "is false at %s, which only looks like the vendor's",
+    (address) => {
+      const openai = row({ customKeys: { OPENAI_BASE_URL: address } });
+
+      expect(isShutDownFor({ model, providers: { openai } })).toBe(false);
+    },
+  );
+
+  /** @scenario "A default model behind the project's own address keeps its own dates" */
+  it("reads the server's address where the row saves none", () => {
+    const serverAddress = OPENAI_ADDRESS.OPENAI_BASE_URL;
+    const saved = { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "https://eu.api.openai.com/v1" };
+
+    expect(isShutDownFor({ model, providers: { openai: row({ serverAddress }) } })).toBe(false);
+    expect(
+      isShutDownFor({ model, providers: { openai: row({ serverAddress, customKeys: saved }) } }),
+    ).toBe(true);
   });
 });
 
-describe("isEndingFor", () => {
+describe("a model that ends soon", () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00Z"), toFake: ["Date"] });
   });
@@ -306,6 +349,11 @@ describe("isEndingFor", () => {
       isEnding: false,
     },
   ])("is $isEnding for $model on its provider", ({ model, rows, isEnding }) => {
+    const upcoming = upcomingShutdownFor({ model, providers: rows });
+
     expect(isEndingFor({ model, providers: rows })).toBe(isEnding);
+    expect(upcoming).toEqual(
+      isEnding ? { isUpcoming: true, date: "2027-01-14" } : { isUpcoming: false },
+    );
   });
 });

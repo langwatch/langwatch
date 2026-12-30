@@ -6,6 +6,7 @@ import {
   type DecisionModelResolution,
   EvaluatorConfigError,
   type ModelProviderApi,
+  type ModelProviderExecution,
   ModelNotConfiguredError,
 } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -32,6 +33,7 @@ export function setup({
   projectModel = PROJECT_MODEL,
   projectModelRuns = true,
   callable = [],
+  providers = {},
 }: {
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
@@ -51,6 +53,8 @@ export function setup({
   projectModelRuns?: boolean;
   /** The other models the project's providers run. */
   callable?: string[];
+  /** The project's provider rows besides its Azure Safety one. */
+  providers?: Record<string, ModelProviderExecution>;
 } = {}) {
   const repository = MemoryEvaluatorRepository.create();
   const install: {
@@ -70,7 +74,7 @@ export function setup({
       resolveDecisionModel: async () => column,
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
-      getExecutionProviders: async () => executionProviders({ azureSafety }),
+      getExecutionProviders: async () => ({ ...providers, ...executionProviders({ azureSafety }) }),
       resolveModelForFeature: async ({ projectId: askedFor, featureKey }) => {
         const role = "DEFAULT" as const;
         const displayName = "New evaluator model";

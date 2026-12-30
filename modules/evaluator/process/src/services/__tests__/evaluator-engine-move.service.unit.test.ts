@@ -11,6 +11,7 @@ import {
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { OPENAI_IN_EUROPE } from "../../__tests__/support/evaluator-over-memory.test-fakes.ts";
 import { rightLanguageTemplate } from "../../features/evaluator-templates/rules/trace-templates.rules.ts";
 import {
   PROJECT_MODEL,
@@ -237,6 +238,47 @@ describe("EvaluatorEngineMoveService", () => {
         expect(row?.config).toMatchObject({ settings: { model } });
       },
     );
+
+    /** @scenario "A moved check keeps the model it was saved with" */
+    it.each([
+      {
+        saved: "anthropic/claude-opus-4-5",
+        normal: "openai/gpt-4o-2024-08-06",
+        ends: "14 January",
+      },
+      {
+        saved: "openai/gpt-4o-2024-08-06",
+        normal: "anthropic/claude-opus-4-5",
+        ends: "22 January",
+      },
+    ])("names the later of $saved and $normal, which ends $ends", async ({ saved, normal }) => {
+      vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00Z"), toFake: ["Date"] });
+      onTestFinished(() => void vi.useRealTimers());
+      const { repository, service, create } = setup({ callable: [saved], projectModel: normal });
+      const config = { evaluatorType: "langevals/off_topic", settings: { model: saved } };
+      await create({ id: "topic", config });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "topic", projectId });
+      expect(row?.config).toMatchObject({ settings: { model: "anthropic/claude-opus-4-5" } });
+    });
+
+    /** @scenario "A vendor's own address, regional or not, keeps the vendor's dates" */
+    it("names the normal model for one OpenAI shut down, on its address in Europe", async () => {
+      const saved = "openai/gpt-5-mini";
+      const { repository, service, create } = setup({
+        callable: [saved],
+        providers: OPENAI_IN_EUROPE,
+      });
+      const config = { evaluatorType: "langevals/off_topic", settings: { model: saved } };
+      await create({ id: "topic", config });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "topic", projectId });
+      expect(row?.config).toMatchObject({ settings: { model: PROJECT_MODEL } });
+    });
 
     /** @scenario "A moved check keeps the model it was saved with" */
     it.each([

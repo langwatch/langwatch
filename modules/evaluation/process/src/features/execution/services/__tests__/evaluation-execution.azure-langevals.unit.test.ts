@@ -20,7 +20,11 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
-import { openAiOff, ownAzure } from "../../../../__tests__/support/provider-rows.fixtures.ts";
+import {
+  openAiOff,
+  ownAnthropic,
+  ownAzure,
+} from "../../../../__tests__/support/provider-rows.fixtures.ts";
 import type { LangevalsEvaluateParams } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
@@ -73,6 +77,7 @@ function setup({
 }: Setup = {}) {
   const langevals: LangevalsEvaluateParams[] = [];
   const asked: (string | undefined)[] = [];
+  const read: string[] = [];
   const compared: string[] = [];
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
@@ -82,7 +87,10 @@ function setup({
       if (!isOff && (isAzureOn || !model.startsWith("azure/"))) return;
       throw new EvaluatorConfigError("The model's provider is not enabled");
     },
-    getExecutionProviders: async () => providers,
+    getExecutionProviders: async ({ projectId }) => {
+      read.push(projectId);
+      return providers;
+    },
     judgeStructured: async ({ model }) => {
       asked.push(model);
       await callInApp();
@@ -157,6 +165,7 @@ function setup({
     langevals,
     asked,
     compared,
+    read,
     retired: EvaluationRetiredEvaluatorService.create(judgeModels),
   };
 }
@@ -392,6 +401,18 @@ describe("a check whose model is on Azure", () => {
       expect(asked).toEqual([projectModel]);
       const [judge] = await retired.judgesOf({ projectId: "project-1", ...check });
       expect(judge?.settings.model).toBe(projectModel);
+    });
+
+    /** @scenario "The project's providers are read once to choose a model" */
+    it("reads the providers once to leave langevals and find a model that runs", async () => {
+      const { run, langevals, asked, read } = setup({ isAzureOn: false, providers: ownAnthropic });
+      const check = { evaluatorType: "langevals/off_topic", settings: { model: MODEL } };
+
+      await run(check).catch(() => undefined);
+
+      expect(langevals).toEqual([]);
+      expect(asked).toEqual([expect.stringMatching(/^anthropic\//)]);
+      expect(read).toEqual(["project-1"]);
     });
 
     /** @scenario "A check that ends on an Azure model goes where Azure models go" */

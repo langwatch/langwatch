@@ -14,10 +14,10 @@ import {
   azureSafetyKeysOf,
   defaultJudgeModelOf,
   isDecisionModelId,
-  isEndingFor,
   isShutDownFor,
   type ModelProviderApi,
   type ModelProviderExecution,
+  upcomingShutdownFor,
 } from "@langwatch/model-provider-contract";
 
 import type { EvaluatorVersionRecord } from "../repositories/evaluator.repository.ts";
@@ -201,7 +201,7 @@ export class EvaluatorEngineMoveTargetService {
 
   /**
    * The chat model a check was saved with, where the project can call it; else the other one. A
-   * moved judge has no other model to fall back to, so one that ends soon gives way as well.
+   * moved judge has no other model to fall back to, so of two the one that ends later is kept.
    */
   async #savedModelOver({
     projectId,
@@ -216,8 +216,12 @@ export class EvaluatorEngineMoveTargetService {
   }): Promise<JudgeModelRead> {
     if (!model || normal.kind === "decision") return normal;
     if (!(await this.#canCall({ projectId, model, providers: read }))) return normal;
-    const isEnding = isEndingFor({ model, providers: await read() });
-    return isEnding && normal.kind !== "none" ? normal : { kind: "llm_judge", model };
+    const asked = { kind: "llm_judge", model } as const;
+    const providers = await read();
+    const ends = upcomingShutdownFor({ model, providers });
+    if (!ends.isUpcoming || normal.kind === "none") return asked;
+    const other = upcomingShutdownFor({ model: normal.model, providers });
+    return other.isUpcoming && other.date <= ends.date ? asked : normal;
   }
 
   /** Whether a chat model still answers and a provider the project has on serves it. */
