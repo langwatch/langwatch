@@ -81,6 +81,9 @@ outputs:
   sdk-clients:
     description: "'true' if the Python client or what generates it changed, or if the event is neither a PR nor a diff-mode push. Used by langwatch-app-ci's clients job, which regenerates the SDK clients."
     value: ${{ steps.filter.outputs.sdk-clients || steps.sha.outputs.sdk-clients || steps.force.outputs.sdk-clients }}
+  ci-scripts:
+    description: "'true' if the CI scripts or a filter their tests read changed, or if the event is not a PR. Used by langwatch-app-ci to test the change detector and check-lwql-views.sh."
+    value: ${{ steps.filter.outputs.ci-scripts || steps.sha.outputs.ci-scripts || steps.force.outputs.ci-scripts }}
   lambda-image:
     description: "'true' if Lambda-image-relevant paths changed, or if the event is neither a PR nor a diff-mode push. Used by langwatch-nlp-ci's LWA-readiness job — covers Go-binary source + Dockerfile + entrypoint, which aren't matched by the Python-only `relevant` filter."
     value: ${{ steps.filter.outputs.lambda-image || steps.sha.outputs.lambda-image || steps.force.outputs.lambda-image }}
@@ -201,6 +204,7 @@ runs:
         echo "relevant=true" >> "$GITHUB_OUTPUT"
         echo "feature-parity=true" >> "$GITHUB_OUTPUT"
         echo "sdk-clients=true" >> "$GITHUB_OUTPUT"
+        echo "ci-scripts=true" >> "$GITHUB_OUTPUT"
         echo "lambda-image=true" >> "$GITHUB_OUTPUT"
         echo "ingest=true" >> "$GITHUB_OUTPUT"
         echo "codeql-javascript=true" >> "$GITHUB_OUTPUT"

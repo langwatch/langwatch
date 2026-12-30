@@ -65,6 +65,7 @@ jobs:
       relevant: ${{ steps.detect.outputs.relevant }}
       feature-parity: ${{ steps.detect.outputs.feature-parity }}
       sdk-clients: ${{ steps.detect.outputs.sdk-clients }}
+      ci-scripts: ${{ steps.detect.outputs.ci-scripts }}
       # Drafts and release-please PRs (rewritten on every merge) get lint, typecheck and
       # feature-parity only; `ci:full` lifts that. merge_group is never a draft and main
       # runs the full suite, so nothing lands without it.
@@ -253,6 +254,22 @@ jobs:
               - 'sdks/python/openapi-templates/**'
               - 'sdks/python/scripts/**'
               - 'sdks/python/src/langwatch/generated/**'
+            # The change detector and check-lwql-views.sh, and the filters their
+            # tests read. Each path is in `relevant` too, so this starts nothing alone.
+            ci-scripts:
+              - '.github/scripts/**'
+              - '.github/actions/detect-changes/**'
+              - 'modules/analytics/process/src/rules/lwql-view-catalog.rules.ts'
+              - '.github/workflows/langwatch-app-ci.yml'
+              - '.github/workflows/e2e-ci.yml'
+              - '.github/workflows/langwatch-nlp-ci.yml'
+              - '.github/workflows/langevals-ci.yml'
+              - '.github/workflows/mcp-javascript-ci.yml'
+              - '.github/workflows/sdk-go-ci.yml'
+              - '.github/workflows/sdk-javascript-ci.yml'
+              - '.github/workflows/docs-ci.yml'
+              - '.github/workflows/codeql.yml'
+              - '.github/workflows/clickhouse-serverless.yml'
 
   # Which applications a change actually reaches, from the Nx project graph
   # (ADR-150) rather than from path globs.
@@ -540,11 +557,11 @@ jobs:
         run: bash .github/scripts/__tests__/nearest-ancestor-tag.test.sh
 
       - name: Test detect-changes-source.sh
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.ci-scripts == 'true' }}
         run: bash .github/scripts/__tests__/detect-changes-source.test.sh
 
       - name: Test detect-changes-by-sha.sh
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.ci-scripts == 'true' }}
         run: bash .github/scripts/__tests__/detect-changes-by-sha.test.sh
 
       - name: Test pull-request-diff-base.sh
@@ -552,7 +569,7 @@ jobs:
         run: bash .github/scripts/__tests__/pull-request-diff-base.test.sh
 
       - name: Test the change detector's pathspec parity with dorny's matcher
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.ci-scripts == 'true' }}
         run: |
           picomatch_dir="$(mktemp -d)"
           npm install --prefix "$picomatch_dir" --no-save --no-audit --no-fund picomatch@^2.3.1
@@ -721,7 +738,7 @@ jobs:
         run: node --disable-warning=ExperimentalWarning --experimental-transform-types packages/upgrade/scripts/image-code-steps.ts --check
 
       - name: Test check-lwql-views.sh
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.prepare.outcome == 'success' }}
+        if: ${{ !cancelled() && needs.changes.outputs.ci-scripts == 'true' && steps.prepare.outcome == 'success' }}
         run: bash .github/scripts/__tests__/check-lwql-views.test.sh
 
       - name: Changed LWQL views have a blocking refresh step
@@ -1722,7 +1739,9 @@ jobs:
       # boots. Serve the built output and load it in a headless browser to
       # catch runtime boot failures (white screens from chunk-init errors).
       # Uses the runner's preinstalled Google Chrome (no browser download).
+      # A pull request gets this from e2e-ci, which loads the built bundle.
       - name: Boot smoke test
+        if: github.event_name != 'pull_request'
         timeout-minutes: 8
         working-directory: apps/ui
         env:

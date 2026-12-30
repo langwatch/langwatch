@@ -69,6 +69,7 @@ app:
   - "sdks/python/openapi-templates/**"
   - "sdks/python/scripts/**"
   - "sdks/python/src/langwatch/generated/**"
+  - "modules/analytics/process/src/rules/lwql-view-catalog.rules.ts"
   - ".github/workflows/pr.yml"
   - ".github/pr-filters.yml"
 e2e:
