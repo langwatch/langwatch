@@ -1,13 +1,16 @@
-import type {
-  EvaluatorApi,
-  EvaluatorDefinition,
-  SingleEvaluationResult,
+import { EvaluatorNotFoundError } from "@langwatch/evaluation-contract";
+import {
+  type EvaluatorApi,
+  type EvaluatorDefinition,
+  findEvaluatorDefinitions,
+  type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 
 import { langevalsSettingsOf } from "../../../rules/evaluation-langevals-azure.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
+import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 
 type EvaluationLangevalsRunDeps = {
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
@@ -22,6 +25,24 @@ export class EvaluationLangevalsRunService {
   }
 
   private constructor(private readonly deps: EvaluationLangevalsRunDeps) {}
+
+  /** A run on Azure sent with its own type and settings, a retired type's too (ADR-292). */
+  runAsSaved(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    const { projectId, evaluatorType, data, settings, idempotencyKey, signal } = params;
+    const [evaluator] = findEvaluatorDefinitions(evaluatorType);
+    if (!evaluator) throw new EvaluatorNotFoundError(evaluatorType);
+    return this.run({
+      projectId,
+      evaluatorType,
+      evaluator,
+      data: data.data,
+      settings,
+      idempotencyKey,
+      signal,
+      droppedCategories: params.droppedCategories ?? params.trace?.privacy?.droppedCategories ?? [],
+      onlineEvaluation: params.onlineEvaluation,
+    });
+  }
 
   /** The evaluator's result, augmented as every built-in evaluator's is. */
   async run({

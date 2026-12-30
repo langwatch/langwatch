@@ -9,6 +9,7 @@ import {
   isLlmJudgeEvaluator,
   judgeTextOf,
   pickJudgeOptions,
+  promptVariablesOf,
 } from "@langwatch/evaluator-contract";
 
 import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
@@ -37,6 +38,8 @@ const ASKING_TYPES: ReadonlySet<string> = new Set([
   "langevals/query_resolution",
   "langevals/sentiment",
 ]);
+/** The fields an LLM judge of langevals reads. */
+const JUDGE_FIELDS: ReadonlySet<string> = new Set(["input", "output", "contexts"]);
 
 /** Whether the settings hold one prompt: a single message that repeats it adds nothing. */
 function isPromptOnly(settings: Settings): boolean {
@@ -60,6 +63,11 @@ export function isLangevalsAzureCheck(check: LangevalsAzureCheck): boolean {
   if (Object.keys(pickJudgeOptions(settings)).length > 0) return false;
   if (isLlmJudgeEvaluator(evaluatorType)) return isPlainJudge(check);
   return evaluatorType.startsWith("ragas/") || ASKING_TYPES.has(evaluatorType);
+}
+
+/** Whether the prompt reads nothing langevals does not send its judge beside the prompt. */
+export function namesOnlyLangevalsFields(settings: Settings | undefined): boolean {
+  return promptVariablesOf(judgeTextOf(settings ?? {})).every((name) => JUDGE_FIELDS.has(name));
 }
 
 /** The settings langevals is sent: it knows no messages, and only its own comparison prompt. */

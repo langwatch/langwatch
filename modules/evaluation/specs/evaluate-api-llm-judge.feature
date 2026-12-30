@@ -47,6 +47,13 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     And a retired check is prepared with its own settings, not those of the judge it became
 
   @unit
+  Scenario: A retired check on the project's own Azure model reaches langevals when it can
+    Given a project with release_online_evaluations_editor off whose own model is on Azure
+    When a retired check with no model of its own runs as the judge its id means
+    Then langevals is asked when that judge reads only the input, the output and the contexts
+    But a judge that reads the expected output is asked through judgeStructured
+
+  @unit
   Scenario: A check langevals cannot answer the same way is judged in the app
     When a judge runs on Vertex or OpenAI
     Or a judge runs on Azure with the editor on

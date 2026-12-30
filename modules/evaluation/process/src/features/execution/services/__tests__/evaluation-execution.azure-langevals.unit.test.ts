@@ -60,8 +60,10 @@ function setup({ isEditorOn = false, hasLangevals = true, env = GATEWAY.env }: S
   });
   const modelEnvResolver = { resolveForEvaluator: async () => ({ ...GATEWAY, env }) };
   const judgeModels = {
-    decisionModels: createApiFixture<ModelProviderApi>(),
-    projectModels: { findModelToCall: async () => null },
+    decisionModels: createApiFixture<ModelProviderApi>({
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+    }),
+    projectModels: { findModelToCall: async () => MODEL },
     isSaas: true,
     modelEnvResolver,
     llmJudge,
@@ -200,6 +202,51 @@ describe("a check whose model is on Azure", () => {
       expect(langevals[0]?.settings).toEqual(settings);
     });
 
+    /** @scenario "A retired check on the project's own Azure model reaches langevals when it can" */
+    it("sends the judge language detection became, on the project's model", async () => {
+      const { run, langevals, asked } = setup();
+
+      await run({ evaluatorType: "lingua/language_detection", settings: {} });
+
+      expect(langevals).toEqual([
+        expect.objectContaining({
+          evaluatorType: "langevals/llm_boolean",
+          data: { input: DATA.input, output: DATA.output },
+          settings: expect.objectContaining({ model: MODEL }),
+        }),
+      ]);
+      expect(asked).toEqual([]);
+    });
+
+    /** @scenario "A retired check on the project's own Azure model reaches langevals when it can" */
+    it("applies the failing answer of a similarity check to the answer of langevals", async () => {
+      const { run, langevals } = setup();
+      const settings = { field: "output", rule: "is_not_similar_to", value: "Go away" };
+
+      const result = await run({ evaluatorType: "langevals/similarity", settings });
+
+      expect(langevals).toHaveLength(1);
+      expect(result).toMatchObject({ status: "processed", passed: false });
+    });
+
+    /** @scenario "A retired check on the project's own Azure model reaches langevals when it can" */
+    it.each(["ragas/bleu_score", "ragas/rouge_score"])(
+      "judges %s in the app, as langevals reads no expected output",
+      async (evaluatorType) => {
+        const { run, langevals, asked } = setup();
+        const data = { ...DATA, expected_output: "Hi" };
+
+        await run({
+          evaluatorType,
+          settings: {},
+          data: { type: "default", data },
+        }).catch(() => undefined);
+
+        expect(asked).toEqual([MODEL]);
+        expect(langevals).toEqual([]);
+      },
+    );
+
     it("sends the prompt alone when the judge saved it as its one message", async () => {
       const { run, langevals } = setup();
       const messages = [{ role: "system", content: PROMPT }];
@@ -254,8 +301,8 @@ describe("a check whose model is on Azure", () => {
       note: "",
     };
 
-    /** @scenario "A check langevals cannot answer the same way is judged in the app" */
-    it.each<{ name: string; input: Partial<RunInput>; isEditorOn?: boolean }>([
+    type Own = { name: string; input: Partial<RunInput>; isEditorOn?: boolean };
+    const own: Own[] = [
       { name: "Vertex", input: { settings: { model: "vertex_ai/gemini-3", prompt: PROMPT } } },
       { name: "OpenAI", input: { settings: { model: "openai/gpt-6-luna", prompt: PROMPT } } },
       { name: "the editor on", input: {}, isEditorOn: true },
@@ -303,13 +350,19 @@ describe("a check whose model is on Azure", () => {
           traceMedia: { input: { text: "Hello", files: [{} as never] } },
         },
       },
-    ])("never asks langevals for a judge with $name", async ({ input, isEditorOn = false }) => {
-      const { run, langevals } = setup({ isEditorOn });
+    ];
 
-      await run(input).catch(() => undefined);
+    /** @scenario "A check langevals cannot answer the same way is judged in the app" */
+    it.each(own)(
+      "never asks langevals for a judge with $name",
+      async ({ input, isEditorOn = false }) => {
+        const { run, langevals } = setup({ isEditorOn });
 
-      expect(langevals).toEqual([]);
-    });
+        await run(input).catch(() => undefined);
+
+        expect(langevals).toEqual([]);
+      },
+    );
 
     /** @scenario "A check on Azure is judged in the app where no langevals is set up" */
     it.each([
