@@ -54910,6 +54910,146 @@ Next, connect the server with the command in [step 1](#1-connect-the-server) and
 
 ---
 
+# FILE: ./integration/mcp-use.mdx
+
+---
+title: mcp-use Integration
+sidebarTitle: mcp-use
+description: Trace mcp-use agents with LangWatch in Python and TypeScript to see agent runs, model calls and MCP tool calls.
+keywords: mcp-use, mcp, model context protocol, langchain, python, typescript, langwatch, tracing, observability
+---
+
+[mcp-use](https://github.com/mcp-use/mcp-use) connects language models to MCP servers. Its agents run on LangChain and accept LangChain callbacks, so you pass them LangWatch's callback handler.
+
+## Installation
+
+
+### Python
+
+
+```bash
+pip install langwatch mcp-use langchain-openai
+```
+
+
+### TypeScript
+
+
+```bash
+npm i langwatch @mcp-use/agent @mcp-use/client langchain @langchain/core @langchain/openai
+```
+
+## Usage
+
+<Info>
+  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
+</Info>
+
+The examples start a filesystem MCP server with `npx`, so they need Node.js.
+
+
+### Python
+
+
+```python
+import asyncio
+
+import langwatch
+from langchain_openai import ChatOpenAI
+from mcp_use import MCPAgent, MCPClient
+
+langwatch.setup()
+
+
+@langwatch.trace(name="mcp-use agent")
+async def main(question: str):
+    client = MCPClient(
+        {
+            "mcpServers": {
+                "filesystem": {
+                    "command": "npx",
+                    "args": ["-y", "@modelcontextprotocol/server-filesystem", "./"],
+                }
+            }
+        }
+    )
+    agent = MCPAgent(
+        # gpt-6 models only accept function tools on Chat Completions with reasoning off
+        llm=ChatOpenAI(model="gpt-6-luna", reasoning_effort="none"),
+        client=client,
+        callbacks=[langwatch.get_current_trace().get_langchain_callback()],
+    )
+
+    try:
+        return await agent.run(question)
+    finally:
+        await client.close_all_sessions()
+
+
+print(asyncio.run(main("Which files are in this folder?")))
+```
+
+Create the agent inside the function that has the `@langwatch.trace()` decorator: the callback belongs to the trace that is running.
+
+
+### TypeScript
+
+
+```typescript
+import { ChatOpenAI } from "@langchain/openai";
+import { MCPAgent } from "@mcp-use/agent/langchain";
+import { MCPClient } from "@mcp-use/client";
+import { LangWatchCallbackHandler } from "langwatch/observability/instrumentation/langchain";
+import { setupObservability } from "langwatch/observability/node";
+
+setupObservability({ serviceName: "<project_name>" });
+
+const client = new MCPClient({
+  mcpServers: {
+    filesystem: {
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-filesystem", "./"],
+    },
+  },
+});
+
+const agent = new MCPAgent({
+  // gpt-6 models only accept function tools on Chat Completions with reasoning off
+  llm: new ChatOpenAI({ model: "gpt-6-luna", reasoning: { effort: "none" } }),
+  client,
+  callbacks: [new LangWatchCallbackHandler()],
+});
+
+try {
+  await agent.initialize();
+  console.log(await agent.run({ prompt: "Which files are in this folder?" }));
+} finally {
+  await agent.close();
+}
+```
+
+<Note>
+  Callbacks you pass replace the ones that mcp-use finds by itself, such as Langfuse.
+</Note>
+
+<Warning>
+  The traces carry messages, tool input and tool output. They can hold personal data and secrets.
+</Warning>
+
+## Check it worked
+
+Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the agent run, its model calls and its MCP tool calls.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the script runs in.
+
+## Related
+
+- [LangChain for Python](/integration/python/integrations/langchain) - The callback handler these agents use
+- [LangChain for TypeScript](/integration/typescript/integrations/langchain) - The TypeScript callback handler
+- [LangWatch MCP server](/integration/mcp) - Give your coding agent access to LangWatch
+
+---
+
 # FILE: ./integration/mcp.mdx
 
 ---
@@ -57399,6 +57539,13 @@ LangWatch integrates with these AI frameworks
     title="Docker Agent"
     icon="docker"
     href="/integration/docker-agent"
+    horizontal
+    arrow
+  />
+  <Card
+    title="mcp-use"
+    icon="plug"
+    href="/integration/mcp-use"
     horizontal
     arrow
   />
