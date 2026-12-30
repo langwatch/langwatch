@@ -206,10 +206,9 @@ export class SystemMigrationsService {
   private passCompletedInProcess = false;
 
   /**
-   * Passes while each advances something; kicks and a process's first pass always run. A run
-   * leaving work pending tells the process, whose next wake runs another; tenants waiting on an
-   * operator are not pending, so the short cadence ends (Alex, 2026-10-09, 2026-10-13). Only a
-   * `full` run's first pass asks settled tenants again: every new worker runs one pass of its own.
+   * Passes while each advances something; kicks and a process's first pass always run. Pending work
+   * gets another pass on the next wake; tenants waiting on an operator are not pending (Alex,
+   * 2026-10-09, 2026-10-13). Only the first pass of a `full` run asks settled tenants again.
    */
   async executePass({
     redrive,

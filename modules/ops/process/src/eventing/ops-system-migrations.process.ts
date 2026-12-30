@@ -46,10 +46,9 @@ type SystemMigrationPassIntents = {
 };
 
 /**
- * Due when nothing has run yet, the last pass left work pending, or an hour has passed since the
- * last full one; pending work alone gets a pass over the waiting tenants only. The pass is keyed
- * by the wake, so a redelivered wake asks once. A wake that is not due still reaches a worker's
- * first pass after boot.
+ * Due when nothing has run yet, work is pending, or the last full pass is an hour old; pending
+ * work alone gets a pass over the waiting tenants only. Keyed by the wake, so a redelivered wake
+ * asks once. A wake that is not due still reaches a worker's first pass after boot.
  */
 export const systemMigrationRedriveWake: WakeHandler<
   SystemMigrationPassState,

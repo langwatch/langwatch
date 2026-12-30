@@ -89,7 +89,7 @@ type SystemMigrationPassOptions = Readonly<{
   dataplane?: OrganizationDataplaneResolver;
   /** The worker's listed queue runs, which pace a paced pass by its own jobs (Alex, 2026-10-12). */
   runListedWork?: SystemMigrationRunnerDeps["runListedWork"];
-  /** Tenants this worker moves at once; zero pauses its passes, omitted takes the runner's default. */
+  /** Tenants this worker moves at once: zero pauses its passes, omitted is the runner's default. */
   tenantConcurrency?: number;
   declared: DeclaredTenantSteps;
 }>;
@@ -138,7 +138,7 @@ export class SystemMigrationPassService {
     return summary;
   }
 
-  /** Zero tenants at once: steps stay pending until the setting is raised. A targeted run still runs. */
+  /** Zero tenants at once: steps stay pending until it is raised. A targeted run still runs. */
   private isPaused(): boolean {
     if (this.options.tenantConcurrency !== 0) return false;
     logger.warn(
