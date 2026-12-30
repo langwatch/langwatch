@@ -10,6 +10,11 @@ import type {
   NlpLambdaFunction,
   NlpLambdaReservedConcurrency,
 } from "../../app/workflow.app.ts";
+import {
+  organizationNameSuffix,
+  readOrganizationNetworks,
+} from "../../rules/nlp-lambda-placement.rules.ts";
+import { NlpLambdaPlacementService } from "../nlp-lambda-placement.service.ts";
 import { NlpRunnerConcurrencyService } from "../nlp-runner-concurrency.service.ts";
 
 /** An account's functions, each with its reservation (undefined = none). */
@@ -167,6 +172,49 @@ describe("NlpRunnerConcurrencyService", () => {
         projectIds: [],
         configured: false,
       });
+    });
+  });
+});
+
+describe("given a project that also runs on its organization's private endpoint function", () => {
+  const peName = `langwatch_nlp-p1-pe${organizationNameSuffix("org_acme")}`;
+  const placements = NlpLambdaPlacementService.create({
+    modelProviders: { privateEndpointScopeForProject: () => Promise.resolve({ kind: "unbound" }) },
+    networks: readOrganizationNetworks({ org_acme: ["sg-0ac0e0001"] }).networks,
+    sharedSecurityGroupIds: ["sg-1"],
+  });
+
+  /** @scenario "Stopping a project's runners covers every function it may run on" */
+  it("stops both of its functions and resumes both", async () => {
+    const fleet = new FakeFleet({ "langwatch_nlp-p1": undefined, [peName]: undefined });
+    const runners = NlpRunnerConcurrencyService.create({ fleet, placements });
+
+    await expect(runners.running({ projectIds: ["p1"] })).resolves.toEqual({
+      projectIds: ["p1"],
+      configured: true,
+    });
+    await expect(runners.stop({ projectIds: ["p1"] })).resolves.toEqual({
+      stopped: 2,
+      configured: true,
+    });
+    expect(fleet.reserved.get("langwatch_nlp-p1")).toBe(0);
+    expect(fleet.reserved.get(peName)).toBe(0);
+    await expect(runners.running({ projectIds: ["p1"] })).resolves.toEqual({
+      projectIds: [],
+      configured: true,
+    });
+
+    await runners.resume({ projectIds: ["p1"] });
+    expect(fleet.reserved.get(peName)).toBeUndefined();
+  });
+
+  it("counts a project running when only its private endpoint function runs", async () => {
+    const fleet = new FakeFleet({ [peName]: undefined });
+    const runners = NlpRunnerConcurrencyService.create({ fleet, placements });
+
+    await expect(runners.running({ projectIds: ["p1"] })).resolves.toEqual({
+      projectIds: ["p1"],
+      configured: true,
     });
   });
 });

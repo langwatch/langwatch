@@ -18,6 +18,7 @@ import {
   studioLambdaEgress,
   studioLambdaConfigFingerprint,
 } from "../../rules/nlp-lambda-config.rules.ts";
+import { readOrganizationNetworks } from "../../rules/nlp-lambda-placement.rules.ts";
 import { AwsNlpLambdaArnResolverChannel } from "../aws.nlp-lambda-arn-resolver.channel.ts";
 import { AwsNlpLambdaFleetChannel } from "../aws.nlp-lambda-fleet.channel.ts";
 import { AwsNlpLambdaInvokeChannel } from "../aws.nlp-lambda-invoke.channel.ts";
@@ -125,6 +126,13 @@ export class HttpWorkflowChannels {
         egress: studioLambdaEgress(config),
         privateEndpointsVerifyKey: config.privateEndpointsVerifyKey,
       });
+      const networks = readOrganizationNetworks(fields.organization_security_group_ids);
+      for (const problem of networks.problems) {
+        logger.error(
+          { organizationId: problem.organizationId, reason: problem.reason },
+          "LANGWATCH_NLP_LAMBDA_CONFIG names an organization network that cannot be used; that organization runs on the shared network",
+        );
+      }
       const credentials = fleetClientCredentials(lambdaConfig.credentials);
       const lambda = new LambdaClient({
         region: lambdaConfig.region,
@@ -159,7 +167,9 @@ export class HttpWorkflowChannels {
           fleet: AwsNlpLambdaFleetChannel.create({ lambda, logs, logger }),
           imageUri: lambdaConfig.imageUri,
           imageOrder: lambdaConfig.imageOrder,
-          configFingerprint: studioLambdaConfigFingerprint(lambdaConfig),
+          configFingerprint: studioLambdaConfigFingerprint(lambdaConfig, networks.networks),
+          organizationNetworks: networks.networks,
+          sharedSecurityGroupIds: lambdaConfig.securityGroupIds,
           stagingThresholdBytes: lambdaConfig.stagingThresholdBytes,
           stagingTtlSeconds: lambdaConfig.stagingTtlSeconds,
           cacheKeySalt,

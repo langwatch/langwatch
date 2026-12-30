@@ -44,6 +44,7 @@ const READY = {
   LastUpdateStatus: "Successful",
   MemorySize: 2048,
   Timeout: 900,
+  VpcConfig: { SubnetIds: ["subnet-1"], SecurityGroupIds: ["sg-1"], VpcId: "vpc-1" },
 };
 
 class NotFound extends Error {
@@ -757,6 +758,122 @@ describe("given pods of two releases serving the same project during a rollout",
         Type: "optimization-studio",
         ImageOrder: "1700000200",
       });
+    });
+  });
+});
+
+describe("given a placement in an organization's private endpoint network", () => {
+  const PLACEMENT = {
+    functionName: "langwatch_nlp-project-1-pe0123456789",
+    securityGroupIds: ["sg-1", "sg-0ac0e0001"],
+  };
+  const ORDERED: StudioLambdaConfig = { ...CONFIG, imageOrder: 1_700_000_200 };
+  const deployedIn = (securityGroupIds: readonly string[], tags?: Record<string, string>) => {
+    const configuration = {
+      ...READY,
+      Environment: { Variables: buildStudioLambdaEnvironment(ORDERED) },
+      VpcConfig: { SubnetIds: ["subnet-1"], SecurityGroupIds: securityGroupIds, VpcId: "vpc-1" },
+    };
+
+    return [
+      { Configuration: configuration },
+      {
+        Code: { ImageUri: ORDERED.imageUri },
+        Configuration: configuration,
+        Tags: tags ?? { ImageOrder: "1700000200" },
+      },
+      { Configuration: READY },
+    ];
+  };
+  const networkUpdates = (sent: Sent[]) =>
+    sent.filter(
+      (call) => call.name === "UpdateFunctionConfigurationCommand" && call.input.VpcConfig,
+    );
+
+  describe("when the account holds no function for it", () => {
+    /** @scenario "A function is created and reconciled with its placed network" */
+    it("creates the placement's function in the placement's network", async () => {
+      const { sent, subject } = resolver({ reads: [new NotFound(), { Configuration: READY }] });
+
+      await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      const created = sent.find((call) => call.name === "CreateFunctionCommand");
+      expect(created?.input).toMatchObject({
+        FunctionName: PLACEMENT.functionName,
+        VpcConfig: { SubnetIds: ["subnet-1"], SecurityGroupIds: PLACEMENT.securityGroupIds },
+      });
+    });
+  });
+
+  describe("when its function sits in another network", () => {
+    /** @scenario "A function is created and reconciled with its placed network" */
+    it("moves it to the placement's network and waits for it before answering", async () => {
+      const { sent, subject } = resolver({ config: ORDERED, reads: deployedIn(["sg-1"]) });
+
+      await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      expect(networkUpdates(sent).map((call) => call.input)).toEqual([
+        expect.objectContaining({
+          FunctionName: PLACEMENT.functionName,
+          VpcConfig: { SubnetIds: ["subnet-1"], SecurityGroupIds: PLACEMENT.securityGroupIds },
+        }),
+      ]);
+      const updateAt = sent.findIndex((call) => call.name === "UpdateFunctionConfigurationCommand");
+      expect(sent.slice(updateAt + 1).some((call) => call.name === "GetFunctionCommand")).toBe(
+        true,
+      );
+    });
+
+    it("moves it even when a newer release owns the function", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: deployedIn(["sg-1"], { ImageOrder: "1700000300" }),
+      });
+
+      await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      expect(networkUpdates(sent)).toHaveLength(1);
+    });
+
+    it("compares the network as a set, so an order change writes nothing", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: deployedIn(["sg-0ac0e0001", "sg-1"]),
+      });
+
+      await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      expect(networkUpdates(sent)).toEqual([]);
+    });
+  });
+
+  describe("when a plain function carries a network its name does not give it", () => {
+    it("refuses to answer when the move is refused", async () => {
+      const { subject } = resolver({
+        config: ORDERED,
+        reads: deployedIn(["sg-1", "sg-0ac0e0001"]),
+        rejectUpdateWith: Object.assign(new Error("conflict"), {
+          name: "ResourceConflictException",
+        }),
+      });
+
+      await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow(/network/);
+    });
+  });
+
+  describe("when a function lacks its placement's network and the move is refused", () => {
+    it("answers unprotected, so the next run tries again", async () => {
+      const { subject } = resolver({
+        config: ORDERED,
+        reads: deployedIn(["sg-1"]),
+        rejectUpdateWith: Object.assign(new Error("conflict"), {
+          name: "ResourceConflictException",
+        }),
+      });
+
+      const resolution = await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      expect(resolution.unprotected).toBe(true);
     });
   });
 });

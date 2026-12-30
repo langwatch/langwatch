@@ -271,6 +271,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     privateEndpointBindingsForOrganization: (...args) =>
       app.privateEndpointBindingsForOrganization(...args),
     privateEndpointBindingsForProject: (...args) => app.privateEndpointBindingsForProject(...args),
+    privateEndpointScopeForProject: (...args) => app.privateEndpointScopeForProject(...args),
     privateEndpointsHeadersForProject: (...args) => app.privateEndpointsHeadersForProject(...args),
     listPrivateEndpointsForOrganization: (...args) =>
       app.listPrivateEndpointsForOrganization(...args),

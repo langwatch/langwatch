@@ -89,6 +89,29 @@ describe("PrivateModelEndpointService", () => {
       });
     });
 
+    describe("when the engine asks which organization's network an Acme project runs in", () => {
+      it("names Acme as bound", async () => {
+        expect(await service.scopeForProject({ projectId: "acme-prod" })).toEqual({
+          kind: "bound",
+          organizationId: ACME,
+        });
+      });
+    });
+
+    describe("when the engine asks the same for a project of an organization with no bindings", () => {
+      it("answers unbound", async () => {
+        expect(await service.scopeForProject({ projectId: "rival-prod" })).toEqual({
+          kind: "unbound",
+        });
+      });
+    });
+
+    describe("when the engine asks the same for an unknown project", () => {
+      it("answers unbound", async () => {
+        expect(await service.scopeForProject({ projectId: "nobody" })).toEqual({ kind: "unbound" });
+      });
+    });
+
     describe("when a model call for an unknown project reads its bindings", () => {
       it("carries none", async () => {
         expect(await service.bindingsForProject({ projectId: "nobody" })).toEqual([]);

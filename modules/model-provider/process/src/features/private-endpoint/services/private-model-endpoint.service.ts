@@ -11,6 +11,7 @@ import {
   type PrivateModelEndpointRemoveInput,
   type PrivateModelEndpointUnbindInput,
   type PrivateModelEndpointUpdateInput,
+  type PrivateEndpointScope,
   type PrivateEndpointsHeaders,
   signPrivateEndpointsHeaders,
   type StaffPrivateModelEndpoint,
@@ -98,6 +99,14 @@ export class PrivateModelEndpointService {
   }): Promise<PrivateEndpointBindingWire[]> {
     const organizationId = await this.#projects.findOrganizationId(projectId);
     return organizationId ? this.bindingsForOrganization({ organizationId }) : [];
+  }
+
+  /** The organization a project's model calls reach private endpoints for; unbound when none. */
+  async scopeForProject({ projectId }: { projectId: string }): Promise<PrivateEndpointScope> {
+    const organizationId = await this.#projects.findOrganizationId(projectId);
+    if (!organizationId) return { kind: "unbound" };
+    const bindings = await this.bindingsForOrganization({ organizationId });
+    return bindings.length > 0 ? { kind: "bound", organizationId } : { kind: "unbound" };
   }
 
   /**

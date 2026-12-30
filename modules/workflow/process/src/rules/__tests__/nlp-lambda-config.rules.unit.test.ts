@@ -291,3 +291,28 @@ describe("the variables no per-project studio function may carry", () => {
     expect(carriedRemoved).toBe(true);
   });
 });
+
+describe("studioLambdaConfigFingerprint with organization networks", () => {
+  const config = buildStudioLambdaConfig({
+    fields: FIELDS,
+    langwatchEndpoint: "https://app.test",
+    codeBlockTimeoutRawValue: undefined,
+    stagingThresholdBytesRawValue: undefined,
+    stagingTtlSecondsRawValue: undefined,
+    egress: { blockLocal: false, allowedHosts: [], environment: undefined },
+  });
+
+  it("keeps the fingerprint of a deployment that names no organization network", () => {
+    expect(studioLambdaConfigFingerprint(config, new Map())).toBe(
+      studioLambdaConfigFingerprint(config),
+    );
+  });
+
+  it("changes the fingerprint when an organization's network changes", () => {
+    const named = (securityGroupIds: string[]) =>
+      studioLambdaConfigFingerprint(config, new Map([["0123456789", { securityGroupIds }]]));
+
+    expect(named(["sg-0aaaa0001"])).not.toBe(studioLambdaConfigFingerprint(config));
+    expect(named(["sg-0aaaa0001"])).not.toBe(named(["sg-0bbbb0001"]));
+  });
+});

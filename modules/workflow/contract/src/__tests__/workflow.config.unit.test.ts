@@ -98,4 +98,37 @@ describe("the NLP Lambda fleet secret, once the composition root resolves it", (
       ).toThrow(/missing required fields/);
     });
   });
+
+  describe("given a fleet carries a key this release does not read", () => {
+    /** @scenario "A configuration the running release does not know is ignored" */
+    it("resolves the fleet as before, without the key", () => {
+      expect(
+        parseFleet({ ...fleetPlacement, ...staticKeys, a_later_release_key: { x: 1 } }),
+      ).toEqual({
+        ...fleetPlacement,
+        credentials: { kind: "static", accessKeyId: "key", secretAccessKey: "secret" },
+      });
+    });
+  });
+
+  describe("given a fleet names its organization networks", () => {
+    it("carries the map as written for the workflow process to read entry by entry", () => {
+      const networks = { org_acme: ["sg-0ac0e0001"] };
+
+      expect(
+        parseFleet({ ...fleetPlacement, ...staticKeys, organization_security_group_ids: networks }),
+      ).toMatchObject({ organization_security_group_ids: networks });
+    });
+
+    /** @scenario "A malformed entry is dropped and the rest of the map is kept" */
+    it("still resolves the fleet when the map is malformed", () => {
+      const resolved = parseFleet({
+        ...fleetPlacement,
+        ...staticKeys,
+        organization_security_group_ids: "not a map",
+      });
+
+      expect(resolved).toMatchObject({ organization_security_group_ids: "not a map" });
+    });
+  });
 });

@@ -359,6 +359,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.reject(new Error("privateEndpointBindingsForProject is not used by Coding agent tests."));
   }
 
+  privateEndpointScopeForProject(): Promise<never> {
+    return Promise.reject(new Error("privateEndpointScopeForProject is not used by Coding agent tests."));
+  }
+
   privateEndpointsHeadersForProject(): Promise<never> {
     return Promise.reject(new Error("privateEndpointsHeadersForProject is not used by Coding agent tests."));
   }

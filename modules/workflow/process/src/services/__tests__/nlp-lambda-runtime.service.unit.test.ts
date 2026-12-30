@@ -3,6 +3,7 @@
  * @see specs/nlp-go/studio-lambda-cache.feature
  */
 import { GetFunctionCommand, UpdateFunctionConfigurationCommand } from "@aws-sdk/client-lambda";
+import type { PrivateEndpointScope } from "@langwatch/model-provider-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import type { NlpLambdaArnCache } from "../../app/workflow.app.ts";
@@ -14,6 +15,11 @@ import {
   studioLambdaConfigFingerprint,
   type StudioLambdaConfig,
 } from "../../rules/nlp-lambda-config.rules.ts";
+import {
+  organizationNameSuffix,
+  readOrganizationNetworks,
+} from "../../rules/nlp-lambda-placement.rules.ts";
+import { NlpLambdaPlacementService } from "../nlp-lambda-placement.service.ts";
 import {
   NLP_LAMBDA_ARN_CACHE_TTL_SECONDS,
   NLP_LAMBDA_UNPROTECTED_ARN_CACHE_TTL_SECONDS,
@@ -62,16 +68,29 @@ function awsResolver(arn: string = ARN, imageOrder?: number) {
   return { resolver, resolve };
 }
 
+const SHARED_PLACEMENT = { functionName: `langwatch_nlp-${PROJECT}`, securityGroupIds: ["sg-1"] };
+
+/** Every project on the plain shared function, as a deployment naming no organization. */
+function sharedPlacements(): NlpLambdaPlacementService {
+  return NlpLambdaPlacementService.create({
+    modelProviders: { privateEndpointScopeForProject: () => Promise.resolve({ kind: "unbound" }) },
+    networks: new Map(),
+    sharedSecurityGroupIds: ["sg-1"],
+  });
+}
+
 function runtime(options: {
   cache: SharedCache;
   resolver: NlpLambdaArnResolver;
   imageUri?: string;
   imageOrder?: number;
   configFingerprint?: string;
+  placements?: NlpLambdaPlacementService;
 }) {
   return NlpLambdaRuntimeService.create({
     cache: options.cache,
     resolver: options.resolver,
+    placements: options.placements ?? sharedPlacements(),
     imageUri: options.imageUri ?? IMAGE,
     imageOrder: options.imageOrder,
     configFingerprint: options.configFingerprint ?? FINGERPRINT,
@@ -108,6 +127,7 @@ function awsAccount(deployed: StudioLambdaConfig) {
     MemorySize: 2048,
     Timeout: 900,
     Environment: { Variables: buildStudioLambdaEnvironment(deployed) },
+    VpcConfig: { SubnetIds: deployed.subnetIds, SecurityGroupIds: deployed.securityGroupIds },
   };
   const lambda = {
     send: (command: { constructor: { name: string }; input: Record<string, unknown> }) => {
@@ -310,7 +330,11 @@ describe("the per-project NLP Lambda runtime", () => {
 
       expect(cache.deleted).toEqual(["lambda_arn:projectA"]);
       expect(arn).toBe(refreshedArn);
-      expect(resolve).toHaveBeenCalledWith({ projectId: PROJECT, imageUri: NEXT_IMAGE });
+      expect(resolve).toHaveBeenCalledWith({
+        projectId: PROJECT,
+        imageUri: NEXT_IMAGE,
+        placement: SHARED_PLACEMENT,
+      });
       expect(JSON.parse(cache.entries.get("lambda_arn:projectA")!.value)).toEqual({
         arn: refreshedArn,
         imageUri: NEXT_IMAGE,
@@ -329,6 +353,7 @@ describe("the per-project NLP Lambda runtime", () => {
       await NlpLambdaRuntimeService.create({
         cache,
         resolver: account.resolverFor(before),
+        placements: sharedPlacements(),
         imageUri: IMAGE,
         configFingerprint: studioLambdaConfigFingerprint(before),
       }).resolveArn(PROJECT);
@@ -337,6 +362,7 @@ describe("the per-project NLP Lambda runtime", () => {
       const arn = await NlpLambdaRuntimeService.create({
         cache,
         resolver: account.resolverFor(after),
+        placements: sharedPlacements(),
         imageUri: IMAGE,
         configFingerprint: studioLambdaConfigFingerprint(after),
       }).resolveArn(PROJECT);
@@ -385,6 +411,7 @@ describe("the per-project NLP Lambda runtime", () => {
         NlpLambdaRuntimeService.create({
           cache,
           resolver: account.resolverFor(deployment),
+          placements: sharedPlacements(),
           imageUri: IMAGE,
           configFingerprint: studioLambdaConfigFingerprint(deploymentWithCeiling("120")),
         });
@@ -506,5 +533,51 @@ describe("the per-project NLP Lambda runtime", () => {
         NLP_LAMBDA_UNPROTECTED_ARN_CACHE_TTL_SECONDS,
       );
     });
+  });
+});
+
+describe("given a project that moves between organizations", () => {
+  /** @scenario "A moved project runs on a different function" */
+  it("resolves the function of its current organization, never the cached one of the old", async () => {
+    const cache = new SharedCache();
+    const scope: { current: PrivateEndpointScope } = {
+      current: { kind: "bound", organizationId: "org_acme" },
+    };
+    const placements = NlpLambdaPlacementService.create({
+      modelProviders: { privateEndpointScopeForProject: () => Promise.resolve(scope.current) },
+      networks: readOrganizationNetworks({ org_acme: ["sg-0ac0e0001"] }).networks,
+      sharedSecurityGroupIds: ["sg-shared"],
+    });
+    const peName = `langwatch_nlp-${PROJECT}-pe${organizationNameSuffix("org_acme")}`;
+    const resolve = vi.fn(
+      async (input: {
+        projectId: string;
+        imageUri: string;
+        placement?: { functionName: string };
+      }) => ({
+        arn: `arn:aws:lambda:eu-central-1:1:function:${input.placement?.functionName ?? "?"}`,
+        imageUri: input.imageUri,
+      }),
+    );
+    const subject = runtime({ cache, resolver: { resolve }, placements });
+
+    expect(await subject.resolveArn(PROJECT)).toBe(
+      `arn:aws:lambda:eu-central-1:1:function:${peName}`,
+    );
+    scope.current = { kind: "unbound" };
+
+    expect(await subject.resolveArn(PROJECT)).toBe(
+      `arn:aws:lambda:eu-central-1:1:function:langwatch_nlp-${PROJECT}`,
+    );
+    expect(resolve.mock.calls.map(([input]) => input.placement)).toEqual([
+      { functionName: peName, securityGroupIds: ["sg-shared", "sg-0ac0e0001"] },
+      { functionName: `langwatch_nlp-${PROJECT}`, securityGroupIds: ["sg-shared"] },
+    ]);
+    expect([...cache.entries.keys()].toSorted()).toEqual(
+      [
+        `lambda_arn:${PROJECT}`,
+        `lambda_arn:${PROJECT}-pe${organizationNameSuffix("org_acme")}`,
+      ].toSorted(),
+    );
   });
 });

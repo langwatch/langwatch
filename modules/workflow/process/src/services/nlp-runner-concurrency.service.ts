@@ -1,19 +1,33 @@
 /**
  * Stops and resumes projects' workflow runners (ADR-209): a stop reserves concurrency 0, a resume
- * clears only that 0, so a reservation someone set on purpose survives. A project with no function
- * is skipped, and a deployment with no fleet answers `configured: false`.
+ * clears only that 0, so a reservation set on purpose survives. Every function a project may run
+ * on is covered; one it lacks is skipped, and no fleet answers `configured: false`.
  */
 import type { NlpLambdaFleet } from "../app/workflow.app.ts";
 import { nlpLambdaFunctionName } from "../rules/nlp-lambda-config.rules.ts";
+import type { NlpLambdaPlacementService } from "./nlp-lambda-placement.service.ts";
 
 export class NlpRunnerConcurrencyService {
-  static create({ fleet }: { fleet: NlpLambdaFleet | undefined }): NlpRunnerConcurrencyService {
-    return new NlpRunnerConcurrencyService(fleet);
+  static create({
+    fleet,
+    placements,
+  }: {
+    fleet: NlpLambdaFleet | undefined;
+    placements?: NlpLambdaPlacementService | undefined;
+  }): NlpRunnerConcurrencyService {
+    return new NlpRunnerConcurrencyService(fleet, placements);
   }
 
-  private constructor(private readonly fleet: NlpLambdaFleet | undefined) {}
+  private constructor(
+    private readonly fleet: NlpLambdaFleet | undefined,
+    private readonly placements: NlpLambdaPlacementService | undefined,
+  ) {}
 
-  /** The projects whose runner has a function not reserved at 0. */
+  private functionNames(projectId: string): string[] {
+    return this.placements?.candidateNames({ projectId }) ?? [nlpLambdaFunctionName({ projectId })];
+  }
+
+  /** The projects with a function not reserved at 0. */
   async running({
     projectIds,
   }: {
@@ -24,17 +38,19 @@ export class NlpRunnerConcurrencyService {
 
     const running: string[] = [];
     for (const projectId of projectIds) {
-      const functionName = nlpLambdaFunctionName({ projectId });
-      const current = await fleet.getReservedConcurrency({ functionName });
-      if (current.kind === "absent" || (current.kind === "reserved" && current.reserved === 0)) {
-        continue;
+      for (const functionName of this.functionNames(projectId)) {
+        const current = await fleet.getReservedConcurrency({ functionName });
+        if (current.kind === "absent" || (current.kind === "reserved" && current.reserved === 0)) {
+          continue;
+        }
+        running.push(projectId);
+        break;
       }
-      running.push(projectId);
     }
     return { projectIds: running, configured: true };
   }
 
-  /** Answers how many runners this call stopped; one already at 0 is not counted. */
+  /** Answers how many functions this call stopped; one already at 0 is not counted. */
   async stop({
     projectIds,
   }: {
@@ -45,17 +61,18 @@ export class NlpRunnerConcurrencyService {
 
     let stopped = 0;
     for (const projectId of projectIds) {
-      const functionName = nlpLambdaFunctionName({ projectId });
-      const current = await fleet.getReservedConcurrency({ functionName });
-      if (current.kind === "absent" || (current.kind === "reserved" && current.reserved === 0)) {
-        continue;
+      for (const functionName of this.functionNames(projectId)) {
+        const current = await fleet.getReservedConcurrency({ functionName });
+        if (current.kind === "absent" || (current.kind === "reserved" && current.reserved === 0)) {
+          continue;
+        }
+        if (await fleet.setReservedConcurrency({ functionName, reserved: 0 })) stopped += 1;
       }
-      if (await fleet.setReservedConcurrency({ functionName, reserved: 0 })) stopped += 1;
     }
     return { stopped, configured: true };
   }
 
-  /** Answers how many runners this call cleared from 0. */
+  /** Answers how many functions this call cleared from 0. */
   async resume({
     projectIds,
   }: {
@@ -66,10 +83,11 @@ export class NlpRunnerConcurrencyService {
 
     let resumed = 0;
     for (const projectId of projectIds) {
-      const functionName = nlpLambdaFunctionName({ projectId });
-      const current = await fleet.getReservedConcurrency({ functionName });
-      if (current.kind !== "reserved" || current.reserved !== 0) continue;
-      if (await fleet.clearReservedConcurrency({ functionName })) resumed += 1;
+      for (const functionName of this.functionNames(projectId)) {
+        const current = await fleet.getReservedConcurrency({ functionName });
+        if (current.kind !== "reserved" || current.reserved !== 0) continue;
+        if (await fleet.clearReservedConcurrency({ functionName })) resumed += 1;
+      }
     }
     return { resumed, configured: true };
   }

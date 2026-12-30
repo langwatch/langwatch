@@ -29,6 +29,7 @@ import {
   withoutUndesiredFence,
   type StudioLambdaConfig,
 } from "../rules/nlp-lambda-config.rules.ts";
+import type { NlpLambdaPlacement } from "../rules/nlp-lambda-placement.rules.ts";
 import { type NlpLambdaArnResolver, type NlpLambdaResolution } from "./nlp-lambda.channel.ts";
 
 const LOG_GROUP_ROOT = "/aws/lambda/";
@@ -58,13 +59,20 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     },
   ) {}
 
-  async resolve(input: { projectId: string }): Promise<NlpLambdaResolution> {
-    const functionName = nlpLambdaFunctionName({ projectId: input.projectId });
+  async resolve(input: {
+    projectId: string;
+    placement?: NlpLambdaPlacement | undefined;
+  }): Promise<NlpLambdaResolution> {
+    const placement = input.placement ?? {
+      functionName: nlpLambdaFunctionName({ projectId: input.projectId }),
+      securityGroupIds: this.options.config.securityGroupIds,
+    };
+    const { functionName } = placement;
     const existing = await this.tryReadConfiguration(functionName);
     const synced = existing
-      ? await this.sync({ functionName, existing, projectId: input.projectId })
+      ? await this.sync({ functionName, existing, projectId: input.projectId, placement })
       : {
-          current: await this.createFunction({ functionName, projectId: input.projectId }),
+          current: await this.createFunction({ placement, projectId: input.projectId }),
           ...this.ownImage(),
           unprotected: false,
         };
@@ -102,10 +110,11 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
   }
 
   private async createFunction(input: {
-    functionName: string;
+    placement: NlpLambdaPlacement;
     projectId: string;
   }): Promise<FunctionConfiguration> {
     const { config } = this.options;
+    const { functionName } = input.placement;
     this.options.logger?.info(
       { projectId: input.projectId },
       "creating the project's studio Lambda",
@@ -115,7 +124,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     try {
       created = await this.options.lambda.send(
         new CreateFunctionCommand({
-          FunctionName: input.functionName,
+          FunctionName: functionName,
           Role: config.roleArn,
           Code: { ImageUri: config.imageUri },
           PackageType: "Image",
@@ -124,7 +133,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
           Architectures: ["arm64"],
           VpcConfig: {
             SubnetIds: [...config.subnetIds],
-            SecurityGroupIds: [...config.securityGroupIds],
+            SecurityGroupIds: [...input.placement.securityGroupIds],
           },
           Environment: { Variables: buildStudioLambdaEnvironment(config) },
           Tags: { Project: "langwatch", Type: "optimization-studio", ...this.imageOrderTag() },
@@ -133,13 +142,13 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     } catch (error) {
       // Another pod won the race. The function it created is the answer.
       if (!isAlreadyExists(error) && !isUpdateInProgress(error)) throw error;
-      const raced = await this.tryReadConfiguration(input.functionName);
+      const raced = await this.tryReadConfiguration(functionName);
       if (!raced) throw error;
 
       return raced;
     }
 
-    await this.ensureLogGroup(input.functionName);
+    await this.ensureLogGroup(functionName);
 
     return created;
   }
@@ -181,6 +190,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     functionName: string;
     existing: FunctionConfiguration;
     projectId: string;
+    placement: NlpLambdaPlacement;
   }): Promise<{
     current: FunctionConfiguration;
     imageUri: string;
@@ -198,6 +208,15 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       imageUri: details.Code?.ImageUri ?? config.imageUri,
       imageOrder: recorded.kind === "recorded" ? recorded.order : void 0,
     };
+
+    // Before the rollout checks: the network follows from the name, whatever release owns it.
+    const network = await this.placeNetwork({
+      functionName: input.functionName,
+      projectId: input.projectId,
+      deployed: details.Configuration ?? input.existing,
+      securityGroupIds: input.placement.securityGroupIds,
+    });
+    if (network !== "level") return { current, ...this.ownImage(), unprotected: true };
 
     const standing = studioLambdaRolloutStanding({
       ours: config.imageOrder,
@@ -270,6 +289,50 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       current: reconciled.kind === "updated" ? reconciled.configuration : current,
       ...this.ownImage(),
     };
+  }
+
+  /**
+   * Puts the function in its placement's network. A refused move fails the run when the function
+   * carries a security group its name does not give it, and leaves it for the next run otherwise.
+   */
+  private async placeNetwork(input: {
+    functionName: string;
+    projectId: string;
+    deployed: FunctionConfiguration;
+    securityGroupIds: readonly string[];
+  }): Promise<"level" | "moved" | "lacking"> {
+    const { subnetIds } = this.options.config;
+    const deployedGroups = input.deployed.VpcConfig?.SecurityGroupIds ?? [];
+    const deployedSubnets = input.deployed.VpcConfig?.SubnetIds ?? [];
+    if (sameSet(deployedGroups, input.securityGroupIds) && sameSet(deployedSubnets, subnetIds)) {
+      return "level";
+    }
+
+    try {
+      await this.options.lambda.send(
+        new UpdateFunctionConfigurationCommand({
+          FunctionName: input.functionName,
+          RevisionId: input.deployed.RevisionId,
+          VpcConfig: { SubnetIds: [...subnetIds], SecurityGroupIds: [...input.securityGroupIds] },
+        }),
+      );
+
+      return "moved";
+    } catch (error) {
+      const carriesOther = deployedGroups.some((group) => !input.securityGroupIds.includes(group));
+      if (carriesOther) {
+        throw new Error(
+          `The studio Lambda ${input.functionName} sits in a network its name does not give it, and moving it was refused.`,
+          { cause: error },
+        );
+      }
+      this.options.logger?.warn(
+        { projectId: input.projectId, error },
+        "could not move the studio Lambda to its network; the next run tries again",
+      );
+
+      return "lacking";
+    }
   }
 
   /**
@@ -451,4 +514,8 @@ function isUpdateInProgress(error: unknown): boolean {
     nameOf(error) === "ResourceConflictException" ||
     (error instanceof Error && error.message.includes("An update is in progress"))
   );
+}
+
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value) => b.includes(value));
 }

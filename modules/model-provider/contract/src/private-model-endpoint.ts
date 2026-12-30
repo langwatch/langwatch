@@ -166,6 +166,11 @@ export type PrivateEndpointsEnvelope = {
 /** The headers a call to nlpgo carries the bindings in; empty when there are none to send. */
 export type PrivateEndpointsHeaders = Readonly<Record<string, string>>;
 
+/** Whether a project's organization has a bound private endpoint, and which organization. */
+export type PrivateEndpointScope =
+  | Readonly<{ kind: "bound"; organizationId: string }>
+  | Readonly<{ kind: "unbound" }>;
+
 /**
  * Signs an organization's bindings for one project's calls to nlpgo (ADR-203): headers to merge
  * into the request, empty when nothing is bound. Value: `base64url(JSON) "." base64url(Ed25519

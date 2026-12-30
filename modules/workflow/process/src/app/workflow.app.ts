@@ -124,6 +124,7 @@ import {
   studioFailureFrame,
 } from "../rules/workflow-studio-event.rules.ts";
 import { NlpLambdaCleanupService } from "../services/nlp-lambda-cleanup.service.ts";
+import { NlpLambdaPlacementService } from "../services/nlp-lambda-placement.service.ts";
 import { NlpLambdaRuntimeService } from "../services/nlp-lambda-runtime.service.ts";
 import { NlpRunnerConcurrencyService } from "../services/nlp-runner-concurrency.service.ts";
 import { StudioEventPreparerService } from "../services/studio-event-preparer.service.ts";
@@ -357,6 +358,8 @@ interface WorkflowInfrastructure {
    * and the sweep then reads nothing.
    */
   nlpLambdaFleet?: NlpLambdaFleet;
+  /** Which functions a project may run on, so suspension stops every one. */
+  nlpLambdaPlacements?: NlpLambdaPlacementService;
   /** Whether a scenario turn relays to the project's own engine; absent means it does not. */
   perProjectEngines?: boolean;
   /** The deployment's public origin, for `platformUrl`. Optional: not every install serves REST. */
@@ -377,6 +380,8 @@ type WorkflowEngine = Readonly<{
   /** The deployment's shared engine beside a fleet, for LangWatch's own programs (ADR-287). */
   sharedRuntime?: WorkflowNlpRuntime | undefined;
   fleet?: NlpLambdaFleet;
+  /** Which function a project runs on, for the calls that act on every one of them. */
+  placements?: NlpLambdaPlacementService;
   /** A fleet is named, usable or not: main's `LANGWATCH_NLP_LAMBDA_CONFIG` presence test. */
   perProjectEngines: boolean;
 }>;
@@ -387,9 +392,16 @@ function composeEngine(setup: WorkflowSetup): WorkflowEngine {
   if (engine.kind === "single") return engine;
 
   setup.resources.own("Workflow NLP Lambda clients", () => engine.close());
+  const placements = NlpLambdaPlacementService.create({
+    modelProviders: setup.dependencies.modelProviders,
+    networks: engine.organizationNetworks,
+    sharedSecurityGroupIds: engine.sharedSecurityGroupIds,
+    logger,
+  });
   const arns = NlpLambdaRuntimeService.create({
     cache: setup.repositories.nlpLambdaArns,
     resolver: engine.resolver,
+    placements,
     imageUri: engine.imageUri,
     imageOrder: engine.imageOrder,
     configFingerprint: engine.configFingerprint,
@@ -418,6 +430,7 @@ function composeEngine(setup: WorkflowSetup): WorkflowEngine {
     }),
     sharedRuntime: engine.sharedRuntime,
     fleet: engine.fleet,
+    placements,
     perProjectEngines: true,
   };
 }
@@ -603,6 +616,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
 
     return new WorkflowModule({
       ...(engine.fleet ? { nlpLambdaFleet: engine.fleet } : {}),
+      ...(engine.placements ? { nlpLambdaPlacements: engine.placements } : {}),
       perProjectEngines: engine.perProjectEngines,
       permissions: WorkflowPermissionService.create({ authz: setup.dependencies.authz }),
       commitMessages: WorkflowCommitMessageService.create({ modelProviders }),
@@ -1482,7 +1496,10 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   #runners(): NlpRunnerConcurrencyService {
-    return NlpRunnerConcurrencyService.create({ fleet: this.#infrastructure.nlpLambdaFleet });
+    return NlpRunnerConcurrencyService.create({
+      fleet: this.#infrastructure.nlpLambdaFleet,
+      placements: this.#infrastructure.nlpLambdaPlacements,
+    });
   }
 
   /** A deployment with no Lambda account has no engines of its own to sweep. */

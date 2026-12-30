@@ -3,6 +3,7 @@ import type { GatewayApi } from "@langwatch/gateway-contract";
 import { Secret } from "@langwatch/secrets";
 
 import type { WorkflowNlpRuntime } from "../app/workflow.app.ts";
+import type { OrganizationNetworks } from "../rules/nlp-lambda-placement.rules.ts";
 import type { AwsNlpLambdaFleetChannel } from "./aws.nlp-lambda-fleet.channel.ts";
 import type {
   NlpLambdaArnResolver,
@@ -39,6 +40,10 @@ type WorkflowLambdaEngine = Readonly<{
   /** Where this deployment's image sits in rollout order; absent where the fleet names none. */
   imageOrder?: number | undefined;
   configFingerprint: string;
+  /** The networks the deployment names per organization, for private endpoint functions. */
+  organizationNetworks: OrganizationNetworks;
+  /** The network every function sits in. */
+  sharedSecurityGroupIds: readonly string[];
   stagingThresholdBytes: number;
   stagingTtlSeconds: number;
   cacheKeySalt: string | undefined;

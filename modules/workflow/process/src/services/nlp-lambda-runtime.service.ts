@@ -10,6 +10,11 @@ import {
   type NlpLambdaArnResolver,
   type NlpLambdaArnEntry,
 } from "../channels/nlp-lambda.channel.ts";
+import {
+  nlpLambdaCacheSlot,
+  type NlpLambdaPlacement,
+} from "../rules/nlp-lambda-placement.rules.ts";
+import type { NlpLambdaPlacementService } from "./nlp-lambda-placement.service.ts";
 
 /** The shared key one project's ARN is filed under. */
 export const NLP_LAMBDA_ARN_CACHE_PREFIX = "lambda_arn:";
@@ -27,6 +32,8 @@ export class NlpLambdaRuntimeService {
   static create(options: {
     cache: NlpLambdaArnCache;
     resolver: NlpLambdaArnResolver;
+    /** Which function, in which network, a project runs on now. */
+    placements: NlpLambdaPlacementService;
     /** This deployment's engine image. A change invalidates every entry. */
     imageUri: string;
     /** Where that image sits in rollout order; an entry from a later one still holds. */
@@ -45,6 +52,7 @@ export class NlpLambdaRuntimeService {
     private readonly options: {
       cache: NlpLambdaArnCache;
       resolver: NlpLambdaArnResolver;
+      placements: NlpLambdaPlacementService;
       imageUri: string;
       imageOrder?: number | undefined;
       configFingerprint: string;
@@ -53,33 +61,35 @@ export class NlpLambdaRuntimeService {
     },
   ) {}
 
-  /** The function this project's engine answers on. */
+  /** The function this project's engine answers on, placed afresh on every call. */
   async resolveArn(projectId: string): Promise<string> {
-    const shared = await this.tryReadShared(projectId);
+    const placement = await this.options.placements.placeFor({ projectId });
+    const slot = nlpLambdaCacheSlot(placement.functionName);
+    const shared = await this.tryReadShared(slot, projectId);
     if (shared) {
       return shared;
     }
 
-    const running = this.inFlight.get(projectId);
+    const running = this.inFlight.get(slot);
     if (running) {
       return running;
     }
 
-    const resolution = this.resolveAndShare(projectId).finally(() => {
-      this.inFlight.delete(projectId);
+    const resolution = this.resolveAndShare({ projectId, placement, slot }).finally(() => {
+      this.inFlight.delete(slot);
     });
-    this.inFlight.set(projectId, resolution);
+    this.inFlight.set(slot, resolution);
 
     return resolution;
   }
 
-  private keyFor(projectId: string): string {
-    return `${NLP_LAMBDA_ARN_CACHE_PREFIX}${projectId}`;
+  private keyFor(slot: string): string {
+    return `${NLP_LAMBDA_ARN_CACHE_PREFIX}${slot}`;
   }
 
   /** An unreadable or unparseable entry is a MISS, never a failure. */
-  private async tryReadShared(projectId: string): Promise<string | null> {
-    const key = this.keyFor(projectId);
+  private async tryReadShared(slot: string, projectId: string): Promise<string | null> {
+    const key = this.keyFor(slot);
     let raw: string | null;
     try {
       raw = await this.options.cache.find(key);
@@ -120,9 +130,14 @@ export class NlpLambdaRuntimeService {
     return entry.arn;
   }
 
-  private async resolveAndShare(projectId: string): Promise<string> {
+  private async resolveAndShare(input: {
+    projectId: string;
+    placement: NlpLambdaPlacement;
+    slot: string;
+  }): Promise<string> {
+    const { projectId, placement, slot } = input;
     const { imageUri, configFingerprint } = this.options;
-    const resolved = await this.options.resolver.resolve({ projectId, imageUri });
+    const resolved = await this.options.resolver.resolve({ projectId, imageUri, placement });
     // Filed under what the function carries, which is a newer release's image
     // when this pod's resolver left it alone, so that entry does not read stale.
     const entry: NlpLambdaArnEntry = {
@@ -133,7 +148,7 @@ export class NlpLambdaRuntimeService {
     };
     try {
       await this.options.cache.set({
-        key: this.keyFor(projectId),
+        key: this.keyFor(slot),
         value: JSON.stringify(entry),
         ttlSeconds: resolved.unprotected
           ? NLP_LAMBDA_UNPROTECTED_ARN_CACHE_TTL_SECONDS
