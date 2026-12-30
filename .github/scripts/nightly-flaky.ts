@@ -134,7 +134,7 @@ export const missingSuites = ({
     .toSorted((a, b) => a.pkg.localeCompare(b.pkg));
 };
 
-/** Flaky tests tonight that last night's report did not list; with no report, none are new. */
+/** Flaky tests that the last hunt's report did not list; with no report, none are new. */
 export const newlyFlaky = ({
   previous,
   current,
@@ -175,10 +175,10 @@ export const renderFlaky = ({
     "## Flaky-test hunt",
     "",
     `Every package suite ran ${report.seeds.length} times in shuffled order, seeds ${report.seeds.join(", ")}, on commit \`${report.commit.slice(0, 10)}\`.`,
-    `${report.flaky.length} flaky tests, ${fresh.length} of them new since last night; ${report.failing.length} tests failed in every run.`,
+    `${report.flaky.length} flaky tests, ${fresh.length} of them new since the last hunt; ${report.failing.length} tests failed in every run.`,
     "",
   ];
-  if (baseline) out.push("No report from last night to compare with: tonight is the baseline.", "");
+  if (baseline) out.push("No earlier hunt to compare with: this one is the baseline.", "");
   out.push("### Flaky: failed in some runs and passed in others", "");
   if (report.flaky.length === 0) out.push("None.");
   const freshKeys = new Set(fresh.map(keyOf));

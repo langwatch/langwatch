@@ -8,13 +8,9 @@ name: gateway-matrix
 # Gemini/Bedrock/Azure/Vertex on cheap models, plus 1 OpenAI-only
 # streamed-auto-include-usage regression cell), plus the embeddings
 # and audio cells; image cells (live_images) run only when a dispatch
-# names them. Fires on gateway-touching PRs (path-filtered,
-# drafts skip, concurrency-locked so parallel runs don't stack spend
-# on the shared provider accounts — ~$0.07/run × N gateway-touching
-# PRs/day), the nightly cron, and manual workflow_dispatch. Non-gateway
-# PRs and fork PRs (secrets stripped on forks by GitHub) fall back to
-# the unit-test layer that mocks providers at the bifrost adapter
-# boundary.
+# names them. Runs every night, called from nightly.yml, and by hand. A pull
+# request gets the unit layer in go-ci, which mocks providers at the bifrost
+# adapter boundary.
 #
 # Every run seeds the stack it boots (cmd/matrixseed, spec
 # specs/ci/gateway-matrix-seed.feature): an organization and project
@@ -22,19 +18,12 @@ name: gateway-matrix
 # one virtual key per provider whose credentials this job holds. A
 # provider without credentials gets no key, so its cells skip.
 #
-# Touches needing this matrix:
+# Dispatch it from a branch that changes how the gateway talks to a provider:
 #   - services/aigateway/**          (gateway data plane)
 #   - pkg/**                         (shared HTTP/health helpers)
 #   - modules/gateway/  (control plane, including
 #     process/src/eventing/gateway-debit.process.ts, the sole writer of
 #     gateway budget debits)
-# Triggers:
-#   - PR push (path-filtered to gateway-relevant files only — doc-only
-#     PRs don't pay the ~$0.07 cost)
-#   - Nightly, called from nightly.yml (catches drift in shared provider infra)
-#   - Manual workflow_dispatch (with optional provider-tag override)
-# Fork PRs without secrets: the per-job guard skips the live run
-# cleanly so external contributors don't see a phantom CI red.
 
 on:
   workflow_dispatch:
@@ -47,24 +36,6 @@ on:
         description: "Optional label appended to trace tags for grep."
         type: string
         default: ""
-  pull_request:
-    # `ready_for_review` on top of the defaults, because the job below
-    # skips drafts: without it a PR opened as a draft and then marked
-    # ready never runs the matrix until someone happens to push again,
-    # and the gap is invisible.
-    types: [opened, synchronize, reopened, ready_for_review]
-    # Only fire when gateway-relevant code or this workflow itself
-    # changes — doc-only / unrelated PRs stay free.
-    paths:
-      - "services/aigateway/**"
-      - "pkg/**"
-      - "cmd/**"
-      - "tools/matrixseed/**"
-      - "*/go.mod"
-      - "*/go.sum"
-      - "modules/gateway/**"
-      - "charts/gateway/**"
-      - ".github/workflows/gateway-matrix.yaml"
   # Nightly: the nightly suite (.github/workflows/nightly.yml, 01:00 UTC) calls
   # this with its secrets inherited. It owns the schedule.
   workflow_call:
@@ -74,24 +45,9 @@ permissions:
   pull-requests: read
 
 concurrency:
-  # Serialize runs so parallel invocations don't stack spend and rate
-  # limits on the shared provider accounts. Each run mints its own
-  # virtual keys against its own database, so no key is shared.
-  #
-  # Only a run that dials providers needs that lock, so this group
-  # lists exactly the same four exemptions as the job guard below and
-  # the two must be edited together. GitHub cancels whichever run is
-  # already pending in a group when a new one queues, independently of
-  # `cancel-in-progress`, and that happens at queue time rather than
-  # run time: a run parked here evicts a real PR's queued run even
-  # when its own job never executes, so finishing in seconds is no
-  # mitigation. Entering the group at all is the harm.
-  #
-  # The two automation exemptions take the branch prefix AND the
-  # account that opened the PR, so a human branch that happens to be
-  # named `dependabot/...` keeps its gateway coverage instead of
-  # silently losing it to a name.
-  group: ${{ (github.event_name == 'pull_request' && (github.event.pull_request.draft || github.event.pull_request.head.repo.fork || (startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent') || (startsWith(github.head_ref, 'dependabot/') && github.event.pull_request.user.login == 'dependabot[bot]'))) && format('gateway-matrix-idle-{0}', github.head_ref) || 'gateway-matrix-shared-vks' }}
+  # One run at a time, so parallel runs don't stack spend and rate limits on the
+  # shared provider accounts.
+  group: gateway-matrix-shared-vks
   cancel-in-progress: false
 
 jobs:
@@ -103,34 +59,6 @@ jobs:
       contents: read
       pull-requests: read
       id-token: write
-    # Four exemptions, mirrored by the concurrency group above.
-    # Drafts, for cost discipline. Forks, because GitHub strips secrets
-    # on `pull_request` from them, so a live-credential matrix can only
-    # produce phantom red checks for external contributors. Release
-    # PRs, because they bump `charts/gateway/Chart.yaml` and nothing
-    # else this workflow watches, so the matrix would spend live
-    # provider calls proving a version string still answers; the branch
-    # prefix carries the double dash release-please actually emits, so
-    # a hand-written `release-please-config-...` branch is not caught
-    # by it. Dependabot, because its PRs bump the action SHAs pinned in
-    # this file and read the Dependabot secret store rather than the
-    # Actions one, so the matrix either bills real provider calls for a
-    # SHA bump or goes green on empty credentials, and neither answers
-    # a question about the gateway.
-    #
-    # Both automation exemptions require the opening account as well as
-    # the branch prefix: a branch name is chosen by whoever pushes it,
-    # so on its own it decides coverage by string rather than by who
-    # actually raised the PR. Requiring both can only ever run the
-    # matrix more often, which is the safe direction to fail in.
-    if: |
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.draft == false &&
-       github.event.pull_request.head.repo.fork == false &&
-       !(startsWith(github.head_ref, 'release-please--') &&
-         github.event.pull_request.user.login == 'langwatch-agent') &&
-       !(startsWith(github.head_ref, 'dependabot/') &&
-         github.event.pull_request.user.login == 'dependabot[bot]'))
     env:
       # The tasks and api config parses refuse a missing NODE_ENV.
       NODE_ENV: "test"

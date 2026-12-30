@@ -4,16 +4,16 @@ name: nightly
 # a night at 01:00 UTC when the runners are idle, reported on one pinned issue.
 #
 # - codebase-health, migration-compat, npx-server-smoke and gateway-matrix are
-#   the workflows that used to schedule themselves. They are reusable now
-#   (workflow_call) and keep their own manual and pull request or push triggers;
-#   this workflow is their only schedule.
+#   reusable workflows (workflow_call). Each can be started by hand, and
+#   migration-compat also runs on pull requests; this is their only schedule.
 # - hygiene: the full typecheck, oxlint plain and type-aware, the architecture
 #   enforcer, the pull request lint job's blocking checks and golangci-lint,
 #   counted per rule against last night. A report, not a gate: it goes red only
 #   on something new (.github/scripts/nightly-hygiene.ts).
-# - flaky: every package suite three times in shuffled order, each run under its
-#   own seed, sharded like the pull request package-suites job. Red only for a
-#   test that was not flaky last night (.github/scripts/nightly-flaky.ts).
+# - flaky, on Mondays: every package suite three times in shuffled order, each run
+#   under its own seed, sharded like the pull request package-suites job. Red only
+#   for a test the last hunt did not list (.github/scripts/nightly-flaky.ts).
+# - sdk-go-examples: the Go SDK's end-to-end examples against a live model.
 # - upgrade-lab: one representative upgradelab cell, the last release upgraded
 #   to head under traffic (tools/upgradelab).
 # - uncached-checks: the full typecheck and type-aware lint with no Nx cache, on
@@ -32,7 +32,9 @@ name: nightly
 
 on:
   schedule:
-    - cron: "0 1 * * *"
+    # Mondays, with the flaky-test hunt: its jobs compare github.event.schedule.
+    - cron: "0 1 * * 1"
+    - cron: "0 1 * * 0,2-6"
   workflow_dispatch:
 
 permissions:
@@ -41,7 +43,7 @@ permissions:
 # No concurrency group, on purpose. A group with cancel-in-progress would let one
 # nightly cancel another, and even without it GitHub cancels whichever run is
 # already pending in a group when a new one queues. The called workflows keep
-# their own groups, which cancel only for a pull request or a branch push.
+# their own groups, which cancel only for a pull request.
 
 jobs:
   codebase-health:
@@ -253,11 +255,12 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
-  # Flaky-test hunt: the package suites, three times each in shuffled order.
+  # Flaky-test hunt, once a week: the package suites, three times each in shuffled order.
   # The setup mirrors langwatch-app-ci.yml's package-suites job; keep them in step.
 
   flaky-hunt:
     name: flaky hunt (shard ${{ matrix.shard }}/8, run ${{ matrix.run }})
+    if: github.event_name != 'schedule' || github.event.schedule == '0 1 * * 1'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -367,7 +370,7 @@ jobs:
         run: pnpm exec nx run chart-langwatch:helm:deps --outputStyle=static
 
       # The same seed for a run index on every shard, different per run index
-      # and per night. The seed is in each report's directory name.
+      # and per hunt. The seed is in each report's directory name.
       - name: Choose the seed
         id: seed
         run: echo "seed=$(( (GITHUB_RUN_ID % 100000) * 10 + ${{ matrix.run }} ))" >> "$GITHUB_OUTPUT"
@@ -395,7 +398,7 @@ jobs:
   flaky-report:
     name: flaky-test report
     needs: flaky-hunt
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || github.event.schedule == '0 1 * * 1') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -419,7 +422,7 @@ jobs:
           path: results
           merge-multiple: true
 
-      - name: Last night's report
+      - name: The last hunt's report
         run: node --experimental-strip-types .github/scripts/nightly-artifacts.ts --name nightly-flaky --min-age-days 0 --dir previous
 
       # The hunt's runners checked out to the same path as this one, so the
@@ -741,6 +744,35 @@ jobs:
       - name: Compare each list's version with npm
         run: go run ./cmd/docscheck -npm
 
+  # The examples call a live model, so they run once a night. sdk-go-ci.yml vets
+  # and compiles them on every change to the SDK.
+  sdk-go-examples:
+    name: Go SDK end-to-end examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The SDK builds standalone at its own declared go directive.
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: sdks/go/go.mod
+          cache-dependency-path: sdks/go/**/go.sum
+
+      - name: Run the examples
+        working-directory: sdks/go/e2e
+        run: go run cmd/main.go --ci run-examples
+        env:
+          LANGWATCH_API_KEY: ${{ secrets.GO_SDK_LANGWATCH_API_KEY }}
+          # OpenAI traffic rides the LangWatch AI Gateway: the key is a
+          # LangWatch virtual key, and openai-go reads OPENAI_BASE_URL.
+          OPENAI_API_KEY: ${{ secrets.GO_SDK_GATEWAY_VIRTUAL_KEY }}
+          OPENAI_BASE_URL: https://gateway.langwatch.ai/v1
+
   # ---------------------------------------------------------------------------
 
   dashboard:
@@ -756,6 +788,7 @@ jobs:
         upgrade-lab,
         uncached-checks,
         published-lists,
+        sdk-go-examples,
       ]
     if: ${{ always() }}
     runs-on: ubuntu-latest
