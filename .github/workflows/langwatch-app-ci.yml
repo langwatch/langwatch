@@ -300,7 +300,9 @@ jobs:
       apps: ${{ steps.guard.outputs.apps }}
       narrowed: ${{ steps.pick.outputs.narrowed }}
       # Only on a narrowed pull request; empty means package-suites runs all.
-      projects: ${{ steps.pick.outputs.projects }}
+      projects: ${{ steps.reach.outputs.projects || steps.pick.outputs.projects }}
+      # The shards those projects need; empty means all eight.
+      shards: ${{ steps.reach.outputs.shards }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -421,7 +423,46 @@ jobs:
 
           echo "apps=$PICKED" >> "$GITHUB_OUTPUT"
           echo "narrowed=true" >> "$GITHUB_OUTPUT"
-          echo "projects=$RAW" >> "$GITHUB_OUTPUT"
+          {
+            echo "projects=$RAW"
+            echo "base=$BASE"
+          } >> "$GITHUB_OUTPUT"
+
+      # Nx lists every dependant of a package whose tests, lint inputs or read files changed.
+      # These two steps keep the ones the change can reach and count the shards they need; if
+      # either fails, package-suites runs Nx's list over eight shards.
+      # Spec: specs/ci/package-suites-reach.feature
+      - name: Set up Go for the package suite selection
+        if: steps.pick.outputs.narrowed == 'true'
+        continue-on-error: true
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+
+      - name: Select the package suites this change can reach
+        id: reach
+        if: steps.pick.outputs.narrowed == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          BASE: ${{ steps.pick.outputs.base }}
+          PACKAGE_SUITES_ONLY: ${{ steps.pick.outputs.projects }}
+          PACKAGE_SUITES_CONCURRENCY: "2"
+          PACKAGE_SUITES_FIRST_SHARD_SECONDS: "30"
+        run: |
+          set -euo pipefail
+          git -c core.quotePath=false diff --name-only --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed.txt"
+          pnpm exec nx graph --file="$RUNNER_TEMP/graph.json"
+          go run ./cmd/packagesuites -select -graph "$RUNNER_TEMP/graph.json" \
+            -changed "$RUNNER_TEMP/changed.txt" -max-shards 8 > "$RUNNER_TEMP/selection.txt"
+          cat "$RUNNER_TEMP/selection.txt" >> "$GITHUB_OUTPUT"
+          {
+            echo ""
+            echo "### Package suites this change can reach"
+            echo ""
+            sed 's/^/- /' "$RUNNER_TEMP/selection.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # continue-on-error above means a failed step still arrives here with
       # empty outputs. Nothing downstream may read an empty matrix, so the
@@ -1203,10 +1244,11 @@ jobs:
     # Parallel across legs: over two hundred package suites run one after
     # another take well past two hours, so the list is split by measured weight
     # (PACKAGE_SUITES_SHARD, .github/package-suites.weights) over separate runners.
+    # A narrowed pull request uses the shards its suites need (the affected job).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: ${{ fromJSON(needs.affected.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     name: package-suites (${{ matrix.shard }}/${{ strategy.job-total }})
     #
     # It DOES stand up datastores, so the package suites' integration halves run
