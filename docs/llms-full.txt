@@ -57866,6 +57866,13 @@ LangWatch integrates with these AI frameworks
     arrow
   />
   <Card
+    title="Temporal"
+    icon="clock"
+    href="/integration/python/integrations/temporal"
+    horizontal
+    arrow
+  />
+  <Card
     title="PromptFlow"
     icon="/images/logos/promptflow.svg"
     href="/integration/python/integrations/promptflow"
@@ -62294,6 +62301,161 @@ If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment th
 - [Capturing RAG](/integration/python/tutorials/capturing-rag) - Learn how to capture RAG data from retrievers and tools
 - [Capturing Metadata and Attributes](/integration/python/tutorials/capturing-metadata) - Add custom metadata and attributes to your traces and spans
 - [Capturing Evaluations & Guardrails](/integration/python/tutorials/capturing-evaluations-guardrails) - Log evaluations and implement guardrails in your Strands Agents applications
+
+---
+
+# FILE: ./integration/python/integrations/temporal.mdx
+
+---
+title: Temporal Integration
+sidebarTitle: Temporal
+description: Send traces of your Temporal Workflows, Activities and model calls to LangWatch with the Python SDK.
+keywords: temporal, workflow, activity, durable execution, agents, python, opentelemetry, langwatch, tracing, observability
+---
+
+[Temporal](https://temporal.io) runs agent code as durable Workflows. Its Python SDK ships an `OpenTelemetryPlugin` that records each Workflow and Activity as spans. LangWatch receives those spans over OTLP, and an OpenAI instrumentation adds the model calls inside the Activities.
+
+Temporal marks the plugin as experimental, so its API can change.
+
+## Prerequisites
+
+- Python 3.11 or later
+- A Temporal server. For local work, install the [Temporal CLI](https://docs.temporal.io/cli) and run `temporal server start-dev`
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
+## Installation
+
+<CodeGroup>
+```bash pip
+pip install "temporalio[opentelemetry]" openai openinference-instrumentation-openai opentelemetry-exporter-otlp-proto-http
+```
+
+```bash uv
+uv add "temporalio[opentelemetry]" openai openinference-instrumentation-openai opentelemetry-exporter-otlp-proto-http
+```
+</CodeGroup>
+
+```bash
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+export OPENAI_API_KEY="your-openai-api-key"
+```
+
+## Usage
+
+Create the tracer provider with Temporal's `create_tracer_provider`. A Workflow can run its code again when Temporal replays it, and this provider does not export spans during a replay. Set it up before you connect the client, in every process that starts Workflows or runs a Worker.
+
+```python
+import asyncio
+import os
+import uuid
+from datetime import timedelta
+
+from temporalio import activity, workflow
+from temporalio.client import Client
+from temporalio.worker import Worker
+
+with workflow.unsafe.imports_passed_through():
+    from openai import AsyncOpenAI
+    from openinference.instrumentation import using_session
+    from openinference.instrumentation.openai import OpenAIInstrumentor
+    from opentelemetry import trace
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    from temporalio.contrib.opentelemetry import (
+        OpenTelemetryPlugin,
+        create_tracer_provider,
+    )
+
+
+def setup_tracing():
+    provider = create_tracer_provider()
+    provider.add_span_processor(
+        BatchSpanProcessor(
+            OTLPSpanExporter(
+                endpoint="https://app.langwatch.ai/api/otel/v1/traces",
+                headers={"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"},
+            )
+        )
+    )
+    trace.set_tracer_provider(provider)
+    OpenAIInstrumentor().instrument()
+    return provider
+
+
+@activity.defn
+async def ask_model(question: str) -> str:
+    # Temporal retries the Activity, so the client does not need to retry.
+    client = AsyncOpenAI(max_retries=0)
+    with using_session(activity.info().workflow_id):
+        reply = await client.chat.completions.create(
+            model="gpt-6-luna",
+            messages=[{"role": "user", "content": question}],
+        )
+    return reply.choices[0].message.content
+
+
+@workflow.defn
+class AnswerWorkflow:
+    @workflow.run
+    async def run(self, question: str) -> str:
+        return await workflow.execute_activity(
+            ask_model,
+            question,
+            start_to_close_timeout=timedelta(seconds=60),
+        )
+
+
+async def main():
+    provider = setup_tracing()
+    client = await Client.connect(
+        "localhost:7233",
+        plugins=[OpenTelemetryPlugin(add_temporal_spans=True)],
+    )
+    async with Worker(
+        client,
+        task_queue="langwatch-example",
+        workflows=[AnswerWorkflow],
+        activities=[ask_model],
+    ):
+        answer = await client.execute_workflow(
+            AnswerWorkflow.run,
+            "What is the capital of France?",
+            id=f"answer-{uuid.uuid4()}",
+            task_queue="langwatch-example",
+        )
+    print(answer)
+    provider.force_flush()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+One Workflow run becomes one trace: the start of the Workflow, the Workflow itself, the Activity, and the model call with its messages, model and token counts. If Temporal retries the Activity, each attempt has its own span.
+
+`using_session` puts the Workflow ID on the model calls, so LangWatch groups them into one conversation. The Worker takes the plugin from the client, so register it only there.
+
+### Leave message content out
+
+The OpenAI instrumentation records prompts and answers. Set these variables before you start the Worker to leave them out:
+
+```bash
+export OPENINFERENCE_HIDE_INPUTS="true"
+export OPENINFERENCE_HIDE_OUTPUTS="true"
+```
+
+## Check it worked
+
+Run the script, then open your project in LangWatch. A new trace appears in the traces list within a few seconds. Workflow spans are sent when the Workflow finishes, so a long Workflow shows its Activities first.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the process that runs the Worker.
+
+## Related
+
+- [OpenTelemetry Integration Guide](/integration/opentelemetry/guide) - The endpoint and headers for any OpenTelemetry exporter
+- [Tracking Conversations](/integration/python/tutorials/tracking-conversations) - Group traces into threads
+- [Temporal's Python observability guide](https://docs.temporal.io/develop/python/platform/observability) - Metrics, tracing and logging in the Python SDK
 
 ---
 

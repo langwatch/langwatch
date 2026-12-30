@@ -582,6 +582,7 @@
               "integration/java/integrations/quarkus-langchain4j",
               "integration/java/integrations/arconia",
               "integration/python/integrations/burr",
+              "integration/python/integrations/temporal",
               "integration/python/integrations/promptflow",
               "integration/python/integrations/instructor",
               "integration/python/integrations/smolagents",
