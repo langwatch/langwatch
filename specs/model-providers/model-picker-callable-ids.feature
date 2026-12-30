@@ -56,6 +56,13 @@ Feature: Model pickers offer only ids a call can name
     Then each one names a model in the catalogue
 
   @unit
+  Scenario: A model that left the catalogue keeps its shutdown date
+    Given GPT-3.5 Turbo left the catalogue and OpenAI shut it down on 23 October 2026
+    When the shutdown dates of the models that left are read
+    Then something saved on it can say "GPT-3.5 Turbo shut down on 23 October 2026. Pick another model."
+    And neither the catalogue nor any picker offers a model that left
+
+  @unit
   Scenario: No alias or built-in fallback resolves to a model that was shut down
     When the latest aliases, the tier suggestions and the built-in fallback are resolved
     Then none of them names a model its provider shut down

@@ -124,6 +124,37 @@ describe("given a row on 10 March 2027", () => {
     expect(said()).toEqual([SOON]);
   });
 
+  /** @scenario "A provider at the customer's own address says nothing" */
+  it("says nothing of a model the project calls at its own address", () => {
+    stored.providers = [
+      { ...OPENAI, customKeys: { OPENAI_BASE_URL: "https://llm.acme.example/v1" } },
+    ];
+    show({ models: ["openai/gpt-5", "openai/gpt-3.5-turbo"] });
+
+    expect(said()).toEqual([]);
+  });
+
+  /** @scenario "A provider at the customer's own address says nothing" */
+  it.each(["https://eu.api.openai.com/v1", "https://api.openai.com/v1", "", null])(
+    "says it when the address is OpenAI's own or empty: %s",
+    (address) => {
+      stored.providers = [
+        { ...OPENAI, customKeys: { OPENAI_BASE_URL: address } },
+        { ...OPENAI, enabled: false, customKeys: { OPENAI_BASE_URL: "https://llm.acme.example" } },
+      ];
+      show({ models: ["openai/gpt-5"] });
+
+      expect(said()).toEqual([GONE]);
+    },
+  );
+
+  /** @scenario "A saved model we no longer offer says so" */
+  it("says that a model the catalogue dropped was shut down", () => {
+    show({ models: ["openai/gpt-3.5-turbo"] });
+
+    expect(said()).toEqual(["GPT-3.5 Turbo shut down on 23 October 2026. Pick another model."]);
+  });
+
   /** @scenario "A model reached through Azure says nothing" */
   it("says nothing of a model reached through Azure", () => {
     show({ models: ["azure/gpt-5.4-nano"] });

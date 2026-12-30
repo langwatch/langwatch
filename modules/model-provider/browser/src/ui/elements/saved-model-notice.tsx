@@ -2,14 +2,19 @@ import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organiza
 import { Box, Text, VisuallyHidden } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { SavedModelNoticeProps } from "@langwatch/model-provider-client";
-import { isCustomModelOf, savedModelNoticeOf } from "@langwatch/model-provider-contract";
+import {
+  isCustomModelOf,
+  isServedAtOwnAddress,
+  savedModelNoticeOf,
+} from "@langwatch/model-provider-contract";
 import { AlertTriangle, CalendarClock } from "lucide-react";
 
 import { api } from "../../behavior/model-provider-api.ts";
 
 /**
- * Says which of a row's saved models shut down, or shut down within 30 days. A custom model keeps
- * answering, so the providers are read first, and only when there is something to say.
+ * Says which of a row's saved models shut down, or shut down within 30 days. A custom model, or
+ * a provider at the customer's own address, may keep answering, so the providers are read first,
+ * and only when there is something to say.
  * @see modules/model-provider/specs/saved-model-notice.feature
  */
 export function SavedModelNotice({ models, isMark = false }: SavedModelNoticeProps) {
@@ -23,6 +28,7 @@ export function SavedModelNotice({ models, isMark = false }: SavedModelNoticePro
 
   return due
     .filter((modelId) => !isCustomModelOf({ modelId, providers }))
+    .filter((modelId) => !isServedAtOwnAddress({ modelId, providers }))
     .map((modelId) =>
       isMark ? (
         <NoticeMark key={modelId} modelId={modelId} />

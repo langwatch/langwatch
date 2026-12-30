@@ -4,7 +4,8 @@ Feature: Every list says when a saved model shuts down
   So that I pick another model before they start to fail
 
   The words are the ones the online evaluations list uses. Only the dates of a vendor's own
-  service are known, so a model reached through Azure, or a custom one, says nothing.
+  service are known, so a model reached through Azure or at the customer's own address, or a
+  custom one, says nothing.
 
   Background:
     Given it is 10 March 2027
@@ -25,6 +26,12 @@ Feature: Every list says when a saved model shuts down
     Then it says "GPT-5 shut down on 11 December 2026. Pick another model."
 
   @integration
+  Scenario: A saved model we no longer offer says so
+    Given something saved on GPT-3.5 Turbo, which left our model list before OpenAI shut it down
+    When its list is shown
+    Then it says "GPT-3.5 Turbo shut down on 23 October 2026. Pick another model."
+
+  @integration
   Scenario: Something that runs several models has one line for each that shuts down
     Given something that runs GPT-5, GPT-5.4 nano and a model with no shutdown date
     When its list is shown
@@ -43,6 +50,14 @@ Feature: Every list says when a saved model shuts down
     When its list is shown
     Then it says nothing about a shutdown
     But when that custom provider is switched off and OpenAI is on, it says the day
+
+  @integration
+  Scenario: A provider at the customer's own address says nothing
+    Given the project's OpenAI provider calls the customer's own address
+    And something is saved on GPT-5 and on GPT-3.5 Turbo
+    When its list is shown
+    Then it says nothing about a shutdown
+    But when the address is one of OpenAI's own, such as its EU address, it says the day
 
   @integration
   Scenario: A model reached through Azure says nothing

@@ -78,7 +78,7 @@ const CLUSTERING_FAILURE_GUIDANCE: Partial<
   model_unavailable: {
     title: "Your model provider doesn't offer the model",
     description:
-      "The model may be retired, or your key may have no access to it. Choose another Fast or Embeddings model in Settings → Model Providers → Default Models, then run topic clustering again.",
+      "The model may be retired, or your key or region may have no access to it. Choose another Fast or Embeddings model in Settings → Model Providers → Default Models, then run topic clustering again.",
   },
   model_provider_quota: {
     title: "Your model provider refused the request",

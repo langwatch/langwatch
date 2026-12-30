@@ -52,7 +52,7 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     Given a run stored with the sentence a refused model had before
     When it is read back
     Then it is filed under evaluator_model_retired and keeps the provider named before it
-    And its text is today's sentence, which says that the key may have no access to the model
+    And its text is today's sentence, which says that the key or its region may have no access to the model
 
   @unit
   Scenario: Code that got no turn in the sandbox reads as busy, with what to do

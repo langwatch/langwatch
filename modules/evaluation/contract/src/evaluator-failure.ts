@@ -223,7 +223,7 @@ const CAUSE_RULES: readonly CauseRule[] = [
     kind: "evaluator_error",
     pattern:
       "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found|model identifier is invalid|invalid model\\b|(?:^|error: )model: \\S+$",
-    hint: "The provider does not offer this model to your key: the model may be retired, or your key may have no access to it. Check the key's access at the provider, or pick another model in the evaluator's settings.",
+    hint: "The provider does not offer this model to your key: the model may be retired, or your key or region may have no access to it. Check the key's access at the provider, or pick another model in the evaluator's settings.",
     pastHint:
       "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
   },
