@@ -444,9 +444,14 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
     maxMembersDeveloper?: number;
     maxMessagesPerMonth: number | null;
   }): Promise<BillingSubscriptionWithOrganization> {
-    const row = await oneLivePlan(() =>
-      this.prisma.subscription.update({
-        where: { id: input.id },
+    // A cancellation may commit between the caller's read and this write; the condition
+    // keeps that row cancelled while still activating pending or failed rows.
+    await oneLivePlan(() =>
+      this.prisma.subscription.updateMany({
+        where: {
+          id: input.id,
+          status: { not: SubscriptionStatus.CANCELLED as PrismaSubscriptionStatus },
+        },
         data: {
           status: SubscriptionStatus.ACTIVE as PrismaSubscriptionStatus,
           lastPaymentFailedDate: null,
@@ -456,9 +461,12 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
             : { maxMembersDeveloper: input.maxMembersDeveloper }),
           maxMessagesPerMonth: input.maxMessagesPerMonth,
         },
-        include: { organization: true },
       }),
     );
+    const row = await this.prisma.subscription.findUniqueOrThrow({
+      where: { id: input.id },
+      include: { organization: true },
+    });
 
     return { ...subscriptionRecordOf(row), organization: row.organization };
   }

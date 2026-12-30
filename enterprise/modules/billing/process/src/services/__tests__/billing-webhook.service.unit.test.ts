@@ -2,7 +2,9 @@ import { SubscriptionStatus } from "@langwatch/enterprise-billing-contract";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { traced } from "@langwatch/observability/node";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { Temporal } from "@langwatch/time";
+import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
@@ -10,6 +12,9 @@ import type { RecordSubscriptionStartedCommandData } from "../../eventing/billin
 import { type BillingWebhookHost, type SubscriptionWithOrg } from "../../index.ts";
 import { type BillingWebhookOrganizationRepository } from "../../repositories/billing-webhook-organization.repository.ts";
 import { type BillingWebhookSubscriptionRepository } from "../../repositories/billing-webhook-subscription.repository.ts";
+import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
+import { MemoryBillingSubscriptionRepository } from "../../repositories/memory/memory.subscription.repository.ts";
+import { PrismaBillingSubscriptionRepository } from "../../repositories/prisma/prisma.subscription.repository.ts";
 import { type BillingSubscriptionRecord } from "../../repositories/subscription.repository.ts";
 import type {
   BillingSubscription,
@@ -259,6 +264,170 @@ describe("EEWebhookService", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  describe("when handling subscription update events", () => {
+    const updatedEvent = (overrides: Partial<Stripe.Subscription> = {}) =>
+      createApiFixture<Stripe.CustomerSubscriptionUpdatedEvent>({
+        id: "evt_subscription_updated",
+        type: "customer.subscription.updated",
+        data: {
+          object: createApiFixture<Stripe.Subscription>({
+            id: "sub_stripe_1",
+            status: "active",
+            ended_at: null,
+            items: createApiFixture<Stripe.ApiList<Stripe.SubscriptionItem>>({ data: [] }),
+            ...overrides,
+          }),
+        },
+      });
+
+    /** @scenario "A delayed subscription update keeps the state Stripe currently holds" */
+    it("applies the provider's newer quantities instead of the event's older ones", async () => {
+      subRepo.findByStripeId.mockResolvedValue(
+        makeSubscription({ status: SubscriptionStatus.ACTIVE, plan: "LAUNCH" }),
+      );
+      subRepo.updateQuantities.mockResolvedValue({
+        outcome: "updated",
+        subscription: makeSubscriptionWithOrg({ status: SubscriptionStatus.ACTIVE }),
+      });
+      stripeSubscriptions.seed({
+        subscription: stripeSubscription({
+          items: [
+            { ...itemFor("price_launch_users"), quantity: 9 },
+            { ...itemFor("price_launch_traces"), quantity: 3 },
+          ],
+        }),
+      });
+      itemCalculator.calculateQuantityForPrice
+        .mockReturnValueOnce(9) // users
+        .mockReturnValueOnce(30_000); // traces
+
+      const promise = service.handleEvent(
+        updatedEvent({
+          items: createApiFixture<Stripe.ApiList<Stripe.SubscriptionItem>>({
+            data: [
+              createApiFixture<Stripe.SubscriptionItem>({
+                price: createApiFixture<Stripe.Price>({ id: "price_launch_users" }),
+                quantity: 2,
+              }),
+            ],
+          }),
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await promise;
+
+      expect(result).toEqual({ status: "ok" });
+      expect(itemCalculator.calculateQuantityForPrice).toHaveBeenNthCalledWith(1, {
+        priceId: "price_launch_users",
+        quantity: 9,
+        plan: "LAUNCH",
+      });
+      expect(subRepo.updateQuantities).toHaveBeenCalledWith({
+        id: "sub_db_1",
+        maxMembers: 9,
+        maxMessagesPerMonth: 30_000,
+      });
+    });
+
+    /** @scenario "A retried subscription update keeps a cancelled subscription cancelled" */
+    it("keeps a cancelled subscription cancelled when an older active update is retried", async () => {
+      subRepo.findByStripeId.mockResolvedValue(
+        makeSubscription({ status: SubscriptionStatus.CANCELLED }),
+      );
+      stripeSubscriptions.seed({
+        subscription: stripeSubscription({
+          status: "canceled",
+          canceledAt: 1_700_000_000,
+        }),
+      });
+
+      const promise = service.handleEvent(updatedEvent({ status: "active" }));
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await promise;
+
+      expect(result).toEqual({ status: "ok" });
+      expect(subRepo.updateQuantities).not.toHaveBeenCalled();
+      expect(subRepo.cancel).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A cancellation racing an active update keeps the subscription cancelled" */
+    it("skips activation effects when the subscription was cancelled before the update landed", async () => {
+      const recorded = recordingAnnouncer();
+      const activated = vi.spyOn(recorded.announcer, "subscriptionActivated");
+      const localService = EEWebhookService.create({
+        licenses,
+        subscriptionRepository: subRepo,
+        organizationRepository: orgRepo,
+        stripeSubscriptions,
+        itemCalculator,
+        host,
+        announcer: recorded.announcer,
+      });
+      licensedOrganizations.add("org_123");
+      subRepo.findByStripeId.mockResolvedValue(
+        makeSubscription({
+          status: SubscriptionStatus.ACTIVE,
+          plan: "GROWTH_SEAT_USD_MONTHLY",
+        }),
+      );
+      subRepo.updateQuantities.mockResolvedValue({
+        outcome: "updated",
+        subscription: makeSubscriptionWithOrg({
+          status: SubscriptionStatus.CANCELLED,
+          plan: "GROWTH_SEAT_USD_MONTHLY",
+        }),
+      });
+      stripeSubscriptions.seed({
+        subscription: stripeSubscription({
+          items: [{ ...itemFor("price_growth_seat_usd_monthly"), quantity: 4 }],
+        }),
+      });
+
+      const promise = localService.handleEvent(updatedEvent({ status: "active" }));
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await promise;
+
+      expect(result).toEqual({ status: "ok" });
+      expect(subRepo.updateQuantities).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "sub_db_1", maxMembers: 4, maxMembersDeveloper: 0 }),
+      );
+      expect(clearedLicenses).toEqual([]);
+      expect(mockSendSlackSubscriptionEvent).not.toHaveBeenCalled();
+      expect(activated).not.toHaveBeenCalled();
+      expect(subRepo.findSupersededBySeatEvent).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A subscription cancelled mid-update is not announced as started" */
+    it("does not announce a subscription that resolved cancelled while activating", async () => {
+      const recorded = recordingAnnouncer();
+      const activated = vi.spyOn(recorded.announcer, "subscriptionActivated");
+      const localService = EEWebhookService.create({
+        licenses,
+        subscriptionRepository: subRepo,
+        organizationRepository: orgRepo,
+        stripeSubscriptions,
+        itemCalculator,
+        host,
+        announcer: recorded.announcer,
+      });
+      subRepo.findByStripeId.mockResolvedValue(
+        makeSubscription({ status: SubscriptionStatus.PENDING }),
+      );
+      subRepo.updateQuantities.mockResolvedValue({
+        outcome: "updated",
+        subscription: makeSubscriptionWithOrg({ status: SubscriptionStatus.CANCELLED }),
+      });
+
+      const promise = localService.handleEvent(updatedEvent({ status: "active" }));
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await promise;
+
+      expect(result).toEqual({ status: "ok" });
+      expect(activated).not.toHaveBeenCalled();
+      expect(mockSendSlackSubscriptionEvent).not.toHaveBeenCalled();
+    });
   });
 
   describe("handleCheckoutCompleted()", () => {
@@ -1793,6 +1962,99 @@ describe("EEWebhookService with the lifecycle announcer composed", () => {
 
       expect(subRepo.updateQuantities).toHaveBeenCalledTimes(1);
       expect(startedRecords).toEqual([]);
+    });
+  });
+});
+
+describe("subscription repository activation guard", () => {
+  const cancelledRow = {
+    id: "sub_db_1",
+    organizationId: "org_123",
+    status: SubscriptionStatus.CANCELLED,
+    plan: "LAUNCH",
+    stripeSubscriptionId: "sub_stripe_1",
+    createdAt: new Date("2025-01-01T00:00:00.000Z"),
+    startDate: new Date("2025-01-01T00:00:00.000Z"),
+    endDate: new Date("2025-02-01T00:00:00.000Z"),
+    maxMembers: 5,
+    maxMembersLite: null,
+    maxMembersDeveloper: null,
+    maxMessagesPerMonth: 1_000,
+    lastPaymentFailedDate: null,
+    seatsKept: null,
+    seatsKeptUntil: null,
+    maxRetentionDays: null,
+    paymentRecoveryInvoiceId: null,
+    paymentRecoveryStartedAt: null,
+    paymentRecoveryNoticeDay: null,
+    organization: { id: "org_123", name: "Acme", stripeCustomerId: null },
+  };
+
+  it("keeps a cancelled row cancelled when the Prisma conditional update matches no row", async () => {
+    const update = vi.fn();
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const findUniqueOrThrow = vi.fn(async () => cancelledRow);
+    const repo = PrismaBillingSubscriptionRepository.create(
+      prismaDouble({ subscription: { update, updateMany, findUniqueOrThrow } }),
+    );
+
+    const updated = await repo.updateQuantities({
+      id: "sub_db_1",
+      maxMembers: 99,
+      maxMessagesPerMonth: 9_999,
+    });
+
+    expect(update).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: "sub_db_1", status: { not: SubscriptionStatus.CANCELLED } },
+      data: {
+        status: SubscriptionStatus.ACTIVE,
+        lastPaymentFailedDate: null,
+        maxMembers: 99,
+        maxMessagesPerMonth: 9_999,
+      },
+    });
+    expect(updated).toMatchObject({
+      id: "sub_db_1",
+      status: SubscriptionStatus.CANCELLED,
+      maxMembers: 5,
+      maxMessagesPerMonth: 1_000,
+      organization: { id: "org_123", name: "Acme", stripeCustomerId: null },
+    });
+  });
+
+  it("leaves a cancelled row untouched in the memory repository", async () => {
+    const store = MemoryBillingStore.create();
+    store.organizations.set("org_123", {
+      id: "org_123",
+      name: "Acme",
+      stripeCustomerId: null,
+      pricingModel: null,
+      currency: null,
+      selfHostedCustomer: false,
+      teamIds: [],
+      signupData: {},
+    });
+    store.subscriptions.push(
+      makeSubscription({
+        status: SubscriptionStatus.CANCELLED,
+        maxMembers: 5,
+        maxMessagesPerMonth: 1_000,
+      }),
+    );
+    const repo = MemoryBillingSubscriptionRepository.create(store);
+
+    const updated = await repo.updateQuantities({
+      id: "sub_db_1",
+      maxMembers: 99,
+      maxMessagesPerMonth: 9_999,
+    });
+
+    expect(updated).toMatchObject({
+      status: SubscriptionStatus.CANCELLED,
+      maxMembers: 5,
+      maxMessagesPerMonth: 1_000,
+      organization: { id: "org_123", name: "Acme", stripeCustomerId: null },
     });
   });
 });

@@ -413,7 +413,11 @@ export class EEWebhookService implements WebhookService {
         stripeSubscriptionId: subscription.id,
       });
     } else {
-      await this.handleSubscriptionUpdated({ subscription });
+      // Apply what Stripe holds now: a delayed or retried update's body may be older than
+      // the state its newer event already wrote.
+      await this.lifecycle.handleSubscriptionUpdatedFromStripe({
+        stripeSubscriptionId: subscription.id,
+      });
     }
 
     return { status: "ok" };

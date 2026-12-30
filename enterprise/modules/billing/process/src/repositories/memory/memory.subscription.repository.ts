@@ -292,14 +292,18 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
     maxMembersDeveloper?: number;
     maxMessagesPerMonth: number | null;
   }): Promise<BillingSubscriptionWithOrganization> {
-    const updated = this.update(input.id, (subscription) => ({
-      ...subscription,
-      status: ACTIVE,
-      lastPaymentFailedDate: null,
-      maxMembers: input.maxMembers,
-      maxMembersDeveloper: input.maxMembersDeveloper ?? subscription.maxMembersDeveloper,
-      maxMessagesPerMonth: input.maxMessagesPerMonth,
-    }));
+    const updated = this.update(input.id, (subscription) =>
+      subscription.status === CANCELLED
+        ? subscription
+        : {
+            ...subscription,
+            status: ACTIVE,
+            lastPaymentFailedDate: null,
+            maxMembers: input.maxMembers,
+            maxMembersDeveloper: input.maxMembersDeveloper ?? subscription.maxMembersDeveloper,
+            maxMessagesPerMonth: input.maxMessagesPerMonth,
+          },
+    );
 
     return this.withOrganization(updated);
   }
