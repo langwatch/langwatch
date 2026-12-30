@@ -132,10 +132,11 @@ func (r *BifrostRouter) dispatchMessagesTranslatedCodexStream(
 	go pumpCodexFramesAsResponsesEvents(ctx, codex, ch)
 
 	return &anthropicTranslatedStreamIterator{
-		ch:     ch,
-		bfCtx:  bfCtx,
-		framer: newAnthropicStreamFramer("", modelForClient(req, model)),
-		logger: r.logger,
+		ch:          ch,
+		bfCtx:       bfCtx,
+		framer:      newAnthropicStreamFramer("", modelForClient(req, model)),
+		logger:      r.logger,
+		searchSteps: webSearchStepsOf(domain.ProviderOpenAICodex),
 	}, nil
 }
 
