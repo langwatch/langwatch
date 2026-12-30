@@ -145,14 +145,14 @@ describe("the account-security offer", () => {
 
   describe("given the session the sign-up itself started", () => {
     /** @scenario "The offer waits past the sign-up session" */
-    it("offers nothing on that session", async () => {
-      await expect(offerFor({ startedBySignUp: true })).resolves.toMatchObject({
+    it("offers nothing on that session, even once the account is a day old", async () => {
+      await expect(offerFor({ startedBySignUp: true, accountAgeDays: 1 })).resolves.toMatchObject({
         offer: { offer: false, passkey: true, twoStep: true },
       });
     });
 
-    it("offers it on a sign-in seconds later, which the sign-up did not start", async () => {
-      await expect(offerFor({ startedBySignUp: false })).resolves.toMatchObject({
+    it("offers it on a sign-in once the account is a day old, which the sign-up did not start", async () => {
+      await expect(offerFor({ startedBySignUp: false, accountAgeDays: 1 })).resolves.toMatchObject({
         offer: { offer: true },
       });
     });
