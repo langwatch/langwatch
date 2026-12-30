@@ -204,7 +204,8 @@
         "@langwatch/redaction",
         "@langwatch/stored-object-process",
         "@langwatch/test-harness",
-        "@langwatch/user-process"
+        "@langwatch/user-process",
+        "@langwatch/vitest-config"
       ]
     }
   }

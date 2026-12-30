@@ -180,7 +180,8 @@
         "@langwatch/clickhouse-migrations",
         "@langwatch/evaluation-process",
         "@langwatch/ksuid",
-        "@langwatch/process-stores"
+        "@langwatch/process-stores",
+        "@langwatch/vitest-config"
       ]
     }
   }

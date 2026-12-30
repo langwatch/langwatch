@@ -96,7 +96,8 @@
       "ignoredDependencies": [
         "@langwatch/authorization",
         "@langwatch/process-stores",
-        "@langwatch/test-harness"
+        "@langwatch/test-harness",
+        "@langwatch/vitest-config"
       ]
     }
   }

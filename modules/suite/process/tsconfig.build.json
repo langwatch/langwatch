@@ -94,7 +94,8 @@
         "@langwatch/module",
         "@langwatch/process-stores",
         "@langwatch/secrets",
-        "@langwatch/test-harness"
+        "@langwatch/test-harness",
+        "@langwatch/vitest-config"
       ]
     }
   }

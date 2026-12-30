@@ -24,7 +24,7 @@
   },
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
-    "test": "vitest run --fsModuleCache"
+    "test": "vitest run"
   },
   "dependencies": {
     "@langwatch/authorization": "workspace:*",
@@ -37,6 +37,7 @@
   },
   "devDependencies": {
     "@langwatch/redaction": "workspace:*",
+    "@langwatch/vitest-config": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

@@ -27,7 +27,7 @@
   },
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
-    "test": "vitest run --fsModuleCache --exclude \"**/*.integration.test.ts\"",
+    "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "generate:lwql-columns-manifest": "node --experimental-transform-types scripts/generate-lwql-columns-manifest.ts",
     "generate:lwql-prisma-manifest": "node --experimental-transform-types scripts/generate-lwql-prisma-manifest.ts",
@@ -82,6 +82,7 @@
     "@langwatch/project-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/trace-process": "workspace:*",
+    "@langwatch/vitest-config": "workspace:*",
     "@testcontainers/clickhouse": "catalog:",
     "@testcontainers/postgresql": "^12.1.0",
     "@types/js-yaml": "catalog:",

@@ -138,7 +138,8 @@
         "@langwatch/config",
         "@langwatch/process-stores",
         "@langwatch/prompt-process",
-        "@langwatch/test-harness"
+        "@langwatch/test-harness",
+        "@langwatch/vitest-config"
       ]
     }
   }

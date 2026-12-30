@@ -156,7 +156,8 @@
         "@langwatch/module",
         "@langwatch/organization-contract",
         "@langwatch/task",
-        "@langwatch/test-harness"
+        "@langwatch/test-harness",
+        "@langwatch/vitest-config"
       ]
     }
   }

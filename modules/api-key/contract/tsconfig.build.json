@@ -40,7 +40,11 @@
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
   "nx": {
     "sync": {
-      "ignoredDependencies": ["@langwatch/config", "@langwatch/redaction"]
+      "ignoredDependencies": [
+        "@langwatch/config",
+        "@langwatch/redaction",
+        "@langwatch/vitest-config"
+      ]
     }
   }
 }

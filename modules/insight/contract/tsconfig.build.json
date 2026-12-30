@@ -24,5 +24,10 @@
     {
       "path": "../../../packages/handled-error/tsconfig.build.json"
     }
-  ]
+  ],
+  "nx": {
+    "sync": {
+      "ignoredDependencies": ["@langwatch/vitest-config"]
+    }
+  }
 }

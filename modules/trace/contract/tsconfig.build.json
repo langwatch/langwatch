@@ -65,5 +65,10 @@
     {
       "path": "../../analytics/contract/tsconfig.build.json"
     }
-  ]
+  ],
+  "nx": {
+    "sync": {
+      "ignoredDependencies": ["@langwatch/vitest-config"]
+    }
+  }
 }

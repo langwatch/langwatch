@@ -26,7 +26,7 @@
   },
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
-    "test": "vitest run --fsModuleCache"
+    "test": "vitest run"
   },
   "dependencies": {
     "@better-auth/passkey": "catalog:",
@@ -80,6 +80,7 @@
     "@langwatch/role-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/user-process": "workspace:*",
+    "@langwatch/vitest-config": "workspace:*",
     "@types/bcrypt": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

@@ -76,7 +76,8 @@
         "@langwatch/clickhouse-migrations",
         "@langwatch/module",
         "@langwatch/process-stores",
-        "@langwatch/test-harness"
+        "@langwatch/test-harness",
+        "@langwatch/vitest-config"
       ]
     }
   }

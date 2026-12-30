@@ -50,5 +50,10 @@
     {
       "path": "../../../../packages/time/tsconfig.build.json"
     }
-  ]
+  ],
+  "nx": {
+    "sync": {
+      "ignoredDependencies": ["@langwatch/vitest-config"]
+    }
+  }
 }

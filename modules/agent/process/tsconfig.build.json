@@ -96,7 +96,8 @@
         "@langwatch/secrets",
         "@langwatch/task",
         "@langwatch/test-harness",
-        "@langwatch/trace-contract"
+        "@langwatch/trace-contract",
+        "@langwatch/vitest-config"
       ]
     }
   }
