@@ -11,7 +11,7 @@ Data retention: the retention policy per scope, the pins that keep data past it,
 | Classification | core (`modules/catalogue.json`)                                                                                                  |
 | Subjects       | data-retention                                                                                                                   |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                         |
-| Api token      | `DataRetentionApi` = `moduleApi<DataRetentionApi>()("data-retention")`, `contract/src/data-retention.api.ts:135` (29 operations) |
+| Api token      | `DataRetentionApi` = `moduleApi<DataRetentionApi>()("data-retention")`, `contract/src/data-retention.api.ts:145` (30 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                                       |
 
 ## What data-retention owns
@@ -22,7 +22,7 @@ Data retention: the retention policy per scope, the pins that keep data past it,
 | Postgres table                 | `PinnedTrace`                                                                                              | `process/src/repositories/prisma/prisma.pinned-trace.repository.ts:13`             |
 | Postgres table                 | `RetentionApplyStatus`                                                                                     | `process/src/repositories/prisma/prisma.retention-apply-status.repository.ts:65`   |
 | Postgres, accessed not claimed | `Organization`, `Project`, `Team`                                                                          | `process/src/repositories/prisma/prisma.data-retention-directory.repository.ts:17` |
-| Stores required                | prisma, clickhouse, redis                                                                                  | `process/src/repositories/live/live.data-retention.repositories.ts:24`             |
+| Stores required                | prisma, clickhouse, redis                                                                                  | `process/src/repositories/live/live.data-retention.repositories.ts:26`             |
 | Config                         | `platformDefaultDays` (LANGWATCH_DEFAULT_RETENTION_DAYS), `isSaas` (IS_SAAS), `nodeEnvironment` (NODE_ENV) | `contract/src/data-retention.config.ts:15`                                         |
 
 Anything else data-retention needs belongs to another module and is reached through its `*Api`.
