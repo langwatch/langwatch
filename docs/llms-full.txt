@@ -54045,12 +54045,6 @@ keywords: java, spring, spring ai, spring boot, opentelemetry, langwatch, observ
 
 LangWatch captures traces from Java applications using Spring AI when you export OpenTelemetry data to LangWatch. The configuration below is the minimum you add to your Spring Boot app.
 
-<Note>
-  For a complete, runnable example, see the full working example repository: [Spring AI + LangWatch
-  (OpenTelemetry)
-  example](https://github.com/langwatch/otel-integration-examples/tree/main/java-spring-ai).
-</Note>
-
 ## Prerequisites
 
 - Java 17 or later
@@ -54061,7 +54055,7 @@ LangWatch captures traces from Java applications using Spring AI when you export
 
 <Steps>
 <Step title="Add the dependencies">
-  Spring AI, the OpenTelemetry Spring Boot starter and the OTLP exporter, as in the example repository's `build.gradle`:
+  Add Spring AI, the OpenTelemetry Spring Boot starter and the OTLP exporter to your `build.gradle`:
 
 ```groovy build.gradle
 dependencies {
@@ -54122,7 +54116,7 @@ otel:
       endpoint: "https://app.langwatch.ai/api/otel"
       protocol: "http/protobuf"
       headers:
-        Authorization: ${LANGWATCH_API_KEY}
+        Authorization: Bearer ${LANGWATCH_API_KEY}
   traces:
     exporter: otlp
     sampler:
@@ -54197,12 +54191,6 @@ Once configured:
   - **Sampling**: Check OpenTelemetry sampling configuration if you've customized it; overly aggressive sampling can drop spans.
 </Accordion>
 </AccordionGroup>
-
-<Info>
-  For a complete implementation showing controllers, Spring AI configuration, and OpenTelemetry
-  setup, see the [full working example
-  repository](https://github.com/langwatch/otel-integration-examples/tree/main/java-spring-ai).
-</Info>
 
 ---
 
