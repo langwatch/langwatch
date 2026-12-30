@@ -254,8 +254,9 @@ jobs:
               - 'sdks/python/openapi-templates/**'
               - 'sdks/python/scripts/**'
               - 'sdks/python/src/langwatch/generated/**'
-            # The change detector and check-lwql-views.sh, and the filters their
-            # tests read. Each path is in `relevant` too, so this starts nothing alone.
+            # The change detector and check-lwql-views.sh, and every workflow whose
+            # filters their tests read. A path missing from `relevant` starts the
+            # `checks` job alone, for those tests.
             ci-scripts:
               - '.github/scripts/**'
               - '.github/actions/detect-changes/**'
@@ -267,7 +268,9 @@ jobs:
               - '.github/workflows/mcp-javascript-ci.yml'
               - '.github/workflows/sdk-go-ci.yml'
               - '.github/workflows/sdk-javascript-ci.yml'
+              - '.github/workflows/sdk-python-ci.yml'
               - '.github/workflows/docs-ci.yml'
+              - '.github/workflows/docs-site.yml'
               - '.github/workflows/codeql.yml'
               - '.github/workflows/clickhouse-serverless.yml'
 
@@ -506,7 +509,7 @@ jobs:
   # format-ci.yml, which has no path filter.
   checks:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.feature-parity == 'true'
+    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.feature-parity == 'true' || needs.changes.outputs.ci-scripts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Read the checkout; write only to prune this pull request's older Nx cache copies.

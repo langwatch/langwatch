@@ -298,6 +298,12 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     Then the git pathspecs select exactly the paths dorny's picomatch selects with dot files included
 
   @unit
+  Scenario: A change to any change-detector filter runs the pathspec parity test
+    Given the parity test compares every workflow that pull requests start and that calls the change detector
+    When a pull request changes one of those workflows
+    Then langwatch-app-ci.yml runs the parity test, even when nothing else in it is reached
+
+  @unit
   Scenario: A pull request filter may use neither braces nor negation
     Given a workflow triggered by pull_request or pull_request_target declares a change-detector filter
     When an entry uses braces or starts with "!"

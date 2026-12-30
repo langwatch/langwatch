@@ -324,7 +324,7 @@ func TestSiteCodeIsEveryRelevantPathButThePages(t *testing.T) {
 func TestLighthouseStaysOffPullRequests(t *testing.T) {
 	jobs := docsSiteJobs(t)
 	passed := map[string]string{"build": "success"}
-	for event, want := range map[string]bool{"pull_request": false, "push": true, "workflow_dispatch": true} {
+	for event, want := range map[string]bool{"pull_request": false, "merge_group": false, "push": true, "workflow_dispatch": true} {
 		r := gateRun{context: map[string]string{"github.event_name": event}, results: passed}
 		if got := jobRuns(t, jobs["audit"].If, r); got != want {
 			t.Errorf("on %s the audit runs = %t; want %t", event, got, want)
