@@ -572,6 +572,7 @@
               "integration/docker-agent",
               "integration/python/integrations/semantic-kernel",
               "integration/java/integrations/spring-ai",
+              "integration/java/integrations/quarkus-langchain4j",
               "integration/python/integrations/promptflow",
               "integration/python/integrations/instructor",
               "integration/python/integrations/smolagents",
