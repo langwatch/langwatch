@@ -92,6 +92,8 @@ type Inputs struct {
 	SiteAssets []string
 	// AppLinks is every docs link written in product source.
 	AppLinks []AppLink
+	// SchemaRefs is every $ref of the OpenAPI documents.
+	SchemaRefs []SchemaRef
 }
 
 // selfIdentifyingVersionPatterns name a LangWatch release on their own, so they
@@ -254,6 +256,7 @@ func Check(in Inputs) []Finding {
 	findings = append(findings, checkCommands(in)...)
 	findings = append(findings, checkTools(in)...)
 	findings = append(findings, checkAppLinks(in)...)
+	findings = append(findings, checkSchemaRefs(in)...)
 
 	sort.SliceStable(findings, func(i, j int) bool {
 		if findings[i].Kind != findings[j].Kind {
