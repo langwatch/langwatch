@@ -32,7 +32,7 @@ getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
 
 #### `listForReaders`
 
-Every monitor as a reader of the project sees it: the query fields only where the project has release_online_evaluations_editor, and always the stored level (ADR-235 decision 5).
+Every monitor as a reader of the project sees it: the query fields only where the project has release_online_evaluations_editor, always the stored level (ADR-235 decision 5), and whether its PII detection is older than the price.
 
 ```typescript
 listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
@@ -562,7 +562,7 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:186
+type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:188
 
 // monitors.isNameAvailable
 // Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:86

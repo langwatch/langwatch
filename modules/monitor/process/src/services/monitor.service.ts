@@ -108,6 +108,13 @@ export class MonitorService {
     return this.withPeople(read);
   }
 
+  /** The same, each told whether its PII detection is older than the price. */
+  withPiiAge(
+    input: Parameters<MonitorPiiSwitchService["withPiiAge"]>[0],
+  ): Promise<MonitorWithEvaluator[]> {
+    return this.piiSwitch.withPiiAge(input);
+  }
+
   async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]> {
     return this.options.repository.findByEvaluator(monitorsOfEvaluatorInputSchema.parse(input));
   }

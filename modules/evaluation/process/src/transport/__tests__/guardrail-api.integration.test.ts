@@ -18,6 +18,7 @@ import {
 import {
   CODE_ENGINE_ERROR_TYPES,
   EvaluatorNotFoundError,
+  piiEntitySwitchesOf,
   type SingleEvaluationResult,
   WORKFLOW_ERROR_TYPE,
 } from "@langwatch/evaluator-contract";
@@ -27,6 +28,10 @@ import { restTestAuthorization, restTestProjectDoor } from "@langwatch/test-harn
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
+import {
+  executionOver,
+  PII,
+} from "../../features/execution/services/__tests__/evaluation-execution.pii-on-model.fixture.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -207,6 +212,67 @@ describe("given the variables of a guardrail call", () => {
       expect(runEvaluator).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("given an older PII guardrail without a payer, over the evaluation itself", () => {
+  const NAMES_ONLY: SavedEvaluatorResolution = {
+    checkType: PII,
+    settings: {
+      entities: Object.fromEntries(
+        Object.keys(piiEntitySwitchesOf(undefined)).map((name) => [name, name === "person"]),
+      ),
+    },
+    name: "Names",
+    evaluatorId: "evaluator-older",
+    evaluatorVersion: 1,
+  };
+
+  async function guardrail({ isOn }: { isOn: boolean }) {
+    const { service } = await executionOver({
+      paid: false,
+      detectedPiiBeforePayer: async () => true,
+    });
+    return door({
+      isOn,
+      isPiiGuardrailSwitchedOff: async () => false,
+      recordEvaluationCost: async ({ id }) => ({ id }),
+      resolveSavedEvaluator: async () => NAMES_ONLY,
+      runEvaluator: (input) => service.executeForData(input),
+    });
+  }
+
+  /** @scenario "A guardrail that could not look for anything ends in error" */
+  it.each([{ isOn: true }, { isOn: false }])(
+    "answers passed: false where it could look for nothing, with the editor on: $isOn",
+    async ({ isOn }) => {
+      const { post } = await guardrail({ isOn });
+
+      const { status, body } = await post("/api/evaluations/evaluators/names/evaluate", {
+        data: { input: "שלום דוד" },
+        as_guardrail: true,
+      });
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        status: "error",
+        kind: "evaluator_error",
+        details: expect.stringContaining("PERSON"),
+        passed: false,
+      });
+    },
+  );
+
+  /** @scenario "What the simple check found counts, also when it could not look everywhere" */
+  it("blocks a name it found beside letters it could not read", async () => {
+    const { post } = await guardrail({ isOn: true });
+
+    const { body } = await post("/api/evaluations/evaluators/names/evaluate", {
+      data: { input: "My name is John Smith של" },
+      as_guardrail: true,
+    });
+
+    expect(body).toMatchObject({ status: "processed", passed: false });
+  });
 });
 
 describe("given a built-in evaluator that requires no field", () => {

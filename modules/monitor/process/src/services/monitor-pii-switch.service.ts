@@ -12,6 +12,7 @@ import type {
   MonitorExperimentUpsertInput,
   MonitorToggleInput,
   MonitorUpdateInput,
+  MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { fromDate } from "@langwatch/time";
 
@@ -101,6 +102,27 @@ export class MonitorPiiSwitchService {
     const ranPii = existing !== undefined && runsPiiDetection(existing);
     if (ranPii && existing.enabled) return;
     await this.switchOn({ projectId: input.projectId, ...(ranPii && { existing }) });
+  }
+
+  /** Tells of the ones that run PII detection whether they are older than its price. */
+  async withPiiAge({
+    projectId,
+    monitors,
+  }: {
+    projectId: string;
+    /** Each with the evaluator version it runs. */
+    monitors: readonly MonitorWithEvaluator[];
+  }): Promise<MonitorWithEvaluator[]> {
+    return Promise.all(
+      monitors.map(async (monitor) =>
+        runsPiiDetection(monitor)
+          ? {
+              ...monitor,
+              ranPiiBeforePrice: await this.isOlderThanPrice({ projectId, existing: monitor }),
+            }
+          : monitor,
+      ),
+    );
   }
 
   /** By its own date; an evaluator it was moved to, or had before the price, tells its own. */

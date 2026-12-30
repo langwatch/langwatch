@@ -178,6 +178,8 @@ export type Monitor = z.infer<typeof monitorSchema>;
 
 const monitorWithEvaluatorSchemaDefinition = monitorSchema.safeExtend({
   evaluator: evaluatorSchema.nullable(),
+  /** Set by a reader's read of PII detection: it is older than the price (ADR-213). */
+  ranPiiBeforePrice: z.boolean().optional(),
 });
 export interface MonitorWithEvaluatorSchema extends Named<
   typeof monitorWithEvaluatorSchemaDefinition

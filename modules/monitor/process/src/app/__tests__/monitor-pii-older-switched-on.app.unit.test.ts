@@ -192,6 +192,45 @@ describe("given older PII detection with no saved evaluator that is off", () => 
   });
 });
 
+describe("given a reader who opens the list or a page", () => {
+  type Read = { what: string; stored: Parameters<typeof storedOff>[0]; older: boolean | undefined };
+  const reads: Read[] = [
+    { what: "one from before the price", stored: {}, older: true },
+    { what: "one without an evaluator", stored: { row: { evaluatorId: null } }, older: true },
+    {
+      what: "one made once the price began",
+      stored: { row: { createdAt: toDate(START) } },
+      older: false,
+    },
+    {
+      what: "one whose older evaluator became PII detection later",
+      stored: { detectedPii: false },
+      older: false,
+    },
+    {
+      what: "one without an evaluator that became PII detection later",
+      stored: { row: { evaluatorId: null, evaluatorSince: AFTER } },
+      older: false,
+    },
+    {
+      what: "an LLM judge",
+      stored: { row: { checkType: JUDGE_TYPE, evaluatorId: "judge" } },
+      older: undefined,
+    },
+  ];
+
+  /** @scenario "A page is told whether PII detection is older than its price, as its switch dates it" */
+  it.each(reads)("says $older of $what", async ({ stored, older }) => {
+    const { app } = await storedOff(stored);
+
+    const [listed] = await app.listForReaders({ projectId: PROJECT_ID });
+    const opened = await app.getForReaders(TARGET);
+
+    expect(listed?.ranPiiBeforePrice).toBe(older);
+    expect(opened.ranPiiBeforePrice).toBe(older);
+  });
+});
+
 describe("given an evaluation that is off and that the simple check does not answer", () => {
   /** @scenario "PII detection that is newer than its price is not switched on without a payer" */
   it.each([

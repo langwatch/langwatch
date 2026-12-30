@@ -371,7 +371,7 @@ describe("given a project with online evaluations and a guardrail", () => {
     /** @scenario "PII detection that is on and checks nothing says so in its status" */
     it("says of a new one without a payer that it is not checking", () => {
       const pii = { checkType: "presidio/pii_detection", enabled: true };
-      state.monitors = [monitor({ ...pii, createdAt: "2027-01-12T00:00:00.000Z" })];
+      state.monitors = [monitor({ ...pii, ranPiiBeforePrice: false })];
       state.terms = { kind: "not_accepted", pausedUntil: null };
       state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
       renderWithMonitorHost(<OnlineEvaluationsScreen />);

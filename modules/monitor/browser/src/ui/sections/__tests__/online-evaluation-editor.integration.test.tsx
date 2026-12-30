@@ -5006,10 +5006,10 @@ describe("given PII detection", () => {
 
   /** @scenario "PII detection older than its price is saved without the plan" */
   it.each([
-    { one: "one from before the price", at: "2027-01-11T23:59:59.000Z", kind: "charged", saves: 1 },
-    { one: "one made since", at: "2027-01-12T00:00:00.000Z", kind: "charged", saves: 0 },
-    { one: "one without a licence", at: "2027-01-11T23:59:59.000Z", kind: "licensed", saves: 0 },
-  ])("saves $one $saves times", async ({ at, kind, saves }) => {
+    { one: "one from before the price", older: true, kind: "charged", saves: 1 },
+    { one: "one made since", older: false, kind: "charged", saves: 0 },
+    { one: "one without a licence", older: true, kind: "licensed", saves: 0 },
+  ])("saves $one $saves times", async ({ older, kind, saves }) => {
     store.piiTerms = { kind, pausedUntil: null };
     store.piiUnavailable = {
       reason: "PII detection needs a paid plan.",
@@ -5020,7 +5020,7 @@ describe("given PII detection", () => {
       kind: "found",
       monitor: savedMonitor({
         enabled: true,
-        createdAt: at,
+        ranPiiBeforePrice: older,
         checkType: "presidio/pii_detection",
         evaluator: {
           ...SAVED_JUDGE,

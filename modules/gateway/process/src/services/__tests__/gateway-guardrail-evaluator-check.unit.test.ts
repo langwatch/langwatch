@@ -333,6 +333,37 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     });
   });
 
+  /** @scenario "PII detection that is not paid for lets the call through whatever the failure mode" */
+  it.each([
+    { failureMode: "FAIL_CLOSED", usesMonitor: false, decision: "block", open: [] },
+    { failureMode: "FAIL_CLOSED", usesMonitor: true, decision: "block", open: [] },
+    { failureMode: "FAIL_OPEN", usesMonitor: false, decision: "allow", open: [{ id: "gr-1" }] },
+    { failureMode: "FAIL_OPEN", usesMonitor: true, decision: "allow", open: [{ id: "gr-1" }] },
+  ] as const)(
+    "$decision by $failureMode where the simple check could look for nothing, on a monitor: $usesMonitor",
+    async ({ decision, open, ...guardrail }) => {
+      const { check } = checkerOf({
+        evaluator: PII,
+        checkType: "presidio/pii_detection",
+        guardrail,
+        outcome: {
+          status: "evaluated",
+          result: {
+            status: "error",
+            error_type: "pii_simple_check_cannot_look",
+            details: "The simple check cannot look for PERSON in this text.",
+            traceback: [],
+          },
+        },
+      });
+
+      await expect(check()).resolves.toMatchObject({
+        status: "evaluated",
+        verdict: { decision, failed_open: open },
+      });
+    },
+  );
+
   /** @scenario "An evaluator that answers only a label has not judged the call" */
   it.each([
     ["FAIL_CLOSED", false, { decision: "block", policies_triggered: ["gr-1"] }],

@@ -1042,9 +1042,8 @@ describe("given PII detection in the list", () => {
 
   /** @scenario "PII detection that is on and checks nothing says so in its status" */
   it("says of a new one without a payer that it is not checking, beside its switch", async () => {
-    const made = "2027-01-12T00:00:00.000Z";
-    const older = { id: "mon_older", name: "Older", createdAt: "2027-01-11T00:00:00.000Z" };
-    state.monitors = [pii({ createdAt: made }), pii(older)];
+    const older = { id: "mon_older", name: "Older", ranPiiBeforePrice: true };
+    state.monitors = [pii({ ranPiiBeforePrice: false }), pii(older)];
     state.terms = { kind: "not_accepted", pausedUntil: null };
     state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
     renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());

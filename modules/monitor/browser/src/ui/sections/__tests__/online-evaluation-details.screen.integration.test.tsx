@@ -860,8 +860,8 @@ describe("given the viewer pauses the evaluation on its details page", () => {
 });
 
 describe("given PII detection that is switched off", () => {
-  const OLDER = { createdAt: "2027-01-11T23:59:59.000Z" };
-  const NEWER = { createdAt: "2027-01-12T00:00:00.000Z" };
+  const OLDER = { ranPiiBeforePrice: true };
+  const NEWER = { ranPiiBeforePrice: false };
   const RUNS_SIMPLE_CHECK =
     "This runs the free simple check. Our PII model also finds names and places it misses.";
 

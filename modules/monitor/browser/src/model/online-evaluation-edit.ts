@@ -40,10 +40,10 @@ export type SavedMonitor = Pick<
   | "dailyCapUsd"
   | "evaluatorLabel"
   | "parameters"
+  | "ranPiiBeforePrice"
 > & {
   /** The read's ISO timestamp, sent back so a save made elsewhere since is not written over. */
   updatedAt: string;
-  createdAt?: string;
   /** A time, read here only as set or not: it arrives as text over the wire. */
   autoPausedAt?: unknown;
   evaluator: Readonly<{
@@ -51,7 +51,6 @@ export type SavedMonitor = Pick<
     name: string;
     type: string;
     config: unknown;
-    createdAt?: string;
     engine?: unknown;
     workflowId?: string | null;
     /** The version the evaluation runs: the one its label points at, else the latest. */

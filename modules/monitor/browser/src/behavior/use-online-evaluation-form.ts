@@ -80,7 +80,7 @@ import { savedLabelOf } from "../model/online-evaluation-opened-draft.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import { keptConditionsIssueOf } from "../model/online-evaluation-preconditions.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
-import { ranOlderPiiDetection, runsOlderPiiChecks } from "../model/pii-older-checks.ts";
+import { isOlderThanPiiPrice, runsOlderPiiChecks } from "../model/pii-older-checks.ts";
 import { piiChecksHavePrice } from "../model/pii-price-words.ts";
 import type { DraftStep } from "./langy/langy-marks.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -918,7 +918,7 @@ function usePiiUnavailableOnSave({
     projectId,
     enabled: judgeRunOf(judge).engine === "pii",
   });
-  const isOlder = !!unavailable && ranOlderPiiDetection(origin?.monitor);
+  const isOlder = !!unavailable && isOlderThanPiiPrice(origin?.monitor);
   const read = usePiiCheckTerms({ projectId, enabled: isOlder });
   const runsSimplePiiCheck = isOlder && read.status === "ready" && runsOlderPiiChecks(read.terms);
   return { piiUnavailable: runsSimplePiiCheck ? undefined : unavailable, runsSimplePiiCheck };

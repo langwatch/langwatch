@@ -247,6 +247,7 @@ const OWN_ERROR_TYPES = [
   "pii_model_throttled",
   "pii_model_error",
   "pii_model_routing_error",
+  "pii_simple_check_cannot_look",
 ];
 
 describe("evaluatorResultFailureOf", () => {

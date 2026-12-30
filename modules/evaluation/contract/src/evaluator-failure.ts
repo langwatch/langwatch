@@ -414,6 +414,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["pii_model_throttled", "evaluator_error"],
   ["pii_model_error", "evaluator_error"],
   ["pii_model_routing_error", "evaluator_error"],
+  ["pii_simple_check_cannot_look", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
   ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
   ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],

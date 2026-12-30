@@ -23,11 +23,11 @@ type ListedMonitor = Pick<
   | "executionMode"
   | "createdBy"
   | "parameters"
+  | "ranPiiBeforePrice"
 > & {
-  evaluator: (OnlineEvaluationSummaryRow["evaluator"] & { createdAt?: string }) | null;
+  evaluator: OnlineEvaluationSummaryRow["evaluator"] | null;
   /** ISO, as the list query hands it over the wire. */
   createdAt?: string;
-  evaluatorSince?: string | null | undefined;
 };
 
 /** Every evaluation's row with its last seven days; nothing is read while `enabled` is false. */

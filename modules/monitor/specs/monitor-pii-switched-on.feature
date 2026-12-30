@@ -248,6 +248,13 @@ Feature: PII detection is switched on only with its plan and its price known
     And one older than the price, which runs the simple check, reads "Active"
 
   @unit
+  Scenario: A page is told whether PII detection is older than its price, as its switch dates it
+    Given PII detection made before its price, whose evaluator was an LLM judge until after it
+    When a member opens the list or its page
+    Then the answer says it is not older than the price, so its status reads "Not checking"
+    And one that detected PII before the price is said to be older
+
+  @unit
   Scenario: The page is told what the organization used of its maximum
     Given an organization that reached its monthly maximum for PII checks
     When a page asks for the terms of its PII checks
