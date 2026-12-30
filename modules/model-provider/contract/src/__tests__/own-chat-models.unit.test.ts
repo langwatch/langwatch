@@ -1,5 +1,6 @@
 /** @see modules/evaluator/specs/retired-evaluators.feature */
 import {
+  isShutDownFor,
   modelProviders,
   type ModelProviderExecution,
   modelShutdownOf,
@@ -27,6 +28,7 @@ const MISTRAL = row({ customKeys: { MISTRAL_API_KEY: "test-key" } });
 const XAI = row({ customKeys: { XAI_API_KEY: "test-key" } });
 const AWS = { AWS_ACCESS_KEY_ID: "test-id", AWS_SECRET_ACCESS_KEY: "test-key" };
 const OWN_ADDRESS = { CUSTOM_API_KEY: "k", CUSTOM_BASE_URL: "https://inference.acme.test/v1" };
+const OPENAI_ADDRESS = { OPENAI_BASE_URL: "https://inference.acme.test/v1" };
 const AZURE = row({
   customKeys: {
     AZURE_OPENAI_API_KEY: "test-key",
@@ -44,6 +46,23 @@ const NOT_OWN: { why: string; rows: Record<string, Row> }[] = [
   { why: "set up by the server", rows: { openai: { ...OPENAI, isSystem: true } } },
   { why: "saved without a key", rows: { openai: row({ customModels: [chat("gpt-6-luna")] }) } },
   { why: "with an empty key", rows: { openai: row({ customKeys: { OPENAI_API_KEY: " " } }) } },
+  {
+    why: "with an address and no key, which the server's key would fill in",
+    rows: {
+      custom: row({
+        customKeys: { CUSTOM_BASE_URL: OWN_ADDRESS.CUSTOM_BASE_URL },
+        customModels: [chat("house-model")],
+      }),
+      openai: row({ customKeys: OPENAI_ADDRESS, customModels: [chat("house-model")] }),
+      azure: { ...AZURE, customKeys: { AZURE_OPENAI_ENDPOINT: "https://acme.openai.azure.com" } },
+    },
+  },
+  {
+    why: "with only a model that takes no tools",
+    rows: {
+      custom: row({ customKeys: OWN_ADDRESS, customModels: [chat("gemini/gemma-3-4b-it")] }),
+    },
+  },
   {
     why: "managed by LangWatch",
     rows: {
@@ -101,7 +120,7 @@ describe("ownChatModelsOf", () => {
     });
 
     it("picks a listed model where the address is the project's own", () => {
-      const customKeys = { OPENAI_BASE_URL: "https://inference.acme.test/v1" };
+      const customKeys = { OPENAI_API_KEY: "test-key", ...OPENAI_ADDRESS };
       const customModels = [chat("house-model")];
 
       expect(ownChatModelsOf({ openai: row({ customKeys, customModels }) })).toEqual([
@@ -168,6 +187,14 @@ describe("ownChatModelsOf", () => {
     });
   });
 
+  describe("given an Azure gateway saved without a key", () => {
+    it("picks its model, as it is never sent the server's key", () => {
+      const customKeys = { AZURE_API_GATEWAY_BASE_URL: "https://gateway.acme.test/azure" };
+
+      expect(ownChatModelsOf({ azure: { ...AZURE, customKeys } })).toEqual(["azure/gpt-6-luna"]);
+    });
+  });
+
   describe("given several of them", () => {
     /** @scenario "The model picked for a project is always the same" */
     it("answers the same in whatever order they are read, catalogue models first", () => {
@@ -199,5 +226,29 @@ describe("ownChatModelsOf", () => {
       expect(modelProviders.openai_codex.restrictedToFeatureKeys).not.toHaveLength(0);
       expect(ownChatModelsOf({ openai_codex: row({ customKeys, customModels }) })).toEqual([]);
     });
+  });
+});
+
+describe("isShutDownFor", () => {
+  const model = "openai/gpt-4";
+  const customModels = [chat("gpt-4")];
+
+  /** @scenario "A project whose default model cannot be called uses a provider it switched on" */
+  it("is true for a model its provider shut down, also where the project lists it", () => {
+    const customKeys = { OPENAI_API_KEY: "test-key" };
+
+    expect(isShutDownFor({ model, providers: { openai: row({ customKeys }) } })).toBe(true);
+    expect(isShutDownFor({ model, providers: { openai: row({ customKeys, customModels }) } })).toBe(
+      true,
+    );
+  });
+
+  it("is false for one the project lists behind its own address", () => {
+    const providers = { openai: row({ customKeys: OPENAI_ADDRESS, customModels }) };
+
+    expect(isShutDownFor({ model, providers })).toBe(false);
+    expect(
+      isShutDownFor({ model, providers: { openai: row({ customKeys: OPENAI_ADDRESS }) } }),
+    ).toBe(true);
   });
 });

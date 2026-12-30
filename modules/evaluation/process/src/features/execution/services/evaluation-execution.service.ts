@@ -72,6 +72,7 @@ import type {
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
+import type { EvaluationRetiredEvaluatorDeps } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -112,16 +113,8 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
-  llmJudge?: Pick<
-    EvaluationLlmJudgeService,
-    | "judgeHere"
-    | "judge"
-    | "assertModelEnabled"
-    | "isOn"
-    | "isLangevalsAzure"
-    | "findOwnChatModels"
-    | "isShutDown"
-  >;
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge"> &
+    NonNullable<EvaluationRetiredEvaluatorDeps["llmJudge"]>;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */

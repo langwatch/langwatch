@@ -97,7 +97,13 @@ function setup({
     media: judgeFiles(),
     hasLangevals,
   });
-  const modelEnvResolver = { resolveForEvaluator: async () => ({ ...GATEWAY, env }) };
+  const modelEnvResolver = {
+    resolveForEvaluator: async ({ settings }: { settings?: Record<string, unknown> | null }) => {
+      const model = settings?.model;
+      const names = "X_LITELLM_model" in env && typeof model === "string";
+      return { ...GATEWAY, env: names ? { ...env, X_LITELLM_model: model } : env };
+    },
+  };
   const judgeModels = {
     decisionModels: createApiFixture<ModelProviderApi>({
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
@@ -401,7 +407,7 @@ describe("a check whose model is on Azure", () => {
         expect.objectContaining({
           evaluatorType: "langevals/llm_category",
           settings: expect.objectContaining({ model: "azure/gpt-6-luna" }),
-          ...GATEWAY,
+          env: { ...GATEWAY.env, X_LITELLM_model: "azure/gpt-6-luna" },
         }),
       ]);
       expect(asked).toEqual([]);
