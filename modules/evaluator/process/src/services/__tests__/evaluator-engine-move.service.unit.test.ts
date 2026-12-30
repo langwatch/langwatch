@@ -191,6 +191,28 @@ describe("EvaluatorEngineMoveService", () => {
       expect(second.items[0]).toMatchObject({ outcome: "already_moved" });
     });
 
+    /** @scenario "A moved check keeps the model it was saved with" */
+    it.each([
+      { why: "it can be called", install: {}, model: "anthropic/claude-sonnet-5-5" },
+      {
+        why: "it can be called and the normal model cannot",
+        install: { projectModelRuns: false },
+        model: "anthropic/claude-sonnet-5-5",
+      },
+      { why: "it cannot be called", install: { callable: [] }, model: PROJECT_MODEL },
+    ])("names $model when $why", async ({ install, model }) => {
+      const saved = "anthropic/claude-sonnet-5-5";
+      const { repository, service, create } = setup({ callable: [saved], ...install });
+      const config = { evaluatorType: "langevals/off_topic", settings: { model: saved } };
+      await create({ id: "topic", config });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "topic", projectId });
+      expect(row?.config).toMatchObject({ settings: { model } });
+      expect(row?.engine).toMatchObject({ kind: "llm_judge" });
+    });
+
     /** @scenario "A language check waits while the project's normal model cannot run" */
     it("is left while the normal model's provider is off", async () => {
       const { repository, service, create, install } = setup({ projectModelRuns: false });

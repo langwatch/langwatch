@@ -114,7 +114,13 @@ export interface EvaluationExecutionDeps {
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
   llmJudge?: Pick<
     EvaluationLlmJudgeService,
-    "judgeHere" | "judge" | "assertModelEnabled" | "isOn" | "isLangevalsAzure"
+    | "judgeHere"
+    | "judge"
+    | "assertModelEnabled"
+    | "isOn"
+    | "isLangevalsAzure"
+    | "findOwnChatModels"
+    | "isShutDown"
   >;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;

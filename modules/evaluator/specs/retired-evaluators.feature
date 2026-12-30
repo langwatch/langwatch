@@ -140,6 +140,55 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Then the normal model is sent the conversation
     And a call with an empty conversation is skipped
 
+  # Which model answers where the project has no decision model, on Cloud and self-hosted alike.
+  # On Cloud this holds until the new editor is on; from then LangWatch Instant answers.
+  @unit
+  Scenario: A self-hosted check runs on its saved model
+    Given a self-hosted install whose project has no decision model of its own
+    And an older check saved with a model the project can call
+    When the check is evaluated
+    Then the saved model is asked, and not the project's normal evaluator model
+
+  @unit
+  Scenario: A check whose old settings held no model runs on the model it is given
+    Given a sentiment, similarity, BLEU, ROUGE or language detection check with a model in its settings
+    When it is evaluated over the API
+    Then the model reaches the choice of the judge's model as it was given
+    And a check with no model of its own is not read as saved with the evaluator's default
+
+  @unit
+  Scenario: A project whose default model cannot be called uses a provider it switched on
+    Given a project whose normal evaluator model is an OpenAI one, with OpenAI switched off
+    And one provider switched on with the project's own key: Azure OpenAI, Anthropic or Bedrock
+    When an older check is evaluated
+    Then a small chat model of that provider is asked, and the details name it
+    And the same holds for a project with no default model at all
+
+  @unit
+  Scenario: The model picked for a project is always the same
+    Given a project with several providers switched on with its own keys
+    When the model is picked, in whatever order the providers are read
+    Then it is the same model
+    And a provider with a small model in the catalogue comes before one that only has listed models
+
+  @unit
+  Scenario: A key that is not the project's own is never used
+    Given providers that are switched off, set up by the server, managed by LangWatch or saved without a key
+    When a model is picked for the project
+    Then none of them is used, and neither is a provider with no chat model or one kept for coding assistants
+
+  @unit
+  Scenario: A check that ends on an Azure model goes where Azure models go
+    Given a Cloud project with the new online evaluation editor off and only its own Azure provider on
+    When an older check that names no model is evaluated
+    Then its judge is answered by langevals on the project's Azure deployment
+
+  @unit
+  Scenario: With the new editor on LangWatch Instant still answers first
+    Given a Cloud project with the new online evaluation editor on
+    When an older check saved with a model the project can call is evaluated
+    Then LangWatch Instant is asked, and the saved model is not
+
   # On Cloud an older check runs on the project's own models until the new editor is on.
   @unit
   Scenario: With the new editor off an older check runs on its saved model
@@ -152,7 +201,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
   @unit
   Scenario: With the new editor off an older check falls back to the normal model
     Given a Cloud project with the new online evaluation editor off and no decision model of its own
-    When a check is evaluated that names no model, as language detection never does
+    When a check is evaluated that names no model
     Then the project's normal evaluator model is asked, and LangWatch Instant is not
     And the same holds when its saved model is shut down, is not served by the project's providers, or is a decision model
 
@@ -177,7 +226,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: With no model at all the result says what to set up
-    Given a self-hosted install whose project has no decision model and no normal model
+    Given a self-hosted install whose project has no decision model, no normal model and no provider of its own switched on
     When a call by the old id is evaluated
     Then the result is an error that says the project has no model and names Settings > Model Providers
     And no text is reported as passed

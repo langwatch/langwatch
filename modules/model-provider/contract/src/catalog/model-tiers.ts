@@ -210,3 +210,16 @@ export function pickNewestChatModel({ models }: { models: readonly string[] }): 
   );
   return ranked[0]?.model ?? models[0] ?? null;
 }
+
+/** A listed model as the fast tier reads it: an Azure deployment is often named as its model. */
+function isFastTierModel(model: string): boolean {
+  const id = rankableModelId(model.replace(/^azure\//, "openai/"));
+  const provider = id.split("/")[0] ?? id;
+  return deriveChatModelRank({ id, provider, variant: "fast" }) !== null;
+}
+
+/** The newest fast-tier model `models` holds, else what `pickNewestChatModel` lands on. */
+export function pickNewestFastChatModel({ models }: { models: readonly string[] }): string | null {
+  const fast = models.filter(isFastTierModel);
+  return pickNewestChatModel({ models: fast.length > 0 ? fast : models });
+}

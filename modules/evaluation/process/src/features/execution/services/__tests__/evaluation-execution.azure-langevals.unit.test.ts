@@ -20,6 +20,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import { openAiOff, ownAzure } from "../../../../__tests__/support/provider-rows.fixtures.ts";
 import type { LangevalsEvaluateParams } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
@@ -52,6 +53,8 @@ type Setup = {
   /** What the judge in the app does with the project's address, before it fails. */
   callInApp?: () => Promise<unknown>;
   projectModel?: string;
+  /** The project's provider rows. */
+  providers?: Awaited<ReturnType<ModelProviderApi["getExecutionProviders"]>>;
   /** Whether the project's Azure provider is on. */
   isAzureOn?: boolean;
 };
@@ -66,6 +69,7 @@ function setup({
   callInApp = async () => undefined,
   projectModel = MODEL,
   isAzureOn = true,
+  providers = {},
 }: Setup = {}) {
   const langevals: LangevalsEvaluateParams[] = [];
   const asked: (string | undefined)[] = [];
@@ -74,9 +78,11 @@ function setup({
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const models = createApiFixture<ModelProviderApi>({
     assertEvaluatorModelEnabled: async ({ model }) => {
-      if (isAzureOn || !model.startsWith("azure/")) return;
-      throw new EvaluatorConfigError("Provider azure is not enabled");
+      const isOff = providers[model.split("/")[0] ?? ""]?.enabled === false;
+      if (!isOff && (isAzureOn || !model.startsWith("azure/"))) return;
+      throw new EvaluatorConfigError("The model's provider is not enabled");
     },
+    getExecutionProviders: async () => providers,
     judgeStructured: async ({ model }) => {
       asked.push(model);
       await callInApp();
@@ -380,6 +386,25 @@ describe("a check whose model is on Azure", () => {
       expect(asked).toEqual([projectModel]);
       const [judge] = await retired.judgesOf({ projectId: "project-1", ...check });
       expect(judge?.settings.model).toBe(projectModel);
+    });
+
+    /** @scenario "A check that ends on an Azure model goes where Azure models go" */
+    it("sends the judge of a check on the only provider the project has on, Azure", async () => {
+      const { run, langevals, asked } = setup({
+        projectModel: "openai/gpt-6-luna",
+        providers: { ...openAiOff, ...ownAzure },
+      });
+
+      await run({ evaluatorType: "langevals/sentiment", settings: {} });
+
+      expect(langevals).toEqual([
+        expect.objectContaining({
+          evaluatorType: "langevals/llm_category",
+          settings: expect.objectContaining({ model: "azure/gpt-6-luna" }),
+          ...GATEWAY,
+        }),
+      ]);
+      expect(asked).toEqual([]);
     });
 
     /** @scenario "A saved judge sends langevals the same request after the upgrade moved it" */

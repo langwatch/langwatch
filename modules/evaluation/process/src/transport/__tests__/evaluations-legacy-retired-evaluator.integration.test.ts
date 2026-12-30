@@ -49,7 +49,7 @@ const caller = { type: "user", id: "user_ada" } as const;
 const FRENCH = { check_for: "output_matches_language", expected_language: "FR" };
 const DUTCH_REPLY = { input: "Waar is mijn bestelling?", output: "Uw bestelling komt morgen aan." };
 const FRENCH_REPLY = { ...DUTCH_REPLY, output: "Votre commande arrive demain." };
-const PROJECT_MODEL = "openai/gpt-5-mini";
+const PROJECT_MODEL = "openai/gpt-6-luna";
 
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -292,6 +292,25 @@ describe("a check that wants a French reply, given a Dutch one", () => {
     expect(before).toMatchObject({ status: "processed", passed: false, score: 0 });
     expect(after).toMatchObject({ status: "processed", passed: false, score: 0 });
     expect(asked[1]).toBe(asked[0]);
+  });
+});
+
+describe("a check saved or called with a model of its own", () => {
+  const model = "anthropic/claude-sonnet-5-5";
+
+  /** @scenario "A check whose old settings held no model runs on the model it is given" */
+  it("asks that model by the old id and as a saved check, though its old settings held none", async () => {
+    const settings = { ...FRENCH, model };
+    const { call, asked } = await doorOver({ isSaas: false, config: { settings } });
+
+    const named = await call(`evaluations/${LANGUAGE_DETECTION}`, { settings });
+    const saved = await call("evaluations/evaluators/french");
+    const unnamed = await call(`evaluations/${LANGUAGE_DETECTION}`, { settings: FRENCH });
+
+    expect([named, saved, unnamed]).toMatchObject(
+      Array.from({ length: 3 }, () => ({ status: "processed", passed: false })),
+    );
+    expect(asked.map((sent) => sent.split(": ")[0])).toEqual([model, model, PROJECT_MODEL]);
   });
 });
 

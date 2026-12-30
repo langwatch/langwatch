@@ -44,6 +44,14 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And with no decision model of its own it is an LLM judge on the project's normal model, asking the same question and failing on true
 
   @unit
+  Scenario: A moved check keeps the model it was saved with
+    Given a self-hosted install whose project has no decision model of its own
+    And a retired evaluator saved with a model the project can call
+    When the move runs
+    Then the judge names the saved model, whether or not the project has a normal model that runs
+    And a saved model the project cannot call gives way to the project's normal model
+
+  @unit
   Scenario: A language check waits for a model where the project has none
     Given a self-hosted install whose project has no decision model and no normal model
     When the move runs on its language detection evaluator
@@ -57,6 +65,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And a normal model whose provider is switched off
     When the move runs on its language detection evaluator
     Then the evaluator is left with reason "judge_model_unavailable" and nothing is written
+    And no model of another provider is saved for it, although a call by the old id may run on one
     And a later run moves it once the provider is on
 
   @unit

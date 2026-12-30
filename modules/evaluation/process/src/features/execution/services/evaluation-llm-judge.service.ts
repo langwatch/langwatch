@@ -13,7 +13,13 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
-import { type JudgeUsage, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  isShutDownFor,
+  isShutDownModel,
+  type JudgeUsage,
+  type ModelProviderApi,
+  ownChatModelsOf,
+} from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -75,7 +81,10 @@ const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
 const LLM_JUDGE_TIMEOUT_MS = 120_000;
 
 type EvaluationLlmJudgeDeps = Readonly<{
-  models: Pick<ModelProviderApi, "judgeStructured" | "assertEvaluatorModelEnabled">;
+  models: Pick<
+    ModelProviderApi,
+    "judgeStructured" | "assertEvaluatorModelEnabled" | "getExecutionProviders"
+  >;
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
@@ -288,6 +297,18 @@ export class EvaluationLlmJudgeService {
   /** Refuses a model the project did not enable, before it is asked. */
   assertModelEnabled(named: NamedJudgeModel): Promise<void> {
     return this.refusals.assertModelEnabled(named);
+  }
+
+  /** A small chat model of each provider the project switched on with its own key, best first. */
+  async findOwnChatModels({ projectId }: { projectId: string }): Promise<string[]> {
+    return ownChatModelsOf(await this.deps.models.getExecutionProviders({ projectId }));
+  }
+
+  /** Whether a model no longer answers for the project, whose own listed models still do. */
+  async isShutDown({ projectId, model }: { projectId: string; model: string }): Promise<boolean> {
+    if (!isShutDownModel(model)) return false;
+    const providers = await this.deps.models.getExecutionProviders({ projectId });
+    return isShutDownFor({ model, providers });
   }
 
   /** The monitor's stable block by digest; none for a draft run or a request with no block. */

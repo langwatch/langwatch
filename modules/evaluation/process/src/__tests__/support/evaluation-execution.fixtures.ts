@@ -337,6 +337,8 @@ export function buildExecutionDeps(
         isOn: async () => true,
         assertModelEnabled: async () => undefined,
         isLangevalsAzure: async () => false,
+        findOwnChatModels: async () => [],
+        isShutDown: async () => false,
       },
       modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },
       isSaas: options.selfHostedModel === undefined,

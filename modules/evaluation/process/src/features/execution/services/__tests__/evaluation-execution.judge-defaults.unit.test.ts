@@ -104,6 +104,8 @@ function buildService() {
       isOn: async () => false,
       judgeHere: async () => ({ kind: "elsewhere" }),
       assertModelEnabled: async () => undefined,
+      findOwnChatModels: async () => [],
+      isShutDown: async () => false,
       isLangevalsAzure: async () => false,
       judge: async ({ data }) => {
         judged.push(data);

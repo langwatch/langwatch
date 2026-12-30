@@ -116,7 +116,7 @@ export function evaluatorOverMemory({
           listDecisionModelsForProject: async () => [],
           getExecutionProviders: async () => executionProviders({ azureSafety }),
           resolveModelForFeature: async ({ featureKey }) => ({
-            model: "openai/gpt-5-mini",
+            model: "openai/gpt-6-luna",
             source: "role_default",
             scope: "project",
             feature: {
