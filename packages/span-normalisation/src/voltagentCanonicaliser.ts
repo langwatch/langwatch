@@ -10,14 +10,16 @@ type VoltAgentSpan = "llm" | "tool" | "agent";
 
 /**
  * What each VoltAgent span carries, read into canonical keys when the span has not named them.
- * The model span holds one step's usage; the agent span holds the whole run's, so it is read as
- * an `invoke_agent` report (modules/trace/specs/voltagent-spans.feature).
+ * The agent span holds the whole run's usage and is read as an `invoke_agent` report; a model
+ * span repeats a step of it and is a copy (modules/trace/specs/voltagent-spans.feature).
  */
 const VOLTAGENT_KEYS: Record<VoltAgentSpan, readonly (readonly [string, string])[]> = {
   llm: [
     ["llm.model", ATTR_KEYS.GEN_AI_REQUEST_MODEL],
     ["llm.usage.prompt_tokens", ATTR_KEYS.GEN_AI_USAGE_INPUT_TOKENS],
     ["llm.usage.completion_tokens", ATTR_KEYS.GEN_AI_USAGE_OUTPUT_TOKENS],
+    ["llm.usage.cached_tokens", ATTR_KEYS.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS],
+    ["llm.usage.reasoning_tokens", ATTR_KEYS.GEN_AI_USAGE_REASONING_TOKENS],
   ],
   tool: [],
   agent: [
@@ -72,11 +74,15 @@ export class VoltAgentCanonicaliserService implements AttributeCanonicaliser {
     for (const [source, target] of VOLTAGENT_KEYS[kind]) {
       this.readKey({ ctx, source, target });
     }
-    if (kind === "agent") {
-      ctx.setAttrIfAbsent(ATTR_KEYS.GEN_AI_OPERATION_NAME, "invoke_agent");
+    // What the span itself says wins; an earlier reader's guess from a renamed type does not.
+    if (kind === "agent" && !ctx.bag.attrs.has(ATTR_KEYS.GEN_AI_OPERATION_NAME)) {
+      ctx.setAttr(ATTR_KEYS.GEN_AI_OPERATION_NAME, "invoke_agent");
       ctx.recordRule(`${this.id}:agent->gen_ai.operation.name`);
     }
-    if (kind === "llm") this.readMessages(ctx);
+    if (kind === "llm") {
+      this.markModelCall(ctx);
+      this.readMessages(ctx);
+    }
   }
 
   /** Copies one VoltAgent value to its canonical key; token counts must be positive numbers. */
@@ -100,14 +106,29 @@ export class VoltAgentCanonicaliserService implements AttributeCanonicaliser {
     ctx.recordRule(`${this.id}:${source}->${target}`);
   }
 
+  /**
+   * A model span repeats a step the agent span already counts, so it is a copy. A title call
+   * is the one the agent span does not hold, so it reports its own usage.
+   */
+  private markModelCall(ctx: ExtractorContext): void {
+    const isTitle = ctx.bag.attrs.get("llm.operation") === "generateTitle";
+    const mark = isTitle
+      ? ATTR_KEYS.LANGWATCH_RESERVED_USAGE_REPORT
+      : ATTR_KEYS.LANGWATCH_RESERVED_SKIP_TOKEN_ACCUMULATION;
+    ctx.setAttr(mark, "true");
+    ctx.recordRule(`${this.id}:${isTitle ? "title->report" : "llm->copy"}`);
+  }
+
   /** The model span's `llm.messages`, as the input messages of the call. */
   private readMessages(ctx: ExtractorContext): void {
     const alreadyNamed =
       ctx.bag.attrs.has(ATTR_KEYS.GEN_AI_INPUT_MESSAGES) ||
       ctx.out[ATTR_KEYS.GEN_AI_INPUT_MESSAGES] !== void 0;
-    if (alreadyNamed) return;
+    const raw = ctx.bag.attrs.get("llm.messages");
+    // A model VoltAgent could not resolve sends no messages at all.
+    if (alreadyNamed || raw === void 0 || raw === "") return;
 
-    const messages = normalizeToMessages(ctx.bag.attrs.get("llm.messages"), "user");
+    const messages = normalizeToMessages(raw, "user");
     if (!messages || messages.length === 0) return;
 
     ctx.setAttr(ATTR_KEYS.GEN_AI_INPUT_MESSAGES, messages);

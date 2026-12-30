@@ -5,13 +5,20 @@ Feature: VoltAgent traces show their model, tokens and conversation
 
   # VoltAgent (@voltagent/core) writes `span.type`, `llm.model`, `llm.messages` and
   # `llm.usage.*` on its model span, the run's summed usage as `ai.model.name` and
-  # `usage.*` on its agent span, and `conversation.id` on every span. Its model span
-  # holds the usage of one step only, while the agent span holds the whole run, so the
-  # agent span is read as an `invoke_agent` report and counted once with the rule in
-  # agent-span-token-reports.feature.
+  # `usage.*` on its agent span, and `conversation.id` on every span. The agent span holds
+  # the whole run's usage and is read as an `invoke_agent` report, counted once with the
+  # rule in agent-span-token-reports.feature. A model span repeats a step of it and is a
+  # copy; a title call (`llm.operation` generateTitle) is not in the agent span and reports
+  # its own usage. A supervisor's agent span holds only its own calls.
   #
   # Limits:
-  #   - Not checked: whether a supervisor's agent span includes its subagents' usage.
+  #   - The usage of VoltAgent's summary call, and of a run that fails or is aborted, is on
+  #     no span, so it is not counted.
+  #   - Only the `@voltagent/` scope is read; a custom `instrumentationScopeName` is not.
+  #   - A run is priced on its summed tokens, so it can get a model's long-context price
+  #     although no single call reached it.
+  #   - When an output middleware repeats a run, the agent span keeps the last attempt only,
+  #     so the first attempt is not counted.
   #
   # Implementation:
   #   packages/span-normalisation/src/voltagentCanonicaliser.ts
@@ -33,6 +40,24 @@ Feature: VoltAgent traces show their model, tokens and conversation
     Given a VoltAgent run of two model calls, its agent span and the llm span of one step
     When the trace is folded, in either order
     Then the trace shows the run's tokens, its model and a cost
+
+  @unit
+  Scenario: A VoltAgent app that already renames the names is counted once
+    Given a VoltAgent run whose app copies the names to LangWatch's before the exporter
+    When the trace is folded, in either order
+    Then it counts what the same model calls count as plain chat spans
+
+  @unit
+  Scenario: The AI SDK's own spans beside VoltAgent's count each model call once
+    Given a VoltAgent run that also sends the AI SDK's own model call spans
+    When the trace is folded, in any order
+    Then it counts what those model calls count on their own
+
+  @unit
+  Scenario: A VoltAgent title call counts on top of its run
+    Given a VoltAgent run of two steps and a title call
+    When the trace is folded
+    Then the trace shows the run's tokens plus the title call's
 
   @unit
   Scenario: A VoltAgent trace shows its conversation
