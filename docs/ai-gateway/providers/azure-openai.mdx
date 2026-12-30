@@ -72,7 +72,7 @@ When an address of the last two kinds, or one of the second table, does not answ
 
 A `200` that is not an API answer, such as a sign-in page, counts as no answer. A rate limit (`429`) or a timeout is returned at once. The route that answered is kept for an hour; when it later answers `404`, that call returns the error and the next one tries both again.
 
-When both routes fail, you get the error of the route that exists, with its `Retry-After`: a rate limit, an overload, a model error or a server error before a `401`, `403`, `404` or `405` of the other route.
+When both routes fail, you get the error of the route that exists, with its `Retry-After`: a rate limit, an overload, a model error or a server error before a `401`, `403`, `404` or `405` of the other route. A `400` of the deployment route that names no error type or code is returned only when the other route fails with the same.
 
 Embeddings follow the same tables. A query saved with the address is sent on the deployment route only. A deployment name cannot hold `.` or `..` as a part of its path, nor `\`, `?`, `#` or `%`: the call is refused with a `400`. A name with a `/` is only called on a route that takes the name in the body, and a transcription call refuses it.
 

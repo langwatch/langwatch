@@ -84,6 +84,19 @@ func (o azureRouteOrder) triesNext(status int) bool {
 	}
 }
 
+// azureNoRank is below the rank of any attempt.
+const azureNoRank = -2
+
+// errorRank is azureErrorRank, but a bare 400 of a deployment address with a
+// route after it says the least: an address that serves only /openai/v1 may
+// refuse the deployment address so.
+func (o azureRouteOrder) errorRank(route azureRoute, status int) int {
+	if status == azureBare400 && route == azureOnDeployment && o.routes[0] == azureOnDeployment && len(o.routes) > 1 {
+		return azureNoRank + 1
+	}
+	return azureErrorRank(status)
+}
+
 // tryAzureRoutes calls attempt on the route kept for the call, or on each in
 // turn until one answers. Only a route that answered is kept. When none does,
 // the most telling error is returned, the first one among equals.
@@ -98,11 +111,11 @@ func tryAzureRoutes[T, E any](order azureRouteOrder, attempt func(azureRoute) (T
 	}
 	var best T
 	var bestErr E
-	bestRank := -1
+	bestRank := azureNoRank
 	for _, route := range order.routes {
 		out, err := attempt(route)
 		got := status(out, err)
-		if rank := azureErrorRank(got); rank > bestRank {
+		if rank := order.errorRank(route, got); rank > bestRank {
 			best, bestErr, bestRank = out, err, rank
 		}
 		if got == azureAnswered {

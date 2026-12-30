@@ -1411,6 +1411,7 @@ func rawResponseFromBifrostError(berr *bfschemas.BifrostError, reqType domain.Re
 		return rawUpstreamBody{body: body, status: status}, true
 	}
 	if parseFailure, ok := bfSchemaParseFailure(berr); ok {
+		body = bytes.TrimPrefix(body, []byte(byteOrderMark))
 		return rawUpstreamBody{
 			body:         body,
 			status:       http.StatusOK,

@@ -130,6 +130,7 @@ Feature: Azure OpenAI behind an own address
       Given an address where every route fails
       When a chat completion is dispatched, streamed or not
       Then a rate limit, an overload, a model error or a server error is returned before a 401, 403, 404 or 405 of the other route
+      And a 400 that names no error type or code, of a deployment address, is returned only when no other route says more
       And a refused key is returned only when the other route refuses the key too or is missing
       And no route is kept
 
@@ -154,9 +155,15 @@ Feature: Azure OpenAI behind an own address
 
     @unit
     Scenario: A rate limit or a timeout is not tried elsewhere
-      Given an address that answers 429 on the first route
+      Given an address that answers 429, 408 or 504 on the first route, or does not answer in time
       When a chat completion is dispatched
-      Then the address is called once and its 429 is returned
+      Then the address is called once and that error is returned
+
+    @unit
+    Scenario: JSON after a byte order mark is an answer
+      Given an address that sends a byte order mark before its JSON
+      When a chat completion or a Responses call is dispatched
+      Then the caller gets the JSON without the mark after one call, and its tokens are counted
 
     @unit
     Scenario: Messages calls keep a route of their own

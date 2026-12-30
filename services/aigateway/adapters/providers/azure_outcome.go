@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/bytedance/sonic/decoder"
@@ -25,6 +26,9 @@ const (
 	azureNoDeployment = -3
 	// azureNotSent is a request the chat conversion refused before any call.
 	azureNotSent = -4
+	// azureBare400 is a 400 without a type or an error code: it may be about
+	// the request, or how a proxy refuses a path it does not serve.
+	azureBare400 = -5
 )
 
 func azureStatus(berr *bfschemas.BifrostError) int {
@@ -34,7 +38,8 @@ func azureStatus(berr *bfschemas.BifrostError) int {
 	case bfNotAPIAnswer(berr):
 		return azureNotAPI
 	case bfIsProviderAnswer(berr):
-		return azureHTTPStatus(bfStatus(berr), bfErrorCodeField(berr))
+		errType, code := bfErrorTypeCode(berr)
+		return azureHTTPStatus(bfStatus(berr), errType, code)
 	default:
 		return azureNoStatus
 	}
@@ -48,19 +53,22 @@ func azureAnswerStatus(resp *domain.Response, err error) int {
 	case errors.As(err, &page):
 		return azureNotAPI
 	case errors.As(err, &upstream):
-		return azureHTTPStatus(upstream.StatusCode, upstream.ErrorCode)
+		return azureHTTPStatus(upstream.StatusCode, upstream.ErrorType, upstream.ErrorCode)
 	case err != nil && (herr.IsCode(err, domain.ErrUnsupportedParameter) || herr.IsCode(err, domain.ErrBadRequest)):
 		return azureNotSent
 	case err != nil:
 		return azureNoStatus
 	case resp != nil && resp.StatusCode >= http.StatusMultipleChoices:
-		return azureHTTPStatus(resp.StatusCode, gjson.GetBytes(resp.Body, "error.code").String())
+		return azureHTTPStatus(resp.StatusCode, gjson.GetBytes(resp.Body, "error.type").String(), gjson.GetBytes(resp.Body, "error.code").String())
 	default:
 		return azureAnswered
 	}
 }
 
-func azureHTTPStatus(status int, code string) int {
+func azureHTTPStatus(status int, errType, code string) int {
+	if _, err := strconv.Atoi(code); status == http.StatusBadRequest && errType == "" && (code == "" || err == nil) {
+		return azureBare400
+	}
 	if status == http.StatusNotFound && (code == "DeploymentNotFound" || code == "model_not_found") {
 		return azureNoDeployment
 	}
@@ -76,7 +84,7 @@ func azureErrorRank(status int) int {
 		return 7
 	case azureNoStatus, http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return 6
-	case azureNoDeployment:
+	case azureNoDeployment, azureBare400:
 		return 5
 	case http.StatusUnauthorized:
 		return 3
@@ -119,8 +127,11 @@ func bfNotAPIAnswer(berr *bfschemas.BifrostError) bool {
 	}
 }
 
+// byteOrderMark can come before the JSON of a proxy.
+const byteOrderMark = "\ufeff"
+
 func startsLikeAPI(body string) bool {
-	body = strings.TrimSpace(body)
+	body = strings.TrimSpace(strings.TrimPrefix(body, byteOrderMark))
 	for _, start := range []string{"{", "[", "data:", "event:", "id:", "retry:", ":"} {
 		if strings.HasPrefix(body, start) {
 			return true

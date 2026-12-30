@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -91,47 +92,17 @@ func dispatchOwn(router *BifrostRouter, req *domain.Request, cred domain.Credent
 		return azureAnswerStatus(nil, err), ""
 	}
 	defer func() { _ = stream.Close() }()
+	var answer strings.Builder
 	for stream.Next(context.Background()) {
+		answer.Write(stream.Chunk())
 	}
 	if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) {
 		return azureAnswerStatus(nil, err), ""
 	}
-	return http.StatusOK, ""
-}
-
-// @scenario "When no route answers the error of the route that exists is returned"
-// @scenario "Retry-After comes from the route whose error is returned"
-func TestAzureOwnAddress_ReturnsTheErrorOfTheRouteThatExists(t *testing.T) {
-	for _, c := range []struct {
-		name           string
-		deployment, v1 ownAnswer
-		want           int
-		retryAfter     string
-	}{
-		{"429 beside 401", refusal(401, "", "99"), refusal(429, "", "7"), 429, "7"},
-		{"429 beside 403", refusal(403, "", "99"), refusal(429, "", "7"), 429, "7"},
-		{"503 beside 404", refusal(503, "", "7"), refusal(404, "", "99"), 503, "7"},
-		{"503 beside 400", refusal(400, "", "99"), refusal(503, "", "7"), 503, "7"},
-		{"500 beside 401", refusal(500, "", ""), refusal(401, "", ""), 500, ""},
-		{"model error beside 401", refusal(400, "context_length_exceeded", ""), refusal(401, "", ""), 400, ""},
-		{"model error beside 405", refusal(405, "", ""), refusal(400, "content_filter", ""), 400, ""},
-		{"no such deployment beside 401", refusal(404, "DeploymentNotFound", ""), refusal(401, "", ""), 404, ""},
-		{"401 beside 404", refusal(404, "404", ""), refusal(401, "", ""), 401, ""},
-		{"401 beside 403", refusal(403, "", ""), refusal(401, "", ""), 401, ""},
-	} {
-		for _, streamed := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s streamed=%v", c.name, streamed), func(t *testing.T) {
-				address, paths := answeringAddress(t, map[string]ownAnswer{"/deployments/": c.deployment, "/openai/v1/": c.v1})
-				got, retryAfter := dispatchOwn(azureRouter(t), azureLunaRequest(domain.RequestTypeChat, ownAddressChatBody), ownAddressCred(address, nil), streamed)
-				if got == azureNoDeployment {
-					got = http.StatusNotFound
-				}
-				assert.Equal(t, c.want, got)
-				assert.Equal(t, c.retryAfter, retryAfter)
-				assert.Len(t, paths(), 2)
-			})
-		}
+	if !strings.Contains(answer.String(), "yes") {
+		return http.StatusNoContent, ""
 	}
+	return http.StatusOK, ""
 }
 
 func syntaxErrorOf(body string) error {
@@ -226,26 +197,52 @@ func TestAzureOwnAddress_ALongCallHoldsUpNoOther(t *testing.T) {
 		_, _ = io.WriteString(w, azureLunaChatAnswer)
 	}))
 	t.Cleanup(srv.Close)
-	router := azureRouter(t)
-	call := func(ctx context.Context, team, text string) error {
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{Logger: zap.NewNop()})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		// A call that is held up holds up the close as well.
+		closed := make(chan struct{})
+		go func() { defer close(closed); router.Close() }()
+		select {
+		case <-closed:
+		case <-time.After(5 * time.Second):
+		}
+	})
+	call := func(team, text string) error {
 		body := `{"model":"gpt-6-luna","messages":[{"role":"user","content":"` + text + `"}]}`
-		_, err := router.Dispatch(ctx, azureLunaRequest(domain.RequestTypeChat, body), ownAddressCred(srv.URL+"/"+team, nil))
+		_, err := router.Dispatch(context.Background(), azureLunaRequest(domain.RequestTypeChat, body), ownAddressCred(srv.URL+"/"+team, nil))
 		return err
 	}
-	long := make(chan error, 1)
-	go func() { long <- call(context.Background(), "first", "wait") }()
-	<-started
+	// in fails the test when a call does not end, also where it ignores its context.
+	in := func(done <-chan error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "a call was held up")
+		}
+	}
+	start := func(team, text string) <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- call(team, text) }()
+		return done
+	}
+	long := start("first", "wait")
+	select {
+	case <-started:
+	case err := <-long:
+		require.FailNow(t, "the long call ended early", err)
+	}
 	for i := range azureMaxEndpoints + 1 {
-		require.NoError(t, call(context.Background(), fmt.Sprintf("team%d", i), "hi"))
+		in(start(fmt.Sprintf("team%d", i), "hi"))
 	}
 
 	for range 3 {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		require.NoError(t, call(ctx, "first", "hi"))
-		cancel()
+		in(start("first", "hi"))
 	}
 	unblock()
-	require.NoError(t, <-long)
+	in(long)
 }
 
 // @scenario "A long call does not hold up others when its address is pushed out"

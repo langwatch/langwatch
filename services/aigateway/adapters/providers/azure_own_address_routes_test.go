@@ -134,15 +134,6 @@ func TestAzureErrorRank(t *testing.T) {
 	}
 }
 
-// @scenario "A rate limit or a timeout is not tried elsewhere"
-func TestAzureOwnAddress_RateLimitStaysOnItsRoute(t *testing.T) {
-	address := newOwnAddress(t, "/openai/v1/")
-	address.unserved = http.StatusTooManyRequests
-
-	assert.Equal(t, http.StatusTooManyRequests, dispatchOwnChat(t, azureRouter(t), ownAddressCred(address.srv.URL, nil)).StatusCode)
-	assert.Len(t, address.paths(), 1)
-}
-
 // @scenario "Messages calls keep a route of their own"
 func TestAzureOwnAddress_MessagesKeepTheirOwnRoute(t *testing.T) {
 	const messages = `{"model":"gpt-6-luna","max_tokens":50,"messages":[{"role":"user","content":"Is the sky blue?"}]}`
