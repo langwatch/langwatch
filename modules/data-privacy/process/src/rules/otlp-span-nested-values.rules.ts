@@ -7,7 +7,7 @@ import { SECRETS_REDACTION_MARKER } from "@langwatch/redaction";
 import { masksAttributeWhole, redactAttributeInTurns } from "@langwatch/redaction/pii";
 
 /** Lists and objects nested deeper are not walked (offset-json.rules.ts); the floor masks them. */
-const MAX_NESTED_VALUE_DEPTH = 64;
+export const MAX_NESTED_VALUE_DEPTH = 64;
 
 /** Texts read between two turns of the event loop: each short text costs tens of microseconds. */
 const TEXTS_PER_TURN = 200;
