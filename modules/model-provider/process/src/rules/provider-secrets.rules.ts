@@ -9,6 +9,8 @@ import {
 
 type Header = { key: string; value: string };
 
+const VERTEX_PLACE_FIELDS: ReadonlySet<string> = new Set(["VERTEXAI_LOCATION", "VERTEXAI_PROJECT"]);
+
 /** What a save asks for. `customKeys` undefined leaves the keys alone; headers likewise. */
 type ProviderSecretsWrite = {
   provider: string;
@@ -27,7 +29,7 @@ type StoredProviderSecrets = {
 /**
  * What a save stores, for every provider and secret, headers included (provider-configuration
  * .feature): a typed value changes a secret, `clearedSecrets` removes it, anything else keeps it;
- * an endpoint move that would keep an untyped secret is refused.
+ * a new endpoint, Vertex AI location or project that would keep an untyped secret is refused.
  */
 export function resolveProviderSecrets({
   write,
@@ -95,7 +97,7 @@ function resolveKeys({
   };
 }
 
-/** Whether any endpoint field now names another address than the stored row did. */
+/** Whether the endpoint, or the Vertex AI location or project, differs from the stored row. */
 function endpointChanged({
   next,
   storedKeys,
@@ -106,7 +108,9 @@ function endpointChanged({
   const asAddress = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   const fields = new Set([...Object.keys(next), ...Object.keys(storedKeys)]);
   return [...fields].some(
-    (key) => isEndpointField(key) && asAddress(next[key]) !== asAddress(storedKeys[key]),
+    (key) =>
+      (isEndpointField(key) || VERTEX_PLACE_FIELDS.has(key)) &&
+      asAddress(next[key]) !== asAddress(storedKeys[key]),
   );
 }
 

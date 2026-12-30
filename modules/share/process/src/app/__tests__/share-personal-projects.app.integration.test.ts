@@ -28,12 +28,32 @@ const SHOP = "project-shop";
 const TRACE = { resourceType: "TRACE", resourceId: "trace-1" } as const;
 const VISITORS: readonly ShareViewer[] = [{ type: "anonymous" }, { type: "user", id: "mia" }];
 
-/** `pinChanges` lists what reached the pins themselves, in order. */
-type World = { app: ShareApi; pinChanges: readonly string[]; stop: () => Promise<void> };
+type World = {
+  app: ShareApi;
+  /** What reached the pins themselves, in order. */
+  pinChanges: readonly string[];
+  /** The resource grants written on the ledger. */
+  grantsWritten: () => number;
+  /** From now on this person owns the project named Olive's; null is an owner nobody can name. */
+  giveOlivesTo: (owner: string | null) => void;
+  /** Olive's project before it was personal: anyone's link is made. */
+  openOlives: () => void;
+  closeOlives: () => void;
+  stop: () => Promise<void>;
+};
 
 /** Olive owns one project, and what authz answers of it holds with overseer access on or off. */
-async function boot(): Promise<World> {
+async function boot({
+  isOnEngine = false,
+  sharing = { orgEnabled: true, projectEnabled: true },
+}: {
+  isOnEngine?: boolean;
+  sharing?: { orgEnabled: boolean; projectEnabled: boolean };
+} = {}): Promise<World> {
   const pinChanges: string[] = [];
+  let owner: string | null = "olive";
+  let isPersonal = true;
+  let grants = 0;
   const pins = createShareTestDataRetention();
   const retention: DataRetentionApi = Object.assign(createShareTestDataRetention(), {
     pin: async (input: Parameters<DataRetentionApi["pin"]>[0]) => {
@@ -43,13 +63,22 @@ async function boot(): Promise<World> {
     unpin: async () => {
       pinChanges.push("unpin");
     },
+    autoPin: async (input: Parameters<DataRetentionApi["autoPin"]>[0]) => {
+      pinChanges.push("autoPin");
+      return pins.autoPin(input);
+    },
   });
   const projects: ProjectApi = Object.assign(createShareTestProjects(), {
     findOrganizationId: async () => "org-1",
+    findTraceSharingConfig: async () => sharing,
   });
   const authz: AuthzApi = Object.assign(createShareTestAuthz(), {
+    isOnEngine: async () => isOnEngine,
+    attachResourceGrant: async () => {
+      grants += 1;
+    },
     passesOwnerOnlyRule: async ({ asker, scope }: Parameters<AuthzApi["passesOwnerOnlyRule"]>[0]) =>
-      scope.id !== OLIVES || (asker?.type === "user" && asker.id === "olive"),
+      !isPersonal || scope.id !== OLIVES || (asker?.type === "user" && asker.id === owner),
     authorizeContentPermission: async ({
       principal,
       projectId,
@@ -75,11 +104,28 @@ async function boot(): Promise<World> {
       testPeer({ token: StoredObjectApi, instance: createShareTestStoredObjects() }),
     ],
   });
-  return { app: runtime.service(ShareApi), pinChanges, stop: () => runtime.stop() };
+  return {
+    app: runtime.service(ShareApi),
+    pinChanges,
+    grantsWritten: () => grants,
+    giveOlivesTo: (next) => {
+      owner = next;
+    },
+    openOlives: () => {
+      isPersonal = false;
+    },
+    closeOlives: () => {
+      isPersonal = true;
+    },
+    stop: () => runtime.stop(),
+  };
 }
 
-async function inWorld(run: (world: World) => Promise<void>): Promise<void> {
-  const world = await boot();
+async function inWorld(
+  run: (world: World) => Promise<void>,
+  options: Parameters<typeof boot>[0] = {},
+): Promise<void> {
+  const world = await boot(options);
   try {
     await run(world);
   } finally {
@@ -105,15 +151,18 @@ async function opens({ app, token }: { app: ShareApi; token: string }): Promise<
 }
 
 describe("given three links to a trace in Olive's personal project", () => {
-  const linksOf = async ({ app }: World) => {
+  const linksOf = async ({ app, openOlives, closeOlives }: World) => {
     const link = (projectId: string, userId: string | null) =>
       app.createShare({ projectId, ...TRACE, userId });
-    return {
+    openOlives();
+    const links = {
       olives: await link(OLIVES, "olive"),
       adams: await link(OLIVES, "adam"),
       nobodys: await link(OLIVES, null),
       adamsInShop: await link(SHOP, "adam"),
     };
+    closeOlives();
+    return links;
   };
 
   /** @scenario "PP48 Only the owner's own links open her traces" */
@@ -159,5 +208,68 @@ describe("given a trace in Olive's personal project", () => {
       await app.pinTrace(pin, { id: "olive" });
       await app.unpinTrace(pin, { id: "olive" });
       expect(pinChanges).toEqual(["pin", "unpin"]);
+    }));
+});
+
+async function expectNothingWritten({ app, grantsWritten, pinChanges }: World): Promise<void> {
+  expect(await app.listForResource({ projectId: OLIVES, ...TRACE })).toEqual([]);
+  expect(grantsWritten()).toBe(0);
+  expect(pinChanges).toEqual([]);
+}
+
+describe("given a share of a trace in Olive's personal project", () => {
+  const share = ({ app }: World, userId: string | null | undefined) =>
+    app.createShare({ projectId: OLIVES, ...TRACE, ...(userId === undefined ? {} : { userId }) });
+
+  /** @scenario "PP48c A link that would open nothing is not made" */
+  it.each([
+    ["Adam", "adam", false],
+    ["nobody", null, false],
+    ["no maker at all", undefined, false],
+    ["Adam, on the grants ledger", "adam", true],
+    ["nobody, on the grants ledger", null, true],
+  ])("refuses it for %s and writes nothing", (_who, userId, isOnEngine) =>
+    inWorld(
+      async (world) => {
+        await expect(share(world, userId)).rejects.toMatchObject({
+          code: "permission_denied",
+          httpStatus: 403,
+          meta: { permission: "traces:share", denialReason: "personal-project-private" },
+        });
+
+        await expectNothingWritten(world);
+      },
+      { isOnEngine },
+    ),
+  );
+
+  /** @scenario "No link is written while trace sharing is off" */
+  it.each([
+    ["project", { orgEnabled: true, projectEnabled: false }, false],
+    ["organization", { orgEnabled: false, projectEnabled: true }, false],
+    ["project, on the grants ledger", { orgEnabled: true, projectEnabled: false }, true],
+  ])("refuses Olive's own while sharing is off for the %s", (_where, sharing, isOnEngine) =>
+    inWorld(
+      async (world) => {
+        await expect(share(world, "olive")).rejects.toMatchObject({
+          code: "trace_sharing_disabled",
+        });
+
+        await expectNothingWritten(world);
+      },
+      { isOnEngine, sharing },
+    ),
+  );
+
+  /** @scenario "PP48c A link that would open nothing is not made" */
+  it("makes Olive's own, which stops opening once the project is no longer hers", () =>
+    inWorld(async (world) => {
+      const link = await share(world, "olive");
+      expect(link.userId).toBe("olive");
+      expect(await opens({ app: world.app, token: link.token })).toBe(true);
+
+      world.giveOlivesTo(null);
+
+      expect(await opens({ app: world.app, token: link.token })).toBe(false);
     }));
 });

@@ -19,7 +19,7 @@
 2. **The settings go into the question.** The categories that are on, the severity threshold in words, the topics, the company and its competitors, the reference text and the saved prompt. A setting's text that looks like a variable is not read as one. Settings under which the old check could fail nothing (every category off, no competitor listed, a severity above the scale) ask a question that is always answered false, and off topic with no allowed topic still fails every message.
 3. **Each question keeps the pass and fail of the old check.** Off topic answers one of the topics or `other`, and `other` fails. Sentiment answers `positive`, `negative` or `neutral` and neither passes nor fails, as before.
 4. **A check that never judged is not switched on.** An Azure check in a project with no Azure Safety keys, and moderation where no OpenAI key was set up for it, keep the skipped result when they are called. The upgrade leaves the evaluator with the reason `never_judged` and switches off its online evaluations.
-5. **A guardrail of such a check still lets the text through**, as it did. Any other skip or error of a retired id answers `passed: false` (decision 7 of ADR-286).
+5. **A guardrail of such a check still lets the text through**, as it did. Any other skip or error answers `passed: false` with the editor flag on, and `passed: true` as before with it off (decision 7 of ADR-286).
 6. **A tenant step of its own.** `monitor:move-dropped-evaluators` runs the same move as `monitor:move-retired-evaluators`, so an organization that finished the earlier step gets the later rows too. It is enrolled like the earlier step: every organization moves by itself, on Cloud and self-hosted (decision 8 of ADR-274).
 
 ## Consequences

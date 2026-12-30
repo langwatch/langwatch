@@ -112,7 +112,10 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled" | "isOn">;
+  llmJudge?: Pick<
+    EvaluationLlmJudgeService,
+    "judgeHere" | "judge" | "assertModelEnabled" | "isOn" | "isLangevalsAzure"
+  >;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
@@ -437,8 +440,15 @@ export class EvaluationExecutionService {
     });
   }
 
-  private runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    return this.modelJudges.answer({ run, runEvaluator: (params) => this.runEvaluator(params) });
+  /** Langevals answers a check on Azure, or the judge a retired check became there (ADR-292). */
+  private async runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    const [sent] = await this.modelJudges.langevalsRunsOf(run);
+    if (sent) return this.langevalsRun.runAsSaved(sent);
+    const runEvaluator = async (asked: RunEvaluationParams) => {
+      const [rewritten] = asked === run ? [] : await this.modelJudges.langevalsRunsOf(asked);
+      return rewritten ? this.langevalsRun.runAsSaved(rewritten) : this.runEvaluator(asked);
+    };
+    return this.modelJudges.answer({ run, runEvaluator });
   }
 
   private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
@@ -448,11 +458,11 @@ export class EvaluationExecutionService {
       return this.customEvaluations.run({ ...params, data: data.data });
     }
 
+    const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const builtInType = evaluatorType as EvaluatorTypes;
     const evaluator = AVAILABLE_EVALUATORS[builtInType];
     if (!evaluator) throw new EvaluatorNotFoundError(evaluatorType);
 
-    const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
     if (here?.kind === "judged") return here.result;
 

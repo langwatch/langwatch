@@ -3,6 +3,7 @@ package providers
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
@@ -22,9 +23,9 @@ type vertexKeyFields struct {
 
 func vertexKeyFieldsOf(cred domain.Credential) vertexKeyFields {
 	fields := vertexKeyFields{
-		ProjectID:     credExtra(cred, "project_id", "vertex_project"),
-		ProjectNumber: cred.Extra["project_number"],
-		Region:        credExtra(cred, "region", "vertex_location"),
+		ProjectID:     strings.TrimSpace(credExtra(cred, "project_id", "vertex_project")),
+		ProjectNumber: strings.TrimSpace(cred.Extra["project_number"]),
+		Region:        strings.TrimSpace(credExtra(cred, "region", "vertex_location")),
 	}
 	for _, key := range []string{cred.Extra["auth_credentials"], cred.Extra["vertex_credentials"], cred.APIKey} {
 		if strings.TrimSpace(key) != "" {
@@ -41,12 +42,37 @@ var googleTokenURIs = map[string]bool{
 	"https://accounts.google.com/o/oauth2/token": true,
 }
 
-// validateVertexCredential checks the key a Vertex credential signs in to Google with.
+// The formats of a Google Cloud location and project. The control plane checks the same
+// ones on save (model-provider-credential.ts).
+var (
+	googleLocation = regexp.MustCompile(`^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	googleProject  = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.:-]*[A-Za-z0-9])?$`)
+)
+
+// validateVertexPlace checks the region and project a Vertex credential names.
+func validateVertexPlace(fields vertexKeyFields) error {
+	if fields.Region != "" && !googleLocation.MatchString(fields.Region) {
+		return errors.New("vertex region is not a Google Cloud location")
+	}
+	for _, project := range []string{fields.ProjectID, fields.ProjectNumber} {
+		if project != "" && !googleProject.MatchString(project) {
+			return errors.New("vertex project is not a Google Cloud project")
+		}
+	}
+	return nil
+}
+
+// validateVertexCredential checks the region, the project and the key a Vertex credential
+// signs in to Google with.
 // Every credential comes from a tenant, so one with no key is refused: bifrost would
 // otherwise sign in with the gateway's own Google credentials. A base URL override
 // never reaches Google, so there only a key the credential does carry is checked.
 func validateVertexCredential(cred domain.Credential) error {
-	key := vertexKeyFieldsOf(cred).AuthCredentials
+	fields := vertexKeyFieldsOf(cred)
+	if err := validateVertexPlace(fields); err != nil {
+		return err
+	}
+	key := fields.AuthCredentials
 	if strings.TrimSpace(key) == "" && mapProvider(cred) != bfschemas.Vertex {
 		return nil
 	}

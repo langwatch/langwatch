@@ -25,7 +25,12 @@ export class PrismaDataRetentionProjectScopeRepository implements DataRetentionP
   }): Promise<DataRetentionProjectPlacement | null> {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      select: { teamId: true, kind: true, team: { select: { organizationId: true } } },
+      select: {
+        teamId: true,
+        kind: true,
+        createdAt: true,
+        team: { select: { organizationId: true } },
+      },
     });
     if (!project?.team) return null;
 
@@ -34,6 +39,7 @@ export class PrismaDataRetentionProjectScopeRepository implements DataRetentionP
       organizationId: project.team.organizationId,
       teamId: project.teamId,
       kind: project.kind,
+      createdAtMs: project.createdAt.getTime(),
     };
   }
 
@@ -45,14 +51,26 @@ export class PrismaDataRetentionProjectScopeRepository implements DataRetentionP
     if (projectIds.length === 0) return [];
     const projects = await this.prisma.project.findMany({
       where: { id: { in: [...projectIds] } },
-      select: { id: true, teamId: true, kind: true, team: { select: { organizationId: true } } },
+      select: {
+        id: true,
+        teamId: true,
+        kind: true,
+        createdAt: true,
+        team: { select: { organizationId: true } },
+      },
     });
 
     return projects.flatMap((project) => {
       if (!project.team) return [];
       const { organizationId } = project.team;
       return [
-        { projectId: project.id, organizationId, teamId: project.teamId, kind: project.kind },
+        {
+          projectId: project.id,
+          organizationId,
+          teamId: project.teamId,
+          kind: project.kind,
+          createdAtMs: project.createdAt.getTime(),
+        },
       ];
     });
   }

@@ -7,6 +7,7 @@ import type {
   RetentionStorageUsage,
   StoredPastRetention,
 } from "./data-retention.snapshot.ts";
+import type { StoredRetentionReport } from "./data-retention.stored-count.ts";
 import type {
   IdIndexRetentionRaiseInput,
   KillRetroactiveMutationInput,
@@ -65,6 +66,15 @@ export interface DataRetentionApi {
    * retention lengthened mid-fill leaves no short-lived row (Q4, id-index-2026-10-10.md).
    */
   raiseIdIndexRetention(input: IdIndexRetentionRaiseInput): Promise<{ tables: string[] }>;
+  /**
+   * Each named project's stored rows per table and stamped days, beside its setting now. Reads
+   * every partition of every table with a retention column, so it takes a bounded set of projects.
+   * What is not read by `deadlineAtMs` is named in `unread`.
+   */
+  countStoredRetention(input: {
+    projectIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<StoredRetentionReport>;
   getTotalStorageBytes(input: StorageMeterTenantInput): Promise<number>;
   getTotalStorageBytesForTenants(input: StorageMeterTenantsInput): Promise<number>;
 

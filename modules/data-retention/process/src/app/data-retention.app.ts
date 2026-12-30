@@ -24,6 +24,7 @@ import {
   type ScopeAssignment,
   type StorageMeterTenantInput,
   type StoredPastRetention,
+  type StoredRetentionReport,
   type StorageMeterTenantsInput,
   type UnpinTraceInput,
 } from "@langwatch/data-retention-contract";
@@ -86,7 +87,14 @@ import { SeatRetentionPolicyService } from "../services/seat-retention-policy.se
 import { StorageMeterScopeService } from "../services/storage-meter-scope.service.ts";
 import { StorageMeterService } from "../services/storage-meter.service.ts";
 import { StoredPastRetentionService } from "../services/stored-past-retention.service.ts";
+import { StoredRetentionCountService } from "../services/stored-retention-count.service.ts";
 import { StoredRetentionHoldService } from "../services/stored-retention-hold.service.ts";
+import { StoredRetentionReadService } from "../services/stored-retention-read.service.ts";
+import {
+  type StoredRetentionRepairInput,
+  type StoredRetentionRepairReport,
+  StoredRetentionRepairService,
+} from "../services/stored-retention-repair.service.ts";
 import {
   type DataRetentionFactSenders,
   StoredRetentionWriteService,
@@ -161,6 +169,8 @@ export class DataRetentionModule implements DataRetentionApiContract {
   readonly #retention: DataRetentionService;
   readonly #storedRetention: StoredRetentionWriteService;
   readonly #rewriteHold: StoredRetentionHoldService;
+  readonly #storedCount: StoredRetentionCountService;
+  readonly #storedRepair: StoredRetentionRepairService;
   readonly #policy: DataRetentionPolicyService;
   readonly #snapshots: DataRetentionSnapshotService;
   readonly #scopeMeter: StorageMeterScopeService;
@@ -179,6 +189,8 @@ export class DataRetentionModule implements DataRetentionApiContract {
     retention: DataRetentionService;
     storedRetention: StoredRetentionWriteService;
     rewriteHold: StoredRetentionHoldService;
+    storedCount: StoredRetentionCountService;
+    storedRepair: StoredRetentionRepairService;
     policy: DataRetentionPolicyService;
     snapshots: DataRetentionSnapshotService;
     scopeMeter: StorageMeterScopeService;
@@ -196,6 +208,8 @@ export class DataRetentionModule implements DataRetentionApiContract {
     this.#retention = services.retention;
     this.#storedRetention = services.storedRetention;
     this.#rewriteHold = services.rewriteHold;
+    this.#storedCount = services.storedCount;
+    this.#storedRepair = services.storedRepair;
     this.#policy = services.policy;
     this.#snapshots = services.snapshots;
     this.#scopeMeter = services.scopeMeter;
@@ -249,11 +263,27 @@ export class DataRetentionModule implements DataRetentionApiContract {
       featureFlags: dependencies.featureFlags,
       targets: repositories.retroactive,
     });
+    const storedReads = StoredRetentionReadService.create({
+      stored: repositories.storedRetention,
+      targets: repositories.retroactive,
+    });
+    const storedCount = StoredRetentionCountService.create({
+      reads: storedReads,
+      projects: retention,
+      placements: repositories.projectScopes,
+      meter: dependencies.entitlement,
+    });
 
     return new DataRetentionModule({
       retention,
       storedRetention: StoredRetentionWriteService.create({ retention }),
       rewriteHold,
+      storedCount,
+      storedRepair: StoredRetentionRepairService.create({
+        stored: repositories.storedRepair,
+        projects: retention,
+        hold: rewriteHold,
+      }),
       policy,
       snapshots: DataRetentionSnapshotService.create({
         retention,
@@ -289,7 +319,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
       applyStatus: repositories.applyStatus,
       driftCheck: RetentionDriftCheckService.create({
         projects: retention,
-        stamps: repositories.retroactive,
+        stored: storedReads,
         applyStatus: repositories.applyStatus,
         directory: repositories.directory,
         hold: rewriteHold,
@@ -374,7 +404,9 @@ export class DataRetentionModule implements DataRetentionApiContract {
   }
 
   connectDriftCheckCommands(commands: EventingCommands<RetentionDriftPipelineDefinition>): void {
-    this.#driftRequests.connect((data) => commands.checkRetentionDrift.send(data));
+    this.#driftRequests.connect((data, options) =>
+      commands.checkRetentionDrift.send(data, options),
+    );
   }
 
   /** Sends a drift check now, for one organization or for every one with rules. */
@@ -478,6 +510,18 @@ export class DataRetentionModule implements DataRetentionApiContract {
 
   raiseIdIndexRetention(input: IdIndexRetentionRaiseInput): Promise<{ tables: string[] }> {
     return this.#retention.raiseIdIndexRetention(input);
+  }
+
+  countStoredRetention(input: {
+    projectIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<StoredRetentionReport> {
+    return this.#storedCount.count(input);
+  }
+
+  /** The operator's raise of stored rows below their setting, on one ClickHouse server. */
+  repairStoredRetention(input: StoredRetentionRepairInput): Promise<StoredRetentionRepairReport> {
+    return this.#storedRepair.run(input);
   }
 
   getTotalStorageBytes(input: StorageMeterTenantInput): Promise<number> {

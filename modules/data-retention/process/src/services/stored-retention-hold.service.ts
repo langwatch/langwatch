@@ -53,6 +53,14 @@ export class StoredRetentionHoldService {
     return target.organizationId === undefined;
   }
 
+  /** Whether the switch is known to be on: work that relies on the hold never guesses. */
+  async isSwitchedOn(): Promise<boolean> {
+    const state = await this.options.featureFlags.resolveEnabledState(HOLD_FLAG, {
+      kind: "system",
+    });
+    return state === "on";
+  }
+
   /** Logs a held change the first time this process sees it, however often it is asked again. */
   noteHeld(change: HeldRetentionChange): void {
     const key = `${change.extensionId}/${change.projectId}/${change.category}`;

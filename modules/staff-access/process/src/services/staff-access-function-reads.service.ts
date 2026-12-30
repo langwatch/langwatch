@@ -52,6 +52,7 @@ import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-pla
 import type { StaffAccessPrivacyFunctionService } from "./staff-access-privacy-function.service.ts";
 import type { StaffAccessProviderFunctionReadsService } from "./staff-access-provider-function-reads.service.ts";
 import type { StaffAccessStoredErrorFunctionService } from "./staff-access-stored-error-function.service.ts";
+import type { StaffAccessStoredRetentionFunctionService } from "./staff-access-stored-retention-function.service.ts";
 import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
 import type { StaffAccessTopicFunctionReadsService } from "./staff-access-topic-function-reads.service.ts";
 
@@ -85,6 +86,7 @@ type ReadsDeps = Readonly<{
   digest: Pick<StaffAccessDigestFunctionService, "reads">;
   privacy: Pick<StaffAccessPrivacyFunctionService, "reads">;
   storedErrors: Pick<StaffAccessStoredErrorFunctionService, "reads">;
+  storedRetention: Pick<StaffAccessStoredRetentionFunctionService, "reads">;
 }>;
 
 /**
@@ -124,6 +126,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.digest.reads,
       ...deps.privacy.reads,
       ...deps.storedErrors.reads,
+      ...deps.storedRetention.reads,
     };
   }
 

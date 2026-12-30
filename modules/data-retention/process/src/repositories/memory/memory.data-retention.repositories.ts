@@ -8,6 +8,8 @@ import { MemoryRetentionApplyStatusRepository } from "./memory.retention-apply-s
 import { MemoryRetroactiveRetentionRepository } from "./memory.retroactive-retention.repository.ts";
 import { MemoryStorageMeterCacheRepository } from "./memory.storage-meter-cache.repository.ts";
 import { MemoryStorageMeterRepository } from "./memory.storage-meter.repository.ts";
+import { MemoryStoredRetentionRepairRepository } from "./memory.stored-retention-repair.repository.ts";
+import { MemoryStoredRetentionRepository } from "./memory.stored-retention.repository.ts";
 
 export class MemoryDataRetentionRepositories {
   static readonly requires = [] as const;
@@ -19,6 +21,8 @@ export class MemoryDataRetentionRepositories {
       directory: MemoryDataRetentionDirectoryRepository.create(),
       projectScopes: MemoryDataRetentionProjectScopeRepository.create(),
       retroactive: MemoryRetroactiveRetentionRepository.create(),
+      storedRetention: MemoryStoredRetentionRepository.create(),
+      storedRepair: MemoryStoredRetentionRepairRepository.create(),
       storageMeter: MemoryStorageMeterRepository.create(),
       cache: MemoryDataRetentionCacheRepository.create(),
       storageMeterCache: MemoryStorageMeterCacheRepository.create(),

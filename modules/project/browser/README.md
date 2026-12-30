@@ -4,7 +4,7 @@ The browser half of [project](../README.md). What a browser installs when it ins
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/project.web.ts:9` (`defineBrowserModule("project")`), exported as `projectWeb` at `./declaration`.
+Declared in `src/project.web.ts:13` (`defineBrowserModule("project")`), exported as `projectWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
@@ -24,8 +24,8 @@ None.
 
 ## Calls
 
-- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/annotation-client`, `@langwatch/dataset-client`, `@langwatch/monitor-client`, `@langwatch/navigation-client`, `@langwatch/onboarding-client`, `@langwatch/ops-client`, `@langwatch/organization-client`, `@langwatch/project-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
-- Lends: `HeroAskFieldToken`, `ProjectSwitcherToken`.
+- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/annotation-client`, `@langwatch/api-key-client`, `@langwatch/dataset-client`, `@langwatch/monitor-client`, `@langwatch/navigation-client`, `@langwatch/onboarding-client`, `@langwatch/ops-client`, `@langwatch/organization-client`, `@langwatch/project-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
+- Lends: `HeroAskFieldToken`, `ProjectSwitcherToken`, `LegacyKeyRefusalNoticeToken`.
 - Host APIs it requires: `ProjectHostApi`, `ProjectHomeHost`.
 
 <!-- readme:generated:end -->

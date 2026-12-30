@@ -87,6 +87,8 @@ In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without o
 
 A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
 
+For Vertex AI, enter the service account key again when you change the location or the project. A save that leaves both as they were keeps the key. The location has to be a Google Cloud location, such as `us-central1`, `global` or `eu`.
+
 ## Custom models
 
 Every LLM provider has a **Custom Models** section. Click **Add**, choose a chat model or an embeddings model, and enter the model id. The entry appears in the model pickers next to the vendor's known models, which **See all models** lists. Use it for fine-tuned models, new releases and the models behind a Custom (OpenAI-compatible) endpoint.

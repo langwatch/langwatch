@@ -108,7 +108,7 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
   answers `passed: true`. These answer `passed: false`:
 
   - a `presidio/pii_detection` check that failed
-  - a [check that became an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) whose judge failed
+  - a `lingua/language_detection` check that failed or was skipped
   - any evaluator that ran out of time
   - a code or workflow evaluator that found too many code runs in progress
   - an evaluator the server cannot run, such as an LLM judge on a self-hosted server without the NLP service

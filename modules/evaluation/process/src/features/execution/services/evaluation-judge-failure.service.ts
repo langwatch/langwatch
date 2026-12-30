@@ -104,8 +104,9 @@ export class EvaluationJudgeFailureService {
     if (queued && retryable) throw judgeProviderUnavailable({ cause: error, failure, provider });
     // A provider's text can echo a key or the judged content: neither the run nor the log keeps it.
     const reference = generate("evaluation").toString();
+    const { providerStatus } = error;
     logger.warn(
-      { projectId, reference, cause: failure.cause, model: error.model ?? model },
+      { projectId, reference, cause: failure.cause, model: error.model ?? model, providerStatus },
       "The LLM judge's model call failed",
     );
     const text = failure.cause === "evaluator_error" ? UNNAMED_FAILURE : failure.hint;

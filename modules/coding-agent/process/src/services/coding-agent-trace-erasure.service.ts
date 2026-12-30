@@ -41,10 +41,16 @@ export class CodingAgentTraceErasureService {
   #sessionEvents: OwnEventStore | undefined;
   #erasureEvents: OwnEventStore | undefined;
 
-  private constructor(
-    private readonly rows: TraceSessionRows,
-    retention: RetentionPolicyResolver,
-  ) {
+  private readonly rows: TraceSessionRows;
+
+  private constructor({
+    rows,
+    retention,
+  }: {
+    rows: TraceSessionRows;
+    retention: RetentionPolicyResolver;
+  }) {
+    this.rows = rows;
     this.pipeline = buildCodingAgentTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
       retention,
@@ -59,7 +65,7 @@ export class CodingAgentTraceErasureService {
     /** Each project's retention, stamped on this erasure's own event rows. */
     retention: RetentionPolicyResolver;
   }): CodingAgentTraceErasureService {
-    return new CodingAgentTraceErasureService(rows, retention);
+    return new CodingAgentTraceErasureService({ rows, retention });
   }
 
   /** The session pipeline's own event store, handed over when coding_agent_processing installs. */
