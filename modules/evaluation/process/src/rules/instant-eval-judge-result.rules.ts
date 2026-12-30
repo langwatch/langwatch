@@ -245,6 +245,9 @@ function verdictResultOf({
 export function instantEvalSkipResultOf(
   reason: InstantEvalJudgeSkipReason,
 ): CausedEvaluationResult {
+  if (reason === "nothing_to_judge") {
+    return { status: "skipped", details: "No content to evaluate", reason };
+  }
   if (SKIPPED_REASONS.has(reason)) {
     return {
       status: "skipped",

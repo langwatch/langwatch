@@ -92,6 +92,9 @@ const runTraceEvaluationInputSchemaDefinition = z.object({
   traceId: z.string(),
   settings: z.looseObject({}),
   mappings: evaluationRunMappingsSchema,
+  /** The saved judge the settings come from, for the fields a moved check still needs. */
+  evaluatorId: z.string().optional(),
+  evaluatorVersion: z.number().int().optional(),
 });
 export interface RunTraceEvaluationInputSchema extends Named<
   typeof runTraceEvaluationInputSchemaDefinition

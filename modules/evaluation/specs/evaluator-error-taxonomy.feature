@@ -214,7 +214,28 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     Given an online evaluation that maps an input, an output and contexts, none of which its evaluator requires
     When a trace with an empty input, an empty output or no contexts is evaluated or scored again
     Then the evaluator is asked with the values the trace has, in the app or on langevals
-    And an LLM judge skips a trace where all three are empty with "No content to evaluate"
+    And an LLM judge or a decision model skips a trace where all three are empty with "No content to evaluate"
+
+  @unit
+  Scenario: An expected output mapped to an empty list is no expected output
+    Given a BLEU or ROUGE online evaluation whose expected output is mapped to spans, contexts or another list
+    When a trace has none of them, so the list is empty
+    Then the trace is skipped, as for an empty expected output
+    And an expected output that says "[]" in the trace's metadata is judged as it was written
+
+  @unit
+  Scenario: A judge's own prompt reads a mapped field that is empty on the trace
+    Given an online evaluation on a judge a person wrote, whose prompt names a mapped expected output
+    When a trace has none, whatever the editor flag says
+    Then the judge is asked with the expected output empty
+    And a condition on it takes its other side
+
+  @unit
+  Scenario: An optional field nothing maps is no error
+    Given an online evaluation that maps only the fields its built-in check requires
+    When a trace is evaluated
+    Then the check runs without the optional fields
+    And the run settles without an error, so it never counts towards the pause
 
   @unit
   Scenario: The native judge's failed call names its cause, not only a reference

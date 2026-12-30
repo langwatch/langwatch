@@ -1,5 +1,11 @@
 /** @see modules/evaluator/specs/retired-evaluators.feature */
-import { LANGUAGE_DETECTION } from "@langwatch/evaluator-contract";
+import {
+  LANGUAGE_DETECTION,
+  promptVariablesOf,
+  readRetiredEvaluator,
+  retiredEvaluatorDefinitions,
+  retiredEvaluatorTypes,
+} from "@langwatch/evaluator-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RunEvaluationParams } from "../evaluation-execution.service.ts";
@@ -71,6 +77,27 @@ describe("EvaluationMovedJudgeService", () => {
       );
     },
   );
+
+  /** @scenario "A moved check online with the new editor off is judged as before" */
+  it("judges an online run with the editor off, and reads no versions", async () => {
+    const trace = { trace_id: "trace-1" } as RunEvaluationParams["trace"] & object;
+    const moved = movedFrom(["langevals/llm_answer_match"], { isEditorOn: false });
+
+    expect(await moved.skipsOf({ trace })).toEqual([]);
+    expect(moved.findRetiredTypes).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Every question the upgrade writes reads the fields its check required" */
+  it.each(retiredEvaluatorTypes())("the question written for %s reads them all", (retiredType) => {
+    const read = readRetiredEvaluator({ evaluatorType: retiredType, settings: {} });
+    if (read.kind !== "retired") throw new Error("expected a retired check");
+    const { prompt } = read.judgeOn({ model: "openai/gpt-6-luna", kind: "llm_judge" }).settings;
+    const [definition] = retiredEvaluatorDefinitions(retiredType);
+
+    expect(promptVariablesOf(prompt)).toEqual(
+      expect.arrayContaining([...(definition?.requiredFields ?? ["none"])]),
+    );
+  });
 
   /** @scenario "A judge a person wrote requires no more than before" */
   it.each([

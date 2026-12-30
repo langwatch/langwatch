@@ -11,7 +11,9 @@ import {
   retiredEvaluatorDefinitions,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 
+import { unmappedFieldMessageOf } from "../../../rules/evaluation-empty-field.rules.ts";
 import {
   movedJudgeReadingOf,
   unreadJudgeNamesOf,
@@ -49,33 +51,40 @@ export class EvaluationMovedJudgeService {
     evaluatorId,
     evaluatorVersion,
     settings,
-    data: { data },
+    data: input,
     traceMedia,
     trace,
     isGuardrail,
     guardrailDirection,
   }: RunEvaluationParams): Promise<SingleEvaluationResult[]> {
     if (!evaluatorId || !isLlmJudgeEvaluator(evaluatorType)) return [];
-    const reads = { prompt: judgeTextOf(settings), data, traceMedia };
+    const reads = { prompt: judgeTextOf(settings), data: input.data, traceMedia };
     // The evaluator's history is read only for a run that lacks something.
     const { blank, hasNoContent } = unreadJudgeNamesOf(reads);
     if (blank.length === 0 && !hasNoContent) return [];
+    // With the editor off a guardrail and an online run judge what they are given, as they did.
+    const guards = isGuardrail === true || guardrailDirection !== undefined;
+    const isJudgedAsBefore = guards || trace !== undefined;
+    if (isJudgedAsBefore && !(await this.deps.editorFlag?.isOn(projectId))) return [];
     const [retiredType] = await this.deps.evaluators.findRetiredTypes({
       projectId,
       evaluatorId,
       version: evaluatorVersion,
     });
     if (retiredType === undefined) return [];
-    // With the editor off a guardrail judges what it is sent, so it blocks no more than it did.
-    const guards = isGuardrail === true || guardrailDirection !== undefined;
-    if (guards && !(await this.deps.editorFlag?.isOn(projectId))) return [];
     const [definition] = retiredEvaluatorDefinitions(retiredType);
     if (!definition) return [];
-    const { requiredFields } = definition;
+    const { requiredFields, name } = definition;
+    const unmapped = input.type === "default" ? (input.unmapped ?? []) : [];
+    const field = requiredFields.find((it) => blank.includes(it) && unmapped.includes(it));
+    if (field) {
+      const message = unmappedFieldMessageOf({ field, name });
+      throw new EvaluatorConfigError(message, { meta: { evaluatorType: retiredType, field } });
+    }
     const reading = movedJudgeReadingOf({ ...reads, retiredType, requiredFields });
     if (reading.kind === "missing") {
       const onTrace = trace !== undefined;
-      throw new EvaluatorMissingFieldError(reading.field, definition.name, { onTrace });
+      throw new EvaluatorMissingFieldError(reading.field, name, { onTrace });
     }
     return reading.kind === "skipped" ? [reading.result] : [];
   }

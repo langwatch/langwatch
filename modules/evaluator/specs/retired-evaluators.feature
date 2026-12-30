@@ -134,7 +134,53 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given a moved answer match with no expected output
     When a scenario grades with it, a dataset row is evaluated with it, or a member tests it in the editor
     Then the result is an error that names the field and no model is asked
-    And an online evaluation still skips the trace and says why
+    And with the new editor on an online evaluation skips the trace and says why
+
+  @unit
+  Scenario: A moved check online with the new editor off is judged as before
+    Given a project with release_online_evaluations_editor off and an online evaluation of a moved answer match
+    When a trace has no expected output
+    Then its judge is asked, and the evaluator's versions are not read
+
+  @unit
+  Scenario: A moved check's online run is judged by the version it runs
+    Given an online evaluation pinned to a label of its saved evaluator
+    When it evaluates a trace
+    Then the check it was moved from is read at the version of that label
+    And the run and its cost are stored under the online evaluation, as before
+
+  @unit
+  Scenario: A moved check online whose required field nothing maps is a setup error
+    Given a project with the new editor on and an online evaluation of a moved answer match that maps no expected output
+    When it evaluates a trace
+    Then the run is an error that says to map the expected output in the online evaluation
+    And no model is asked
+
+  @unit
+  Scenario: A moved check scored again is skipped as its online run is
+    Given a moved answer match and a trace without an expected output
+    When a person scores the trace again with the saved evaluator named
+    Then with the new editor on the trace is skipped, and with it off the judge is asked
+
+  @integration
+  Scenario: A moved check tried out on samples names its saved evaluator
+    Given the old edit page of an online evaluation on a saved evaluator
+    When a person runs it on samples
+    Then each run names the saved evaluator and the version the online evaluation runs
+    And once another check is picked in the form, it names none
+
+  @unit
+  Scenario: A moved check whose versions cannot be read is tried again
+    Given an online evaluation of a moved check on a trace without a field its question names
+    When reading the evaluator's versions fails
+    Then the attempt fails and the queue tries it again
+    And no skip is recorded and no model is asked
+
+  @unit
+  Scenario: Every question the upgrade writes reads the fields its check required
+    Given each retired evaluator
+    When the upgrade writes the question of its judge
+    Then the question names every field the evaluator required
 
   @unit
   Scenario: A judge a person wrote requires no more than before
@@ -192,7 +238,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And its mappings fill the expected output or the conversation, which an LLM judge does not declare
     When it is evaluated on a trace
     Then its question is sent the mapped expected output or conversation
-    And a trace that has none is skipped, and the skip names the field
+    And with the new editor on a trace that has none is skipped, and the skip names the field
 
   @unit
   Scenario: A conversation alone is enough for a check that reads one

@@ -168,6 +168,20 @@ describe("given a built-in check that requires fields", () => {
     },
   );
 
+  /** @scenario "An optional field nothing maps is no error" */
+  it.each(
+    Object.keys(AVAILABLE_EVALUATORS)
+      .filter((type) => type !== "langevals/pairwise_compare")
+      .map((type) => [type, findEvaluatorDefinitions(type)[0]?.requiredFields ?? []] as const),
+  )("runs %s with only its required fields mapped", async (evaluatorType, required) => {
+    const fields = required.length > 0 ? [...required] : ["output"];
+    const texts = Object.fromEntries(fields.map((name) => [name, "some text"]));
+    const trace = { ...TRACE, metadata: texts };
+    const built = dataFor({ evaluatorType, mapping: mappingOf(fields), trace });
+
+    expect(await outcomeOf(built)).toMatchObject({ read: expect.any(Object) });
+  });
+
   it("covers every built-in check whose required fields a trace can hold", () => {
     const covered = [...REQUIRED.map(([type]) => type), "langevals/pairwise_compare"];
     const types = Object.keys(AVAILABLE_EVALUATORS).filter(
