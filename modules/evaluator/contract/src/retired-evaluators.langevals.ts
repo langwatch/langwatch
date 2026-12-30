@@ -32,7 +32,10 @@ const AZURE_VARIABLES = ["AZURE_CONTENT_SAFETY_ENDPOINT", "AZURE_CONTENT_SAFETY_
 
 /** The model settings a judge evaluator had; its judge names a model of its own. */
 const oldModelSettings: Settings = {
-  model: { description: NOT_READ, default: "openai/gpt-6-luna" },
+  model: {
+    description: "The model that judges where no decision model does, if the project can call it",
+    default: "openai/gpt-6-luna",
+  },
   max_tokens: { description: NOT_READ, default: undefined },
 };
 const oldModelShape = {
