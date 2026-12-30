@@ -482,19 +482,19 @@ export const OnlineEvaluationSummariesTable = ({
       headerCase="sentence"
       scroll="x"
       scrollLabel="Online evaluations"
-      minWidth="72rem"
+      minWidth="75rem"
     >
       <ListTable.Header>
         <ListTable.Row>
-          <ListTable.ColumnHeader width="16%">Online evaluation</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="18.5%">Engine</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="21.5%">Last 7 days</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="7%">Cost a day</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="8.5%">Created</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="9.5%">Last ran</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="5.5%">Status</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="3.5%" label="Actions" />
+          <ListTable.ColumnHeader width="15.4%">Online evaluation</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="17.8%">Engine</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="9.6%">Level</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="20.6%">Last 7 days</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="6.7%">Cost a day</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="8.2%">Created</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="9.1%">Last ran</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="9.2%">Status</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="3.4%" label="Actions" />
         </ListTable.Row>
       </ListTable.Header>
       <ListTable.Body>
