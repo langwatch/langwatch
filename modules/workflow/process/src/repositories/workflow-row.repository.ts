@@ -1,5 +1,9 @@
 /** Bare workflow row before its first version; the first write in a two-step copy. */
-import type { WorkflowModelCount, WorkflowUsageCount } from "@langwatch/workflow-contract";
+import type {
+  WorkflowModelCount,
+  WorkflowShuttingDownModels,
+  WorkflowUsageCount,
+} from "@langwatch/workflow-contract";
 
 /** The stored workflow a copy lands in, before its first version exists. */
 export type WorkflowRowDraft = {
@@ -31,4 +35,13 @@ export abstract class WorkflowRowRepository {
     pinnedVersionIds: readonly string[];
     publishedOnly?: boolean;
   }): Promise<WorkflowModelCount[]>;
+
+  /**
+   * The project's unarchived workflows that run one of the models, with those models: read from
+   * the published version, or from the latest while none is published.
+   */
+  abstract findRunningModels(input: {
+    projectId: string;
+    models: readonly string[];
+  }): Promise<WorkflowShuttingDownModels[]>;
 }

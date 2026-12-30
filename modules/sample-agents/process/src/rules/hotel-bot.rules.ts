@@ -1,5 +1,5 @@
-/** The model main's demo bot has always called. */
-export const HOTEL_BOT_MODEL = "gpt-3.5-turbo";
+/** A small current model: the demo only needs plausible conversations. */
+export const HOTEL_BOT_MODEL = "gpt-6-luna";
 
 export const GUEST_QUERIES = [
   "Room Assistance",

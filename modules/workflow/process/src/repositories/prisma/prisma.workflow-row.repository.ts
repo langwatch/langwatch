@@ -4,10 +4,14 @@
  * the workflow table, with the draft as the row.
  */
 import { skipTenantCheck } from "@langwatch/prisma-client";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import type { WorkflowModelCount, WorkflowUsageCount } from "@langwatch/workflow-contract";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
+import type {
+  WorkflowModelCount,
+  WorkflowShuttingDownModels,
+  WorkflowUsageCount,
+} from "@langwatch/workflow-contract";
 
-import { countWorkflowsByModel } from "../../rules/workflow-models.rules.ts";
+import { countWorkflowsByModel, runningModelsOf } from "../../rules/workflow-models.rules.ts";
 import { WorkflowRowRepository, type WorkflowRowDraft } from "../workflow-row.repository.ts";
 
 /** The one table this repository writes, named structurally, and the raw read over versions. */
@@ -25,6 +29,32 @@ export type WorkflowRowDatabase = Pick<PrismaClient, "$queryRaw"> & {
   };
 };
 
+/**
+ * Joins a version `v` to the parts of its graph that can name a model, so no dataset leaves the
+ * database, and keeps only the versions that name one of the models anywhere.
+ */
+const graphNaming = (models: readonly string[]) => Prisma.sql`
+      CROSS JOIN LATERAL (
+        SELECT jsonb_strip_nulls(jsonb_build_object(
+          'spec_version', v."dsl"->'spec_version',
+          'default_llm', v."dsl"->'default_llm',
+          'nodes', jsonb_agg(jsonb_build_object(
+            'id', node->'id',
+            'type', node->'type',
+            'data', jsonb_build_object(
+              'llm', node->'data'->'llm',
+              'parameters', jsonb_path_query_array(node, '$.data.parameters[*] ? (@.type == "llm")')
+            )
+          ))
+        )) AS "dsl"
+        FROM jsonb_path_query(v."dsl", '$.nodes[*]') node
+      ) graph
+      WHERE jsonb_path_exists(
+        v."dsl",
+        '$.**.model ? (@ == $models[*])',
+        jsonb_build_object('models', to_jsonb(${[...models]}::text[]))
+      )`;
+
 type WorkflowVersionRow = { workflowId: string; projectId: string; dsl: unknown };
 
 export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
@@ -40,10 +70,6 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
     await this.database.workflow.create({ data: input });
   }
 
-  /**
-   * Reads only the parts of a graph that can name a model, so no dataset leaves the database, and
-   * only of the versions that name one of the models anywhere.
-   */
   async countByModel({
     models,
     pinnedVersionIds,
@@ -71,32 +97,33 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
       SELECT run."workflowId", run."projectId", graph."dsl"
       FROM run
       JOIN "WorkflowVersion" v ON v."id" = run."versionId"
-      CROSS JOIN LATERAL (
-        SELECT jsonb_strip_nulls(jsonb_build_object(
-          'spec_version', v."dsl"->'spec_version',
-          'default_llm', v."dsl"->'default_llm',
-          'nodes', jsonb_agg(jsonb_build_object(
-            'id', node->'id',
-            'type', node->'type',
-            'data', jsonb_build_object(
-              'llm', node->'data'->'llm',
-              'parameters', jsonb_path_query_array(node, '$.data.parameters[*] ? (@.type == "llm")')
-            )
-          ))
-        )) AS "dsl"
-        FROM jsonb_path_query(v."dsl", '$.nodes[*]') node
-      ) graph
-      WHERE jsonb_path_exists(
-        v."dsl",
-        '$.**.model ? (@ == $models[*])',
-        jsonb_build_object('models', to_jsonb(${[...models]}::text[]))
-      )
+      ${graphNaming(models)}
       ${skipTenantCheck({
         // Staff count every project's saved use of a model its provider shuts down (ADR-202)
         SKIP_TENANT_CHECK: true,
       })}
     `;
     return countWorkflowsByModel({ versions, models });
+  }
+
+  async findRunningModels({
+    projectId,
+    models,
+  }: {
+    projectId: string;
+    models: readonly string[];
+  }): Promise<WorkflowShuttingDownModels[]> {
+    const versions = await this.database.$queryRaw<WorkflowVersionRow[]>`
+      SELECT v."workflowId", v."projectId", graph."dsl"
+      FROM "Workflow" w
+      JOIN "WorkflowVersion" v
+        ON v."id" = COALESCE(w."publishedId", w."latestVersionId", w."currentVersionId")
+        AND v."projectId" = ${projectId}
+      ${graphNaming(models)}
+        AND w."projectId" = ${projectId}
+        AND w."archivedAt" IS NULL
+    `;
+    return runningModelsOf({ versions, models });
   }
 
   async countUsage({

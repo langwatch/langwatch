@@ -30,6 +30,14 @@ export type ModelDisplayProps = {
   builtInModels?: readonly LentBuiltInModel[];
 };
 
+/** What a list hands model-provider to say when a row's saved models shut down. */
+export type SavedModelNoticeProps = {
+  /** Every model the row is saved on, or `""` for none. */
+  models: readonly string[];
+  /** A mark with the sentence on hover, for a row with no room for a line. */
+  isMark?: boolean;
+};
+
 /** What a screen hands model-provider's model picker. */
 export type ModelSelectorProps = {
   model: string;
@@ -53,5 +61,7 @@ export const EditModelProviderFormToken =
   uiTokens("model-provider").component<EditModelProviderFormProps>("editModelProviderForm");
 export const ModelDisplayToken =
   uiTokens("model-provider").component<ModelDisplayProps>("modelDisplay");
+export const SavedModelNoticeToken =
+  uiTokens("model-provider").component<SavedModelNoticeProps>("savedModelNotice");
 export const ModelSelectorToken =
   uiTokens("model-provider").component<ModelSelectorProps>("modelSelector");

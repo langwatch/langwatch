@@ -26,6 +26,7 @@ const rows: OnlineEvaluationRow[] = [
     checkType: "langevals/llm_score",
     enabled: true,
     executionMode: "ON_MESSAGE",
+    models: [],
     performance: {
       monitorId: "monitor-up",
       metric: "score",
@@ -40,6 +41,7 @@ const rows: OnlineEvaluationRow[] = [
     checkType: "langevals/llm_boolean",
     enabled: true,
     executionMode: "AS_GUARDRAIL",
+    models: [],
     performance: {
       monitorId: "monitor-down",
       metric: "pass_rate",
@@ -54,6 +56,7 @@ const rows: OnlineEvaluationRow[] = [
     checkType: "langevals/llm_score",
     enabled: false,
     executionMode: "ON_MESSAGE",
+    models: [],
     performance: {
       monitorId: "monitor-empty",
       metric: "score",
@@ -70,6 +73,7 @@ const categoryRow: OnlineEvaluationRow = {
   checkType: "langevals/llm_category",
   enabled: true,
   executionMode: "ON_MESSAGE",
+  models: [],
   performance: {
     monitorId: "monitor-category",
     metric: "label",

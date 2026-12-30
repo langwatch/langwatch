@@ -109,6 +109,8 @@ type CauseRule = Readonly<{
   /** RE2 and JavaScript alike, over the lowercased message; the first rule that matches wins. */
   pattern: string;
   hint: string;
+  /** What the hint said before, as runs already stored hold it. */
+  pastHint?: string;
 }>;
 
 /** A workflow evaluator's error on a server with no engine to run it. */
@@ -221,7 +223,9 @@ const CAUSE_RULES: readonly CauseRule[] = [
     kind: "evaluator_error",
     pattern:
       "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found|model identifier is invalid|invalid model\\b|(?:^|error: )model: \\S+$",
-    hint: "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
+    hint: "The provider does not offer this model to your key: the model may be retired, or your key may have no access to it. Check the key's access at the provider, or pick another model in the evaluator's settings.",
+    pastHint:
+      "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
   },
   {
     cause: "evaluator_credential_invalid",
@@ -275,10 +279,14 @@ function escapedForPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Each rule matches its own hint first, so a stored hint reads back as its cause. */
+const hintsOf = ({ hint, pastHint }: CauseRule): string[] => (pastHint ? [hint, pastHint] : [hint]);
+
+/** Each rule matches its own hints first, so a stored hint reads back as its cause. */
 const COMPILED_RULES = CAUSE_RULES.map((rule) => ({
   ...rule,
-  regex: new RegExp(`${escapedForPattern(rule.hint.toLowerCase())}|${rule.pattern}`),
+  regex: new RegExp(
+    [...hintsOf(rule).map((hint) => escapedForPattern(hint.toLowerCase())), rule.pattern].join("|"),
+  ),
 }));
 
 /** Each cause with the RE2 pattern a stored message is matched with, in matching order. */
@@ -298,7 +306,7 @@ export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
  */
 export function parseEvaluatorFailureHint(hint: unknown): EvaluatorFailureCause | undefined {
   if (hint === FALLBACK_HINT) return "evaluator_error";
-  return CAUSE_RULES.find((rule) => rule.hint === hint)?.cause;
+  return CAUSE_RULES.find((rule) => hintsOf(rule).some((known) => known === hint))?.cause;
 }
 
 /** A JSON error's `message` (or `error.message`, or a list's first entry's); "" if none. */
@@ -367,7 +375,7 @@ export function plainErrorLineOf(details: string | null | undefined): string {
 
 /** What a text naming its provider goes on with: a cause's hint, or the judge's own line. */
 const NAMED_PROVIDER = new RegExp(
-  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model ", "Instant Evals could not judge "].join("|")})`,
+  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.flatMap(hintsOf).map(escapedForPattern), "The judge model ", "Instant Evals could not judge "].join("|")})`,
 );
 
 /** An evaluator's error text with the model provider that caused it named first, "" names none. */

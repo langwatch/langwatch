@@ -5,6 +5,8 @@ export type ScenarioListItem = {
   name: string;
   labels: string[];
   updatedAt: Instant;
+  /** The models it uses in place of the project's own. */
+  models?: string[];
 };
 
 export type ScenarioArchiveItem = {

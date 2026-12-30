@@ -102,7 +102,7 @@ Feature: Topic clustering runs on langevals
   # so a refused API key read the same as a crash of ours.
   @unit
   Scenario: A model provider refusal is answered as the customer's to fix
-    Given a batch or incremental clustering run whose model provider refuses the configured key, rate limits it, or rejects the request
+    Given a batch or incremental clustering run whose model provider refuses the configured key, rate limits it, does not offer it the model, or rejects the request
     And the same holds for a run with no model configured
     When langevals answers
     Then it answers with a 4xx carrying a stable code and fixed copy

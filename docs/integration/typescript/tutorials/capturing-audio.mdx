@@ -27,7 +27,7 @@ setupObservability({ serviceName: "voice-service" });
 const data = readFileSync("call.wav").toString("base64");
 
 const { text } = await generateText({
-  model: openai.chat("gpt-audio-mini"),
+  model: openai.chat("gpt-audio-1.5"),
   messages: [
     {
       role: "user",
@@ -64,7 +64,7 @@ const transcribe = async (prompt: string, path: string): Promise<string> => {
 
     const encoded = readFileSync(path).toString("base64");
     const completion = await client.chat.completions.create({
-      model: "gpt-audio-mini",
+      model: "gpt-audio-1.5",
       messages: [
         {
           role: "user",

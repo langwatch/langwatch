@@ -257,6 +257,31 @@ describe("given a failed daily run in the history", () => {
   });
 });
 
+describe("given a run whose model the provider no longer offers", () => {
+  /** @scenario "The topic settings say when the model is not offered to the key" */
+  it("says so for the last run and in the history, and points at the default models", () => {
+    const failure = { errorCode: "model_unavailable", isErrorUserActionable: true };
+    state.status = settledStatus({
+      lastRunOutcome: "failed",
+      lastRunErrorCode: failure.errorCode,
+      isLastRunErrorUserActionable: true,
+    });
+    state.pages = [
+      {
+        outcome: "page",
+        entries: [run("run-1", { outcome: "failed", ...failure })],
+        hasMore: false,
+        nextCursor: null,
+      },
+    ];
+
+    renderWithTopicHost(<TopicClusteringScreen />);
+
+    expect(screen.getAllByText(/doesn't offer the model/).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(/another Fast or Embeddings model/).length).toBeGreaterThan(0);
+  });
+});
+
 describe("given a run history with no runs", () => {
   it("names what makes the first run and links the topic clustering docs", () => {
     renderWithTopicHost(<TopicClusteringScreen />);

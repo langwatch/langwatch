@@ -142,6 +142,19 @@ Feature: Event-sourced topic clustering scheduling
     And it is marked as something the customer can resolve
 
   @unit
+  Scenario: A model the provider no longer offers, named by the clustering service, is the customer's to fix
+    Given the clustering service refused a page because the provider shut the model down or the key has no access to it
+    When the page fails
+    Then the failure carries the model-unavailable code, not the clustering-service code
+    And it is marked as something the customer can resolve
+
+  @integration
+  Scenario: The topic settings say when the model is not offered to the key
+    Given clustering failed because the provider does not offer the model
+    When the user opens the topic clustering settings page
+    Then the last run and the run history say so and point at the default models
+
+  @unit
   Scenario: A model provider rate limit named by the clustering service is the customer's to fix
     Given the clustering service refused a page because the model provider rate limited the key
     When the page fails

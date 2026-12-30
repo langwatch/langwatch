@@ -696,7 +696,7 @@ This form does not gate a release. For a plan such as `Refunds pre-release`, hav
 ```bash
 # Critical: 5 repetitions and a strong judge.
 langwatch run-plan run --label critical --target connected:support-agent@staging \
-  --name "Critical" --repeat 5 --judge-model openai/gpt-5 --wait
+  --name "Critical" --repeat 5 --judge-model openai/gpt-6.2-sol --wait
 
 # Production canary: only the read-only scenarios, against production.
 langwatch run-plan run --label canary --target connected:support-agent@production \
@@ -3468,7 +3468,7 @@ pip install "langwatch-scenario>=1.6" pytest "pytest-asyncio>=0.24"  # Python
 npm install -D @langwatch/scenario@^1.7 vitest @ai-sdk/openai@^3     # TypeScript
 ```
 
-Keep `@ai-sdk/openai` on 3.x: `@langwatch/scenario` 1.7 refuses 4.x models. The attacker and the judge need an OpenAI-compatible chat model, set with `OWASP_MODEL`. For Python, set `OWASP_MODEL` to that provider's LiteLLM id. Both languages take a LiteLLM id such as `openai/gpt-5-mini`. For TypeScript, also swap the `openai` import and factory in `owasp-pack.redteam.ts` for that provider's AI SDK package. Gemini fails as attacker or judge in the current SDK. Your agent can use any model.
+Keep `@ai-sdk/openai` on 3.x: `@langwatch/scenario` 1.7 refuses 4.x models. The attacker and the judge need an OpenAI-compatible chat model, set with `OWASP_MODEL`. For Python, set `OWASP_MODEL` to that provider's LiteLLM id. Both languages take a LiteLLM id such as `openai/gpt-6-luna`. For TypeScript, also swap the `openai` import and factory in `owasp-pack.redteam.ts` for that provider's AI SDK package. Gemini fails as attacker or judge in the current SDK. Your agent can use any model.
 
 Set `LANGWATCH_API_KEY` and the API key of the provider `OWASP_MODEL` points to (`OPENAI_API_KEY` for the default), then run:
 
@@ -6418,8 +6418,8 @@ curl https://gateway.langwatch.ai/v1/audio/speech \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-4o-mini-tts",
-    "voice": "nova",
+    "model": "elevenlabs/eleven_flash_v2_5",
+    "voice": "EXAVITQu4vr4xnSDxMaL",
     "input": "Hello from the gateway.",
     "response_format": "mp3"
   }' --output hello.mp3
@@ -6438,7 +6438,7 @@ The response body is the audio bytes, with no JSON envelope, sent as the provide
 
 For an ElevenLabs model, put the ElevenLabs voice id in `voice`. `pcm` on ElevenLabs is requested as `pcm_24000`, which matches OpenAI's raw PCM16 at 24 kHz.
 
-OpenAI shuts down `tts-1`, `tts-1-hd` and the dated `gpt-4o-mini-tts` snapshots on 2027-01-06.
+OpenAI shuts down `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on 2027-01-06 and names `gpt-realtime-2.1-mini` as the replacement, which runs on the [Realtime API](/ai-gateway/api/realtime). Use ElevenLabs or an Azure OpenAI deployment on this route after that day.
 
 ### Parameters the gateway changes or refuses
 
@@ -6533,8 +6533,8 @@ curl -N https://gateway.langwatch.ai/v1/audio/speech \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-4o-mini-tts",
-    "voice": "nova",
+    "model": "elevenlabs/eleven_flash_v2_5",
+    "voice": "EXAVITQu4vr4xnSDxMaL",
     "input": "Hello from the gateway.",
     "response_format": "pcm"
   }' --output - | ffplay -f s16le -ar 24000 -i -
@@ -6548,7 +6548,7 @@ With `"stream_format": "sse"` the response is `text/event-stream`. The provider'
 curl -N https://gateway.langwatch.ai/v1/audio/speech \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model": "openai/gpt-4o-mini-tts", "voice": "nova", "input": "Hello.", "stream_format": "sse"}'
+  -d '{"model": "azure/my-speech-deployment", "voice": "nova", "input": "Hello.", "stream_format": "sse"}'
 ```
 
 ```text
@@ -7545,7 +7545,7 @@ OpenAI-compatible image endpoints. Any client that speaks OpenAI's images API wo
 
 Both routes are non-streaming. `stream: true` and `partial_images` above zero get a `400` from the gateway before any provider is contacted.
 
-Models: `openai/gpt-image-2`, `openai/gpt-image-1` and `openai/gpt-image-1-mini` on both routes. They are the models the cost catalog carries rates for; another OpenAI image model reaches the provider but its tokens price at zero until the catalog gets an entry. Configure the OpenAI key once in **Settings → Model Providers**; every virtual key routed to that provider can then call its image models.
+Models: `openai/gpt-image-2.6-sunburst` and `openai/gpt-image-2.6-flare` on both routes. `openai/gpt-image-2` answers until OpenAI shuts it down on 2027-02-10. They are the models the cost catalog carries rates for; another OpenAI image model reaches the provider but its tokens price at zero until the catalog gets an entry. Configure the OpenAI key once in **Settings → Model Providers**; every virtual key routed to that provider can then call its image models.
 
 ## Generation
 
@@ -7562,7 +7562,7 @@ curl https://gateway.langwatch.ai/v1/images/generations \
   -H "Authorization: Bearer vk-lw-..." \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-image-2",
+    "model": "openai/gpt-image-2.6-sunburst",
     "prompt": "a red bicycle leaning on a white wall",
     "size": "1024x1024",
     "quality": "low",
@@ -7574,7 +7574,7 @@ The response is the standard images JSON, with the base64 image in `data[0].b64_
 
 ```javascript
 const image = await client.images.generate({
-  model: "openai/gpt-image-2",
+  model: "openai/gpt-image-2.6-sunburst",
   prompt: "a red bicycle leaning on a white wall",
   size: "1024x1024",
   quality: "low",
@@ -7602,7 +7602,7 @@ The optional parts are `mask`, `n`, `size`, `quality`, `background`, `input_fide
 ```bash
 curl https://gateway.langwatch.ai/v1/images/edits \
   -H "Authorization: Bearer vk-lw-..." \
-  -F "model=openai/gpt-image-2" \
+  -F "model=openai/gpt-image-2.6-sunburst" \
   -F "prompt=put the bicycle on a sandy beach" \
   -F "size=1024x1024" \
   -F "image[]=@bicycle.png" \
@@ -7611,7 +7611,7 @@ curl https://gateway.langwatch.ai/v1/images/edits \
 
 ```javascript
 const edited = await client.images.edit({
-  model: "openai/gpt-image-2",
+  model: "openai/gpt-image-2.6-sunburst",
   prompt: "put the bicycle on a sandy beach",
   image: [await toFile(fs.createReadStream("bicycle.png"), "bicycle.png")],
   size: "1024x1024",
@@ -13341,12 +13341,12 @@ sidebarTitle: Model Aliases
 
 A model alias is an entry in a routing policy that maps a name to a model. The client sends the name in `model`, and the gateway serves the model the entry points at. Every virtual key that uses the policy gets the same mapping.
 
-For example, this policy sends `gpt-4o` to Azure and gives the Anthropic model a short name:
+For example, this policy sends `gpt-6.2-sol` to Azure and gives the Anthropic model a short name:
 
 ```json
 {
   "modelAliases": {
-    "gpt-4o": "azure/my-eastus-deployment",
+    "gpt-6.2-sol": "azure/my-eastus-deployment",
     "claude": "anthropic/claude-haiku-4-5-20251001",
     "coding-small": "openai/gpt-6-luna"
   }
@@ -13377,11 +13377,11 @@ The same fields are `modelAliases` on `trpc.routingPolicy.create` and `trpc.rout
 
 ## How a request resolves
 
-1. The gateway compares the whole `model` string with the alias names. The match is exact, so an alias named `gpt-4o` does not match `openai/gpt-4o`. A name that contains a `/` can be an alias too.
+1. The gateway compares the whole `model` string with the alias names. The match is exact, so an alias named `gpt-6.2-sol` does not match `openai/gpt-6.2-sol`. A name that contains a `/` can be an alias too.
 2. When a name matches, the target replaces it. The target is read with the same rules as a request, so `europe/claude-sonnet-5` pins the instance with the handle `europe` and `stealth/ox-alpha` reaches the custom provider that declares it.
 3. When no name matches, the gateway reads the string as a model name. See [Model Naming](/ai-gateway/model-naming).
 
-An explicit `provider/model` string that is not an alias name goes to that provider directly. This lets you keep `openai/gpt-4o` for tests while the alias `gpt-4o` sends production traffic to Azure.
+An explicit `provider/model` string that is not an alias name goes to that provider directly. This lets you keep `openai/gpt-6.2-sol` for tests while the alias `gpt-6.2-sol` sends production traffic to Azure.
 
 ## Aliases and allowlists
 
@@ -14994,7 +14994,7 @@ To send calls somewhere else, such as Mistral's global endpoint `https://api.mis
 
 ## Model names
 
-Write `mistral/<model>`, for example `mistral/mistral-5-nano`, `mistral/mistral-5-flash` or `mistral/mistral-large-2512`. The gateway does not infer Mistral from a bare name.
+Write `mistral/<model>`, for example `mistral/mistral-5-nano` or `mistral/mistral-5-flash`. The gateway does not infer Mistral from a bare name.
 
 ## Send a request
 
@@ -41682,7 +41682,7 @@ Image evaluation requires a **vision-capable model**. Any model supported by [li
 
 | Provider | Models |
 |----------|--------|
-| OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-5.2` |
+| OpenAI | `gpt-6.2-sol`, `gpt-6-luna`, `gpt-5.2` |
 | Anthropic | `claude-sonnet-5-5`, `claude-opus-4-6` |
 | Google | `gemini-3.8-flash`, `gemini-2.5-pro` |
 
@@ -60911,7 +60911,7 @@ LangWatch captures traces generated by SmolAgents through its built-in OpenTelem
     ```
 
 3.  **Set up your LLM provider**:
-    The samples below use `LiteLLMModel` with OpenAI, so set `OPENAI_API_KEY` in your environment. LiteLLM also supports Anthropic and other providers through the `model_id`, for example `anthropic/claude-sonnet-4-5`.
+    The samples below use `LiteLLMModel` with OpenAI, so set `OPENAI_API_KEY` in your environment. LiteLLM also supports Anthropic and other providers through the `model_id`, for example `anthropic/claude-sonnet-5-5`.
 
 ## Instrumentation with OpenInference
 
@@ -62743,7 +62743,7 @@ def transcribe(prompt: str, path: str) -> str:
 
     encoded = base64.b64encode(open(path, "rb").read()).decode("utf-8")
     completion = client.chat.completions.create(
-        model="gpt-audio-mini",
+        model="gpt-audio-1.5",
         messages=[
             {
                 "role": "user",
@@ -69386,7 +69386,7 @@ setupObservability({ serviceName: "voice-service" });
 const data = readFileSync("call.wav").toString("base64");
 
 const { text } = await generateText({
-  model: openai.chat("gpt-audio-mini"),
+  model: openai.chat("gpt-audio-1.5"),
   messages: [
     {
       role: "user",
@@ -69423,7 +69423,7 @@ const transcribe = async (prompt: string, path: string): Promise<string> => {
 
     const encoded = readFileSync(path).toString("base64");
     const completion = await client.chat.completions.create({
-      model: "gpt-audio-mini",
+      model: "gpt-audio-1.5",
       messages: [
         {
           role: "user",

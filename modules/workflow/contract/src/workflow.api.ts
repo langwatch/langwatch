@@ -24,6 +24,7 @@ import type {
   WorkflowCascadeArchive,
   WorkflowCopyRow,
   WorkflowListRow,
+  WorkflowShuttingDownModels,
   WorkflowProjectPath,
   WorkflowPushToCopies,
   WorkflowRelatedEntities,
@@ -386,6 +387,8 @@ export interface WorkflowApi {
     projectId: string;
     viewerUserId: string;
   }): Promise<WorkflowListRow[]>;
+  /** Workflows whose published version, or latest when none is, runs a model that shuts down. */
+  findShuttingDownModels(input: { projectId: string }): Promise<WorkflowShuttingDownModels[]>;
   findWorkflowOwner(input: {
     workflowId: string;
     projectId: string;

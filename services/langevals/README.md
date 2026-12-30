@@ -123,7 +123,7 @@ entries = pd.DataFrame(
     }
 )
 
-models = ["gpt-3.5-turbo", "gpt-4-turbo", "groq/llama3-70b-8192"]
+models = ["gpt-6-luna", "gpt-6.2-sol", "groq/llama3-70b-8192"]
 
 client = instructor.from_litellm(completion)
 
@@ -138,13 +138,12 @@ def test_extracts_the_right_address(entry, model):
         messages=[
             {"role": "user", "content": entry.input},
         ],
-        temperature=0.0,
     )
 
     assert address.model_dump_json() == entry.expected_output
 ```
 
-In the example above, our test actually becomes 9 tests, checking for address extraction correctness in each of the 3 samples against 3 different models `gpt-3.5-turbo`, `gpt-4-turbo` and `groq/llama3`. This is done by the `@pytest.mark.parametrize` annotation and the `product` function to combine entries and models. The actual assertion is a simple `assert` with `==` comparison as you can see in the last line.
+In the example above, our test actually becomes 9 tests, checking for address extraction correctness in each of the 3 samples against 3 different models `gpt-6-luna`, `gpt-6.2-sol` and `groq/llama3`. This is done by the `@pytest.mark.parametrize` annotation and the `product` function to combine entries and models. The actual assertion is a simple `assert` with `==` comparison as you can see in the last line.
 
 Appart from `parametrize`, we also use the [flaky](https://github.com/box/flaky) library for retries with `@pytest.mark.flaky(max_runs=3)`, this allows us to effectively do a 3-shot prompting with our LLM. If you wish, you can also ensure the majority of the attempts are correct by using `@pytest.mark.flaky(max_runs=3, min_passes=2)`.
 
@@ -172,7 +171,7 @@ entries = pd.DataFrame(
 @pytest.mark.pass_rate(0.8)
 def test_extracts_the_right_address(entry):
     response: ModelResponse = litellm.completion(
-        model="gpt-3.5-turbo",
+        model="gpt-6-luna",
         messages=[
             {
                 "role": "system",
@@ -180,7 +179,6 @@ def test_extracts_the_right_address(entry):
             },
             {"role": "user", "content": entry.input},
         ],
-        temperature=0.0,
     )  # type: ignore
     recipe = response.choices[0].message.content  # type: ignore
 
@@ -222,7 +220,7 @@ entries = pd.DataFrame(
 @pytest.mark.pass_rate(0.8)
 def test_relevancy(entry):
     response: ModelResponse = litellm.completion(
-        model="gpt-3.5-turbo",
+        model="gpt-6-luna",
         messages=[
             {
                 "role": "system",
@@ -230,7 +228,6 @@ def test_relevancy(entry):
             },
             {"role": "user", "content": entry.input},
         ],
-        temperature=0.0,
     )  # type: ignore
     recipe = response.choices[0].message.content  # type: ignore
 

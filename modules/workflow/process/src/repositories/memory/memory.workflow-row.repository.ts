@@ -7,10 +7,11 @@ import { nowInstant, toDate } from "@langwatch/time";
 import type {
   Workflow,
   WorkflowModelCount,
+  WorkflowShuttingDownModels,
   WorkflowUsageCount,
 } from "@langwatch/workflow-contract";
 
-import { countWorkflowsByModel } from "../../rules/workflow-models.rules.ts";
+import { countWorkflowsByModel, runningModelsOf } from "../../rules/workflow-models.rules.ts";
 import { WorkflowRowRepository, type WorkflowRowDraft } from "../workflow-row.repository.ts";
 import type { WorkflowMemoryStore } from "./workflow-memory.store.ts";
 
@@ -58,6 +59,24 @@ export class WorkflowRowMemoryRepository extends WorkflowRowRepository {
       return runs ? [{ workflowId, projectId, dsl }] : [];
     });
     return countWorkflowsByModel({ versions, models });
+  }
+
+  async findRunningModels({
+    projectId,
+    models,
+  }: {
+    projectId: string;
+    models: readonly string[];
+  }): Promise<WorkflowShuttingDownModels[]> {
+    const versions = [...this.store.workflows.values()]
+      .filter((workflow) => workflow.projectId === projectId && workflow.archivedAt === null)
+      .flatMap(({ id, publishedId, latestVersionId, currentVersionId }) => {
+        const version = this.store.versions.get(
+          publishedId ?? latestVersionId ?? currentVersionId ?? "",
+        );
+        return version ? [{ workflowId: id, dsl: version.dsl }] : [];
+      });
+    return runningModelsOf({ versions, models });
   }
 
   create(input: WorkflowRowDraft): Promise<void> {

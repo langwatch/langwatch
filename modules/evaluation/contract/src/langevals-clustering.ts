@@ -35,6 +35,7 @@ export const LANGEVALS_CLUSTERING_FAILURE_CODES = [
   "model_provider_bad_request",
   "model_provider_endpoint_refused",
   "model_provider_key_missing",
+  "model_provider_model_unavailable",
   "model_provider_rate_limited",
 ] as const;
 export type LangevalsClusteringFailureCode = (typeof LANGEVALS_CLUSTERING_FAILURE_CODES)[number];

@@ -112,6 +112,12 @@ Feature: Model pickers offer only ids a call can name
     Then the provider counts one model
     And the key's example call does not name GPT-5
 
+  @unit
+  Scenario: A virtual key's example call names a model still offered when the provider lists none
+    Given providers that list no models, Azure among them
+    When the providers a virtual key can use are resolved
+    Then no example call names a model its vendor has shut down
+
   @integration
   Scenario: A new virtual key cannot be limited to a model that was shut down
     Given an OpenAI provider that lists GPT-5 and GPT-6 Luna

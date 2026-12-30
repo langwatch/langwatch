@@ -231,6 +231,40 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
     ]);
   });
 
+  /** @scenario "A workflow's models are read from the version that runs" */
+  it("reads a project's running models from the published version, else from the latest", async () => {
+    const model = `openai/${nanoid()}`;
+    const published = await createWorkflow([]);
+    const live = await commitVersion(published, [], model);
+    await commitVersion(published, []);
+    await database().workflow.update({
+      where: { id: published, projectId },
+      data: { publishedId: live.id },
+    });
+    const draft = await createWorkflow([]);
+    await commitVersion(draft, [], model);
+    const replaced = await createWorkflow([]);
+    const old = await commitVersion(replaced, []);
+    await commitVersion(replaced, [], model);
+    await database().workflow.update({
+      where: { id: replaced, projectId },
+      data: { publishedId: old.id },
+    });
+    const archived = await createWorkflow([]);
+    await commitVersion(archived, [], model);
+    await repository().archiveLinked({ projectId, workflowId: archived });
+    const rows = WorkflowRowPrismaRepository.create({ database: database() });
+
+    const found = await rows.findRunningModels({ projectId, models: [model, "openai/other"] });
+
+    expect(found.toSorted((a, b) => a.workflowId.localeCompare(b.workflowId))).toEqual(
+      [published, draft].toSorted().map((workflowId) => ({ workflowId, models: [model] })),
+    );
+    await expect(
+      rows.findRunningModels({ projectId: "project_other", models: [model] }),
+    ).resolves.toEqual([]);
+  });
+
   /** @scenario "What runs by itself on a model is read across every project" */
   it("counts only the published and the pinned versions when asked for what is published", async () => {
     const model = `openai/${nanoid()}`;

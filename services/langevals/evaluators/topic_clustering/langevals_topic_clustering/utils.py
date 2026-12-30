@@ -100,7 +100,7 @@ def generate_embeddings_threaded(
                     embeddings.append(result)
                 except Exception as e:
                     if is_refusal(e):
-                        logger.warning("Embedding refused for its key or endpoint, not retrying", error_type=type(e).__name__)
+                        logger.warning("Embedding refused for its key, endpoint or model, not retrying", error_type=type(e).__name__)
                         for pending in futures:
                             pending.cancel()
                         raise
@@ -210,7 +210,7 @@ def generate_embeddings(
             except Exception as e:
                 # A missing or refused key fails every later call the same way.
                 if is_refusal(e):
-                    logger.warning("Embedding refused for its key or endpoint, not retrying", error_type=type(e).__name__)
+                    logger.warning("Embedding refused for its key, endpoint or model, not retrying", error_type=type(e).__name__)
                     raise
                 if batch_size > 1:
                     # Still limited after its retries: one call per input would only add load.

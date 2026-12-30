@@ -123,6 +123,18 @@ describe("evaluatorFailureOf", () => {
     expect(evaluatorErrorTextOf(stored)).toBe(stored);
   });
 
+  /** @scenario "A message stored in earlier words reads back as the same cause" */
+  it("files a refused model's earlier sentence as before, and shows today's", () => {
+    const earlier =
+      "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.";
+    const today = evaluatorFailureHintOf("evaluator_model_retired");
+
+    expect(today).not.toBe(earlier);
+    expect(evaluatorFailureOf(earlier).cause).toBe("evaluator_model_retired");
+    expect(parseEvaluatorFailureHint(earlier)).toBe("evaluator_model_retired");
+    expect(evaluatorErrorTextOf(`OpenAI: ${earlier}`)).toBe(`OpenAI: ${today}`);
+  });
+
   /** @scenario "The native judge's failure names the provider and what to do" */
   it.each(evaluatorFailureCauseSchema.options)("keeps the provider named before %s", (cause) => {
     const line = "The judge model call failed. Run it again, or pick another model.";

@@ -1,4 +1,8 @@
-import { type WorkflowModelCount, workflowModelsOf } from "@langwatch/workflow-contract";
+import {
+  type WorkflowModelCount,
+  type WorkflowShuttingDownModels,
+  workflowModelsOf,
+} from "@langwatch/workflow-contract";
 
 /** Workflows that run one of the models, per model and project; one with two versions is one. */
 export function countWorkflowsByModel({
@@ -18,4 +22,19 @@ export function countWorkflowsByModel({
     }
   }
   return [...found.values()].map(({ ids, ...count }) => ({ ...count, workflows: ids.size }));
+}
+
+/** Which of the models each version runs, for the versions that run one. */
+export function runningModelsOf({
+  versions,
+  models,
+}: {
+  versions: readonly { workflowId: string; dsl: unknown }[];
+  models: readonly string[];
+}): WorkflowShuttingDownModels[] {
+  return versions.flatMap(({ workflowId, dsl }) => {
+    const named = workflowModelsOf(dsl);
+    const running = models.filter((model) => named.has(model));
+    return running.length > 0 ? [{ workflowId, models: running }] : [];
+  });
 }

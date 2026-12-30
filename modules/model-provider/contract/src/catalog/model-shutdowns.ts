@@ -10,7 +10,6 @@ import { providerModelIdOf, vendorCatalogueIdsOf } from "./provider-catalogue-ve
 const MODEL_SHUTDOWN_DATES: Readonly<Record<string, string>> = {
   // https://developers.openai.com/api/docs/deprecations
   "openai/gpt-3.5-turbo-0613": "2024-09-13",
-  "openai/gpt-3.5-turbo-16k": "2024-09-13",
   "openai/gpt-5.1-codex": "2026-07-23",
   "openai/gpt-5.1-codex-max": "2026-07-23",
   "openai/gpt-5.1-codex-mini": "2026-07-23",
@@ -19,6 +18,8 @@ const MODEL_SHUTDOWN_DATES: Readonly<Record<string, string>> = {
   "openai/o4-mini-deep-research": "2026-07-23",
   "openai/gpt-5.2-chat": "2026-08-10",
   "openai/gpt-5.3-chat": "2026-08-10",
+  // Undated there: the day the last gpt-3.5-turbo snapshot behind it shut down.
+  "openai/gpt-3.5-turbo-16k": "2026-10-23",
   "openai/gpt-4": "2026-10-23",
   "openai/gpt-4-turbo": "2026-10-23",
   "openai/gpt-4.1-nano": "2026-10-23",

@@ -16,7 +16,12 @@ import type { EventingCommands, StaticPipelineDefinition } from "@langwatch/even
 import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
 import { NotFoundError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { ModelProviderApi, type PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
+import {
+  ModelProviderApi,
+  modelsShutDownWithin,
+  type PrivateEndpointsHeaders,
+  SHUTDOWN_NOTICE_DAYS,
+} from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import { SecretApi } from "@langwatch/secret-contract";
@@ -58,6 +63,7 @@ import {
   type WorkflowEvaluatorFields,
   type WorkflowLineageRow,
   type WorkflowListRow,
+  type WorkflowShuttingDownModels,
   type PublishedWorkflowAnswer,
   type WorkflowPublicationFlags,
   type WorkflowReference,
@@ -1515,6 +1521,17 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     publishedOnly?: boolean;
   }): Promise<WorkflowModelCount[]> {
     return this.#infrastructure.workflowRows.countByModel(input);
+  }
+
+  findShuttingDownModels({
+    projectId,
+  }: {
+    projectId: string;
+  }): Promise<WorkflowShuttingDownModels[]> {
+    const models = modelsShutDownWithin({ days: SHUTDOWN_NOTICE_DAYS }).map(
+      ({ modelId }) => modelId,
+    );
+    return this.#infrastructure.workflowRows.findRunningModels({ projectId, models });
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

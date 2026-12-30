@@ -1,5 +1,6 @@
 import { Box, HStack, Text } from "@langwatch/design-system/primitives";
 
+import { SavedModelNotice } from "../../../../behavior/lent-model-provider.tsx";
 import type { WireVersionedPrompt } from "../../../../model/wire-versioned-prompt.ts";
 import { getDisplayHandle, OrganizationBadge } from "../../../../prompt-reference.ts";
 import { PublishedPromptActions } from "./published-prompt-actions.tsx";
@@ -41,6 +42,7 @@ export function PublishedPromptContent({
       >
         {getDisplayHandle(promptHandle)}
       </Text>
+      {prompt && <SavedModelNotice models={[prompt.model]} isMark />}
       <PublishedPromptActions promptId={promptId} promptHandle={promptHandle} prompt={prompt} />
     </HStack>
   );
