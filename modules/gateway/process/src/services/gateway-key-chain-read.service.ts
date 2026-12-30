@@ -14,6 +14,7 @@ import {
 import { nowInstant } from "@langwatch/time";
 
 import type { VirtualKeyService } from "../features/virtual-key/services/virtual-key.service.ts";
+import { isLangwatchModelsKeyId } from "../rules/gateway-config-wire.rules.ts";
 import { ownsProviderCredential } from "../rules/virtual-key-provider-credential.rules.ts";
 
 /** The most live keys one provider use read checks; past it the answer says it is not whole. */
@@ -116,8 +117,12 @@ export class GatewayKeyChainReadService {
   }
 }
 
-/** What a key's chain depends on: two keys with the same route dispatch to the same rows. */
+/**
+ * What a key's chain depends on: two keys with the same route dispatch to the same rows. A key
+ * for LangWatch's own models never dispatches to a customer's row, so those have their own.
+ */
 function routeOf(vk: VirtualKeyWithScopes): string {
+  if (isLangwatchModelsKeyId(vk.id)) return "langwatch-models";
   if (vk.purpose === "CONNECT" || ownsProviderCredential(vk)) return vk.id;
   return JSON.stringify([
     vk.routingPolicyId,

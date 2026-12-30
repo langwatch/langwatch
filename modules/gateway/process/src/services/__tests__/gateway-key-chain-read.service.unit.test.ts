@@ -72,7 +72,7 @@ function readsOver(keys: VirtualKeyWithScopes[]) {
           routingPolicyId: null,
           routingPolicyName: null,
           providersAllowed: [modelProviderId],
-          chain: [{ modelProviderId, provider: "azure" }],
+          chain: vk.id.startsWith("lwm_") ? [] : [{ modelProviderId, provider: "azure" }],
           routingExcluded: [],
           accessExcluded: [],
         };
@@ -105,6 +105,20 @@ describe("given more live keys than one read checks, most of them routed alike",
       ).resolves.toEqual({ usedModelProviderIds: ["mp_a", "mp_b"], everyKeyChecked: false });
       expect(resolved).toHaveLength(2);
       expect(resolved).not.toContain("vk_past_the_limit");
+    });
+  });
+
+  describe("when a key for LangWatch's own models shares the scopes and settings of a live key", () => {
+    it.each([
+      ["older", ["lwm_1", "vk_1"]],
+      ["newer", ["vk_1", "lwm_1"]],
+    ])("still reports the live key's row, the managed key being the %s", async (_, ids) => {
+      const { service, resolved } = readsOver(ids.map((id) => liveKey({ id, allowed: "mp_a" })));
+
+      await expect(
+        service.getLiveKeyProviderUse({ organizationId: ORG, modelProviderIds: ["mp_a"] }),
+      ).resolves.toEqual({ usedModelProviderIds: ["mp_a"], everyKeyChecked: true });
+      expect(resolved).toContain("vk_1");
     });
   });
 
