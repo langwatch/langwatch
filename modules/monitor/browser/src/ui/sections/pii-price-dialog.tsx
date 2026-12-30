@@ -12,7 +12,9 @@ import { useAcceptPiiPrice, usePiiCheckTerms } from "../../behavior/use-pii-chec
 import type { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePiiPriceCurrency } from "../../behavior/use-pii-price-currency.ts";
 import { usePiiModelAccess } from "../../behavior/use-pii-redaction.ts";
+import { runsOlderPiiChecks } from "../../model/pii-older-checks.ts";
 import {
+  PII_SIMPLE_CHECK_OFFER,
   piiChecksHavePrice,
   piiDetectionPriceOf,
   piiYesTextOf,
@@ -20,6 +22,26 @@ import {
 
 type Asked = Pick<ReturnType<typeof usePiiPriceConfirm>, "pending" | "confirm" | "close">;
 type AskedNow = Asked & { pending: NonNullable<Asked["pending"]> };
+type SimpleCheck = Readonly<{ label: string; onClick: () => void; "data-testid": string }>;
+
+/** Switching an older one on without a payer, which the server lets through on the simple check. */
+function simpleCheckOf({
+  asked,
+  access,
+  terms,
+}: {
+  asked: AskedNow;
+  access: ReturnType<typeof usePiiModelAccess>;
+  terms: ReturnType<typeof usePiiCheckTerms>;
+}): SimpleCheck | undefined {
+  if (!asked.pending.isOlder || access.status !== "ready" || !access.needsPayer) return undefined;
+  if (terms.status !== "ready" || !runsOlderPiiChecks(terms.terms)) return undefined;
+  return {
+    label: "Use the simple check",
+    onClick: () => asked.confirm({}),
+    "data-testid": "pii-use-simple-check",
+  };
+}
 
 export function PiiPriceDialog({ projectId, asked }: { projectId: string; asked: Asked }) {
   if (!asked.pending) return null;
@@ -29,6 +51,7 @@ export function PiiPriceDialog({ projectId, asked }: { projectId: string; asked:
 function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: AskedNow }) {
   const access = usePiiModelAccess({ projectId, enabled: true });
   const terms = usePiiCheckTerms({ projectId, enabled: true });
+  const simpleCheck = simpleCheckOf({ asked, access, terms });
   if (access.status === "error") {
     return (
       <PriceDialog
@@ -39,12 +62,14 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
   }
   if (access.status === "ready" && access.unavailable) {
     const { reason, howToEnable, upgrade } = access.unavailable;
+    const why = upgrade ? reason : `${reason} ${howToEnable}`;
     return (
       <Dialog
         open
         onClose={asked.close}
         title="PII detection"
-        description={upgrade ? reason : `${reason} ${howToEnable}`}
+        description={simpleCheck ? `${why} ${PII_SIMPLE_CHECK_OFFER}` : why}
+        {...(simpleCheck && { primaryAction: simpleCheck })}
         data-testid="pii-price-dialog"
       />
     );
@@ -67,6 +92,7 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
         projectId={projectId}
         isReady={isReady}
         asked={asked}
+        simpleCheck={simpleCheck}
         terms={terms.terms}
       />
     );
@@ -90,11 +116,13 @@ function AcceptPriceDialog({
   projectId,
   isReady,
   asked,
+  simpleCheck,
   terms,
 }: {
   projectId: string;
   isReady: boolean;
   asked: AskedNow;
+  simpleCheck: SimpleCheck | undefined;
   terms: MonitorPiiCheckTerms;
 }) {
   const { mayAccept, isAccepting, accept } = useAcceptPiiPrice({ projectId });
@@ -106,21 +134,38 @@ function AcceptPriceDialog({
         isReady={isReady}
         isAccepting={isAccepting}
         asked={{ ...asked, confirm }}
+        simpleCheck={simpleCheck}
         accepts={terms}
       />
     );
   }
-  return <AskAnAdminDialog asked={asked} />;
+  return <AskAnAdminDialog asked={asked} simpleCheck={simpleCheck} />;
 }
 
-function AskAnAdminDialog({ asked }: { asked: AskedNow }) {
+function AskAnAdminDialog({
+  asked,
+  simpleCheck,
+}: {
+  asked: AskedNow;
+  simpleCheck: SimpleCheck | undefined;
+}) {
   const { currency } = usePiiPriceCurrency();
   const isKnown = currency !== "unknown" && currency !== "loading";
   const price = isKnown ? `${piiDetectionPriceOf(currency)} ` : "";
+  const ask = `${price}Ask an organization admin to accept the price.`;
+  if (simpleCheck) {
+    return (
+      <PriceDialog
+        asked={asked}
+        description={`${ask} ${PII_SIMPLE_CHECK_OFFER}`}
+        primaryAction={simpleCheck}
+      />
+    );
+  }
   return (
     <PriceDialog
       asked={asked}
-      description={`${price}Ask an organization admin to accept the price.`}
+      description={ask}
       {...(asked.pending.offersOff && {
         primaryAction: {
           label: "Save switched off",
@@ -148,12 +193,14 @@ function QuotedPriceDialog({
   isReady,
   isAccepting = false,
   asked,
+  simpleCheck,
   accepts,
 }: {
   isReady: boolean;
   /** The yes is on its way: it can no longer be taken back, so the dialog cannot be closed. */
   isAccepting?: boolean;
   asked: AskedNow;
+  simpleCheck?: SimpleCheck | undefined;
   /** The terms the yes starts, where it also accepts the price for the whole organization. */
   accepts?: MonitorPiiCheckTerms;
 }) {
@@ -164,11 +211,13 @@ function QuotedPriceDialog({
     );
   }
   const isWaiting = currency === "loading";
+  const quote = isWaiting ? "Loading price" : quoteOf({ currency, accepts });
   return (
     <PriceDialog
       asked={asked}
       busy={isAccepting}
-      description={isWaiting ? "Loading price" : quoteOf({ currency, accepts })}
+      description={simpleCheck ? `${quote} ${PII_SIMPLE_CHECK_OFFER}` : quote}
+      {...(simpleCheck && { secondaryActions: [simpleCheck] })}
       primaryAction={{
         label: asked.pending.isOn ? "Confirm price" : "Switch on",
         onClick: () => asked.confirm({}),
@@ -184,7 +233,7 @@ function PriceDialog({
   ...rest
 }: { asked: AskedNow } & Pick<
   Parameters<typeof Dialog>[0],
-  "busy" | "description" | "error" | "primaryAction"
+  "busy" | "description" | "error" | "primaryAction" | "secondaryActions"
 >) {
   return (
     <Dialog

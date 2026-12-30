@@ -30,6 +30,7 @@
     "@langwatch/module": "workspace:*",
     "@langwatch/otlp": "workspace:*",
     "@langwatch/redaction": "workspace:*",
+    "@langwatch/time": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

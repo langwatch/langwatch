@@ -66,6 +66,11 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
+import {
+  isOlderThanPiiPrice,
+  type PiiCheckAge,
+  runsOlderPiiChecks,
+} from "../../model/pii-older-checks.ts";
 import { PII_GUARDRAIL_OFF, piiCannotRunTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
@@ -585,7 +590,8 @@ function PiiStatusLine({
   onConfirm,
 }: {
   monitor:
-    | (Omit<Parameters<typeof piiStatusOf>[0], "terms"> & { id: string; name: string })
+    | (Omit<Parameters<typeof piiStatusOf>[0], "terms"> &
+        PiiCheckAge & { id: string; name: string })
     | undefined;
   projectId: string | undefined;
   canManage: boolean;
@@ -600,9 +606,10 @@ function PiiStatusLine({
   if (!monitor) return null;
   const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
   if (runsPii && unavailable) {
+    const runsSimpleCheck = !!terms && runsOlderPiiChecks(terms) && isOlderThanPiiPrice(monitor);
     return (
       <Text textStyle="sm" color="fg.muted" data-testid="pii-cannot-run">
-        {piiCannotRunTextOf({ unavailable, checks })}
+        {piiCannotRunTextOf({ unavailable, checks, runsSimpleCheck })}
       </Text>
     );
   }
@@ -725,6 +732,7 @@ export default function OnlineEvaluationDetailsScreen() {
     : null;
   const switchTo = pricedSwitchOf({
     isPii: engine?.kind === "pii",
+    isOlder: isOlderThanPiiPrice(data),
     ask: piiPrice.ask,
     setEnabled: toggle.setEnabled,
   });

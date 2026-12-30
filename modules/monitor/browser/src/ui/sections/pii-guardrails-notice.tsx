@@ -9,6 +9,7 @@ import type { PiiGuardrailsNoticeProps } from "@langwatch/monitor-client";
 import { usePiiCheckTerms } from "../../behavior/use-pii-check-terms.ts";
 import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePiiModelUnavailability } from "../../behavior/use-pii-redaction.ts";
+import { runsOlderPiiChecks } from "../../model/pii-older-checks.ts";
 import { piiCannotRunTextOf } from "../../model/pii-price-words.ts";
 import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { PiiPausedText } from "./pii-paused-text.tsx";
@@ -19,9 +20,10 @@ export function PiiGuardrailsNotice({ projectId }: PiiGuardrailsNoticeProps) {
   const unavailable = usePiiModelUnavailability({ projectId, enabled: true });
   const piiPrice = usePiiPriceConfirm();
   if (unavailable) {
+    const runsSimpleCheck = read.status === "ready" && runsOlderPiiChecks(read.terms);
     return (
       <Text textStyle="sm" color="fg.muted" data-testid="pii-guardrails-notice">
-        {piiCannotRunTextOf({ unavailable, checks: "guardrails" })}
+        {piiCannotRunTextOf({ unavailable, checks: "guardrails", runsSimpleCheck })}
       </Text>
     );
   }

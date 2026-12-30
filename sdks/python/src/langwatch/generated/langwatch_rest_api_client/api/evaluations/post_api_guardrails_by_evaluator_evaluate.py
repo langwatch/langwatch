@@ -196,7 +196,7 @@ def sync_detailed(
     out of time, and one this server cannot run, such as a judge or code without the NLP service, which
     answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504
     `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read
-    `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails
+    `passed`. PII detection that is not paid for, or whose guardrails
     are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text
     goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys
     were never set up. When you need a completed check, also read `status`.
@@ -255,7 +255,7 @@ def sync(
     out of time, and one this server cannot run, such as a judge or code without the NLP service, which
     answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504
     `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read
-    `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails
+    `passed`. PII detection that is not paid for, or whose guardrails
     are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text
     goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys
     were never set up. When you need a completed check, also read `status`.
@@ -308,7 +308,7 @@ async def asyncio_detailed(
     out of time, and one this server cannot run, such as a judge or code without the NLP service, which
     answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504
     `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read
-    `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails
+    `passed`. PII detection that is not paid for, or whose guardrails
     are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text
     goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys
     were never set up. When you need a completed check, also read `status`.
@@ -365,7 +365,7 @@ async def asyncio(
     out of time, and one this server cannot run, such as a judge or code without the NLP service, which
     answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504
     `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read
-    `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails
+    `passed`. PII detection that is not paid for, or whose guardrails
     are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text
     goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys
     were never set up. When you need a completed check, also read `status`.

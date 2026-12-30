@@ -27,7 +27,12 @@ export type PiiModelAccess =
   | Readonly<{ status: "loading" }>
   | Readonly<{ status: "error"; retry: () => void }>
   /** Without `unavailable` the model runs for this project, once its price is accepted. */
-  | Readonly<{ status: "ready"; unavailable: EvaluatorUnavailability | undefined }>;
+  | Readonly<{
+      status: "ready";
+      unavailable: EvaluatorUnavailability | undefined;
+      /** Whether the model needs a payer, a plan or a licence, the monthly maximum aside. */
+      needsPayer: boolean;
+    }>;
 
 /** Whether the PII model runs for this project, or that it is not known. */
 export function usePiiModelAccess({
@@ -45,8 +50,12 @@ export function usePiiModelAccess({
     if (!catalogue.isError) return { status: "loading" };
     return { status: "error", retry: () => void catalogue.refetch() };
   }
-  const isChosen = !read.success || STILL_CHOSEN.includes(read.data.link?.href ?? "");
-  return { status: "ready", unavailable: isChosen ? undefined : read.data };
+  const href = read.data?.link?.href ?? "";
+  return {
+    status: "ready",
+    unavailable: STILL_CHOSEN.includes(href) ? undefined : read.data,
+    needsPayer: read.success && href !== PII_CHECKS_MAXIMUM_MAIL,
+  };
 }
 
 /** Why the PII model cannot run for this project; undefined while unknown or when it can. */

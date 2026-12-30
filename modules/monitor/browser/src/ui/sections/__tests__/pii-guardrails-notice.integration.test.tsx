@@ -100,13 +100,24 @@ describe("given guardrails that detect PII", () => {
   });
 
   /** @scenario "The guardrail list says why PII detection cannot run on this server" */
-  it("says the server has no PII model and that everything goes through", () => {
-    state.terms = { ...CHARGED, kind: "licensed" };
-    state.unavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+  it.each([
+    {
+      where: "on a self-hosted server without the licence",
+      kind: "licensed",
+      says: "Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
+    },
+    {
+      where: "in an organization without the plan",
+      kind: "charged",
+      says: "Until then guardrails from before the price run the free simple check. Newer ones check nothing and let everything through, also those that fail closed.",
+    },
+  ])("says what is missing $where, and what its guardrails do until then", ({ kind, says }) => {
+    state.terms = { ...CHARGED, kind };
+    state.unavailable = { reason: "Something is missing.", howToEnable: "Add it." };
     show();
 
     expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
-      "The model is not set up. Set its address. Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
+      `Something is missing. Add it. ${says}`,
     );
   });
 

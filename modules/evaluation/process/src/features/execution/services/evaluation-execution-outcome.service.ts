@@ -8,6 +8,7 @@ import {
   isEvaluationReportedEvent,
   paidBeforeFailureOf,
 } from "@langwatch/evaluation-contract";
+import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import { nowInstant } from "@langwatch/time";
 
 import { BACKFILL_ENDED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
@@ -310,8 +311,9 @@ export class EvaluationExecutionOutcomeService {
             ? prepared.monitor.evaluator.workflowId
             : undefined,
         evaluatorId:
-          prepared.monitor.evaluator?.type === "workflow"
-            ? prepared.monitor.evaluator.id
+          prepared.monitor.evaluator?.type === "workflow" ||
+          prepared.evaluatorType === PII_DETECTION_EVALUATOR
+            ? prepared.monitor.evaluator?.id
             : undefined,
         evaluatorVersion:
           prepared.monitor.evaluator?.type === "code" ||
@@ -323,6 +325,7 @@ export class EvaluationExecutionOutcomeService {
         monitor: {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
+          createdAt: prepared.monitor.createdAt.getTime(),
           engine: prepared.engine,
           ...(prepared.monitor.evaluator?.engine ? {} : { isEngineDerived: true }),
           ...(promptCache ? { promptCache } : {}),

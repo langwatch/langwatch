@@ -2,11 +2,11 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-25: a check with no payer is skipped, and a guardrail that is not paid for passes; v6, 2026-12-27: a check on a deployment with no model is skipped, and its guardrail passes; an online evaluation without the plan or the licence is skipped)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-25: a check with no payer is skipped, and a guardrail that is not paid for passes; v6, 2026-12-27: a check on a deployment with no model is skipped, and its guardrail passes; an online evaluation without the plan or the licence is skipped; v7, 2026-12-30: the simple check inside the process answers a check older than its price without a payer, and every check on a deployment with no model)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
-> organizations. A check with no payer is skipped with the reason, and a free plan gets an
+> organizations. Without a payer an older check runs a free simple check in the process. A new one is skipped with the reason, and a free plan gets an
 > upgrade error. Presidio never answers a
 > check, and every Presidio PII call that remains elsewhere logs at error and is counted.
 
@@ -33,7 +33,10 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    `release_pii_checks_need_payer` on, LangWatch pays for its traces only, and every organization needs
    an accepted price that can be charged; `release_pii_checks_unpaid` exempts one. A check without one
    answers `not_paid`, which evaluation turns into a skipped result, so a guardrail lets the text
-   through unchecked. Otherwise an organization whose active plan is not
+   through unchecked. A check from before `PII_CHECKS_PAYER_SINCE` is answered by
+   `evaluatePiiLocally` instead, free (v7): a saved evaluator is dated by its versions, a check
+   without one by its online evaluation, else by whether the organization ran checks before. One whose
+   age cannot be read counts as older, so a failed read never lets a text through unchecked. Otherwise an organization whose active plan is not
    free is routed and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict
    redaction. The model flag is not read for a check: it gates the trace
    redaction rollout, and a check without Presidio behind it has nowhere else to go.
@@ -49,11 +52,9 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    failure. A guardrail call that names the evaluator (`evaluators/<slug>`) answers the same when it
    has guardrails and all of them are off, and the gateway allows the request. Only guardrail calls
    are skipped for that: a plain evaluate call runs the evaluator and is billed, whatever its monitors say.
-   A deployment with no model cannot run a check at all, with or without the licence, so evaluation
-   skips it with the reason `pii_model_not_configured` (v6). A guardrail then lets the text through as
-   one that is not paid for does, and its page says why: blocking would stop all traffic of an install
-   that never set the model up. An online evaluation is skipped too, never an error on every trace, and
-   a backfill can judge those traces later. One without the plan or the licence is skipped the same way,
+   A deployment with no model has no price to ask, so the simple check answers every check there, new
+   ones too, with or without the licence (v7). An online evaluation without the plan or the licence is
+   skipped, never an error on every trace,
    with the reason `pii_model_plan_required`: errors would pause it, and it would not start by itself
    once it can run. A direct evaluate call still answers 402, so its caller reads what to upgrade. A
    model that is set up and fails still errors and blocks.
@@ -89,8 +90,7 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    number of findings at or over the threshold, details name each with its likelihood, and the
    raw response carries the findings and the masked text. The ingestion augmenter runs on it.
 7. **The picker says why.** `listEvaluators` marks PII detection unavailable for an organization
-   without a plan (with `upgrade: true`, so the card links to the plans page) or on a deployment
-   with no model. `LANGWATCH_ENABLE_PRESIDIO` no longer decides the evaluator's availability.
+   without a plan (with `upgrade: true`, so the card links to the plans page). `LANGWATCH_ENABLE_PRESIDIO` no longer decides the evaluator's availability.
 8. **Every remaining Presidio PII call is visible.** Trace redaction batches that Presidio
    analyses (Strict fallbacks, and the levels that run Presidio by design) increment
    `pii_presidio_calls{level}` and log at error with `event: pii_presidio_called` and the message

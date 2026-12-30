@@ -1,5 +1,6 @@
 import {
   type DataPrivacyApi,
+  isBeforePiiChecksPayer,
   PiiChecksPriceAdminOnlyError,
 } from "@langwatch/data-privacy-contract";
 import {
@@ -14,7 +15,7 @@ import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
 type VersionFields = Omit<Parameters<typeof evaluatorTypeAliasOfVersion>[0], "evaluatorId">;
 
 type Deps = Readonly<{
-  repository: Pick<EvaluatorRepository, "findById" | "findVersion" | "findLabels">;
+  repository: Pick<EvaluatorRepository, "findById" | "findVersion" | "findVersions" | "findLabels">;
   versions: Pick<EvaluatorVersionService, "atLabelOrLatest">;
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess" | "getPiiCheckTerms">;
   channels: EvaluatorChannels;
@@ -34,6 +35,27 @@ export class EvaluatorPiiStartService {
   }
 
   private constructor(private readonly deps: Deps) {}
+
+  /** An evaluator with no version stored is judged by its row; an unknown one is no older check. */
+  async detectedPiiBeforePayer({
+    evaluatorId,
+    projectId,
+  }: {
+    evaluatorId: string;
+    projectId: string;
+  }): Promise<boolean> {
+    const versions = await this.deps.repository.findVersions({ projectId, evaluatorId });
+    if (versions.length > 0) {
+      return versions.some(
+        (version) =>
+          isBeforePiiChecksPayer({ at: version.createdAt.epochMilliseconds }) &&
+          detectsPii(version),
+      );
+    }
+    const evaluator = await this.deps.repository.findById({ id: evaluatorId, projectId });
+    if (!evaluator || !detectsPii(evaluator)) return false;
+    return isBeforePiiChecksPayer({ at: evaluator.createdAt.getTime() });
+  }
 
   /** Asked before a new latest version is written, of the checks that run the latest one. */
   async assertNewVersion({

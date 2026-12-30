@@ -414,6 +414,11 @@ export interface EvaluatorApi {
    * System-only: no route exposes it. Dry run writes nothing.
    */
   moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport>;
+  /**
+   * Whether a version saved before PII checks needed a payer already detects PII. Saving it again
+   * keeps the answer; a copy is a new evaluator, and so is one that turned into a PII check later.
+   */
+  detectedPiiBeforePayer(input: EvaluatorLineageScope): Promise<boolean>;
 }
 
 export const EvaluatorApi = moduleApi<EvaluatorApi>()("evaluator");

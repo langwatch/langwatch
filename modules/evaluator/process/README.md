@@ -460,6 +460,14 @@ Moves the project's langevals-run evaluators onto LangWatch engines, one system 
 moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport>;
 ```
 
+#### `detectedPiiBeforePayer`
+
+Whether a version saved before PII checks needed a payer already detects PII. Saving it again keeps the answer; a copy is a new evaluator, and so is one that turned into a PII check later.
+
+```typescript
+detectedPiiBeforePayer(input: EvaluatorLineageScope): Promise<boolean>;
+```
+
 ## REST transport
 
 ### `createEvaluatorRest`

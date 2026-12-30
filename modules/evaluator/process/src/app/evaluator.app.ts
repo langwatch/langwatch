@@ -464,6 +464,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.versions.listVersions(input);
   }
 
+  detectedPiiBeforePayer(input: { evaluatorId: string; projectId: string }): Promise<boolean> {
+    return this.#dependencies.piiStart.detectedPiiBeforePayer(input);
+  }
+
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
   async restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },

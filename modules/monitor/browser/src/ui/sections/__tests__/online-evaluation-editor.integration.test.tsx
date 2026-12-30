@@ -4844,24 +4844,6 @@ describe("given PII detection", () => {
     expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
-  /** @scenario "A deployment with no PII model says so and Save is refused" */
-  it("says the model is not set up, how to set it up, and Save writes nothing", async () => {
-    store.piiUnavailable = {
-      reason: "PII detection runs on the LangWatch PII model, which is not set up on this server.",
-      howToEnable: "Set PII_REDACTION_MODEL_ENDPOINT to the model's address and restart LangWatch.",
-    };
-    renderNew();
-    await name("Personal data");
-    await pickEngine("pii");
-
-    const unavailable = screen.getByTestId("pii-unavailable");
-    expect(unavailable).toHaveTextContent("which is not set up on this server.");
-    expect(unavailable).toHaveTextContent("Set PII_REDACTION_MODEL_ENDPOINT");
-    await save();
-    expect(store.writes).toEqual([]);
-    expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
-  });
-
   describe("when no admin has accepted the price of PII checks", () => {
     beforeEach(() => {
       store.piiTerms = {
@@ -4987,7 +4969,7 @@ describe("given PII detection", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
   });
 
-  /** @scenario "A missing PII model is said also at the monthly maximum" */
+  /** @scenario "A PII model that cannot run is said also at the monthly maximum" */
   it("says the server has no PII model while its checks are paused", async () => {
     store.piiTerms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
     store.piiUnavailable = {
@@ -5020,6 +5002,39 @@ describe("given PII detection", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+
+  /** @scenario "PII detection older than its price is saved without the plan" */
+  it.each([
+    { one: "one from before the price", at: "2027-01-11T23:59:59.000Z", kind: "charged", saves: 1 },
+    { one: "one made since", at: "2027-01-12T00:00:00.000Z", kind: "charged", saves: 0 },
+    { one: "one without a licence", at: "2027-01-11T23:59:59.000Z", kind: "licensed", saves: 0 },
+  ])("saves $one $saves times", async ({ at, kind, saves }) => {
+    store.piiTerms = { kind, pausedUntil: null };
+    store.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        enabled: true,
+        createdAt: at,
+        checkType: "presidio/pii_detection",
+        evaluator: {
+          ...SAVED_JUDGE,
+          config: { evaluatorType: "presidio/pii_detection", settings: {} },
+          engine: null,
+        },
+      }),
+    };
+    renderEdit();
+    await name("Personal data");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(saves));
+    expect(screen.queryAllByText(/PII detection cannot run here/)).toHaveLength(1 - saves);
   });
 });
 

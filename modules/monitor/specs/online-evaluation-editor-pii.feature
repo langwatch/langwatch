@@ -122,11 +122,11 @@ Feature: PII detection in the online evaluation editor points at Data privacy
   # Where the PII model is unavailable
 
   @integration
-  Scenario: A deployment with no PII model says so and Save is refused
-    Given this deployment has no PII model set up
-    When the member picks PII detection
-    Then the body says PII detection runs on the LangWatch PII model, which is not set up on this server, and how to set it up
-    And Save says PII detection cannot run here and writes nothing
+  Scenario: PII detection older than its price is saved without the plan
+    Given a saved PII evaluation from before PII checks needed a payer, in an organization without the plan
+    When the member renames it and saves
+    Then it is saved, as the simple check answers it
+    And one made since is not saved, and neither is one on a self-hosted server without the licence
 
   @integration
   Scenario: An organization without a plan for the PII model is told to upgrade

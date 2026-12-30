@@ -1,0 +1,58 @@
+Feature: PII checks from before the price keep running on the simple check
+
+  From one moment on, a new PII evaluator or guardrail needs somebody to pay for the PII redaction
+  model (pii-checks-need-a-payer.feature). The ones an organization already had never asked for
+  that, so without a payer they run the simple check inside LangWatch, free
+  (pii-local-evaluation.feature). A saved evaluator is dated by its versions, a check that names no
+  evaluator by its online evaluation, and one that names neither by whether its organization ran
+  PII checks before. What the evaluator and the online evaluation do with the answer:
+  modules/evaluation/specs/pii-evaluator-on-model.feature and
+  modules/monitor/specs/monitor-pii-switched-on.feature.
+
+  Rule: A check is older than its price until the moment the price starts
+
+    @unit
+    Scenario: The moment the price starts holds in every time zone
+      Given a price that starts at midnight UTC
+      When checks were made that day in Amsterdam, before and after one in the morning there
+      Then the one from before is older than the price, and the one from after is new
+
+    @unit
+    Scenario: A start that is no moment, or is still to come, leaves every check as it was
+      Given a start that is mistyped, or a moment in the future
+      When the age of a check made today is asked
+      Then it is older than the price
+
+  Rule: A saved evaluator is dated by its versions
+
+    @unit
+    Scenario: An evaluator that detected PII before the price stays an older one
+      Given an evaluator with a version from before the price that detects PII
+      When a later version is saved, with PII detection or with an LLM judge
+      Then it still counts as one that detected PII before the price
+
+    @unit
+    Scenario: An evaluator that detects PII only since the price is new
+      Given an evaluator made after the price started, or one from before that was an LLM judge then
+      When it detects PII, or it is a copy of an evaluator from before
+      Then it counts as new
+
+  Rule: A check that names no evaluator is dated by its organization
+
+    @unit
+    Scenario: An organization that ran PII checks before the price is known by its use
+      Given an organization whose PII evaluators or guardrails checked a text the day before the price started
+      When it is asked whether it ran checks before the price
+      Then the answer is yes, for each of its projects
+
+    @unit
+    Scenario: An organization that ran its first PII check later is new
+      Given an organization whose first check ran on the day the price started, or that only masks traces
+      When it is asked whether it ran checks before the price
+      Then the answer is no
+
+    @unit
+    Scenario: An operator names an organization whose checks are older than the use that is kept
+      Given an organization with no use from before the price, and release_pii_checks_existing on for it
+      When it is asked whether it ran checks before the price
+      Then the answer is yes

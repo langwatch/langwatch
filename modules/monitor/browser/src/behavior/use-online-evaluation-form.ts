@@ -80,6 +80,7 @@ import { savedLabelOf } from "../model/online-evaluation-opened-draft.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import { keptConditionsIssueOf } from "../model/online-evaluation-preconditions.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
+import { ranOlderPiiDetection, runsOlderPiiChecks } from "../model/pii-older-checks.ts";
 import { piiChecksHavePrice } from "../model/pii-price-words.ts";
 import type { DraftStep } from "./langy/langy-marks.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -714,10 +715,7 @@ export function useOnlineEvaluationForm({
     endRuleKey: JSON.stringify(what.sent.endRule),
     onFailed,
   });
-  const piiUnavailable = usePiiModelUnavailability({
-    projectId,
-    enabled: judgeRunOf(judge).engine === "pii",
-  });
+  const piiUnavailable = usePiiUnavailableOnSave({ projectId, judge, origin });
   const formIssues = issuesOf({
     piiUnavailableReason: piiUnavailable?.reason,
     name,
@@ -894,6 +892,26 @@ function useVersionRunsPii({
     versions: data?.versions ?? [],
     labels: data?.labels ?? [],
   });
+}
+
+/** Why PII detection cannot be saved; an older one can be, as the simple check answers it. */
+function usePiiUnavailableOnSave({
+  projectId,
+  judge,
+  origin,
+}: {
+  projectId: string;
+  judge: JudgeDraft;
+  origin: EditOrigin | undefined;
+}): ReturnType<typeof usePiiModelUnavailability> {
+  const unavailable = usePiiModelUnavailability({
+    projectId,
+    enabled: judgeRunOf(judge).engine === "pii",
+  });
+  const isOlder = !!unavailable && ranOlderPiiDetection(origin?.monitor);
+  const read = usePiiCheckTerms({ projectId, enabled: isOlder });
+  const runsSimpleCheck = isOlder && read.status === "ready" && runsOlderPiiChecks(read.terms);
+  return runsSimpleCheck ? undefined : unavailable;
 }
 
 /**

@@ -860,6 +860,9 @@ describe("given the viewer pauses the evaluation on its details page", () => {
 });
 
 describe("given PII detection that is switched off", () => {
+  const OLDER = { createdAt: "2027-01-11T23:59:59.000Z" };
+  const NEWER = { createdAt: "2027-01-12T00:00:00.000Z" };
+
   beforeEach(() => {
     state.monitor = monitor({
       enabled: false,
@@ -967,8 +970,8 @@ describe("given PII detection that is switched off", () => {
       mode: "AS_GUARDRAIL",
       says: "Until then this guardrail checks nothing and lets everything through.",
     },
-  ])("says the server has no PII model, and what a $mode check does until then", (given) => {
-    state.monitor = { ...state.monitor, enabled: true, executionMode: given.mode };
+  ])("says what is missing, and what a $mode check does until then", (given) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: given.mode, ...NEWER };
     state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
@@ -978,8 +981,48 @@ describe("given PII detection that is switched off", () => {
   });
 
   /** @scenario "PII detection that is on says why it cannot run" */
+  it.each([
+    { mode: "ON_MESSAGE", kind: "charged", says: "Until then the free simple check runs." },
+    {
+      mode: "AS_GUARDRAIL",
+      kind: "charged",
+      says: "Until then this guardrail runs the free simple check.",
+    },
+    { mode: "ON_MESSAGE", kind: "licensed", says: "Traces until then are not checked." },
+  ])("says what an older $mode check does until then, under $kind", ({ mode, kind, says }) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: mode, ...OLDER };
+    state.terms = { kind, pausedUntil: null };
+    state.piiUnavailable = { reason: "It needs a plan.", howToEnable: "Upgrade." };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(
+      `It needs a plan. Upgrade. ${says}`,
+    );
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it("switches an older one on with the simple check", async () => {
+    state.monitor = { ...state.monitor, ...OLDER };
+    state.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    await user.click(within(dialog).getByRole("button", { name: "Use the simple check" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: true,
+    });
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
   it("says the organization needs a paid plan and to upgrade, with no price to confirm", () => {
-    state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE" };
+    state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE", ...NEWER };
     state.terms = { kind: "not_accepted", pausedUntil: null };
     state.piiUnavailable = {
       reason: "PII detection needs a paid plan.",

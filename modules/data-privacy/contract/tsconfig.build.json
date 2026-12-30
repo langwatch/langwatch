@@ -21,6 +21,9 @@
   ],
   "references": [
     {
+      "path": "../../../packages/time/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/redaction/tsconfig.build.json"
     },
     {

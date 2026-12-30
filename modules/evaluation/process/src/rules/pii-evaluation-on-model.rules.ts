@@ -10,6 +10,8 @@ import {
   type PiiEvaluationAccess,
   type PiiEvaluationFailure,
   type PiiEvaluationOnModel,
+  type PiiLocalEvaluation,
+  type PiiModelPlanRequiredError,
 } from "@langwatch/data-privacy-contract";
 import { convertTo } from "@langwatch/dataset-contract";
 import {
@@ -79,11 +81,49 @@ export function piiEvaluationResultOf({
   };
 }
 
-/** Why a model that is set up gave no answer. */
-type PiiModelFailure = Exclude<PiiEvaluationFailure, "not_configured">;
+/** The simple check's answer: its cost is zero, and what it did not look for is named. */
+export function piiEvaluationResultOfLocalAnswer({
+  answer,
+  entities,
+}: {
+  answer: PiiLocalEvaluation;
+  entities: readonly string[];
+}): SingleEvaluationResult {
+  const unchecked = `Not checked: ${answer.notLookedFor.join(", ")}.`;
+  if (answer.notLookedFor.length > 0 && answer.notLookedFor.length >= entities.length) {
+    return { status: "skipped", details: unchecked };
+  }
+  const named = answer.findings.map((finding) => `[${finding.entity_type}]`);
+  const details = [
+    ...(named.length > 0 ? [`PII detected: ${named.join(", ")}`] : []),
+    ...(answer.notLookedFor.length > 0 ? [unchecked] : []),
+  ];
+  return {
+    status: "processed",
+    score: answer.findings.length,
+    passed: answer.findings.length === 0,
+    details: details.length === 0 ? null : details.join(". "),
+    raw_response: { results: answer.findings, anonymized: answer.anonymized },
+    cost: { currency: "USD", amount: 0 },
+  };
+}
+
+/**
+ * Who the simple check stands in for the model for: `any_check` where the server has no model,
+ * `existing_check` where the organization has no payer, `no_check` otherwise.
+ */
+export function piiSimpleCheckScopeOf(
+  asked: PiiEvaluationOnModel | PiiModelPlanRequiredError,
+): "any_check" | "existing_check" | "no_check" {
+  if (!("kind" in asked)) return asked.meta.selfHosted === false ? "existing_check" : "no_check";
+  if (asked.kind === "answered") return "no_check";
+  if (asked.kind === "failed") return asked.reason === "not_configured" ? "any_check" : "no_check";
+  return asked.reason === "monthly_maximum_reached" ? "no_check" : "existing_check";
+}
 
 /** What each failure tells the reader of the evaluation. */
-const FAILURE_DETAILS: Readonly<Record<PiiModelFailure, string>> = {
+const FAILURE_DETAILS: Readonly<Record<PiiEvaluationFailure, string>> = {
+  not_configured: "the PII model is not set up on this server",
   busy: "the PII model has too many long texts waiting, try again shortly",
   breaker_open: "the PII model is unavailable, try again shortly",
   timeout: "the PII model did not answer before the evaluation deadline",
@@ -93,7 +133,7 @@ const FAILURE_DETAILS: Readonly<Record<PiiModelFailure, string>> = {
 };
 
 /** A check the model did not answer, as an error result: never a Presidio one (ADR-213). */
-export function piiEvaluationErrorOf(reason: PiiModelFailure): SingleEvaluationResult {
+export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvaluationResult {
   return {
     status: "error",
     error_type: `pii_model_${reason}`,
@@ -101,13 +141,6 @@ export function piiEvaluationErrorOf(reason: PiiModelFailure): SingleEvaluationR
     traceback: [],
   };
 }
-
-/** A check on a server with no PII model, which cannot run at all: skipped, never an error. */
-const PII_MODEL_MISSING_RESULT = {
-  status: "skipped",
-  details: "PII detection did not check this text: the PII model is not set up on this server.",
-  reason: NOT_RUN_SKIP_REASONS.piiModelNotConfigured,
-} as const satisfies CausedEvaluationResult;
 
 /** A guardrail that is not paid for: skipped with the reason, its text goes through unchecked. */
 export function piiNotPaidResultOf({ message }: { message: string }): CausedEvaluationResult {
@@ -141,9 +174,7 @@ export function piiEvaluationResultOfAnswer({
 }): SingleEvaluationResult {
   if (answer.kind === "answered") return piiEvaluationResultOf({ answer, minThreshold });
   if (answer.kind === "not_paid") return piiRefusedResultOf(answer.reason);
-  return answer.reason === "not_configured"
-    ? PII_MODEL_MISSING_RESULT
-    : piiEvaluationErrorOf(answer.reason);
+  return piiEvaluationErrorOf(answer.reason);
 }
 
 const PII_CHECKS_MAIL = "mailto:support@langwatch.ai?subject=Turn%20on%20PII%20checks";
@@ -199,15 +230,5 @@ export function piiEvaluatorAvailabilityOf(
     return { unavailable };
   }
   if (access.kind === "not_paid") return { unavailable: NOT_PAID_AVAILABILITY[access.reason] };
-  if (access.kind === "not_configured") {
-    return {
-      unavailable: {
-        reason:
-          "PII detection runs on the LangWatch PII model, which is not set up on this server.",
-        howToEnable:
-          "Set PII_REDACTION_MODEL_ENDPOINT to the model's address and restart LangWatch.",
-      },
-    };
-  }
   return {};
 }

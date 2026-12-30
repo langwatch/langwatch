@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { engineBadgeOf } from "../model/online-evaluation-results-words.ts";
+import { isOlderThanPiiPrice, type PiiCheckAge } from "../model/pii-older-checks.ts";
 import { pricedSwitchOf } from "./use-pii-price-confirm.ts";
 
 type MonitorRef = { id: string; name: string };
@@ -14,7 +15,8 @@ export function useMonitorRowActions({
 }: {
   monitorById: ReadonlyMap<
     string,
-    { id: string; name: string; enabled: boolean } & Parameters<typeof engineBadgeOf>[0]
+    { id: string; name: string; enabled: boolean } & Parameters<typeof engineBadgeOf>[0] &
+      PiiCheckAge
   >;
   /** Runs the switch at once, or after a yes to the price where it is PII detection. */
   askPrice: Parameters<typeof pricedSwitchOf>[0]["ask"];
@@ -32,7 +34,7 @@ export function useMonitorRowActions({
     const monitor = monitorById.get(monitorId);
     if (!monitor) return;
     const isPii = engineBadgeOf(monitor)?.kind === "pii";
-    pricedSwitchOf({ isPii, ask: askPrice, setEnabled })({
+    pricedSwitchOf({ isPii, isOlder: isOlderThanPiiPrice(monitor), ask: askPrice, setEnabled })({
       id: monitor.id,
       enabled: !monitor.enabled,
     });

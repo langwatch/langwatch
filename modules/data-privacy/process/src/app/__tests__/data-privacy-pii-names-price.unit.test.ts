@@ -43,9 +43,9 @@ describe("given an organization on Essential", () => {
   });
 });
 
-describe("given a PII evaluator without a payer", () => {
+describe("given a new PII evaluator without a payer", () => {
   describe("when it checks a text with a name", () => {
-    /** @scenario "A PII evaluator without a payer is refused, not checked for free" */
+    /** @scenario "A new PII evaluator without a payer is refused, not checked for free" */
     it("is told a paid plan is needed and finds nothing", async () => {
       const org = await dataPrivacyOverMemory({ paid: false });
 

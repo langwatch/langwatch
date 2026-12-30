@@ -223,9 +223,10 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @integration
     Scenario: The guardrail list says why PII detection cannot run on this server
-      Given a guardrail that detects PII, on a server with no PII model
+      Given a guardrail that detects PII, on a self-hosted server without the licence, or in an organization without the paid plan
       When a member opens the page
-      Then it says the model is not set up, how to set it up, and that such guardrails let everything through until then
+      Then it says what is missing, and that such guardrails let everything through until then
+      And on LangWatch Cloud it says that the ones older than the price run the free simple check
 
     @integration
     Scenario: The drawer asks the price by the version at the label

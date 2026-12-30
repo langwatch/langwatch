@@ -62,17 +62,22 @@ const termsOf = (kind: string, monthlyMaximumNanoUsd: number | null = 100_000_00
   data: { kind, monthlyMaximumNanoUsd, usedNanoUsd: 0, pausedUntil: null },
 });
 
-function SwitchOn() {
+function SwitchOn({ isOlder }: { isOlder: boolean }) {
   const piiPrice = usePiiPriceConfirm();
   return (
     <>
-      <button onClick={() => piiPrice.ask({ isPii: true, run: reads.run })}>Turn on</button>
+      <button onClick={() => piiPrice.ask({ isPii: true, isOlder, run: reads.run })}>
+        Turn on
+      </button>
       <PiiPriceDialog projectId="proj-1" asked={piiPrice} />
     </>
   );
 }
 
-async function turnOn({ isAdmin = false }: { isAdmin?: boolean } = {}) {
+async function turnOn({
+  isAdmin = false,
+  isOlder = false,
+}: { isAdmin?: boolean; isOlder?: boolean } = {}) {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   const host = new FakeMonitorHost({
     scope: { organizationId: "org-1" },
@@ -82,7 +87,7 @@ async function turnOn({ isAdmin = false }: { isAdmin?: boolean } = {}) {
       ...(isAdmin ? ["organization:manage"] : []),
     ]),
   });
-  renderWithMonitorHost(<SwitchOn />, host);
+  renderWithMonitorHost(<SwitchOn isOlder={isOlder} />, host);
   await user.click(screen.getByText("Turn on"));
   return Object.assign(user, { host });
 }
@@ -310,6 +315,59 @@ describe("given an organization at its monthly maximum for PII checks", () => {
     expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent(DOLLARS);
     await user.click(screen.getByRole("button", { name: "Switch on" }));
     expect(reads.run).toHaveBeenCalledExactlyOnceWith({});
+  });
+});
+
+describe("given PII detection older than its price, in an organization without a payer", () => {
+  const PRICE_NOT_ACCEPTED = {
+    reason: "PII checks are a paid feature on this plan.",
+    howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+    link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+  };
+  const NO_PLAN = {
+    reason: "PII detection needs a paid plan.",
+    howToEnable: "Upgrade your plan to use it.",
+    upgrade: true,
+  };
+  const OFFER =
+    "This one can keep using the free simple check. It uses patterns and word lists, so it misses names the model finds.";
+  const cases = [
+    { who: "a member without the plan", access: NO_PLAN, kind: "charged", isAdmin: false },
+    { who: "a member", access: PRICE_NOT_ACCEPTED, kind: "not_accepted", isAdmin: false },
+    { who: "an admin", access: PRICE_NOT_ACCEPTED, kind: "not_accepted", isAdmin: true },
+  ];
+
+  beforeEach(() => {
+    reads.detected = { data: { currency: "USD" } };
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it.each(cases)("switches it on for $who without the price", async ({ access, kind, isAdmin }) => {
+    reads.access = accessOf(access);
+    reads.terms = termsOf(kind);
+    const user = await turnOn({ isAdmin, isOlder: true });
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent(OFFER);
+    expect(within(dialog).queryByTestId("pii-switch-on") !== null).toBe(isAdmin);
+    await user.click(within(dialog).getByRole("button", { name: "Use the simple check" }));
+
+    expect(reads.run).toHaveBeenCalledExactlyOnceWith({});
+    expect(reads.accept).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it.each([
+    { where: "for a newer one", access: NO_PLAN, kind: "charged", isOlder: false },
+    { where: "without the licence", access: NO_PLAN, kind: "licensed", isOlder: true },
+    { where: "where the model answers", access: undefined, kind: "not_accepted", isOlder: true },
+  ])("does not offer it $where", async ({ access, kind, isOlder }) => {
+    reads.access = accessOf(access);
+    reads.terms = termsOf(kind);
+    await turnOn({ isOlder });
+
+    expect(await screen.findByTestId("pii-price-dialog")).not.toHaveTextContent(OFFER);
+    expect(screen.queryByTestId("pii-use-simple-check")).toBeNull();
   });
 });
 

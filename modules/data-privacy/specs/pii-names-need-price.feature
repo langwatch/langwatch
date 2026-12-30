@@ -19,8 +19,8 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       And no span is marked as not fully checked
 
     @integration
-    Scenario: A PII evaluator without a payer is refused, not checked for free
-      Given an organization on a free plan with a PII evaluator that looks for names
+    Scenario: A new PII evaluator without a payer is refused, not checked for free
+      Given an organization on a free plan with a PII evaluator made after checks needed a payer, that looks for names
       When the evaluator checks a text with a name
       Then the answer is that a paid plan is needed, with no finding
       And the model is not called

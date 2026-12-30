@@ -1,0 +1,227 @@
+/**
+ * PII checks from before they needed a payer, as the evaluation runs them without one.
+ * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
+ */
+import { PII_CHECK_REFUSAL_TEXTS, PII_CHECKS_PAYER_SINCE } from "@langwatch/data-privacy-contract";
+import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
+import { type EvaluatorApi, piiEntitySwitchesOf } from "@langwatch/evaluator-contract";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+
+import type { RunEvaluationParams } from "../evaluation-execution.service.ts";
+import {
+  DATA,
+  executionOver,
+  PII,
+  PROJECT_ID,
+  UNPAID,
+} from "./evaluation-execution.pii-on-model.fixture.ts";
+
+const START = Temporal.Instant.from(PII_CHECKS_PAYER_SINCE);
+const BEFORE = START.subtract({ hours: 1 });
+const AFTER = START.add({ hours: 1 });
+
+const detectedPiiBeforePayer: EvaluatorApi["detectedPiiBeforePayer"] = async ({ evaluatorId }) =>
+  evaluatorId === "evaluator-older";
+
+const FREE_PLAN = { paid: false };
+const DOORS: readonly { door: string; as: Partial<RunEvaluationParams> }[] = [
+  { door: "a direct call", as: {} },
+  { door: "the guardrails API", as: { isGuardrail: true } },
+  { door: "the gateway", as: { guardrailDirection: "request" } },
+];
+const SIMPLE_ANSWER = {
+  status: "processed",
+  score: 2,
+  passed: false,
+  details: "PII detected: [PHONE_NUMBER], [EMAIL_ADDRESS]",
+  cost: { currency: "USD", amount: 0 },
+};
+
+/** Only these entities asked for; a switch left out would be on. */
+const only = (...asked: string[]) => ({
+  ...Object.fromEntries(Object.keys(piiEntitySwitchesOf(undefined)).map((name) => [name, false])),
+  ...Object.fromEntries(asked.map((name) => [name, true])),
+});
+
+type Organization = Parameters<typeof executionOver>[0];
+
+async function check({
+  organization,
+  as = {},
+  text = DATA,
+  settings = {},
+}: {
+  organization: Organization;
+  as?: Partial<RunEvaluationParams>;
+  text?: Record<string, unknown>;
+  settings?: Record<string, unknown>;
+}) {
+  const run = await executionOver({ detectedPiiBeforePayer, ...organization });
+  const answer = run.service.executeForData({
+    projectId: PROJECT_ID,
+    evaluatorType: PII,
+    data: { type: "default", data: text },
+    settings,
+    ...as,
+  });
+  return { run, answer };
+}
+
+describe.each([
+  { payer: "on the free plan", organization: FREE_PLAN },
+  { payer: "with a price that is not accepted", organization: UNPAID },
+])("given an organization $payer", ({ organization }) => {
+  describe.each(DOORS)("when $door checks a text", ({ as }) => {
+    /** @scenario "An older PII check without a payer is answered by the simple check" */
+    it("answers an evaluator from before the price with the simple check", async () => {
+      const { run, answer } = await check({
+        organization,
+        as: { ...as, evaluatorId: "evaluator-older" },
+      });
+
+      await expect(answer).resolves.toMatchObject(SIMPLE_ANSWER);
+      expect(run.modelCalls()).toEqual([]);
+      expect(run.langevalsCalls).toEqual([]);
+      expect(await run.priced()).toEqual([]);
+    });
+
+    /** @scenario "An older PII check without a payer is answered by the simple check" */
+    it("answers a check without an evaluator where the organization ran some before", async () => {
+      const { answer } = await check({
+        organization: { ...organization, checkedAt: [BEFORE.toString()] },
+        as,
+      });
+
+      await expect(answer).resolves.toMatchObject(SIMPLE_ANSWER);
+    });
+
+    it("refuses a new evaluator there all the same", async () => {
+      const { run, answer } = await check({
+        organization: { ...organization, checkedAt: [BEFORE.toString()] },
+        as: { ...as, evaluatorId: "evaluator-new" },
+      });
+      const outcome = await answer.catch((error: unknown) => error);
+
+      expect(outcome).not.toMatchObject({ status: "processed" });
+      expect(run.modelCalls()).toEqual([]);
+    });
+  });
+
+  /** @scenario "An online evaluation without a saved evaluator is dated by itself" */
+  it("dates an online evaluation without an evaluator by when it was made", async () => {
+    const monitorMade = (at: Temporal.Instant): Partial<RunEvaluationParams> => ({
+      isGuardrail: true,
+      monitor: {
+        id: "monitor-1",
+        isGuardrail: true,
+        isThreadLevel: false,
+        createdAt: at.epochMilliseconds,
+      },
+    });
+
+    const older = await check({ organization, as: monitorMade(BEFORE) });
+    const later = await check({ organization, as: monitorMade(AFTER) });
+
+    await expect(older.answer).resolves.toMatchObject(SIMPLE_ANSWER);
+    await expect(later.answer).resolves.toMatchObject({ status: "skipped" });
+  });
+
+  /** @scenario "A check whose age cannot be read is checked, not let through" */
+  it("answers with the simple check when the evaluator cannot be read", async () => {
+    const { answer } = await check({
+      organization: {
+        ...organization,
+        detectedPiiBeforePayer: async () => {
+          throw new Error("the store is down");
+        },
+      },
+      as: { isGuardrail: true, evaluatorId: "evaluator-new" },
+    });
+
+    await expect(answer).resolves.toMatchObject(SIMPLE_ANSWER);
+  });
+
+  /** @scenario "A check whose age cannot be read is checked, not let through" */
+  it("answers with the simple check when the organization's use cannot be read", async () => {
+    const run = await executionOver(organization);
+    run.privacy.ranPiiChecksBeforePayer = async () => {
+      throw new Error("the store is down");
+    };
+
+    const result = await run.service.executeForData({
+      projectId: PROJECT_ID,
+      evaluatorType: PII,
+      data: { type: "default", data: DATA },
+      isGuardrail: true,
+    });
+
+    expect(result).toMatchObject(SIMPLE_ANSWER);
+  });
+
+  /** @scenario "The simple check names what it did not look for" */
+  it.each([
+    {
+      asked: "one it knows and one it does not",
+      entities: only("email_address", "date_time"),
+      result: {
+        status: "processed",
+        passed: false,
+        details: "PII detected: [EMAIL_ADDRESS]. Not checked: DATE_TIME.",
+      },
+    },
+    {
+      asked: "only one it does not know",
+      entities: only("date_time"),
+      result: { status: "skipped", details: "Not checked: DATE_TIME." },
+    },
+  ])("names what was not checked, asked for $asked", async ({ entities, result }) => {
+    const { answer } = await check({
+      organization,
+      as: { evaluatorId: "evaluator-older" },
+      settings: { entities },
+    });
+
+    await expect(answer).resolves.toMatchObject(result);
+  });
+});
+
+describe("given a PII evaluator from before the price", () => {
+  const as = { evaluatorId: "evaluator-older", isGuardrail: true };
+
+  /** @scenario "Paying and the monthly maximum are not changed by a check's age" */
+  it("is answered by the model when the organization pays", async () => {
+    const { run, answer } = await check({ organization: { accepted: true }, as });
+
+    await expect(answer).resolves.toMatchObject({ status: "processed", score: 2 });
+    expect(run.modelCalls()).toHaveLength(1);
+  });
+
+  /** @scenario "Paying and the monthly maximum are not changed by a check's age" */
+  it("is skipped at the monthly maximum", async () => {
+    const { answer } = await check({ organization: { accepted: true, checksUsedUsd: 100 }, as });
+
+    await expect(answer).resolves.toMatchObject({
+      status: "skipped",
+      reason: EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+      details: PII_CHECK_REFUSAL_TEXTS.monthly_maximum_reached,
+    });
+  });
+
+  /** @scenario "Paying and the monthly maximum are not changed by a check's age" */
+  it("ends in error when the model fails", async () => {
+    const { answer } = await check({ organization: { failures: ["refused", "refused"] }, as });
+
+    await expect(answer).resolves.toMatchObject({ status: "error" });
+  });
+
+  /** @scenario "Paying and the monthly maximum are not changed by a check's age" */
+  it("is skipped on a server that has the model and no licence", async () => {
+    const { answer } = await check({ organization: { selfHosted: true, paid: false }, as });
+
+    await expect(answer).resolves.toMatchObject({
+      status: "skipped",
+      details: "PII detection needs an Enterprise licence.",
+    });
+  });
+});

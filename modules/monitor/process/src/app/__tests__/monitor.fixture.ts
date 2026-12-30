@@ -120,6 +120,13 @@ export class FakeMonitorEvaluators {
     });
   }
 
+  /** The evaluators that detected PII before that had a price; none unless a test says so. */
+  readonly detectedPii = new Set<string>();
+
+  async detectedPiiBeforePayer({ evaluatorId }: { evaluatorId: string }): Promise<boolean> {
+    return this.detectedPii.has(evaluatorId);
+  }
+
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
     this.archived.push(input);
 
@@ -234,6 +241,7 @@ export function createMonitorTestApp(
           findById: (scope) => evaluators.findById(scope),
           findByIdWithFields: (scope) => evaluators.findByIdWithFields(scope),
           atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
+          detectedPiiBeforePayer: (scope) => evaluators.detectedPiiBeforePayer(scope),
           archive: (scope) => evaluators.archive(scope),
           copy: (copy) => replication.copy(copy),
         }),

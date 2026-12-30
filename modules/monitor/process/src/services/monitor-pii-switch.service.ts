@@ -1,5 +1,6 @@
 import {
   type DataPrivacyApi,
+  isBeforePiiChecksPayer,
   PiiChecksPriceAdminOnlyError,
   PiiModelPlanRequiredError,
 } from "@langwatch/data-privacy-contract";
@@ -18,7 +19,7 @@ import { runsPiiDetection, savesPiiDetectionNext } from "../rules/monitor-pii.ru
 
 type Deps = Readonly<{
   repository: Pick<MonitorRepository, "findById">;
-  evaluators: Pick<EvaluatorApi, "getById" | "atLabelOrLatest">;
+  evaluators: Pick<EvaluatorApi, "getById" | "atLabelOrLatest" | "detectedPiiBeforePayer">;
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess" | "getPiiCheckTerms">;
 }>;
 
@@ -26,9 +27,12 @@ type Judged = Pick<Monitor, "checkType" | "evaluatorLabel"> & {
   evaluator?: Evaluator | null | undefined;
 };
 
+/** An evaluation that already ran PII detection, with the evaluator it runs once it is on. */
+type Existing = Pick<Monitor, "createdAt"> & { evaluator?: { id: string } | null | undefined };
+
 /**
  * PII detection is paid, so a write that switches it on needs the paid plan or the licence and an
- * accepted price. The app accepts the price before it writes.
+ * accepted price, but for an evaluation older than the price: without a payer it runs for free.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 export class MonitorPiiSwitchService {
@@ -48,7 +52,7 @@ export class MonitorPiiSwitchService {
     if (!input.enabled) return;
     const monitor = await this.deps.repository.findById(input);
     if (!monitor || monitor.enabled || !(await this.runsPii(monitor))) return;
-    await this.switchOn(input);
+    await this.switchOn({ projectId: input.projectId, existing: monitor });
   }
 
   /** A save of PII detection that is on already switches nothing on. */
@@ -73,7 +77,10 @@ export class MonitorPiiSwitchService {
     const isPii =
       savesPiiDetectionNext({ input, existing, isLatestPii }) ||
       (await this.runsPii({ checkType, evaluator, evaluatorLabel }));
-    if (isPii) await this.switchOn(input);
+    if (!isPii) return;
+    const { createdAt } = existing;
+    const ranPii = await this.runsPii(existing);
+    await this.switchOn({ projectId, ...(ranPii && { existing: { createdAt, evaluator } }) });
   }
 
   /** Decided on the row the publish writes over, so its write is refused once that changed. */
@@ -85,8 +92,21 @@ export class MonitorPiiSwitchService {
     existing: Monitor | undefined;
   }): Promise<void> {
     if (!input.enabled || !runsPiiDetection(input)) return;
-    if (existing?.enabled && runsPiiDetection(existing)) return;
-    await this.switchOn(input);
+    const ranPii = existing !== undefined && runsPiiDetection(existing);
+    if (ranPii && existing.enabled) return;
+    await this.switchOn({ projectId: input.projectId, ...(ranPii && { existing }) });
+  }
+
+  private async isOlderThanPrice({
+    projectId,
+    existing: { createdAt, evaluator },
+  }: {
+    projectId: string;
+    existing: Existing;
+  }): Promise<boolean> {
+    if (!isBeforePiiChecksPayer({ at: createdAt.getTime() })) return false;
+    if (!evaluator) return true;
+    return this.deps.evaluators.detectedPiiBeforePayer({ projectId, evaluatorId: evaluator.id });
   }
 
   /** By the version its label points at; without a label the evaluator is its latest version. */
@@ -102,8 +122,17 @@ export class MonitorPiiSwitchService {
    * Access that cannot be read, or a server with no PII model, lets the switch through: the run
    * asks again, and charges nothing without them.
    */
-  private async switchOn({ projectId }: { projectId: string }): Promise<void> {
+  private async switchOn({
+    projectId,
+    existing,
+  }: {
+    projectId: string;
+    existing?: Existing;
+  }): Promise<void> {
     const access = await this.deps.privacy.getPiiEvaluationAccess({ projectId });
+    const isUnpaid =
+      access.kind === "not_paid" || (access.kind === "plan_required" && !access.selfHosted);
+    if (isUnpaid && existing && (await this.isOlderThanPrice({ projectId, existing }))) return;
     if (access.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: access.selfHosted });
     }

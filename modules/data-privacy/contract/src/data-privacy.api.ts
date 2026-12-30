@@ -340,6 +340,11 @@ export interface DataPrivacyApi {
    * model's own limit.
    */
   evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation>;
+  /**
+   * Whether the project's organization already ran PII evaluators or guardrails when they started
+   * to need a payer: what a check that names no saved evaluator is judged by.
+   */
+  ranPiiChecksBeforePayer(input: { projectId: string }): Promise<boolean>;
   /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
   /**

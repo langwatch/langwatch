@@ -46,7 +46,53 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the model answers the check
       And the call is recorded at price zero
 
-  Rule: A check with no payer is skipped
+  Rule: A check from before the price keeps running without a payer, on the simple check
+
+    Which checks those are is data-privacy's answer
+    (modules/data-privacy/specs/pii-existing-checks-keep-running.feature). The simple check is the
+    one inside LangWatch (modules/data-privacy/specs/pii-local-evaluation.feature).
+
+    @unit
+    Scenario: An older PII check without a payer is answered by the simple check
+      Given an organization on the free plan, or one with a plan whose price is not accepted
+      And a saved PII evaluator from before the price, or a PII check that names no evaluator in an organization that ran some before
+      When an evaluation, a guardrail or a direct call checks a text with an email address
+      Then the email address is found and the check does not pass, at no cost
+      And the model is not called and nothing is charged
+
+    @unit
+    Scenario: An online evaluation without a saved evaluator is dated by itself
+      Given an organization without a payer and an online evaluation that names no saved evaluator
+      When it checks a text
+      Then the simple check answers when the online evaluation is from before the price
+      And one made later is refused
+
+    @unit
+    Scenario: A check whose age cannot be read is checked, not let through
+      Given an organization without a payer, and an evaluator or a use that cannot be read
+      When a guardrail checks a text with an email address
+      Then the simple check answers and the guardrail does not pass
+
+    @unit
+    Scenario: The simple check names what it did not look for
+      Given an older PII check without a payer
+      When it asks for something the simple check does not know, or a name in a script it has no list for
+      Then the result says what was not checked
+      And it is skipped, not passed, when nothing it asks for could be looked for
+
+    @unit
+    Scenario: Paying and the monthly maximum are not changed by a check's age
+      Given an older PII evaluator
+      When its organization pays, or reached its monthly maximum, or the model fails
+      Then the model answers, the check is skipped with that reason, or it ends in error, as for a new one
+
+    @unit
+    Scenario: A queued PII evaluation names its evaluator and its own age
+      Given an online evaluation that runs a saved PII evaluator
+      When its queued run is executed
+      Then the run names the evaluator, and when the online evaluation was made
+
+  Rule: A new check with no payer is skipped
 
     Who pays is data-privacy's answer (modules/data-privacy/specs/pii-checks-need-a-payer.feature).
 
@@ -280,11 +326,11 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the skip carries its own reason, and a backfill counts the trace as not judged
 
     @unit
-    Scenario: An online PII evaluation on a deployment without the model is skipped, not failed
-      Given a deployment that names no PII model, with or without the licence
-      When an online PII evaluation runs on a trace
-      Then it is skipped, saying the PII model is not set up, and it never counts as an error
-      And a backfill can still judge that trace once the model is there
+    Scenario: A PII check on a deployment without the model is answered by the simple check
+      Given a self-hosted deployment that names no PII model, with or without the licence
+      When an online PII evaluation or a guardrail checks a text, a new one too
+      Then the simple check answers it, at no cost and never as an error
+      And the picker offers the PII evaluator
 
     @unit
     Scenario: A failed check ends the evaluation in error status
@@ -303,16 +349,9 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
     judge outage does not block the caller's traffic. A PII check whose model failed has not read the
-    text, so letting it through would leak exactly what the guardrail is there to stop. One that
-    cannot run at all is skipped instead: a price that was never accepted, or a model that was never
-    set up, must not stop the caller's traffic.
-
-    @integration
-    Scenario: A PII guardrail on a deployment without the model lets text through
-      Given a self-hosted deployment that names no PII model, with or without the licence
-      When the guardrails API or the gateway checks a text with PII detection
-      Then the answer is skipped with passed true, with the editor flag on or off
-      And the details say the PII model is not set up on this server
+    text, so letting it through would leak exactly what the guardrail is there to stop. A new one
+    that cannot run at all is skipped instead: a price that was never accepted must not stop the
+    caller's traffic.
 
     @integration
     Scenario: A PII guardrail whose model fails still blocks
@@ -322,7 +361,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @integration
     Scenario: A PII guardrail that is not paid for lets text through
-      Given an organization without the paid plan or the licence, or whose PII checks have no payer
+      Given a new PII guardrail of an organization without the paid plan or the licence, or whose PII checks have no payer
       When the guardrails API or the gateway checks a text with PII detection
       Then the answer is skipped with passed true, with the editor flag on or off
       And the details say what PII detection needs

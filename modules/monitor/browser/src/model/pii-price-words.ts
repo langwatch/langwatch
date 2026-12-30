@@ -21,6 +21,17 @@ const CHECKS_NOTHING = {
     "Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
 };
 
+const RUNS_SIMPLE_CHECK = {
+  traces: "Until then the free simple check runs.",
+  guardrail: "Until then this guardrail runs the free simple check.",
+  guardrails:
+    "Until then guardrails from before the price run the free simple check. Newer ones check nothing and let everything through, also those that fail closed.",
+};
+
+/** What the simple check does, where a member is offered it instead of the price. */
+export const PII_SIMPLE_CHECK_OFFER =
+  "This one can keep using the free simple check. It uses patterns and word lists, so it misses names the model finds.";
+
 /** An amount counted in dollars, in the currency its price is quoted in. */
 function amountOf({ nanoUsd, currency }: { nanoUsd: number; currency: Currency }): string {
   const rate = currency === "EUR" ? GROWTH_USAGE_EUR_PER_USD : 1;
@@ -73,11 +84,15 @@ export function piiPausedTextOf({
 export function piiCannotRunTextOf({
   unavailable: { reason, howToEnable },
   checks,
+  runsSimpleCheck,
 }: {
   unavailable: EvaluatorUnavailability;
   checks: keyof typeof CHECKS_NOTHING;
+  /** Whether the ones older than the price go on with the simple check. */
+  runsSimpleCheck: boolean;
 }): string {
-  return `${reason} ${howToEnable} ${CHECKS_NOTHING[checks]}`;
+  const until = runsSimpleCheck ? RUNS_SIMPLE_CHECK : CHECKS_NOTHING;
+  return `${reason} ${howToEnable} ${until[checks]}`;
 }
 
 /** A guardrail that is off, or PII detection that is on and that its price or maximum stops. */

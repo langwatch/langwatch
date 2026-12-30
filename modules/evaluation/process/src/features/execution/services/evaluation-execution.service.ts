@@ -93,7 +93,10 @@ export interface EvaluationExecutionDeps {
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
   judges: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
-  privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
+  privacy: Pick<
+    DataPrivacyApi,
+    "evaluatePiiOnModel" | "evaluatePiiLocally" | "ranPiiChecksBeforePayer"
+  >;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The project's normal evaluator model, asked where no decision model can answer. */
@@ -484,7 +487,10 @@ export class EvaluationExecutionService {
       return this.deps.comparisons.run({ ...run, evaluatorType: builtInType, isQueued });
     }
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
-    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
+    if (builtInType === PII_DETECTION_EVALUATOR) {
+      const { evaluatorId, monitor } = params;
+      return this.piiModel.run({ ...run, guardrail, evaluatorId, monitor });
+    }
     if (isExactCheckType(builtInType)) {
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };
       return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });

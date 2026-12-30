@@ -62,7 +62,10 @@ type Planned<T> = T & { matchPlan?: MonitorMatchPlan | null | undefined };
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
-  evaluators: Pick<EvaluatorApi, "getById" | "findById" | "findByIdWithFields" | "atLabelOrLatest">;
+  evaluators: Pick<
+    EvaluatorApi,
+    "getById" | "findById" | "findByIdWithFields" | "atLabelOrLatest" | "detectedPiiBeforePayer"
+  >;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   users: Pick<UserApi, "getProfiles">;
   /** Whether the project's plan or licence includes paid PII detection. */
