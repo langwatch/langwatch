@@ -17,6 +17,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { OpsApi } from "@langwatch/ops-contract";
 import { isHeldTenantFailed } from "@langwatch/system-migrations";
+import { giveClockBack, moveClockOn } from "@langwatch/test-harness/test-clock";
 import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -44,8 +45,6 @@ import {
   ledgerStatuses,
 } from "./worker-online-evaluations-move.fixture.ts";
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 const ENGINE_LEFT_REASONS: readonly string[] = EVALUATOR_ENGINE_MOVE_LEFT_REASONS;
 
 /** A RAGAS check keeps its id, which LangWatch answers itself: there is no move to report. */
@@ -64,7 +63,6 @@ describe.skipIf(!liveStoresConfigured)(
     let worker: IsolatedLiveWorker | undefined;
     let seeded: Awaited<ReturnType<typeof seedPreviousRelease>>;
     let first: Awaited<ReturnType<typeof runBothSteps>>;
-    let lastPassAt = 0;
 
     beforeAll(async () => {
       worker = await bootIsolatedLiveWorker({
@@ -80,11 +78,11 @@ describe.skipIf(!liveStoresConfigured)(
         application: worker.application,
         organizationId: seeded.organizationId,
       });
-      lastPassAt = Date.now();
     }, 600_000);
 
     afterAll(async () => {
       await worker?.close();
+      giveClockBack();
     });
 
     describe("when an operator runs both online evaluation move steps", () => {
@@ -171,7 +169,6 @@ describe.skipIf(!liveStoresConfigured)(
         const before = await monitors();
 
         const second = await runBothSteps({ application, organizationId: seeded.organizationId });
-        lastPassAt = Date.now();
         const recomputed = await application
           .service(MonitorApi)
           .moveToQueries({ organizationId: seeded.organizationId, dryRun: false });
@@ -257,7 +254,7 @@ describe.skipIf(!liveStoresConfigured)(
         await application
           .service(LicensingApi)
           .validateAndStoreLicense({ organizationId, licenseKey: enterpriseLicence() });
-        await sleep(Math.max(0, lastPassAt + LICENCE_ANSWER_KEPT_MS - Date.now()));
+        moveClockOn({ ms: LICENCE_ANSWER_KEPT_MS });
         const after = await runBothSteps({ application, organizationId });
         const evaluatorRecord = await tenantRecord({
           application,
