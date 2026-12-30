@@ -205,29 +205,19 @@ describe("a check whose model is on Azure", () => {
       expect([...asked, ...compared]).toEqual([]);
     });
 
-    /** @scenario "A check that also needs an embeddings model goes to langevals only with one on Azure" */
+    /** @scenario "Answer relevancy on an Azure model is judged in the app" */
     it.each([
-      { saved: "none", embeddings: {}, isSent: false },
-      {
-        saved: "an OpenAI one",
-        embeddings: { embeddings_model: "openai/text-embedding-3-small" },
-        isSent: false,
-      },
-      {
-        saved: "an Azure one",
-        embeddings: { embeddings_model: "azure/text-embedding-3-small" },
-        isSent: true,
-      },
-    ])("sends answer relevancy with $saved saved: $isSent", async ({ embeddings, isSent }) => {
+      { saved: "none", embeddings: {} },
+      { saved: "one on Azure", embeddings: { embeddings_model: "azure/text-embedding-3-small" } },
+    ])("keeps answer relevancy with embeddings model $saved in the app", async ({ embeddings }) => {
       const evaluatorType = "ragas/response_relevancy";
       for (const model of [{ model: MODEL }, {}]) {
         const { run, langevals, asked } = setup();
 
         await run({ evaluatorType, settings: { ...model, ...embeddings } }).catch(() => undefined);
 
-        const settings = { model: MODEL, ...embeddings };
-        expect(langevals.map((sent) => sent.settings)).toEqual(isSent ? [settings] : []);
-        expect(asked).toHaveLength(isSent ? 0 : 1);
+        expect(langevals).toEqual([]);
+        expect(asked).toHaveLength(1);
       }
     });
 
@@ -258,16 +248,11 @@ describe("a check whose model is on Azure", () => {
     ])("drops /openai and /openai/v1 from %s", async (resource) => {
       for (const ending of ["/openai", "/openai/", "/openai/v1", "/openai/v1/"]) {
         const base = `${resource}${ending}`;
-        const { run, langevals } = setup({
-          env: { X_LITELLM_api_base: base, X_LITELLM_EMBEDDINGS_api_base: base },
-        });
+        const { run, langevals } = setup({ env: { X_LITELLM_api_base: base } });
 
         await run();
 
-        expect(langevals[0]?.env).toEqual({
-          X_LITELLM_api_base: resource,
-          X_LITELLM_EMBEDDINGS_api_base: resource,
-        });
+        expect(langevals[0]?.env).toEqual({ X_LITELLM_api_base: resource });
       }
     });
 

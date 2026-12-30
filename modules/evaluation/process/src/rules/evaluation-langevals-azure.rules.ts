@@ -38,8 +38,8 @@ const ASKING_TYPES: ReadonlySet<string> = new Set([
   "langevals/off_topic",
   "langevals/query_resolution",
 ]);
-/** It also asks an embeddings model there, by default OpenAI's on the server's own key. */
-const EMBEDDING_CHECK = "ragas/response_relevancy";
+/** Its embeddings fail there with the installed langchain-openai, so the app judges it. */
+const NOT_ANSWERED = "ragas/response_relevancy";
 
 /** The hosts of Azure's own resources, as the gateway's azure_endpoint.go lists them. */
 const AZURE_RESOURCE_HOSTS = [
@@ -69,13 +69,6 @@ function isPlainJudge({ settings, engine, traceMedia = {} }: LangevalsAzureCheck
   return isPromptOnly(saved) && !prompt.includes("{%");
 }
 
-/** Whether every embeddings model langevals would ask for the check is on Azure as well. */
-function hasItsEmbeddings({ evaluatorType, settings }: LangevalsAzureCheck): boolean {
-  if (evaluatorType !== EMBEDDING_CHECK) return true;
-  const model = settings?.embeddings_model;
-  return typeof model === "string" && model.startsWith("azure/");
-}
-
 /** Whether the check's model is on Azure and langevals can answer it as it did before. */
 export function isLangevalsAzureCheck(check: LangevalsAzureCheck): boolean {
   const { evaluatorType, settings } = check;
@@ -85,7 +78,7 @@ export function isLangevalsAzureCheck(check: LangevalsAzureCheck): boolean {
   if (isDecisionModelId(model)) return false;
   if (Object.keys(pickJudgeOptions(settings)).length > 0) return false;
   if (isLlmJudgeEvaluator(evaluatorType)) return isPlainJudge(check);
-  if (!hasItsEmbeddings(check)) return false;
+  if (evaluatorType === NOT_ANSWERED) return false;
   return evaluatorType.startsWith("ragas/") || ASKING_TYPES.has(evaluatorType);
 }
 
@@ -102,13 +95,9 @@ function azureResourceOf(address: string): string {
  * address saved with /openai or /openai/v1 is cut to its resource, as in the app. Not a gateway's.
  */
 export function langevalsAzureEnvOf(env: Readonly<Record<string, string>>): Record<string, string> {
-  const sent = { ...env };
-  for (const prefix of ["X_LITELLM_", "X_LITELLM_EMBEDDINGS_"]) {
-    const address = env[`${prefix}api_base`];
-    if (!address || env[`${prefix}use_azure_gateway`]) continue;
-    sent[`${prefix}api_base`] = azureResourceOf(address);
-  }
-  return sent;
+  const address = env.X_LITELLM_api_base;
+  if (!address || env.X_LITELLM_use_azure_gateway) return { ...env };
+  return { ...env, X_LITELLM_api_base: azureResourceOf(address) };
 }
 
 /** The settings langevals is sent: it knows no messages, and only its own comparison prompt. */

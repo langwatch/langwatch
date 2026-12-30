@@ -35,7 +35,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   Scenario: A check on an Azure model is still answered by langevals
     Given a project with release_online_evaluations_editor off
     And a check whose model is on Azure, behind a gateway with its own API version and headers
-    When an LLM judge, a comparison, a RAGAS check or a retired check of langevals runs
+    When an LLM judge, a comparison, a RAGAS check but answer relevancy, or a retired check runs
     Then langevals is asked with the check's own type, data and settings, and the provider's settings
     And no judge is asked in the app
 
@@ -54,10 +54,10 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     But a judge that reads the expected output is asked through judgeStructured
 
   @unit
-  Scenario: A check that also needs an embeddings model goes to langevals only with one on Azure
+  Scenario: Answer relevancy on an Azure model is judged in the app
     Given an answer relevancy check on an Azure model, saved or the project's own
-    When it runs with no embeddings model, one of another provider, or one on Azure
-    Then only the one with its embeddings on Azure goes to langevals
+    When it runs with no embeddings model, or one on Azure
+    Then its judge is asked through judgeStructured and langevals is never called
 
   @unit
   Scenario: A sentiment check never runs on langevals under its own type
