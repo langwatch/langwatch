@@ -251,12 +251,12 @@ function normalizeTextBlock(obj: Record<string, unknown>, seen: WeakSet<object>)
 /** Walks every property, normalizing in place. */
 function normalizeChatObject(obj: Record<string, unknown>, seen: WeakSet<object>): unknown {
   const out: Record<string, unknown> = {};
-  const isChatMessage = typeof obj.role === "string";
+  const holdsText = typeof obj.role === "string" || obj.type === "text";
   for (const [k, v] of Object.entries(obj)) {
-    // A chat message's content is user/model text, so a JSON-looking string
-    // must stay text. Structured AI responses commonly use this shape and
-    // are intentionally displayed as JSON in the trace output.
-    const keepVerbatim = isChatMessage && k === "content" && typeof v === "string";
+    // A chat message's or a GenAI text part's content is user/model text, so a
+    // JSON-looking string must stay text: structured AI responses use this shape
+    // and are intentionally displayed as JSON in the trace output.
+    const keepVerbatim = holdsText && k === "content" && typeof v === "string";
     out[k] = keepVerbatim ? v : normalizeChatPayload(v, seen);
   }
 

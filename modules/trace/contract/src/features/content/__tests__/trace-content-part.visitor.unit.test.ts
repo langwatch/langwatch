@@ -127,6 +127,52 @@ describe("visitContentPart", () => {
     });
   });
 
+  describe("given an OpenTelemetry GenAI blob part", () => {
+    /** @scenario A GenAI blob part carries its bytes in its content */
+    it("reads the bytes out of its content, with the media type deciding the kind", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: "application/pdf",
+          content: PNG_B64,
+        }),
+      ).toEqual({
+        branch: "media",
+        type: "document",
+        source: { type: "data", value: PNG_B64, mimeType: "application/pdf" },
+      });
+    });
+
+    /** @scenario A GenAI blob part carries its bytes in its content */
+    it.each([
+      { mimeType: "image/png", modality: "image", expected: "image" },
+      { mimeType: "audio/wav", modality: "audio", expected: "audio" },
+    ])("resolves $mimeType to a $expected part", ({ mimeType, modality, expected }) => {
+      expect(
+        decode({ type: "blob", modality, mime_type: mimeType, content: PNG_B64 }),
+      ).toMatchObject({ branch: "media", type: expected });
+    });
+  });
+
+  describe("given an OpenTelemetry GenAI uri part", () => {
+    /** @scenario A GenAI uri part keeps its hosted URL */
+    it("keeps the hosted URL as the source", () => {
+      expect(
+        decode({
+          type: "uri",
+          modality: "image",
+          mime_type: "image/png",
+          uri: "https://cdn.example/i.png",
+        }),
+      ).toEqual({
+        branch: "media",
+        type: "image",
+        source: { type: "url", value: "https://cdn.example/i.png", mimeType: "image/png" },
+      });
+    });
+  });
+
   describe("given a data URL that carries a file name parameter", () => {
     describe("when the part is decoded", () => {
       /**

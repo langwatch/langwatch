@@ -242,6 +242,31 @@ Feature: Trace media blob extraction at the ingestion edge
     When the span is ingested through the collector
     Then the staged part references "/api/files/{projectId}/{id}" with no inline base64 data
 
+  # The OpenTelemetry GenAI message parts. AI SDK 7 (`@ai-sdk/otel`) and other
+  # GenAI instrumentation send media as {type:"blob", modality, mime_type, content}
+  # or, for a hosted file, {type:"uri", modality, mime_type, uri}. The media type
+  # decides the kind, since AI SDK 7 names a PDF's modality "image".
+
+  @unit
+  Scenario: A GenAI blob part carries its bytes in its content
+    Given a content part {type:"blob", modality:"image", mime_type:"application/pdf", content:"<base64>"}
+    When the content-part decoder reads it
+    Then it resolves to a document part with inline data of media type "application/pdf"
+    And a blob part of media type "image/png" or "audio/wav" resolves to an image or an audio part
+
+  @unit
+  Scenario: A GenAI uri part keeps its hosted URL
+    Given a content part {type:"uri", modality:"image", mime_type:"image/png", uri:"https://example.com/a.png"}
+    When the content-part decoder reads it
+    Then it resolves to an image part sourced from that URL
+
+  @integration
+  Scenario: A GenAI blob part inside an AI SDK 7 span input is externalized before staging
+    Given an OTLP span whose "gen_ai.input.messages" attribute carries a
+      {type:"blob", modality:"audio", mime_type:"audio/wav", content:"<base64>"} part
+    When the span is ingested through the collector
+    Then the staged part references "/api/files/{projectId}/{id}" with no inline base64 data
+
   # ===========================================================================
   # Track 2 — dedup and cost
   # ===========================================================================

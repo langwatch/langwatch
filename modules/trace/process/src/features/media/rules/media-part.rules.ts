@@ -79,8 +79,8 @@ export function rewriteMediaPart({
   mediaType: string;
 }): unknown {
   const source = { type: "url", value: reference, mimeType: mediaType };
-  // A Gemini `inline_data` part keeps its bytes in its own carrier key, so it rewrites to the
-  // canonical media shape, which drops the carrier.
+  // A Gemini `inline_data` or GenAI `blob` part keeps its bytes outside `source`, so it rewrites
+  // to the canonical media shape, which drops them.
   return isInlineDataCarrier(part)
     ? { type: partType, source }
     : { ...(part as Record<string, unknown>), source };

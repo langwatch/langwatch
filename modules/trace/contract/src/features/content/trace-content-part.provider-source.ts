@@ -71,6 +71,27 @@ export function convertInlineDataToMediaPart(
   };
 }
 
+/** The GenAI semconv part types that carry media, and the field each one keeps it in. */
+const SEMCONV_MEDIA_PARTS = {
+  blob: { sourceType: "data", field: "content" },
+  uri: { sourceType: "url", field: "uri" },
+} as const;
+
+/** The OpenTelemetry GenAI `blob` and `uri` parts; the media type decides the kind. */
+function convertSemConvPartToMediaPart(o: Record<string, unknown>): NormalizedMediaPart | null {
+  if (o.type !== "blob" && o.type !== "uri") return null;
+  const { sourceType, field } = SEMCONV_MEDIA_PARTS[o.type];
+  const value = o[field];
+  if (typeof value !== "string") return null;
+
+  const mimeType = typeof o.mime_type === "string" ? o.mime_type.toLowerCase() : undefined;
+  const modality = typeof o.modality === "string" ? `${o.modality}/` : "";
+  return {
+    type: mediaKindForMimeType(mimeType || modality),
+    source: mimeType ? { type: sourceType, value, mimeType } : { type: sourceType, value },
+  };
+}
+
 function toMediaPart(o: Record<string, unknown>): NormalizedMediaPart | null {
   const type = o.type;
   const isMediaType =
@@ -79,14 +100,15 @@ function toMediaPart(o: Record<string, unknown>): NormalizedMediaPart | null {
     const source = normalizeContentSource(o.source);
     return source ? { type, source } : null;
   }
-  return convertInlineDataToMediaPart(o);
+  return convertSemConvPartToMediaPart(o) ?? convertInlineDataToMediaPart(o);
 }
 
+/** A part whose bytes sit outside `source` (Gemini `inline_data`, GenAI `blob`). */
 export function isInlineDataCarrier(part: unknown): boolean {
   const o = parseRecord(part);
   if (!o) return false;
 
-  return o.inline_data !== undefined || o.inlineData !== undefined;
+  return o.inline_data !== undefined || o.inlineData !== undefined || o.type === "blob";
 }
 
 export { toMediaPart };

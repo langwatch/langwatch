@@ -39,6 +39,27 @@ describe("FallbackCanonicaliserService", () => {
     });
   });
 
+  describe("when an AI SDK 7 step span names its operation", () => {
+    it("types the step as a chain, not a model call", () => {
+      const ctx = createExtractorContext({ [ATTR_KEYS.GEN_AI_OPERATION_NAME]: "agent_step" });
+
+      extractor.apply(ctx);
+
+      expect(ctx.out[ATTR_KEYS.SPAN_TYPE]).toBe("chain");
+    });
+
+    it("keeps an embeddings span a model call, so its model and cost stay", () => {
+      const ctx = createExtractorContext({
+        [ATTR_KEYS.GEN_AI_OPERATION_NAME]: "embeddings",
+        [ATTR_KEYS.GEN_AI_REQUEST_MODEL]: "text-embedding-3-small",
+      });
+
+      extractor.apply(ctx);
+
+      expect(ctx.out[ATTR_KEYS.SPAN_TYPE]).toBe("llm");
+    });
+  });
+
   describe("when no span type set and agent indicators present", () => {
     it("infers agent from gen_ai.agent.name presence", () => {
       const ctx = createExtractorContext({

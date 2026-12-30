@@ -321,6 +321,44 @@ describe("TraceSpanMediaExtractionService.extractFromSpan", () => {
     });
   });
 
+  describe("given a GenAI blob part inside an AI SDK 7 span input", () => {
+    /** @scenario "A GenAI blob part inside an AI SDK 7 span input is externalized before staging" */
+    it("references a stored object with no inline base64 data", async () => {
+      const { service } = fakeStore();
+      const messages = [
+        {
+          role: "user",
+          parts: [
+            { type: "text", content: "What is said in this recording?" },
+            {
+              type: "blob",
+              modality: "audio",
+              mime_type: "audio/wav",
+              content: "UklGRiQAAABXQVZF",
+            },
+          ],
+        },
+      ];
+      const span = baseSpan([
+        { key: "gen_ai.input.messages", value: { stringValue: JSON.stringify(messages) } },
+      ]);
+      const command = baseCommand(span);
+
+      const result = await maybeExtractSpanMedia({
+        data: command,
+        deps: baseDeps({ store: service }),
+        logger: silentLogger(),
+      });
+
+      const rewritten = result.span.attributes[0]!.value.stringValue!;
+      expect(rewritten).not.toContain("UklGRiQAAABXQVZF");
+      expect(JSON.parse(rewritten)[0].parts[1]).toMatchObject({
+        type: "audio",
+        source: { type: "url", value: expect.stringMatching(/^\/api\/files\/project-1\//) },
+      });
+    });
+  });
+
   describe("given a recording another trace already stored", () => {
     /** @scenario "The same recording on two traces is stored once" */
     it("resolves to the same stored object with no second write and links both traces", async () => {

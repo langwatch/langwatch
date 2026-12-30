@@ -4,12 +4,16 @@ import { ATTR_KEYS } from "./attributeKeys.ts";
 import type { AttributeCanonicaliser, ExtractorContext } from "./canonicalAttributes.ts";
 import { extractErrorInfo, inferSpanTypeIfAbsent } from "./canonicalExtraction.ts";
 
-/** OTel GenAI `gen_ai.operation.name` values that are not a model call. */
-const OPERATION_TO_SPAN_TYPE: Record<string, "agent" | "tool"> = {
+/**
+ * OTel GenAI `gen_ai.operation.name` values that are not a model call. AI SDK 7 sends
+ * `agent_step` for the step that wraps one model call and its tools.
+ */
+const OPERATION_TO_SPAN_TYPE: Record<string, "agent" | "tool" | "chain"> = {
   invoke_agent: "agent",
   create_agent: "agent",
   execute_tool: "tool",
   tool: "tool",
+  agent_step: "chain",
 };
 
 export class FallbackCanonicaliserService implements AttributeCanonicaliser {
