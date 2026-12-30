@@ -219,3 +219,31 @@ describe("accumulateSpanTokens choosing calls or reports", () => {
     });
   });
 });
+
+describe("accumulateSpanTokens when only one side splits out cached tokens", () => {
+  // The chat span counts 400 fresh input tokens and 600 cached; the agent span says 1,000 input.
+  const chat = {
+    span: span({
+      id: "chat",
+      report: false,
+      input: 400,
+      output: 10,
+      attributes: { "gen_ai.usage.cache_read.input_tokens": 600 },
+    }),
+    cost: 0.002,
+  };
+  const agent = { span: span({ id: "agent", report: true, input: 1000, output: 10 }), cost: 0.004 };
+
+  /** @scenario "The total does not depend on the order spans arrive in" */
+  it("counts cached tokens in the choice and ends the same in either order", () => {
+    for (const order of [
+      [chat, agent],
+      [agent, chat],
+    ]) {
+      const state = foldAll(order);
+      expect(state.totalPromptTokenCount).toBe(400);
+      expect(state.totalCost).toBe(0.002);
+      expect(state.attributes["langwatch.reserved.cache_read_tokens"]).toBe("600");
+    }
+  });
+});

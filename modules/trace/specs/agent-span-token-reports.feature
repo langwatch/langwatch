@@ -9,7 +9,7 @@ Feature: A trace counts its model calls' tokens and cost once, whatever framewor
   #
   # An `invoke_agent` span with usage is a report: it restates calls. The trace keeps two
   # running sums, one over model calls and one over reports, and counts one side whole:
-  # the reports only when they hold more input plus output tokens, else the calls. Tokens
+  # the reports only when they hold more tokens (input, output and cached), else the calls. Tokens
   # and cost always come from the same side, since a report's cost is priced at one model
   # over summed tokens. Sums only grow and adding commutes, so the total does not depend on
   # the order spans arrive in. A cost the framework sent on a report counts when it wins.
@@ -30,6 +30,8 @@ Feature: A trace counts its model calls' tokens and cost once, whatever framewor
   #     usage the report covers lands in the report's model; log usage beyond it is missing.
   #   - Braided trace totals and the per-span token charts (`spans.metrics.*_tokens`) still
   #     add up every span, as before.
+  #   - A log that follows an older worker's spans, in a trace with an agent report, does not
+  #     keep what that worker added to the total (it needs a deploy, a report and log usage).
   #   - Traces stored before this change keep the totals they were stored with.
   #
   # Implementation:

@@ -756,8 +756,11 @@ function buildSpanModelPartitionJoin(spanTimeFilter: string): string {
   const names = metrics.map(([name]) => name);
   // A trace counts one side whole: reports only when they hold more tokens than the calls,
   // so each bucket takes that side's usage (agent-span-token-reports.feature).
-  const reportsWin =
-    "TraceReportPromptTokens + TraceReportCompletionTokens > TraceCallPromptTokens + TraceCallCompletionTokens";
+  const sideTokens = ["PromptTokens", "CompletionTokens", "CacheReadTokens", "CacheWriteTokens"];
+  // The cache sums are nullable: a side with no spans sums to NULL, read here as 0.
+  const sideSum = (side: string) =>
+    sideTokens.map((name) => `coalesce(Trace${side}${name}, 0)`).join(" + ");
+  const reportsWin = `${sideSum("Report")} > ${sideSum("Call")}`;
   const bucketSums = (name: string) =>
     `sumIf(Span${name}, NOT SpanIsReport) AS BucketCall${name}, ` +
     `sumIf(Span${name}, SpanIsReport) AS BucketReport${name}`;

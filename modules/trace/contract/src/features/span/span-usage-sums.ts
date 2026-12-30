@@ -89,7 +89,9 @@ export function readCacheSums(
 
 /** The side the trace counts: reports only when they hold more tokens; a tie counts the calls. */
 function winner(calls: UsageSums, reports: UsageSums): UsageSums {
-  const tokens = (sums: UsageSums) => sums.promptTokens + sums.completionTokens;
+  // Cached tokens count too: one side may split them out of its input count.
+  const tokens = (sums: UsageSums) =>
+    sums.promptTokens + sums.completionTokens + sums.cacheReadTokens + sums.cacheCreationTokens;
   return tokens(reports) > tokens(calls) ? reports : calls;
 }
 
@@ -135,7 +137,8 @@ export function foldUsageSums({
   }
 
   for (const [metric, key] of CACHE_KEYS) {
-    if (next[metric] > 0) written[key] = String(next[metric]);
+    // Written when present too, so a sum can go back to 0 when the counted side changes.
+    if (next[metric] > 0 || attributes[key] !== void 0) written[key] = String(next[metric]);
   }
 
   return { totals: next, attributes: written };
