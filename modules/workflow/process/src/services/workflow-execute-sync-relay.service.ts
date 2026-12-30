@@ -1,4 +1,5 @@
 import { createLogger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
 import {
   isWorkflowRunnerStarting,
   WORKFLOW_RUNNER_STARTING_RETRY_AFTER_MS,
@@ -13,8 +14,8 @@ import {
 
 const logger = createLogger("langwatch:workflows:execute-sync-relay");
 
-/** A queued turn has no one to try it again, so it waits for a starting runner: 6 × 30 s. */
-const RUNNER_STARTING_RETRIES = 6;
+/** A queued turn has no one to try it again, so it waits up to three minutes for the runner. */
+const RUNNER_STARTING_PATIENCE_MS = 180_000;
 
 type Wait = (ms: number) => Promise<void>;
 
@@ -28,6 +29,7 @@ export class WorkflowExecuteSyncRelayService {
     runtime: WorkflowNlpRuntime;
     turnCeilingMs: number;
     wait?: Wait | undefined;
+    now?: (() => number) | undefined;
   }): WorkflowExecuteSyncRelayService {
     return new WorkflowExecuteSyncRelayService(options);
   }
@@ -37,6 +39,7 @@ export class WorkflowExecuteSyncRelayService {
       runtime: WorkflowNlpRuntime;
       turnCeilingMs: number;
       wait?: Wait | undefined;
+      now?: (() => number) | undefined;
     },
   ) {}
 
@@ -84,7 +87,9 @@ export class WorkflowExecuteSyncRelayService {
         signal,
         timeoutMs: this.options.turnCeilingMs,
       });
-    for (let retry = 0; retry < RUNNER_STARTING_RETRIES; retry += 1) {
+    const now = this.options.now ?? (() => nowInstant().epochMilliseconds);
+    const deadline = now() + RUNNER_STARTING_PATIENCE_MS;
+    while (now() + WORKFLOW_RUNNER_STARTING_RETRY_AFTER_MS <= deadline) {
       try {
         return await dispatch();
       } catch (error) {

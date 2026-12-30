@@ -1267,7 +1267,9 @@ describe("given a placement in an organization's private endpoint network", () =
         config: ORDERED,
         reads: [
           ...deployedIn(["sg-1"]).slice(0, 2),
-          ...Array.from({ length: 200 }, () => ({ Configuration: { ...READY, State: "Pending" } })),
+          ...Array.from({ length: 200 }, () => ({
+            Configuration: { ...READY, LastUpdateStatus: "InProgress" },
+          })),
         ],
       });
 
@@ -1275,6 +1277,27 @@ describe("given a placement in an organization's private endpoint network", () =
         subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
       ).rejects.toMatchObject({ code: "workflow_runner_starting" });
       expect(clock.ms).toBeLessThan(20_000);
+    });
+  });
+
+  describe("when a run comes back while its function's network move is still landing", () => {
+    /** @scenario "An organization's function that already ran waits as long as a plain one" */
+    it("answers that the runner is still starting after the usual wait", async () => {
+      const landing = {
+        Code: { ImageUri: ORDERED.imageUri },
+        Configuration: {
+          ...READY,
+          Environment: { Variables: buildStudioLambdaEnvironment(ORDERED) },
+          VpcConfig: { ...READY.VpcConfig, SecurityGroupIds: PLACEMENT.securityGroupIds },
+          LastUpdateStatus: "InProgress",
+        },
+        Tags: { ImageOrder: "1700000200" },
+      };
+      const { subject } = resolver({ config: ORDERED, reads: [landing] });
+
+      await expect(
+        subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
+      ).rejects.toMatchObject({ code: "workflow_runner_starting" });
     });
   });
 

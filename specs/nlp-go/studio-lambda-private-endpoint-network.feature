@@ -147,6 +147,7 @@ Feature: A project's function joins its organization's private endpoint network
     When a configuration update makes it wait before it answers
     Then it gets the usual wait, not the short one
     And the short wait applies only right after a create or a network move
+    And a run that comes back while a move is still landing answers that the runner is still starting
 
   @unit
   Scenario: A queued online evaluation that meets a starting runner is tried again
@@ -166,7 +167,7 @@ Feature: A project's function joins its organization's private endpoint network
     Given a project's workflow runner is still starting
     When a scenario or agent test run sends its turn to the project's workflow
     Then the turn waits for the runner and answers once it is up
-    And after three minutes it answers that the runner is still starting
+    And after three minutes, counting the time of each try, it answers that the runner is still starting
 
   @unit @integration
   Scenario: A Studio run that meets a starting runner tells the person to try again

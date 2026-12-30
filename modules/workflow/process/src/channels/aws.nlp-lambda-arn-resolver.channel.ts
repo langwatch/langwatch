@@ -45,7 +45,8 @@ const READY_POLL_INTERVAL_MS = 500;
 /** Under the 20 s an open Studio tab waits for its first event; then the run answers "starting". */
 const NEW_NETWORK_READY_DEADLINE_MS = 15_000;
 
-type Patience = "usual" | "new_network";
+/** `organization`: the usual wait, ending in "still starting" so a queued caller tries again. */
+type Patience = "usual" | "organization" | "new_network";
 
 export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
   static create(options: {
@@ -114,7 +115,8 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
   private patienceFor(input: { placement: NlpLambdaPlacement; fresh: boolean }): Patience {
     const shared = this.options.config.securityGroupIds;
     const beyond = input.placement.securityGroupIds.some((group) => !shared.includes(group));
-    return input.fresh && beyond ? "new_network" : "usual";
+    if (!beyond) return "usual";
+    return input.fresh ? "new_network" : "organization";
   }
 
   private ownImage(): { imageUri: string; imageOrder: number | undefined } {
@@ -588,6 +590,8 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       await wait(Math.min(READY_POLL_INTERVAL_MS, left));
     }
 
+    // A move that is still landing reads as an update in progress on the next run.
+    if (patience === "organization") throw new WorkflowRunnerStartingError();
     throw new Error(`The studio Lambda ${functionName} was still not ready after the poll window.`);
   }
 }

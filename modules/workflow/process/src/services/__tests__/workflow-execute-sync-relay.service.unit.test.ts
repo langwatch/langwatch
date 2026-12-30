@@ -24,11 +24,13 @@ function engineAnswer() {
   };
 }
 
-function relayOver({ startingFor }: { startingFor: number }) {
+function relayOver({ startingFor, dispatchMs = 0 }: { startingFor: number; dispatchMs?: number }) {
   const waits: number[] = [];
+  const clock = { ms: 0 };
   let calls = 0;
   const dispatch: WorkflowNlpRuntime["dispatch"] = () => {
     calls += 1;
+    clock.ms += dispatchMs;
     if (calls <= startingFor) return Promise.reject(new WorkflowRunnerStartingError());
     return Promise.resolve(engineAnswer());
   };
@@ -37,10 +39,12 @@ function relayOver({ startingFor }: { startingFor: number }) {
     turnCeilingMs: 900_000,
     wait: (ms) => {
       waits.push(ms);
+      clock.ms += ms;
       return Promise.resolve();
     },
+    now: () => clock.ms,
   });
-  return { relay, waits, calls: () => calls };
+  return { relay, waits, clock, calls: () => calls };
 }
 
 describe("given a scenario turn whose project's runner is still starting", () => {
@@ -65,6 +69,15 @@ describe("given a scenario turn whose project's runner is still starting", () =>
       relay.relay({ projectId: "project_1", event: EVENT, signal: new AbortController().signal }),
     ).rejects.toMatchObject({ code: "workflow_runner_starting" });
     expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(180_000);
+  });
+
+  it("counts the time each refused dispatch takes towards the three minutes", async () => {
+    const { relay, clock } = relayOver({ startingFor: 1_000, dispatchMs: 15_000 });
+
+    await expect(
+      relay.relay({ projectId: "project_1", event: EVENT, signal: new AbortController().signal }),
+    ).rejects.toMatchObject({ code: "workflow_runner_starting" });
+    expect(clock.ms).toBeLessThanOrEqual(180_000 + 15_000);
   });
 
   it("stops waiting when the child goes away", async () => {
