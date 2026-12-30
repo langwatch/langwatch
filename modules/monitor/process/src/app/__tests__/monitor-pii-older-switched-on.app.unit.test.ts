@@ -10,7 +10,7 @@ import {
 } from "@langwatch/data-privacy-contract";
 import type { Monitor } from "@langwatch/monitor-contract";
 import { Temporal, toDate } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 import { monitorRow } from "../../services/__tests__/monitor-move.fixture.ts";
@@ -26,8 +26,25 @@ const JUDGE_TYPE = "langevals/llm_boolean";
 const TARGET = { id: "monitor-1", projectId: PROJECT_ID };
 const START = Temporal.Instant.from(PII_CHECKS_PAYER_SINCE);
 const BEFORE = toDate(START.subtract({ hours: 1 }));
+const AFTER = toDate(START.add({ hours: 1 }));
 const NO_PLAN: PiiEvaluationAccess = { kind: "plan_required", selfHosted: false };
 const PLAN_REQUIRED = { code: "pii_model_plan_required" };
+
+/** `later` was made once the price began, the others before. */
+class DatedEvaluators extends FakeMonitorEvaluators {
+  override async getById(input: { id: string; projectId: string }) {
+    const createdAt = input.id === "later" ? AFTER : BEFORE;
+    return { ...(await super.getById(input)), createdAt };
+  }
+}
+
+// Writes happen once the price began, whatever day the test runs.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: AFTER });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** One stored evaluation that is off, older than the price unless the case says otherwise. */
 async function storedOff({
@@ -41,9 +58,10 @@ async function storedOff({
   access?: PiiEvaluationAccess;
   terms?: PiiCheckTerms["terms"];
 } = {}) {
-  const evaluators = new FakeMonitorEvaluators(["pii", "judge"], {
+  const evaluators = new DatedEvaluators(["pii", "judge", "later"], {
     pii: { evaluatorType: PII_TYPE, settings: {} },
     judge: { evaluatorType: JUDGE_TYPE, settings: { prompt: "Polite?" } },
+    later: { evaluatorType: PII_TYPE, settings: {} },
   });
   if (detectedPii) evaluators.detectedPii.add("pii");
   const stored = monitorRow({
@@ -52,6 +70,7 @@ async function storedOff({
     evaluatorId: "pii",
     enabled: false,
     createdAt: BEFORE,
+    evaluatorSince: null,
     ...row,
   });
   const { evaluatorId } = stored;
@@ -147,6 +166,32 @@ describe("given PII detection from before its price that is off", () => {
   });
 });
 
+describe("given older PII detection with no saved evaluator that is off", () => {
+  /** @scenario "Older PII detection that gets its evaluator by an edit stays older" */
+  it("goes on after an edit gave it an evaluator", async () => {
+    const { app, isOn } = await storedOff({ row: { evaluatorId: null } });
+    await app.update({ ...SAVE, name: "Renamed", evaluatorId: "later", enabled: false });
+    const { evaluatorId, evaluatorSince } = await app.getById(TARGET);
+    expect({ evaluatorId, evaluatorSince }).toEqual({ evaluatorId: "later", evaluatorSince: null });
+
+    // The memory store joins no evaluator to a saved row, so the row is seeded as saved.
+    const edited = await storedOff({ row: { evaluatorId, evaluatorSince } });
+    await edited.app.toggle({ ...TARGET, enabled: true });
+
+    expect(await isOn()).toBe(false);
+    expect(await edited.isOn()).toBe(true);
+  });
+
+  /** @scenario "Older PII detection that gets its evaluator by an edit stays older" */
+  it("goes on by the edit that gives it one", async () => {
+    const { app, isOn } = await storedOff({ row: { evaluatorId: null } });
+
+    await app.update({ ...SAVE, evaluatorId: "later" });
+
+    expect(await isOn()).toBe(true);
+  });
+});
+
 describe("given an evaluation that is off and that the simple check does not answer", () => {
   /** @scenario "PII detection that is newer than its price is not switched on without a payer" */
   it.each([
@@ -164,6 +209,51 @@ describe("given an evaluation that is off and that the simple check does not ans
     const { app, isOn } = await storedOff({ row: { checkType: JUDGE_TYPE, evaluatorId: "judge" } });
 
     await expect(app.update(SAVE)).rejects.toMatchObject(PLAN_REQUIRED);
+    expect(await isOn()).toBe(false);
+  });
+
+  /** @scenario "An LLM judge that became PII detection while it was off is not older" */
+  it.each([
+    { what: "keeps no evaluator", evaluatorId: undefined },
+    { what: "gets one", evaluatorId: "later" },
+  ])("refuses an older judge turned into it while off that $what", async ({ evaluatorId }) => {
+    const { app, isOn } = await storedOff({ row: { checkType: JUDGE_TYPE, evaluatorId: null } });
+    await app.update({ ...SAVE, evaluatorId, enabled: false });
+
+    await expect(app.toggle({ ...TARGET, enabled: true })).rejects.toMatchObject(PLAN_REQUIRED);
+    expect(await isOn()).toBe(false);
+  });
+
+  /** @scenario "An LLM judge that became PII detection while it was off is not older" */
+  it("refuses an older judge its experiment published as PII detection while off", async () => {
+    const { app, isOn } = await storedOff({
+      row: { checkType: JUDGE_TYPE, evaluatorId: null, experimentId: "experiment-1" },
+    });
+    await app.upsertForExperiment({
+      projectId: PROJECT_ID,
+      experimentId: "experiment-1",
+      name: "Personal data",
+      checkType: PII_TYPE,
+      slug: "personal-data",
+      preconditions: [],
+      parameters: {},
+      mappings: {},
+      sample: 1,
+      enabled: false,
+      executionMode: "ON_MESSAGE",
+    });
+
+    await expect(app.toggle({ ...TARGET, enabled: true })).rejects.toMatchObject(PLAN_REQUIRED);
+    expect(await isOn()).toBe(false);
+  });
+
+  /** @scenario "PII detection that is newer than its price is not switched on without a payer" */
+  it("refuses an older one moved to an evaluator from after the price", async () => {
+    const { app, isOn } = await storedOff();
+
+    await expect(app.update({ ...SAVE, evaluatorId: "later" })).rejects.toMatchObject(
+      PLAN_REQUIRED,
+    );
     expect(await isOn()).toBe(false);
   });
 

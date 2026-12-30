@@ -13,6 +13,8 @@ const SKIP_REASON_WORDS: ReadonlyMap<string, string> = new Map([
   ["nothing_to_judge", "nothing to judge"],
   ["classifier_input_too_large", "too long to judge"],
   ["guardrail_stream_chunk", "only part of a streamed reply"],
+  // Its stored text names the settings page by its path, where the page shows a button.
+  ["pii_price_not_accepted", "an organization admin has to accept the price of PII checks"],
   [EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON, "the monthly maximum for PII checks is reached"],
   [EVALUATION_PII_MODEL_MISSING_SKIP_REASON, "the PII model is not set up on this server"],
 ]);

@@ -35,11 +35,11 @@ export type EvaluationPiiModelDeps = {
   telemetry?: Pick<EvaluationExecutionMetricsService, "record"> | undefined;
 };
 
-/** What a check is dated by: its saved evaluator, else its monitor, else its organization. */
+/** What a check is dated by: its online evaluation, else its evaluator, else its organization. */
 type DatedCheck = {
   projectId: string;
   evaluatorId: string | null | undefined;
-  monitor: Pick<EvaluationMonitorReference, "createdAt"> | undefined;
+  piiDatedAt: number | undefined;
 };
 
 /**
@@ -63,7 +63,7 @@ export class EvaluationPiiModelService {
     signal,
     guardrail,
     evaluatorId,
-    monitor,
+    piiDatedAt,
     droppedCategories,
     onlineEvaluation,
   }: {
@@ -76,13 +76,14 @@ export class EvaluationPiiModelService {
     guardrail: boolean;
     /** What tells whether the check is older than its price; without both, its organization. */
     evaluatorId?: string | null | undefined;
-    monitor?: Pick<EvaluationMonitorReference, "createdAt"> | undefined;
+    piiDatedAt?: EvaluationMonitorReference["piiDatedAt"];
     droppedCategories: readonly string[];
     /** The online evaluation the check's spend row names (ADR-275). */
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     const call = { projectId, data, settings, idempotencyKey, signal, guardrail, onlineEvaluation };
-    const result = await this.#check({ ...call, evaluatorId, monitor }).catch((error: unknown) => {
+    const dated = { evaluatorId, piiDatedAt };
+    const result = await this.#check({ ...call, ...dated }).catch((error: unknown) => {
       if (guardrail && error instanceof PiiModelPlanRequiredError) return piiNotPaidResultOf(error);
       throw error;
     });
@@ -105,7 +106,7 @@ export class EvaluationPiiModelService {
     signal,
     guardrail,
     evaluatorId,
-    monitor,
+    piiDatedAt,
     onlineEvaluation,
   }: {
     projectId: string;
@@ -139,8 +140,9 @@ export class EvaluationPiiModelService {
     const simple = piiSimpleCheckScopeOf(asked);
     const result =
       simple === "any_check" ||
-      (simple === "existing_check" && (await this.#isExisting({ projectId, evaluatorId, monitor })))
-        ? await this.#checkSimply({ projectId, text, entities })
+      (simple === "existing_check" &&
+        (await this.#isExisting({ projectId, evaluatorId, piiDatedAt })))
+        ? await this.#checkSimply({ projectId, text, entities, guardrail })
         : modelResultOf({ asked, minThreshold });
     this.deps.telemetry?.record({
       evaluatorType: PII_DETECTION_EVALUATOR,
@@ -154,23 +156,24 @@ export class EvaluationPiiModelService {
     projectId,
     text,
     entities,
+    guardrail,
   }: {
     projectId: string;
     text: string;
     entities: string[];
+    guardrail: boolean;
   }): Promise<SingleEvaluationResult> {
     const answer = await this.deps.privacy.evaluatePiiLocally({ projectId, text, entities });
-    return piiEvaluationResultOfLocalAnswer({ answer, entities });
+    return piiEvaluationResultOfLocalAnswer({ answer, entities, guardrail });
   }
 
   /** Whether the check is older than its price; one that cannot be read keeps being checked. */
-  async #isExisting({ projectId, evaluatorId, monitor }: DatedCheck): Promise<boolean> {
+  async #isExisting({ projectId, evaluatorId, piiDatedAt }: DatedCheck): Promise<boolean> {
     try {
+      if (piiDatedAt !== undefined) return isBeforePiiChecksPayer({ at: piiDatedAt });
       if (evaluatorId) {
         return await this.deps.evaluators.detectedPiiBeforePayer({ projectId, evaluatorId });
       }
-      if (monitor?.createdAt !== undefined)
-        return isBeforePiiChecksPayer({ at: monitor.createdAt });
       return await this.deps.privacy.ranPiiChecksBeforePayer({ projectId });
     } catch (error) {
       logger.warn(

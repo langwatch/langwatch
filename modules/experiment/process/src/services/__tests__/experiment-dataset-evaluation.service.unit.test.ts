@@ -149,18 +149,21 @@ describe("given a dataset evaluation names an experiment by slug", () => {
 describe("given a monitor with a saved evaluator", () => {
   /** @scenario "A dataset evaluation names the saved PII evaluator it runs, so its age is known" */
   it.each([
-    ["presidio/pii_detection", "evaluator-1"],
-    ["langevals/exact_match", undefined],
-  ])("runs %s with the evaluator id %s", async (checkType, evaluatorId) => {
-    const monitor = { id: "monitor-1", checkType, parameters: {}, evaluatorId: "evaluator-1" };
+    ["presidio/pii_detection", { evaluatorId: "evaluator-1", piiDatedAt: 1 }],
+    ["langevals/exact_match", { evaluatorId: undefined, piiDatedAt: undefined }],
+  ])("runs %s with %o", async (checkType, named) => {
+    const saved = { evaluatorId: "evaluator-1", piiDatedAt: 1 };
+    const monitor = { id: "monitor-1", checkType, parameters: {}, ...saved };
     const { service, calls } = datasetEvaluation({
       findMonitorBySlug: async () => monitor as EvaluationMonitorSummary,
     });
 
     await service.evaluate({ ...INPUT, data: { ...INPUT.data, expected_output: "b" } });
 
-    const run = Object.fromEntries(calls).runEvaluator as { evaluatorId?: string };
-    expect(run.evaluatorId).toBe(evaluatorId);
+    const { evaluatorId, piiDatedAt } = Object.fromEntries(calls).runEvaluator as Partial<
+      typeof saved
+    >;
+    expect({ evaluatorId, piiDatedAt }).toEqual(named);
   });
 });
 

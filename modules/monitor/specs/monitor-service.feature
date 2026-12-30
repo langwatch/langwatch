@@ -213,6 +213,7 @@ Feature: Monitor service boundary
     When a member moves it to another evaluator
     Then it holds the time of the move
     And renaming it, or saving it with the same evaluator, keeps that time
+    And one without an evaluator holds the time it was turned into another check instead
 
   @unit
   Scenario: A system-created evaluation a member repurposes is billed

@@ -1385,6 +1385,7 @@ async function runAndReport({
       settings,
       ...(runEvaluatorId ? { evaluatorId: runEvaluatorId } : {}),
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
+      piiDatedAt: monitor?.piiDatedAt,
       verdictEngine: saved.verdictEngine ?? null,
       ...(isGuardrail ? { isGuardrail: true } : {}),
       ...(isGuardrail && monitor

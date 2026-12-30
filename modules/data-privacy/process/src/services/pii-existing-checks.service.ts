@@ -39,12 +39,12 @@ export class PiiExistingChecksService {
     const until = piiChecksPayerSince();
     if (!Number.isFinite(until)) return true;
     const { organizationId } = await this.deps.scopes.getScopeFacts({ projectId });
-    const { characters } = await this.deps.usage.sumCheckCharacters({
+    const { evaluatorCharacters, guardrailCharacters } = await this.deps.usage.sumCheckCharacters({
       organizationId,
       since: 0,
       until,
     });
-    if (characters > 0) return true;
+    if (evaluatorCharacters + guardrailCharacters > 0) return true;
     const named = await this.deps.featureFlags.resolveEnabledState(PII_CHECKS_EXISTING_FLAG, {
       kind: "organization",
       organizationId,

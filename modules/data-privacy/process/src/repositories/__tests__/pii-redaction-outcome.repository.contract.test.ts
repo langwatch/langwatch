@@ -221,13 +221,17 @@ function contractCases(backend: Backend): void {
       const range = { since: day(20), until: day(22) };
       await expect(
         repository.sumCheckCharacters({ organizationId: acme, ...range }),
-      ).resolves.toEqual({ characters: 1_234, guardrailCharacters: 200 });
+      ).resolves.toEqual({
+        characters: 1_234,
+        evaluatorCharacters: 1_000,
+        guardrailCharacters: 200,
+      });
       await expect(
         repository.sumCheckCharacters({
           organizationId: backend.organization("initech"),
           ...range,
         }),
-      ).resolves.toEqual({ characters: 0, guardrailCharacters: 0 });
+      ).resolves.toEqual({ characters: 0, evaluatorCharacters: 0, guardrailCharacters: 0 });
     });
   });
 

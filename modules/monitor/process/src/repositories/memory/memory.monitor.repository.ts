@@ -573,6 +573,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      evaluatorSince?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -585,6 +586,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       sample: input.sample,
       enabled: input.enabled,
       executionMode: input.executionMode,
+      ...markColumnsOf(input),
       ...clearedWhenSwitched(input.enabled),
     };
 

@@ -972,6 +972,45 @@ describe("given PII detection that is switched off", () => {
     );
   });
 
+  /** @scenario "PII detection that is on and checks nothing says so in its status" */
+  it.each([
+    {
+      what: "a new one with no price accepted",
+      made: NEWER,
+      kind: "not_accepted",
+      says: "Not checking",
+    },
+    {
+      what: "an older one, on the simple check",
+      made: OLDER,
+      kind: "not_accepted",
+      says: "Active",
+    },
+    { what: "one past the maximum", made: OLDER, kind: "charged", says: "Not checking" },
+  ])("says $says of $what, with the switch still there", async ({ made, kind, says }) => {
+    const isPriced = kind === "charged";
+    state.monitor = { ...state.monitor, enabled: true, ...made };
+    state.terms = { kind, pausedUntil: isPriced ? Date.UTC(2027, 1, 1) : null };
+    if (!isPriced) {
+      state.piiUnavailable = {
+        reason: "The price is not accepted.",
+        howToEnable: "Accept it.",
+        link: { label: "Data privacy", href: "/settings/data-privacy" },
+      };
+    }
+    const grants = new Set(["evaluations:view", "evaluations:manage"]);
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ grants }));
+
+    const status = within(screen.getByTestId("monitor-details-status"));
+    expect(status.getByText(says)).toBeInTheDocument();
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(status.getByRole("checkbox"));
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: false,
+    });
+  });
+
   /** @scenario "PII detection that is on with no accepted price offers the price again" */
   it("says nothing of a wait where the model runs before the price is accepted", () => {
     state.monitor = { ...state.monitor, enabled: true, ...OLDER };
@@ -983,10 +1022,10 @@ describe("given PII detection that is switched off", () => {
 
   /** @scenario "PII checks paused at the monthly maximum say until when" */
   it.each([
-    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    { mode: "ON_MESSAGE", says: "Until then, traces aren't checked." },
     {
       mode: "AS_GUARDRAIL",
-      says: "Until then this guardrail checks nothing and lets everything through.",
+      says: "Until then, this guardrail checks nothing and lets everything through.",
     },
   ])("says when a $mode check starts again and what happens until then", ({ mode, says }) => {
     state.monitor = { ...state.monitor, enabled: true, executionMode: mode };
@@ -1012,10 +1051,10 @@ describe("given PII detection that is switched off", () => {
 
   /** @scenario "PII detection that is on says why it cannot run" */
   it.each([
-    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    { mode: "ON_MESSAGE", says: "Until then, traces aren't checked." },
     {
       mode: "AS_GUARDRAIL",
-      says: "Until then this guardrail checks nothing and lets everything through.",
+      says: "Until then, this guardrail checks nothing and lets everything through.",
     },
   ])("says what is missing, and what a $mode check does until then", (given) => {
     state.monitor = { ...state.monitor, enabled: true, executionMode: given.mode, ...NEWER };
@@ -1034,7 +1073,7 @@ describe("given PII detection that is switched off", () => {
     {
       mode: "ON_MESSAGE",
       kind: "licensed",
-      says: "It needs a plan. Upgrade. Traces until then are not checked.",
+      says: "It needs a plan. Upgrade. Until then, traces aren't checked.",
     },
   ])(
     "says what an older $mode check does without the model, under $kind",
@@ -1070,7 +1109,7 @@ describe("given PII detection that is switched off", () => {
 
   /** @scenario "PII detection that is on says why it cannot run" */
   it.each([
-    { made: NEWER, says: "PII detection needs a paid plan. Traces until then are not checked." },
+    { made: NEWER, says: "PII detection needs a paid plan. Until then, traces aren't checked." },
     { made: OLDER, says: RUNS_SIMPLE_CHECK },
   ])("leads to the plan page beside: $says", async ({ made, says }) => {
     state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE", ...made };
@@ -1100,7 +1139,7 @@ describe("given PII detection that is switched off", () => {
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ isSelfHosted }));
 
     expect(screen.getByTestId("pii-cannot-run").textContent).toBe(
-      `It is missing. Traces until then are not checked. ${asks}`,
+      `It is missing. Until then, traces aren't checked. ${asks}`,
     );
   });
 

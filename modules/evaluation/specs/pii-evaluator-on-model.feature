@@ -68,6 +68,30 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And one made later is refused
 
     @unit
+    Scenario: An older online evaluation that got its evaluator by an edit stays an older one
+      Given an older online evaluation with no saved evaluator, in an organization without a payer
+      When an edit after the price gives it a saved evaluator, and it checks a text
+      Then the simple check answers
+
+    @unit
+    Scenario: An LLM judge that became PII detection counts from the change
+      Given an online evaluation with no saved evaluator that was an LLM judge before the price
+      When it was turned into PII detection after it, and its queued run is executed
+      Then the run is dated by the change
+
+    @integration
+    Scenario: A guardrail called by its slug is dated by its online evaluation
+      Given an older PII guardrail with no saved evaluator
+      When the guardrails API is called with its slug
+      Then the run is dated by when the guardrail was made, not by its organization
+
+    @unit
+    Scenario: A scenario run names the saved evaluator it runs
+      Given a scenario with a saved PII evaluator attached
+      When a finished run is graded
+      Then the check names the evaluator, so its age is known
+
+    @unit
     Scenario: A check whose age cannot be read is checked, not let through
       Given an organization without a payer, and an evaluator or a use that cannot be read
       When a guardrail checks a text with an email address
@@ -81,6 +105,18 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And it is skipped, not passed, when nothing it asks for could be looked for
 
     @unit
+    Scenario: A guardrail that could not look for anything ends in error
+      Given an older PII guardrail without a payer that asks only for names
+      When it checks a text in a script the simple check has no names for
+      Then the result is an error that says what it could not look for, never a skip that passes
+
+    @unit
+    Scenario: What the simple check found counts, also when it could not look everywhere
+      Given an older PII check without a payer that asks only for names
+      When it checks a text with an English name and some letters of another script
+      Then the check does not pass, and the result says names were not checked everywhere
+
+    @unit
     Scenario: Paying and the monthly maximum are not changed by a check's age
       Given an older PII evaluator
       When its organization pays, or reached its monthly maximum, or the model fails
@@ -90,7 +126,8 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: A queued PII evaluation names its evaluator and its own age
       Given an online evaluation that runs a saved PII evaluator
       When its queued run is executed
-      Then the run names the evaluator, and when the online evaluation was made
+      Then the run names the evaluator and leaves the date to it
+      And without one, or with a first one an edit gave it later, the run is dated by the online evaluation
 
   Rule: A new check with no payer is skipped
 

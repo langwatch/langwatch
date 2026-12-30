@@ -3,7 +3,7 @@
  * check inside LangWatch, and newer ones are asked for a payer.
  * Spec: modules/data-privacy/specs/pii-existing-checks-keep-running.feature
  */
-import { Temporal } from "@langwatch/time";
+import { type Instant, Temporal } from "@langwatch/time";
 
 /**
  * From this moment a new PII check needs a payer. Keep it at the day this goes live or the day
@@ -19,6 +19,35 @@ export function piiChecksPayerSince(since: string = PII_CHECKS_PAYER_SINCE): num
   } catch {
     return Number.POSITIVE_INFINITY;
   }
+}
+
+/** What dates an online evaluation's PII check: its own moment, or its evaluator's versions. */
+export type PiiCheckDating =
+  | Readonly<{ kind: "own_date"; at: Instant }>
+  | Readonly<{ kind: "evaluator_versions" }>;
+
+/**
+ * An online evaluation without a saved evaluator has its own date. So has one that a later edit
+ * gave its first evaluator: `movedAt` stays null until it is moved from one evaluator to another,
+ * or turned into another check without one.
+ */
+export function piiCheckDatingOf({
+  madeAt,
+  movedAt,
+  evaluatorMadeAt,
+}: {
+  madeAt: Instant;
+  movedAt: Instant | null;
+  /** Null for one that runs no saved evaluator. */
+  evaluatorMadeAt: Instant | null;
+}): PiiCheckDating {
+  const at = movedAt ?? madeAt;
+  const gotEvaluatorLater =
+    evaluatorMadeAt !== null &&
+    isBeforePiiChecksPayer({ at: at.epochMilliseconds }) &&
+    !isBeforePiiChecksPayer({ at: evaluatorMadeAt.epochMilliseconds });
+  const isOwn = evaluatorMadeAt === null || gotEvaluatorLater;
+  return isOwn ? { kind: "own_date", at } : { kind: "evaluator_versions" };
 }
 
 /** Whether what was made at `at`, in epoch ms, is older than the price. */

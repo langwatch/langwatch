@@ -3,6 +3,7 @@
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
  */
 
+import { PII_CHECK_REFUSAL_TEXTS } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -47,6 +48,15 @@ describe("skipReasonWordsOf", () => {
   it("says the PII model is not set up", () => {
     const coded = { skipCode: "pii_model_not_configured" };
     expect(reasonTextOf("Skipped.", coded)).toBe("The PII model is not set up on this server");
+  });
+
+  /** @scenario "A PII check skipped for its price names no settings path" */
+  it("says who accepts the price, without the path the stored text holds", () => {
+    const stored = PII_CHECK_REFUSAL_TEXTS.price_not_accepted;
+    expect(stored).toContain("/settings/");
+    expect(reasonTextOf(stored, { skipCode: "pii_price_not_accepted" })).toBe(
+      "An organization admin has to accept the price of PII checks",
+    );
   });
 
   /** @scenario A skip code we do not know reads as it was stored */

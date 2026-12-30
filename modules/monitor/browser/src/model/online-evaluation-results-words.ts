@@ -46,6 +46,8 @@ export type OnlineEvaluationSummaryRow = {
   executionMode: string;
   /** What to say beside the status of PII detection; absent for any other engine. */
   piiStatus?: PiiStatus;
+  /** On, and still checks nothing: PII detection without a payer or past its maximum. */
+  checksNothing?: boolean;
   createdByName: string | null;
   /** Epoch milliseconds; null when the list did not carry it. */
   createdAt: number | null;

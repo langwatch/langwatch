@@ -35,8 +35,13 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    answers `not_paid`, which evaluation turns into a skipped result, so a guardrail lets the text
    through unchecked. A check from before `PII_CHECKS_PAYER_SINCE` is answered by
    `evaluatePiiLocally` instead, free (v7): a saved evaluator is dated by its versions, a check
-   without one by its online evaluation, else by whether the organization ran checks before. One whose
-   age cannot be read counts as older, so a failed read never lets a text through unchecked. Otherwise an organization whose active plan is not
+   without one by its online evaluation, else by whether the organization ran evaluators or guardrails
+   before; calls to `/v1/pii` do not count and never get the simple check. An online evaluation whose
+   first saved evaluator came with a later edit keeps its own date, and one turned into PII detection
+   counts from that change. A check whose
+   age cannot be read counts as older, so a failed read never lets a text through unchecked. Where the
+   simple check can look for nothing a guardrail asks for, the check is an error, so the guardrail's
+   own failure setting decides; what it did find always counts. Otherwise an organization whose active plan is not
    free is routed and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict
    redaction. The model flag is not read for a check: it gates the trace
    redaction rollout, and a check without Presidio behind it has nowhere else to go.

@@ -191,7 +191,7 @@ type ScoredTrace =
 // Service
 // ---------------------------------------------------------------------------
 
-export type RunEvaluationParams = {
+export type RunEvaluationParams = Pick<EvaluationMonitorReference, "piiDatedAt"> & {
   projectId: string;
   evaluatorType: string;
   data: DataForEvaluation;
@@ -487,8 +487,8 @@ export class EvaluationExecutionService {
     }
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
     if (builtInType === PII_DETECTION_EVALUATOR) {
-      const { evaluatorId, monitor } = params;
-      return this.piiModel.run({ ...run, guardrail, evaluatorId, monitor });
+      const { evaluatorId, monitor, piiDatedAt = monitor?.piiDatedAt } = params;
+      return this.piiModel.run({ ...run, guardrail, evaluatorId, piiDatedAt });
     }
     if (isExactCheckType(builtInType)) {
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };

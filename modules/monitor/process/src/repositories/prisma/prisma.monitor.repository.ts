@@ -703,6 +703,7 @@ export class PrismaMonitorRepository
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      evaluatorSince?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -718,6 +719,7 @@ export class PrismaMonitorRepository
       sample: input.sample,
       enabled: input.enabled,
       executionMode: input.executionMode,
+      ...markColumnsOf(input),
       ...clearedWhenSwitched(input.enabled),
     };
 

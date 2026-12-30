@@ -28,6 +28,7 @@ import {
   onlineEvaluationSpendReferenceOf,
   spendDayOf,
 } from "../../../rules/online-evaluation-budget.rules.ts";
+import { piiDateFieldsOf } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import {
   type EvaluationReportedEventService,
   type EvaluationReportedResult,
@@ -325,7 +326,7 @@ export class EvaluationExecutionOutcomeService {
         monitor: {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
-          createdAt: prepared.monitor.createdAt.getTime(),
+          ...piiDateFieldsOf(prepared.monitor),
           engine: prepared.engine,
           ...(prepared.monitor.evaluator?.engine ? {} : { isEngineDerived: true }),
           ...(promptCache ? { promptCache } : {}),

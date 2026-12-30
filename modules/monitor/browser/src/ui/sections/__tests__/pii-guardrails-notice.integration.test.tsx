@@ -98,7 +98,7 @@ describe("given guardrails that detect PII", () => {
     show();
 
     expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
-      `Your organization ${says} for PII checks. They start again on 1 January. Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.`,
+      `Your organization ${says} for PII checks. They start again on 1 January. Until then, guardrails that detect PII check nothing and let everything through, also those that fail closed.`,
     );
   });
 
@@ -107,7 +107,7 @@ describe("given guardrails that detect PII", () => {
     {
       where: "on a self-hosted server without the licence",
       kind: "licensed",
-      says: "Something is missing. Add it. Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
+      says: "Something is missing. Add it. Until then, guardrails that detect PII check nothing and let everything through, also those that fail closed.",
     },
     {
       where: "in an organization without the plan",

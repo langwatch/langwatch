@@ -110,14 +110,14 @@ describe.each([
   });
 
   /** @scenario "An online evaluation without a saved evaluator is dated by itself" */
-  it("dates an online evaluation without an evaluator by when it was made", async () => {
+  it("dates an online evaluation without an evaluator by its own date", async () => {
     const monitorMade = (at: typeof START): Partial<RunEvaluationParams> => ({
       isGuardrail: true,
       monitor: {
         id: "monitor-1",
         isGuardrail: true,
         isThreadLevel: false,
-        createdAt: at.epochMilliseconds,
+        piiDatedAt: at.epochMilliseconds,
       },
     });
 
@@ -128,6 +128,16 @@ describe.each([
     await expect(later.answer).resolves.toMatchObject({ status: "skipped" });
   });
 
+  /** @scenario "An older online evaluation that got its evaluator by an edit stays an older one" */
+  it("answers one that got a new evaluator later", async () => {
+    const { answer } = await check({
+      organization,
+      as: { evaluatorId: "evaluator-new", piiDatedAt: BEFORE.epochMilliseconds },
+    });
+
+    await expect(answer).resolves.toMatchObject(SIMPLE_ANSWER);
+  });
+
   /** @scenario "A new check of an organization an operator named needs a payer all the same" */
   it("answers only the direct call of an organization an operator named", async () => {
     const flags = [...("flags" in organization ? organization.flags : []), EXISTING_FLAG];
@@ -136,7 +146,7 @@ describe.each([
       id: "monitor-1",
       isGuardrail: false,
       isThreadLevel: false,
-      createdAt: AFTER.epochMilliseconds,
+      piiDatedAt: AFTER.epochMilliseconds,
     };
     const newChecks: Partial<RunEvaluationParams>[] = [
       { evaluatorId: "evaluator-new" },
@@ -211,6 +221,41 @@ describe.each([
     });
 
     await expect(answer).resolves.toMatchObject(result);
+  });
+
+  /** @scenario "A guardrail that could not look for anything ends in error" */
+  it.each([{ isGuardrail: true }, { guardrailDirection: "request" as const }])(
+    "ends in error as a guardrail that could look for nothing, by %o",
+    async (as) => {
+      const { answer } = await check({
+        organization,
+        as: { ...as, evaluatorId: "evaluator-older" },
+        text: { input: "שלום דוד" },
+        settings: { entities: only("person") },
+      });
+
+      await expect(answer).resolves.toMatchObject({
+        status: "error",
+        error_type: "pii_simple_check_cannot_look",
+        details: expect.stringContaining("PERSON"),
+      });
+    },
+  );
+
+  /** @scenario "What the simple check found counts, also when it could not look everywhere" */
+  it.each([{}, { isGuardrail: true }])("does not pass a name it found, as %o", async (as) => {
+    const { answer } = await check({
+      organization,
+      as: { ...as, evaluatorId: "evaluator-older" },
+      text: { input: "My name is John Smith של" },
+      settings: { entities: only("person") },
+    });
+
+    await expect(answer).resolves.toMatchObject({
+      status: "processed",
+      passed: false,
+      details: "PII detected: [PERSON]. Not checked: PERSON.",
+    });
   });
 });
 

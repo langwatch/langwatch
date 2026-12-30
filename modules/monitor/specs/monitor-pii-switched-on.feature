@@ -72,6 +72,18 @@ Feature: PII detection is switched on only with its plan and its price known
     Then switching it on is refused with "pii_model_plan_required"
 
   @unit
+  Scenario: Older PII detection that gets its evaluator by an edit stays older
+    Given PII detection made before its price with no saved evaluator, in an organization without the paid plan
+    When a member renames it or changes its sample rate after the price began, and the save gives it an evaluator
+    Then it is still older than the price, and it can be switched on without a payer
+
+  @unit
+  Scenario: An LLM judge that became PII detection while it was off is not older
+    Given an LLM judge from before the price that is off and has no saved evaluator
+    When a member or its experiment turns it into PII detection while it is off, and it is switched on
+    Then switching it on is refused with "pii_model_plan_required"
+
+  @unit
   Scenario: PII detection that the model would answer is not switched on before its price
     Given PII detection older than its price that is off
     When the model would answer and charge for it, or a self-hosted server has the model and no licence
@@ -214,7 +226,7 @@ Feature: PII detection is switched on only with its plan and its price known
     Then the list says "Monthly maximum reached" and the page says how much of the maximum is used and on which day checks start again
     And both amounts are in the currency the organization pays in, and while that is not known the page names no amount
     And a member who may not see the organization's plan reads no amount, never one in the currency detected for them
-    And an evaluation's page says traces until then are not checked
+    And an evaluation's page says that until then, traces are not checked
     And a guardrail's page says it lets everything through until then
 
   @integration
@@ -223,10 +235,17 @@ Feature: PII detection is switched on only with its plan and its price known
     When a member opens its page
     Then the page of one that is on says why it cannot run, with a button to the plan or licence page
     And a member who may not change the plan or licence is told whom to ask instead
-    And an evaluation's page says traces until then are not checked
+    And an evaluation's page says that until then, traces are not checked
     And a guardrail's page says it lets everything through until then
     And where it is older than the price, on LangWatch Cloud, both say instead that it runs the free simple check, and that the PII model also finds names and places it misses
     And the page of one that is off says none of it
+
+  @integration
+  Scenario: PII detection that is on and checks nothing says so in its status
+    Given PII detection made after its price that is on in an organization without a payer, or any at the monthly maximum
+    When a member opens the list or its page
+    Then its status reads "Not checking" in the warning colour instead of "Active", and its switch still works
+    And one older than the price, which runs the simple check, reads "Active"
 
   @unit
   Scenario: The page is told what the organization used of its maximum

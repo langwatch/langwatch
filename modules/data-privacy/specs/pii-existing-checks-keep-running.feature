@@ -3,9 +3,9 @@ Feature: PII checks from before the price keep running on the simple check
   From one moment on, a new PII evaluator or guardrail needs somebody to pay for the PII redaction
   model (pii-checks-need-a-payer.feature). The ones an organization already had never asked for
   that, so without a payer they run the simple check inside LangWatch, free
-  (pii-local-evaluation.feature). A saved evaluator is dated by its versions, a check that names no
-  evaluator by its online evaluation, and one that names neither by whether its organization ran
-  PII checks before. What the evaluator and the online evaluation do with the answer:
+  (pii-local-evaluation.feature). An online evaluation with no saved evaluator, or given its first
+  one by a later edit, is dated by itself. Any other check is dated by the versions of its saved
+  evaluator, and one that names neither by whether its organization ran PII checks before. What the evaluator and the online evaluation do with the answer:
   modules/evaluation/specs/pii-evaluator-on-model.feature and
   modules/monitor/specs/monitor-pii-switched-on.feature.
 
@@ -37,6 +37,12 @@ Feature: PII checks from before the price keep running on the simple check
       When it detects PII, or it is a copy of an evaluator from before
       Then it counts as new
 
+    @unit
+    Scenario: The age of an evaluator is read once a minute
+      Given a saved evaluator whose checks are refused without a payer
+      When its age is asked many times within a minute
+      Then its versions are read once, and again after a minute or after a read that failed
+
   Rule: A check that names no evaluator is dated by its organization
 
     @unit
@@ -44,6 +50,7 @@ Feature: PII checks from before the price keep running on the simple check
       Given an organization whose PII evaluators or guardrails checked a text the day before the price started
       When it is asked whether it ran checks before the price
       Then the answer is yes, for each of its projects
+      And it is no where only calls to the /v1/pii API ran, which never get the simple check
 
     @unit
     Scenario: An organization that ran its first PII check later is new

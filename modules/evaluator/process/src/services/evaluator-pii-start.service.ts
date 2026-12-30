@@ -7,6 +7,7 @@ import {
   evaluatorTypeAliasOfVersion,
   PII_DETECTION_EVALUATOR,
 } from "@langwatch/evaluator-contract";
+import { nowInstant } from "@langwatch/time";
 
 import type { EvaluatorChannels } from "../channels/evaluator.channels.ts";
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
@@ -21,6 +22,11 @@ type Deps = Readonly<{
   channels: EvaluatorChannels;
 }>;
 
+/** Each refused check asks its evaluator's age, which the versions answer once a minute. */
+const AGE_TTL_MS = 60_000;
+
+type KeptAge = Readonly<{ isOlder: Promise<boolean>; expiresAt: number }>;
+
 /** Whether a check follows the version that changes, by the label it names. */
 type Follows = (label: string | null) => boolean;
 
@@ -34,10 +40,26 @@ export class EvaluatorPiiStartService {
     return new EvaluatorPiiStartService(deps);
   }
 
+  readonly #ages = new Map<string, KeptAge>();
+
   private constructor(private readonly deps: Deps) {}
 
+  /** Kept for a minute, shared by the calls that wait for it; a failed read is not kept. */
+  detectedPiiBeforePayer(evaluator: { evaluatorId: string; projectId: string }): Promise<boolean> {
+    const key = `${evaluator.projectId}/${evaluator.evaluatorId}`;
+    const now = nowInstant().epochMilliseconds;
+    const kept = this.#ages.get(key);
+    if (kept && kept.expiresAt > now) return kept.isOlder;
+    const isOlder = this.#readPiiBeforePayer(evaluator).catch((error: unknown) => {
+      if (this.#ages.get(key)?.isOlder === isOlder) this.#ages.delete(key);
+      throw error;
+    });
+    this.#ages.set(key, { isOlder, expiresAt: now + AGE_TTL_MS });
+    return isOlder;
+  }
+
   /** An evaluator with no version stored is judged by its row; an unknown one is no older check. */
-  async detectedPiiBeforePayer({
+  async #readPiiBeforePayer({
     evaluatorId,
     projectId,
   }: {

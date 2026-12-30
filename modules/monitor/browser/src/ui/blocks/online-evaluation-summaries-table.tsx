@@ -47,7 +47,7 @@ import {
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
-import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
+import { monitorStatusOf, PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
@@ -300,6 +300,17 @@ function StatusCell({
       onCheckedChange={() => onToggle(row.id)}
     />
   );
+  if (row.checksNothing) {
+    const { label, palette } = monitorStatusOf(row);
+    return (
+      <VStack align="start" gap={1}>
+        {toggle}
+        <Badge colorPalette={palette} variant="subtle" size="sm" whiteSpace="nowrap">
+          {label}
+        </Badge>
+      </VStack>
+    );
+  }
   if (!row.autoPausedReason) {
     if (row.piiStatus !== "off_guardrail") return toggle;
     return (

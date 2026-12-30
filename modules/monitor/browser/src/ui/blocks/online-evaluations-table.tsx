@@ -22,7 +22,7 @@ import {
 
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
-import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
+import { monitorStatusOf, PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
@@ -39,6 +39,8 @@ export type OnlineEvaluationRow = {
   executionMode: string;
   /** What to say beside the status of PII detection; absent for any other engine. */
   piiStatus?: PiiStatus;
+  /** On, and still checks nothing: PII detection without a payer or past its maximum. */
+  checksNothing?: boolean;
   /** Who created the monitor; null for monitors created before creators were recorded. */
   createdByName?: string | null;
   /** What to say when its model shut down, or shuts down within 30 days. */
@@ -81,8 +83,9 @@ function AutoPausedBadge({
   );
 }
 
-/** Active or paused; hovering a PII guardrail that is off says what that means. */
+/** Active, not checking or paused; hovering a PII guardrail that is off says what that means. */
 function PlainStatus({ row }: { row: OnlineEvaluationRow }) {
+  const { label, palette } = monitorStatusOf(row);
   return (
     <Tooltip content={PII_GUARDRAIL_OFF} disabled={row.piiStatus !== "off_guardrail"} showArrow>
       <HStack gap={2}>
@@ -90,9 +93,9 @@ function PlainStatus({ row }: { row: OnlineEvaluationRow }) {
           width="6px"
           height="6px"
           borderRadius="full"
-          background={row.enabled ? "green.solid" : "fg.subtle"}
+          background={palette === "gray" ? "fg.subtle" : `${palette}.solid`}
         />
-        <Text textStyle="sm">{row.enabled ? "Active" : "Paused"}</Text>
+        <Text textStyle="sm">{label}</Text>
       </HStack>
     </Tooltip>
   );

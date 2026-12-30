@@ -1,6 +1,7 @@
 import {
   type DataPrivacyApi,
   isBeforePiiChecksPayer,
+  piiCheckDatingOf,
   PiiChecksPriceAdminOnlyError,
   PiiModelPlanRequiredError,
 } from "@langwatch/data-privacy-contract";
@@ -27,8 +28,12 @@ type Judged = Pick<Monitor, "checkType" | "evaluatorLabel"> & {
   evaluator?: Evaluator | null | undefined;
 };
 
-/** An evaluation that already ran PII detection, with the evaluator it runs once it is on. */
-type Existing = Pick<Monitor, "createdAt"> & { evaluator?: { id: string } | null | undefined };
+/** An evaluation that already ran PII detection. */
+type Existing = Pick<Monitor, "createdAt" | "evaluatorSince"> & {
+  evaluator?: Pick<Evaluator, "id" | "createdAt"> | null | undefined;
+  /** The other evaluator the write moves it to. */
+  movedTo?: string | undefined;
+};
 
 /**
  * PII detection is paid, so a write that switches it on needs the paid plan or the licence and an
@@ -78,9 +83,10 @@ export class MonitorPiiSwitchService {
       savesPiiDetectionNext({ input, existing, isLatestPii }) ||
       (await this.runsPii({ checkType, evaluator, evaluatorLabel }));
     if (!isPii) return;
-    const { createdAt } = existing;
     const ranPii = await this.runsPii(existing);
-    await this.switchOn({ projectId, ...(ranPii && { existing: { createdAt, evaluator } }) });
+    const isMoved = existing.evaluator && evaluatorId && evaluatorId !== existing.evaluator.id;
+    const movedTo = isMoved ? evaluatorId : undefined;
+    await this.switchOn({ projectId, ...(ranPii && { existing: { ...existing, movedTo } }) });
   }
 
   /** Decided on the row the publish writes over, so its write is refused once that changed. */
@@ -97,16 +103,26 @@ export class MonitorPiiSwitchService {
     await this.switchOn({ projectId: input.projectId, ...(ranPii && { existing }) });
   }
 
+  /** By its own date; an evaluator it was moved to, or had before the price, tells its own. */
   private async isOlderThanPrice({
     projectId,
-    existing: { createdAt, evaluator },
+    existing: { evaluator, movedTo, ...own },
   }: {
     projectId: string;
     existing: Existing;
   }): Promise<boolean> {
-    if (!isBeforePiiChecksPayer({ at: createdAt.getTime() })) return false;
-    if (!evaluator) return true;
-    return this.deps.evaluators.detectedPiiBeforePayer({ projectId, evaluatorId: evaluator.id });
+    if (!isBeforePiiChecksPayer({ at: own.createdAt.getTime() })) return false;
+    const dating = piiCheckDatingOf({
+      madeAt: fromDate(own.createdAt),
+      movedAt: own.evaluatorSince ? fromDate(own.evaluatorSince) : null,
+      evaluatorMadeAt: evaluator ? fromDate(evaluator.createdAt) : null,
+    });
+    if (!movedTo && dating.kind === "own_date") {
+      return isBeforePiiChecksPayer({ at: dating.at.epochMilliseconds });
+    }
+    const evaluatorId = movedTo ?? evaluator?.id;
+    if (!evaluatorId) return false;
+    return this.deps.evaluators.detectedPiiBeforePayer({ projectId, evaluatorId });
   }
 
   /** By the version its label points at; without a label the evaluator is its latest version. */

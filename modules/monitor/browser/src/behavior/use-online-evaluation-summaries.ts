@@ -7,7 +7,7 @@ import type { OnlineEvaluationSummaryRow } from "../model/online-evaluation-resu
 import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { useModelNotices } from "./use-model-notices.ts";
-import { usePiiStatusTerms } from "./use-pii-check-terms.ts";
+import { usePiiChecksNothing, usePiiStatusTerms } from "./use-pii-check-terms.ts";
 
 /** The monitor fields a row reads, as the list query hands them over the wire. */
 type ListedMonitor = Pick<
@@ -24,9 +24,10 @@ type ListedMonitor = Pick<
   | "createdBy"
   | "parameters"
 > & {
-  evaluator: OnlineEvaluationSummaryRow["evaluator"];
+  evaluator: (OnlineEvaluationSummaryRow["evaluator"] & { createdAt?: string }) | null;
   /** ISO, as the list query hands it over the wire. */
   createdAt?: string;
+  evaluatorSince?: string | null | undefined;
 };
 
 /** Every evaluation's row with its last seven days; nothing is read while `enabled` is false. */
@@ -41,7 +42,9 @@ export function useOnlineEvaluationSummaries({
   enabled: boolean;
   monitors: readonly ListedMonitor[] | undefined;
 }) {
-  const terms = usePiiStatusTerms({ projectId, monitors: enabled ? monitors : undefined });
+  const shown = { projectId, monitors: enabled ? monitors : undefined };
+  const terms = usePiiStatusTerms(shown);
+  const checksNothing = usePiiChecksNothing(shown);
   const summaries = monitorApi.evaluations.listOnlineEvaluationSummaries.useQuery(
     { projectId: projectId ?? "", timeZone },
     { enabled: !!projectId && enabled },
@@ -61,6 +64,7 @@ export function useOnlineEvaluationSummaries({
     autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
     executionMode: monitor.executionMode,
     piiStatus: piiStatusOf({ ...monitor, terms }),
+    checksNothing: checksNothing(monitor),
     createdByName: monitor.createdBy?.name ?? null,
     createdAt: monitor.createdAt ? toEpochMs(monitor.createdAt) : null,
     evaluator: monitor.evaluator,

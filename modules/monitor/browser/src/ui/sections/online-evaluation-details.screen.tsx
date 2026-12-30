@@ -34,6 +34,7 @@ import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
+import { usePiiChecksNothing } from "../../behavior/use-pii-check-terms.ts";
 import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
@@ -65,6 +66,7 @@ import {
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
 import { isOlderThanPiiPrice } from "../../model/pii-older-checks.ts";
+import { monitorStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
@@ -403,20 +405,24 @@ function MonitorFacts({
   );
 }
 
-/** The header's status: Active or Paused, and the switch that pauses or resumes. */
+/** The header's status: Active, Not checking or Paused, and the switch that pauses or resumes. */
 function MonitorStatus({
   monitor,
+  projectId,
   canManage,
   onToggle,
 }: {
-  monitor: Readonly<{ name: string; enabled: boolean }>;
+  monitor: Parameters<ReturnType<typeof usePiiChecksNothing>>[0] & { name: string };
+  projectId: string;
   canManage: boolean;
   onToggle: (enabled: boolean) => void;
 }) {
+  const checksNothing = usePiiChecksNothing({ projectId, monitors: [monitor] })(monitor);
+  const { label, palette } = monitorStatusOf({ enabled: monitor.enabled, checksNothing });
   return (
     <HStack gap={2} data-testid="monitor-details-status">
-      <Badge colorPalette={monitor.enabled ? "green" : "gray"} variant="subtle">
-        {monitor.enabled ? "Active" : "Paused"}
+      <Badge colorPalette={palette} variant="subtle">
+        {label}
       </Badge>
       <Switch
         size="sm"
@@ -688,6 +694,7 @@ export default function OnlineEvaluationDetailsScreen() {
             <HStack gap={4} flexShrink={0}>
               <MonitorStatus
                 monitor={data}
+                projectId={projectId}
                 canManage={canManage}
                 onToggle={(enabled) => switchTo({ id: data.id, enabled })}
               />

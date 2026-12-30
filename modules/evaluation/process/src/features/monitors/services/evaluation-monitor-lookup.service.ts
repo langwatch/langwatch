@@ -12,6 +12,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 
+import { piiDateFieldsOf } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
 type Deps = {
@@ -58,6 +59,7 @@ export class EvaluationMonitorLookupService {
       enabled: monitor.enabled,
       level: monitor.level,
       evaluatorId: monitor.evaluator?.id ?? null,
+      ...(runsPii(monitor) ? piiDateFieldsOf(monitor) : {}),
       evaluatorVersion: monitor.evaluator?.version ?? null,
       verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     };

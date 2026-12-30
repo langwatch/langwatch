@@ -92,6 +92,8 @@ type DataPrivacyOverMemoryOrganization = {
   tracesUsedUsd?: number;
   /** The moments it ran a check at, in any month. */
   checkedAt?: readonly string[];
+  /** What ran at those moments; an evaluator unless the case says so. */
+  checkedBy?: "evaluator" | "guardrail" | "gateway";
   /** Runs before its use is read. */
   usageRead?: () => Promise<void>;
   /** Runs before its accepted prices are read. */
@@ -301,6 +303,7 @@ async function outcomesOf({
   guardrailsUsedUsd = 0,
   tracesUsedUsd = 0,
   checkedAt = [],
+  checkedBy = "evaluator",
   usageRead = async () => undefined,
 }: DataPrivacyOverMemoryOrganization) {
   const outcomes = MemoryPiiRedactionOutcomeRepository.create();
@@ -310,7 +313,7 @@ async function outcomesOf({
     checksUsing({ organizationId, usd: guardrailsUsedUsd, use: "guardrail" }),
     tracesUsing({ organizationId, usd: tracesUsedUsd }),
     ...checkedAt.map((moment) => ({
-      ...checksUsing({ organizationId, usd: 1, use: "evaluator" }),
+      ...checksUsing({ organizationId, usd: 1, use: checkedBy }),
       day: utcDayStartOf(Temporal.Instant.from(moment).epochMilliseconds),
     })),
   ]);

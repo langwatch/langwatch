@@ -21,6 +21,17 @@ describe("given an organization that is asked whether it ran PII checks before t
     await expect(org.app.ranPiiChecksBeforePayer(PROJECT)).resolves.toBe(true);
   });
 
+  /** @scenario "An organization that ran PII checks before the price is known by its use" */
+  it("says yes when a guardrail ran, and no when only its own API calls did", async () => {
+    const ranBy = async (checkedBy: "guardrail" | "gateway") => {
+      const org = await dataPrivacyOverMemory({ checkedAt: [DAY_BEFORE], checkedBy });
+      return org.app.ranPiiChecksBeforePayer(PROJECT);
+    };
+
+    await expect(ranBy("guardrail")).resolves.toBe(true);
+    await expect(ranBy("gateway")).resolves.toBe(false);
+  });
+
   /** @scenario "An organization that ran its first PII check later is new" */
   it("says no when the first ran on the day it started", async () => {
     const org = await dataPrivacyOverMemory({ checkedAt: [PII_CHECKS_PAYER_SINCE] });

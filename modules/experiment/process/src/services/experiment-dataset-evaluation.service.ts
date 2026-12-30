@@ -101,8 +101,8 @@ export class ExperimentDatasetEvaluationService {
         evaluatorType: checkType,
         settings: (monitor?.parameters as Record<string, unknown> | undefined) ?? {},
         verdictEngine: monitor?.verdictEngine ?? null,
-        ...(monitor?.evaluatorId && checkType === PII_DETECTION_EVALUATOR
-          ? { evaluatorId: monitor.evaluatorId }
+        ...(monitor && checkType === PII_DETECTION_EVALUATOR
+          ? { evaluatorId: monitor.evaluatorId, piiDatedAt: monitor.piiDatedAt }
           : {}),
       }),
     );

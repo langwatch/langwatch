@@ -98,6 +98,7 @@ export class MemoryPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       rows.reduce((total, row) => total + row.characters, 0);
     return {
       characters: sumOf(answered),
+      evaluatorCharacters: sumOf(answered.filter((row) => row.use === "evaluator")),
       guardrailCharacters: sumOf(answered.filter((row) => row.use === "guardrail")),
     };
   }

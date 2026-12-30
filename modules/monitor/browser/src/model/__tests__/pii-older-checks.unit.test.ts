@@ -12,10 +12,18 @@ describe("given PII detection whose age is asked", () => {
     { monitor: { createdAt: OLDER, evaluator: null }, older: true },
     { monitor: { createdAt: OLDER, evaluator: { createdAt: OLDER } }, older: true },
     { monitor: { createdAt: OLDER, evaluator: {} }, older: true },
-    { monitor: { createdAt: OLDER, evaluator: { createdAt: NEWER } }, older: false },
+    { monitor: { createdAt: OLDER, evaluator: { createdAt: NEWER } }, older: true },
+    {
+      monitor: { createdAt: OLDER, evaluatorSince: NEWER, evaluator: { createdAt: NEWER } },
+      older: false,
+    },
+    { monitor: { createdAt: OLDER, evaluatorSince: NEWER, evaluator: null }, older: false },
     { monitor: { createdAt: NEWER, evaluator: { createdAt: OLDER } }, older: false },
     { monitor: { evaluator: { createdAt: OLDER } }, older: false },
-  ])("is older by both the evaluation and its evaluator: $monitor", ({ monitor, older }) => {
-    expect(isOlderThanPiiPrice(monitor)).toBe(older);
-  });
+  ])(
+    "is older by the evaluation, and an evaluator it was moved to: $monitor",
+    ({ monitor, older }) => {
+      expect(isOlderThanPiiPrice(monitor)).toBe(older);
+    },
+  );
 });

@@ -23,6 +23,7 @@ const { state, calls } = vi.hoisted(() => ({
       monthlyMaximumNanoUsd?: number | null;
       pausedUntil: number | null;
     },
+    piiUnavailable: undefined as Record<string, unknown> | undefined,
     summaries: [] as Record<string, unknown>[],
     summariesError: false,
     summariesLoading: false,
@@ -130,7 +131,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(vi.fn()),
       },
       evaluations: {
-        availableEvaluators: { useQuery: () => ({ data: {} }) },
+        availableEvaluators: {
+          useQuery: () => ({
+            data: { "presidio/pii_detection": { unavailable: state.piiUnavailable } },
+          }),
+        },
         getMonitorPerformanceForProject: {
           useQuery: (input: unknown, options: { enabled: boolean }) => {
             if (options.enabled) calls.performanceQuery(input);
@@ -215,6 +220,7 @@ const rowOf = (id: string) => screen.getByTestId(`monitor-row-${id}`);
 beforeEach(() => {
   state.monitors = [monitor()];
   state.terms = { kind: "charged", pausedUntil: null };
+  state.piiUnavailable = undefined;
   state.summaries = [summary()];
   state.summariesError = false;
   state.summariesLoading = false;
@@ -1032,6 +1038,28 @@ describe("given PII detection in the list", () => {
     expect(within(dialog).queryByRole("button", { name: "Confirm price" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Save switched off" })).toBeNull();
     expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "PII detection that is on and checks nothing says so in its status" */
+  it("says of a new one without a payer that it is not checking, beside its switch", async () => {
+    const made = "2027-01-12T00:00:00.000Z";
+    const older = { id: "mon_older", name: "Older", createdAt: "2027-01-11T00:00:00.000Z" };
+    state.monitors = [pii({ createdAt: made }), pii(older)];
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const row = within(rowOf("mon_judge"));
+    expect(row.getByText("Not checking")).toBeInTheDocument();
+    expect(within(rowOf("mon_older")).queryByText("Not checking")).toBeNull();
+    await userEvent
+      .setup({ pointerEventsCheck: 0 })
+      .click(row.getByRole("checkbox", { name: "Pause Refund within policy" }));
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: false,
+    });
   });
 
   /** @scenario "PII checks paused at the monthly maximum say until when" */

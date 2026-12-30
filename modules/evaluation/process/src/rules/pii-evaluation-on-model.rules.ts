@@ -6,6 +6,7 @@
 import {
   PII_CHECK_REFUSAL_TEXTS,
   PII_PRICE_SETTINGS_PATH,
+  piiCheckDatingOf,
   type PiiCheckRefusal,
   type PiiEvaluationAccess,
   type PiiEvaluationFailure,
@@ -21,10 +22,13 @@ import {
 } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
+  type Evaluator,
   PII_DETECTION_EVALUATOR,
   piiEntitySwitchesOf,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { fromDate } from "@langwatch/time";
 
 import { NOT_RUN_SKIP_REASONS } from "./evaluation-backfill.rules.ts";
 import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
@@ -36,6 +40,22 @@ const PII_SETTINGS = AVAILABLE_EVALUATORS[PII_DETECTION_EVALUATOR]?.settings;
 const thresholdDefault: unknown = PII_SETTINGS?.min_threshold?.default;
 const DEFAULT_THRESHOLD =
   typeof thresholdDefault === "number" ? thresholdDefault : DEFAULT_MIN_THRESHOLD;
+
+/** What a PII check of an online evaluation is dated by; empty where its evaluator dates it. */
+export function piiDateFieldsOf({
+  createdAt,
+  evaluatorSince,
+  evaluator,
+}: Pick<MonitorWithEvaluator, "createdAt" | "evaluatorSince"> & {
+  evaluator?: Pick<Evaluator, "createdAt"> | null | undefined;
+}): Readonly<{ piiDatedAt?: number }> {
+  const dating = piiCheckDatingOf({
+    madeAt: fromDate(createdAt),
+    movedAt: evaluatorSince ? fromDate(evaluatorSince) : null,
+    evaluatorMadeAt: evaluator ? fromDate(evaluator.createdAt) : null,
+  });
+  return dating.kind === "own_date" ? { piiDatedAt: dating.at.epochMilliseconds } : {};
+}
 
 /** The input and output joined as langevals joins them; empty when both are. */
 export function piiEvaluationTextOf(data: Record<string, unknown>): string {
@@ -81,17 +101,30 @@ export function piiEvaluationResultOf({
   };
 }
 
-/** The simple check's answer: its cost is zero, and what it did not look for is named. */
+/**
+ * The simple check's answer: its cost is zero, and what it did not look for is named. One that
+ * could look for nothing is skipped; as a guardrail it is an error, so it never reads as a pass.
+ */
 export function piiEvaluationResultOfLocalAnswer({
   answer,
   entities,
+  guardrail,
 }: {
   answer: PiiLocalEvaluation;
   entities: readonly string[];
+  guardrail: boolean;
 }): SingleEvaluationResult {
   const unchecked = `Not checked: ${answer.notLookedFor.join(", ")}.`;
-  if (answer.notLookedFor.length > 0 && answer.notLookedFor.length >= entities.length) {
-    return { status: "skipped", details: unchecked };
+  const lookedForNothing =
+    answer.notLookedFor.length > 0 && answer.notLookedFor.length >= entities.length;
+  if (lookedForNothing && answer.findings.length === 0) {
+    if (!guardrail) return { status: "skipped", details: unchecked };
+    return {
+      status: "error",
+      error_type: "pii_simple_check_cannot_look",
+      details: `PII detection could not run: the simple check cannot look for ${answer.notLookedFor.join(", ")} in this text.`,
+      traceback: [],
+    };
   }
   const named = answer.findings.map((finding) => `[${finding.entity_type}]`);
   const details = [

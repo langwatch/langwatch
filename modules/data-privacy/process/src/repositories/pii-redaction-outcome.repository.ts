@@ -13,8 +13,12 @@ import type { PiiFreeCallFigures } from "../rules/pii-redaction-outcome.rules.ts
  */
 export type PiiRedactionOutcomeTally = PiiRedactionUsageCount & PiiFreeCallFigures;
 
-/** Characters of every answered check, and of the guardrails among them. */
-export type PiiCheckCharacters = Readonly<{ characters: number; guardrailCharacters: number }>;
+/** Characters of every answered check, and of the evaluators and the guardrails among them. */
+export type PiiCheckCharacters = Readonly<{
+  characters: number;
+  evaluatorCharacters: number;
+  guardrailCharacters: number;
+}>;
 
 /** How batches routed to the PII redaction model ended, and their sizes, summed per day. */
 export abstract class PiiRedactionOutcomeRepository {

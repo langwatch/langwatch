@@ -6,6 +6,7 @@ import { PII_CHECKS_PAYER_SINCE } from "@langwatch/data-privacy-contract";
 import { Temporal, toDate } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
 
 const projectId = "project-1";
@@ -90,6 +91,25 @@ describe("given a saved evaluator that is asked whether it detected PII before t
 
     const copy = { evaluatorId: "evaluator_2", projectId: "project-2" };
     await expect(app.detectedPiiBeforePayer(copy)).resolves.toBe(false);
+  });
+
+  /** @scenario "The age of an evaluator is read once a minute" */
+  it("reads its versions once a minute, and again after a read that failed", async () => {
+    const repository = MemoryEvaluatorRepository.create();
+    const { app } = createEvaluatorTestApp({ repository });
+    const reads = vi.spyOn(repository, "findVersions");
+    const asked = { evaluatorId: "evaluator_9", projectId };
+    vi.setSystemTime(AFTER);
+
+    reads.mockRejectedValueOnce(new Error("the store is down"));
+    await expect(app.detectedPiiBeforePayer(asked)).rejects.toThrow("the store is down");
+    await Promise.all([app.detectedPiiBeforePayer(asked), app.detectedPiiBeforePayer(asked)]);
+    await app.detectedPiiBeforePayer({ ...asked, projectId: "project-2" });
+    expect(reads).toHaveBeenCalledTimes(3);
+
+    vi.setSystemTime(AFTER.getTime() + 60_000);
+    await app.detectedPiiBeforePayer(asked);
+    expect(reads).toHaveBeenCalledTimes(4);
   });
 
   it("says no for one that does not exist", async () => {

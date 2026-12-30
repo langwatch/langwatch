@@ -181,6 +181,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its last seven days read "All 12 conversations skipped" over "nothing to judge", without a graph
 
     @unit
+    Scenario: A PII check skipped for its price names no settings path
+      Given a PII check skipped because no admin accepted the price, whose stored text holds the path of the settings page
+      When the viewer reads why it was skipped, on a page that has a button for the price
+      Then it says an organization admin has to accept the price, without the path
+
+    @unit
     Scenario: A skip reads by the code it was stored with, whatever its text says
       Given a skip stored with the code "nothing_to_judge" and a sentence that does not name it
       When the viewer reads it in the list, among the reasons and among the latest results

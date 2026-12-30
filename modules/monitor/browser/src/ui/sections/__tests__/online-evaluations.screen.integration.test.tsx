@@ -29,6 +29,7 @@ const { state } = vi.hoisted(() => ({
       monthlyMaximumNanoUsd?: number | null;
       pausedUntil: number | null;
     },
+    piiUnavailable: undefined as Record<string, unknown> | undefined,
     monitorsLoading: false,
     performance: [] as Record<string, unknown>[],
     performanceError: false,
@@ -136,7 +137,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(calls.copy),
       },
       evaluations: {
-        availableEvaluators: { useQuery: () => ({ data: {} }) },
+        availableEvaluators: {
+          useQuery: () => ({
+            data: { "presidio/pii_detection": { unavailable: state.piiUnavailable } },
+          }),
+        },
         listOnlineEvaluationSummaries: {
           useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
         },
@@ -174,6 +179,7 @@ const monitor = (overrides: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   state.monitors = [monitor()];
   state.terms = { kind: "charged", pausedUntil: null };
+  state.piiUnavailable = undefined;
   state.monitorsLoading = false;
   state.performance = [];
   state.performanceError = false;
@@ -360,6 +366,18 @@ describe("given a project with online evaluations and a guardrail", () => {
 
       await waitFor(() => expect(calls.accept).toHaveBeenCalledOnce());
       expect(calls.toggle).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "PII detection that is on and checks nothing says so in its status" */
+    it("says of a new one without a payer that it is not checking", () => {
+      const pii = { checkType: "presidio/pii_detection", enabled: true };
+      state.monitors = [monitor({ ...pii, createdAt: "2027-01-12T00:00:00.000Z" })];
+      state.terms = { kind: "not_accepted", pausedUntil: null };
+      state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.getByText("Not checking")).toBeInTheDocument();
+      expect(screen.queryByText("Active")).toBeNull();
     });
 
     /** @scenario "PII detection that is on with no accepted price offers the price again" */

@@ -8,8 +8,9 @@ import { nowInstant } from "@langwatch/time";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { engineBadgeOf } from "../model/online-evaluation-results-words.ts";
-import { nextTermsReadMs } from "../model/pii-price-words.ts";
+import { nextTermsReadMs, piiChecksNothing } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { usePiiModelAccess } from "./use-pii-redaction.ts";
 
 /** Who data privacy lets accept the price: an organization's admins. */
 const ACCEPT_PRICE_PERMISSION = "organization:manage";
@@ -57,6 +58,19 @@ export function usePiiStatusTerms({
   );
   const read = usePiiCheckTerms({ projectId, enabled: runsPii });
   return read.status === "ready" ? read.terms : undefined;
+}
+
+/** What tells whether PII detection that is on checks nothing; nothing is read without any. */
+export function usePiiChecksNothing({
+  projectId,
+  monitors,
+}: Parameters<typeof usePiiStatusTerms>[0]): (
+  monitor: Parameters<typeof piiChecksNothing>[0]["monitor"],
+) => boolean {
+  const terms = usePiiStatusTerms({ projectId, monitors });
+  const read = usePiiModelAccess({ projectId: projectId ?? "", enabled: terms !== undefined });
+  const access = read.status === "ready" ? read : undefined;
+  return (monitor) => piiChecksNothing({ monitor, terms, access });
 }
 
 /** Whether this member may accept the price for the organization. */

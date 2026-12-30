@@ -38,12 +38,14 @@ import {
   type MonitorsOfEvaluatorInput,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
+import { nowInstant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
+import { monitorWriteMarksOf } from "../rules/monitor-write-marks.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 import { MonitorNameService } from "./monitor-name.service.ts";
@@ -406,6 +408,7 @@ export class MonitorService {
           columns: {},
           existing,
         }),
+        ...monitorWriteMarksOf({ existing, write: parsed, now: nowInstant() }),
         ...(existing ? { read: monitorReadOf(existing) } : {}),
       });
     } catch (error) {
