@@ -185,11 +185,9 @@ describe("a check whose model is on Azure", () => {
       "langevals/competitor_llm_function_call",
       "langevals/llm_answer_match",
       "langevals/query_resolution",
-      "langevals/sentiment",
       "ragas/faithfulness",
       "ragas/response_context_precision",
       "ragas/response_context_recall",
-      "ragas/response_relevancy",
       "ragas/factual_correctness",
       "ragas/rubrics_based_scoring",
       "ragas/sql_query_equivalence",
@@ -205,6 +203,98 @@ describe("a check whose model is on Azure", () => {
       ]);
       expect(result).toEqual({ status: "processed", passed: true, details: "langevals" });
       expect([...asked, ...compared]).toEqual([]);
+    });
+
+    /** @scenario "A check that also needs an embeddings model goes to langevals only with one on Azure" */
+    it.each([
+      { saved: "none", embeddings: {}, isSent: false },
+      {
+        saved: "an OpenAI one",
+        embeddings: { embeddings_model: "openai/text-embedding-3-small" },
+        isSent: false,
+      },
+      {
+        saved: "an Azure one",
+        embeddings: { embeddings_model: "azure/text-embedding-3-small" },
+        isSent: true,
+      },
+    ])("sends answer relevancy with $saved saved: $isSent", async ({ embeddings, isSent }) => {
+      const evaluatorType = "ragas/response_relevancy";
+      for (const model of [{ model: MODEL }, {}]) {
+        const { run, langevals, asked } = setup();
+
+        await run({ evaluatorType, settings: { ...model, ...embeddings } }).catch(() => undefined);
+
+        const settings = { model: MODEL, ...embeddings };
+        expect(langevals.map((sent) => sent.settings)).toEqual(isSent ? [settings] : []);
+        expect(asked).toHaveLength(isSent ? 0 : 1);
+      }
+    });
+
+    /** @scenario "A sentiment check never runs on langevals under its own type" */
+    it("sends no sentiment check, whatever its embeddings model", async () => {
+      const evaluatorType = "langevals/sentiment";
+      const { run, langevals, retired } = setup();
+      const embeddings = { embeddings_model: "azure/text-embedding-3-small" };
+
+      for (const settings of [{ model: MODEL }, { model: MODEL, ...embeddings }]) {
+        const [judge] = await retired.judgesOf({ projectId: "project-1", evaluatorType, settings });
+        await run({ evaluatorType, settings });
+
+        expect(judge?.evaluatorType).toBe("langevals/llm_category");
+        expect(langevals.pop()).toMatchObject({
+          evaluatorType: "langevals/llm_category",
+          settings: judge?.settings,
+        });
+        expect(langevals).toEqual([]);
+      }
+    });
+
+    /** @scenario "An Azure address that ends in the v1 route reaches langevals as its resource" */
+    it.each([
+      "https://acme.openai.azure.com",
+      "https://acme.cognitiveservices.azure.com",
+      "https://acme.services.ai.azure.com",
+    ])("drops /openai and /openai/v1 from %s", async (resource) => {
+      for (const ending of ["/openai", "/openai/", "/openai/v1", "/openai/v1/"]) {
+        const base = `${resource}${ending}`;
+        const { run, langevals } = setup({
+          env: { X_LITELLM_api_base: base, X_LITELLM_EMBEDDINGS_api_base: base },
+        });
+
+        await run();
+
+        expect(langevals[0]?.env).toEqual({
+          X_LITELLM_api_base: resource,
+          X_LITELLM_EMBEDDINGS_api_base: resource,
+        });
+      }
+    });
+
+    /** @scenario "An Azure address that ends in the v1 route reaches langevals as its resource" */
+    it.each([
+      { kept: "another host", base: "https://proxy.acme.test/openai/v1" },
+      {
+        kept: "a host that only starts alike",
+        base: "https://a.openai.azure.com.acme.test/openai",
+      },
+      { kept: "a deployment", base: "https://acme.openai.azure.com/openai/deployments/judge" },
+      {
+        kept: "a deployment of that name",
+        base: "https://acme.openai.azure.com/openai/deployments/openai",
+      },
+      {
+        kept: "a gateway",
+        base: "https://acme.openai.azure.com/openai/v1",
+        gateway: { X_LITELLM_use_azure_gateway: "true" },
+      },
+    ])("keeps the address of $kept", async ({ base, gateway }) => {
+      const env = { X_LITELLM_api_base: base, ...gateway };
+      const { run, langevals } = setup({ env });
+
+      await run();
+
+      expect(langevals[0]?.env).toEqual(env);
     });
 
     /** @scenario "A check on an Azure model is still answered by langevals" */

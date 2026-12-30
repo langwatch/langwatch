@@ -54,6 +54,25 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     But a judge that reads the expected output is asked through judgeStructured
 
   @unit
+  Scenario: A check that also needs an embeddings model goes to langevals only with one on Azure
+    Given an answer relevancy check on an Azure model, saved or the project's own
+    When it runs with no embeddings model, one of another provider, or one on Azure
+    Then only the one with its embeddings on Azure goes to langevals
+
+  @unit
+  Scenario: A sentiment check never runs on langevals under its own type
+    Given a sentiment check on an Azure model, which langevals would answer with embeddings only
+    When it runs with or without an embeddings model on Azure
+    Then it runs as the category judge it became, as a saved judge of that prompt does
+
+  @unit
+  Scenario: An Azure address that ends in the v1 route reaches langevals as its resource
+    Given an address on one of Azure's own hosts that ends in /openai or /openai/v1
+    When a judge on that provider runs
+    Then langevals is given the resource without that ending
+    But a gateway, another host and a deployment address are given as they are saved
+
+  @unit
   Scenario: A saved Azure address with a path reaches langevals as it is saved
     Given an Azure address that holds a deployment, a whole call or a version
     And a provider that answers 404 "Resource not found" to the v1 route put behind it
