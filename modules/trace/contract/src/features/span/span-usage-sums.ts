@@ -50,6 +50,16 @@ function combine(a: UsageSums, b: UsageSums, pick: (x: number, y: number) => num
   };
 }
 
+/** Adds a span to a sum, rounding cost the way the trace total rounds after each span. */
+function addRounded(sum: UsageSums, usage: UsageSums): UsageSums {
+  const added = combine(sum, usage, (a, b) => a + b);
+  return {
+    ...added,
+    cost: Number(added.cost.toFixed(6)),
+    nonBilledCost: Number(added.nonBilledCost.toFixed(6)),
+  };
+}
+
 /** Sums held on a reserved attribute; absent or unreadable reads as zero. */
 function sumsOf(raw: string | undefined): UsageSums {
   if (raw === void 0) return ZERO_USAGE;
@@ -102,8 +112,8 @@ export function foldUsageSums({
     // Before the first report the totals are the calls' sum.
     const calls = reportsSeen ? sumsOf(attributes[RESERVED_USAGE_CALLS]) : totals;
     const reports = sumsOf(attributes[RESERVED_USAGE_REPORTS]);
-    const nextCalls = isReport ? calls : combine(calls, usage, (a, b) => a + b);
-    const nextReports = isReport ? combine(reports, usage, (a, b) => a + b) : reports;
+    const nextCalls = isReport ? calls : addRounded(calls, usage);
+    const nextReports = isReport ? addRounded(reports, usage) : reports;
     written[RESERVED_USAGE_CALLS] = JSON.stringify(nextCalls);
     written[RESERVED_USAGE_REPORTS] = JSON.stringify(nextReports);
     next = combine(nextCalls, nextReports, Math.max);

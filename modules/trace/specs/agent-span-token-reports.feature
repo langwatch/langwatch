@@ -19,8 +19,8 @@ Feature: A trace counts its model calls' tokens and cost once, whatever framewor
   #   - The usage of a failed AG2 call that sits only on its usage record is not counted.
   #   - The per-minute analytics rollup (behind release_event_sourced_analytics_read) is
   #     filled span by span and cannot apply a per-trace rule; it still counts reports.
-  #   - Cost by model reads stored spans only. In a trace with both log usage and an agent
-  #     report, the log's share lands in the report's model bucket; the buckets still add up.
+  #   - Cost by model reads stored spans only, never log usage. With an agent report, log
+  #     usage the report covers lands in the report's model; log usage beyond it is missing.
   #   - Traces stored before this change keep the totals they were stored with.
   #
   # Implementation:
