@@ -24,6 +24,13 @@ Feature: One workflow starts a pull request's product checks
     Then none is named after the calling workflow
 
   @unit
+  Scenario: A cancelled run does not wait for its called checks to report
+    Given a run cancelled because a newer push replaced it
+    When its called checks reach their complete jobs
+    Then those jobs do not queue for a runner
+    And only ci-complete still reports the cancelled run
+
+  @unit
   Scenario: The checks main requires keep reporting
     Given the checks main's ruleset and branch protection require
     When ci-complete runs
