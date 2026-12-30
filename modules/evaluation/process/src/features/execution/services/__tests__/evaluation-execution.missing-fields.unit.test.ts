@@ -31,7 +31,7 @@ import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
 const AZURE = "azure/gpt-5-mini";
-const OPENAI = "openai/gpt-5-mini";
+const OPENAI = "openai/gpt-6-luna";
 const DECISION_MODEL = "langwatch/instant-preview";
 const OFF_TOPIC = "langevals/off_topic";
 const USAGE = {
@@ -92,6 +92,7 @@ function setup({
   const llmJudge = EvaluationLlmJudgeService.create({
     models: createApiFixture<ModelProviderApi>({
       assertEvaluatorModelEnabled: async () => {},
+      getExecutionProviders: async () => ({}),
       judgeStructured: async ({ schema, model = OPENAI, messages }) => {
         inApp.push(JSON.stringify(messages));
         const object = schema.parse(verdictFor(schema));
