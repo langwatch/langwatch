@@ -63,22 +63,44 @@ func (r *BifrostRouter) directAudioEndpoint(call audioCall, resource string) (au
 	}
 }
 
-// openAIAudioEndpoint serves an OpenAI credential on OpenAI's own host, and
-// its speech on the base URL it names. Transcription behind a base URL stays
-// on the Bifrost path, which has no speech call for one.
+// openAIAudioEndpoint serves an OpenAI credential on OpenAI's own hosts,
+// regional ones included, and its speech on any base URL it names.
+// Transcription on a compatible server stays on the Bifrost path, which has
+// no speech call for one.
 func (r *BifrostRouter) openAIAudioEndpoint(cred domain.Credential, resource string) (audioEndpoint, bool) {
-	if cred.APIKey == "" || (credBaseURL(cred) != "" && resource != "speech") {
+	if cred.APIKey == "" {
 		return audioEndpoint{}, false
 	}
 	base := r.openAIBaseURL
 	if base == "" {
 		base = openAIAudioDefaultBaseURL
 	}
+	if named := credBaseURL(cred); named != "" && resource != "speech" {
+		if _, bound := boundEndpointForCredential(cred); bound || !isOpenAIBaseURL(named) {
+			return audioEndpoint{}, false
+		}
+		base = strings.TrimSpace(named)
+	}
 	return audioEndpoint{
 		url:        realtimeEndpoint(cred, strings.TrimRight(base, "/"), "/v1/audio/"+resource),
 		authHeader: "Authorization",
 		authValue:  "Bearer " + cred.APIKey,
 	}, true
+}
+
+// isOpenAIBaseURL reports whether a base URL is OpenAI's API itself: https on
+// api.openai.com or a regional host under it, such as eu.api.openai.com, with
+// no path but the version. A port or user info makes it another address.
+func isOpenAIBaseURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if path := strings.TrimSuffix(u.Path, "/"); path != "" && path != "/v1" {
+		return false
+	}
+	host := strings.ToLower(u.Host)
+	return host == "api.openai.com" || strings.HasSuffix(host, ".api.openai.com")
 }
 
 // azureAudioEndpoint serves an Azure OpenAI credential that holds a non-blank API key.
