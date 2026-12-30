@@ -71,6 +71,18 @@ Feature: Stripe webhook handling grants and removes plans correctly
     Then the subscription stays cancelled
 
   @unit
+  Scenario: A cancellation racing an active update keeps the subscription cancelled
+    Given a subscription that becomes cancelled while an active update is being applied
+    When Stripe reports the subscription as updated and active
+    Then the subscription stays cancelled and no activation is announced
+
+  @unit
+  Scenario: A subscription cancelled mid-update is not announced as started
+    Given a pending subscription that becomes cancelled while it is being activated
+    When Stripe reports the subscription as updated and active
+    Then no subscription started notification is sent
+
+  @unit
   Scenario: A licence checkout links what the issued tier unlocks
     Given a licence checkout for a tier sold on the self-serve ladder
     When the licence purchase is handled

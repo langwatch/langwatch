@@ -341,6 +341,14 @@ export class BillingSubscriptionLifecycleService {
       return;
     }
     const updatedSubscription = quantitiesResult.subscription;
+    if (updatedSubscription.status === SubscriptionStatus.CANCELLED) {
+      logger.info(
+        { stripeSubscriptionId: update.id, subscriptionId: updatedSubscription.id },
+        "[stripeWebhook] Subscription cancelled while applying active update, skipping activation",
+      );
+
+      return;
+    }
 
     await this.clearTrialLicenseIfPresent(updatedSubscription, "subscription updated to active");
     if (shouldNotify) {
