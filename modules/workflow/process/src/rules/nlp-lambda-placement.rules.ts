@@ -136,19 +136,30 @@ export function placeNlpLambda(input: {
   return { placement: withSurroundings({ functionName, securityGroupIds }) };
 }
 
-/** Adds the project's other functions and the organization groups the placement leaves out. */
+/**
+ * Adds the project's other functions, its plain one and its own organization's when the map names
+ * it, and the organization groups the placement leaves out. Outside the map: no other function.
+ */
 function surroundingsFor(input: {
   projectId: string;
+  scope: PrivateEndpointScope;
   networks: OrganizationNetworks;
 }): (
   placement: Pick<NlpLambdaPlacement, "functionName" | "securityGroupIds">,
 ) => NlpLambdaPlacement {
-  const candidates = nlpLambdaCandidateNames(input);
+  const plain = nlpLambdaFunctionName({ projectId: input.projectId });
+  const { organizationId } = input.scope;
+  const suffix = organizationId === undefined ? undefined : organizationNameSuffix(organizationId);
+  const named =
+    suffix !== undefined && input.networks.get(suffix)?.organizationId === organizationId;
+  const own = [plain, ...(named ? [`${plain}${PRIVATE_ENDPOINT_NAME_MARK}${suffix}`] : [])];
   const organizationGroups = [...input.networks.values()].flatMap((n) => n.securityGroupIds);
 
   return (placement) => ({
     ...placement,
-    siblingFunctionNames: candidates.filter((name) => name !== placement.functionName),
+    siblingFunctionNames: own.filter(
+      (name) => name !== placement.functionName && name.length <= LAMBDA_FUNCTION_NAME_MAX_LENGTH,
+    ),
     foreignSecurityGroupIds: [
       ...new Set(organizationGroups.filter((g) => !placement.securityGroupIds.includes(g))),
     ],

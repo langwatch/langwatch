@@ -1239,6 +1239,11 @@ const presentations = {
     title: "The workflow didn't finish in time",
     describe: () => "We've been notified. Try running it again in a moment.",
   },
+  workflow_runner_starting: {
+    // fault: platform. A runner in a new network is still starting; the run did not begin.
+    title: "The workflow runner is still starting",
+    describe: () => "Nothing ran yet. Try again in a few minutes.",
+  },
   workflow_result_too_large: {
     // fault: customer. The run finished but returned more than one synchronous
     // answer can carry (6 MB), so the workflow's own output is what to shrink.

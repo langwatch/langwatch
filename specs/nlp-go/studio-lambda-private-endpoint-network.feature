@@ -134,11 +134,32 @@ Feature: A project's function joins its organization's private endpoint network
     And a function that keeps a group the map gives an organization still refuses to answer
 
   @unit
-  Scenario: The first function in an organization's network is waited for
+  Scenario: The first function in an organization's network answers try again while it starts
     Given a new function in an organization's network that AWS takes minutes to start
     When the project runs
-    Then the run waits up to five minutes for it
+    Then the run waits less than 20 seconds
+    And it answers that the workflow runner is still starting, before anything runs
     And a function in the deployment's own network keeps the usual wait
+
+  @unit
+  Scenario: A project outside the map makes no extra AWS call
+    Given the map names three organizations and the project belongs to none of them
+    When the project runs on its plain function, existing or created
+    Then no stop of another function is read
+    And a project of a named organization reads the stop of its own other function
+
+  @unit
+  Scenario: A refused or throttled stop read never fails a project outside the map
+    Given AWS throttles every read of a reserved concurrency
+    When a project outside the map creates its plain function
+    Then the run goes on
+    And an organization's function whose stop cannot be read still fails its run
+
+  @unit
+  Scenario: A resume that overlaps a run leaves nothing stopped
+    Given a stopped project whose run creates or resolves one of its functions
+    When a resume runs at the same time, in every order of their AWS calls
+    Then no function of the project is left stopped
 
   @unit
   Scenario: A moved function gets its image in the same run

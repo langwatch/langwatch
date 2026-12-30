@@ -20,6 +20,7 @@ import {
   type GetFunctionCommandOutput,
 } from "@aws-sdk/client-lambda";
 import type { Logger } from "@langwatch/observability";
+import { WorkflowRunnerStartingError } from "@langwatch/workflow-contract";
 
 import {
   LAMBDA_INVOCATION_TIMEOUT_SECONDS,
@@ -41,8 +42,9 @@ const LOG_RETENTION_DAYS = 365;
 const READY_POLL_ATTEMPTS = 60;
 const READY_POLL_INTERVAL_MS = 500;
 /** A function's first network interface in a new set of groups can take minutes (AWS docs). */
-const NEW_NETWORK_READY_POLL_ATTEMPTS = 300;
-const NEW_NETWORK_READY_POLL_INTERVAL_MS = 1000;
+/** Under the 20 s an open Studio tab waits for its first event; then the run answers "starting". */
+const NEW_NETWORK_READY_POLL_ATTEMPTS = 30;
+const NEW_NETWORK_READY_POLL_INTERVAL_MS = 500;
 
 type Patience = "usual" | "new_network";
 
@@ -79,7 +81,8 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     const { functionName } = placement;
     const patience = this.patienceFor(placement);
     const existing = await this.tryReadConfiguration(functionName);
-    // On every resolution, so a stop a failed run did not carry lands on the next one.
+    // Also on an existing function, so a stop a failed run did not carry lands on the next one.
+    // A project outside the map has no other function to read: it pays no call here.
     if (existing) await this.carryStop({ placement, projectId: input.projectId });
     const synced = existing
       ? await this.sync({ functionName, existing, projectId: input.projectId, placement })
@@ -89,7 +92,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
           unprotected: false,
         };
 
-    // An upper bound: a retry or another pod may find the first function still starting.
+    // A retry or another pod may find the first function still starting.
     await this.pollUntilReady(functionName, patience);
 
     const arn = synced.current.FunctionArn;
@@ -188,7 +191,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       for (const sibling of siblings) if (await this.stopped(sibling)) return true;
       return false;
     };
-    if (!(await anyStopped())) return;
+    if (siblings.length === 0 || !(await anyStopped())) return;
     await this.options.lambda.send(
       new PutFunctionConcurrencyCommand({
         FunctionName: functionName,
@@ -589,6 +592,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       await wait(intervalMs);
     }
 
+    if (patience === "new_network") throw new WorkflowRunnerStartingError();
     throw new Error(`The studio Lambda ${functionName} was still not ready after the poll window.`);
   }
 }

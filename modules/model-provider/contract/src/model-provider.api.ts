@@ -509,7 +509,8 @@ export interface ModelProviderApi {
   }): Promise<PrivateEndpointBindingWire[]>;
   /**
    * Whether the project's organization has a bound private endpoint, and which organization.
-   * With `organizationIds`, any other organization is unbound without reading its bindings.
+   * With `organizationIds`, any other organization is unbound without reading its bindings, and
+   * an unbound answer for a listed one names it.
    */
   privateEndpointScopeForProject(input: {
     projectId: string;

@@ -660,6 +660,13 @@ const registry = {
       "Keys and virtual keys made before stay as they are; revoke the ones you no longer need",
     ],
   },
+  workflow_runner_starting: {
+    tips: [
+      "The first run after a private endpoint is set up waits for AWS to prepare its network, which can take a few minutes",
+      "Nothing ran, so running it again later runs it once",
+    ],
+    docsPath: "/platform/private-endpoints",
+  },
   workflow_result_too_large: {
     tips: [
       "The workflow ran, but its result is over the 6 MB one synchronous answer can carry",

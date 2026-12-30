@@ -11,8 +11,8 @@ class Refusal extends HandledError {
 
 describe("isTransientRefusal", () => {
   /** @scenario "The transient allowlist is declared once" */
-  it("names exactly the fifteen refusal codes kept through the mask", () => {
-    expect(TRANSIENT_REFUSAL_CODES).toHaveLength(15);
+  it("names exactly the sixteen refusal codes kept through the mask", () => {
+    expect(TRANSIENT_REFUSAL_CODES).toHaveLength(16);
     expect(new Set(TRANSIENT_REFUSAL_CODES)).toEqual(
       new Set([
         "auth_human_check_unavailable",
@@ -30,6 +30,7 @@ describe("isTransientRefusal", () => {
         "staff_trace_store_unavailable",
         "staff_traces_not_configured",
         "upgrade_in_progress",
+        "workflow_runner_starting",
       ]),
     );
   });

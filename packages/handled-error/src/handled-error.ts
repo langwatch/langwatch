@@ -424,6 +424,8 @@ export const TRANSIENT_REFUSAL_CODES = [
   "staff_trace_store_unavailable",
   "staff_traces_not_configured",
   "upgrade_in_progress",
+  // Nothing ran: the runner's network is still being prepared, so a retry runs it once.
+  "workflow_runner_starting",
 ] as const satisfies readonly AppErrorCode[];
 
 const TRANSIENT_REFUSAL_STATUS = 503;

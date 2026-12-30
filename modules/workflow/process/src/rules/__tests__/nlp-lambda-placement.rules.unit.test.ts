@@ -47,10 +47,19 @@ describe("placeNlpLambda", () => {
       sharedSecurityGroupIds: SHARED,
     }).placement;
 
-    expect(bound.siblingFunctionNames).toEqual([plain, rival]);
+    const listedUnbound = placeNlpLambda({
+      projectId: "project_a",
+      scope: { kind: "unbound", organizationId: ACME },
+      networks: two,
+      sharedSecurityGroupIds: SHARED,
+    }).placement;
+
+    expect(bound.siblingFunctionNames).toEqual([plain]);
     expect(bound.foreignSecurityGroupIds).toEqual(["sg-0bbbe002"]);
-    expect(unbound.siblingFunctionNames).toEqual([acme, rival]);
+    expect(listedUnbound.siblingFunctionNames).toEqual([acme]);
+    expect(unbound.siblingFunctionNames).toEqual([]);
     expect(unbound.foreignSecurityGroupIds).toEqual(["sg-0ac0e001", "sg-0bbbe002"]);
+    expect(rival).not.toBe(acme);
   });
 
   /** @scenario "A project in an organization with a bound private endpoint runs on its organization's function" */

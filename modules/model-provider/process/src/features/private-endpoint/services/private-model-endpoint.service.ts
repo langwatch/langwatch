@@ -113,7 +113,8 @@ export class PrivateModelEndpointService {
     if (!organizationId) return { kind: "unbound" };
     if (organizationIds && !organizationIds.includes(organizationId)) return { kind: "unbound" };
     const bindings = await this.bindingsForOrganization({ organizationId });
-    return bindings.length > 0 ? { kind: "bound", organizationId } : { kind: "unbound" };
+    if (bindings.length > 0) return { kind: "bound", organizationId };
+    return organizationIds ? { kind: "unbound", organizationId } : { kind: "unbound" };
   }
 
   /**

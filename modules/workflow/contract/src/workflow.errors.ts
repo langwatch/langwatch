@@ -146,6 +146,20 @@ export class WorkflowResultTooLargeError extends HandledError {
   }
 }
 
+/** The project's runner in a new network is still starting; the run did not begin. */
+export class WorkflowRunnerStartingError extends HandledError {
+  declare readonly code: "workflow_runner_starting";
+
+  constructor() {
+    super(
+      "workflow_runner_starting",
+      "The workflow runner is still starting. Nothing ran yet; try again in a few minutes.",
+      { httpStatus: 503, fault: "platform", ...remediation("workflow_runner_starting") },
+    );
+    this.name = "WorkflowRunnerStartingError";
+  }
+}
+
 /** A dispatched Studio LLM node must name its model. */
 export class LlmModelNotSetError extends HandledError {
   declare readonly code: "llm_model_not_set";

@@ -94,17 +94,19 @@ export class NlpRunnerConcurrencyService {
     const fleet = this.fleet;
     if (!fleet) return { resumed: 0, configured: false };
 
-    let resumed = 0;
+    const cleared = new Set<string>();
     // One listing for the call, however many projects it resumes.
     const listed = await fleet.listFunctions({ namePrefix: NLP_LAMBDA_NAME_PREFIX });
-    for (const projectId of projectIds) {
-      for (const functionName of this.existingFunctionNames(projectId, listed)) {
+    const names = projectIds.flatMap((projectId) => this.existingFunctionNames(projectId, listed));
+    // Twice: a run that read a stop before the first pass may carry it after; the second clears it.
+    for (const _pass of [1, 2]) {
+      for (const functionName of names) {
         const current = await fleet.getReservedConcurrency({ functionName });
         if (current.kind !== "reserved" || current.reserved !== 0) continue;
-        if (await fleet.clearReservedConcurrency({ functionName })) resumed += 1;
+        if (await fleet.clearReservedConcurrency({ functionName })) cleared.add(functionName);
       }
     }
-    return { resumed, configured: true };
+    return { resumed: cleared.size, configured: true };
   }
 }
 

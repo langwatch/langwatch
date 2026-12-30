@@ -68,6 +68,10 @@ function resolver(options: {
   reserved?: Record<string, number | undefined>;
   /** Reserved concurrency of the plain function on each read, in turn; the last repeats. */
   plainReads?: readonly (number | undefined)[];
+  /** What every GetFunctionConcurrency rejects with, when AWS refuses it. */
+  rejectConcurrencyReadWith?: Error;
+  /** Collects each poll wait in milliseconds. */
+  waits?: number[];
 }) {
   const sent: Sent[] = [];
   let read = 0;
@@ -77,6 +81,8 @@ function resolver(options: {
       sent.push({ name: command.constructor.name, input: command.input });
       if (command instanceof CreateFunctionCommand) return Promise.resolve(READY);
       if (command instanceof GetFunctionConcurrencyCommand) {
+        if (options.rejectConcurrencyReadWith)
+          return Promise.reject(options.rejectConcurrencyReadWith);
         const name = String(command.input.FunctionName);
         if (options.plainReads && name === "langwatch_nlp-project-1") {
           const at = Math.min(plainRead, options.plainReads.length - 1);
@@ -113,7 +119,10 @@ function resolver(options: {
       lambda,
       logs,
       config: options.config ?? CONFIG,
-      wait: () => Promise.resolve(),
+      wait: (ms: number) => {
+        options.waits?.push(ms);
+        return Promise.resolve();
+      },
     }),
   };
 }
@@ -1100,7 +1109,50 @@ describe("given a placement in an organization's private endpoint network", () =
     });
   });
 
-  describe("when a plain function exists unstopped beside a stopped organization's one", () => {
+  describe("given a project of an organization the map does not name", () => {
+    // The placement names none of its project's other functions: no named organization owns it.
+    const outside = {
+      functionName: "langwatch_nlp-project-1",
+      securityGroupIds: ["sg-1"],
+      siblingFunctionNames: [],
+      foreignSecurityGroupIds: ["sg-0ac0e001", "sg-0bbbe002", "sg-0ccce003"],
+    };
+    const concurrencyReads = (sent: Sent[]) =>
+      sent.filter((call) => call.name === "GetFunctionConcurrencyCommand").length;
+    const throttled = () =>
+      Object.assign(new Error("Rate exceeded"), { name: "TooManyRequestsException" });
+
+    /** @scenario "A project outside the map makes no extra AWS call" */
+    it("reads no stop when its plain function exists or is created", async () => {
+      for (const reads of [deployedIn(["sg-1"]), [new NotFound(), { Configuration: READY }]]) {
+        const { sent, subject } = resolver({ config: ORDERED, reads });
+
+        await subject.resolve({ projectId: "project-1", placement: outside });
+
+        expect(concurrencyReads(sent)).toBe(0);
+      }
+    });
+
+    /** @scenario "A refused or throttled stop read never fails a project outside the map" */
+    it("still answers when AWS throttles every stop read", async () => {
+      const { subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        rejectConcurrencyReadWith: throttled(),
+      });
+
+      await expect(
+        subject.resolve({ projectId: "project-1", placement: outside }),
+      ).resolves.toMatchObject({ arn: ARN });
+    });
+  });
+
+  describe("given a project of a named organization on its plain function", () => {
+    const listed = {
+      functionName: "langwatch_nlp-project-1",
+      securityGroupIds: ["sg-1"],
+      siblingFunctionNames: [PLACEMENT.functionName],
+    };
+
     it("stops it on the next resolution, after a run that failed to carry the stop", async () => {
       const { sent, subject } = resolver({
         config: ORDERED,
@@ -1108,14 +1160,7 @@ describe("given a placement in an organization's private endpoint network", () =
         reserved: { [PLACEMENT.functionName]: 0, "langwatch_nlp-project-1": undefined },
       });
 
-      await subject.resolve({
-        projectId: "project-1",
-        placement: {
-          functionName: "langwatch_nlp-project-1",
-          securityGroupIds: ["sg-1"],
-          siblingFunctionNames: [PLACEMENT.functionName],
-        },
-      });
+      await subject.resolve({ projectId: "project-1", placement: listed });
 
       expect(sent.find((call) => call.name === "PutFunctionConcurrencyCommand")?.input).toEqual({
         FunctionName: "langwatch_nlp-project-1",
@@ -1123,39 +1168,47 @@ describe("given a placement in an organization's private endpoint network", () =
       });
     });
 
-    it("reads no concurrency for a plain function when the deployment names no organization", async () => {
-      const { sent, subject } = resolver({ config: ORDERED, reads: deployedIn(["sg-1"]) });
-
-      await subject.resolve({
-        projectId: "project-1",
-        placement: {
-          functionName: "langwatch_nlp-project-1",
-          securityGroupIds: ["sg-1"],
-          siblingFunctionNames: [],
-        },
+    it("fails its run when its own organization's stop cannot be read", async () => {
+      const { subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        rejectConcurrencyReadWith: Object.assign(new Error("Rate exceeded"), {
+          name: "TooManyRequestsException",
+        }),
       });
 
-      expect(sent.some((call) => call.name === "GetFunctionConcurrencyCommand")).toBe(false);
+      await expect(subject.resolve({ projectId: "project-1", placement: listed })).rejects.toThrow(
+        /Rate exceeded/,
+      );
     });
   });
 
-  describe("when a new function's network takes minutes to be ready", () => {
+  describe("when a new function's network is not ready in time", () => {
     const pendingFor = (polls: number) => [
       new NotFound(),
       ...Array.from({ length: polls }, () => ({ Configuration: { ...READY, State: "Pending" } })),
       { Configuration: READY },
     ];
 
-    /** @scenario "The first function in an organization's network is waited for" */
-    it("waits for it in an organization's network", async () => {
-      const { subject } = resolver({ reads: pendingFor(200) });
+    it("answers once it is ready within the window", async () => {
+      const { subject } = resolver({ reads: pendingFor(20) });
 
       await expect(
         subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
       ).resolves.toMatchObject({ arn: ARN });
     });
 
-    it("waits for it when another pod created it moments ago", async () => {
+    /** @scenario "The first function in an organization's network answers try again while it starts" */
+    it("answers that the runner is still starting, before the run begins", async () => {
+      const waited: number[] = [];
+      const { subject } = resolver({ reads: pendingFor(200), waits: waited });
+
+      await expect(
+        subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
+      ).rejects.toMatchObject({ code: "workflow_runner_starting", httpStatus: 503 });
+      expect(waited.reduce((sum, ms) => sum + ms, 0)).toBeLessThan(20_000);
+    });
+
+    it("answers the same to a pod that finds it still starting", async () => {
       const starting = {
         ...READY,
         VpcConfig: { ...READY.VpcConfig, SecurityGroupIds: PLACEMENT.securityGroupIds },
@@ -1167,16 +1220,15 @@ describe("given a placement in an organization's private endpoint network", () =
           ...Array.from({ length: 200 }, () => ({
             Configuration: { ...starting, State: "Pending" },
           })),
-          { Configuration: starting },
         ],
       });
 
       await expect(
         subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
-      ).resolves.toMatchObject({ arn: ARN });
+      ).rejects.toMatchObject({ code: "workflow_runner_starting" });
     });
 
-    it("keeps the usual window in the deployment's own network", async () => {
+    it("keeps the usual window and error in the deployment's own network", async () => {
       const { subject } = resolver({ reads: pendingFor(200) });
 
       await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow(/poll window/);
