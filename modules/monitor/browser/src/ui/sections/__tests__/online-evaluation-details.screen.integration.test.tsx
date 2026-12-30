@@ -934,6 +934,39 @@ describe("given PII detection that is switched off", () => {
     expect(calls.toggle).not.toHaveBeenCalled();
   });
 
+  /** @scenario "PII detection that is on with no accepted price offers the price again" */
+  it.each([
+    { mode: "ON_MESSAGE", made: OLDER, says: "Until then the free simple check runs." },
+    {
+      mode: "AS_GUARDRAIL",
+      made: OLDER,
+      says: "Until then this guardrail runs the free simple check.",
+    },
+    { mode: "ON_MESSAGE", made: NEWER, says: "Traces until then are not checked." },
+  ])("says what a $mode check does until the price is accepted: $says", ({ mode, made, says }) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: mode, ...made };
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = {
+      reason: "The price is not accepted.",
+      howToEnable: "Accept it.",
+      link: { label: "Data privacy", href: "/settings/data-privacy" },
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-price-unconfirmed")).toHaveTextContent(
+      `An organization admin has not accepted the price of PII detection yet. ${says}`,
+    );
+  });
+
+  /** @scenario "PII detection that is on with no accepted price offers the price again" */
+  it("says nothing of a wait where the model runs before the price is accepted", () => {
+    state.monitor = { ...state.monitor, enabled: true, ...OLDER };
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.queryByTestId("pii-price-unconfirmed")).not.toBeInTheDocument();
+  });
+
   /** @scenario "PII checks paused at the monthly maximum say until when" */
   it.each([
     { mode: "ON_MESSAGE", says: "Traces until then are not checked." },

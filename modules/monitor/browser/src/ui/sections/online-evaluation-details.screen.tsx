@@ -36,7 +36,7 @@ import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { usePiiStatusTerms } from "../../behavior/use-pii-check-terms.ts";
 import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
-import { usePiiModelUnavailability } from "../../behavior/use-pii-redaction.ts";
+import { usePiiModelAccess } from "../../behavior/use-pii-redaction.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
@@ -71,7 +71,12 @@ import {
   type PiiCheckAge,
   runsOlderPiiChecks,
 } from "../../model/pii-older-checks.ts";
-import { PII_GUARDRAIL_OFF, piiCannotRunTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
+import {
+  PII_GUARDRAIL_OFF,
+  piiCannotRunTextOf,
+  piiPriceUnconfirmedTextOf,
+  piiStatusOf,
+} from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
@@ -599,14 +604,16 @@ function PiiStatusLine({
 }) {
   const terms = usePiiStatusTerms({ projectId, monitors: monitor ? [monitor] : undefined });
   const runsPii = !!monitor?.enabled && engineBadgeOf(monitor)?.kind === "pii";
-  const unavailable = usePiiModelUnavailability({
+  const access = usePiiModelAccess({
     projectId: projectId ?? "",
     enabled: runsPii && !!projectId,
   });
   if (!monitor) return null;
+  const { unavailable, needsPayer } =
+    access.status === "ready" ? access : { unavailable: undefined, needsPayer: false };
   const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
+  const runsSimpleCheck = !!terms && runsOlderPiiChecks(terms) && isOlderThanPiiPrice(monitor);
   if (runsPii && unavailable) {
-    const runsSimpleCheck = !!terms && runsOlderPiiChecks(terms) && isOlderThanPiiPrice(monitor);
     return (
       <Text textStyle="sm" color="fg.muted" data-testid="pii-cannot-run">
         {piiCannotRunTextOf({ unavailable, checks, runsSimpleCheck })}
@@ -634,11 +641,15 @@ function PiiStatusLine({
       />
     );
   }
-  if (!canManage) return null;
   return (
-    <Box>
-      <ConfirmPiiPrice name={monitor.name} onConfirm={onConfirm} />
-    </Box>
+    <HStack gap={3} wrap="wrap">
+      {needsPayer ? (
+        <Text textStyle="sm" color="fg.muted" data-testid="pii-price-unconfirmed">
+          {piiPriceUnconfirmedTextOf({ checks, runsSimpleCheck })}
+        </Text>
+      ) : null}
+      {canManage ? <ConfirmPiiPrice name={monitor.name} onConfirm={onConfirm} /> : null}
+    </HStack>
   );
 }
 

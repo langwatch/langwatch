@@ -170,6 +170,7 @@ Feature: PII detection is switched on only with its plan and its price known
     Given PII detection on LangWatch Cloud that is on, where no admin has accepted the price
     When a member opens the list or its page
     Then it offers to confirm the price, in the same dialog
+    And its page says what happens to the text until then: the free simple check where it is older than the price, nothing where it is newer
     And an admin's yes accepts the price for the organization and writes nothing to the evaluation
     And nothing is offered once the price is accepted
 

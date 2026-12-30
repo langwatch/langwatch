@@ -95,6 +95,15 @@ export function piiCannotRunTextOf({
   return `${reason} ${howToEnable} ${until[checks]}`;
 }
 
+/** What happens to the text of PII detection that is on until an admin accepts its price. */
+export function piiPriceUnconfirmedTextOf({
+  checks,
+  runsSimpleCheck,
+}: Omit<Parameters<typeof piiCannotRunTextOf>[0], "unavailable">): string {
+  const until = runsSimpleCheck ? RUNS_SIMPLE_CHECK : CHECKS_NOTHING;
+  return `An organization admin has not accepted the price of PII detection yet. ${until[checks]}`;
+}
+
 /** A guardrail that is off, or PII detection that is on and that its price or maximum stops. */
 export function piiStatusOf({
   enabled,
