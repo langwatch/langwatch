@@ -4,7 +4,10 @@
  * @see specs/data-retention/ingestion-stamping.feature
  */
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
-import { RETENTION_CLASS_BY_AGGREGATE_TYPE } from "@langwatch/data-retention-contract/event-log-retention-policy";
+import {
+  FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE,
+  RETENTION_CLASS_BY_AGGREGATE_TYPE,
+} from "@langwatch/data-retention-contract/event-log-retention-policy";
 import { pipelineRetentionOf } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -14,8 +17,7 @@ import { bootMemoryWorker } from "./worker-memory-boot.fixture.ts";
 
 /** A project's own setting, different for each category and from every default. */
 const PROJECT_RETENTION = { traces: 371, scenarios: 91, experiments: 182, indefinite: 0 };
-/** Events that belong to no project's telemetry, each on a period its own pipeline states. */
-const OWN_PERIOD_DAYS: Readonly<Record<string, number>> = { digest_send: 49, signup_card: 90 };
+const FIXED_DAYS: Readonly<Record<string, number>> = FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE;
 
 describe("the worker's event-log retention coverage", () => {
   /** @scenario "Every aggregate type the worker registers is classified" */
@@ -64,7 +66,7 @@ describe("the worker's event-log retention coverage", () => {
       );
       const expected = expiring.map(({ aggregateType, retentionClass }) => ({
         aggregateType,
-        days: OWN_PERIOD_DAYS[aggregateType] ?? PROJECT_RETENTION[retentionClass],
+        days: FIXED_DAYS[aggregateType] ?? PROJECT_RETENTION[retentionClass],
       }));
 
       expect(expiring.length).toBeGreaterThan(0);

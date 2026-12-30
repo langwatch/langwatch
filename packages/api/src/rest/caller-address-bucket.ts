@@ -5,7 +5,7 @@ import { isIPv4, isIPv6 } from "node:net";
  * or cloud machine holds a whole /64. An IPv4-mapped IPv6 address counts as its IPv4.
  * Spec: specs/auth/rate-limiting.feature
  */
-export function throttleAddressOf(address: string | null): string {
+export function callerAddressBucket(address: string | null): string {
   if (address === null) return "unknown";
   const bare = address.trim().replace(/^\[|\]$/g, "");
   if (isIPv4(bare)) return bare;

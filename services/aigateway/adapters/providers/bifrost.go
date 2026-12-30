@@ -639,7 +639,7 @@ func (r *BifrostRouter) dispatchResponses(
 		return &domain.Response{
 			Body:       rawBody,
 			StatusCode: http.StatusOK,
-			Usage:      extractResponsesUsage(resp),
+			Usage:      extractResponsesUsage(resp, webSearchStepsOf(cred.ProviderID)),
 		}, nil
 	}
 
@@ -647,7 +647,7 @@ func (r *BifrostRouter) dispatchResponses(
 	return &domain.Response{
 		Body:       body,
 		StatusCode: http.StatusOK,
-		Usage:      extractResponsesUsage(resp),
+		Usage:      extractResponsesUsage(resp, webSearchStepsOf(cred.ProviderID)),
 	}, nil
 }
 
@@ -1173,7 +1173,7 @@ func (r *BifrostRouter) dispatchResponsesStream(
 	if err := emptyStream(ch); err != nil {
 		return nil, err
 	}
-	return &bifrostStreamIterator{ch: ch}, nil
+	return &bifrostStreamIterator{ch: ch, searchSteps: webSearchStepsOf(cred.ProviderID)}, nil
 }
 
 // dispatchPassthrough routes /v1beta/models/... (Gemini-native shape,
@@ -1400,7 +1400,7 @@ type rawUpstreamBody struct {
 //     gap in the engine must not turn a good answer into a 502 with zero
 //     spend.
 //   - Anything else with no status: 502.
-func rawResponseFromBifrostError(berr *bfschemas.BifrostError, reqType domain.RequestType) (rawUpstreamBody, bool) {
+func rawResponseFromBifrostError(berr *bfschemas.BifrostError, reqType domain.RequestType, steps webSearchSteps) (rawUpstreamBody, bool) {
 	if berr == nil {
 		return rawUpstreamBody{}, false
 	}
@@ -1415,7 +1415,7 @@ func rawResponseFromBifrostError(berr *bfschemas.BifrostError, reqType domain.Re
 		return rawUpstreamBody{
 			body:         body,
 			status:       http.StatusOK,
-			usage:        usageFromRawJSON(body, reqType),
+			usage:        usageFromRawJSON(body, reqType, steps),
 			parseFailure: parseFailure,
 		}, true
 	}
@@ -1447,7 +1447,7 @@ func (r *BifrostRouter) responseFromBifrostError(
 	bfCtx *bfschemas.BifrostContext,
 	reqType domain.RequestType,
 ) (*domain.Response, bool) {
-	raw, ok := rawResponseFromBifrostError(berr, reqType)
+	raw, ok := rawResponseFromBifrostError(berr, reqType, webSearchStepsOf(credentialFromContext(bfCtx).ProviderID))
 	if !ok {
 		return nil, false
 	}
@@ -1484,14 +1484,14 @@ func schemaMismatch(err error) string {
 // (prompt_tokens / completion_tokens) and images (input_tokens / output_tokens
 // with image_tokens and text_tokens details). Image counts are taken out of
 // the totals on the same terms extractImageUsage states.
-func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
+func usageFromRawJSON(body []byte, reqType domain.RequestType, steps webSearchSteps) domain.Usage {
 	isImage := reqType == domain.RequestTypeImageGeneration || reqType == domain.RequestTypeImageEdit
 	usage := gjson.GetBytes(body, "usage")
 	if !usage.IsObject() {
 		if isImage {
 			return domain.Usage{ImageCount: imageCountFromRawJSON(body)}
 		}
-		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body)}
+		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body, steps)}
 	}
 	if reqType == domain.RequestTypeMessages && gjson.GetBytes(body, "type").String() == "message" {
 		u := anthropicStreamedUsage(usage)
@@ -1499,7 +1499,7 @@ func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
 		return u
 	}
 	u := openAIUsage(usage)
-	u.WebSearchRequests = webSearchRequestsFromRawJSON(body)
+	u.WebSearchRequests = webSearchRequestsFromRawJSON(body, steps)
 	split := domain.ImageTokenSplit{
 		InputImage:  int(usage.Get("input_tokens_details.image_tokens").Int()),
 		InputText:   int(usage.Get("input_tokens_details.text_tokens").Int()),
@@ -1533,13 +1533,13 @@ func imageCountFromRawJSON(body []byte) int {
 }
 
 // webSearchRequestsFromRawJSON counts the server-side web searches a raw
-// provider body reports: the count the provider states, else one per
-// web_search_call item of an OpenAI Responses answer.
-func webSearchRequestsFromRawJSON(body []byte) int {
+// provider body reports: the count the provider states, else the
+// web_search_call items of a Responses answer its provider bills.
+func webSearchRequestsFromRawJSON(body []byte, steps webSearchSteps) int {
 	if n, ok := statedWebSearches(body); ok {
 		return n
 	}
-	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
+	return steps.countRaw(gjson.GetBytes(body, "output"))
 }
 
 // openAIUsage reads an OpenAI usage object under the names of either dialect:
@@ -2531,20 +2531,20 @@ func extractUsage(resp *bfschemas.BifrostChatResponse) domain.Usage {
 // gateway's neutral domain.Usage. The Responses API uses
 // input/output/total_tokens (not prompt/completion) — same numeric
 // content, different names.
-func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usage {
+func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse, steps webSearchSteps) domain.Usage {
 	if resp == nil {
 		return domain.Usage{}
 	}
 	var searches searchTally
 	searches.read(rawResponseBytesResp(resp))
 	if resp.Usage == nil {
-		return searches.settle(domain.Usage{WebSearchRequests: countWebSearchCalls(resp.Output)})
+		return searches.settle(domain.Usage{WebSearchRequests: steps.count(resp.Output)})
 	}
 	u := domain.Usage{
 		PromptTokens:      resp.Usage.InputTokens,
 		CompletionTokens:  resp.Usage.OutputTokens,
 		TotalTokens:       resp.Usage.TotalTokens,
-		WebSearchRequests: countWebSearchCalls(resp.Output),
+		WebSearchRequests: steps.count(resp.Output),
 	}
 	var split domain.AudioTokenSplit
 	if d := resp.Usage.InputTokensDetails; d != nil {
@@ -2566,18 +2566,6 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 		split.OutputText = d.TextTokens
 	}
 	return searches.settle(u).ReconcileCacheWrites().SplitAudioTokens(split)
-}
-
-// countWebSearchCalls is how many web searches a Responses answer ran: one
-// web_search_call output item per query, which is what OpenAI bills.
-func countWebSearchCalls(output []bfschemas.ResponsesMessage) int {
-	count := 0
-	for i := range output {
-		if kind := output[i].Type; kind != nil && *kind == bfschemas.ResponsesMessageTypeWebSearchCall {
-			count++
-		}
-	}
-	return count
 }
 
 // extractEmbeddingUsage maps Bifrost's embedding usage block. Embedding
@@ -2639,6 +2627,8 @@ type bifrostStreamIterator struct {
 	// pending is a chunk already taken off ch (openPassthroughStream reads
 	// the first one for its status), handed out before ch is read again.
 	pending *bfschemas.BifrostStreamChunk
+	// searchSteps is which web_search_call items of a Responses stream count.
+	searchSteps webSearchSteps
 	// finished marks that the stream's final event arrived (stream_end.go).
 	finished bool
 	// judgeRaw has a passthrough stream judged on its final event too. Off for
@@ -2767,10 +2757,10 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 		it.current = data
 		//nolint:staticcheck // explicit embedded-field reference matches the parallel branches above for readability.
 		if resp := chunk.BifrostResponsesStreamResponse.Response; resp != nil && resp.Usage != nil {
-			it.usage = extractResponsesUsage(resp)
+			it.usage = extractResponsesUsage(resp, it.searchSteps)
 		} else if resp != nil {
 			// A final response with no usage block still lists its searches.
-			it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, countWebSearchCalls(resp.Output))
+			it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, it.searchSteps.count(resp.Output))
 		}
 		it.searches.readEvent(chunk.BifrostResponsesStreamResponse.ExtraFields.RawResponse)
 		it.usage = it.searches.settle(it.usage)

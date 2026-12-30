@@ -2078,7 +2078,7 @@ const presentations = {
   model_provider_key_required_for_new_endpoint: {
     title: "Type the API key again for the new endpoint",
     describe: () =>
-      "A stored key and stored header values are only sent to the endpoint they were saved with. Type them again or remove them to move this provider, or keep the old endpoint. Nothing was saved.",
+      "A stored key and stored header values are only sent to the endpoint, project and location they were saved with. Type them again or remove them to move this provider, or keep those fields as they were. Nothing was saved.",
   },
   model_provider_invalid: {
     // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
@@ -6700,6 +6700,11 @@ const presentations = {
     title: "This conversation can't change a page",
     describe: () =>
       "Langy ran this conversation on its own, so no page is open for it to change. Start a new conversation and ask there.",
+  },
+  langy_ui_member_denied: {
+    title: "You don't have access to do this here",
+    describe: () =>
+      "Langy acts on a page with your own access, and it doesn't cover this. Ask an admin for the permission, then ask Langy again.",
   },
   langy_ui_action_unknown: {
     title: "Langy tried something this page doesn't do",

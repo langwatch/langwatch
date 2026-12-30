@@ -47,6 +47,7 @@ export function emailCheckDoorPeers({
       findResolvedToken: refuseEverything,
       resolveOrganizationToken: refuseEverything,
       markUsed: () => {},
+      recordLegacyKeyRefusal: async () => {},
     },
     featureFlags: createApiFixture<FeatureFlagApi>({}),
     cliProjects: { getCliAccessProject: refuseEverything },

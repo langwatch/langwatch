@@ -22,6 +22,8 @@ import {
   projectApiKeyRevokedSchema,
   projectArchivedSchema,
   projectFirstMessageSchema,
+  projectLegacyKeyNoticeClosedSchema,
+  projectLegacyKeyNoticeSchema,
   projectLegacyKeysSchema,
   projectLegacyKeyStatusSchema,
   projectPersonalPrivacySchema,
@@ -55,6 +57,18 @@ export const projectTrpc = defineTrpcContract("project")
   })
   .withInput(projectLegacyKeysInputSchema)
   .withOutput(projectLegacyKeysSchema)
+
+  // Whether this reader is the owner told that the project's own old key was refused.
+  .query("legacyKeyNotice", {
+    invalidatedBy: [{ event: PROJECT_LEGACY_KEY_REVOKED_EVENT_TYPE, scope: "projectId" }],
+  })
+  .withInput(projectScopeSchema)
+  .withOutput(projectLegacyKeyNoticeSchema)
+
+  // The owner closes that notice for good.
+  .mutation("closeLegacyKeyNotice")
+  .withInput(projectScopeSchema)
+  .withOutput(projectLegacyKeyNoticeClosedSchema)
 
   // Revokes the legacy project key for good and shows no new key.
   .mutation("revokeProjectApiKey")

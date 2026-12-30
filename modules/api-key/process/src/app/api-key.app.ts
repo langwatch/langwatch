@@ -94,6 +94,7 @@ import {
 } from "../eventing/docs-playground-revocation.pipeline.ts";
 import type { ApiKeyRepositories } from "../repositories/api-key.repositories.ts";
 import { AgentSandboxKeyService } from "../services/agent-sandbox-key.service.ts";
+import { ApiKeyLegacyRefusalService } from "../services/api-key-legacy-refusal.service.ts";
 import { ApiKeyLineageService } from "../services/api-key-lineage.service.ts";
 import { ApiKeyTokenService } from "../services/api-key-token.service.ts";
 import { ApiKeyService } from "../services/api-key.service.ts";
@@ -320,6 +321,9 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       ingestionKeys,
       provisioning,
       organizationProvisioning,
+      legacyRefusals: ApiKeyLegacyRefusalService.create({
+        projects: setup.dependencies.projects,
+      }),
     });
   }
 
@@ -336,6 +340,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
     ingestionKeys: IngestionKeyMintService;
     provisioning: ProjectProvisioningService;
     organizationProvisioning: OrganizationProvisioningService;
+    legacyRefusals: ApiKeyLegacyRefusalService;
   }) {
     this.#service = deps.service;
     this.#signingKeys = deps.signingKeys;
@@ -349,6 +354,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
     this.#ingestionKeys = deps.ingestionKeys;
     this.#provisioning = deps.provisioning;
     this.#organizationProvisioning = deps.organizationProvisioning;
+    this.#legacyRefusals = deps.legacyRefusals;
   }
 
   readonly #service: ApiKeyService;
@@ -363,6 +369,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   readonly #ingestionKeys: IngestionKeyMintService;
   readonly #provisioning: ProjectProvisioningService;
   readonly #organizationProvisioning: OrganizationProvisioningService;
+  readonly #legacyRefusals: ApiKeyLegacyRefusalService;
 
   /**
    * The service itself, for the one thing this application deliberately is not about: turning a
@@ -459,6 +466,9 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
 
   markUsed(input: { id: string }): void {
     this.#service.markUsed(input);
+  }
+  recordLegacyKeyRefusal(input: { projectId: string }): Promise<void> {
+    return this.#legacyRefusals.record(input);
   }
   async list(input: { userId: string; organizationId: string }): Promise<ApiKey[]> {
     return this.#service.list(input);

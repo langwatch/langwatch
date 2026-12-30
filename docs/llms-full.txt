@@ -24204,7 +24204,7 @@ With the editor off, most evaluators that skip or fail answer `passed: true`. Th
 - Any evaluator that ran out of time.
 - Code that got no free slot to run in (`evaluator_busy`).
 - An evaluator this server cannot run, such as an LLM judge or code without the NLP service.
-- A retired evaluator, also when it skips.
+- The retired `lingua/language_detection`, also when it skips.
 
 A server cannot run an LLM judge without the NLP service. It cannot run a code or workflow evaluator, a regex rule or a format check without the NLP service either, or where running code is switched off. An NLP service that is only down for a moment counts as a failed evaluator.
 
@@ -39193,7 +39193,9 @@ The RAGAS checks that ask a model run on the LangWatch judge, with the model you
 
 A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
 
-Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up. A guardrail that names one of them returns `passed: false` when it cannot be judged.
+Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up.
+
+With the online evaluations editor on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
 
 ### Checking the language of a reply
 
@@ -39202,6 +39204,7 @@ Create an evaluator from the **Replies in the right language** template. It is a
 `lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. In a self-hosted project with no model that can answer, a saved check keeps its settings and is moved later, once there is one. After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
 
 - **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or the project's default evaluator model as an LLM judge when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+- **Model without the new online evaluations editor:** a project on LangWatch Cloud that does not have it yet does not use LangWatch Instant here. Without a decision model of its own, the project's default evaluator model answers. The checks in the next section first ask the model they were saved with, when it is still available.
 - **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
 - **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
 - **No expected language:** the output is compared with the language of the input, whatever `check_for` says. Without an input the result is `skipped`, and a guardrail call returns `passed: false`.
@@ -39248,7 +39251,7 @@ What changes in the results:
 - **Without the model on a self-hosted server:** each check returns `status: "skipped"` with the reason, and is not an error. A guardrail lets the text through unchecked, also on fail closed, and its page says why.
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked.
 - **Guardrail calls to other evaluators:** those that fail, time out or miss a variable also return `passed: false`, within 30 seconds, while the online evaluations editor is on, as it is by default.
-- **Guardrail calls with the editor off:** with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or when the editor's flag cannot be read within 2 seconds, other evaluators return `passed: false` only when they time out, their code gets no free slot, the server cannot run them, or they are retired. See [Guardrails](/api-reference/evaluations/overview#guardrails).
+- **Guardrail calls with the editor off:** with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or when the editor's flag cannot be read within 2 seconds, other evaluators return `passed: false` only when they time out, their code gets no free slot, or the server cannot run them. `lingua/language_detection` also returns it when it fails or skips. See [Guardrails](/api-reference/evaluations/overview#guardrails).
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **After an upgrade:** the upgrade that moves online evaluations to the new editor does not change whether your PII evaluations and guardrails are on or off.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
@@ -43672,7 +43675,7 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
   answers `passed: true`. These answer `passed: false`:
 
   - a `presidio/pii_detection` check that failed
-  - a [check that became an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) whose judge failed
+  - a `lingua/language_detection` check that failed or was skipped
   - any evaluator that ran out of time
   - a code or workflow evaluator that found too many code runs in progress
   - an evaluator the server cannot run, such as an LLM judge on a self-hosted server without the NLP service
@@ -75355,6 +75358,10 @@ When deep detection does not run, LangWatch applies the Essential level and mark
 
 Where the LangWatch PII Redaction Model does not run, Strict finds names and places with a rule-based check inside LangWatch. A self-hosted operator can send that text to [Presidio](/self-hosting/security#pii-redaction) instead. It does not hide names in every script, for example Hebrew, Japanese, Korean or Thai, and the model finds more. A name inside a file name, a path, a handle or an id can stay.
 
+So can a surname no list holds with no first name, initials or title before it, and a place that is also an ordinary word, such as Reading, unless it is the whole value of a field such as `city`. A place of several words, such as Buenos Aires, can stay wholly or in part in a sentence, and a place in small letters can stay even in such a field.
+
+In text written in capitals, a surname no list holds, such as HOLLISTER, and a surname that is also an everyday word, such as DOE or SNOW, can stay, even after a first name, and the first name can stay with it. A word that can also be a name or a place, such as GRACE, WILL or US, can be hidden.
+
 Under Strict this check also hides a passport, driving licence, identity card, medical record, customer, employee, policy, claim or licence plate number and a SWIFT code, each only straight after the words or the attribute name that name it, as `[PERSONAL_ID_NUMBER]`. The same check hides an IBAN written in groups, and a Dutch citizen service number near a word such as "BSN". [What the rule-based check covers](/self-hosting/security#pii-redaction).
 
 The `customer_id` of a trace, in its metadata or as an attribute of its own, stays readable, since traces are grouped by it.
@@ -75492,13 +75499,13 @@ A retention policy sets a number of days for one scope. Every stored row carries
 
 | Category       | Data                                                                                                |
 | -------------- | --------------------------------------------------------------------------------------------------- |
-| Traces & Spans | Spans, log records, metrics, trace summaries, analytics, evaluation runs, Langy analytics events, coding agent sessions and automation history |
+| Traces & Spans | Spans, log records, metrics, trace summaries, analytics, evaluation runs, Langy analytics events, coding agent sessions and the record of what each automation run did |
 | Scenarios      | Scenario runs and suite runs                                                                        |
 | Experiments    | Experiment runs and their items                                                                     |
 
 LangWatch resolves each category on its own. A project takes its traces period from the closest policy that sets traces, and its scenarios period from the closest policy that sets scenarios, so the three can differ. The settings page writes all three categories together, so a policy you add there starts with the same period for all three.
 
-Data stored in Postgres is not covered: annotations, datasets, prompts, and the settings pages keep their rows.
+Data stored in Postgres is not covered: annotations, datasets, prompts, and the settings pages keep their rows. The list of when an automation fired is kept for at least 90 days, whatever the period.
 
 The [LangWatch AI Gateway spend records](/ai-gateway/billing-events) are outside retention. They keep a fixed 13-month lifetime, so you can reconcile invoices after the traces behind them are gone.
 
@@ -75802,6 +75809,8 @@ Secret fields you leave out keep their stored value while the endpoint stays the
 In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without one, or with an empty value, keeps the stored value of the header with the same `key`, or of the header named in `storedKey` when you rename it. An entry without a value that matches no stored header is refused with `model_provider_header_value_required`. Sending `extraHeaders` replaces the list, so a stored header you leave out is removed.
 
 A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
+
+For Vertex AI, enter the service account key again when you change the location or the project. A save that leaves both as they were keeps the key. The location has to be a Google Cloud location, such as `us-central1`, `global` or `eu`.
 
 ## Custom models
 
@@ -89227,6 +89236,11 @@ LangWatch includes a built-in PII redaction pipeline step that automatically det
   - It misses many names written in small letters, and can hide words that are not names
   - It does not hide a name used as a JSON key, such as `{"Julia Brandt": 4}`
   - A name inside a file name, a path, a handle or an id can stay, such as `reports/julia_brandt.pdf` or `@julia-b`
+  - A surname no list holds is hidden after a first name, initials or a short title, such as "J. R. Hollister" or "Mr Hollister". It can stay when it stands alone, or after one letter and a full stop that open a line or follow a word such as "Option", as in a list of options
+  - Countries and the largest cities written with a capital, such as Paris or Tokyo, are hidden wherever they stand. A listed place that is also an ordinary word, such as Reading, can stay in a sentence and is hidden when it is the whole value of a field such as `city` or `country`
+  - A place no list holds can stay, even in such a field, and so can a place in small letters, such as "reading". A listed place of several words, such as "Buenos Aires" or "Czech Republic", can stay wholly or in part in a sentence; as the whole value of such a field it is hidden. A place of several words no list holds, such as "Great Britain", can stay even there
+  - In text written in capitals, such as a system prompt line, an error message or SQL, ordinary words such as TO, IN and FROM stay
+  - In text written in capitals, a surname no list holds, such as HOLLISTER, and a surname that is also an everyday word, such as DOE, SNOW or DO, can stay, even after a first name; in "JOHN SNOW CALLED" the whole name stays. A word that can also be a name or a place, such as GRACE, WILL, HALL, MARK, GREEN or US, can be hidden
 - Presidio fallback: the `ops_pii_presidio_fallback_enabled` flag, off by default, sends that text to Presidio in your LangEvals over HTTP instead, where Presidio is set up. If Presidio fails and Google credentials are set, the text goes to Google DLP. Without them, or with `LANGWATCH_DISABLE_GOOGLE_DLP=true`, the batch fails; it does not go back to the rule-based check
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
