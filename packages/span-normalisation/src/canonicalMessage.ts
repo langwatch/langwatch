@@ -75,6 +75,15 @@ const bedrockToolResultTexts = (part: Record<string, unknown>): string[] => {
   return joinExtractedTexts(extractBedrockToolResult(toolResultContent));
 };
 
+const BLOB_BYTES = /^(data:|[A-Za-z0-9+/\r\n]+={0,2}$)/;
+
+/** A GenAI `blob` is a file: its base64 or data URL adds no text, a text file's plain text does. */
+const blobTexts = (content: unknown): string[] => {
+  if (typeof content !== "string" || BLOB_BYTES.test(content)) return [];
+
+  return [content];
+};
+
 const extractTextsFromPart = (part: unknown): string[] => {
   if (typeof part === "string") {
     return [part];
@@ -86,9 +95,8 @@ const extractTextsFromPart = (part: unknown): string[] => {
   if (typeof part.text === "string") {
     return isReplyTextPart(part) ? [part.text] : [];
   }
-  // A GenAI `blob` part's content is a file's bytes, not text.
   if (part.type === "blob") {
-    return [];
+    return blobTexts(part.content);
   }
   if (typeof part.content === "string") {
     return [part.content];

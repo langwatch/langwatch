@@ -70,6 +70,26 @@ describe("given an AI SDK 7 message with a GenAI blob part", () => {
 
     expect(extractLastUserMessageText(messages)).toBe("What does this file say?");
   });
+
+  /** @scenario "A GenAI blob part adds no text to a message" */
+  it("keeps a text file's plain text, which AI SDK 7 sends as it is", () => {
+    const messages = [
+      {
+        role: "user",
+        parts: [
+          { type: "text", content: "describe" },
+          {
+            type: "blob",
+            modality: "image",
+            mime_type: "text/plain",
+            content: "hello plain inline",
+          },
+        ],
+      },
+    ];
+
+    expect(extractLastUserMessageText(messages)).toBe("describe\nhello plain inline");
+  });
 });
 
 describe("extractLastUserMessageText", () => {

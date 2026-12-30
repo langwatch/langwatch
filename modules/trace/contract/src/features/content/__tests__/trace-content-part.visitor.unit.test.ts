@@ -201,7 +201,7 @@ describe("visitContentPart", () => {
     });
 
     /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
-    it.each(["TODO", "abc123", "Invoice 42"])(
+    it.each(["TODO", "abc123", "Invoice 42", "by he"])(
       "does not read the plain text %s of a text file as media",
       (text) => {
         expect(
@@ -218,6 +218,14 @@ describe("visitContentPart", () => {
       expect(
         decode({ type: "blob", modality: "image", mime_type: "text/csv", content: `${base64}\n` }),
       ).toMatchObject({ branch: "media", source: { value: base64, mimeType: "text/csv" } });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("reads a long text file in another encoding as base64", () => {
+      const latin1 = btoa("name,city\n" + "Ren\xe9,Mont\xe9al\n".repeat(30));
+      expect(
+        decode({ type: "blob", modality: "image", mime_type: "text/csv", content: latin1 }),
+      ).toMatchObject({ branch: "media", source: { value: latin1, mimeType: "text/csv" } });
     });
 
     /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */

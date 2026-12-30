@@ -42,6 +42,7 @@ Feature: Every supported instrumentation canonicalises to the same span shape
     Given an AI SDK 7 user message with a text part and a blob part whose bytes were not stored
     When the message's text is read
     Then the text is the text part alone, with no base64 in it
+    And a text file whose plain text AI SDK 7 sends as it is still adds that text
 
   @unit
   Scenario: A system message later in the conversation stays in the input messages

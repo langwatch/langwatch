@@ -75,14 +75,18 @@ export function convertInlineDataToMediaPart(
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
+const LINE_BREAKS = /[\r\n]+/g;
+const PLAIN_TEXT_MAX_RUN = 256;
+
 /**
- * AI SDK 7 puts a text file's text in a blob's content as it is, so a blob is base64 only when it
- * reads as base64 and, for a text type, decodes to valid UTF-8 ("TODO" does not).
+ * AI SDK 7 puts a text file's text in a blob's content as it is. A short text blob is base64 only
+ * when it also decodes to valid UTF-8 ("TODO" does not); past 256 characters with no space, any
+ * text encoding counts, as plain text rarely runs that long.
  */
 function isBlobBase64(raw: string, mimeType: string | undefined): boolean {
-  const compact = raw.replace(/\s+/g, "");
+  const compact = raw.replace(LINE_BREAKS, "");
   if (compact.length % 4 !== 0 || !BASE64.test(compact)) return false;
-  if (!mimeType?.startsWith("text/")) return true;
+  if (!mimeType?.startsWith("text/") || compact.length > PLAIN_TEXT_MAX_RUN) return true;
   try {
     UTF8.decode(Uint8Array.from(atob(compact), (c) => c.charCodeAt(0)));
     return true;
@@ -108,7 +112,7 @@ function convertSemConvPartToMediaPart(o: Record<string, unknown>): NormalizedMe
   const partMimeType = typeof o.mime_type === "string" ? o.mime_type.toLowerCase() : undefined;
   if (sourceType === "data" && !dataUri && !isBlobBase64(raw, partMimeType)) return null;
 
-  const value = sourceType === "data" ? (dataUri?.base64 ?? raw.replace(/\s+/g, "")) : raw;
+  const value = sourceType === "data" ? (dataUri?.base64 ?? raw.replace(LINE_BREAKS, "")) : raw;
   const mimeType = partMimeType || dataUri?.mimeType;
   const modality = typeof o.modality === "string" ? `${o.modality}/` : "";
   return {
