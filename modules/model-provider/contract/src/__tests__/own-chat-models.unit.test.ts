@@ -180,6 +180,13 @@ describe("ownChatModelsOf", () => {
     });
 
     /** @scenario "The model picked for a project is its provider's cheapest current one" */
+    it("takes a model that ends soon where the only other one takes no tools", () => {
+      expect(pick("custom", ["gemini/gemma-3-4b-it", "openai/gpt-4o-mini"])).toEqual([
+        "custom/openai/gpt-4o-mini",
+      ]);
+    });
+
+    /** @scenario "The model picked for a project is its provider's cheapest current one" */
     it("leaves out a cheaper model that takes no tools", () => {
       expect(pick("custom", ["gemini/gemma-3-4b-it", "openai/gpt-6-luna"])).toEqual([
         "custom/openai/gpt-6-luna",

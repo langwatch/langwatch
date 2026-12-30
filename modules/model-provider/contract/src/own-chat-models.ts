@@ -99,6 +99,12 @@ function findCatalogueModels(provider: string): string[] {
   return findCheapestJudgeModel([...pins, ...current]).map(providerModelIdOf);
 }
 
+/** Whether a listed model can answer a judge: one the catalogue does not know may. */
+function mayJudge(model: string): boolean {
+  const metadata = pickModelMetadata(catalogueIdOf(model));
+  return !metadata || takesJudgeTool(metadata);
+}
+
 /**
  * The cheapest judge among the models the row lists itself, as an Azure or a Bedrock row does. One
  * its vendor is ending counts only where nothing else is listed: a host keeps its own dates.
@@ -106,18 +112,13 @@ function findCatalogueModels(provider: string): string[] {
 function findListedModels({ provider, row }: { provider: string; row: ProviderRow }): string[] {
   const listed = (row.customModels ?? [])
     .filter(({ type }) => type === "chat")
-    .map(({ id }) => `${provider}/${id}`);
+    .map(({ id }) => `${provider}/${id}`)
+    .filter(mayJudge);
   const lasting = listed.filter((model) => !isEnding(model));
   const models = lasting.length > 0 ? lasting : listed;
   const cheapest = findCheapestJudgeModel(models);
   if (cheapest.length > 0) return cheapest;
-  // What is left has no known price. The catalogue may still know that it takes no tool.
-  const pick = pickNewestFastChatModel({
-    models: models.filter((model) => {
-      const metadata = pickModelMetadata(catalogueIdOf(model));
-      return !metadata || takesJudgeTool(metadata);
-    }),
-  });
+  const pick = pickNewestFastChatModel({ models });
   return pick ? [pick] : [];
 }
 
