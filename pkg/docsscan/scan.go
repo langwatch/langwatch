@@ -92,6 +92,13 @@ type Inputs struct {
 	DocumentedTools []Mention
 	// Surfaces is the CLI and the MCP server to hold them against.
 	Surfaces *Surfaces
+	// PageAnchors is each page's heading anchors, by slug.
+	PageAnchors map[string][]string
+	// SiteAssets is every other file the docs build publishes (images, logos,
+	// the OpenAPI documents), by its path under docs/.
+	SiteAssets []string
+	// AppLinks is every docs link written in product source.
+	AppLinks []AppLink
 }
 
 // selfIdentifyingVersionPatterns name a LangWatch release on their own, so they
@@ -253,6 +260,7 @@ func Check(in Inputs) []Finding {
 	findings = append(findings, checkVersions(in)...)
 	findings = append(findings, checkCommands(in)...)
 	findings = append(findings, checkTools(in)...)
+	findings = append(findings, checkAppLinks(in)...)
 
 	sort.SliceStable(findings, func(i, j int) bool {
 		if findings[i].Kind != findings[j].Kind {
