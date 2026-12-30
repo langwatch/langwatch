@@ -46,7 +46,7 @@ Langy sets these up with the `langwatch` CLI, so the alert or automation lives i
   ```
 
   The threshold is in milliseconds, and `timePeriod` is the window in minutes. The Slack connection is one listed under **Settings → Integrations → Slack**; a webhook connection needs no `--slack-channel`.
-- A **per-trace automation**, such as flagging every trace where an evaluation fails, is `langwatch trigger create --filters`, keyed by the id of the monitor that runs the evaluation. If no monitor runs it yet, Langy adds one with `langwatch monitor create`.
+- A **per-trace automation**, such as flagging every trace where an evaluation fails, is `langwatch trigger create --filters`, keyed by the id of the monitor that runs the evaluation. If no monitor runs it yet, Langy checks a query with `langwatch monitor check-query` and adds one with `langwatch monitor create`.
 
 The [Triggers API](/api-reference/triggers/overview) has every option.
 

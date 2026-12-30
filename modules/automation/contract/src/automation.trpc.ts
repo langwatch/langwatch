@@ -13,10 +13,12 @@ import {
   slackChannelListingSchema,
 } from "./automation.responses.ts";
 import {
+  automationApiPreviewQueryMatchesInputSchema,
   automationApiCreateInputSchema,
   automationApiFireHistoryTrpcInputSchema,
   automationApiListSlackChannelsInputSchema,
   automationApiPreviewEmailInputSchema,
+  automationApiPreviewMatchedEmailInputSchema,
   automationApiProjectScopeSchema,
   automationApiRecentActivityInputSchema,
   automationApiRecentFiresInputSchema,
@@ -31,11 +33,19 @@ import {
   triggerFirePageSchema,
   triggerLatestEvaluationSchema,
 } from "./automation.trpc-schemas.ts";
+import {
+  automationApiDescribeQueryInputSchema,
+  automationApiFollowUpScopeSchema,
+  automationApiSaveFollowUpActionsInputSchema,
+  automationFollowUpCountSchema,
+  triggerQueryDescriptionSchema,
+} from "./follow-up-actions.ts";
 import { testFireResultSchema } from "./test-fire.ts";
 import {
   reportScheduleStatusSchema,
   triggerFireRowSchema,
   triggerFireStatsSchema,
+  triggerMatchPreviewSchema,
 } from "./trigger.queries.ts";
 import { triggerSchema } from "./trigger.ts";
 import { webhookDeliveryRowSchema } from "./webhook-delivery.ts";
@@ -132,7 +142,37 @@ export const automationTrpc = defineTrpcContract("automation")
   .withInput(automationApiPreviewEmailInputSchema)
   .withOutput(automationEmailPreviewSchema)
 
+  /** The same email built from real matches: a mutation, so no trace text stands in a URL. */
+  .mutation("previewMatchedEmail")
+  .withInput(automationApiPreviewMatchedEmailInputSchema)
+  .withOutput(automationEmailPreviewSchema)
+
   .mutation("upsert")
   .withInput(automationApiUpsertInputSchema)
   .withOutput(triggerSchema)
+
+  /** A statement the editor describes while the author types: parse only, never run. */
+  .query("describeQuery")
+  .withInput(automationApiDescribeQueryInputSchema)
+  .withOutput(triggerQueryDescriptionSchema)
+
+  /** The recent traces an unsaved statement matched, as ids the traces list then reads. */
+  .query("previewQueryMatches")
+  .withInput(automationApiPreviewQueryMatchesInputSchema)
+  .withOutput(triggerMatchPreviewSchema)
+
+  /** An online evaluation's live follow-up actions, redacted, oldest first. */
+  .query("findFollowUpActions")
+  .withInput(automationApiFollowUpScopeSchema)
+  .withOutput(triggerSchema.array())
+
+  /** How many live follow-up actions an online evaluation has, for its delete prompt. */
+  .query("countFollowUpActions")
+  .withInput(automationApiFollowUpScopeSchema)
+  .withOutput(automationFollowUpCountSchema)
+
+  /** Replaces an online evaluation's follow-up actions with the set sent; answers the live set. */
+  .mutation("saveFollowUpActions")
+  .withInput(automationApiSaveFollowUpActionsInputSchema)
+  .withOutput(triggerSchema.array())
   .build();

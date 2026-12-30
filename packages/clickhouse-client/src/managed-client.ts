@@ -11,6 +11,7 @@ import {
   type ClickHouseCloseableClient,
 } from "./connection.ts";
 import type { AbortSignalLike } from "./query.ts";
+import type { ManagedStatementShare } from "./queryLimit.ts";
 import {
   checkStatementTenantScope,
   describeTenantScopeViolation,
@@ -25,6 +26,12 @@ import {
 declare const performance: { now(): number };
 
 export const DEFAULT_CLICKHOUSE_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * A count's time limit, under the request timeout: a slow count then fails as ClickHouse's own
+ * time limit error, and only a server that does not answer is refused as unavailable. Sent with
+ * `retryOnTimeout: false`, as another try would run just as long.
+ */
+export const COUNT_SETTINGS = { max_execution_time: 25 } as const;
 export const DEFAULT_CLICKHOUSE_IDLE_SOCKET_TTL_MS = 1_500;
 export const DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT = 8;
 export const DEFAULT_MIN_STATEMENT_QUEUE_DEPTH = 64;
@@ -250,8 +257,10 @@ export class ClickHouseStatementAdmission {
   private readonly total: ConcurrencyLimiter;
   private readonly lanes: readonly StatementLane[];
   private readonly timeoutMs: number;
+  private maxConcurrent: number;
 
   constructor(private readonly options: ClickHouseStatementAdmissionOptions) {
+    this.maxConcurrent = options.maxConcurrent;
     this.maxQueued = Math.max(
       options.minimumStatementQueueDepth ?? DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
       options.maxConcurrent *
@@ -270,7 +279,13 @@ export class ClickHouseStatementAdmission {
     // Each lane queue holds half the single-queue bound, so together they equal it.
     this.lanes =
       caps === null
-        ? [statementLane({ lane: "all", capMax: options.maxConcurrent, maxQueued: null })]
+        ? [
+            statementLane({
+              lane: "all",
+              capMax: options.maxConcurrent,
+              maxQueued: null,
+            }),
+          ]
         : (["insert", "read"] as const).map((lane) =>
             statementLane({
               lane,
@@ -290,6 +305,27 @@ export class ClickHouseStatementAdmission {
     );
   }
 
+  /**
+   * Raises the bound once the server has said what it takes. A kind with a lower limit of its own
+   * holds its lane to it. The queue depth stays, and a bound too small to split into lanes stays
+   * one lane.
+   */
+  raiseTo(maxConcurrent: number, limits: Omit<ManagedStatementShare, "total"> = {}): void {
+    if (maxConcurrent <= this.maxConcurrent) return;
+    this.maxConcurrent = maxConcurrent;
+    this.total.raiseTo(maxConcurrent);
+    const caps = statementLaneCaps({
+      maxConcurrent,
+      reserveShare: this.options.reserveShare ?? DEFAULT_STATEMENT_LANE_RESERVE_SHARE,
+    });
+    for (const lane of this.lanes) {
+      const ownLimit = lane.lane === "all" ? undefined : limits[lane.lane];
+      const cap = Math.min(caps?.laneCap ?? maxConcurrent, ownLimit ?? maxConcurrent);
+      lane.capMax = Math.max(lane.capMax, cap);
+      lane.cap?.raiseTo(lane.capMax);
+    }
+  }
+
   stats(): LimiterStats {
     return this.total.stats();
   }
@@ -303,15 +339,21 @@ export class ClickHouseStatementAdmission {
     });
   }
 
-  /** Runs `task` once its lane and the total grant a slot, or refuses it as overloaded. */
+  /**
+   * Runs `task` once its lane and the total grant a slot, or refuses it as overloaded. A refusal
+   * counts one shed per caller the statement carries: `callers`, read at the refusal, for an
+   * insert that carries several (insert-coalescing.ts, ClickHouseQueryClient), else one.
+   */
   async run<T>({
     operation,
     signal,
     task,
+    callers,
   }: {
     operation: ClickHouseStatementOperation;
     signal?: AbortSignalLike | undefined;
     task: () => Promise<T>;
+    callers?: (() => number) | undefined;
   }): Promise<T> {
     const { instance, telemetry } = this.options;
     const lane = this.laneFor(operation);
@@ -337,10 +379,29 @@ export class ClickHouseStatementAdmission {
       return await this.acquire({ lane, wait, onDriver });
     } catch (error) {
       if (admitted) throw error;
-      throw this.refusal({ error, timedOut: wait.hasTimedOut(), operation, startedAt });
+      throw this.refusal({
+        error,
+        timedOut: wait.hasTimedOut(),
+        operation,
+        startedAt,
+        callers: callers?.() ?? 1,
+      });
     } finally {
       wait.dispose();
     }
+  }
+
+  /**
+   * Whether a statement of `operation` would be granted a slot now: its lane and the total each
+   * have one free, and nothing is waiting ahead of it.
+   */
+  admitsNow(operation: ClickHouseStatementOperation): boolean {
+    const lane = this.laneFor(operation);
+    const total = this.total.stats();
+    if (total.queued > 0 || total.inFlight >= this.maxConcurrent) return false;
+    if (lane.cap === null) return true;
+    const capped = lane.cap.stats();
+    return capped.queued === 0 && capped.inFlight < lane.capMax;
   }
 
   private laneFor(operation: ClickHouseStatementOperation): StatementLane {
@@ -363,7 +424,7 @@ export class ClickHouseStatementAdmission {
     onDriver: () => Promise<T>;
   }): Promise<T> {
     const runInTotal = () => {
-      wait.armIf(this.total.stats().inFlight >= this.options.maxConcurrent);
+      wait.armIf(this.total.stats().inFlight >= this.maxConcurrent);
       return this.total.run({ task: onDriver, signal: wait.signal });
     };
     if (lane.cap === null) return runInTotal();
@@ -380,11 +441,13 @@ export class ClickHouseStatementAdmission {
     timedOut,
     operation,
     startedAt,
+    callers,
   }: {
     error: unknown;
     timedOut: boolean;
     operation: ClickHouseStatementOperation;
     startedAt: number;
+    callers: number;
   }): unknown {
     const { instance, telemetry, overloadErrorFactory, logger } = this.options;
     return statementRefusal({
@@ -395,7 +458,11 @@ export class ClickHouseStatementAdmission {
       subject: "a ClickHouse statement",
       logFields: { instance, operation },
       logger,
-      onShed: () => telemetry.incrementStatementsShed({ instance, operation }),
+      onShed: () => {
+        for (let caller = 0; caller < callers; caller++) {
+          telemetry.incrementStatementsShed({ instance, operation });
+        }
+      },
       createOverload: (input) => overloadErrorFactory.create(input),
     });
   }

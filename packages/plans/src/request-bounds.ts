@@ -59,6 +59,14 @@ export const requestBounds = [
     enterprise: 10_000,
   },
   {
+    key: "tracesWithSpansPageSizeMax",
+    description: "Trace search page size when spans are included; a larger page is refused, REST.",
+    unit: "items",
+    free: 100,
+    paid: 100,
+    enterprise: 100,
+  },
+  {
     key: "traceIdsMax",
     description: "Trace id arrays above this are refused, traces tRPC.",
     unit: "items",
@@ -290,6 +298,14 @@ export const requestBounds = [
     free: 600,
     paid: 600,
     enterprise: 600,
+  },
+  {
+    key: "imageProxyAsksPerMinute",
+    description: "Outside pictures one signed-in user may ask the image proxy for per minute.",
+    unit: "requests-per-minute",
+    free: 300,
+    paid: 300,
+    enterprise: 300,
   },
   {
     key: "githubRepoListCacheSeconds",

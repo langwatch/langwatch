@@ -2,9 +2,11 @@ package egress
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,21 +16,56 @@ import (
 )
 
 // Refusal messages, word for word the ones packages/egress throws, so a run
-// that the fence refuses reads the same whichever runner refused it.
+// that the fence refuses reads the same whichever runner refused it. Every
+// address refusal shares one message: whether a name resolved, and where to,
+// is not the run's to learn (addressRefusal keeps the reason).
 const (
-	msgInvalidURL       = "Invalid URL format"
-	msgMetadataHost     = "Access to cloud metadata endpoints is not allowed for security reasons"
-	msgCloudDomain      = "Access to cloud provider internal domains is not allowed for security reasons"
-	msgPrivateLiteral   = "Access to private or localhost IP addresses is not allowed for security reasons"
-	msgResolvesMetadata = "This hostname resolves to a cloud metadata endpoint, which is not allowed for security reasons"
-	msgResolvesPrivate  = "This hostname resolves to a private or localhost IP address, which is not allowed for security reasons"
+	msgInvalidURL     = "Invalid URL format"
+	msgAddressRefused = "This destination is not allowed by the outbound address policy"
 )
 
-// blockedCloudDomains are refused by suffix whatever the local policy says
-// (packages/egress blocked-hosts.ts).
-var blockedCloudDomains = []string{
-	".amazonaws.com", ".aws.amazon.com", ".compute.internal", ".internal", ".local", ".localhost",
+// Why the address policy refused a destination, as packages/egress names it.
+const (
+	reasonMetadata     = "metadata_endpoint"
+	reasonCloudDomain  = "cloud_internal_domain"
+	reasonOnPremise    = "on_premise_domain"
+	reasonPrivate      = "private_address"
+	reasonUnresolvable = "unresolvable_host"
+)
+
+// addressRefusal is an address the policy refused: it reads as
+// msgAddressRefused whatever its reason, which only RefusalReason tells.
+type addressRefusal struct{ reason string }
+
+func (addressRefusal) Error() string { return msgAddressRefused }
+
+// RefusalReason is why err refused an address, for a log line, never for the
+// run; "" when err is not an address refusal.
+func RefusalReason(err error) string {
+	var refused addressRefusal
+	if errors.As(err, &refused) {
+		return refused.reason
+	}
+	return ""
 }
+
+// cloudProviderDomains are a cloud provider's own domains, refused by suffix
+// whatever the policy or the allowlist says (packages/egress blocked-hosts.ts).
+var cloudProviderDomains = []string{
+	".amazonaws.com", ".aws.amazon.com", ".compute.internal", ".ec2.internal", ".google.internal",
+}
+
+// maxHostnameLength is the longest name DNS resolves; a longer one is refused
+// before its labels are walked.
+const maxHostnameLength = 253
+
+// blockedCloudDomains are refused by suffix whatever the local policy says.
+var blockedCloudDomains = append(slices.Clone(cloudProviderDomains), ".internal", ".local", ".localhost")
+
+// onPremiseLabels are the blockedCloudDomains suffixes the allowlist may lift
+// for one exact host, as packages/egress ON_PREMISE_SUFFIXES: they name
+// private infrastructure, which hands out no ambient credentials.
+var onPremiseLabels = map[string]struct{}{"internal": {}, "local": {}, "localhost": {}}
 
 // blockedMetadataHosts are refused by name whatever the local policy says.
 var blockedMetadataHosts = map[string]struct{}{
@@ -106,17 +143,22 @@ func (v *Validator) Validate(ctx context.Context, raw string) (Destination, erro
 		return Destination{}, err
 	}
 	if isCloudMetadataHost(dest.Hostname) {
-		return Destination{}, refusal(msgMetadataHost)
+		return Destination{}, addressRefusal{reasonMetadata}
 	}
-	if isBlockedCloudDomain(dest.Hostname) {
-		return Destination{}, refusal(msgCloudDomain)
+	allowlisted := v.isAllowlisted(dest.Hostname)
+	onPremiseAllowed := allowlisted && isOnPremiseDomain(dest.Hostname)
+	if !onPremiseAllowed && isBlockedCloudDomain(dest.Hostname) {
+		if isOnPremiseDomain(dest.Hostname) {
+			return Destination{}, addressRefusal{reasonOnPremise}
+		}
+		return Destination{}, addressRefusal{reasonCloudDomain}
 	}
-	if v.isAllowlisted(dest.Hostname) {
+	if allowlisted {
 		return v.allowlisted(ctx, dest)
 	}
 	if literal, err := netip.ParseAddr(dest.Hostname); err == nil {
 		if v.policy.BlockLocal && ssrf.Classify(literal) != ssrf.CategoryGlobal {
-			return Destination{}, refusal(msgPrivateLiteral)
+			return Destination{}, addressRefusal{reasonPrivate}
 		}
 		dest.Kind, dest.Pinned = KindResolved, literal.Unmap()
 		return dest, nil
@@ -132,7 +174,7 @@ func (v *Validator) allowlisted(ctx context.Context, dest Destination) (Destinat
 	}
 	addrs := v.resolve(ctx, dest.Hostname)
 	if anyMetadata(addrs) {
-		return Destination{}, refusal(msgResolvesMetadata)
+		return Destination{}, addressRefusal{reasonMetadata}
 	}
 	if len(addrs) > 0 {
 		dest.Pinned = addrs[0]
@@ -147,15 +189,15 @@ func (v *Validator) resolved(ctx context.Context, dest Destination) (Destination
 			dest.Kind = KindUnresolved
 			return dest, nil
 		}
-		return Destination{}, refusalf("Unable to resolve hostname %q. Please verify the URL is correct.", dest.Hostname)
+		return Destination{}, addressRefusal{reasonUnresolvable}
 	}
 	if anyMetadata(addrs) {
-		return Destination{}, refusal(msgResolvesMetadata)
+		return Destination{}, addressRefusal{reasonMetadata}
 	}
 	if v.policy.BlockLocal {
 		for _, a := range addrs {
 			if ssrf.Classify(a) != ssrf.CategoryGlobal {
-				return Destination{}, refusal(msgResolvesPrivate)
+				return Destination{}, addressRefusal{reasonPrivate}
 			}
 		}
 	}
@@ -340,15 +382,52 @@ func isCloudMetadataHost(hostname string) bool {
 }
 
 func isBlockedCloudDomain(hostname string) bool {
+	hostname = withoutTrailingDot(hostname)
 	if hostname == "localhost" || hostname == "local" {
 		return false
 	}
-	for _, domain := range blockedCloudDomains {
-		if hostname == domain[1:] || strings.HasSuffix(hostname, domain) {
-			return true
-		}
+	return isUnderDomain(hostname, blockedCloudDomains)
+}
+
+// isOnPremiseDomain reports whether hostname is blocked only for its on-premise
+// suffix. The name is judged again as each trailing on-premise label comes off,
+// so metadata.google.internal.local.localhost is still read as
+// metadata.google.internal.
+func isOnPremiseDomain(hostname string) bool {
+	if len(hostname) > maxHostnameLength {
+		return false
 	}
-	return false
+	labels := strings.Split(hostname, ".")
+	if len(labels) < 2 || slices.Contains(labels, "") {
+		return false
+	}
+	if _, ok := onPremiseLabels[labels[len(labels)-1]]; !ok {
+		return false
+	}
+	for len(labels) > 1 {
+		if _, ok := onPremiseLabels[labels[len(labels)-1]]; !ok {
+			break
+		}
+		if isCloudProviderName(strings.Join(labels, ".")) {
+			return false
+		}
+		labels = labels[:len(labels)-1]
+	}
+	return !isCloudProviderName(strings.Join(labels, "."))
+}
+
+// isCloudProviderName reports a cloud provider's own domain or metadata host,
+// which no allowlist lifts.
+func isCloudProviderName(hostname string) bool {
+	return isCloudMetadataHost(hostname) || isUnderDomain(hostname, cloudProviderDomains)
+}
+
+// isUnderDomain reports whether hostname is one of the dotted suffixes or sits
+// under one.
+func isUnderDomain(hostname string, domains []string) bool {
+	return slices.ContainsFunc(domains, func(domain string) bool {
+		return hostname == domain[1:] || strings.HasSuffix(hostname, domain)
+	})
 }
 
 func anyMetadata(addrs []netip.Addr) bool {

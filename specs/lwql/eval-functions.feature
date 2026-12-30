@@ -31,7 +31,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
   Background:
     Given a project whose credential holds analytics:view
     And the caller holds the captured-input and captured-output permissions
-    And the Instant Evals flag is on for the project
+    And Instant Evals are enabled for the project
     And a classifier is configured for the deployment
 
   # ---------------------------------------------------------------------------
@@ -161,7 +161,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given a statement projecting eval_score(CapturedOutput, 'How polite', 1, 5) AS s
     When it orders by s, or by the eval's position in the SELECT list
     Then it is refused with APP_FUNCTION_POSITION
-    And the message says to run the eval first and sort over analytics.judgments
+    And the message says to run the eval first and sort over the judgments view
     And ordering the same statement by TraceId is accepted
 
   @unit
@@ -229,11 +229,11 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
   # ---------------------------------------------------------------------------
 
   @unit
-  Scenario: An eval function is refused while the flag is off for the project
-    Given the Instant Evals flag is off for the project
+  Scenario: An eval function is refused while Instant Evals are not enabled for the project
+    Given Instant Evals are not enabled for the project
     When a statement calling eval is validated
     Then it is refused with APP_FUNCTION_GATED
-    And the message says the feature is not open to this project
+    And the message says to run the query from one project and to switch Instant Evals on for the organization
 
   @unit
   Scenario: An eval function is refused when the deployment has no classifier
@@ -247,20 +247,30 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
   @unit
   Scenario: An eval function is refused for a key that reads more than one project
     Given a key that can read two projects
-    And the Instant Evals flag is on for both of them
+    And Instant Evals are enabled for both of them
     When the caller asks whether Instant Evals are open to it
     Then the answer is no
 
   @unit
-  Scenario: A key that reads one project is judged on that project's own flag
+  Scenario: A key that reads one project is judged on that project's own Instant Evals access
     Given a key that can read one project
-    And the Instant Evals flag is on for it
+    And Instant Evals are enabled for it
     When the caller asks whether Instant Evals are open to it
     Then the answer is yes
 
+  # The release flag governs LangWatch's own model only (ADR-182): a project on its own decision
+  # model, or an organization that switched Instant Evals on, calls eval functions without it.
+  @unit
+  Scenario: Eval functions open on Instant Evals' own answer, not on the release flag
+    Given the Instant Evals release flag is off for the project
+    And Instant Evals are enabled for the project because it runs on its own decision model
+    When a statement calling eval is run
+    Then the eval gate is open
+    And Analytics never reads the release flag for it
+
   @unit
   Scenario: The schema publishes eval functions as unavailable while they are gated
-    Given the Instant Evals flag is off for the project
+    Given Instant Evals are not enabled for the project
     When the schema endpoint is asked for the functions section
     Then every eval function is listed with available false
     And the extraction functions keep the availability their permissions give them
@@ -335,6 +345,107 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     And it names no run, because a synchronous query has none
     And its cost is the classifier's own cost
     And the customer price carries the platform markup
+
+  @unit @integration
+  Scenario: With the search router flag off a judged query sends no route
+    Given the search router flag is off for the project's organization
+    When a statement with an eval function is executed
+    Then every classifier request carries no route and no cost ceiling
+    And the query is held at the query token budget priced at the judge's hold rate, as before
+
+  @unit @integration
+  Scenario: With the search router flag on a judged query is routed under its cost ceiling
+    Given the search router flag is on for the project's organization
+    When a statement with an eval function is executed
+    Then every classifier request carries the "search" route and the query's one cost ceiling
+    And the ceiling is the one its rows and the deployed prices give it, as in ADR-190 decision 13
+    And the query is held at that ceiling times the markup, the most it can be charged
+    And its spend is recorded once, priced from the summed cost of its calls at the markup
+    And the flag is read for the project within its organization, so an organization rule applies
+    And a row the ceiling has no room for is a null cell skipped as "query_cost_ceiling"
+    And LangWatch's own decision model passes the route and ceiling on to the judge
+    And a project on its own decision model, or an install judging through Connect, sends neither
+    And the module reads the real search router flag, so the flag alone turns routing on or off
+
+  @unit
+  Scenario: A routed query's ceiling comes from its rows and the deployed prices
+    Given a routed query, its rows, and the worst case and rates the judge names for them
+    When its ceiling is set
+    Then it covers every row at those rates plus one worst case, so no row is skipped for the flat rate
+    And a text an LLM is asked first of counts as the LLM keeps it, not as the classifier would cut it
+    And the worst case is that of the dearest request, which may ask many questions of a short text
+    And a shorter text whose length sends it to dearer models sets that worst case when it is the dearest
+    And it leaves room for all the sends at once, up to the token budget at the flat rate
+    And a query the judge names no worst case for keeps the token budget at the flat rate
+
+  @unit
+  Scenario: Either flag routes a judged query; the routed flag alone routes yes or no only
+    Given the routed Instant flag is on for the project's organization and the search router flag is off
+    When a statement with only yes or no eval functions is executed
+    Then the query is routed as if the search router flag were on
+    And a statement with a score or category eval function is not routed by the routed flag alone
+    And the search router flag alone still routes the query whatever its questions, as before
+
+  @unit
+  Scenario: The every-call flag routes a judged query or a run whatever its questions
+    Given the every-call routed Instant flag is on for the project's organization
+    When a statement or a run asks a score or a category
+    Then it is routed, held and charged as a yes or no one is
+
+  @unit
+  Scenario: A judged query or run is routed where no hosted classifier can answer
+    Given every routed Instant flag is off and the route table names no hosted classifier
+    When a statement with an eval function is executed or a run is created
+    Then it is routed, so it is priced and bounded as the routed call it becomes
+    And it is when the flags cannot be read either
+    And a run on the project's own decision model is not
+
+  @unit @regression
+  Scenario: A failed read keeps a run bounded where no hosted classifier can answer
+    Given the project's organization or its decision model cannot be read
+    When a run is created and the route table names no hosted classifier
+    Then it is routed, so it carries a cost ceiling
+    And where a hosted classifier can answer it is created unrouted rather than refused
+
+  @unit
+  Scenario: A routed query or run needs a search table, or it keeps today's call
+    Given the routed Instant flag is on and the deployed route table sends no search slot to an LLM
+    When a statement with an eval function is executed or a run is created
+    Then it sends no route, so its price, ledger name and kept results are today's
+
+  @unit @regression
+  Scenario: A project on its own decision model is not held at the routed ceiling
+    Given the search router flag is on for the project's organization
+    And the project judges on its own decision model
+    When a statement with an eval function is executed
+    Then every classifier request carries no route and no cost ceiling
+    And the query is held at the query token budget priced at the judge's hold rate, not the ceiling
+    And a free organization with less than the ceiling but more than that hold left still runs it
+
+  @unit
+  Scenario: A routed query's ceiling holds sends up to the ceiling and no further
+    Given a routed query's cost ceiling
+    When sends hold their worst cases
+    Then a send is held while what was billed plus what is held stays within the ceiling
+    And a send that would pass it even with nothing held is refused at once and holds nothing
+    And a settled send frees its hold and counts what it was billed
+    And a worst case that is not a finite cost is never held
+
+  @unit
+  Scenario: A send that fits only once sends in flight settle waits for them
+    Given a routed query whose rows are judged in parallel
+    When the worst cases held for sends in flight leave no room for the next send
+    Then that send waits, in the order asked, until enough holds settle and then is held
+    And it is refused only once what was billed leaves it no room with nothing held
+    And a later send that would fit now still waits behind an earlier one
+    And a caller's stop ends the wait with the stop, holding nothing, and wakes the sends behind it
+    And a large query whose real cost stays under the ceiling skips no row as "query_cost_ceiling"
+
+  @unit
+  Scenario: LangWatch's cloud judge passes a routed query's route and ceiling to the judge
+    Given a routed query's classifier request
+    When LangWatch's cloud judge sends it
+    Then the Instant Evals judge receives its route and its cost ceiling
 
   @unit
   Scenario: A conversation past the judge's budget is cut through the bounded renderer, keeping both ends

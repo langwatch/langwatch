@@ -1,7 +1,9 @@
+import { isSignUpRefusalCode } from "@langwatch/auth-contract";
 import type { SignInMethod } from "@langwatch/identity-contract";
 import { useRef, useState } from "react";
 
 import { authClient, navigate, safeRedirectTarget } from "../../behavior/auth-client.tsx";
+import { forgetHeldAddressProof } from "../../behavior/held-address-proof.ts";
 import { endPasskeyCeremony, startPasskeyCeremony } from "../../behavior/passkey-ceremony.store.ts";
 import { rememberLastUsedMethod } from "../../model/last-used-method.ts";
 import { isCeremonyAbandoned, passkeyFailure } from "../../model/passkey-failure.ts";
@@ -22,9 +24,6 @@ const PASSKEY: SignInMethod = {
  * `server/better-auth/passkey-signup.ts`, the only thing that sends it.
  */
 const EMAIL_ALREADY_REGISTERED = "EMAIL_ALREADY_REGISTERED";
-
-/** The server's code for an address the installation's sign-up policy refuses. */
-const SIGN_UP_RESTRICTED = "auth_sign_up_restricted";
 
 /** The passkey sign-up's 403 for an address that must use its organization's sign-in. */
 const REGISTRATION_NOT_ALLOWED = "REGISTRATION_NOT_ALLOWED";
@@ -88,8 +87,8 @@ function readRefusal(error: { status: number } & object): Refusal {
   if (code === EMAIL_ALREADY_REGISTERED) return { kind: "address_taken" };
   // The installation's sign-up policy refused the address; the registry has
   // the words for it.
-  if (code === SIGN_UP_RESTRICTED) {
-    return { kind: "report", error: { error: SIGN_UP_RESTRICTED } };
+  if (code && isSignUpRefusalCode(code)) {
+    return { kind: "report", error: { error: code } };
   }
   // Routed to single sign-on, or offered no passkey: not a passkey fault, so not that copy.
   if (code === REGISTRATION_NOT_ALLOWED) {
@@ -157,6 +156,7 @@ export function PasskeySignUpButton({
     if (current.abandoned) return;
     endPasskeyCeremony();
     if (outcome === "created") {
+      forgetHeldAddressProof();
       // Busy stays on: the session is open and the next thing to happen is a
       // navigation, so releasing the button first only flashes it back.
       rememberLastUsedMethod({ id: "passkey" });

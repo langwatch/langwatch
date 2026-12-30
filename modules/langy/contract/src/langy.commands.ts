@@ -282,14 +282,32 @@ export class LangwatchCommandService {
       if (!isLangwatchProgram(tokens[i]!)) continue;
       if (!isInCommandPosition(tokens, i)) continue;
 
-      const resource = tokens[i + 1];
-      const verb = tokens[i + 2];
+      const at = skipGlobalFlags(tokens, i + 1);
+      const resource = tokens[at];
+      const verb = tokens[at + 1];
       if (!resource || !verb) continue;
       if (!IDENTIFIER.test(resource)) continue;
       if (!IDENTIFIER.test(verb)) continue;
-      found.push({ resource, verb, args: parseArgs(tokens, i + 3) });
+      found.push({ resource, verb, args: parseArgs(tokens, at + 2) });
     }
     return found;
+  }
+
+  /**
+   * The words of every `langwatch` invocation in a compound command, in order: what follows
+   * the program and its root flags, up to the next separator. For a command whose second word
+   * is no verb, such as `langwatch query "<sql>"`, which {@link parseLangwatchCommand} skips.
+   */
+  static findLangwatchInvocations(command: string): string[][] {
+    if (typeof command !== "string") return [];
+
+    const tokens = tokenize(command);
+    return tokens.flatMap((_token, i) => {
+      if (!isLangwatchInvocation(tokens, i)) return [];
+      const words = tokens.slice(skipGlobalFlags(tokens, i + 1));
+      const end = words.findIndex((word) => COMMAND_SEPARATORS.has(word));
+      return [end === -1 ? words : words.slice(0, end)];
+    });
   }
 
   /**
@@ -319,5 +337,7 @@ export const parseLangwatchCommand = (command: string): LangwatchCommand | null 
   LangwatchCommandService.parseLangwatchCommand(command);
 export const parseAllLangwatchCommands = (command: string): LangwatchCommand[] =>
   LangwatchCommandService.parseAllLangwatchCommands(command);
+export const findLangwatchInvocations = (command: string): string[][] =>
+  LangwatchCommandService.findLangwatchInvocations(command);
 export const isSoleLangwatchInvocation = (command: string): boolean =>
   LangwatchCommandService.isSoleLangwatchInvocation(command);

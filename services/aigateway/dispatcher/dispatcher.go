@@ -53,6 +53,9 @@ type Options struct {
 	RequireHTTPSCustomerEndpoints bool
 	// AllowedEndpointHosts bypasses private-network blocking for exact hosts.
 	AllowedEndpointHosts []string
+	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
+	// pair sign with this process's own AWS identity. Single-organization installs only.
+	AllowAmbientBedrockCredentials bool
 }
 
 // New constructs a Dispatcher backed by Bifrost. Returns an error if
@@ -62,10 +65,11 @@ func New(ctx context.Context, opts Options) (*Dispatcher, error) {
 		opts.Logger = zap.NewNop()
 	}
 	router, err := providers.NewBifrostRouter(ctx, providers.BifrostOptions{
-		Logger:                        opts.Logger,
-		BlockLocalHTTPCalls:           opts.BlockLocalHTTPCalls,
-		RequireHTTPSCustomerEndpoints: opts.RequireHTTPSCustomerEndpoints,
-		AllowedEndpointHosts:          opts.AllowedEndpointHosts,
+		Logger:                         opts.Logger,
+		BlockLocalHTTPCalls:            opts.BlockLocalHTTPCalls,
+		RequireHTTPSCustomerEndpoints:  opts.RequireHTTPSCustomerEndpoints,
+		AllowedEndpointHosts:           opts.AllowedEndpointHosts,
+		AllowAmbientBedrockCredentials: opts.AllowAmbientBedrockCredentials,
 	})
 	if err != nil {
 		return nil, err

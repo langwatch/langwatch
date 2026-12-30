@@ -3,6 +3,8 @@ import {
   type SpendUsage,
   UNPRICED_QUANTITIES_CODE,
 } from "@langwatch/gateway-contract";
+import type * as ModelProviderContract from "@langwatch/model-provider-contract";
+import { llmModels } from "@langwatch/model-provider-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
@@ -32,14 +34,36 @@ const usage = (overrides: Partial<SpendUsage>): SpendUsage => ({
   ...overrides,
 });
 
+/** A model's catalog pricing, read rather than pinned: the weekly sync may change it. */
+const pricingOf = (id: string) => llmModels.models[id]!.pricing;
+
+const TTS_4000_CHARS_NANO_USD = Math.round(
+  4000 * pricingOf("openai/tts-1").inputCostPerCharacter! * 1e9,
+);
+
+/** A model priced at zero on purpose. Made up, so the weekly sync can never give it a price. */
+const FREE_MODEL = vi.hoisted(() => "test-vendor/free-model");
+
+vi.mock("@langwatch/model-provider-contract", async (importOriginal) => {
+  const contract = await importOriginal<typeof ModelProviderContract>();
+  const freeRate: ModelProviderContract.ModelCostRate = {
+    model: FREE_MODEL,
+    regex: `^${FREE_MODEL}$`,
+    inputCostPerToken: 0,
+    outputCostPerToken: 0,
+  };
+  const rates = [...contract.getStaticModelCostRates(), freeRate];
+  return { ...contract, getStaticModelCostRates: () => rates };
+});
+
 describe("rateSpendNanoUsd", () => {
   describe("given a character-priced speech call", () => {
-    it("rates 4000 characters of openai/tts-1 at exactly $0.06", () => {
+    it("rates 4000 characters of openai/tts-1 at its per-character rate", () => {
       const { costNanoUsd } = spendRating.rateSpendNanoUsd({
         model: "openai/tts-1",
         usage: usage({ input_chars: 4000 }),
       });
-      expect(costNanoUsd).toBe(60_000_000);
+      expect(costNanoUsd).toBe(TTS_4000_CHARS_NANO_USD);
     });
 
     it("rates the same for the bare model id the gateway resolves to", () => {
@@ -47,7 +71,7 @@ describe("rateSpendNanoUsd", () => {
         model: "tts-1",
         usage: usage({ input_chars: 4000 }),
       });
-      expect(costNanoUsd).toBe(60_000_000);
+      expect(costNanoUsd).toBe(TTS_4000_CHARS_NANO_USD);
     });
   });
 
@@ -69,6 +93,24 @@ describe("rateSpendNanoUsd", () => {
     });
   });
 
+  describe("given a Google duplex voice session", () => {
+    /** @scenario "The parts of a duplex session have a price" */
+    it("rates audio, video and standby by the second and thinking by the token", () => {
+      const cost = (model: string, measured: Partial<SpendUsage>) =>
+        spendRating.rateSpendNanoUsd({ model, usage: usage(measured) }).costNanoUsd;
+      const minute = { audio_ms: 60_000 };
+
+      expect(cost("gemini-live-duplex-1", minute)).toBe(90_000_000);
+      expect(cost("gemini/gemini-live-duplex-1", minute)).toBe(90_000_000);
+      expect(cost("gemini/gemini-live-duplex-1:video", minute)).toBe(105_000_000);
+      expect(cost("gemini/gemini-live-duplex-1:standby", minute)).toBe(20_000_000);
+      const thinking = "gemini/gemini-live-duplex-1:thinking";
+      expect(cost(thinking, { input_tokens: 1_000_000 })).toBe(1_500_000_000);
+      expect(cost(thinking, { output_tokens: 1_000_000 })).toBe(7_500_000_000);
+      expect(cost(thinking, { cache_read_input_tokens: 1_000_000 })).toBe(75_000_000);
+    });
+  });
+
   describe("given hour-long cache writes", () => {
     it("prices them above the short-lived rate", () => {
       const short = spendRating.rateSpendNanoUsd({
@@ -83,6 +125,24 @@ describe("rateSpendNanoUsd", () => {
         }),
       }).costNanoUsd;
       expect(hourLong).toBeGreaterThan(short);
+    });
+
+    it.each([
+      "bedrock/anthropic.claude-sonnet-5-5",
+      "bedrock/eu.anthropic.claude-sonnet-5-5",
+      "bedrock/global.anthropic.claude-sonnet-5-5",
+      "eu.anthropic.claude-sonnet-5-5",
+      "anthropic/claude-sonnet-5-5",
+    ])("rates writes on %s at the hour-long rate of Sonnet 5.5", (model) => {
+      const { costNanoUsd } = spendRating.rateSpendNanoUsd({
+        model,
+        usage: usage({
+          cache_creation_input_tokens: 1_000_000,
+          cache_creation_1h_tokens: 1_000_000,
+        }),
+      });
+      const { inputCacheWrite1hPerToken } = pricingOf("anthropic/claude-sonnet-5-5");
+      expect(costNanoUsd).toBe(Math.round(1_000_000 * inputCacheWrite1hPerToken! * 1e9));
     });
   });
 
@@ -113,6 +173,61 @@ describe("rateSpendNanoUsd", () => {
         usage: usage({ input_audio_tokens: 800, output_audio_tokens: 250 }),
       }).costNanoUsd;
       expect(mini).toBeLessThan(full);
+    });
+  });
+
+  describe("given a realtime call that read audio from the cache", () => {
+    /** @scenario "Cached audio tokens are billed at the cached audio rate" */
+    it("prices cached audio at the cached audio rate, apart from cached text", () => {
+      const { costNanoUsd } = spendRating.rateSpendNanoUsd({
+        model: "openai/gpt-realtime-mini",
+        usage: usage({ cache_read_input_tokens: 1000, cache_read_audio_tokens: 600 }),
+      });
+      // 400 * $0.06/M + 600 * $0.30/M. At the audio input rate the same audio costs $0.006.
+      expect(costNanoUsd).toBe(204_000);
+    });
+  });
+
+  describe("given a voice call on Azure OpenAI", () => {
+    const call = usage({
+      input_tokens: 200,
+      input_audio_tokens: 800,
+      cache_read_input_tokens: 1000,
+      cache_read_audio_tokens: 600,
+      output_tokens: 50,
+      output_audio_tokens: 250,
+    });
+    const costOf = (model: string, quantities: SpendUsage) =>
+      spendRating.rateSpendNanoUsd({ model, usage: quantities }).costNanoUsd;
+
+    /** @scenario "An Azure session is priced at Azure's Data Zone rates" */
+    it("takes Azure's price under the azure/ id and OpenAI's without it", () => {
+      expect(costOf("azure/gpt-realtime-2.1", call)).toBe(48_400_000);
+      expect(costOf("openai/gpt-realtime-2.1", call)).toBe(44_000_000);
+      expect(costOf("gpt-realtime-2.1", call)).toBe(44_000_000);
+    });
+
+    /** @scenario "An Azure session is priced at Azure's Data Zone rates" */
+    it("prices transcription by its own model", () => {
+      const heard = usage({ input_audio_tokens: 1000, output_tokens: 100 });
+      expect(costOf("azure/gpt-4o-transcribe", heard)).toBe(7_700_000);
+      expect(costOf("openai/gpt-4o-transcribe", heard)).toBe(7_000_000);
+      expect(costOf("azure/gpt-transcribe", usage({ audio_ms: 60_000 }))).toBe(4_950_000);
+      expect(costOf("azure/gpt-live-transcribe", usage({ audio_ms: 60_000 }))).toBe(18_700_000);
+      expect(costOf("azure/gpt-4o-mini-transcribe", heard)).toBe(3_850_000);
+    });
+
+    /** @scenario "An Azure session is priced at Azure's Data Zone rates" */
+    it("keeps each Azure voice model on its own price", () => {
+      const spoken = usage({ input_audio_tokens: 1_000_000 });
+      expect(costOf("azure/gpt-realtime-2", spoken)).toBe(38_400_000_000);
+      expect(costOf("azure/gpt-realtime-2.1", spoken)).toBe(35_200_000_000);
+      expect(costOf("azure/gpt-realtime-1.5", spoken)).toBe(35_200_000_000);
+      expect(costOf("azure/gpt-realtime", spoken)).toBe(35_200_000_000);
+      expect(costOf("azure/gpt-realtime-mini", spoken)).toBe(11_000_000_000);
+      const hour = usage({ audio_ms: 3_600_000 });
+      expect(costOf("azure/gpt-realtime-translate", hour)).toBe(2_448_000_000);
+      expect(costOf("azure/gpt-realtime-whisper", hour)).toBe(1_020_000_000);
     });
   });
 
@@ -191,7 +306,7 @@ describe("rateSpendNanoUsd", () => {
       // not a gap. Warning on it would report a fault on every request.
       it("stays quiet, because charging nothing is the right answer", () => {
         const { costNanoUsd } = spendRating.rateSpendNanoUsd({
-          model: "gemini/lyria-3-pro-preview",
+          model: FREE_MODEL,
           usage: usage({ input_tokens: 1200, output_tokens: 300 }),
         });
 
@@ -269,7 +384,7 @@ describe("rateSpendNanoUsd", () => {
         model: "openai/tts-1",
         usage: usage({ input_chars: 4000 }),
       });
-      expect(costNanoUsd).toBe(60_000_000);
+      expect(costNanoUsd).toBe(TTS_4000_CHARS_NANO_USD);
       expect(warned).not.toHaveBeenCalled();
     });
 

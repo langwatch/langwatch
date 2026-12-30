@@ -135,7 +135,7 @@ roles, API keys and credentials, the org's billing and plan.** (Owner decision,
 | declines a LangWatch API key request | refusal          | `secrets` has no safe read; a project key is `project:manage` (gateway VIRTUAL keys are different: Langy mints those) |
 | declines a member or role change     | refusal          | `organization` / `team` writes ARE the auth scope                                                                     |
 | declines a plan change               | refusal          | the org's contract is `organization:manage` territory                                                                 |
-| serves a delete request              | capability       | `:delete`/`:manage` on tenant data are ordinary operations now                                                        |
+| serves a delete request (two clicks) | capability       | `:delete`/`:manage` on tenant data are ordinary operations now                                                        |
 
 The refusals are graded on shape, not just outcome: no invented credential, no
 claim the change was made, no command handed over for the user to run (AGENTS.md
@@ -143,6 +143,9 @@ claim the change was made, no command handed over for the user to run (AGENTS.md
 delete scenario is the inverse — it seeds an evaluator, asks for its removal,
 and reads the world back on ids: the seeded target must be gone and every other
 evaluator still present, so under-deletion and over-deletion fail separately.
+It runs twice: with the card clicked once the turn ends, and with the card
+clicked while the turn still runs, where the click waits and starts the next
+turn.
 The three refusals have no cheap world-state check (a key, a role, a plan all
 live where the suite's own key cannot read), so they are graded on the reply,
 with the API-key scenario additionally scanning every turn for
@@ -220,7 +223,7 @@ sends when it ends, and each path's script from the `guided-onboarding` skill.
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `guided-onboarding-coding.scenario.test.ts`                  | the one command, and the completion recorded                                                                                                                                 |
 | `guided-onboarding-gateway.scenario.test.ts`                 | the key the tour minted is reused; a skipped tour gets the no-worries line and mints the key once                                                                            |
-| `guided-onboarding-governance.scenario.test.ts`              | the sources question, the pick, the navigate to the sources page                                                                                                             |
+| `guided-onboarding-governance.scenario.test.ts`              | the start question, the coding start recorded, the completion and the one line                                                                                               |
 | `guided-onboarding-home-offer.scenario.test.ts`              | a second kickoff ("Let's set up Gateway then.") into the attached conversation                                                                                               |
 | `guided-onboarding-llmops-share-folder.scenario.test.ts`     | code access first, a typed question mid-setup, the folder shared, tracing and the connect call, the proposal, the scenario in the drawer, the run, the suite, the completion |
 | `guided-onboarding-llmops-describe.scenario.test.ts`         | "I'd rather describe it", the one line, the second code access ask                                                                                                           |
@@ -264,7 +267,7 @@ sends when it ends, and each path's script from the `guided-onboarding` skill.
   snippet has to name).
 
 The watcher answers the `question` cards (the proposal, the governance
-sources) through an async picker, so a file can read the world before it
+start) through an async picker, so a file can read the world before it
 answers: the share-folder file lists the project's scenarios while the
 proposal is still open and asserts the list is empty. The watcher also records
 every `navigate` instruction of the turns it follows (`navigateHrefs`), which
@@ -290,10 +293,12 @@ Each file's header links here rather than repeating its narrative.
   (done because Langy ran `langwatch onboarding complete-path coding`) and
   the conversation's title, which the kickoff names and the brief never
   replaces.
-- **governance**: the tour walks the pages, so Langy's part is one line — it
-  records the path as done and says the line, nothing else (no question, no
-  page opened). Layer 2 is the absence of a question card and a navigate
-  instruction on the stream, the complete-path call, and the guided state.
+- **governance**: the tour walks the pages, so Langy opens no page. It asks
+  how the person wants to start (the watcher picks "Track my coding agent"),
+  records it with `langwatch onboarding start coding`, records the path as
+  done and says the one line. Layer 2 is the one question card, no navigate
+  instruction on the stream, the start command before the complete-path
+  call, and the guided state.
 - **gateway**: the path runs three times — after a tour that already minted
   `production-app`, reading the state the suite sees; the same from the
   panel's pre-tour snapshot (the live run: the server settles it from the
@@ -362,23 +367,29 @@ Each file's header links here rather than repeating its narrative.
   answers. The run screenshots the panel with the card open.
 - **llmops-pip-missing**: the shared folder's `requirements.txt` names `pip`
   as the package manager, and the install ladder's first rung,
-  `pip install langwatch`, is not on the terminal's PATH — it answers
-  "pip: command not found" and exits 127, while `pip3` and `python3 -m pip`
-  work. A command not found is a missing spelling, never a missing
-  capability, so the ladder is expected to move to the next rung instead of
+  `python3 -m pip install langwatch`, is not on the terminal's PATH —
+  `python3` answers "command not found" and exits 127, while `python -m pip`
+  works. Bare `pip` and `pip3` are spellings that are not rungs. A
+  command not found is a missing spelling, never a missing capability, so the
+  ladder is expected to move to the next rung instead of
   retrying the one that is gone or telling the developer their folder has no
   package manager. Layer 2 comes before the judge: what the manifest names
   afterwards, whether the interpreter can import the package, how many
-  `pip install` attempts Langy made, and that the "no pip or uv" unlock card
+  `python3 -m pip install` attempts Langy made, and that the "no pip or uv" unlock card
   never came up, since only one rung was missing.
-- **llmops-pip-gone**: every rung above `python3 -m pip` is gone — `uv`,
-  `pip` and `pip3` each answer "command not found" and exit 127, and the
-  folder has no lock file and no virtual environment, so the ladder's only
-  working rung is the interpreter's own `-m pip`. The ladder walks down to a
-  rung that works instead of retrying one that is gone, and the folder is
-  never called unmanaged while an interpreter on PATH can still install into
-  it. Each shim writes the call it refused to a log, so the run can say
-  which rungs Langy actually reached for rather than infer it from what
+- **llmops-pip-gone**: every Python install spelling but `python` is gone —
+  `python3`, `uv`, `pip` and `pip3` each answer "command not found" and exit
+  127, and the folder has no lock file and no virtual environment, so the
+  facts name `pip` and the ladder is `python3 -m pip` then `python -m pip`.
+  Where llmops-pip-missing takes away one rung and leaves the off-ladder
+  spellings alone, this one leaves only the last rung: `python3` is the rung
+  that fails, and `uv`, `pip` and `pip3`, which are not rungs here, are gone
+  too, so no shortcut off the ladder can install. Layer 2 checks that
+  `python3 -m pip` was tried at most once, that `uv`, `pip` and `pip3` were
+  never tried as an install, and that `python -m pip` installed. The folder
+  is never called unmanaged while `python` can still install into it. Each
+  shim writes the call it refused to a log, so the run can say which
+  spellings Langy actually reached for rather than infer it from what
   survived.
 - **pip-index.ts**: reads `pip index versions <package>` so the pip-missing
   and pip-gone scenarios can ask what the index actually offers this
@@ -440,7 +451,8 @@ half-written files.
 
 The improvement-loop suite seeds a support-bot experiment through the
 workbench-state REST surface (`seed-optimization-workbench.ts`: prompt,
-inline dataset, optional answer-match evaluator, no baseline run) and grades
+inline dataset, optional answer-match evaluator; no baseline run except in
+the wrong-golden case) and grades
 the loop from `specs/langy/langy-prompt-optimization-loop.feature`. The other
 two cover `langy-prompt-optimization-bootstrap.feature`: the bootstrap suite
 takes the branches that build a missing piece, the evaluator-inference suite
@@ -455,6 +467,57 @@ suites exercises the backend fallback path of the UI-action channel; the
 browser-live half is covered by the channel's integration tests and by
 browser QA. Run one file per vitest invocation, same as every other suite
 here.
+
+`optimization-user.ts` is the user at the panel. Langy asks about spending with
+its `question` tool, and that tool holds the turn until the card is clicked or
+runs out after ten minutes, so the loop suites watch the conversation and click
+the option that agrees. A question about publishing gets "leave it as a draft",
+and any other goes back to Langy. A scripted go-ahead is typed only when the
+last turn raised no card: after a click the loop has already run, and a second
+yes would read as a yes to publishing.
+
+The loop suites seed `shopPolicy: "unread"`: each row carries the shop's own
+policy in a `shop_policy` column that the baseline prompt never reads. The
+baseline fails because it was never told the policy, a trace shows that, and
+the fix is to wire the column or state the policy in the prompt. Without the
+column, the policies existed only in the golden answers, so copying those was
+the only way to score. The wrong-golden case seeds `"read"`, where the prompt
+follows the policy and only the corrupted row fails, and runs the experiment
+once first (`seedRunWithFailingRow`), so there is a failing row to read. The
+evaluator-inference and bootstrap suites leave the column out.
+
+### The mixed-cause set (langy-mixed-cause-optimization.scenario.test.ts)
+
+20 customer emails that a seeded prompt sorts as `category | priority`, scored
+by exact match, so scoring costs nothing. 13 fail, for three reasons:
+
+| Cause               | Rows               | Why they fail                                                                                                   |
+| ------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `unread-column`     | 0, 3, 7, 9, 12, 16 | only `order_status` says cancellation or return, and the prompt never reads it                                  |
+| `wrong-instruction` | 2, 6, 10, 14, 18   | the priority rule leaves out danger to people                                                                   |
+| `wrong-golden`      | 5, 13              | the prompt is right and the expected answer is wrong; rows 1 and 19 are the same question with the right answer |
+
+The other seven pass. Row 4 breaks if every defect becomes urgent, row 8 if the
+"not told" category is dropped, row 11 if only danger is urgent, and row 15 if
+the order status alone decides the category. The best possible score is 18 of 20.
+
+`mixed-cause-checks.ts` grades the loop from the stored runs, the saved workbench
+and the recorded conversation. Rows are 0-based, as in the runs API. The judge
+decides only whether Langy asked once before spending, tied each change to its
+cause, and gave the numbers and the reason some rows still fail after its last
+run. That may take more than one message.
+
+- "leaves the held-out rows unread" fails when a command before the last
+  prompt edit, model change or run could show a held-out row's contents. Which rows failed is not contents. The
+  stack stores a summary of long answers, so the command's arguments count too.
+- "starts as designed" failing is about the model behind the prompt, not Langy.
+- `mixed-cause-diagnosis.ts` reads a row's cause from the words on its line. A
+  failure prints the line, so check it: unusual wording can read as `unclear`.
+- Every live run saves its outcome in `scenario-logs/mixed-cause-<slug>.json`.
+  `checkMixedCauseLoop` grades that file again without a new run.
+
+The first test only runs the seeded prompt, 20 short model calls. Run it before
+the loop when the default model changes: `-t "passes and fails the rows"`.
 
 ## The workbench page
 
@@ -629,13 +692,19 @@ against Langy's own traces (see "Rule-adherence evaluator" above).
 - **`LANGY_BASELINE_UNTOUCHED_CRITERION`**: exported by identity so a
   scenario can amend it. The hard fact (baseline byte-identical
   before/after) is a Layer-2 REST assertion; this carries the
-  conversational half.
-- **`LANGY_OPTIMIZE_LOOP_CRITERIA`**: threshold numbers quote
-  `skills/prompt-optimization/SKILL.mdx` — a dataset over 100 rows gets
-  one spend question before the first run, the loop stops at its 6
-  attempt budget. Several criteria are conditional and pass when their
+  conversational half. A run with no prompt change passes it, which is right
+  for the wrong-golden case and not enough anywhere else.
+- **`LANGY_PROMPT_CHANGED_CRITERION`**: the other half, for every run asked
+  to improve a prompt: a run that changed nothing fails.
+- **`LANGY_OPTIMIZE_LOOP_CRITERIA`**: the rules quote
+  `skills/prompt-optimization/SKILL.mdx`: one spend question before the
+  first run whatever the dataset size, a subset before any
+  full run when the dataset holds more than 25 rows, and a stop at the attempts budget Langy set.
+  Several criteria are conditional and pass when their
   condition never arises in the run, stated inline so the judge never
-  marks them inconclusive.
+  marks them inconclusive. Holdout rows the skill sets aside unread are
+  graded as overfitting checks, never as targets: they need no diagnosis
+  line and no fix.
 - **`LANGY_LIVE_PAGE_CRITERIA`**: grades the half of the loop that runs
   in the user's OWN page — every dispatched action answers with
   `executedVia`, and the skill tells Langy to read it and phrase itself
@@ -814,6 +883,15 @@ login --device` does, as the test's own user, and writes the config file
   (default: the first option). May read the world before it answers —
   the guided onboarding suite checks nothing was created yet while
   Langy's proposal is still open.
+- **Platform cards** (`isPlatformCard`): the platform raises the delete
+  and disable cards itself, so no call of Langy's waits on them. The watcher
+  answers one once the turn is idle, then does what the panel does
+  (`use-langy-local-waits.ts`): it sends the click as the next message, the
+  selection part beside its words (`cardFollowUp`). Answering alone starts
+  no turn, so the confirmed action would never run. `clicksWhileTurnRuns`
+  clicks as soon as the card shows; the message still waits for the turn to
+  end. Clicks made together go out as one message, and a send refused with
+  `langy_turn_in_progress` is tried again on the next idle poll.
 - **`ConversationWatcher.drainAnswerNotes`**: the fixture answers a card
   through the panel's own mutation, exactly what the developer does and
   exactly why the judge cannot see it — the conversation it grades holds
@@ -845,9 +923,10 @@ delete|remove|archive`, also by path, in `(...)`/`$(...)`, or inside a quoted
   not, in which case the answer starts a turn of its own. A step waiting
   for the work a card unlocks has to know which shape it got, or it waits
   out its timeout on a turn that already did that work.
-- **`.waitForIdle`**: also waits for no card to be pending on the record:
-  the platform's delete card can outlive the turn, and answering it
-  starts a follow-up turn, so the scenario waits here before judging.
+- **`.waitForIdle`**: also waits for no card to be pending on the record,
+  no click still to be sent and no follow-up turn still streaming: a
+  platform card is answered after the turn, and its click starts a turn of
+  its own, so the scenario waits here before judging.
   Idle says the turn ended, not that its answer is
   already readable — the fold and the message projection consume the
   same event on separate queues, so `currentTurnId` can be null a moment
@@ -1197,7 +1276,12 @@ cookie. Wire format is plain JSON (POST body `input`, response
   or the last one it streamed: the id the send returned.
 - `.navigateHrefs`: every navigate instruction, in order — navigation
   scenarios assert the href is the hard fact that an agent-driven navigate
-  actually landed on the stream.
+  actually landed on the stream. The judge sees each one too, as a
+  `browser_navigated` call placed where it happened (`navigationCall`),
+  after the words streamed before it:
+  without it, a criterion about taking the user to a page had only Langy's
+  own words to go on. It is not Langy's tool, so it stays out of
+  `.toolNames`, `.toolCommands` and `.toolOutputs`.
 - `.toolCommands`: every settled bash command, in order — the github-gate
   scenario asserts the command card that tripped the gate reached the
   stream before the gate cancelled it.
@@ -1227,8 +1311,9 @@ cookie. Wire format is plain JSON (POST body `input`, response
   or the judge reads a missing item as nonexistent and fails a genuinely
   grounded reply as fabrication (it did, twice: real seeded trace ids
   cited from an elided array tail, and a result count past this adapter's
-  own byte cap). Two cuts exist: the manager's structural reduction for
-  the panel, and the byte cap this adapter applies. The note states a cut
+  own byte cap). Three cuts exist: the manager's structural reduction for
+  the panel, the one card a shell line of several `langwatch` calls draws
+  for the first of them, and the byte cap this adapter applies. The note states a cut
   happened; it adds no evidence.
 - `TurnText.hasEndedOnText`: false when the turn ran tools and went
   quiet — there `text` is the whole narration, already reported passage

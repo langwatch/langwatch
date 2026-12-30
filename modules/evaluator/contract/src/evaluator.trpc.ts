@@ -4,11 +4,22 @@
  * specs/monitors/replicate-monitor-to-project.feature.
  */
 import { defineTrpcContract } from "@langwatch/module";
+import { z } from "zod";
 
+import { evaluatorProposalInputSchema, evaluatorProposalSchema } from "./evaluator-proposal.ts";
+import { evaluatorTemplateSchema } from "./evaluator-template.ts";
+import {
+  assignEvaluatorLabelInputSchema,
+  evaluatorLabelSchema,
+  evaluatorVersionsInputSchema,
+  evaluatorVersionsSchema,
+  removeEvaluatorLabelInputSchema,
+} from "./evaluator-version.ts";
 import {
   evaluatorApiCopyInputSchema,
   evaluatorApiCreateInputSchema,
   evaluatorApiEvaluatorIdInputSchema,
+  evaluatorApiUseWorkflowVersionInputSchema,
   evaluatorApiEvaluatorInputSchema,
   evaluatorApiProjectInputSchema,
   evaluatorApiPushToCopiesInputSchema,
@@ -19,6 +30,7 @@ import {
   evaluatorByWorkflowSchema,
   evaluatorCascadeArchiveSchema,
   evaluatorCopySchema,
+  evaluatorCreationAllowanceSchema,
   evaluatorHistoryEntrySchema,
   evaluatorPushToCopiesSchema,
   evaluatorRelatedEntitiesSchema,
@@ -43,12 +55,41 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .withInput(evaluatorApiSlugInputSchema)
   .withOutput(evaluatorSchema.nullable())
 
+  /** Every shipped evaluator template, in gallery order (ADR-265). */
+  .query("listTemplates")
+  .withInput(evaluatorApiProjectInputSchema)
+  .withOutput(evaluatorTemplateSchema.array())
+
+  /** An evaluation Langy proposes from a plain description; nothing is saved. */
+  .mutation("proposeTemplate")
+  .withInput(evaluatorProposalInputSchema)
+  .withOutput(evaluatorProposalSchema)
+  /** How many evaluators the plan allows and how many the organization has. */
+  .query("getCreationAllowance")
+  .withInput(evaluatorApiProjectInputSchema)
+  .withOutput(evaluatorCreationAllowanceSchema)
+
   .mutation("create")
   .withInput(evaluatorApiCreateInputSchema)
   .withOutput(evaluatorSchema)
 
   .mutation("update")
   .withInput(evaluatorApiUpdateInputSchema)
+  .withOutput(evaluatorSchema)
+
+  /** Refuses what an update would refuse, and writes nothing. */
+  .mutation("checkUpdate")
+  .withInput(evaluatorApiUpdateInputSchema)
+  .withOutput(z.void())
+
+  /** Pins a workflow evaluator to the version its workflow publishes now (ADR-269). */
+  .mutation("useWorkflowVersion")
+  .withInput(evaluatorApiUseWorkflowVersionInputSchema)
+  .withOutput(evaluatorSchema)
+
+  /** Unpins a workflow evaluator, so it follows each version its workflow publishes. */
+  .mutation("followLatestWorkflowVersion")
+  .withInput(evaluatorApiEvaluatorIdInputSchema)
   .withOutput(evaluatorSchema)
 
   /** The workflow the archive confirmation names; the monitors are read from monitor. */
@@ -106,4 +147,17 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .mutation("toggleSaveAsEvaluator")
   .withInput(evaluatorApiWorkflowToggleInputSchema)
   .withOutput(evaluatorWorkflowSwitchedSchema)
+
+  /** Every version, newest first, with the deploy labels on each. */
+  .query("listVersions")
+  .withInput(evaluatorVersionsInputSchema)
+  .withOutput(evaluatorVersionsSchema)
+
+  .mutation("assignLabel")
+  .withInput(assignEvaluatorLabelInputSchema)
+  .withOutput(evaluatorLabelSchema)
+
+  .mutation("removeLabel")
+  .withInput(removeEvaluatorLabelInputSchema)
+  .withOutput(z.void())
   .build();

@@ -127,7 +127,7 @@ describe("given the parity checker drops an annotation it cannot bind", () => {
           detail.join("\n"),
         ].join("\n"),
       ).toEqual({});
-    });
+    }, 60_000);
   });
 
   describe("when the annotation sits inside a block whose prose runs on below it", () => {

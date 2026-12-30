@@ -56,14 +56,33 @@ export const projectApiKeyRotationSchema: ProjectApiKeyRotationSchema =
   projectApiKeyRotationSchemaDefinition;
 export type ProjectApiKeyRotation = z.infer<typeof projectApiKeyRotationSchema>;
 
-/** Whether a legacy project key still authenticates; never the key or any part of it. */
-const projectLegacyKeyStatusSchemaDefinition = z.object({ present: z.boolean() }).strict();
+/** Whether a legacy project key still authenticates and when it last did; never the key itself. */
+const projectLegacyKeyStatusSchemaDefinition = z
+  .object({ present: z.boolean(), lastUsedAt: z.date().nullable() })
+  .strict();
 export interface ProjectLegacyKeyStatusSchema extends Named<
   typeof projectLegacyKeyStatusSchemaDefinition
 > {}
 export const projectLegacyKeyStatusSchema: ProjectLegacyKeyStatusSchema =
   projectLegacyKeyStatusSchemaDefinition;
 export type ProjectLegacyKeyStatus = z.infer<typeof projectLegacyKeyStatusSchema>;
+
+/** Whether this reader is told that the project's own old key was refused (project ADR-002). */
+const projectLegacyKeyNoticeSchemaDefinition = z.object({ due: z.boolean() }).strict();
+export interface ProjectLegacyKeyNoticeSchema extends Named<
+  typeof projectLegacyKeyNoticeSchemaDefinition
+> {}
+export const projectLegacyKeyNoticeSchema: ProjectLegacyKeyNoticeSchema =
+  projectLegacyKeyNoticeSchemaDefinition;
+export type ProjectLegacyKeyNotice = z.infer<typeof projectLegacyKeyNoticeSchema>;
+
+/** The notice is closed for good; closing it twice, or by anyone else, changes nothing. */
+const projectLegacyKeyNoticeClosedSchemaDefinition = z.object({ closed: z.literal(true) }).strict();
+export interface ProjectLegacyKeyNoticeClosedSchema extends Named<
+  typeof projectLegacyKeyNoticeClosedSchemaDefinition
+> {}
+export const projectLegacyKeyNoticeClosedSchema: ProjectLegacyKeyNoticeClosedSchema =
+  projectLegacyKeyNoticeClosedSchemaDefinition;
 
 /** The legacy project key is gone for good; the answer never carries a key. */
 const projectApiKeyRevokedSchemaDefinition = z.object({ revoked: z.literal(true) }).strict();
@@ -136,6 +155,30 @@ export const projectAggregateRuleUpdatedSchema: ProjectAggregateRuleUpdatedSchem
   projectAggregateRuleUpdatedSchemaDefinition;
 export type ProjectAggregateRuleUpdated = z.infer<typeof projectAggregateRuleUpdatedSchema>;
 
+/**
+ * One organisation project that still holds a live legacy key, for the screen
+ * that offers to revoke it. Never the key, nor any part of it.
+ */
+const projectLegacyKeySchemaDefinition = z
+  .object({
+    projectId: z.string(),
+    projectName: z.string(),
+    projectSlug: z.string(),
+    /** Only a personal project's own old key can be refused for its owner (project ADR-002). */
+    isPersonal: z.boolean(),
+    lastUsedAt: z.date().nullable(),
+  })
+  .strict();
+export interface ProjectLegacyKeySchema extends Named<typeof projectLegacyKeySchemaDefinition> {}
+export const projectLegacyKeySchema: ProjectLegacyKeySchema = projectLegacyKeySchemaDefinition;
+export type ProjectLegacyKey = z.infer<typeof projectLegacyKeySchema>;
+
+/** Every project the caller can manage that still holds a live legacy key, ordered by name. */
+const projectLegacyKeysSchemaDefinition = z.array(projectLegacyKeySchema);
+export interface ProjectLegacyKeysSchema extends Named<typeof projectLegacyKeysSchemaDefinition> {}
+export const projectLegacyKeysSchema: ProjectLegacyKeysSchema = projectLegacyKeysSchemaDefinition;
+export type ProjectLegacyKeys = z.infer<typeof projectLegacyKeysSchema>;
+
 /** Every project an explicit aggregate rule may name, ordered by name. */
 const projectAggregateMemberCandidatesSchemaDefinition = z.array(aggregateMemberCandidateSchema);
 export interface ProjectAggregateMemberCandidatesSchema extends Named<
@@ -143,3 +186,21 @@ export interface ProjectAggregateMemberCandidatesSchema extends Named<
 > {}
 export const projectAggregateMemberCandidatesSchema: ProjectAggregateMemberCandidatesSchema =
   projectAggregateMemberCandidatesSchemaDefinition;
+
+/** What a screen may say about personal projects (ADR-272). Wording only: every read asks authz. */
+const projectPersonalPrivacySchemaDefinition = z
+  .object({
+    /** Overseer access is off: admins do not see inside other people's personal projects. */
+    areAdminsClosedOut: z.boolean(),
+    /** The project asked about is a personal one closed to the reader, or an aggregate that leaves
+     *  out such projects. Told only to a reader whom a role or grant would otherwise let in, or
+     *  whose Governance pages name it; false for anyone else, and for an overseer. */
+    isClosed: z.boolean(),
+  })
+  .strict();
+export interface ProjectPersonalPrivacySchema extends Named<
+  typeof projectPersonalPrivacySchemaDefinition
+> {}
+export const projectPersonalPrivacySchema: ProjectPersonalPrivacySchema =
+  projectPersonalPrivacySchemaDefinition;
+export type ProjectPersonalPrivacy = z.infer<typeof projectPersonalPrivacySchema>;

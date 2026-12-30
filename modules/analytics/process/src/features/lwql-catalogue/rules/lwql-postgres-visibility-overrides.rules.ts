@@ -5,8 +5,11 @@
 
 import type { PostgresDatasetOverride } from "./lwql-postgres-catalog-model.rules.ts";
 
-/** A conversation's own `isShared` flag — the base case of the filter. */
-const OWN_CONVERSATION_SHARED = `"m"."isShared" = true`;
+/**
+ * A conversation's own `isShared` flag — the base case of the filter. A team conversation is never
+ * returned, shared flag or not: only its team reads it, asked live (ADR-232).
+ */
+const OWN_CONVERSATION_SHARED = `"m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team'`;
 
 /**
  * A row's owning conversation is shared, checked by joining back to
@@ -18,6 +21,7 @@ const OWNING_CONVERSATION_SHARED =
   `  WHERE "c"."projectId" = "m"."projectId"\n` +
   `    AND "c"."conversationId" = "m"."conversationId"\n` +
   `    AND "c"."isShared" = true\n` +
+  `    AND "c"."visibility" IS DISTINCT FROM 'team'\n` +
   `)`;
 
 /**
@@ -53,10 +57,21 @@ const NOT_A_BOARD_COPY =
   `    AND "g"."kind" <> 'dashboard_srcdoc'\n` +
   `)`;
 
+/**
+ * A monitor's preconditions without `traces.error is query_only`, the mark that keeps a release
+ * too old for its query from judging every trace (ADR-274 decision 6). The rest stays as stored.
+ */
+export const MONITOR_PRECONDITIONS_SHOWN =
+  `CASE WHEN "m"."preconditions" @> ` +
+  `'[{"field": "traces.error", "rule": "is", "value": "query_only"}]'::jsonb ` +
+  `THEN jsonb_path_query_array("m"."preconditions", ` +
+  `'$[*] ? (!(@.field == "traces.error" && @.rule == "is" && @.value == "query_only"))') ` +
+  `ELSE "m"."preconditions" END`;
+
 const allOf = (...predicates: readonly string[]) =>
   predicates.map((predicate) => `(${predicate})`).join(" AND ");
 
-/** The five Langy views, restricted to shared conversations, and the boards without Only me. */
+/** Shared private Langy conversations, boards without Only me, monitors without our own mark. */
 export const VISIBILITY_POSTGRES_OVERRIDES: Record<string, PostgresDatasetOverride> = {
   Dashboard: {
     rowFilter: allOf(BOARD_NOT_ONLY_ME, NOT_A_BOARD_COPY),
@@ -75,6 +90,9 @@ export const VISIBILITY_POSTGRES_OVERRIDES: Record<string, PostgresDatasetOverri
   DashboardWidget: {
     rowFilter: notOnOnlyMeBoard("DashboardsV2"),
     rowFilterNote: " Widgets placed on a dashboard set to Only me are not queryable.",
+  },
+  Monitor: {
+    columnExpressions: { Preconditions: MONITOR_PRECONDITIONS_SHOWN },
   },
   LangyConversationProjection: {
     rowFilter: OWN_CONVERSATION_SHARED,

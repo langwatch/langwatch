@@ -19,7 +19,17 @@ export interface ClickHouseConfigurationInput {
   privateRoutes?: readonly ClickHousePrivateRouteConfiguration[] | undefined;
   /** Organizations whose route variable is present but unusable: refused, never shared. */
   malformedPrivateRoutes?: readonly ClickHouseMalformedRouteConfiguration[] | undefined;
+  /** Organizations moved back to shared from the server their retired route names. */
+  retiredPrivateRoutes?: readonly ClickHouseRetiredRouteConfiguration[] | undefined;
+  /** Organizations routed privately for the other identity only: refused, never shared. */
+  missingPrivateRoutes?: readonly ClickHouseMalformedRouteConfiguration[] | undefined;
   poolSizing?: PoolSizingInput | undefined;
+}
+
+export interface ClickHouseRetiredRouteConfiguration {
+  organizationId: string;
+  /** The label of the route it moved back from, which must match the recorded one. */
+  label: string;
 }
 
 export interface ClickHouseMalformedRouteConfiguration {
@@ -33,6 +43,10 @@ export interface ClickHouseConfiguration {
   privateRoutes: ReadonlyMap<string, ClickHousePrivateRouteConfiguration>;
   /** organizationId -> the variable naming its unusable route. */
   malformedPrivateRoutes?: ReadonlyMap<string, string>;
+  /** organizationId -> the label of its retired route; never one with a live or broken route. */
+  retiredPrivateRoutes?: ReadonlyMap<string, string>;
+  /** organizationId -> the variable naming the route this identity lacks. */
+  missingPrivateRoutes?: ReadonlyMap<string, string>;
   poolSizing: PoolSizingDecision;
 }
 
@@ -80,11 +94,26 @@ export class ClickHouseConfigService {
     for (const { organizationId, variable } of input.malformedPrivateRoutes ?? []) {
       if (!privateRoutes.has(organizationId)) malformedPrivateRoutes.set(organizationId, variable);
     }
+    const routed = (organizationId: string) =>
+      privateRoutes.has(organizationId) || malformedPrivateRoutes.has(organizationId);
+    const missingPrivateRoutes = unroutedOf({
+      entries: (input.missingPrivateRoutes ?? []).map((each) => [
+        each.organizationId,
+        each.variable,
+      ]),
+      routed,
+    });
+    const retiredPrivateRoutes = unroutedOf({
+      entries: (input.retiredPrivateRoutes ?? []).map((each) => [each.organizationId, each.label]),
+      routed,
+    });
 
     return {
       shared: shared === undefined ? undefined : { ...shared },
       privateRoutes,
       malformedPrivateRoutes,
+      retiredPrivateRoutes,
+      missingPrivateRoutes,
       poolSizing: resolvePoolSize(input.poolSizing),
     };
   }
@@ -92,4 +121,15 @@ export class ClickHouseConfigService {
   private assertNonEmpty(field: string, value: string): void {
     if (value.trim() === "") throw new InvalidClickHouseConfigurationError(field);
   }
+}
+
+/** organizationId -> value for each entry whose organisation has no live or broken route. */
+function unroutedOf({
+  entries,
+  routed,
+}: {
+  entries: readonly (readonly [string, string])[];
+  routed: (organizationId: string) => boolean;
+}): Map<string, string> {
+  return new Map(entries.filter(([organizationId]) => !routed(organizationId)));
 }

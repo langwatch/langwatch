@@ -1,0 +1,41 @@
+---
+title: Background work and a busy PostgreSQL
+description: "Make LangWatch's background work give way while PostgreSQL is busy: the settings, the metrics and what they affect"
+---
+
+Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
+
+## Make background work give way
+
+Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms.
+
+When there is no room for more work and no piece has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it.
+
+Look at [the metrics](#metrics) first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
+
+Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
+
+The test query uses one extra database connection per worker, or two for a moment when it replaces one that stopped answering. With the setting `off` it uses none.
+
+## Settings
+
+Two settings in `workers.extraEnvs` control this:
+
+| Setting                             | Default   | What it does                                                                                           |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
+| `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
+| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
+
+## Metrics
+
+Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while no work was held back:
+
+- `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
+- `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
+- `es_process_outbox_pressure_held_total`: how often background work was held back. The `held` label says whether it was one piece of work (`intent`) or a check for new work (`drain`); a `drain` can count when no work was waiting
+
+## Stop a statement that runs too long
+
+To stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`.
+
+See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#what-to-scale-first) for what to scale when PostgreSQL stays busy.

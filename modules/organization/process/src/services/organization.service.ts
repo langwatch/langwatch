@@ -114,7 +114,7 @@ export class OrganizationService {
     });
   }
 
-  private readonly groupService: OrganizationGroupService;
+  readonly groupService: OrganizationGroupService;
 
   private readonly teamAccess: OrganizationTeamAccessService;
 
@@ -122,7 +122,8 @@ export class OrganizationService {
 
   private readonly personalWorkspaces: PersonalWorkspaceService;
 
-  private readonly teamService: OrganizationTeamService;
+  /** Read directly by the app where a team read needs no organization-level wrapping. */
+  readonly teamService: OrganizationTeamService;
 
   private readonly settingsService: OrganizationSettingsService;
 
@@ -186,7 +187,7 @@ export class OrganizationService {
 
   /** Every organization this person belongs to, for a caller with no list of
    *  candidates to filter. */
-  organizationIdsForMember(input: { userId: string }): Promise<string[]> {
+  organizationIdsForMember(input: { userId: string; activeOnly?: boolean }): Promise<string[]> {
     return this.teams.organizationIdsForMember(input);
   }
 

@@ -87,6 +87,11 @@ export interface AutomationDraft<C extends ProviderClients> {
    * `source === "trace"`.
    */
   filterQuery: string | null;
+  /**
+   * The LangWatchQL query a saved trace automation watches in place of a filter. This editor has no
+   * field for it: a save without a filter keeps it, a save with one replaces it.
+   */
+  storedQuery: string | null;
   customGraphId: string | null;
   /**
    * Threshold rule for graph alerts. Only meaningful when `source === "customGraph"`; carried
@@ -161,6 +166,7 @@ function createInitialDraft<C extends ProviderClients>(
     source: "trace",
     filters: {},
     filterQuery: null,
+    storedQuery: null,
     customGraphId: null,
     graphAlert: INITIAL_GRAPH_ALERT_DRAFT,
     report: INITIAL_REPORT_DRAFT,
@@ -452,6 +458,8 @@ function actionParamsFromDraft<C extends ProviderClients>(
       return registry.ADD_TO_ANNOTATION_QUEUE.client.toActionParams(
         draft.slices.ADD_TO_ANNOTATION_QUEUE,
       );
+    case TriggerAction.ADD_LABEL:
+      return registry.ADD_LABEL.client.toActionParams(draft.slices.ADD_LABEL);
     default:
       return {};
   }
@@ -480,7 +488,17 @@ export function subjectIsSet<C extends ProviderClients>(draft: AutomationDraft<C
       (r.sourceKind === "dashboard" && r.dashboardId !== null)
     );
   }
+  return traceFilterIsSet(draft) || draft.storedQuery !== null;
+}
+
+/** Whether the author's own conditions say which traces, as a query or as structured filters. */
+function traceFilterIsSet<C extends ProviderClients>(draft: AutomationDraft<C>): boolean {
   return filterQueryIsSet(draft.filterQuery) || filtersAreSet(draft.filters);
+}
+
+/** The query a save of this draft keeps, or null once conditions stand in its place. */
+export function keptQueryOf<C extends ProviderClients>(draft: AutomationDraft<C>): string | null {
+  return draft.source === "trace" && !traceFilterIsSet(draft) ? draft.storedQuery : null;
 }
 
 /**
@@ -546,6 +564,8 @@ export function configIsComplete<C extends ProviderClients>(
       return registry.ADD_TO_ANNOTATION_QUEUE.client.isComplete(
         draft.slices.ADD_TO_ANNOTATION_QUEUE,
       );
+    case TriggerAction.ADD_LABEL:
+      return registry.ADD_LABEL.client.isComplete(draft.slices.ADD_LABEL);
     default:
       return false;
   }
@@ -593,6 +613,8 @@ export function configurationSummary<C extends ProviderClients>(
         draft.slices.ADD_TO_ANNOTATION_QUEUE,
         identity,
       );
+    case TriggerAction.ADD_LABEL:
+      return registry.ADD_LABEL.client.summary(draft.slices.ADD_LABEL, identity);
   }
 }
 
@@ -713,6 +735,7 @@ export function createAutomationDraftModel<C extends ProviderClients>(
     subjectIsSet,
     subjectIsValid,
     filterQueryIsSet,
+    keptQueryOf,
     cadenceIsSet,
     conditionsAreSet,
     presetLabels,

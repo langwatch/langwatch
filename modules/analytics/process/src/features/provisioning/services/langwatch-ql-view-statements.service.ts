@@ -1,32 +1,49 @@
+/**
+ * @see ./catalog/lwql-views.ts: the catalog these statements are built from
+ * @see ./provisioning.ts: the access model applied over them
+ * @see specs/lwql/api.feature
+ */
+
+import {
+  type LangWatchQLTwinWindow,
+  twinViewName,
+} from "../../../rules/lwql-dedup-window.rules.ts";
 import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
+import {
+  type LangWatchQLDedupStrategy,
+  LWQL_DEFAULT_DEDUP_STRATEGY,
+} from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import {
   KEY_MAP_COLUMNS,
   type LangWatchQLNames,
 } from "../../../services/langwatch-ql-access-model.service.ts";
 import {
   LangWatchQLCatalogShapesService,
-  type LangWatchQLDedupStrategy,
   type LangWatchQLViewColumn,
   type LangWatchQLViewDefinition,
 } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLSqlTextService } from "../../../services/langwatch-ql-sql-text.service.ts";
-/**
- * @see ./catalog/lwql-views.ts — the catalog these statements are built from
- * @see ./provisioning.ts — the access model applied over them
- * @see specs/lwql/api.feature
- */
 import { LWQL_SOURCE_ALIAS } from "../../lwql-catalogue/rules/lwql-source-alias.rules.ts";
 import { postgresEngineColumnType } from "../rules/lwql-postgres-engine-type.rules.ts";
+import { LangWatchQLRemovedTracesService } from "./langwatch-ql-removed-traces.service.ts";
+import { LangWatchQLViewDedupService } from "./langwatch-ql-view-dedup.service.ts";
+import { LangWatchQLViewJoinService } from "./langwatch-ql-view-join.service.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const sqlText = LangWatchQLSqlTextService.create();
+const removedTraces = LangWatchQLRemovedTracesService.create();
+const viewDedup = LangWatchQLViewDedupService.create();
+const viewJoin = LangWatchQLViewJoinService.create();
 
 /**
  * The strategy the shipped views use where a catalog entry pins none of its own
  * (`LangWatchQLViewDedup.strategy`, in `./catalog/types.ts`). Set by measurement, not by
  * preference.
  */
-export const SHIPPED_LWQL_DEDUP: LangWatchQLDedupStrategy = "final";
+export const SHIPPED_LWQL_DEDUP: LangWatchQLDedupStrategy = LWQL_DEFAULT_DEDUP_STRATEGY;
+
+/** No filled copy marked: every join reads its own table, as before the copy existed. */
+export const NO_FILLED_TABLES: ReadonlySet<string> = new Set();
 
 /**
  * Alias every view body gives its source table. Load-bearing, not cosmetic.
@@ -103,55 +120,44 @@ function postgresTenantPredicate({
 }
 
 /**
- * The strategy one view is rendered with: its own where it pins one, and the caller's default
- * otherwise. The entry wins because the reason an entry pins a strategy is a property of its
- * source table that no default can be right about — see {@link SHIPPED_LWQL_DEDUP}.
+ * Keeps one copy of a row the view repeats per project (tasks#1212); the row policy has already
+ * dropped copies outside the caller's key set. The lowest project wins, so `TenantId` is stable
+ * across reads. "" for a view with no fan-out.
  */
-function dedupStrategyFor({
-  view,
-  dedup,
-}: {
-  view: LangWatchQLViewDefinition;
-  dedup: LangWatchQLDedupStrategy;
-}): LangWatchQLDedupStrategy {
-  return view.dedup.strategy ?? dedup;
+function postgresFanOutCollapse(view: LangWatchQLViewDefinition): string {
+  const keys = view.postgres?.entityKeyColumns ?? [];
+  if (keys.length === 0) return "";
+  const byEntity = keys.map(sourceColumn).join(", ");
+  return `\nORDER BY ${byEntity}, ${sourceColumn(TENANT_COLUMN)}\nLIMIT 1 BY ${byEntity}`;
 }
 
 /**
- * The `WHERE` clause that keeps one version per logical row.
+ * One grain column as a `GROUP BY` key: a derived column groups by its expression, so the view
+ * holds one row per published value rather than one per source value it maps from.
  */
-function dedupPredicate(view: LangWatchQLViewDefinition, relation: string): string {
-  const { versionColumn } = view.dedup;
-  if (!versionColumn) {
-    // Refuse at provisioning time rather than emit a view that collapses
-    // nothing: this strategy exists to keep one version per key, and a source
-    // with no version column has no survivor to pick. Reachable only if a
-    // dataset is given this strategy without declaring the column — the
-    // PostgreSQL-resident ones take the tenant-predicate branch instead.
-    throw new Error(
-      view.dedup.aggregating
-        ? `LangWatchQL view ${view.name} reads an aggregating source, whose rows for one key are summed ` +
-            `rather than superseded, so there is no version for this strategy to pick`
-        : `LangWatchQL view ${view.name} deduplicates on a version column it does not declare`,
-    );
-  }
+function groupKey(view: LangWatchQLViewDefinition, name: string): string {
+  const column = view.columns.find((candidate) => candidate.name === name);
+  return column?.expression
+    ? catalogShapes.columnExpression({ column, source: sourceColumn })
+    : sourceColumn(catalogShapes.physicalColumn(view, name));
+}
 
-  // Grain is exposed names; the subquery runs against the source table, so map
-  // each to the physical column its view column reads (an alias renames it).
-  const grain = catalogShapes
-    .grainColumns(view)
-    .map((column) => catalogShapes.physicalColumn(view, column));
-  const outerKeys = grain.map(sourceColumn);
-  const innerKeys = grain.map((column) => sqlText.quotedColumn(column));
-  const version = sqlText.quotedColumn(versionColumn);
-
-  return (
-    `WHERE (${[...outerKeys, sourceColumn(versionColumn)].join(", ")}) IN (\n` +
-    `    SELECT ${innerKeys.join(", ")}, max(${version})\n` +
-    `    FROM ${relation}\n` +
-    `    GROUP BY ${innerKeys.join(", ")}\n` +
-    `  )`
-  );
+/** The `GROUP BY` closing a grouped or settled view, with a settled view's `HAVING`; else "". */
+function groupingClause({
+  view,
+  grouped,
+  settled,
+}: {
+  view: LangWatchQLViewDefinition;
+  grouped: boolean;
+  settled: boolean;
+}): string {
+  if (!grouped && !settled) return "";
+  const keys = grouped
+    ? catalogShapes.grainColumns(view).map((name) => groupKey(view, name))
+    : viewDedup.settledGroupKeys(view);
+  const having = settled ? `\nHAVING ${viewDedup.settledHaving(view)}` : "";
+  return `\nGROUP BY ${keys.join(", ")}${having}`;
 }
 
 /**
@@ -175,7 +181,7 @@ function groupedColumnExpression(
     return catalogShapes.columnExpression({
       column,
       source: sourceColumn,
-      joined: deriveJoinedColumnQualifier(view),
+      joined: viewJoin.deriveJoinedColumnQualifier(view),
     });
   }
 
@@ -223,42 +229,6 @@ function projectedExpression({
 }
 
 /**
- * Qualifies a joined-table column, passed to a column's expression as its
- * `joined` argument. `undefined` for a single-table view, so a column there
- * cannot reference a table the view does not read.
- */
-function deriveJoinedColumnQualifier(
-  view: LangWatchQLViewDefinition,
-): ((name: string) => string) | undefined {
-  const { join } = view;
-  if (!join) {
-    return undefined;
-  }
-
-  return (name: string) =>
-    `${sqlText.assertIdentifier(join.alias, "join alias")}.${sqlText.quotedColumn(name)}`;
-}
-
-/**
- * The `<kind> JOIN <table> AS <alias> ON <predicate>` clause, or `""` for a
- * single-table view — which is what keeps every existing view's SQL identical.
- * The joined table lives in the same source database as the primary.
- */
-function joinRelationClause(view: LangWatchQLViewDefinition, sourceDatabase: string): string {
-  const { join } = view;
-  if (!join) {
-    return "";
-  }
-
-  const relation = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${sqlText.assertIdentifier(join.table, "join table")}`;
-
-  return (
-    `\n${join.kind ?? "INNER"} JOIN ${relation} ` +
-    `AS ${sqlText.assertIdentifier(join.alias, "join alias")} ON ${join.on}`
-  );
-}
-
-/**
  * The pre-filter clause: ANDed onto whatever `where` the dedup or postgres shape
  * already emitted, and opening the clause itself when there is none.
  */
@@ -296,11 +266,17 @@ function assertPredicateColumnsDeclared(view: LangWatchQLViewDefinition): void {
   }
 }
 
-/**
- * Column-scoped `SELECT` on a view's source table. The catalog's source columns and nothing
- * else, so an off-catalog column is refused by the database with ACCESS_DENIED rather than by
- * the gateway.
- */
+/** The cut a trace-ids or windowed twin puts on its dedup; none for the view itself. */
+function twinCut({
+  traceIds,
+  window,
+}: {
+  traceIds: string | undefined;
+  window: LangWatchQLTwinWindow | undefined;
+}): { traceIds?: string; window?: LangWatchQLTwinWindow } {
+  if (window !== undefined) return { window };
+  return traceIds === undefined ? {} : { traceIds };
+}
 
 /** The `analytics.*` views, as the ClickHouse statements that create them. */
 export class LangWatchQLViewStatementsService {
@@ -330,11 +306,26 @@ export class LangWatchQLViewStatementsService {
     sourceDatabase,
     view,
     dedup,
+    floor,
+    traceIds,
+    window,
+    traceRemovalsGranted = true,
+    filledTables = NO_FILLED_TABLES,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
     view: LangWatchQLViewDefinition;
     dedup: LangWatchQLDedupStrategy;
+    /** Renders the floored twin, whose dedup reads only versions from this bound. */
+    floor?: string;
+    /** Renders the trace-ids twin, whose dedup reads only these traces. */
+    traceIds?: string;
+    /** Renders the windowed twin, whose dedup reads only traces with a version between these. */
+    window?: LangWatchQLTwinWindow;
+    /** False until the reader holds its removals grant: the body then reads no removals. */
+    traceRemovalsGranted?: boolean;
+    /** The filled copies marked on the target; none keeps every join on its own table. */
+    filledTables?: ReadonlySet<string>;
   }): string {
     const relation = sourceRelation({ names, sourceDatabase, view });
     // A PostgreSQL-resident source keeps one row per key, so there is no version
@@ -351,40 +342,59 @@ export class LangWatchQLViewStatementsService {
     }
 
     assertPredicateColumnsDeclared(view);
-    const joinedColumn = deriveJoinedColumnQualifier(view);
-    const strategy = dedupStrategyFor({ view, dedup });
-    const grain = catalogShapes.grainColumns(view);
+    const joinedColumn = viewJoin.deriveJoinedColumnQualifier(view);
+    const strategy = viewDedup.strategyFor({ view, dedup });
     // Any aggregating source renders as a `GROUP BY`, whether its published grain
     // is narrower than the engine key (a rollup that groups away a breakdown
     // column) or equal to it (a per-key rollup whose measures are aggregate
     // states only a merge combinator can read). `FINAL` is not an option for the
     // latter: after a merge the state column is still binary.
     const grouped = !postgres && view.dedup.aggregating === true;
+    const settled = !postgres && strategy === "settled";
     const projection = view.columns
       .map((column) => {
-        const expression = projectedExpression({ view, column, postgres, grouped, joinedColumn });
+        const projected = projectedExpression({ view, column, postgres, grouped, joinedColumn });
+        const expression = traceRemovalsGranted
+          ? removedTraces.maskedTraceId({ view, column, expression: projected, sourceDatabase })
+          : projected;
 
         return `  ${expression} AS ${sqlText.quotedColumn(column.name)}`;
       })
       .join(",\n");
-    const aliased = `${relation} AS ${SOURCE_ALIAS}`;
-    const from = strategy === "final" && !postgres && !grouped ? `${aliased} FINAL` : aliased;
-    const joinClause = joinRelationClause(view, sourceDatabase);
-    const enginePredicate = strategy === "in-tuple" ? `\n${dedupPredicate(view, relation)}` : "";
+    const floored = floor === undefined ? {} : { floor };
+    const engineDedup = !postgres && !grouped;
+    const from = settled
+      ? viewDedup.settledRelation({ view, relation, ...floored })
+      : viewDedup.relation({
+          view,
+          relation,
+          strategy,
+          engineDedup,
+          ...floored,
+          ...twinCut({ traceIds, window }),
+        });
+    const joinClause = viewJoin.relationClause({ view, sourceDatabase, floor, filledTables });
+    const preMergeFloor = viewDedup.finalFloorClause({ view, strategy, engineDedup, ...floored });
+    const enginePredicate =
+      strategy === "in-tuple" ? `\n${viewDedup.predicate({ view, relation, ...floored })}` : "";
     const where = postgres
       ? `\n${postgresTenantPredicate({ names, sourceDatabase })}`
       : enginePredicate;
     const preFilter = preFilterClause(view, where);
-    const groupBy = grouped
-      ? `\nGROUP BY ${grain.map((column) => sourceColumn(catalogShapes.physicalColumn(view, column))).join(", ")}`
+    const removed = traceRemovalsGranted
+      ? removedTraces.clause({ view, sourceDatabase, opened: `${where}${preFilter}` !== "" })
       : "";
+    const grouping = groupingClause({ view, grouped, settled });
+    const collapse = postgres ? postgresFanOutCollapse(view) : "";
 
+    const viewName = twinViewName({ view: view.name, floor, traceIds, window });
     return (
       `CREATE OR REPLACE VIEW ` +
-      `${sqlText.assertIdentifier(names.database, "database")}.${sqlText.assertIdentifier(view.name, "view")}\n` +
+      `${sqlText.assertIdentifier(names.database, "database")}.${sqlText.assertIdentifier(viewName, "view")}\n` +
       `SQL SECURITY INVOKER\n` +
       `AS SELECT\n${projection}\n` +
-      `FROM ${from}${joinClause}${where}${preFilter}${groupBy}`
+      `FROM ${from}${joinClause}${preMergeFloor}${where}${preFilter}` +
+      `${removed}${grouping}${collapse}`
     );
   }
 

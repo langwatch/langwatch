@@ -1,7 +1,8 @@
 import type { WireOf } from "@langwatch/api/web";
 import {
-  RUNAWAY_PAUSE_EXPLANATION,
-  RUNAWAY_PAUSE_REASON,
+  OWNER_HOLD_EXPLANATION,
+  explainAutomationPause,
+  isAutomationPauseReason,
   type TriggerAction,
 } from "@langwatch/automation-contract";
 import { Link } from "@langwatch/browser-host/link";
@@ -70,9 +71,12 @@ import {
 } from "../../features/overview/ui/elements/automation-table-cells.tsx";
 import { AutomationUseCaseStrip } from "../../features/overview/ui/elements/automation-use-case-strip.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
+import { provesDatasetDeletion } from "../../model/dataset-list.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
+import { editDrawerOf, opensInStatementEditor } from "../../model/statement-trigger-draft.ts";
 import { ClampedText } from "../elements/clamped-text.tsx";
 import { AutomationsLayout, type AutomationSection } from "./automations-layout.tsx";
+import { TriggerListWithNames } from "./trigger-list-section.tsx";
 
 /** A monitor as the browser holds one: the wire carries its instants as strings. */
 type Monitor = WireOf<StoredMonitor>;
@@ -99,6 +103,8 @@ function triggerNoun(trigger: EnhancedTrigger): string {
  */
 const EDIT_DRAWER = "automation" as const;
 const VIEW_DRAWER = "viewAutomation" as const;
+/** The one-statement editor, behind release_online_evaluations_editor. */
+const STATEMENT_DRAWER = "automationStatement" as const;
 
 /** The prefills a create can be opened with, as the query carries them. */
 type AutomationCreatePrefill = {
@@ -109,19 +115,10 @@ type AutomationCreatePrefill = {
   initialFilterQuery?: string;
 };
 
-const sectionDetails: Record<AutomationSection, { title: string; description: string }> = {
-  overview: {
-    title: "Overview",
-    description: "See what is firing, what is scheduled next, and recent automation activity.",
-  },
-  automations: {
-    title: "Automations",
-    description: "Watch a trace filter or a graph, and act when something matches.",
-  },
-  reports: {
-    title: "Reports",
-    description: "Send a dashboard, graph, or trace table on a recurring schedule.",
-  },
+const sectionTitles: Record<AutomationSection, string> = {
+  overview: "Overview",
+  automations: "Automations",
+  reports: "Reports",
 };
 
 function FilterContainer({
@@ -187,18 +184,29 @@ function applyChecks(checks: Monitor[]) {
   );
 }
 
-function volumeBadge({
-  pausedForVolume,
+function deliveryBadge({
+  heldForOwner,
+  pausedReason,
   skipped,
   cap,
 }: {
-  pausedForVolume: boolean;
+  heldForOwner: boolean;
+  pausedReason: string | null;
   skipped: number;
   cap: number;
 }) {
-  if (pausedForVolume) {
+  if (heldForOwner) {
     return (
-      <Tooltip content={RUNAWAY_PAUSE_EXPLANATION}>
+      <Tooltip content={OWNER_HOLD_EXPLANATION}>
+        <Badge colorPalette="orange" size="sm" tabIndex={0}>
+          Held
+        </Badge>
+      </Tooltip>
+    );
+  }
+  if (isAutomationPauseReason(pausedReason)) {
+    return (
+      <Tooltip content={explainAutomationPause(pausedReason)}>
         <Badge colorPalette="red" size="sm" tabIndex={0}>
           Paused
         </Badge>
@@ -251,18 +259,19 @@ function overviewOf<S extends TriggerStatRow>({
 function datasetLinkOf({
   projectSlug,
   datasets,
+  complete,
   actionParams,
 }: {
   projectSlug: string | undefined;
   datasets: { id: string; name: string }[] | undefined;
+  /** The list holds every dataset, so one missing from it was deleted. */
+  complete: boolean;
   actionParams: TriggerActionParams;
 }) {
   if (!actionParams.datasetId) return "";
-  return (
-    <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>
-      {datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name}
-    </Link>
-  );
+  const name = datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name;
+  if (!name) return complete ? "Deleted dataset" : "";
+  return <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>{name}</Link>;
 }
 
 /**
@@ -278,7 +287,6 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
   const showErrorToast = useShowErrorToast();
   const host = useAutomationHost();
   const trpcUtils = api.useUtils();
-  const details = sectionDetails[section];
   const basePath = project ? `/${project.slug}/automations` : "/auth/signin";
 
   const openEdit = (automationId: string) =>
@@ -287,6 +295,12 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     host.openDrawer({ drawer: VIEW_DRAWER, params: { automationId } });
   const openCreate = (prefill: AutomationCreatePrefill) =>
     host.openDrawer({ drawer: EDIT_DRAWER, params: prefill });
+  const isStatementEditorOn = host.isQueryEditorEnabled() === true;
+  const openStatement = (automationId?: string) =>
+    host.openDrawer({ drawer: STATEMENT_DRAWER, params: automationId ? { automationId } : {} });
+  const openers = { statement: openStatement, view: openView, edit: openEdit };
+  const editTrigger = (trigger: EnhancedTrigger) =>
+    openers[editDrawerOf({ trigger, isStatementEditorOn })](trigger.id);
 
   // Held as the row, not its id, so the dialog and toast name it (#6716).
   const [pendingDelete, setPendingDelete] = useState<EnhancedTrigger | undefined>(undefined);
@@ -410,6 +424,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
         return datasetLinkOf({
           projectSlug: project?.slug,
           datasets: getDatasets.data,
+          complete: provesDatasetDeletion(getDatasets),
           actionParams,
         });
       case "SEND_WEBHOOK":
@@ -423,7 +438,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     <RowActionsMenu
       trigger={trigger}
       onView={() => openView(trigger.id)}
-      onEdit={() => openEdit(trigger.id)}
+      onEdit={() => editTrigger(trigger)}
       onDelete={() => setPendingDelete(trigger)}
     />
   );
@@ -440,8 +455,9 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
           }}
         />
         {/* A running automation silently dropping matches is the confusing case. */}
-        {volumeBadge({
-          pausedForVolume: trigger.pausedReason === RUNAWAY_PAUSE_REASON,
+        {deliveryBadge({
+          heldForOwner: trigger.heldForOwner,
+          pausedReason: trigger.pausedReason,
           skipped: capStatus.data?.counts[trigger.id]?.skipped ?? 0,
           cap: capStatus.data?.cap ?? 0,
         })}
@@ -471,7 +487,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
 
   return (
     <AutomationsLayout
-      title={details.title}
+      title={sectionTitles[section]}
       basePath={basePath}
       section={section}
       actions={
@@ -482,10 +498,6 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     >
       <Box width="full">
         <VStack align="stretch" gap={6} width="full">
-          <Text textStyle="sm" color="fg.muted">
-            {details.description}
-          </Text>
-
           {/* An aggregate (ADR-177) runs nothing of its own, and the server
               refuses an automation created under it. */}
           <AggregateReadOnlyGate isAggregate={projectIsAggregate}>
@@ -517,7 +529,26 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
                     rowActionsMenu={rowActionsMenu}
                   />
                 )}
-                {section === "automations" && (
+                {section === "automations" && isStatementEditorOn && (
+                  <TriggerListWithNames
+                    projectId={projectId}
+                    triggers={automations}
+                    statsByTriggerId={statsByTriggerId}
+                    actionName={triggerActionName}
+                    destinationOf={(trigger) =>
+                      actionItems(trigger.action, trigger.actionParams as TriggerActionParams)
+                    }
+                    activeCell={activeCell}
+                    rowActionsMenu={rowActionsMenu}
+                    onOpen={(trigger) =>
+                      opensInStatementEditor(trigger)
+                        ? openStatement(trigger.id)
+                        : openView(trigger.id)
+                    }
+                    onCreate={() => openStatement()}
+                  />
+                )}
+                {section === "automations" && !isStatementEditorOn && (
                   <AutomationsSection
                     automations={automations}
                     openCreate={openCreate}
@@ -677,20 +708,12 @@ function OverviewSection({
   return (
     <VStack align="stretch" gap={8} width="full">
       <StatTileGrid columns={3}>
-        <StatTile
-          label="Firing now"
-          icon={<Bell size={12} aria-hidden="true" />}
-          hint={overview.firingNow > 0 ? "automations over their threshold" : "all clear"}
-        >
+        <StatTile label="Firing now" icon={<Bell size={12} aria-hidden="true" />}>
           <Box color={overview.firingNow > 0 ? "red.fg" : undefined}>
             <StatTileFigure>{overview.firingNow}</StatTileFigure>
           </Box>
         </StatTile>
-        <StatTile
-          label="Fired (30 days)"
-          icon={<Activity size={12} aria-hidden="true" />}
-          hint="across every automation"
-        >
+        <StatTile label="Fired (30 days)" icon={<Activity size={12} aria-hidden="true" />}>
           <StatTileFigure>{overview.fired30d.toLocaleString()}</StatTileFigure>
         </StatTile>
         <StatTile
@@ -705,10 +728,7 @@ function OverviewSection({
       </StatTileGrid>
 
       <VStack align="stretch" gap={3} width="full">
-        <OverviewSectionHeading
-          title="Recent activity"
-          summary="See what your automations and reports have done recently."
-        />
+        <OverviewSectionHeading title="Recent activity" />
         <AutomationHistory
           fires={activity}
           triggers={triggers}
@@ -719,10 +739,7 @@ function OverviewSection({
       </VStack>
 
       <VStack align="stretch" gap={4} width="full">
-        <OverviewSectionHeading
-          title="Popular uses"
-          summary="Start from a common workflow and tailor it to your project."
-        />
+        <OverviewSectionHeading title="Popular uses" />
         {/* Grouped by what each one watches, the only distinction left (ADR-093 §1). */}
         <VStack align="stretch" gap={2}>
           <Text textStyle="xs" fontWeight="semibold" color="fg.muted">
@@ -782,7 +799,7 @@ function ReportsSection({
             {
               kind: "docs",
               label: "Read about automations",
-              href: "https://docs.langwatch.ai/features/automations",
+              href: "https://langwatch.ai/docs/features/automations",
             },
           ]}
         />
@@ -791,7 +808,7 @@ function ReportsSection({
           scroll="x"
           scrollLabel="Reports"
           tableLayout="fixed"
-          minWidth="880px"
+          minWidth="800px"
           headerLayout="content"
         >
           <ListTable.Header>
@@ -809,8 +826,8 @@ function ReportsSection({
                 <MetricHeader label="Last run" help="The last time this was sent." />
               </ListTable.ColumnHeader>
               <ListTable.ColumnHeader width="9%">Delivery</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="7%">Active</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="7%" label="Actions" />
+              <ListTable.ColumnHeader width="9%">Active</ListTable.ColumnHeader>
+              <ListTable.ColumnHeader width="5%" label="Actions" />
             </ListTable.Row>
           </ListTable.Header>
           <ListTable.Body>
@@ -901,7 +918,7 @@ function AutomationsSection({
           scroll="x"
           scrollLabel="Automations"
           tableLayout="fixed"
-          minWidth="880px"
+          minWidth="800px"
           headerLayout="content"
         >
           <ListTable.Header>
@@ -927,8 +944,8 @@ function AutomationsSection({
                   help="A graph-watching automation is firing while its metric is past the threshold, and back to OK when it recovers."
                 />
               </ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="7%">Active</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="7%" label="Actions" />
+              <ListTable.ColumnHeader width="9%">Active</ListTable.ColumnHeader>
+              <ListTable.ColumnHeader width="5%" label="Actions" />
             </ListTable.Row>
           </ListTable.Header>
           <ListTable.Body>
@@ -1047,16 +1064,11 @@ function SlackNotifyCell({
   return text;
 }
 
-function OverviewSectionHeading({ title, summary }: { title: string; summary: string }) {
+function OverviewSectionHeading({ title }: { title: string }) {
   return (
-    <VStack align="start" gap={0.5}>
-      <Text fontSize="lg" fontWeight="semibold">
-        {title}
-      </Text>
-      <Text textStyle="sm" color="fg.muted">
-        {summary}
-      </Text>
-    </VStack>
+    <Text fontSize="lg" fontWeight="semibold">
+      {title}
+    </Text>
   );
 }
 

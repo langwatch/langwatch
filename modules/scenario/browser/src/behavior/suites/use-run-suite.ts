@@ -11,7 +11,8 @@ import {
 import { toaster } from "@langwatch/design-system/toaster";
 import { scenarioClient } from "@langwatch/scenario-client";
 import {
-  parseScenarioParameterDefinitions,
+  declaredScenarioParameters,
+  isJsonParameterValue,
   type RunParameterValues,
   type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
@@ -44,6 +45,8 @@ export type DeclaredParameter = ScenarioParameterDefinition & {
   source: ParameterSource;
   /** The label of the agent that declares it. Nothing for a scenario one. */
   agentLabel?: string;
+  /** True when the run's scenarios resolve different defaults for it; the server picks each. */
+  defaultVaries?: boolean;
 };
 
 /** An agent of the run, with the parameters it declares. */
@@ -55,20 +58,34 @@ export type ParameterDeclaringAgent = {
   parameters?: readonly ScenarioParameterDefinition[];
 };
 
+/** A scenario of the run, as far as its parameters go. */
+export type ParameterDeclaringScenario = {
+  id: string;
+  parameters: unknown;
+  /** Read for `{ key: value }` declarations written inline. */
+  situation: string;
+};
+
 /**
- * The parameters the scenarios of the run declare, keyed by name.
+ * The parameters the scenarios of the run declare, stored and inline, keyed by name.
  */
 function scenarioDeclaredParameters({
   scenarioIds,
   scenarios,
 }: {
   scenarioIds: string[];
-  scenarios: readonly { id: string; parameters: unknown }[];
+  scenarios: readonly ParameterDeclaringScenario[];
 }): Map<string, DeclaredParameter> {
   const inRun = new Set(scenarioIds);
   const declared = scenarios
     .filter((scenario) => inRun.has(scenario.id))
-    .flatMap((scenario) => parseScenarioParameterDefinitions(scenario.parameters));
+    .flatMap(
+      (scenario) =>
+        declaredScenarioParameters({
+          parameters: scenario.parameters,
+          situation: scenario.situation,
+        }).definitions,
+    );
 
   const union = new Map<string, DeclaredParameter>();
   for (const definition of declared) {
@@ -101,6 +118,41 @@ function agentDeclaredParameters(agent: ParameterDeclaringAgent): DeclaredParame
 }
 
 /**
+ * The names whose default differs between the scenarios of the run: each takes its own
+ * declaration, else the agent's, the way the run resolves it on the server.
+ */
+function namesWithVaryingDefaults({
+  inRun,
+  agentDefinitions,
+}: {
+  inRun: readonly ParameterDeclaringScenario[];
+  agentDefinitions: readonly ScenarioParameterDefinition[];
+}): Set<string> {
+  const agentDefaults = new Map(agentDefinitions.map((d) => [d.name, d.defaultValue]));
+  const ownDefaults = inRun.map(
+    (scenario) =>
+      new Map(
+        declaredScenarioParameters({
+          parameters: scenario.parameters,
+          situation: scenario.situation,
+        }).definitions.map((d) => [d.name, d.defaultValue]),
+      ),
+  );
+  const names = new Set([
+    ...agentDefaults.keys(),
+    ...ownDefaults.flatMap((own) => [...own.keys()]),
+  ]);
+  const varying = new Set<string>();
+  for (const name of names) {
+    const resolved = ownDefaults.map((own) =>
+      JSON.stringify(own.has(name) ? own.get(name) : agentDefaults.get(name)),
+    );
+    if (new Set(resolved).size > 1) varying.add(name);
+  }
+  return varying;
+}
+
+/**
  * Every parameter the run can carry: the union of what the scenarios in it declare,
  * then what its agents declare.
  */
@@ -110,7 +162,7 @@ export function unionParameterDefinitions({
   agents = [],
 }: {
   scenarioIds: string[];
-  scenarios: readonly { id: string; parameters: unknown }[];
+  scenarios: readonly ParameterDeclaringScenario[];
   /** The agents the run goes against, for the parameters they declare. */
   agents?: readonly ParameterDeclaringAgent[];
 }): DeclaredParameter[] {
@@ -119,7 +171,14 @@ export function unionParameterDefinitions({
     if (union.has(definition.name)) continue;
     union.set(definition.name, definition);
   }
-  return [...union.values()];
+  const inRunIds = new Set(scenarioIds);
+  const varying = namesWithVaryingDefaults({
+    inRun: scenarios.filter((scenario) => inRunIds.has(scenario.id)),
+    agentDefinitions: agents.flatMap((agent) => agent.parameters ?? []),
+  });
+  return [...union.values()].map((definition) =>
+    varying.has(definition.name) ? { ...definition, defaultVaries: true } : definition,
+  );
 }
 
 /**
@@ -207,6 +266,13 @@ function parameterValuesOf({
 }): Record<string, string> {
   const values: Record<string, string> = {};
   for (const definition of parameterDefinitions) {
+    // An object or list default is not text the dialog can send back; left empty, the run
+    // takes the scenario's own default on the server.
+    const { defaultValue } = definition;
+    if (defaultValue !== undefined && isJsonParameterValue(defaultValue)) {
+      values[definition.name] = parameterOverrides[definition.name] ?? "";
+      continue;
+    }
     values[definition.name] =
       parameterOverrides[definition.name] ??
       displayTypedValue({

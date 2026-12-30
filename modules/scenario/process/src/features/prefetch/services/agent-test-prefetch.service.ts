@@ -4,6 +4,8 @@
  * @see specs/agents/agent-test-run.feature
  */
 
+import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
+import { createLogger } from "@langwatch/observability";
 import {
   AGENT_TEST_USER_MESSAGE,
   agentTestScenarioConfig,
@@ -19,6 +21,8 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { resolveExecuteSyncRoute } from "../../../rules/execute-sync-route.rules.ts";
 import type { ScenarioExecutionPrefetchConfig } from "./scenario-execution-prefetcher.service.ts";
+
+const logger = createLogger("langwatch:scenarios:data-prefetcher");
 
 /** The project fields the run reads, or why they could not be read. */
 export type ProjectRead =
@@ -42,14 +46,18 @@ interface AgentTestReads {
   agentName: () => Promise<string | null>;
   /** The key the test's child calls LangWatch with, minted for the adapter it runs. */
   runKey: (adapter: TargetAdapterData) => Promise<string>;
+  /** The bindings signed for the run; empty when the organization bound none (ADR-203). */
+  privateEndpointsHeaders: () => Promise<PrivateEndpointsHeaders>;
 }
 
-/** A prefetch whose job always names the route a code or workflow turn posts along. */
+/** A test ready to run: its job always names the route a code or workflow turn posts along. */
+type PreparedAgentTest = Extract<ScenarioExecutionPrefetchResult, { success: true }> & {
+  data: { executeSyncRoute: ExecuteSyncRoute };
+};
+
 type AgentTestPrefetchResult =
   | Exclude<ScenarioExecutionPrefetchResult, { success: true }>
-  | (Extract<ScenarioExecutionPrefetchResult, { success: true }> & {
-      data: { executeSyncRoute: ExecuteSyncRoute };
-    });
+  | PreparedAgentTest;
 
 /** The label of the agent kind a target names, for the not-found message. */
 function targetLabel(target: TargetConfig): string {
@@ -92,7 +100,9 @@ export class AgentTestPrefetchService {
     config: ScenarioExecutionPrefetchConfig;
     onChildEnvReady?: (environment: ScenarioChildEnvironment) => void;
   }): Promise<AgentTestPrefetchResult> {
+    const refused = { projectId: context.projectId, targetType: target.type };
     if (target.type === "prompt") {
+      logger.warn(refused, "An agent test cannot run against this target");
       return {
         success: false,
         error: "A prompt cannot be tested this way; run a scenario against it",
@@ -100,19 +110,23 @@ export class AgentTestPrefetchService {
     }
 
     if (target.type === "voice") {
+      logger.warn(refused, "An agent test cannot run against this target");
       return {
         success: false,
         error: "Voice agents are tested by talking to them or by running a scenario",
       };
     }
 
-    const [project, adapterResult, agentName] = await Promise.all([
+    const [project, adapterResult, agentName, privateEndpointsHeaders] = await Promise.all([
       reads.project(),
       reads.adapter(),
       reads.agentName(),
+      // Only a workflow agent's model calls honour bindings; HTTP and code keep the global policy.
+      target.type === "workflow" ? reads.privateEndpointsHeaders() : Promise.resolve({}),
     ]);
 
     if (!project.success) {
+      logger.warn(refused, "Project fetch failed");
       return { success: false, error: project.error };
     }
 
@@ -125,6 +139,10 @@ export class AgentTestPrefetchService {
     }
 
     if (!adapterResult) {
+      logger.warn(
+        { ...refused, targetReferenceId: target.referenceId },
+        "Target adapter not found",
+      );
       return {
         success: false,
         error: `${targetLabel(target)} ${target.referenceId} not found`,
@@ -140,13 +158,42 @@ export class AgentTestPrefetchService {
     };
     onChildEnvReady?.({ labels: scenario.labels, telemetry });
 
+    return this.preparedTest({
+      context,
+      target,
+      config,
+      scenario,
+      adapterData: adapterResult,
+      telemetry,
+      privateEndpointsHeaders,
+    });
+  }
+
+  /** The child's job for a test whose reads all answered. */
+  private preparedTest({
+    context,
+    target,
+    config,
+    scenario,
+    adapterData,
+    telemetry,
+    privateEndpointsHeaders,
+  }: {
+    context: ScenarioExecutionPrefetchInput["context"];
+    target: TargetConfig;
+    config: ScenarioExecutionPrefetchConfig;
+    scenario: ReturnType<typeof agentTestScenarioConfig>;
+    adapterData: TargetAdapterData;
+    telemetry: PreparedAgentTest["telemetry"];
+    privateEndpointsHeaders: PrivateEndpointsHeaders;
+  }): PreparedAgentTest {
     return {
       success: true,
       data: {
         context,
         scenario,
         parameters: {},
-        adapterData: adapterResult,
+        adapterData,
         nlpServiceUrl: config.nlpServiceUrl,
         executeSyncRoute: resolveExecuteSyncRoute({
           perProjectEngines: this.workflows.hasPerProjectEngines(),
@@ -156,6 +203,7 @@ export class AgentTestPrefetchService {
         }),
         target,
         script: { kind: "agent_test", userMessage: AGENT_TEST_USER_MESSAGE },
+        ...(Object.keys(privateEndpointsHeaders).length > 0 ? { privateEndpointsHeaders } : {}),
       },
       telemetry,
       // An agent test run resolves no model: no simulator plays the person and

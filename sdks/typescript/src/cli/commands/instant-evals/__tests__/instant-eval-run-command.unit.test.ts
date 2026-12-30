@@ -76,6 +76,18 @@ describe("instant-eval run, given a question", () => {
       );
     });
 
+    /** @scenario "A run is created at the maximum its estimate printed" */
+    it("sends the printed maximum with the run, and none for a typical price", async () => {
+      createSpy.mockResolvedValue(FINISHED_RUN);
+      estimateSpy.mockResolvedValueOnce({ ...ESTIMATE, priceUsd: 0.6249, isPriceMaximum: true });
+      await runInstantEvalCommand("annoyed", { limit: "10000" }, []);
+      estimateSpy.mockResolvedValueOnce(ESTIMATE);
+      await runInstantEvalCommand("annoyed", { limit: "10000" }, []);
+
+      expect(createSpy.mock.calls[0]?.[0]).toMatchObject({ confirmedMaxPriceUsd: 0.6249 });
+      expect(createSpy.mock.calls[1]?.[0]).not.toHaveProperty("confirmedMaxPriceUsd");
+    });
+
     it("creates the run anyway when pricing it fails", async () => {
       estimateSpy.mockRejectedValue(new Error("down"));
       createSpy.mockResolvedValue(FINISHED_RUN);

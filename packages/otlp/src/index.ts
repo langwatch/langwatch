@@ -12,6 +12,7 @@ export {
   type OtlpKeyValue,
 } from "./any-value.ts";
 export { normalizeOtlpAttributeMap, otlpScalarValue } from "./attribute-map.ts";
+export { collectOtlpStringRefs, type OtlpStringRef, type OtlpTooDeepRef } from "./string-refs.ts";
 export {
   OTLP_MAX_BODY_BYTES,
   otlpProtobufRoot,
@@ -20,6 +21,7 @@ export {
   parseOtlpTraces,
   readOtlpBody,
   decodeOtlpBody,
+  type OtlpBodyLimit,
   type OtlpParseResult,
 } from "./body.ts";
 export {
@@ -35,6 +37,9 @@ export {
   isIngestDoorRefusal,
   isUnknownCredentialRefusal,
   logCorrectedOtlpPath,
+  recordIngestDoorRefusal,
+  resetIngestDoorRefusalLog,
+  withClientFaultSpan,
   otlpBodyForensics,
   OTLP_REFUSED_MEDIA_TYPES,
   otlpDoorFailureAnswer,

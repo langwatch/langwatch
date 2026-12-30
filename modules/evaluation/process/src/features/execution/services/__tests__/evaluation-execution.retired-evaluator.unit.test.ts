@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 /**
@@ -5,9 +6,12 @@ import { HandledError } from "@langwatch/handled-error";
  * failure has to name it: a bare throw reaches the customer as a generic
  * "unknown error". @see specs/npx-installer/07-lean-install.feature
  */
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import {
   EvaluationExecutionService,
   type EvaluationExecutionDeps,
@@ -28,6 +32,7 @@ function unused(member: string) {
 
 function run() {
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {
@@ -50,9 +55,23 @@ function run() {
       judge: () => {
         throw new Error("no judge here is on Instant Evals");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    installEnvironment: {},
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    comparisons: createApiFixture(),
+    privacy: createApiFixture<DataPrivacyApi>(),
+    media: judgeFiles(),
   };
 
   return EvaluationExecutionService.create(deps).executeForData({

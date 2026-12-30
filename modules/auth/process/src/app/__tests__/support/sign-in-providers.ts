@@ -11,6 +11,7 @@ export const NO_SIGN_IN_PROVIDERS: SignInProvidersConfig = {
   gitlabClientId: undefined,
   azureAdClientId: undefined,
   azureAdTenantId: undefined,
+  claudeClientId: undefined,
   auth0ClientId: undefined,
   auth0Issuer: undefined,
   oktaClientId: undefined,

@@ -35,7 +35,7 @@ function readPublished(cwd) {
 }
 
 /** Every `METHOD /path` the published document lists, read once per workspace root. */
-function publishedOperations(cwd) {
+export function publishedOperations(cwd) {
   const cached = publishedCache.get(cwd);
   if (cached) return cached;
 

@@ -1,12 +1,27 @@
 import type { PlatformTierPermission } from "@langwatch/authorization";
 import { HandledError } from "@langwatch/handled-error";
 
-import { platformPrincipalOf, type Authorize, type PlatformDecision } from "../access/access.ts";
+import {
+  askerOf,
+  platformPrincipalOf,
+  type Authorize,
+  type PlatformDecision,
+} from "../access/access.ts";
 import { SurfaceUnverifiedError } from "../errors.ts";
 import type { RestCaller, RestIdentity } from "../hosting/api-door.ts";
 import type { SessionReader } from "../hosting/session-reader.ts";
 import { BrowserOriginGuard } from "../policy/browser-origin.ts";
 import { recordBrowserCaller } from "./credential.ts";
+
+/** The scheme, host and port of a URL-ish header value; null where it names none. */
+export function parseOrigin(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
 
 export class BrowserOriginRefusedError extends HandledError {
   constructor() {
@@ -98,7 +113,7 @@ export class BrowserSessionIdentity implements RestIdentity {
   authorize({ caller, permission, target }: Parameters<NonNullable<RestIdentity["authorize"]>>[0]) {
     if (!caller.actor || caller.actor.type !== "user") throw new SurfaceUnverifiedError("browser");
 
-    return this.#authz.getDecision({ userId: caller.actor.id, permission, scope: target });
+    return this.#authz.getDecision({ ...askerOf(caller.actor), permission, scope: target });
   }
 
   /** Asked of the operator behind an impersonated session; no platform question refuses. */

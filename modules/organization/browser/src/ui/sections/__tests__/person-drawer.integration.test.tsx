@@ -6,14 +6,19 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeOrganizationHost, renderWithOrganizationHost } from "../../../testing.tsx";
 
 const state = vi.hoisted(() => ({
   member: null as unknown,
+  billingHolders: [] as { userId: string }[],
+  setBilling: [] as unknown[],
   provenance: {} as Record<string, unknown>,
   provenanceFails: false,
+  seatRequests: undefined as unknown,
+  seatAnswers: [] as { path: string; input: unknown }[],
 }));
 
 vi.mock("../../../behavior/organization-api.ts", () => {
@@ -24,16 +29,50 @@ vi.mock("../../../behavior/organization-api.ts", () => {
         organization: {
           getMemberById: invalidator,
           getOrganizationWithMembersAndTheirTeams: invalidator,
+          listHeldSeats: invalidator,
+          getDirectoryCounts: invalidator,
         },
+        authz: { listBillingMembers: invalidator },
         limits: { getUsage: invalidator },
         licenseEnforcement: { checkLimit: invalidator },
+        seatRequest: { listOpen: invalidator },
       }),
+      seatRequest: {
+        listOpen: { useQuery: () => ({ data: state.seatRequests }) },
+        ...Object.fromEntries(
+          ["approve", "approveWithSeat", "completeSeatApproval", "decline"].map((name) => [
+            name,
+            {
+              useMutation: () => ({
+                mutateAsync: async (input: unknown) => {
+                  state.seatAnswers.push({ path: name, input });
+                  return { outcome: "promoted" };
+                },
+              }),
+            },
+          ]),
+        ),
+      },
       organization: {
         getMemberById: {
           useQuery: () => ({ data: state.member, isError: false, error: null }),
         },
+        getSeatRemovalPreview: {
+          useQuery: () => ({ data: undefined, isSuccess: false, isError: false }),
+        },
         deleteMember: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
         setMemberDisabled: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      },
+      authz: {
+        listBillingMembers: {
+          useQuery: () => ({ data: state.billingHolders, isLoading: false, isError: false }),
+        },
+        setMemberBillingRole: {
+          useMutation: () => ({
+            mutate: (input: unknown) => state.setBilling.push(input),
+            isPending: false,
+          }),
+        },
       },
     },
   };
@@ -99,8 +138,132 @@ describe("given a person opened from the members list", () => {
     state.member = sam;
     state.provenance = { "user-sam": { source: "invited" } };
     state.provenanceFails = false;
+    state.billingHolders = [];
+    state.setBilling = [];
+    state.seatRequests = undefined;
+    state.seatAnswers = [];
   });
   afterEach(() => cleanup());
+
+  describe("when the person has an open seat request", () => {
+    const openRequest = {
+      requests: [
+        {
+          id: "seat-request-sam",
+          email: "sam@acme.com",
+          name: "Sam Rivera",
+          userId: "user-sam",
+          source: "requested",
+          idpRefused: false,
+          idpKind: null,
+          reason: "run the workbench",
+          openedAt: 0,
+        },
+        {
+          id: "seat-request-other",
+          email: "other@acme.com",
+          name: "Someone Else",
+          userId: "user-other",
+          source: "pending",
+          idpRefused: false,
+          idpKind: null,
+          reason: null,
+          openedAt: 0,
+        },
+      ],
+      seatFree: true,
+      approvalPath: { kind: "upgrade_plan", url: "/settings/subscription" },
+    };
+
+    /** @scenario "The member drawer shows the person's open seat request" */
+    it("shows only their request with Approve and Decline", async () => {
+      state.seatRequests = openRequest;
+      const { host } = renderWithOrganizationHost(
+        <PersonDrawer userId="user-sam" />,
+        new FakeOrganizationHost({
+          currentUser: ANA,
+          grants: new Set([
+            "organization:view",
+            "organization:manage",
+            "seatRequests:view",
+            "seatRequests:manage",
+          ]),
+        }),
+      );
+
+      const section = await screen.findByTestId("person-seat-request");
+      expect(section).toHaveTextContent("run the workbench");
+      expect(section).not.toHaveTextContent("Someone Else");
+      await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+      expect(state.seatAnswers).toEqual([
+        { path: "approve", input: { organizationId: "org-1", seatRequestId: "seat-request-sam" } },
+      ]);
+      await vi.waitFor(() =>
+        expect(host.successes).toEqual([
+          expect.objectContaining({ title: "Sam Rivera has a full seat" }),
+        ]),
+      );
+      expect(host.failures).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
+    });
+
+    it("stays hidden from a reader who cannot see seat requests", async () => {
+      state.seatRequests = openRequest;
+      renderDrawer();
+
+      await screen.findByTestId("person-address-state");
+      expect(screen.queryByTestId("person-seat-request")).toBeNull();
+    });
+  });
+
+  describe("when an administrator toggles Billing", () => {
+    /** @scenario "Admin grants and revokes Billing" */
+    it("grants it to a member without it, and shows the badge on a holder", async () => {
+      renderDrawer();
+      await screen.findByTestId("person-address-state");
+      expect(screen.queryByTestId("person-billing-badge")).toBeNull();
+
+      await userEvent.click(screen.getByTestId("person-billing-switch"));
+      expect(state.setBilling).toEqual([
+        expect.objectContaining({ userId: "user-sam", holds: true }),
+      ]);
+
+      cleanup();
+      state.billingHolders = [{ userId: "user-sam" }];
+      renderDrawer();
+      expect(await screen.findByTestId("person-billing-badge")).toHaveTextContent("Billing");
+    });
+
+    /** @scenario "Billing cannot be taken from a Billing-only member" */
+    it("shows Billing on and locked for a Billing-only member, with what to do instead", async () => {
+      state.member = { ...sam, role: "EXTERNAL", billingOnly: true };
+      state.billingHolders = [{ userId: "user-sam" }];
+      renderDrawer();
+      await screen.findByTestId("person-address-state");
+
+      const billingSwitch = screen.getByRole("checkbox", { name: /Pays for the organization/ });
+      expect(billingSwitch).toBeChecked();
+      expect(billingSwitch).toBeDisabled();
+      expect(screen.getByTestId("person-billing-locked")).toHaveTextContent(
+        /remove them from the organization, or move them to a seat/,
+      );
+    });
+
+    /** @scenario "A Billing-only member whose Billing grant is missing can be repaired" */
+    it("leaves the switch live for a Billing-only member whose grant is missing, so it can be repaired", async () => {
+      state.member = { ...sam, role: "EXTERNAL", billingOnly: true };
+      renderDrawer();
+      await screen.findByTestId("person-address-state");
+
+      const billingSwitch = screen.getByRole("checkbox", { name: /Pays for the organization/ });
+      expect(billingSwitch).not.toBeChecked();
+      expect(billingSwitch).toBeEnabled();
+      await userEvent.click(billingSwitch);
+      expect(state.setBilling).toEqual([
+        expect.objectContaining({ userId: "user-sam", holds: true }),
+      ]);
+    });
+  });
 
   describe("when the drawer renders", () => {
     /** @scenario The drawer answers who, what and what next */

@@ -125,3 +125,36 @@ func TestListModels_DiscoveredModelMatchesQualifiedAllowance(t *testing.T) {
 	// provider is not what it allowed.
 	assert.NotContains(t, modelIDs(listed), "gpt-5-nano")
 }
+
+// @scenario "The model list offers an OpenRouter model under the credential's kind"
+// Spec: modules/gateway/specs/gateway-virtual-key-provider-credential.feature
+// A key whose one credential is an OpenAI-compatible endpoint behind a handle,
+// as a virtual key's own OpenRouter credential ships, allows models whose ids
+// carry a slash. The listing offers each under the handle, and dispatch serves
+// exactly that name.
+func TestListModels_OffersASlashedModelIdUnderTheSoleHandle(t *testing.T) {
+	bundle := testBundle(domain.Credential{
+		ID: "vkcred_1", ProviderID: domain.ProviderCustom, Handle: "openrouter", APIKey: "sk-test",
+	})
+	bundle.Config.AllowedModels = []string{"anthropic/claude-haiku-4.5"}
+	bundle.Config.Credentials = bundle.Credentials
+
+	application := New(
+		WithProviders(&mockProvider{
+			dispatchFn: func(_ context.Context, _ *domain.Request, _ domain.Credential) (*domain.Response, error) {
+				return successResponse(), nil
+			},
+		}),
+		WithPolicy(policy.NewMatcher()),
+		WithModels(modelresolver.New()),
+		WithLogger(zap.NewNop()),
+	)
+
+	listed, _, err := application.ListModels(context.Background(), bundle)
+	require.NoError(t, err)
+	require.Equal(t, []string{"openrouter/anthropic/claude-haiku-4.5"}, modelIDs(listed))
+
+	body := []byte(`{"model":"openrouter/anthropic/claude-haiku-4.5","messages":[]}`)
+	_, err = application.HandleChat(context.Background(), bundle, bytes.NewReader(body), "openrouter/anthropic/claude-haiku-4.5")
+	assert.NoError(t, err, "the listed name must dispatch")
+}

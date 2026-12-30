@@ -1,10 +1,20 @@
 import {
-  dashboardSchema,
+  boardSchema,
+  DashboardNotFoundError,
+  DEFAULT_DASHBOARD_HOME_PRODUCT,
+  type DashboardDataFrom,
+  type DashboardHomeProduct,
   type DashboardScope,
+  type DashboardSidebarPlacement,
   type DashboardStar,
   type StarredDashboard,
 } from "@langwatch/dashboard-contract";
 
+import {
+  sidebarColumnOf,
+  sidebarPlacementRows,
+} from "../../rules/sidebar-placement-column.rules.ts";
+import { starredBoardRow } from "../../rules/starred-board-row.rules.ts";
 import type {
   BoardReach,
   BoardRecord,
@@ -12,6 +22,10 @@ import type {
   BoardSummaryRecord,
   BoardUpdate,
   MemberStars,
+  ProductSidebar,
+  SidebarOrderKey,
+  SidebarPlacementKey,
+  SidebarPlacementRow,
 } from "../board.repository.ts";
 import { MemoryDashboardDatabase, type StoredFavourite } from "./memory.dashboard.database.ts";
 
@@ -39,6 +53,10 @@ export class MemoryBoardRepository implements BoardRepository {
     }));
   }
 
+  async findBoardsInProjects(input: { projectIds: readonly string[] }): Promise<BoardRecord[]> {
+    return this.#database.boards.filter((board) => input.projectIds.includes(board.projectId));
+  }
+
   async findBoardsByIds(
     input: BoardReach & { dashboardIds: readonly string[] },
   ): Promise<BoardRecord[]> {
@@ -53,14 +71,20 @@ export class MemoryBoardRepository implements BoardRepository {
     name: string;
     createdById?: string | null;
     scope?: DashboardScope;
+    homeProduct?: DashboardHomeProduct;
+    myDashboardOfUserId?: string | null;
+    organizationId?: string | null;
+    dataFrom?: DashboardDataFrom;
   }): Promise<BoardRecord> {
-    const board = dashboardSchema.parse({
+    const board = boardSchema.parse({
       ...input,
       order: 0,
       description: null,
       createdById: input.createdById ?? null,
       scope: input.scope ?? "PROJECT",
-      organizationId: null,
+      homeProduct: input.homeProduct ?? DEFAULT_DASHBOARD_HOME_PRODUCT,
+      organizationId: input.organizationId ?? null,
+      myDashboardOfUserId: input.myDashboardOfUserId ?? null,
       createdAt: this.#database.now(),
       updatedAt: this.#database.now(),
     });
@@ -74,7 +98,7 @@ export class MemoryBoardRepository implements BoardRepository {
     data: BoardUpdate;
   }): Promise<BoardRecord> {
     const board = this.#requireBoard(input);
-    const updated = dashboardSchema.parse({
+    const updated = boardSchema.parse({
       ...board,
       ...Object.fromEntries(Object.entries(input.data).filter(([, value]) => value !== undefined)),
       updatedAt: this.#database.now(),
@@ -84,7 +108,8 @@ export class MemoryBoardRepository implements BoardRepository {
   }
 
   async deleteBoard(input: { projectId: string; dashboardId: string }): Promise<BoardRecord> {
-    const board = this.#requireBoard(input);
+    const board = this.#findBoard(input);
+    if (!board) throw new DashboardNotFoundError({ projectId: input.projectId });
     const database = this.#database;
     const onBoard = (row: { projectId: string; dashboardId: string | null }) =>
       row.projectId === board.projectId && row.dashboardId === board.id;
@@ -111,13 +136,30 @@ export class MemoryBoardRepository implements BoardRepository {
       const dashboard = this.#database.boards.find(
         (row) => row.id === favourite.dashboardId && owners.includes(row.projectId),
       );
-      return dashboard ? [{ kind: "board", dashboard }] : [];
+      return dashboard ? [{ kind: "board", dashboard: starredBoardRow({ board: dashboard }) }] : [];
     });
   }
 
   async findStarredDashboardIds(input: MemberStars): Promise<string[]> {
     return this.#starred(input).flatMap((favourite) =>
       favourite.dashboardId === null ? [] : [favourite.dashboardId],
+    );
+  }
+
+  async findStarredBoardIdsInProjects(input: {
+    userId: string;
+    projectIds: readonly string[];
+  }): Promise<string[]> {
+    return (
+      this.#database.favourites
+        .filter(
+          (row) =>
+            row.userId === input.userId &&
+            input.projectIds.includes(row.projectId) &&
+            row.dashboardId !== null,
+        )
+        // The table keeps stars in the order they were made, so the oldest comes first.
+        .flatMap((row) => (row.dashboardId === null ? [] : [row.dashboardId]))
     );
   }
 
@@ -158,6 +200,50 @@ export class MemoryBoardRepository implements BoardRepository {
     }
   }
 
+  async findSidebarOrder(input: SidebarOrderKey): Promise<string[]> {
+    return [...(this.#database.sidebarOrders.get(sidebarOrderKey(input)) ?? [])];
+  }
+
+  async setSidebarOrder(
+    input: SidebarOrderKey & { dashboardIds: readonly string[] },
+  ): Promise<void> {
+    this.#database.sidebarOrders.set(sidebarOrderKey(input), [...input.dashboardIds]);
+  }
+
+  async findSidebarPlacements(input: SidebarPlacementKey): Promise<SidebarPlacementRow[]> {
+    const prefix = placementPrefix(input);
+    const mine = [...this.#database.sidebarPlacements].filter(([key]) => key.startsWith(prefix));
+    return sidebarPlacementRows(
+      mine.map(([, row]) => ({
+        column: row.sidebarColumn,
+        dashboardId: row.dashboardId,
+        placement: row.placement,
+      })),
+    );
+  }
+
+  async placeOnSidebar(
+    input: SidebarPlacementKey & {
+      sidebar: ProductSidebar;
+      dashboardIds: readonly string[];
+      placement: DashboardSidebarPlacement;
+    },
+  ): Promise<void> {
+    const sidebarColumn = sidebarColumnOf(input.sidebar);
+    for (const dashboardId of input.dashboardIds) {
+      const key = `${placementPrefix(input)}${JSON.stringify([sidebarColumn, dashboardId])}`;
+      const stored = this.#database.sidebarPlacements.get(key);
+      if (stored?.placement === input.placement) continue;
+      // Deleted first, so a changed placement goes to the end of the map's order, as updatedAt.
+      this.#database.sidebarPlacements.delete(key);
+      this.#database.sidebarPlacements.set(key, {
+        sidebarColumn,
+        dashboardId,
+        placement: input.placement,
+      });
+    }
+  }
+
   async countOtherStars(input: {
     projectId: string;
     dashboardId: string;
@@ -192,11 +278,15 @@ export class MemoryBoardRepository implements BoardRepository {
     );
   }
 
-  /** The Prisma twin's `update`/`delete` refuse an unmatched row; this does too. */
-  #requireBoard(input: { projectId: string; dashboardId: string }): BoardRecord {
-    const board = this.#database.boards.find(
+  #findBoard(input: { projectId: string; dashboardId: string }): BoardRecord | undefined {
+    return this.#database.boards.find(
       (row) => row.id === input.dashboardId && row.projectId === input.projectId,
     );
+  }
+
+  /** The Prisma twin's `update` refuses an unmatched row; this does too. */
+  #requireBoard(input: { projectId: string; dashboardId: string }): BoardRecord {
+    const board = this.#findBoard(input);
     if (!board) throw new Error("DashboardsV2 row not found");
     return board;
   }
@@ -218,3 +308,10 @@ const starProjects = ({ projectId, sharedProjectIds = [] }: MemberStars): string
   projectId,
   ...sharedProjectIds,
 ];
+
+const sidebarOrderKey = ({ organizationId, userId, homeProduct }: SidebarOrderKey) =>
+  JSON.stringify([organizationId, userId, homeProduct]);
+
+/** Every key of one member's placements starts with it; the sidebar and board end the key. */
+const placementPrefix = ({ organizationId, userId }: SidebarPlacementKey) =>
+  `${JSON.stringify([organizationId, userId])}:`;

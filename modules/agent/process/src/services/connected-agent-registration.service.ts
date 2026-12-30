@@ -26,6 +26,7 @@ import { createLogger } from "@langwatch/observability";
 
 import type { InstanceMeta } from "../repositories/connected-agent-state.repository.ts";
 import { nextAgentId } from "../rules/agent-id.rules.ts";
+import { assertStorableInputSchema } from "../rules/connected-agent-input-schema.rules.ts";
 import {
   type NormalizedParameters,
   normalizeParameterSchema,
@@ -159,6 +160,7 @@ export class ConnectedAgentRegistrationService {
       let normalized: NormalizedParameters;
       try {
         normalized = normalizeParameterSchema(agent.parameters);
+        assertStorableInputSchema(agent.inputSchema);
       } catch (error) {
         if (!HandledError.isHandled(error)) {
           throw error;
@@ -191,6 +193,8 @@ export class ConnectedAgentRegistrationService {
           concurrency: agent.concurrency,
           sticky: agent.sticky,
           hooks: agent.hooks,
+          inputSchema: agent.inputSchema,
+          inputSchemaHash: agent.inputSchemaHash,
           sdk: frame.sdk,
         },
         identity: { environment, identityKey, ...scopeColumns(scope) },

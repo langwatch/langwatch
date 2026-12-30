@@ -19,7 +19,10 @@ import { useMemo, useState } from "react";
 
 import { api } from "../../../../behavior/gateway-api.ts";
 import { useGatewayToaster } from "../../../../behavior/gateway-feedback.ts";
-import { useOrganizationTeamProject } from "../../../../behavior/gateway-session.ts";
+import {
+  useOrganizationTeamProject,
+  usePickerTeams,
+} from "../../../../behavior/gateway-session.ts";
 import { humanizeGatewayError } from "../../../../model/gateway-error-copy.ts";
 import type { GatewayTeam } from "../../../../model/gateway-host.ts";
 
@@ -405,14 +408,9 @@ export function BudgetCreateDrawer({ open, onOpenChange, onCreated }: BudgetCrea
     { enabled: !!orgId && open, refetchOnWindowFocus: false },
   );
 
-  const teams = useMemo(
-    () => organization?.teams?.map((t) => ({ id: t.id, name: t.name })) ?? [],
-    [organization?.teams],
-  );
-  const projects = useMemo(
-    () => projectOptionsOf(organization?.teams ?? []),
-    [organization?.teams],
-  );
+  const pickerTeams = usePickerTeams();
+  const teams = useMemo(() => pickerTeams.map((t) => ({ id: t.id, name: t.name })), [pickerTeams]);
+  const projects = useMemo(() => projectOptionsOf(pickerTeams), [pickerTeams]);
   const activeKeys = useMemo(
     () => (keysQuery.data ?? []).filter((k) => k.status === "active"),
     [keysQuery.data],
@@ -562,7 +560,7 @@ export function BudgetCreateDrawer({ open, onOpenChange, onCreated }: BudgetCrea
             Name
             <FieldInfoTooltip
               description="Human-readable identifier shown in the list and audit log. Typical patterns: 'org monthly cap', 'acme-eng daily', 'prod-vk-burst'."
-              docHref="/ai-gateway/budgets#creating-a-budget"
+              docHref="/ai-gateway/budgets#create-a-budget"
             />
           </Field.Label>
           <Input
@@ -597,7 +595,7 @@ export function BudgetCreateDrawer({ open, onOpenChange, onCreated }: BudgetCrea
             Provider
             <FieldInfoTooltip
               description="Count and constrain spend on one provider only, e.g. 'OpenAI $200/month for this team'. With a provider set, only requests dispatched to that provider debit this budget, and on breach only that provider is withheld; others keep serving."
-              docHref="/ai-gateway/budgets#provider-filter"
+              docHref="/ai-gateway/budgets#create-a-budget"
               testId="budget-provider-info"
             />
           </Field.Label>
@@ -643,7 +641,7 @@ export function BudgetCreateDrawer({ open, onOpenChange, onCreated }: BudgetCrea
               Window
               <FieldInfoTooltip
                 description="Time window the limit applies to. Minute / hour / day / week / month reset on a rolling schedule, calendar aligned in UTC unless you set a cycle start below. 'total' never resets, which suits burn-down budgets on a fixed-fund project. 'manual' accrues until someone resets it."
-                docHref="/ai-gateway/budgets#windows"
+                docHref="/ai-gateway/budgets#windows-and-cycles"
               />
             </Field.Label>
             <NativeSelect.Root size="sm">
@@ -667,7 +665,7 @@ export function BudgetCreateDrawer({ open, onOpenChange, onCreated }: BudgetCrea
               Limit (USD)
               <FieldInfoTooltip
                 description="Spend ceiling per window in USD, tracked against the cost each provider reports for the request. Responses carry a warning from 80% of the cap, and past it the on-breach action applies."
-                docHref="/ai-gateway/budgets#creating-a-budget"
+                docHref="/ai-gateway/budgets#create-a-budget"
               />
             </Field.Label>
             <Input
@@ -688,7 +686,7 @@ export function BudgetCreateDrawer({ open, onOpenChange, onCreated }: BudgetCrea
               Start cycle on
               <FieldInfoTooltip
                 description="Optional. Leave empty and the window is calendar aligned, so a monthly budget rolls on the 1st. Set it and the window rolls from this moment instead, which is how you line a budget up with a billing date: anchored on the 17th at 09:00, every period starts on the 17th at 09:00. A monthly cycle anchored past the 28th clamps into shorter months and springs back, so the 31st gives Feb 28 and then Mar 31. This cannot be changed later."
-                docHref="/ai-gateway/budgets#windows"
+                docHref="/ai-gateway/budgets#windows-and-cycles"
                 testId="budget-cycle-anchor-info"
               />
             </Field.Label>
@@ -705,7 +703,7 @@ export function BudgetCreateDrawer({ open, onOpenChange, onCreated }: BudgetCrea
             On breach
             <FieldInfoTooltip
               description="BLOCK: reject new requests with 402 budget_exceeded. WARN: trace annotation only, no user-facing error, which suits soft budgets where ops monitors spend without enforcing a hard cap."
-              docHref="/ai-gateway/budgets#on_breach"
+              docHref="/ai-gateway/budgets#block-and-warn"
             />
           </Field.Label>
           <NativeSelect.Root size="sm">

@@ -12,6 +12,7 @@ import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   COMMAND_INLINE_THRESHOLD,
+  DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
   RECORD_SPAN_COMMAND_TYPE,
   spanReceivedEventSchema,
   type RecordSpanCommandData,
@@ -113,7 +114,11 @@ function composeBlobStore(repositories: ReturnType<typeof MemoryTraceRepositorie
   return TraceModule.composeBlobStore({
     repositories,
     channels: { legacySpool: MemoryTraceLegacySpoolChannel.create() },
-    config: { objectRetentionConfirmed: undefined, legacySpoolRetentionConfirmed: undefined },
+    config: {
+      objectRetentionConfirmed: undefined,
+      legacySpoolRetentionConfirmed: undefined,
+      otlpTracesMaxBodyBytes: DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
+    },
   });
 }
 
@@ -128,7 +133,7 @@ function compose({ dropsInput = false }: { dropsInput?: boolean } = {}) {
     span.attributes = span.attributes.filter((attribute) => attribute.key !== "langwatch.input");
     return { droppedCount: 1, droppedCategories: ["input"], droppedAttributeKeys: [] };
   });
-  const redactSpan = vi.fn<Peers["dataPrivacy"]["redactSpan"]>(async () => undefined);
+  const redactSpans = vi.fn<Peers["dataPrivacy"]["redactSpans"]>(async () => undefined);
   const findById = vi.fn<Peers["projects"]["findById"]>(async () => project());
   const updateMetadata = vi.fn<Peers["projects"]["updateMetadata"]>(async () => undefined);
   const recordFirstTrace = vi.fn<TraceProcessingPipelineInput["milestones"]["recordFirstTrace"]>(
@@ -145,7 +150,7 @@ function compose({ dropsInput = false }: { dropsInput?: boolean } = {}) {
         getPlatformDefaultRetentionDays: () => 30,
       }),
       dataPrivacy: createApiFixture<Peers["dataPrivacy"]>({
-        redactSpan,
+        redactSpans,
         dropSpanContent,
       }),
       modelProviders: createApiFixture<Peers["modelProviders"]>({ listCosts }),
@@ -160,6 +165,7 @@ function compose({ dropsInput = false }: { dropsInput?: boolean } = {}) {
           onboardingVariant: null,
           organizationCreatedAt: null,
         }),
+        findOrganizationId: async () => "org-1",
       }),
     }),
     repositories,
@@ -172,6 +178,7 @@ function compose({ dropsInput = false }: { dropsInput?: boolean } = {}) {
     milestones: createApiFixture<TraceProcessingPipelineInput["milestones"]>({
       recordFirstTrace,
       recordTraceReceived: async () => undefined,
+      recordProjectTraced: async () => undefined,
     }),
   }).build({ participation: "consume" });
   return {
@@ -180,7 +187,7 @@ function compose({ dropsInput = false }: { dropsInput?: boolean } = {}) {
     repositories,
     listCosts,
     dropSpanContent,
-    redactSpan,
+    redactSpans,
     findById,
     updateMetadata,
     recordFirstTrace,
@@ -318,11 +325,11 @@ describe("the consumer pipeline composed over the installed peers", () => {
     describe("when a span is folded through its record-span command", () => {
       /** @scenario The record path reads through the peers trace was installed with */
       it("redacts, drops and prices the span through those peers", async () => {
-        const { pipeline, redactSpan, dropSpanContent, listCosts } = compose();
+        const { pipeline, redactSpans, dropSpanContent, listCosts } = compose();
 
         await foldSpanThroughRecordCommand(pipeline);
 
-        expect(redactSpan).toHaveBeenCalledOnce();
+        expect(redactSpans).toHaveBeenCalledOnce();
         expect(dropSpanContent).toHaveBeenCalledOnce();
         expect(listCosts).toHaveBeenCalledOnce();
       });
@@ -378,11 +385,11 @@ describe("the consumer pipeline composed over the installed peers", () => {
     describe("when a span is folded through it", () => {
       /** @scenario The fold reads the tenant's own project and nothing wider */
       it("names the command's tenant on every privacy and cost read", async () => {
-        const { pipeline, redactSpan, dropSpanContent, listCosts } = compose();
+        const { pipeline, redactSpans, dropSpanContent, listCosts } = compose();
 
         await foldSpanThroughRecordCommand(pipeline);
 
-        expect(redactSpan.mock.calls.map(([input]) => input.tenantId)).toEqual([TENANT]);
+        expect(redactSpans.mock.calls.map(([input]) => input.tenantId)).toEqual([TENANT]);
         expect(dropSpanContent.mock.calls.map(([input]) => input.projectId)).toEqual([TENANT]);
         expect(listCosts.mock.calls.map(([input]) => input.projectId)).toEqual([TENANT]);
       });

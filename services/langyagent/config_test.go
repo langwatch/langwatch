@@ -13,8 +13,8 @@ import (
 func clearLangyEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
-		"ENVIRONMENT", "PORT", "LANGY_INTERNAL_SECRET", "LANGY_MAX_WORKERS",
-		"LANGY_WORKER_IDLE_MS", "LANGY_REAPER_INTERVAL_MS", "LANGY_READINESS_TIMEOUT_MS", "SESSIONS_ROOT",
+		"ENVIRONMENT", "PORT", "LANGY_INTERNAL_SECRET", "LANGY_INTERNAL_SECRET_PREVIOUS", "LANGY_MAX_WORKERS",
+		"LANGY_WORKER_IDLE_MS", "LANGY_WORKER_MAX_AGE_MS", "LANGY_REAPER_INTERVAL_MS", "LANGY_READINESS_TIMEOUT_MS", "SESSIONS_ROOT",
 		"LANGY_WORKSPACE_ROOT", "LANGY_UNSAFE_DEV_DISABLE_ISOLATION",
 		"LOG_LEVEL", "LOG_FORMAT",
 		"OTEL_OTLP_ENDPOINT", "OTEL_OTLP_HEADERS", "OTEL_SAMPLE_RATIO",
@@ -25,6 +25,7 @@ func clearLangyEnv(t *testing.T) {
 		"OTEL_TRACES_EXPORTER", "OTEL_SDK_DISABLED",
 		"OTEL_DEBUG_COLLECTOR_ENDPOINT", "OTEL_DEBUG_COLLECTOR_HEADERS",
 		"LANGY_SHUTDOWN_HANDOFF_DEADLINE_MS", "LANGY_SHUTDOWN_DRAIN_BUDGET_MS",
+		"LANGY_MAX_TURN_MS", "LANGY_TURN_IDLE_MS",
 	} {
 		t.Setenv(k, "")
 	}
@@ -50,8 +51,21 @@ func TestLoadConfig_DefaultsWhenOnlySecretSet(t *testing.T) {
 	if cfg.WorkerIdle() != 10*time.Minute {
 		t.Errorf("WorkerIdle default = %s, want 10m", cfg.WorkerIdle())
 	}
+	wantAge := 2*time.Hour - 5*time.Minute - 15*time.Second
+	if cfg.WorkerMaxAge() != wantAge {
+		t.Errorf("WorkerMaxAge default = %s, want %s (6h key minus the time before readiness and the 4h turn)", cfg.WorkerMaxAge(), wantAge)
+	}
 	if cfg.ReaperInterval() != 30*time.Second {
 		t.Errorf("ReaperInterval default = %s, want 30s", cfg.ReaperInterval())
+	}
+	if cfg.MaxTurn() != 4*time.Hour {
+		t.Errorf("MaxTurn default = %s, want 4h", cfg.MaxTurn())
+	}
+	if 5*time.Minute+cfg.ReadinessTimeout()+cfg.WorkerMaxAge()+cfg.MaxTurn() > 6*time.Hour {
+		t.Errorf("a %s turn on a %s old worker outlives the 6h session key", cfg.MaxTurn(), cfg.WorkerMaxAge())
+	}
+	if cfg.TurnIdle() != 20*time.Minute {
+		t.Errorf("TurnIdle default = %s, want 20m", cfg.TurnIdle())
 	}
 	if cfg.ReadinessTimeout() != 15*time.Second {
 		t.Errorf("ReadinessTimeout default = %s, want 15s", cfg.ReadinessTimeout())
@@ -76,8 +90,11 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	t.Setenv("PORT", "9000")
 	t.Setenv("LANGY_MAX_WORKERS", "5")
 	t.Setenv("LANGY_WORKER_IDLE_MS", "1000")
+	t.Setenv("LANGY_WORKER_MAX_AGE_MS", "3000")
 	t.Setenv("LANGY_REAPER_INTERVAL_MS", "250")
 	t.Setenv("LANGY_READINESS_TIMEOUT_MS", "2000")
+	t.Setenv("LANGY_MAX_TURN_MS", "7200000")
+	t.Setenv("LANGY_TURN_IDLE_MS", "60000")
 	t.Setenv("SESSIONS_ROOT", "/tmp/langy-sessions")
 	t.Setenv("LANGY_WORKSPACE_ROOT", "/tmp/langy-workspace")
 
@@ -94,11 +111,20 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	if cfg.WorkerIdle() != time.Second {
 		t.Errorf("WorkerIdle override = %s, want 1s", cfg.WorkerIdle())
 	}
+	if cfg.WorkerMaxAge() != 3*time.Second {
+		t.Errorf("WorkerMaxAge override = %s, want 3s", cfg.WorkerMaxAge())
+	}
 	if cfg.ReaperInterval() != 250*time.Millisecond {
 		t.Errorf("ReaperInterval override = %s, want 250ms", cfg.ReaperInterval())
 	}
 	if cfg.ReadinessTimeout() != 2*time.Second {
 		t.Errorf("ReadinessTimeout override = %s, want 2s", cfg.ReadinessTimeout())
+	}
+	if cfg.MaxTurn() != 2*time.Hour {
+		t.Errorf("MaxTurn override = %s, want 2h", cfg.MaxTurn())
+	}
+	if cfg.TurnIdle() != time.Minute {
+		t.Errorf("TurnIdle override = %s, want 1m", cfg.TurnIdle())
 	}
 	if cfg.SessionsRoot != "/tmp/langy-sessions" {
 		t.Errorf("SessionsRoot override = %q", cfg.SessionsRoot)
@@ -308,5 +334,50 @@ func TestLoadConfig_SamplerEnvStillWins(t *testing.T) {
 	choice := cfg.OTel.SamplerChoice()
 	if !choice.ParentBased || choice.Ratio != 0.2 {
 		t.Fatalf("operator sampler must win over the service default, got %+v", choice)
+	}
+}
+
+func TestLoadConfig_RefusesATurnLimitAboveTheAdmissionWindow(t *testing.T) {
+	clearLangyEnv(t)
+	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
+	t.Setenv("LANGY_MAX_TURN_MS", "14400001")
+	if _, err := LoadConfig(context.Background()); err == nil {
+		t.Fatal("LoadConfig accepted LANGY_MAX_TURN_MS above 4h")
+	}
+}
+
+func TestConfig_WorkerMaxAgeKeepsAConfiguredAgeThatFits(t *testing.T) {
+	clearLangyEnv(t)
+	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
+	t.Setenv("LANGY_MAX_TURN_MS", "1800000")
+	cfg, err := LoadConfig(context.Background())
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.WorkerMaxAge() != 5*time.Hour {
+		t.Errorf("WorkerMaxAge = %s, want the configured 5h", cfg.WorkerMaxAge())
+	}
+}
+
+func TestConfig_WorkerMaxAgeReservesASlowReadiness(t *testing.T) {
+	clearLangyEnv(t)
+	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
+	t.Setenv("LANGY_READINESS_TIMEOUT_MS", "600000")
+	cfg, err := LoadConfig(context.Background())
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	keyUsedBy := 5*time.Minute + cfg.ReadinessTimeout() + cfg.WorkerMaxAge() + cfg.MaxTurn()
+	if keyUsedBy > 6*time.Hour {
+		t.Errorf("a full turn on the oldest reused worker ends %s after the mint, past the 6h key", keyUsedBy)
+	}
+}
+
+func TestLoadConfig_RefusesLimitsThatLeaveNoWorkerAge(t *testing.T) {
+	clearLangyEnv(t)
+	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
+	t.Setenv("LANGY_READINESS_TIMEOUT_MS", "7200000")
+	if _, err := LoadConfig(context.Background()); err == nil {
+		t.Fatal("LoadConfig accepted a 2h readiness timeout with a 4h turn, which leaves no worker age")
 	}
 }

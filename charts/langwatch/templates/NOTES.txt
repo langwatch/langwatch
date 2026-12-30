@@ -67,7 +67,7 @@ Then in any terminal:
   langwatch shell      # Subshell with ANTHROPIC_BASE_URL etc. preloaded
 
 Per-user identity comes from your SSO; spend / quota live under each
-dev's Personal Workspace at https://<your-host>/me .
+dev's Personal Workspace at https://<your-host>/coding-agents .
 
 ──────────────────────────────────────────────────────────────────────
 5. Helpful next steps
@@ -79,18 +79,24 @@ dev's Personal Workspace at https://<your-host>/me .
       curl http://{{ .Release.Name }}-gateway/healthz
 {{- $gwHost := ((.Values.ingress | default dict).gateway | default dict).host }}
 {{- if and .Values.ingress.enabled $gwHost }}
-  • AI Gateway public route: Ingress {{ .Release.Name }}-gateway-ingress for {{ $gwHost }}, paths /v1 and /health.
+  • AI Gateway public route: Ingress {{ .Release.Name }}-gateway-ingress for {{ $gwHost }}, paths /v1, /a2a and /health.
+{{- if not .Values.gateway.publicUrl }}
+{{- $gwScheme := "http" }}
+{{- if (((.Values.ingress).gateway).tls).secretName }}{{- $gwScheme = "https" }}{{- end }}
+  • A2A Agent Cards: the gateway refuses them (a2a_public_url_unset) until
+    gateway.publicUrl is set. Set it to {{ $gwScheme }}://{{ $gwHost }}.
+{{- end }}
 {{- else if .Values.gateway.publicUrl }}
   • AI Gateway public URL: {{ .Values.gateway.publicUrl }} (no Ingress
-    rendered; your own route must send /v1 and /health to Service
+    rendered; your own route must send /v1, /a2a and /health to Service
     {{ .Release.Name }}-gateway port 80).
 {{- else }}
   • The AI Gateway has no public route. LLM clients and the CLI need one.
     Either set ingress.gateway.host on the app Ingress, or route
-    /v1 and /health on your gateway hostname to Service
+    /v1, /a2a and /health on your gateway hostname to Service
     {{ .Release.Name }}-gateway port 80 (Gateway API HTTPRoute, a load
     balancer) and set gateway.publicUrl. Routes, timeouts and body size:
-      https://docs.langwatch.ai/self-hosting/deployment/routing
+      https://langwatch.ai/docs/self-hosting/deployment/routing
 {{- end }}
 {{- end }}
 {{- if (index .Values "langyagent").chartManaged }}
@@ -111,7 +117,7 @@ dev's Personal Workspace at https://<your-host>/me .
     egress to the internet{{ if (index .Values "langyagent").networkPolicy.allowExternalHttps }} (you have turned external HTTPS ON){{ end }}. The pod runs on the node's
     normal runtime, so a worker that escapes its container faces the node
     kernel. Hardening that last step is a sandboxed RuntimeClass:
-      https://docs.langwatch.ai/self-hosting/langy/setup#hardening-a-sandboxed-runtime
+      https://langwatch.ai/docs/self-hosting/langy/setup#hardening-a-sandboxed-runtime
 {{- /* Deliberately NO `lookup` here, and do not reintroduce one. Naming the
        cluster's own sandboxed classes would take a cluster-scoped list of
        RuntimeClass, and `lookup` reports an RBAC denial as a template error
@@ -152,11 +158,11 @@ dev's Personal Workspace at https://<your-host>/me .
 {{- end }}
 {{- end }}
   • Self-host docs:
-      https://docs.langwatch.ai/self-hosting/
+      https://langwatch.ai/docs/self-hosting/
   • Personal-keys onboarding walkthrough:
-      https://docs.langwatch.ai/ai-gateway/governance/admin-setup
+      https://langwatch.ai/docs/ai-gateway/governance/admin-setup
   • Troubleshooting:
-      https://docs.langwatch.ai/self-hosting/troubleshooting
+      https://langwatch.ai/docs/self-hosting/troubleshooting
 
 ──────────────────────────────────────────────────────────────────────
 {{- if not (and .Values.gateway .Values.gateway.chartManaged) }}
@@ -166,6 +172,36 @@ deployed by this chart. Personal keys + virtual-key proxying
 require a running gateway. Either flip gateway.chartManaged=true
 on a `helm upgrade` or run the gateway out-of-band per
 docs/ai-gateway/self-hosting/helm.
+
+{{- end }}
+{{- $nlpBlocks := eq (include "langwatch.nlp.blockLocalHTTPCalls" .) "true" }}
+{{- if and .Release.IsUpgrade $nlpBlocks }}
+
+NOTE: LLM evaluators refuse model servers on private, loopback and
+link-local addresses in this install. If an evaluator calls one, list
+its host name in langwatch_nlp.security.allowedProxyHosts, or set
+langwatch_nlp.security.blockLocalHTTPCalls=false.
+
+{{- end }}
+{{- $langevalsBlocks := eq (include "langwatch.langevals.blockLocalHTTPCalls" .) "true" }}
+{{- range .Values.langevals.extraEnvs }}
+{{- if eq .name "BLOCK_LOCAL_HTTP_CALLS" }}{{ $langevalsBlocks = ne (lower (toString .value)) "false" }}{{ end }}
+{{- end }}
+{{- if and $langevalsBlocks (not $nlpBlocks) }}
+
+WARNING: evaluators can reach private and loopback addresses in this
+install. They run in the NLP service now, so the block set for langevals
+or the app does not cover them. To refuse those addresses again, set
+langwatch_nlp.security.blockLocalHTTPCalls=true. It covers workflows too.
+
+{{- end }}
+{{- $missingHosts := include "langwatch.langevals.hostsMissingOnNlp" . }}
+{{- if and $nlpBlocks $missingHosts }}
+
+WARNING: evaluators cannot reach these hosts on a private address:
+  {{ $missingHosts }}
+They are allowed for langevals only, and evaluators run in the NLP
+service now. Add them to langwatch_nlp.security.allowedProxyHosts.
 
 {{- end }}
 
@@ -387,9 +423,9 @@ CreateContainerConfigError; `kubectl describe pod` names the missing key.
 8. LangWatchQL (LWQL) — governed analytics SQL
 ──────────────────────────────────────────────────────────────────────
 {{- if .Values.lwql.enabled }}
-The `release_lwql_workbench` feature flag still gates the HTTP endpoint —
-until it is on for a project, queries are refused with `lwql_not_enabled`
-while the backend objects sit ready.
+The `release_lwql_workbench` feature flag gates the HTTP endpoint. It is on
+by default on a self-hosted install; where an operator switches it off for a
+project, queries are refused with `lwql_not_enabled`.
 
 The application owns the LangWatchQL access model in code. How it reaches
 ClickHouse depends on the posture:
@@ -403,8 +439,8 @@ ClickHouse depends on the posture:
   restricted identity, its profile, grants, row policies and the `lwql_postgres`
   named collection land on EVERY replica — not just the one behind the Service.
   No access SQL DDL runs, and the restricted langwatch_lwql identity holds no
-  ACCESS MANAGEMENT. (The image still grants the `default` admin user
-  access_management; rendered delivery never uses it — only `sql` mode does.)
+  ACCESS MANAGEMENT. Nor does the `default` admin user: in rendered mode it
+  may only use the `lwql_postgres*` collections; `sql` mode grants it more.
   On upgrade, the ClickHouse pods roll (carrying the LWQL catalog annotation) so
   each re-mounts the freshly rendered Secret.
 

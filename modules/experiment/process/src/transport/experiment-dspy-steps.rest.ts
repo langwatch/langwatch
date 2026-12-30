@@ -47,7 +47,7 @@ const storeDspySteps = async ({
   projectId: string;
   steps: DSPyStepRESTParams[];
 }) => {
-  const costs = await app.listModelCosts({ projectId });
+  const ownRules = await app.listModelCosts({ projectId });
 
   for (const param of steps) {
     try {
@@ -63,7 +63,7 @@ const storeDspySteps = async ({
           tenantId: projectId,
           experimentId: experiment.id,
           param,
-          costs,
+          ownRules,
           now: nowInstant().epochMilliseconds,
         }),
       );
@@ -89,7 +89,7 @@ export const experimentDspyStepsRest = defineRestRouter(ExperimentApi)
   .post("/log_steps", "postApiDspyLogSteps")
   .keepsRecords()
   .withInput(dSPyLogStepsBodySchema, { as: "steps" })
-  .withPermission("experiments:manage")
+  .withPermission("experiments:manage", { legacyKey: "legacy_project_key_experiments" })
   .withoutAudit("ingestion")
   .withOutput(dSPyLogStepsResponseSchema)
   .withBodyLimit({ maxBytes: MAX_BODY_BYTES, onExceeded: () => new PayloadTooLargeError() })

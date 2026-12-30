@@ -76,6 +76,29 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     Then the trace belongs to the session's conversation
     And a codex log record that names no conversation files the trace nowhere
 
+  # --- Which conversation a Claude Code turn belongs to ---------------------
+
+  # A Claude Code subagent's spans name the subagent's own id as their
+  # conversation, not the session's. The trace keeps the first conversation a
+  # span names, and a subagent's spans often reach LangWatch before the turn's
+  # own spans do, so the turn was filed under the subagent: the session's
+  # threads split and the turn showed a thread id no session had. The turn's
+  # user_prompt record names the session, whichever spans came first.
+
+  @unit
+  Scenario: A Claude Code turn is filed under its session by its prompt record
+    Given a Claude Code user_prompt record that names its session
+    When the record is canonicalised
+    Then the trace belongs to the session's conversation
+    And a user_prompt record that names no session files the trace nowhere
+
+  @unit
+  Scenario: A Claude Code turn whose subagent span lands first stays in its session
+    Given a Claude Code turn whose subagent span reaches the trace before anything else
+    When the turn's user_prompt record is folded after that span
+    Then the trace's conversation is the session, not the subagent
+    And a subagent span folded after the record leaves the session in place
+
   # --- Reasoning effort (the request setting, not the token count) -----------
 
   @unit
@@ -152,10 +175,57 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     Then the span input carries a system message with the recovered text marked as truncated
 
   @unit
+  Scenario: A cut through an emoji leaves no half character in the recovered text
+    Given a claude code api_request_body cut between the two halves of an emoji in the system prompt
+    When the span input is built from the request body
+    Then the recovered text ends before that emoji
+    And every whole emoji before the cut is kept
+
+  @unit
   Scenario: Tool definitions are surfaced from the request body
     Given a claude code api_request_body carrying a tools array
     When the span input is built from the request body
     Then the span input carries the tool names so MCP and built-in tools are visible
+
+  # Claude Code sends a tool's answer back as tool_result blocks in a user
+  # turn. The person typed none of that text.
+
+  @unit
+  Scenario: A user turn holding only tool results reads as the tools answering
+    Given a claude code api_request_body whose last user turn holds only tool_result blocks
+    When the span input is built from the request body
+    Then that turn is a tool message that keeps the results' text
+    And a user turn mixing typed text with tool results stays a user message
+    And a truncated request body reads its tool-result turns the same way
+
+  @unit
+  Scenario: A user turn mixing typed text with tool results reads as one message
+    Given a claude code api_request_body whose user turn holds typed text and tool_result blocks
+    When a viewer who may see tool calls, or a project with no rule on them, reads the span input
+    Then the turn is one user message with the full text of its blocks in order
+    And nothing in the answer says which part of the text is a tool result
+
+  @unit
+  Scenario: Tool results in a mixed user turn are hidden and the typed text is not
+    Given a claude code api_request_body whose user turn holds typed text and tool_result blocks
+    When a viewer who may not see tool calls reads the span input
+    Then the results read the placeholder in tool messages of their own
+    And the typed text is still visible in user messages, in order
+    And a truncated request body hides the results of its mixed turns the same way
+
+  @unit
+  Scenario: Only the read itself says which part of a mixed turn is a tool result
+    Given a viewer who may not see tool calls
+    When a request body or a stored span input claims a tool result's text is the user's
+    Then the claim is ignored and the result stays hidden
+    And a mixed turn read without that knowledge is hidden whole
+
+  @unit
+  Scenario: A tool-result turn is never shown as the user's prompt
+    Given a model call whose input ends with a tool message holding a script's result
+    And the session sent no user_prompt log record
+    When the transcript is derived from the session's spans and logs
+    Then no prompt line is made from the tool message
 
   @unit
   Scenario: Identical system prompts across a session's calls are shown once
@@ -163,6 +233,14 @@ Feature: Coding Agent Trace Fidelity (Path B direct OTLP)
     When the trace's spans are enriched from the logs
     Then the first call carries the full system text
     And later calls reference it instead of repeating it
+
+  @unit
+  Scenario: A repeated system message holding tool results keeps them hidden
+    Given two model calls whose request bodies carry the same system message with tool_result blocks
+    When a viewer who may see tool calls, or a project with no rule on them, reads the span inputs
+    Then the first call carries the full text and the later call references it
+    And a viewer who may not see tool calls reads the results as the placeholder in both calls
+    And truncated request bodies read the same way
 
   # --- Opencode tool calls --------------------------------------------------
 

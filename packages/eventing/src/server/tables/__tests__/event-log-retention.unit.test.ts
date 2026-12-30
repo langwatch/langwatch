@@ -75,6 +75,32 @@ describe("EventLogRetention", () => {
       ]);
     });
 
+    /** @scenario "A category's raise only lengthens its rows" */
+    it("raises only finite rows kept for less, leaving rows kept forever", async () => {
+      const { retention, statements } = retentionOver();
+
+      await retention.raiseCategory({
+        tenantId: "project-1",
+        category: "traces",
+        retentionDays: 91,
+      });
+
+      expect(statements).toEqual([
+        {
+          tenantId: "project-1",
+          table: "event_log",
+          kind: "write",
+          sql:
+            "ALTER TABLE event_log UPDATE _retention_days = {retentionDays:UInt16} " +
+            "WHERE TenantId = {tenantId:String} AND _retention_days != 0 AND " +
+            "({retentionDays:UInt16} = 0 OR _retention_days < {retentionDays:UInt16})" +
+            ` AND (${NEVER_EXPIRING_EVENT_TYPES} AND AggregateType IN ('trace'))` +
+            " AND length('langwatch:event-log-retention-category:traces') > 0",
+          params: { tenantId: "project-1", retentionDays: 91 },
+        },
+      ]);
+    });
+
     /** @scenario "An aggregate type mapped to no category is never rewritten" */
     it("rewrites only the aggregate types the category lists, never an unlisted one", async () => {
       const { retention, statements } = retentionOver();
@@ -258,6 +284,21 @@ describe("EventLogRetention", () => {
         settings: { allow_nondeterministic_mutations: 1 },
         // The index's keep-forever raise is one rewrite per target, across every tenant on it.
         SKIP_TENANT_CHECK: true,
+      });
+    });
+  });
+
+  describe("when only the index is kept forever, with a mark", () => {
+    it("runs in the background and carries the mark system.mutations is asked for", async () => {
+      const { retention, statements } = retentionOver({ holdsIdIndex: true });
+
+      await retention.keepIndefiniteIndexRows({ mark: "made-up-mark" });
+
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toMatchObject({
+        table: "event_log_id_index",
+        sql: expect.stringMatching(/ AND length\('made-up-mark'\) > 0$/),
+        settings: { allow_nondeterministic_mutations: 1, mutations_sync: 0 },
       });
     });
   });

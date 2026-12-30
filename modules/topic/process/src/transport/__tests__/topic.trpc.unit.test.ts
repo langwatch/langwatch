@@ -1,8 +1,8 @@
 /**
  * @vitest-environment node
- * `topics.triggerTopicClustering` over the real runtime and the real trigger
- * service, with the clustering status and request faked.
- * Spec: modules/topic/specs/topic-manual-trigger.feature.
+ * `topics.triggerTopicClustering` over the real runtime and trigger service, the clustering faked.
+ * Spec: modules/topic/specs/topic-manual-trigger.feature,
+ * modules/topic/specs/topic-readers-switch.feature.
  */
 import { createTrpcRuntime } from "@langwatch/api/trpc";
 import { HandledError } from "@langwatch/handled-error";
@@ -46,7 +46,9 @@ function mount({
   permits = () => true,
   getClusteringRunHistory = async () => [],
   getClusteringRunHistoryPage = async () => ({ outcome: "cursor_expired" }),
+  topicsEvaluationId,
 }: {
+  topicsEvaluationId?: string;
   isRunInFlight?: boolean;
   requestClustering?: TopicApi["requestClustering"];
   permits?: (permission: string) => boolean;
@@ -66,6 +68,10 @@ function mount({
   );
   const trigger = TopicClusteringTriggerService.create({
     clustering: application,
+    activeEvaluations: async ({ projectId }) =>
+      topicsEvaluationId
+        ? [{ projectId, monitorId: topicsEvaluationId, evaluatorId: "evaluator_topics" }]
+        : [],
     reportFailure,
     now: () => 1_000,
   });
@@ -96,6 +102,20 @@ describe("topics.triggerTopicClustering", () => {
       await expect(caller.triggerTopicClustering({ projectId: "project_123" })).resolves.toEqual({
         started: false,
         reason: "already_running",
+      });
+      expect(request).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the project's topics come from its topic evaluation", () => {
+    /** @scenario "Run topic clustering points a moved project to its evaluation instead of starting a run" */
+    it("requests no run and names the evaluation", async () => {
+      const { caller, request } = mount({ topicsEvaluationId: "monitor_topics" });
+
+      await expect(caller.triggerTopicClustering({ projectId: "project_123" })).resolves.toEqual({
+        started: false,
+        reason: "topics_from_evaluation",
+        monitorId: "monitor_topics",
       });
       expect(request).not.toHaveBeenCalled();
     });

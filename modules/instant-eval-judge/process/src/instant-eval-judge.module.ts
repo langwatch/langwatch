@@ -7,6 +7,7 @@ import { defineProcessModule, type PublishedProcessModule } from "@langwatch/pro
 import { InstantEvalJudgeModule } from "./app/instant-eval-judge.app.ts";
 import { instantEvalJudgeChannels } from "./channels/instant-eval-judge-channels.registry.ts";
 import { instantEvalJudgeFactsEventing } from "./eventing/instant-eval-judge-facts.pipeline.ts";
+import { instantEvalJudgeOwnModelSpendEventing } from "./eventing/instant-eval-judge-own-model-spend.pipeline.ts";
 import { instantEvalJudgeSpendEventing } from "./eventing/instant-eval-judge-spend.pipeline.ts";
 import { instantEvalJudgeRepositories } from "./repositories/instant-eval-judge-repositories.registry.ts";
 
@@ -19,4 +20,5 @@ export const instantEvalJudgeProcessModule: PublishedProcessModule<
   .withChannels(instantEvalJudgeChannels)
   .withApi(InstantEvalJudgeModule)
   .withEventing(instantEvalJudgeFactsEventing)
-  .withEventing(instantEvalJudgeSpendEventing);
+  .withEventing(instantEvalJudgeSpendEventing)
+  .withEventing(instantEvalJudgeOwnModelSpendEventing);

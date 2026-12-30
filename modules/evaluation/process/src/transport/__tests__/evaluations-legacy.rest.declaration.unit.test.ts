@@ -13,6 +13,7 @@ const CREDENTIALED = [
   "postApiEvaluationsByEvaluatorEvaluate",
   "postApiEvaluationsByEvaluatorBySubpathEvaluate",
   "postApiGuardrailsByEvaluatorEvaluate",
+  "postApiGuardrailsByEvaluatorBySubpathEvaluate",
 ];
 
 describe("the public evaluation REST family", () => {
@@ -39,6 +40,11 @@ describe("the public evaluation REST family", () => {
           "postApiEvaluationsByEvaluatorBySubpathEvaluate",
         ],
         ["post", "/api/guardrails/:evaluator/evaluate", "postApiGuardrailsByEvaluatorEvaluate"],
+        [
+          "post",
+          "/api/guardrails/:evaluator/:subpath/evaluate",
+          "postApiGuardrailsByEvaluatorBySubpathEvaluate",
+        ],
       ]);
     });
 
@@ -49,7 +55,7 @@ describe("the public evaluation REST family", () => {
       expect(catalogue?.permission).toBeUndefined();
     });
 
-    it("asks evaluations:manage of every other route", () => {
+    it("asks evaluations:create of every other route, since a run records a result", () => {
       const guarded = declaration.routes.filter((route) => CREDENTIALED.includes(route.operation));
 
       expect(guarded).toHaveLength(CREDENTIALED.length);
@@ -57,7 +63,7 @@ describe("the public evaluation REST family", () => {
       for (const route of guarded) {
         expect([route.operation, route.permission]).toEqual([
           route.operation,
-          "evaluations:manage",
+          "evaluations:create",
         ]);
       }
     });
@@ -80,6 +86,7 @@ describe("the public evaluation REST family", () => {
       expect(caps.postApiEvaluationsByEvaluatorEvaluate).toBe(30 * 1024 * 1024);
       expect(caps.postApiEvaluationsByEvaluatorBySubpathEvaluate).toBe(30 * 1024 * 1024);
       expect(caps.postApiGuardrailsByEvaluatorEvaluate).toBe(30 * 1024 * 1024);
+      expect(caps.postApiGuardrailsByEvaluatorBySubpathEvaluate).toBe(30 * 1024 * 1024);
     });
   });
 });

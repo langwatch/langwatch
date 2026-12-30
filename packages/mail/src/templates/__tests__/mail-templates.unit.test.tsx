@@ -55,7 +55,8 @@ describe("given the mail template registry", () => {
       const barrel = readFileSync(resolve(templatesDir, "index.ts"), "utf8");
       const componentFiles = readdirSync(templatesDir)
         .filter((entry) => entry.endsWith(".tsx"))
-        .filter((entry) => entry !== "email-layout.tsx");
+        // Shared parts, not messages: nothing to register.
+        .filter((entry) => !["email-layout.tsx", "digest-parts.tsx"].includes(entry));
 
       const unreached = componentFiles.filter((file) => !barrel.includes(`"./${file}"`));
 
@@ -108,7 +109,8 @@ describe.each(everyFixture)(
       it("carries every link address the props gave it", async () => {
         const { html } = await renderMailTemplate(template, props);
         for (const link of linksIn(props)) {
-          expect(html).toContain(link);
+          // An attribute carries `&` escaped, so a link with a query string reads `&amp;`.
+          expect(html).toContain(link.replaceAll("&", "&amp;"));
         }
       });
 

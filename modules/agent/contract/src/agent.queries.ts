@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { agentResponseSchema } from "./agent-rest.schemas.ts";
 import { agentSchema, agentViewSchema, agentWithFieldsSchema } from "./agent.ts";
-import { agentTypeSchema } from "./config/index.ts";
+import { agentTypeSchema, connectedParameterDefinitionSchema } from "./config/index.ts";
 
 const agentPaginationSchemaDefinition = z.object({
   page: z.number().int().positive(),
@@ -63,6 +63,10 @@ const agentReferenceStateSchemaDefinition = z.object({
   name: z.string().optional(),
   ownerUserId: z.string().nullable().optional(),
   lastSeenAt: z.date().nullable().optional(),
+  /** The connected agent's environment, so a parameter refusal can name the target. */
+  environment: z.string().nullable().optional(),
+  /** The run parameters the agent declares, read the way the agent view reads them. */
+  parameters: z.array(connectedParameterDefinitionSchema).optional(),
 });
 export interface AgentReferenceStateSchema extends Named<
   typeof agentReferenceStateSchemaDefinition
@@ -118,7 +122,7 @@ export const agentListViewSchema: AgentListViewSchema = agentListViewSchemaDefin
 const archivedAgentViewSchemaDefinition = z.object({
   id: z.string(),
   name: z.string(),
-  type: z.enum(["signature", "code", "workflow", "http", "connected", "voice"]),
+  type: z.enum(["signature", "code", "workflow", "http", "connected", "voice", "connector"]),
   archivedAt: z.date(),
 });
 export interface ArchivedAgentViewSchema extends Named<typeof archivedAgentViewSchemaDefinition> {}
@@ -149,14 +153,23 @@ export type ConnectedAgentsEnvironmentInput = ConnectedAgentsInput & { environme
 /** One agent as the legacy tRPC reads render it, copy count included. */
 const agentOverviewSchemaDefinition = z.intersection(
   agentWithFieldsSchema,
-  agentResponseSchema.omit({
-    id: true,
-    name: true,
-    type: true,
-    config: true,
-    createdAt: true,
-    updatedAt: true,
-    platformUrl: true,
+  z.object({
+    ...agentResponseSchema.omit({
+      id: true,
+      name: true,
+      type: true,
+      config: true,
+      createdAt: true,
+      updatedAt: true,
+      platformUrl: true,
+      version: true,
+      labels: true,
+      createdBy: true,
+      updatedBy: true,
+    }).shape,
+    ...agentResponseSchema
+      .pick({ version: true, labels: true, createdBy: true, updatedBy: true })
+      .partial().shape,
   }),
 );
 export interface AgentOverviewSchema extends Named<typeof agentOverviewSchemaDefinition> {}

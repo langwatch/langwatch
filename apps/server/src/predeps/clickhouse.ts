@@ -91,22 +91,21 @@ export const clickhousePredep: Predep = {
       });
 
       task.output = "extracting";
-      // Extract the single binary entry. tar.x with `filter` skips everything
+      // Extract the single binary entry. extractSync with `filter` skips everything
       // else (man pages, completions, debug symbols). Sync to flush before
       // we rename + chmod — see redis.ts comment for the same race.
-      tar.x({
-        sync: true,
+      tar.extractSync({
         file: tmp,
         cwd: paths.bin,
         filter: (path: string) => path === src.pathInTar,
       });
-      // tar.x preserves the in-archive directory structure; relocate the
+      // extractSync preserves the in-archive directory structure; relocate the
       // single extracted binary up to ~/.langwatch/bin/clickhouse and prune
       // the now-empty intermediate dirs.
       const extractedAt = join(paths.bin, src.pathInTar);
       if (!existsSync(extractedAt)) {
         throw new Error(
-          `clickhouse extraction missed expected entry: ${src.pathInTar} not present after tar.x`,
+          `clickhouse extraction missed expected entry: ${src.pathInTar} not present after extraction`,
         );
       }
       renameSync(extractedAt, out);

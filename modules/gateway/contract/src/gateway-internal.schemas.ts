@@ -118,7 +118,7 @@ const gatewayInternalReserveSessionSchemaDefinition = z.object({
    */
   trace_id: z.string().max(128).optional(),
   requested_model: z.string().max(512).optional(),
-  vendor: z.enum(["openai", "elevenlabs"]),
+  vendor: z.enum(["openai", "elevenlabs", "gemini"]),
   agent_id: z.string().max(256).optional(),
   model: z.string().min(1).max(512),
   /** How the session is priced. A string, so a kind added later still books. */
@@ -228,7 +228,39 @@ export const gatewayInternalResolveKeyAnswers = {
 } as const;
 export const gatewayInternalCodexRefreshAnswers = {
   ...internalRefusals,
-  200: z.object({ access_token: z.string(), account_id: z.string().nullable() }),
+  /** Plain (`access_token`, `account_id`) or, to a gateway that offered its key, only `sealed`. */
+  200: z.object({
+    access_token: z.string().optional(),
+    account_id: z.string().nullable().optional(),
+    sealed: z.string().optional(),
+  }),
+} as const;
+const gatewayInternalModelsParamsSchemaDefinition = z.object({ operation: z.string().min(1) });
+export interface GatewayInternalModelsParamsSchema extends Named<
+  typeof gatewayInternalModelsParamsSchemaDefinition
+> {}
+/** The LangWatch models operation a door call names: systemone, decisions or pii-detect/redact. */
+export const gatewayInternalModelsParamsSchema: GatewayInternalModelsParamsSchema =
+  gatewayInternalModelsParamsSchemaDefinition;
+/** A models refusal that was still charged names the charge, so the caller sees what it paid. */
+const gatewayInternalChargedRefusalSchema = z.object({
+  ...gatewayInternalRefusalSchema.shape,
+  usage: z
+    .object({ input_tokens: z.number(), output_tokens: z.number(), cost_usd: z.number() })
+    .optional(),
+});
+/** The LangWatch models door's answers: a JSON body per operation, or a refusal by code. */
+export const gatewayInternalModelsAnswers = {
+  200: z.object({}).catchall(z.unknown()),
+  400: gatewayInternalRefusalSchema,
+  402: gatewayInternalRefusalSchema,
+  403: gatewayInternalRefusalSchema,
+  404: gatewayInternalRefusalSchema,
+  409: gatewayInternalRefusalSchema,
+  413: gatewayInternalRefusalSchema,
+  422: gatewayInternalChargedRefusalSchema,
+  429: gatewayInternalRefusalSchema,
+  503: gatewayInternalChargedRefusalSchema,
 } as const;
 // The bundle includes provider-specific config that the Go data plane interprets.
 export const gatewayInternalConfigAnswers = {
@@ -260,6 +292,8 @@ export const gatewayInternalGuardrailAnswers = {
     reason: z.string().nullable(),
     modified_content: z.record(z.string(), z.unknown()).nullable(),
     policies_triggered: z.array(z.string()),
+    /** The guardrails that let the call through without a verdict, for the gateway's span. */
+    failed_open: z.array(z.object({ id: z.string(), reason: z.string() })),
   }),
 } as const;
 export const gatewayInternalBucketSpendAnswers = {
@@ -275,7 +309,12 @@ export const gatewayInternalSpendCommandsAnswers = {
 } as const;
 export const gatewayInternalReserveSessionAnswers = {
   ...internalRefusals,
-  200: z.object({ session_id: z.string(), status: z.literal("OPEN") }),
+  200: z.object({
+    session_id: z.string(),
+    status: z.literal("OPEN"),
+    /** Present from the 20th session a blocking budget on the key has no usage report for. */
+    unreported_sessions: z.object({ count: z.number().int().positive() }).optional(),
+  }),
 } as const;
 export const gatewayInternalPatchSessionAnswers = {
   ...internalRefusals,
@@ -318,6 +357,7 @@ export const gatewayInternalBootstrapAnswers = {
 const gatewayInternalHeadersSchemaDefinition = z.object({
   "if-none-match": z.string().optional(),
   "x-langwatch-gateway-node": z.string().optional(),
+  "x-langwatch-gateway-sealing-keys": z.string().optional(),
 });
 export interface GatewayInternalHeadersSchema extends Named<
   typeof gatewayInternalHeadersSchemaDefinition

@@ -54,6 +54,14 @@ Feature: A lookup by id reads only the partitions its id index names
     And it is recorded as an index miss that found rows
     And one warning per table names the tenant and the table, never the id
 
+  @unit @integration
+  Scenario: a read of ids that are mostly new checks a miss by key before it reads
+    Given the index is ready and a fold reads its previous state for every new record
+    When it is looked up by an id the index has never seen
+    Then the recent window is asked by key alone whether it holds the id
+    And the full read is sent only when it does, so a new record costs no full read
+    And a found row is still returned and counted as a missing index row
+
   @unit
   Scenario: a ledger replay is never taken for a new request on an index miss alone
     Given the ledger's index is ready and has no row for a request
@@ -288,3 +296,43 @@ Feature: A lookup by id reads only the partitions its id index names
     When it is sent as a command, or streamed
     Then a command is refused before it reaches the server
     And a streamed read is answered through the bounded read, its marker expanded
+
+  @integration
+  Scenario: a time bound that is not a whole millisecond still reads
+    Given a lookup by id whose time window does not fall on whole milliseconds
+    When the bounded read is sent to ClickHouse
+    Then the window is widened outward to whole milliseconds
+    And ClickHouse answers the read instead of refusing its time parameters
+
+  # From 26.3 a FINAL read opens every partition by default, whatever its time bound. Our image
+  # turns that off; a managed service or a server of the operator's own may not.
+  @unit @integration
+  Scenario: a FINAL read skips other partitions on a server that opens them all by default
+    Given a ClickHouse whose FINAL reads open every partition by default
+    When the app sends a FINAL read limited to one month
+    Then the read itself asks for the other partitions to be skipped
+    And it opens that month alone
+    And the server was asked for its default once
+
+  @unit
+  Scenario: a server that does not know the partition setting is never sent it
+    Given a ClickHouse older than 26.3
+    When the app sends a FINAL read
+    Then it is sent as written, because that server refuses a setting it does not know
+    And a server that could not answer is asked again on the next FINAL read
+
+  @unit
+  Scenario: a server upgraded to 26.3 gets the partition setting without a restart of LangWatch
+    Given a ClickHouse older than 26.3 that LangWatch already asked for the setting
+    When the server is upgraded and a FINAL read is sent more than 5 minutes after that answer
+    Then the server is asked once more
+    And the FINAL reads from then on ask for the other partitions to be skipped
+
+  # A cluster upgraded one server at a time has two versions behind one address.
+  @unit
+  Scenario: a server that refuses the added setting is sent the read once more without it
+    Given a server that answered that its FINAL reads open every partition
+    And an older server at the same address that does not know the setting
+    When a FINAL read reaches the older server
+    Then the same read is sent once more without the setting and answers
+    And a read whose caller named the setting itself is not sent again

@@ -9,12 +9,15 @@ import { projectNavigation } from "@langwatch/project-contract";
 import { GitPullRequest, SquareTerminal } from "lucide-react";
 import React from "react";
 
-import { InsightsNavCount } from "../../behavior/lent-insights.tsx";
 import { navigationApi } from "../../behavior/navigation-api.ts";
+import { useAnalyticsEntry } from "../../behavior/use-analytics-entry.ts";
 import {
   type CodingAgentLinks,
   useCodingAgentLinks,
 } from "../../behavior/use-coding-agent-links.ts";
+import { useOtherPersonsProject } from "../../behavior/use-other-persons-project.ts";
+import { useIsProjectWithheld } from "../../behavior/use-personal-project-privacy.ts";
+import { useWorkflowsEntry } from "../../behavior/use-workflows-entry.ts";
 import { featureIcons } from "../../model/feature-icons.ts";
 import {
   isExperimentsActivePath,
@@ -25,6 +28,7 @@ import { projectNavItems, toProjectRoutePattern } from "../../model/project-nav-
 import { projectScopedDestination } from "../../model/project-scoped-nav.ts";
 import { CollapsibleMenuGroup } from "../blocks/collapsible-menu-group.tsx";
 import { SideMenuLink } from "../blocks/side-menu-link.tsx";
+import { ProductTopEntries } from "./product-top-entries.tsx";
 import { SidebarSection } from "./sidebar-section.tsx";
 
 /**
@@ -37,6 +41,25 @@ export const MainMenuSections = function MainMenuSections({
 }: {
   showExpanded: boolean;
 }) {
+  return useOtherPersonsProject() ? (
+    <OtherPersonsMenuSections showExpanded={showExpanded} />
+  ) : (
+    <ProjectMenuSections showExpanded={showExpanded} isWithheld={false} />
+  );
+};
+
+/** Somebody else's personal project: the menu asks for its data once it is known to be open. */
+function OtherPersonsMenuSections({ showExpanded }: { showExpanded: boolean }) {
+  return <ProjectMenuSections showExpanded={showExpanded} isWithheld={useIsProjectWithheld()} />;
+}
+
+function ProjectMenuSections({
+  showExpanded,
+  isWithheld,
+}: {
+  showExpanded: boolean;
+  isWithheld: boolean;
+}) {
   const host = useNavigationHost();
   const project = host.project();
   const navigation = projectNavigation(project?.kind);
@@ -46,9 +69,10 @@ export const MainMenuSections = function MainMenuSections({
   });
   const pendingItemsCount = navigationApi.annotation.getPendingItemsCount.useQuery(
     { projectId: project?.id ?? "" },
-    { enabled: !!project?.id && navigation.test },
+    { enabled: !!project?.id && navigation.test && !isWithheld },
   );
   const codingAgentLinks = useCodingAgentLinks();
+  const analyticsEntry = useAnalyticsEntry();
 
   const sectionProps = { showExpanded, project, pathname };
 
@@ -64,49 +88,36 @@ export const MainMenuSections = function MainMenuSections({
           showLabel={showExpanded}
         />
       )}
-      {navigation.home && <InsightsMenuLink {...sectionProps} />}
+      {navigation.home && <ProductTopEntries product="llm-ops" showExpanded={showExpanded} />}
 
       <ObserveSection
         {...sectionProps}
         codingAgentLinks={codingAgentLinks}
         showAnalytics={navigation.analytics}
+        analyticsEntry={analyticsEntry}
         showOnlineEvaluations={navigation.onlineEvaluations}
       />
       {navigation.test && (
-        <TestSection {...sectionProps} pendingAnnotationCount={pendingItemsCount.data?.count} />
+        <TestSection
+          {...sectionProps}
+          pendingAnnotationCount={isWithheld ? undefined : pendingItemsCount.data?.count}
+        />
       )}
       {navigation.build && (
-        <BuildSection {...sectionProps} canSeeAutomations={host.hasPermission("triggers:view")} />
+        <BuildSection
+          {...sectionProps}
+          isWithheld={isWithheld}
+          canSeeAutomations={host.hasPermission("triggers:view")}
+        />
       )}
     </>
   );
-};
+}
 
 interface ProjectSectionProps {
   showExpanded: boolean;
   project: NavigationProject | undefined;
   pathname: string;
-}
-
-/**
- * Insights sits first, under Home: the inbox is where a day in the product starts. Hidden
- * until `release_insights` answers on; the unread pill is the one insight lends.
- */
-function InsightsMenuLink({ showExpanded, project, pathname }: ProjectSectionProps) {
-  const host = useNavigationHost();
-  const { enabled, isLoading } = host.featureFlag(FrontendFlags.release_insights);
-  if (isLoading || !enabled || !host.hasPermission("analytics:view")) return null;
-  return (
-    <PageMenuLink
-      path={projectNavItems.insights.path}
-      icon={featureIcons.insights.icon}
-      label={projectNavItems.insights.title}
-      project={project}
-      isActive={pathname.startsWith(projectNavItems.insights.path)}
-      showLabel={showExpanded}
-      rightElement={<InsightsNavCount />}
-    />
-  );
 }
 
 function ObserveSection({
@@ -115,17 +126,19 @@ function ObserveSection({
   pathname,
   codingAgentLinks,
   showAnalytics,
+  analyticsEntry,
   showOnlineEvaluations,
 }: ProjectSectionProps & {
   codingAgentLinks: CodingAgentLinks;
   showAnalytics: boolean;
+  analyticsEntry: ReturnType<typeof useAnalyticsEntry>;
   showOnlineEvaluations: boolean;
 }) {
   return (
     <SidebarSection id="observe" label="Observe" showExpanded={showExpanded}>
-      {showAnalytics && (
+      {showAnalytics && analyticsEntry.isSettled && !analyticsEntry.leadsToDashboards && (
         <PageMenuLink
-          path={projectNavItems.analytics.path}
+          path={analyticsEntry.path}
           icon={featureIcons.analytics.icon}
           label={projectNavItems.analytics.title}
           project={project}
@@ -274,8 +287,10 @@ function BuildSection({
   showExpanded,
   project,
   pathname,
+  isWithheld,
   canSeeAutomations,
-}: ProjectSectionProps & { canSeeAutomations: boolean }) {
+}: ProjectSectionProps & { isWithheld: boolean; canSeeAutomations: boolean }) {
+  const hasWorkflows = useWorkflowsEntry({ projectId: project?.id, isWithheld });
   return (
     <SidebarSection
       id="library"
@@ -302,14 +317,16 @@ function BuildSection({
         showLabel={showExpanded}
       />
 
-      <PageMenuLink
-        path={projectNavItems.workflows.path}
-        icon={featureIcons.workflows.icon}
-        label={projectNavItems.workflows.title}
-        project={project}
-        isActive={pathname.includes("/workflows")}
-        showLabel={showExpanded}
-      />
+      {hasWorkflows && (
+        <PageMenuLink
+          path={projectNavItems.workflows.path}
+          icon={featureIcons.workflows.icon}
+          label={projectNavItems.workflows.title}
+          project={project}
+          isActive={pathname.includes("/workflows")}
+          showLabel={showExpanded}
+        />
+      )}
 
       <PageMenuLink
         path={projectNavItems.evaluators.path}

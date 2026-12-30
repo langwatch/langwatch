@@ -28,7 +28,6 @@ import { dataRetentionApi } from "./data-retention-api.ts";
 type RetentionHostReadings = {
   availableScopes: RetentionAvailableScopes;
   isPlatformAdmin: boolean;
-  isEnterprise: boolean;
 };
 
 class HostServiceDataRetentionHost extends DataRetentionHostApi {
@@ -58,10 +57,6 @@ class HostServiceDataRetentionHost extends DataRetentionHostApi {
 
   isPlatformAdmin(): boolean {
     return this.deps.readings.isPlatformAdmin;
-  }
-
-  isEnterprise(): boolean {
-    return this.deps.readings.isEnterprise;
   }
 
   route(): RetentionRouteReading {
@@ -104,18 +99,12 @@ export default function DataRetentionHostMount({ children }: { children?: ReactN
   const { organizationId, projectId } = uiScope.activeScope();
   const teamId = uiScope.scopeHost()?.team()?.id;
   // The shell's own workspace read, under the same cache key: no second request.
-  // The plan is the session-cached tier read, not the monthly usage count.
   const signedIn = !!session.currentUser();
   const organizations = dataRetentionApi.organization.getScopeGraph.useQuery(
     {},
     { enabled: signedIn },
   );
-  const activePlan = dataRetentionApi.plan.getActivePlan.useQuery(
-    { organizationId: organizationId ?? "" },
-    { enabled: !!organizationId && session.hasPermission("organization:view"), retry: false },
-  );
   const admin = dataRetentionApi.user.isAdmin.useQuery({}, { enabled: signedIn });
-  const planType = activePlan.data?.type;
   const isPlatformAdmin = admin.data?.isAdmin ?? false;
   const readings = useMemo((): RetentionHostReadings => {
     const organization = organizations.data?.find((candidate) => candidate.id === organizationId);
@@ -129,9 +118,8 @@ export default function DataRetentionHostMount({ children }: { children?: ReactN
         ),
       },
       isPlatformAdmin,
-      isEnterprise: planType === "ENTERPRISE",
     };
-  }, [organizations.data, organizationId, isPlatformAdmin, planType]);
+  }, [organizations.data, organizationId, isPlatformAdmin]);
 
   const host = useMemo(
     () =>

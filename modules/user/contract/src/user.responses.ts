@@ -21,6 +21,16 @@ const userApiIsAdminSchemaDefinition = z.object({ isAdmin: z.boolean() }).strict
 export interface UserApiIsAdminSchema extends Named<typeof userApiIsAdminSchemaDefinition> {}
 export const userApiIsAdminSchema: UserApiIsAdminSchema = userApiIsAdminSchemaDefinition;
 
+/** The sign-in providers this deployment mounted but a release flag still holds back. */
+const userApiHeldBackSignInMethodsSchemaDefinition = z
+  .object({ heldBack: z.array(z.string()) })
+  .strict();
+export interface UserApiHeldBackSignInMethodsSchema extends Named<
+  typeof userApiHeldBackSignInMethodsSchemaDefinition
+> {}
+export const userApiHeldBackSignInMethodsSchema: UserApiHeldBackSignInMethodsSchema =
+  userApiHeldBackSignInMethodsSchemaDefinition;
+
 /** Whether the caller can sign in with a password at all. */
 const userApiHasPasswordSchemaDefinition = z.object({ hasPassword: z.boolean() }).strict();
 export interface UserApiHasPasswordSchema extends Named<

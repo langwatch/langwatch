@@ -1,3 +1,5 @@
+import { createHash, createHmac } from "node:crypto";
+
 /**
  * The checkup's facts, each answered by the module that owns it.
  * Spec: specs/self-hosting/checkup/checkup.feature
@@ -29,6 +31,8 @@ import { OpsCheckupService } from "../ops-checkup.service.ts";
 const CONFIG: OpsServerConfig = {
   apiKey: undefined,
   clickhouseOpsUrl: undefined,
+  clickhouseCluster: undefined,
+  clickhouseOpsPasswordFile: undefined,
   usageStats: { disabled: false, installMethod: undefined, chartVersion: undefined },
   collectClickHouseBackupMetrics: true,
   noticesDisabled: false,
@@ -90,6 +94,7 @@ let mintedKeys: MintRunKeyInput[];
 let checkupProjectIds: string[];
 let createdKeys: CreateApiKeyInput[];
 let gatewayAddresses: GatewayDeploymentAddresses;
+let gatewayInternalSecret: string | undefined;
 let upgrade: ReturnType<typeof ledgerOf>;
 
 function checkup() {
@@ -110,9 +115,18 @@ function service() {
       ...world.peers(),
       organizationDirectory: createApiFixture<OrganizationApi>({
         listAllIds: async () => ({ ids: ["org-1"], next: null }),
+        checkSignUpScreeningGatewayKeys: async () => ({
+          modelRequested: false,
+          keys: { signUps: "not_set", companies: "not_set" },
+        }),
       }),
+      instantEvals: {
+        ...world.peers().instantEvals,
+        getSelfHostedJudgeAccess: async () => "available",
+      },
       licensing: createApiFixture<LicensingApi>({
         findInstanceIdentity: async () => [],
+        getConnectServiceAccess: async () => "available",
         getConnectDeployment: async () => ({
           permitted: true,
           connected: false,
@@ -175,6 +189,7 @@ function service() {
       usageReport: MemoryUsageReportChannel.create(),
       probes,
     },
+    gatewayInternalSecret,
   });
 }
 
@@ -201,6 +216,7 @@ beforeEach(() => {
     publicUrl: void 0,
     expectedControlPlaneUrl: "https://langwatch.acme.test",
   };
+  gatewayInternalSecret = "gateway-internal-test-secret";
   upgrade = ledgerOf([]);
 });
 
@@ -329,6 +345,26 @@ describe("OpsCheckupService", () => {
       expect(probedProjects).toEqual([]);
       expect(rows.find((row) => row.id === "storage_probe")?.verdict.outcome).not.toBe("verified");
     });
+
+    /** @scenario "A checkup project that is not set up reads as not set up, with no command that does nothing" */
+    it("shows the storage write and the canaries as not set up, never as a failure", async () => {
+      checkupProjectIds = [];
+
+      const { rows } = await checkup().explicit({
+        checks: ["canary_collector", "storage_probe"],
+      });
+
+      for (const id of ["canary_collector", "storage_probe"]) {
+        const verdict = rows.find((row) => row.id === id)?.verdict;
+        expect(verdict).toMatchObject({
+          outcome: "unchecked",
+          detail: expect.stringContaining("Not set up yet"),
+          fix: expect.stringContaining("no command does"),
+        });
+        expect(JSON.stringify(verdict)).not.toContain("ops:checkup-canary-project");
+        expect(JSON.stringify(verdict)).not.toContain("pnpm task");
+      }
+    });
   });
 
   describe("given mail goes through an SMTP relay that refuses the login", () => {
@@ -372,7 +408,7 @@ describe("OpsCheckupService", () => {
 
     it("refuses a gateway that reports another install as its control plane", async () => {
       gatewayAddresses = { ...gatewayAddresses, baseUrl: "http://gateway:5563" };
-      probes.answers.set("http://gateway:5563/debug/control-plane", {
+      probes.answers.set("http://gateway:5563/internal/control-plane", {
         status: 200,
         body: { control_plane_base_url: "https://someone-else.test" },
       });
@@ -382,6 +418,41 @@ describe("OpsCheckupService", () => {
       expect(rows.find((row) => row.id === "gateway_control_plane")?.verdict).toMatchObject({
         outcome: "refused",
         code: "checkup_gateway_control_plane_mismatch",
+      });
+    });
+
+    /** @scenario "The control plane check asks the gateway on its signed internal route" */
+    it("signs the control-plane GET with the gateway's internal secret", async () => {
+      gatewayAddresses = { ...gatewayAddresses, baseUrl: "http://gateway:5563" };
+
+      await checkup().explicit({ checks: ["gateway_control_plane"] });
+
+      const sent = probes.gets.find(
+        ({ url }) => url === "http://gateway:5563/internal/control-plane",
+      );
+      const timestamp = sent?.headers["X-LangWatch-Gateway-Timestamp"] ?? "";
+      const emptyBodyHash = createHash("sha256").update("").digest("hex");
+      expect(sent?.headers["X-LangWatch-Gateway-Signature"]).toBe(
+        createHmac("sha256", "gateway-internal-test-secret")
+          .update(`GET\n/internal/control-plane\n${timestamp}\n${emptyBodyHash}`)
+          .digest("hex"),
+      );
+      expect(Math.abs(Number(timestamp) - Date.now() / 1000)).toBeLessThan(300);
+    });
+
+    describe("when this app holds no gateway internal secret", () => {
+      /** @scenario "The control plane check is not checked when the app holds no gateway internal secret" */
+      it("leaves the control-plane row unchecked and asks the gateway nothing", async () => {
+        gatewayAddresses = { ...gatewayAddresses, baseUrl: "http://gateway:5563" };
+        gatewayInternalSecret = undefined;
+
+        const { rows } = await checkup().explicit({ checks: ["gateway_control_plane"] });
+
+        expect(rows.find((row) => row.id === "gateway_control_plane")?.verdict).toMatchObject({
+          outcome: "unchecked",
+          detail: expect.stringContaining("LW_GATEWAY_INTERNAL_SECRET"),
+        });
+        expect(probes.asked).not.toContain("http://gateway:5563/internal/control-plane");
       });
     });
   });

@@ -1,3 +1,6 @@
+import type { EventLogPageCursor } from "../event-log-page-order.ts";
+import type { EventEraseScope } from "../eventEraseScope.ts";
+
 /**
  * Event record format used by repositories for data storage.
  * This is the raw format stored in the database/memory.
@@ -21,6 +24,27 @@ export interface EventRecord {
 export interface EventOccurredAtWindow {
   fromMs: number;
   toMs: number;
+}
+
+/**
+ * What one replica of the event log shows about an aggregate around one of its events: whether
+ * it holds that event, and whether it holds any event the log accepted before it.
+ */
+export interface EventLogProbe {
+  hasEvent: boolean;
+  hasEarlierEvents: boolean;
+}
+
+/** One idempotency key of one aggregate, as the log orders it. */
+export interface EventKey {
+  aggregateId: string;
+  idempotencyKey: string;
+}
+
+/** The event the log accepted first under a key: its id, and when it was accepted. */
+export interface EventKeyHolder extends EventKey {
+  eventId: string;
+  eventTimestamp: number;
 }
 
 /**
@@ -52,6 +76,8 @@ export interface EventRepository {
     aggregateType: string;
     aggregateId: string;
     occurredAtFromMs?: number;
+    /** Leaves out what a delete the server has not finished yet names, as after an erasure. */
+    shouldApplyDeletes?: boolean;
   }): Promise<EventRecord[]>;
 
   /**
@@ -62,6 +88,30 @@ export interface EventRepository {
     aggregates: readonly { tenantId: string; aggregateId: string }[];
     aggregateType: string;
   }): Promise<EventRecord[]>;
+
+  /**
+   * The ids of one tenant's aggregates of one type with a record whose payload names one of
+   * `traceIds` at `traceIdPath`, each once (ADR-217 §12). Optional, as the erase below is.
+   */
+  findAggregateIdsOfTraces?: (request: {
+    tenantId: string;
+    aggregateType: string;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }) => Promise<string[]>;
+
+  /**
+   * Deletes every record of the named aggregates of one type on one tenant, for a GDPR erasure
+   * (ADR-217), and waits for the delete. Optional: a store without it refuses an erase by name.
+   */
+  eraseEventRecordsOfAggregates?: (
+    request: {
+      tenantId: string;
+      aggregateType: string;
+      aggregateIds: readonly string[];
+    } & EventEraseScope,
+  ) => Promise<void>;
 
   /**
    * Retrieves event records up to a specific event; occurredAtFromMs prunes
@@ -78,7 +128,8 @@ export interface EventRepository {
 
   /**
    * Cursor-paginated variant; streams history page-by-page for large aggregates.
-   * Optional: callers detect absence and fall back to getEventRecordsUpTo.
+   * Optional: callers detect absence and fall back to getEventRecordsUpTo. Pages come in
+   * key order, not time order (see EventLogPageCursor).
    */
   getEventRecordsUpToPaged?: (request: {
     tenantId: string;
@@ -86,7 +137,7 @@ export interface EventRepository {
     aggregateId: string;
     upToTimestamp: number;
     upToEventId: string;
-    after: { timestamp: number; eventId: string } | undefined;
+    after: EventLogPageCursor | undefined;
     limit: number;
     /** Partition-pruning lower bound — see {@link EventRepository.getEventRecordsUpTo}. */
     occurredAtFromMs?: number;
@@ -103,6 +154,31 @@ export interface EventRepository {
     beforeTimestamp: number;
     beforeEventId: string;
   }): Promise<number>;
+
+  /**
+   * Whether the log holds an event and any event accepted before it, without reading either:
+   * each answer stops at its first row. `occurredAtFromMs` only prunes partitions.
+   */
+  probeEventRecordsBefore(request: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateId: string;
+    eventTimestamp: number;
+    eventId: string;
+    occurredAtFromMs?: number;
+    ignoreEventIds?: readonly string[];
+  }): Promise<EventLogProbe>;
+
+  /**
+   * The first event the log accepted under each of these keys, from keys alone: no payload is
+   * read. A key the log does not hold is left out. `occurredAtFromMs` only prunes partitions.
+   */
+  findFirstKeyHolders(request: {
+    tenantId: string;
+    aggregateType: string;
+    keys: readonly EventKey[];
+    occurredAtFromMs?: number;
+  }): Promise<EventKeyHolder[]>;
 
   /**
    * Inserts event records into storage.

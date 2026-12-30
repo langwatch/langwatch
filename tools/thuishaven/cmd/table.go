@@ -215,6 +215,13 @@ var baseTable = []commandSpec{
 		run:     runStatic,
 	},
 	{
+		name:    "docs-mount",
+		args:    "<dir> <port> <base-path> [<app-url> <app-host>]",
+		maxArgs: 5,
+		hidden:  true,
+		run:     runDocsMount,
+	},
+	{
 		name:    "go-watch",
 		args:    "<binary> <service>…",
 		maxArgs: -1,
@@ -248,8 +255,12 @@ var baseTable = []commandSpec{
 			{long: "--mode", takesValue: true, value: "<mode>", summary: "deployment mode from dev/tests/modes; sticks, none clears"},
 			{long: "--no-seed", summary: "skip the auto-seed of an empty stack (HAVEN_AUTO_SEED=0 does too)"},
 			{long: "--no-mail", summary: "the app sees no mail provider, even one .env names (HAVEN_NO_MAIL=1 does too); not sticky"},
+			{long: "--only", takesValue: true, value: "docs", summary: "run that lane alone in the foreground, with no stack: `--only docs` serves the docs at app.<slug>/docs and docs.<slug>, and nothing else"},
 		},
 		run: func(ctx context.Context, d deps, inv invocation) error {
+			if inv.value("--only") != "" {
+				return runUpOnly(ctx, d, inv)
+			}
 			if inv.has("--no-seed") {
 				disableAutoSeed()
 			}
@@ -283,6 +294,9 @@ var baseTable = []commandSpec{
 			d.opts.Selection = sel
 			d.opts.ShouldRebuildImages = inv.has("--rebuild")
 			d.opts.ShouldForce = inv.has("--force")
+			if shouldSetUpNxRemoteCache(d.opts.IsStub, d.isAgent, stdoutIsTTY()) {
+				ensureNxRemoteCache(d.worktree)
+			}
 			if d.opts.IsStub {
 				return d.orch.UpStub(ctx, d.params, dashboard.StartEcho)
 			}
@@ -328,6 +342,10 @@ var baseTable = []commandSpec{
 			}
 			if slug, err := d.orch.ResolveSlug(d.params); err == nil {
 				stopBrowser(slug)
+			}
+			if d.orch.StopDocsOnly(ctx, d.params) {
+				fmt.Println("stopped the docs running alone (haven up --only docs)")
+				return nil
 			}
 			return d.orch.Down(ctx, d.params, inv.has("--force"))
 		},
@@ -493,16 +511,23 @@ var baseTable = []commandSpec{
 	},
 	{
 		name:    "payment",
-		summary: "paymentsim, the Stripe stand-in: status | customers | subscriptions | checkouts | invoices | events | usage | complete | retry | advance | fail | clear-failures | deliver | hold | release | reset",
-		args:    "<status|customers|subscriptions|checkouts|invoices|events|usage|complete|retry|advance|fail|clear-failures|deliver|hold|release|reset> [id]",
+		summary: "paymentsim, the Stripe stand-in: status | customers | subscriptions | checkouts | invoices | events | refunds | disputes | cards | tax | usage | complete | settle | retry | dispute | close-dispute | refund | advance | fail | clear-failures | deliver | hold | release | reset",
+		args:    "<status|customers|subscriptions|checkouts|invoices|events|refunds|disputes|cards|tax|usage|complete|settle|retry|dispute|close-dispute|refund|advance|fail|clear-failures|deliver|hold|release|reset> [id]",
 		maxArgs: 2,
 		flags: simFlags(
 			flagSpec{long: "--type", takesValue: true, value: "<event type>", summary: "events: only this type"},
 			flagSpec{long: "--customer", takesValue: true, value: "<id>", summary: "usage/fail: the customer"},
 			flagSpec{long: "--seconds", takesValue: true, value: "<n>", summary: "advance: move the test clock on this far"},
 			flagSpec{long: "--times", takesValue: true, value: "<n>", summary: "fail: decline this many charges (default 1, -1 every one)"},
+			flagSpec{long: "--kind", takesValue: true, value: "<decline|insufficient_funds|requires_action|delayed>", summary: "fault: decline (default), decline for funds, require authentication (3D Secure; off-session: authentication_required), or pay by a delayed method"},
+			flagSpec{long: "--country", takesValue: true, value: "<CC>", summary: "tax: the country whose rate to set (with --percent); without flags tax shows every rate"},
+			flagSpec{long: "--percent", takesValue: true, value: "<n>", summary: "tax: the percent added on top for --country"},
+			flagSpec{long: "--fail", summary: "settle: the delayed payment fails instead of succeeding"},
 			flagSpec{long: "--ids", takesValue: true, value: "<a,b>", summary: "deliver: event ids, in the order to send them; repeat one for a duplicate"},
 			flagSpec{long: "--secret", takesValue: true, value: "<whsec>", summary: "deliver: sign with this secret instead (tests the refusal)"},
+			flagSpec{long: "--amount", takesValue: true, value: "<minor units>", summary: "dispute/refund: part of the payment (default all of it)"},
+			flagSpec{long: "--reason", takesValue: true, value: "<reason>", summary: "dispute: the reason Stripe reports (default general)"},
+			flagSpec{long: "--status", takesValue: true, value: "<won|lost>", summary: "close-dispute: how the dispute ends"},
 		),
 		run: runPayment,
 	},

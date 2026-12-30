@@ -24,7 +24,7 @@ describe("given a VirtualKeyUsageSnippet", () => {
 
   describe("when a custom-provider model is passed", () => {
     /** @scenario Usage example defaults to a model the key can serve */
-    it("embeds custom/<model> in the copy-paste example, not gpt-5-mini", async () => {
+    it("embeds custom/<model> in the copy-paste example, not gpt-6-luna", async () => {
       const { container } = renderWithGatewayHost(
         <VirtualKeyUsageSnippet secret="vk-lw-testsecret" model="custom/Qwen2.5-0.5B-Instruct" />,
         { host },
@@ -33,20 +33,20 @@ describe("given a VirtualKeyUsageSnippet", () => {
       await waitFor(() => {
         expect(container.textContent).toContain("custom/Qwen2.5-0.5B-Instruct");
       });
-      expect(container.textContent).not.toContain("gpt-5-mini");
+      expect(container.textContent).not.toContain("gpt-6-luna");
     });
   });
 
   describe("when no model is passed", () => {
     /** @scenario Usage example falls back to a safe placeholder when no provider is resolvable */
-    it("falls back to the gpt-5-mini placeholder", async () => {
+    it("falls back to the gpt-6-luna placeholder", async () => {
       const { container } = renderWithGatewayHost(
         <VirtualKeyUsageSnippet secret="vk-lw-testsecret" />,
         { host },
       );
 
       await waitFor(() => {
-        expect(container.textContent).toContain("gpt-5-mini");
+        expect(container.textContent).toContain("gpt-6-luna");
       });
     });
   });

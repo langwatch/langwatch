@@ -11,9 +11,6 @@ import {
   startNlpgoSubprocess,
 } from "../nlpgo-subprocess.ts";
 
-// Unique port alongside the other nlpgo subprocess integration tests
-// (55610 / 55611 / 55612 / 55620 — see CLAUDE.md). 55613 is this test's.
-const NLPGO_PORT = 55613;
 const KNOWN_TRACE_ID = "b3eval0123456789b3eval0123456789";
 
 describe.skipIf(!hasGo())(
@@ -22,7 +19,7 @@ describe.skipIf(!hasGo())(
     let nlpgo: NlpgoSubprocess;
 
     beforeAll(async () => {
-      nlpgo = await startNlpgoSubprocess({ port: NLPGO_PORT, environment: process.env });
+      nlpgo = await startNlpgoSubprocess({ environment: process.env });
     }, 700_000); // cold go build budget + boot + health
 
     afterAll(async () => {

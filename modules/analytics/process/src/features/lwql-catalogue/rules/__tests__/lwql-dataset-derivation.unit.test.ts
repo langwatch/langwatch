@@ -4,7 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import type { ColumnsManifest } from "../../../../rules/lwql-columns-manifest.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../../../rules/lwql-view-catalog.rules.ts";
-import { defaultColumnGates, defineDatasetFromTable } from "../lwql-dataset-derivation.rules.ts";
+import {
+  defaultColumnGates,
+  defineCatalogTable,
+  defineDatasetFromTable,
+} from "../lwql-dataset-derivation.rules.ts";
 
 const FAKE_MANIFEST: ColumnsManifest = {
   tables: [
@@ -131,6 +135,30 @@ describe("given a manifest table", () => {
   });
 });
 
+describe("given a table whose sort key holds a Date column", () => {
+  const manifest: ColumnsManifest = {
+    tables: [
+      {
+        name: "daily_costs",
+        engine: "ReplacingMergeTree",
+        sortingKey: "TenantId, Day",
+        columns: [
+          { name: "TenantId", type: "String", comment: "" },
+          { name: "Day", type: "Date", comment: "" },
+          { name: "UpdatedAt", type: "DateTime64(3)", comment: "" },
+        ],
+      },
+    ],
+  };
+
+  it("defaults the time column to that Date column", () => {
+    const override = { dedup: { versionColumn: "UpdatedAt" } };
+    const view = defineCatalogTable("daily_costs", override, manifest);
+
+    expect(view.timeColumn).toBe("Day");
+  });
+});
+
 describe("given the default gate classifier", () => {
   it("gates a free-text content column output", () => {
     expect(defaultColumnGates({ name: "BodyText", type: "Nullable(String)" })).toEqual(["output"]);
@@ -159,7 +187,7 @@ describe("given the built ClickHouse catalog over the committed manifest", () =>
     // A body column carries a request on one row and a response on the
     // next (EventName says which, not the column) — see
     // ../overrides/observability.ts's REQUEST_OR_RESPONSE_CONTENT.
-    ["log_records", "BodyText", ["input", "output"]],
+    ["log_records", "BodyText", ["input", "output", "tools"]],
     ["experiment_run_items", "TargetCost", ["cost:view"]],
     ["metric_series", "SeriesId", []],
   ] as const)("classifies %s.%s as %j", (sourceTable, columnName, expectedGates) => {

@@ -63,6 +63,7 @@ vi.mock("../../../../behavior/personal-workspace-api.ts", () => {
       getLinkedAccounts: {
         useQuery: () => ({ data: state.linkedAccounts, isLoading: false }),
       },
+      getHeldBackSignInMethods: { useQuery: () => ({ data: { heldBack: [] }, isLoading: false }) },
       hasPassword: {
         useQuery: () => ({ data: { hasPassword: state.hasPassword }, isLoading: false }),
       },

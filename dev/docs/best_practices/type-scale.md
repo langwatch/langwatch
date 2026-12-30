@@ -26,6 +26,11 @@ Sizes: 11, 12, 13, 14, 16, 18, 20 px. Weights: 400, 500, 600, nothing else.
 | `mono`             | 13 / 20     | -      | Ids, code and durations inline with `bodySm` text           |
 | `monoSm`           | 12 / 16     | -      | Ids, code and durations in captions and table metadata      |
 
+Two documented exceptions sit outside the scale, each used by one surface only:
+the guided onboarding takeover (`takeover*`) and the workflow canvas
+(`canvasNodeSection`, 9 / 12 bold uppercase, a section label inside a node drawn
+at the canvas zoom).
+
 "-" means the style sets no weight: the element's own weight (400, or a
 recipe's, such as a button's 600) survives. Add `fontWeight="medium"` or
 `"semibold"` when a line needs it; explicit props always win over the style.

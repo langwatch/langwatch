@@ -29,15 +29,15 @@ Guardrails are evaluators that run in real-time and **act** on the results - blo
 
 | Use Case                   | Evaluator                 | Action                   |
 | -------------------------- | ------------------------- | ------------------------ |
-| Block jailbreak attempts   | Azure Jailbreak Detection | Reject input             |
+| Block prompt injection     | LLM judge from the **Prompt injection** template | Reject input |
 | Prevent PII exposure       | Presidio PII Detection    | Block or redact response |
-| Enforce content policy     | OpenAI Moderation         | Return safe response     |
+| Block harmful content      | LLM judge from the **Harmful content** template | Return safe response |
 | Block competitor mentions  | Competitor Blocklist      | Modify or reject         |
 | Ensure valid output format | Valid Format Evaluator    | Retry or reject          |
 
 ## How Guardrails Work
 
-```
+```text
 User Input → Guardrail Check → [Pass] → LLM → Response → Guardrail Check → [Pass] → User
                     ↓                                           ↓
                [Fail] → Return Error                     [Fail] → Return Safe Response
@@ -71,6 +71,12 @@ Click **Set up Guardrail** on the [Online Evaluations](https://app.langwatch.ai/
   />
 </CardGroup>
 
+## Save an Evaluator First
+
+Any saved evaluator works as a guardrail, by its slug. To block prompt injection, open [Evaluators](https://app.langwatch.ai/@project/evaluators), click **New Evaluator**, then **Templates**, pick **Prompt injection** and save it. **Harmful content** is in the same list. The slug is under **⋮** → **Use via API**. If your project does not show **Templates** yet, write the question yourself as an [LLM judge](/evaluations/guardrails/code-integration#custom-guardrails-with-llm-as-judge).
+
+The examples below use `evaluators/prompt-injection` and `evaluators/harmful-content`. Replace them with your own slugs.
+
 ## Quick Example
 
 <Tabs>
@@ -79,20 +85,21 @@ Click **Set up Guardrail** on the [Online Evaluations](https://app.langwatch.ai/
 import langwatch
 
 @langwatch.trace()
-def my_chatbot(user_input): # Input guardrail - check for jailbreak attempts
-jailbreak_check = langwatch.evaluation.evaluate(
-"azure/jailbreak",
-name="Jailbreak Detection",
-as_guardrail=True,
-data={"input": user_input},
-)
-
-    if not jailbreak_check.passed:
+def my_chatbot(user_input):
+    # Input guardrail - check for prompt injection
+    injection_check = langwatch.evaluation.evaluate(
+        "evaluators/prompt-injection",
+        name="Prompt Injection",
+        as_guardrail=True,
+        data={"input": user_input},
+    )
+    
+    if not injection_check.passed:
         return "I'm sorry, I can't help with that request."
-
+    
     # Generate response
     response = call_llm(user_input)
-
+    
     # Output guardrail - check for PII
     pii_check = langwatch.evaluation.evaluate(
         "presidio/pii_detection",
@@ -100,13 +107,12 @@ data={"input": user_input},
         as_guardrail=True,
         data={"output": response},
     )
-
+    
     if not pii_check.passed:
         return "I apologize, but I cannot share that information."
-
+    
     return response
-
-````
+```
   </Tab>
   <Tab title="TypeScript">
 ```typescript
@@ -115,34 +121,34 @@ import { LangWatch } from "langwatch";
 const langwatch = new LangWatch();
 
 async function myChatbot(userInput: string): Promise<string> {
-  // Input guardrail - check for jailbreak attempts
-  const jailbreakCheck = await langwatch.evaluations.evaluate("azure/jailbreak", {
-    name: "Jailbreak Detection",
+  // Input guardrail - check for prompt injection
+  const injectionCheck = await langwatch.evaluations.evaluate("evaluators/prompt-injection", {
+    name: "Prompt Injection",
     asGuardrail: true,
     data: { input: userInput },
   });
-
-  if (!jailbreakCheck.passed) {
+  
+  if (!injectionCheck.passed) {
     return "I'm sorry, I can't help with that request.";
   }
-
+  
   // Generate response
   const response = await callLLM(userInput);
-
+  
   // Output guardrail - check for PII
   const piiCheck = await langwatch.evaluations.evaluate("presidio/pii_detection", {
     name: "PII Check",
     asGuardrail: true,
     data: { output: response },
   });
-
+  
   if (!piiCheck.passed) {
     return "I apologize, but I cannot share that information.";
   }
-
+  
   return response;
 }
-````
+```
 
   </Tab>
 </Tabs>
@@ -154,14 +160,20 @@ async function myChatbot(userInput: string): Promise<string> {
 Use multiple guardrails for defense in depth:
 
 ```python
-# Layer 1: Block malicious input
-jailbreak = evaluate("azure/jailbreak", as_guardrail=True, input=user_input)
+from langwatch.evaluation import evaluate
 
-# Layer 2: Content moderation
-moderation = evaluate("openai/moderation", as_guardrail=True, input=user_input)
+# Layer 1: Block prompt injection
+injection = evaluate("evaluators/prompt-injection", as_guardrail=True, data={"input": user_input})
 
-# Layer 3: Check output before sending
-pii = evaluate("presidio/pii_detection", as_guardrail=True, output=response)
+# Layer 2: Block harmful content, read from the message and the reply
+harmful = evaluate(
+    "evaluators/harmful-content",
+    as_guardrail=True,
+    data={"input": user_input, "output": response},
+)
+
+# Layer 3: Check the reply for personal data
+pii = evaluate("presidio/pii_detection", as_guardrail=True, data={"output": response})
 ```
 
 ### 2. Provide helpful error messages
@@ -180,6 +192,8 @@ if not guardrail.passed:
 Track when guardrails fire for monitoring and improvement:
 
 ```python
+import langwatch
+
 if not guardrail.passed:
     langwatch.get_current_trace().update(
         metadata={"guardrail_triggered": guardrail.name}
@@ -198,10 +212,9 @@ Guardrails add latency. For time-sensitive applications:
 
 | Evaluator                 | Best For                     | Latency   |
 | ------------------------- | ---------------------------- | --------- |
-| Azure Jailbreak Detection | Blocking prompt injection    | Fast      |
-| Azure Prompt Shield       | Blocking prompt attacks      | Fast      |
-| Presidio PII Detection    | Blocking PII exposure        | Fast      |
-| OpenAI Moderation         | Content policy enforcement   | Fast      |
+| **Prompt injection** template | Blocking prompt injection | Fast |
+| Presidio PII Detection    | Blocking PII exposure        | Seconds   |
+| **Harmful content** template | Blocking harmful content | Fast |
 | Competitor Blocklist      | Blocking competitor mentions | Very Fast |
 | Valid Format              | Ensuring structured output   | Very Fast |
 | LLM-as-Judge Boolean      | Custom policy checks         | Slower    |

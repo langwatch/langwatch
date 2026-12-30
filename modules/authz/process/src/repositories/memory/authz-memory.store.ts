@@ -54,6 +54,8 @@ type AuthzMemoryMembershipRow = {
   membershipStamp: string;
   pendingSsoGrantId: string | null;
   createdAt: Instant;
+  /** A Billing-only member (ADR-205). */
+  billingOnly?: boolean;
 };
 
 /** A Group row; its members are `groupMemberships`. */
@@ -65,6 +67,9 @@ type AuthzMemoryApiKeyRow = {
   name: string;
   userId: string | null;
   revokedAt: Instant | null;
+  isSystemManaged?: boolean;
+  createdByUserId?: string | null;
+  lineageApiKeyId?: string | null;
 };
 
 /** A TeamUser row; its organization is its team's. */
@@ -95,6 +100,8 @@ type AuthzMemoryProjectRow = {
   teamId: string;
   name: string;
   isPersonal: boolean;
+  /** Absent reads as null, as for a project that is nobody's own. */
+  ownerUserId?: string | null;
   apiKey: string;
   /** `Project.kind`; absent reads as "application", the column's default. */
   kind?: string;
@@ -157,6 +164,15 @@ export class AuthzMemoryStore {
   }
 
   private constructor() {}
+
+  /** The grants a braid change replaced: any row, live or revoked, names them (ADR-201 §2). */
+  replacedGrantIds({ organizationId }: { organizationId: string }): Set<string> {
+    return new Set(
+      this.grants.flatMap((row) =>
+        row.organizationId === organizationId && row.replacesGrantId ? [row.replacesGrantId] : [],
+      ),
+    );
+  }
 
   /** Deactivated or erased, as the standing table says; no row means active. */
   isInactiveUser(userId: string): boolean {

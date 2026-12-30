@@ -49,13 +49,24 @@ const (
 	// metadata.<key> attributes to trace-level metadata. See SetTraceMetadata.
 	MetadataPrefix = "metadata."
 
-	// AttributeLangWatchEvaluationCustom names the span event the subscriber reads
-	// to sync custom evaluations to evaluation_runs.
+	// AttributeLangWatchEvaluationCustom names the span event older SDK versions
+	// sent evaluations as. LangWatch still reads it; RecordEvaluation sends
+	// EventGenAIEvaluationResult.
 	AttributeLangWatchEvaluationCustom = attribute.Key("langwatch.evaluation.custom")
 
 	// AttributeEvaluationPayload carries the JSON-encoded evaluation on the
-	// langwatch.evaluation.custom span event. See RecordEvaluation.
+	// older langwatch.evaluation.custom span event.
 	AttributeEvaluationPayload = attribute.Key("json_encoded_event")
+
+	// LangWatch's extension of the gen_ai.evaluation.result event, for what the
+	// semantic conventions have no attribute for. See RecordEvaluation.
+	AttributeLangWatchEvaluationID           = attribute.Key("langwatch.evaluation.id")
+	AttributeLangWatchEvaluationType         = attribute.Key("langwatch.evaluation.type")
+	AttributeLangWatchEvaluationStatus       = attribute.Key("langwatch.evaluation.status")
+	AttributeLangWatchEvaluationPassed       = attribute.Key("langwatch.evaluation.passed")
+	AttributeLangWatchEvaluationIsGuardrail  = attribute.Key("langwatch.evaluation.is_guardrail")
+	AttributeLangWatchEvaluationCostAmount   = attribute.Key("langwatch.evaluation.cost.amount")
+	AttributeLangWatchEvaluationCostCurrency = attribute.Key("langwatch.evaluation.cost.currency")
 
 	// AttributeLangWatchEvent names the span event carrying a LangWatch tracked
 	// event — user feedback or a product signal. See RecordEvent.
@@ -119,3 +130,8 @@ const (
 	// an embeddings response (gen_ai.response.embeddings_count).
 	AttributeGenAIResponseEmbeddingsCount = attribute.Key("gen_ai.response.embeddings_count")
 )
+
+// EventGenAIEvaluationResult is OpenTelemetry's GenAI evaluation event, the span
+// event RecordEvaluation sends. The v1.41 semconv package declares its
+// attributes but not the event name.
+const EventGenAIEvaluationResult = "gen_ai.evaluation.result"

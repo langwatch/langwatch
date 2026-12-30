@@ -4,7 +4,7 @@
  * only the port. The pattern every other `*HostApi` the shell implements copies.
  */
 
-import { useUiAddress } from "@langwatch/browser-host/address";
+import { useUiAddress, useUiHistoryAction } from "@langwatch/browser-host/address";
 import {
   useUiHostServices,
   useUiDeployment,
@@ -75,6 +75,7 @@ function rememberScope({
       ...(write.organizationId !== void 0
         ? [{ key: "organizationId" as const, value: write.organizationId }]
         : []),
+      ...(write.teamId !== void 0 ? [{ key: "teamId" as const, value: write.teamId }] : []),
       ...(write.projectSlug !== void 0
         ? [{ key: "projectSlug" as const, value: write.projectSlug }]
         : []),
@@ -97,6 +98,25 @@ function setGraphicsQualityFromMenu(value: string): void {
   if (value === "auto" || value === "on" || value === "off") setGraphicsQualityOverride(value);
 }
 
+/** What the shell's loading screen waits on, for the boot report (specs/ui/boot-report.feature). */
+function waitingReasonOf({
+  isSessionSettled,
+  signedIn,
+  isOrganizationsLoading,
+  isPlanLoading,
+}: {
+  isSessionSettled: boolean;
+  signedIn: boolean;
+  isOrganizationsLoading: boolean;
+  isPlanLoading: boolean;
+}): string {
+  if (!isSessionSettled) return "session";
+  if (!signedIn) return "sign-in";
+  if (isOrganizationsLoading) return "organizations";
+  if (isPlanLoading) return "plan";
+  return "workspace";
+}
+
 export function UiNavigationHost({
   children,
   commandBar = false,
@@ -116,7 +136,7 @@ export function UiNavigationHost({
 }) {
   const { host, failure } = useNavigationHostReading({ commandBar, rootHostServices, process });
 
-  if (failure.departing) return <LoadingScreen />;
+  if (failure.departing) return <LoadingScreen reason="departing" />;
   if (failure.copy) {
     return (
       <UiPageFailure
@@ -145,6 +165,7 @@ function useNavigationHostReading({
     commandBar: palette,
     presenceMenuItem,
     impersonationBanner,
+    braidsPresence,
   },
   process,
 }: {
@@ -156,8 +177,10 @@ function useNavigationHostReading({
   const activeScope = useUiScope().activeScope();
   const memory = scopeHostService.useUiScopeMemory();
   const facts = organizationFacts.useUiOrganizationFacts();
+  const braidsPresent = braidsPresence.useBraidsPresent();
   const routeReading = scopeHostService.useUiRouteReading();
   const address = useUiAddress();
+  const historyAction = useUiHistoryAction();
   const rpc = useUiRpc();
   const { openDrawer } = useDrawer();
 
@@ -352,6 +375,7 @@ function useNavigationHostReading({
           ),
           catchAllPath: routeReading.pathname.replace(/^\/@project\/?/, ""),
           routePattern,
+          historyAction,
           deployment,
           plan: {
             isEnterprise: facts.isEnterprise,
@@ -362,10 +386,21 @@ function useNavigationHostReading({
           commandBar: commandBarAnswer,
           langy,
           accountMenu,
-          waiting: <LoadingScreen />,
+          waiting: (
+            <LoadingScreen
+              reason={waitingReasonOf({
+                isSessionSettled: session.isSettled(),
+                signedIn,
+                isOrganizationsLoading: organizations.isLoading,
+                isPlanLoading: facts.isPlanLoading,
+              })}
+            />
+          ),
           notFound: <UiPageNotFound />,
           hasPermission: (permission) => session.hasPermission(permission),
+          hasOrganizationPermission: (permission) => session.hasOrganizationPermission(permission),
           featureFlag: (flag) => flags.flag(flag),
+          braidsPresent,
         },
         {
           navigate: (to) => navigation.navigate(to),
@@ -394,10 +429,12 @@ function useNavigationHostReading({
       search,
       routeReading,
       routePattern,
+      historyAction,
       deployment,
       facts,
       session,
       flags,
+      braidsPresent,
       commandBarAnswer,
       langy,
       accountMenu,

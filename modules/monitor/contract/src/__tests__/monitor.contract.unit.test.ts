@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { monitorQueryStatementSchema } from "../monitor-query.ts";
 import {
   monitorMappingsInputSchema,
   monitorReplicationInputSchema,
@@ -46,5 +47,23 @@ describe("Monitor contract", () => {
         evaluatorId: null,
       }),
     ).toMatchObject({ targetProjectId: "project_2" });
+  });
+});
+
+describe("monitorQueryStatementSchema", () => {
+  /** @scenario "An empty or overlong query is refused in plain words" */
+  it("refuses an empty or overlong query in plain words", () => {
+    const issueOf = (query: string) => {
+      const issue = monitorQueryStatementSchema.safeParse(query).error?.issues[0];
+      return { code: issue?.code, message: issue?.message };
+    };
+
+    // The scenario is about the words the editor shows, so the copy is asserted beside the code.
+    expect(issueOf("   ")).toEqual({ code: "too_small", message: "Write a query." });
+    expect(issueOf(`SELECT TraceId FROM traces WHERE ${"x".repeat(20_000)}`)).toEqual({
+      code: "too_big",
+      message: "A query can be at most 20,000 characters. Shorten it and save again.",
+    });
+    expect(monitorQueryStatementSchema.validate("SELECT TraceId FROM traces")).toBe(true);
   });
 });

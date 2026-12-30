@@ -1,7 +1,10 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type {
   CustomEvaluator,
   EvaluationRunOutcome,
@@ -18,27 +21,33 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import {
   ownProof,
   ownProofAuthorizer,
 } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationProcessModule } from "../../evaluation.module.ts";
 import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-processing-stores.pipeline.ts";
+import type { StoredInputsResolution } from "../../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluatorEnvironmentService } from "../../features/evaluators/services/evaluator-environment.service.ts";
 import { LangevalsClusteringService } from "../../features/evaluators/services/langevals-clustering.service.ts";
-import { LangevalsPiiDetectionService } from "../../features/evaluators/services/langevals-pii-detection.service.ts";
 import type { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
-import type { EvaluationInputsOffloadService } from "../../features/execution/services/evaluation-inputs-offload.service.ts";
 import type { EvaluationRepositories } from "../../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../../repositories/evaluation.repository.ts";
 import { MemoryEvaluationRepositories } from "../../repositories/memory/memory.evaluation.repositories.ts";
 import type { EvaluationCommandDispatcherService } from "../../services/evaluation-command-dispatcher.service.ts";
+import { EvaluationErasedTraceService } from "../../services/evaluation-erased-trace.service.ts";
 import { EvaluationRunProjectionService } from "../../services/evaluation-run-projection.service.ts";
 import {
   EvaluationModule,
@@ -131,8 +140,15 @@ class PlatformDefaultRetention implements EvaluationRetentionLookup {
   }
 }
 
-class PassThroughInputsResolution implements Pick<EvaluationInputsOffloadService, "resolveInputs"> {
+class PassThroughInputsResolution implements StoredInputsResolution {
   async resolveInputs(input: {
+    tenantId: string;
+    inputs: Record<string, unknown>;
+  }): Promise<Record<string, unknown>> {
+    return input.inputs;
+  }
+
+  async resolveInputsForBackgroundJob(input: {
     tenantId: string;
     inputs: Record<string, unknown>;
   }): Promise<Record<string, unknown>> {
@@ -153,12 +169,13 @@ function unreachable(what: string): () => never {
 
 export function createEvaluationTestDoorInfrastructure(): Pick<
   EvaluationInfrastructure,
-  "slugs" | "savedEvaluators" | "models" | "ledger" | "runner"
+  "slugs" | "savedEvaluators" | "models" | "ledger" | "runner" | "draftTests"
 > {
   return {
     slugs: {
       findMonitorBySlug: unreachable("monitor directory"),
       findDatasetBySlug: unreachable("dataset directory"),
+      isPiiGuardrailSwitchedOff: unreachable("monitor directory"),
     },
     savedEvaluators: { resolveForExecution: unreachable("saved evaluator directory") },
     models: { findModelForFeature: async () => null },
@@ -167,6 +184,13 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
       recordDatasetRow: unreachable("cost ledger"),
     },
     runner: { runEvaluation: unreachable("evaluator runtime") },
+    draftTests: {
+      test: unreachable("online evaluation test runtime"),
+      testRows: unreachable("online evaluation test runtime"),
+      preview: unreachable("online evaluation test runtime"),
+      backtest: unreachable("online evaluation test runtime"),
+      backtestOnTraces: unreachable("online evaluation test runtime"),
+    },
   };
 }
 
@@ -204,6 +228,13 @@ export function createEvaluationTestApp(
       datasets: DatasetApi;
       judges: InstantEvalJudgeApi;
       authz: AuthzApi;
+      projects: ProjectApi;
+      organizations: OrganizationApi;
+      notifications: NotificationService;
+      privacy: DataPrivacyApi;
+      plans: EntitlementApi;
+      annotations: AnnotationApi;
+      users: UserApi;
     }>;
     clustering?: LangevalsClusteringService;
   }> = {},
@@ -226,10 +257,22 @@ export function createEvaluationTestApp(
       analytics: input.dependencies?.analytics ?? createApiFixture<AnalyticsApi>(),
       datasets: input.dependencies?.datasets ?? createApiFixture<DatasetApi>(),
       judges: input.dependencies?.judges ?? createApiFixture<InstantEvalJudgeApi>(),
+      storedObjects: createApiFixture<StoredObjectApi>(),
       authz:
         input.dependencies?.authz ??
         createApiFixture<AuthzApi>({
           authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
+        }),
+      projects: input.dependencies?.projects ?? createApiFixture<ProjectApi>(),
+      organizations: input.dependencies?.organizations ?? createApiFixture<OrganizationApi>(),
+      notifications: input.dependencies?.notifications ?? createApiFixture<NotificationService>(),
+      plans: input.dependencies?.plans ?? createApiFixture<EntitlementApi>(),
+      annotations: input.dependencies?.annotations ?? createApiFixture<AnnotationApi>(),
+      users: input.dependencies?.users ?? createApiFixture<UserApi>(),
+      privacy:
+        input.dependencies?.privacy ??
+        createApiFixture<DataPrivacyApi>({
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
         }),
     },
     clustering:
@@ -239,11 +282,6 @@ export function createEvaluationTestApp(
         langevals: MemoryLangevalsChannel.create(),
         staging: repositories.langevalsStaging,
       }),
-    piiDetection: LangevalsPiiDetectionService.create({
-      endpoint: undefined,
-      langevals: MemoryLangevalsChannel.create(),
-      staging: repositories.langevalsStaging,
-    }),
     executionIntent: {
       execute: () => Promise.reject(new Error("this test composed no evaluation execution intent")),
     },
@@ -257,6 +295,8 @@ export function createEvaluationTestApp(
       defaultRetentionDays: () => 30,
       tenantRetention: { resolve: async () => null },
       authorizeFoldRead: ownProofAuthorizer,
+      erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+      eraseTraces: async () => {},
     }),
   });
 }
@@ -283,6 +323,8 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   inputsHardCeilingBytes: EVAL_INPUTS_HARD_CEILING_BYTES,
   azureContentSafetyEndpoint: undefined,
   enablePresidio: undefined,
-  enableLingua: undefined,
   evaluatorRetryWindowMinutes: 120,
+  blockLocalHttpCalls: true,
+  allowedProxyHosts: [],
+  isSaas: true,
 };

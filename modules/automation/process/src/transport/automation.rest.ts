@@ -5,6 +5,7 @@
  */
 import {
   badRequestSchema,
+  defineMiddlewareContext,
   defineRestRouter,
   MANAGEMENT_API_VERSION,
   nameUnlessMissing,
@@ -35,6 +36,7 @@ import {
   type Trigger,
   type TriggerFirePage,
   TriggerNotFoundError,
+  parseValueAlertRule,
 } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
@@ -43,8 +45,34 @@ import {
   replaceCredentialsWithPlaceholder,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
+import { setsWebhookDelivery } from "../rules/webhook-delivery.rules.ts";
 
 const logger = createLogger("langwatch:api:triggers");
+
+/** The key a save came on: a query it saves may read only what that key may. */
+export const automationRestCredential = defineMiddlewareContext(
+  "automationRestCredential",
+  z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("apiKey"),
+      apiKeyId: z.string(),
+      userId: z.string().nullable(),
+      organizationId: z.string(),
+      projectId: z.string(),
+      teamId: z.string(),
+      isLangySessionKey: z.boolean().optional(),
+      isStaffAccessKey: z.boolean().optional(),
+    }),
+    z.object({
+      kind: z.literal("cliAccessToken"),
+      userId: z.string(),
+      organizationId: z.string(),
+      projectId: z.string(),
+      teamId: z.string(),
+    }),
+    z.object({ kind: z.literal("legacyProjectKey") }),
+  ]),
+);
 
 /**
  * One automation on the wire. Every verb answers through here, so the
@@ -54,7 +82,8 @@ const logger = createLogger("langwatch:api:triggers");
 function automationWire(params: {
   app: AutomationApi;
   projectSlug: string;
-  trigger: Trigger;
+  /** The trigger with whether the evaluation it follows up on is paused right now. */
+  trigger: Trigger & { pausedWithEvaluation: boolean };
 }): AutomationRestResponse {
   const { trigger } = params;
   const { delivery } = splitStoredRuleFromDelivery(
@@ -72,8 +101,15 @@ function automationWire(params: {
     actionParams: delivery,
     graphAlert: graphAlert.success ? graphAlert.data : null,
     report: report.success ? report.data : null,
+    valueAlert:
+      trigger.matchPlan?.shape === "value"
+        ? (parseValueAlertRule(trigger.actionParams) ?? null)
+        : null,
     filters: trigger.filters,
     filterQuery: trigger.filterQuery,
+    query: trigger.query ?? null,
+    monitorId: trigger.monitorId ?? null,
+    pausedWithEvaluation: trigger.pausedWithEvaluation,
     kind: trigger.triggerKind,
     customGraphId: trigger.customGraphId,
     notificationCadence: trigger.notificationCadence,
@@ -141,7 +177,7 @@ export function createAutomationRest(): Readonly<{
   router: () => RestTransportDeclaration<
     AutomationApi,
     RestDoorCredential,
-    typeof projectRequestContext
+    typeof projectRequestContext | typeof automationRestCredential
   >;
 }> {
   return (
@@ -162,7 +198,11 @@ export function createAutomationRest(): Readonly<{
         logger.info({ projectId: scope.id }, "Listing triggers");
         const triggers = await app.listAutomations({ projectId: scope.id });
         return triggers.map((trigger) =>
-          automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         );
       })
 
@@ -180,7 +220,11 @@ export function createAutomationRest(): Readonly<{
         });
         return {
           status: 200 as const,
-          body: automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          body: automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         };
       })
 
@@ -214,6 +258,7 @@ export function createAutomationRest(): Readonly<{
       .withAudit("automation.create")
       .withInput(automationRestCreateInputSchema)
       .withPermission("triggers:create")
+      .sendsToUrl({ when: (input) => input.action === "SEND_WEBHOOK" })
       .withOutput(automationRestResponseSchema)
       .withStatus(201)
       .withDocs({
@@ -223,16 +268,21 @@ export function createAutomationRest(): Readonly<{
           "`report` for a scheduled report, or conditions for a trace automation. The delivery " +
           "channel is fixed at creation.",
       })
-      .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope, actor }, project) => {
+      .withMiddlewareContext(projectRequestContext, automationRestCredential)
+      .handle(async ({ app, input, scope, actor }, project, credential) => {
         logger.info({ projectId: scope.id }, "Creating trigger");
         const trigger = await app.createPublicTrigger({
           projectId: scope.id,
           // The key's user, else the project's service actor (slack-trigger.rest.ts precedent).
           actorId: actor?.type === "user" ? actor.id : `svc_${scope.id}`,
+          saver: { credential },
           input,
         });
-        return automationWire({ app, projectSlug: project.projectSlug, trigger });
+        return automationWire({
+          app,
+          projectSlug: project.projectSlug,
+          trigger,
+        });
       })
 
       .patch("/:triggerId", "patchApiTriggersById")
@@ -240,6 +290,7 @@ export function createAutomationRest(): Readonly<{
       .withParams(automationRestIdParamsSchema)
       .withInput(automationRestUpdateInputSchema)
       .withPermission("triggers:update")
+      .sendsToUrl({ when: setsWebhookDelivery })
       // An update that pauses the automation is a disable, and the disable route's click covers it.
       .withConfirmation(
         automationConfirmation({ action: "disable", when: (input) => input.active === false }),
@@ -252,8 +303,8 @@ export function createAutomationRest(): Readonly<{
           "except `actionParams`, which replaces the delivery configuration as a whole. The " +
           "delivery channel and an alert's graph cannot be changed.",
       })
-      .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope, actor }, project) => {
+      .withMiddlewareContext(projectRequestContext, automationRestCredential)
+      .handle(async ({ app, input, scope, actor }, project, credential) => {
         const { triggerId, ...body } = input;
         logger.info({ projectId: scope.id, triggerId }, "Updating trigger");
         const trigger = await app.updatePublicTrigger({
@@ -261,11 +312,16 @@ export function createAutomationRest(): Readonly<{
           triggerId,
           // The key's user, else the project's service actor (slack-trigger.rest.ts precedent).
           actorId: actor?.type === "user" ? actor.id : `svc_${scope.id}`,
+          saver: { credential },
           input: body,
         });
         return {
           status: 200 as const,
-          body: automationWire({ app, projectSlug: project.projectSlug, trigger }),
+          body: automationWire({
+            app,
+            projectSlug: project.projectSlug,
+            trigger,
+          }),
         };
       })
 
@@ -282,8 +338,8 @@ export function createAutomationRest(): Readonly<{
         description:
           "Resume a paused automation. A report goes back on its schedule; the pause record is cleared.",
       })
-      .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope }, project) => ({
+      .withMiddlewareContext(projectRequestContext, automationRestCredential)
+      .handle(async ({ app, input, scope }, project, credential) => ({
         status: 200 as const,
         body: automationWire({
           app,
@@ -292,6 +348,7 @@ export function createAutomationRest(): Readonly<{
             triggerId: input.triggerId,
             projectId: scope.id,
             active: true,
+            saver: { credential },
           }),
         }),
       }))
@@ -307,8 +364,8 @@ export function createAutomationRest(): Readonly<{
         tags: ["Triggers"],
         description: "Pause an automation. A report stops claiming its schedule.",
       })
-      .withMiddlewareContext(projectRequestContext)
-      .handle(async ({ app, input, scope }, project) => ({
+      .withMiddlewareContext(projectRequestContext, automationRestCredential)
+      .handle(async ({ app, input, scope }, project, credential) => ({
         status: 200 as const,
         body: automationWire({
           app,
@@ -317,6 +374,7 @@ export function createAutomationRest(): Readonly<{
             triggerId: input.triggerId,
             projectId: scope.id,
             active: false,
+            saver: { credential },
           }),
         }),
       }))
@@ -347,11 +405,10 @@ export function createAutomationRest(): Readonly<{
         };
       })
 
-      // Destruction deliberately stays at `:manage`.
       .delete("/:triggerId", "deleteApiTriggersById")
       .withAudit("automation.deleteById")
       .withParams(automationRestIdParamsSchema)
-      .withPermission("triggers:manage")
+      .withPermission("triggers:delete")
       .withConfirmation(automationConfirmation({ action: "delete" }))
       .responds({ 200: automationRestDeletedSchema, 404: badRequestSchema })
       .withDocs({ tags: ["Triggers"], description: "Delete (soft-delete) a trigger" })

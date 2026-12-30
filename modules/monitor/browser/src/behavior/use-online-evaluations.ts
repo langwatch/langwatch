@@ -1,7 +1,9 @@
 import { isLegacyOnlineEvaluationWorkbenchState } from "@langwatch/experiment-contract";
-import { useMemo } from "react";
 
+import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useModelNotices } from "./use-model-notices.ts";
+import { usePiiStatusTerms } from "./use-pii-check-terms.ts";
 
 /** The project's online evaluations, their seven-day performance and the legacy workbenches. */
 export function useOnlineEvaluations({
@@ -22,6 +24,8 @@ export function useOnlineEvaluations({
     { enabled: !!projectId },
   );
 
+  const terms = usePiiStatusTerms({ projectId, monitors: monitors.data });
+
   const performance = monitorApi.evaluations.getMonitorPerformanceForProject.useQuery(
     { projectId: projectId ?? "", timeZone: timeZone },
     {
@@ -36,24 +40,20 @@ export function useOnlineEvaluations({
     },
   );
 
-  const performanceByMonitor = useMemo(
-    () => new Map(performance.data?.map((item) => [item.monitorId, item] as const) ?? []),
-    [performance.data],
+  const modelNotices = useModelNotices({ projectId, monitors: monitors.data });
+
+  const performanceByMonitor = new Map(
+    performance.data?.map((item) => [item.monitorId, item] as const) ?? [],
   );
 
-  const experimentSlugs = useMemo(
-    () =>
-      new Map(
-        (experiments.data ?? [])
-          .filter((experiment) => isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState))
-          .map((experiment) => [experiment.id, experiment.slug] as const),
-      ),
-    [experiments.data],
+  const experimentSlugs = new Map(
+    (experiments.data ?? [])
+      .filter((experiment) => isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState))
+      .map((experiment) => [experiment.id, experiment.slug] as const),
   );
 
-  const monitorById = useMemo(
-    () => new Map((monitors.data ?? []).map((monitor) => [monitor.id, monitor] as const)),
-    [monitors.data],
+  const monitorById = new Map(
+    (monitors.data ?? []).map((monitor) => [monitor.id, monitor] as const),
   );
 
   const rows =
@@ -62,7 +62,12 @@ export function useOnlineEvaluations({
       name: monitor.name,
       checkType: monitor.checkType,
       enabled: monitor.enabled,
+      autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
+      autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
       executionMode: monitor.executionMode,
+      piiStatus: piiStatusOf({ ...monitor, terms }),
+      createdByName: monitor.createdBy?.name ?? null,
+      modelNotice: modelNotices.get(monitor.id),
       performance: performanceByMonitor.get(monitor.id),
       hasPerformanceError: performance.isError,
     })) ?? [];

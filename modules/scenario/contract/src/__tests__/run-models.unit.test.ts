@@ -3,13 +3,14 @@
  * Model resolution chain for runs.
  */
 
-import { findAliasTarget } from "@langwatch/model-provider-contract";
+import { findAliasTarget, findFeatureByKey } from "@langwatch/model-provider-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   JUDGE_MODEL_FEATURE_KEY,
   resolveRunModels,
   SIMULATOR_MODEL_FEATURE_KEY,
+  withPlanModels,
   withResolvedModels,
 } from "../features/run/run-models.ts";
 
@@ -66,6 +67,22 @@ describe("the models a run resolves", () => {
         simulatorModel: `default-for/${SIMULATOR_MODEL_FEATURE_KEY}`,
         judgeModel: `default-for/${JUDGE_MODEL_FEATURE_KEY}`,
       });
+    });
+  });
+
+  describe("when the project's Judge column is set", () => {
+    /** @scenario "A scenario run judges with the Judge model" */
+    it("judges with the model the Judge role's feature resolves", async () => {
+      const resolveFeatureModel = vi.fn(async (featureKey: string) =>
+        findFeatureByKey(featureKey)[0]?.role === "JUDGE"
+          ? "anthropic/judge-pick"
+          : "openai/default",
+      );
+
+      const models = await resolveRunModels({ plan: {}, scenario: {}, resolveFeatureModel });
+
+      expect(models.judgeModel).toBe("anthropic/judge-pick");
+      expect(models.simulatorModel).toBe("openai/default");
     });
   });
 
@@ -134,6 +151,22 @@ describe("the resolved-model entries of the reserved namespace", () => {
   describe("when no model resolved", () => {
     it("writes nothing at all", () => {
       expect(withResolvedModels(undefined)).toEqual({});
+    });
+  });
+});
+
+describe("the plan-pick entries of the reserved namespace", () => {
+  describe("when a launch names its simulator and judge models", () => {
+    it("records both", () => {
+      expect(
+        withPlanModels({ simulatorModel: "openai/gpt-6-luna", judgeModel: "openai/gpt-6-luna" }),
+      ).toEqual({ simulatorModel: "openai/gpt-6-luna", judgeModel: "openai/gpt-6-luna" });
+    });
+  });
+
+  describe("when a plan names none", () => {
+    it("records nothing, so the run reads as one with no plan pick", () => {
+      expect(withPlanModels({ simulatorModel: null, judgeModel: undefined })).toEqual({});
     });
   });
 });

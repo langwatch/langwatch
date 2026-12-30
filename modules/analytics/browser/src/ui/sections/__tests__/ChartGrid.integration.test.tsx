@@ -3,12 +3,14 @@
  * Cards move by header, resize by corner, snapped to whole cells; gestures
  * fire mousedown on the handle, mousemove/mouseup on document.
  * @see specs/analytics/chart-grid-resize.feature
+ * @see modules/analytics/specs/dashboard-narrow-screens.feature
  */
 
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, fireEvent } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { useChartGridStacked } from "../../../behavior/chart-grid-stacked.ts";
 import type { ChartGridPlacement } from "../../../model/chart-grid.ts";
 import { CHART_GRID_DRAG_HANDLE_CLASS, ChartGrid } from "../chart-grid";
 
@@ -36,8 +38,9 @@ const place = ({
 });
 
 function Card({ id, withIframe = false }: { id: string; withIframe?: boolean }) {
+  const stacked = useChartGridStacked();
   return (
-    <div data-testid={`card-${id}`} style={{ height: "100%" }}>
+    <div data-testid={`card-${id}`} data-stacked={String(stacked)} style={{ height: "100%" }}>
       <div className={CHART_GRID_DRAG_HANDLE_CLASS} data-testid={`handle-${id}`}>
         {id}
       </div>
@@ -49,20 +52,24 @@ function Card({ id, withIframe = false }: { id: string; withIframe?: boolean }) 
 function mount({
   placements,
   withIframe = false,
+  width = GRID_WIDTH_PX,
 }: {
   placements: ChartGridPlacement[];
   withIframe?: boolean;
+  width?: number;
 }) {
   const onPlacementsCommit = vi.fn<(placements: ChartGridPlacement[]) => void>();
-  const view = renderWithDesignSystem(
+  const grid = (gridWidth: number) => (
     <ChartGrid
       placements={placements}
       onPlacementsCommit={onPlacementsCommit}
-      width={GRID_WIDTH_PX}
+      width={gridWidth}
       renderCard={({ graphId }) => <Card id={graphId} withIframe={withIframe} />}
-    />,
+    />
   );
-  return { ...view, onPlacementsCommit };
+  const view = renderWithDesignSystem(grid(width));
+  const setWidth = (next: number) => view.rerender(grid(next));
+  return { ...view, onPlacementsCommit, setWidth };
 }
 
 const gridItemOf = (element: HTMLElement): HTMLElement => {
@@ -87,11 +94,14 @@ function drag({
   dx,
   dy,
   steps = 1,
+  beforeRelease,
 }: {
   target: HTMLElement;
   dx: number;
   dy: number;
   steps?: number;
+  /** Runs with the pointer still held, as when the window is resized mid-gesture. */
+  beforeRelease?: () => void;
 }) {
   const start = { clientX: 400, clientY: 300 };
   fireEvent.mouseDown(target, { ...start, button: 0 });
@@ -101,6 +111,7 @@ function drag({
       clientY: start.clientY + (dy * step) / steps,
     });
   }
+  beforeRelease?.();
   fireEvent.mouseUp(document, {
     clientX: start.clientX + dx,
     clientY: start.clientY + dy,
@@ -413,6 +424,121 @@ describe("chart-grid", () => {
         drag({ target: getByTestId("handle-a"), dx: 4, dy: 0 });
 
         expect(onPlacementsCommit).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe("given two cards side by side above a full-width card", () => {
+    const sideBySide = [
+      place({ graphId: "left", gridColumn: 0, gridRow: 0, colSpan: 4, rowSpan: 3 }),
+      place({ graphId: "right", gridColumn: 4, gridRow: 0, colSpan: 4, rowSpan: 3 }),
+      place({ graphId: "below", gridColumn: 0, gridRow: 3, colSpan: 8, rowSpan: 2 }),
+    ];
+
+    describe("when the grid is phone-width", () => {
+      const PHONE_PX = 390;
+
+      /** @scenario "A narrow grid shows one column and saves nothing" */
+      it("stacks every card full width in reading order and commits no move or resize", () => {
+        const { getByTestId, onPlacementsCommit } = mount({
+          placements: sideBySide,
+          width: PHONE_PX,
+        });
+        const rowsDown = (rows: number) => rows * (ROW_PX + GAP_PX);
+
+        const expected = [
+          { graphId: "left", top: 0, rowSpan: 3 },
+          { graphId: "right", top: rowsDown(3), rowSpan: 3 },
+          { graphId: "below", top: rowsDown(6), rowSpan: 2 },
+        ];
+        for (const { graphId, top, rowSpan } of expected) {
+          const item = gridItemOf(getByTestId(`card-${graphId}`));
+          expect(item.style.width, graphId).toBe(`${PHONE_PX}px`);
+          expect(item.style.height, graphId).toBe(`${cardHeightPx(rowSpan)}px`);
+          expect(item.style.transform, graphId).toBe(`translate(0px,${top}px)`);
+        }
+
+        drag({ target: getByTestId("handle-left"), dx: 0, dy: rowsDown(6), steps: 8 });
+        drag({ target: resizeHandleOf(gridItemOf(getByTestId("card-right"))), dx: 0, dy: 200 });
+
+        expect(onPlacementsCommit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the grid is desktop-width", () => {
+      const DESKTOP_PX = 1440;
+      /** (1440 - 7 * 16) / 8 */
+      const DESKTOP_COLUMN_PX = 166;
+
+      /** @scenario "A wide grid renders exactly as before" */
+      it("renders each card at its stored column, row, width and height, resizable", () => {
+        const { getByTestId } = mount({ placements: sideBySide, width: DESKTOP_PX });
+        const widthOf = (colSpan: number) => colSpan * DESKTOP_COLUMN_PX + (colSpan - 1) * GAP_PX;
+
+        const right = gridItemOf(getByTestId("card-right"));
+        expect(right.style.width).toBe(`${widthOf(4)}px`);
+        expect(right.style.transform).toBe(`translate(${4 * (DESKTOP_COLUMN_PX + GAP_PX)}px,0px)`);
+
+        const below = gridItemOf(getByTestId("card-below"));
+        expect(below.style.width).toBe(`${widthOf(8)}px`);
+        expect(below.style.height).toBe(`${cardHeightPx(2)}px`);
+        expect(below.style.transform).toBe(`translate(0px,${3 * (ROW_PX + GAP_PX)}px)`);
+
+        expect(resizeHandleOf(gridItemOf(getByTestId("card-left")))).toBeInstanceOf(HTMLElement);
+      });
+    });
+
+    describe("when a gesture starts wide and the grid narrows before release", () => {
+      /** @scenario "A narrow grid shows one column and saves nothing" */
+      it("saves no placement, so the stacked column never overwrites the desktop layout", () => {
+        const { getByTestId, onPlacementsCommit, setWidth } = mount({
+          placements: sideBySide,
+          width: GRID_WIDTH_PX,
+        });
+
+        drag({
+          target: getByTestId("handle-left"),
+          dx: 0,
+          dy: 6 * (ROW_PX + GAP_PX),
+          steps: 8,
+          beforeRelease: () => setWidth(390),
+        });
+        drag({
+          target: resizeHandleOf(gridItemOf(getByTestId("card-right"))),
+          dx: 0,
+          dy: 200,
+          beforeRelease: () => setWidth(390),
+        });
+
+        expect(onPlacementsCommit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the grid is phone-width or desktop-width", () => {
+      /** @scenario "The grid tells each card's frame whether it is stacked" */
+      it.each([
+        [390, "true"],
+        [1440, "false"],
+      ])("at %ipx tells every card it is stacked: %s", (width, stacked) => {
+        const { getByTestId } = mount({ placements: sideBySide, width });
+
+        for (const graphId of ["left", "right", "below"]) {
+          expect(getByTestId(`card-${graphId}`).dataset.stacked, graphId).toBe(stacked);
+        }
+      });
+    });
+
+    describe("when a gesture starts and ends wide", () => {
+      /** @scenario "A wide grid renders exactly as before" */
+      it("saves the new placement", () => {
+        const { getByTestId, onPlacementsCommit } = mount({
+          placements: sideBySide,
+          width: GRID_WIDTH_PX,
+        });
+
+        drag({ target: getByTestId("handle-left"), dx: 0, dy: 6 * (ROW_PX + GAP_PX), steps: 8 });
+
+        expect(onPlacementsCommit).toHaveBeenCalledTimes(1);
       });
     });
   });

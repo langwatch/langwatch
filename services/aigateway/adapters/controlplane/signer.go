@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -86,10 +87,47 @@ func (s *Signer) Sign(req *http.Request, body []byte) {
 
 	req.Header.Set("X-LangWatch-Gateway-Timestamp", string(ts))
 	req.Header.Set("X-LangWatch-Gateway-Signature", string(buf.hexSig[:]))
+	// v2 rides beside v1 until every control plane checks it (ADR-224 decision 9).
+	nonce := newNonce()
+	req.Header.Set("X-LangWatch-Gateway-Nonce", nonce)
+	req.Header.Set("X-LangWatch-Gateway-Signature-V2",
+		signatureV2(s.secret, signedCallV2{
+			method: req.Method, path: req.URL.Path, rawQuery: req.URL.RawQuery,
+			ts: string(ts), nonce: nonce, body: body,
+		}))
 	if s.nodeID != "" {
 		req.Header.Set("X-LangWatch-Gateway-Node", s.nodeID)
 	}
 
 	s.macPool.Put(mac)
 	sigBufPool.Put(buf)
+}
+
+// signedCallV2 is what a v2 signature covers.
+type signedCallV2 struct {
+	method, path, rawQuery, ts, nonce string
+	body                              []byte
+}
+
+// signatureV2 is hex(HMAC-SHA256) over "v2", method, path, raw query,
+// timestamp, nonce and hex(sha256(body)), each on its own line (ADR-224
+// decision 8; the control plane checks it in gateway-internal-identity).
+func signatureV2(secret []byte, call signedCallV2) string {
+	bodyHash := sha256.Sum256(call.body)
+	mac := hmac.New(sha256.New, secret)
+	parts := []string{"v2", call.method, call.path, call.rawQuery, call.ts, call.nonce, hex.EncodeToString(bodyHash[:])}
+	for i, part := range parts {
+		if i > 0 {
+			mac.Write([]byte{'\n'})
+		}
+		mac.Write([]byte(part))
+	}
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// newNonce is 128 random bits, hex: the one-time value a v2 signature covers.
+func newNonce() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }

@@ -89,7 +89,10 @@ type ExperimentServiceOptions = {
   /** Refuses by name where the runtime composes no Eventing pipeline. */
   execution?: ExperimentExecution;
   slugify: (value: string) => string;
+  /** Disambiguates a draft name or an archived slug; never a row's own id. */
   newId: () => string;
+  /** Names the row of a workbench saved without an id. */
+  newExperimentId?: () => string;
   now?: () => Instant;
   references: ExperimentWorkbenchReferenceServices;
   /** Drops workbench update notices where no live update transport is composed. */
@@ -128,7 +131,7 @@ export class ExperimentService {
     });
     this.workbench = ExperimentWorkbenchService.create({
       repository: options.repository,
-      newId: options.newId,
+      newId: options.newExperimentId ?? options.newId,
       updates: this.updates,
       slugs: this.slugs,
       references: this.workbenchReferences,
@@ -217,6 +220,10 @@ export class ExperimentService {
     return (await this.findById(input)) !== null;
   }
 
+  async touch(input: ExperimentLookup): Promise<void> {
+    await this.options.repository.touch(input);
+  }
+
   async save(input: SaveExperimentInput): Promise<Experiment> {
     const command = saveExperimentInputSchema.parse(input);
     const state = await this.options.repository.findRowState(command);
@@ -224,14 +231,7 @@ export class ExperimentService {
       throw new ExperimentNotFoundError(command.id);
     }
 
-    const slug =
-      command.slugMode === "preserve-existing" && state
-        ? state.slug
-        : await this.slugs.generateUnique({
-            baseSlug: command.requestedSlug,
-            projectId: command.projectId,
-            excludeExperimentId: state ? command.id : undefined,
-          });
+    const slug = await this.slugs.forSave({ command, currentSlug: state?.slug });
 
     try {
       return await this.options.repository.saveActive({ ...command, slug });
@@ -240,7 +240,7 @@ export class ExperimentService {
         throw new ExperimentNotFoundError(command.id, { reasons: [error] });
       }
 
-      if (!isPostgresUniqueConflict(error)) {
+      if (!isPostgresUniqueConflict(error) || command.slugMode === "exact") {
         throw error;
       }
 

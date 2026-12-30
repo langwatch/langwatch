@@ -25,6 +25,7 @@ import {
 } from "../rules/better-auth-storage-rows.rules.ts";
 import type { IdentityAccountRow, IdentityAccounts } from "../rules/identity-storage.rules.ts";
 import type { IdentityUserGate } from "../rules/identity-user-gate.rules.ts";
+import { withoutOAuthTokens } from "../rules/oauth-token-storage.rules.ts";
 import { BetterAuthAccountBranchService } from "./better-auth-account-branch.service.ts";
 import type { BetterAuthUserBranchService } from "./better-auth-user-branch.service.ts";
 
@@ -83,8 +84,11 @@ export class BetterAuthIdentityRoutingService {
   private readonly routesToIdentity: IdentityUserGate = (input) =>
     this.deps.isUserOnIdentityWrites(input);
 
-  private readonly toCanonicalKeys = (model: string, data: Row): Row =>
-    canonicalKeysOf({ naming: this.naming, model, data });
+  /** Every write passes here, so an `account` write never stores a provider token. */
+  private readonly toCanonicalKeys = (model: string, data: Row): Row => {
+    const canonical = canonicalKeysOf({ naming: this.naming, model, data });
+    return this.modelOf(model) === "account" ? withoutOAuthTokens(canonical) : canonical;
+  };
 
   private readonly toStorageKeys = (model: string, row: Row): Row =>
     storageKeysOf({ naming: this.naming, model, row });

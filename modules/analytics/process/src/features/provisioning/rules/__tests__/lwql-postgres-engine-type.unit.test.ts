@@ -73,7 +73,11 @@ describe("given the shipped Postgres-backed views", () => {
   });
 
   describe("when their PostgreSQL-engine table statements are built", () => {
-    const statements = postgresViews.engineTableStatements({ names: NAMES, collection: "pg" });
+    const statements = postgresViews.engineTableStatements({
+      names: NAMES,
+      collection: "pg",
+      schema: "public",
+    });
     const byTable = new Map(
       POSTGRES_VIEWS.map((view, index) => [
         view.sourceTable,
@@ -106,6 +110,8 @@ describe("given the shipped Postgres-backed views", () => {
         sourceDatabase: NAMES.database,
         view,
         dedup: SHIPPED_LWQL_DEDUP,
+        // A removed trace's id is blanked on top of this: langwatch-ql-removed-traces.unit.test.ts
+        traceRemovalsGranted: false,
       });
 
     /** @scenario "The view still shows millisecond dates" */

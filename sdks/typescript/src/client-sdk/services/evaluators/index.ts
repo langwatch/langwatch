@@ -5,5 +5,10 @@ export type {
   CreateEvaluatorBody,
   UpdateEvaluatorBody,
   DeleteEvaluatorResponse,
+  EvaluatorTemplate,
+  EvaluatorVersionSelector,
+  EvaluatorVersionsResponse,
+  EvaluatorLabelResponse,
+  EvaluatorRestoreResponse,
 } from "./types";
 export { EvaluatorsApiError } from "./errors";

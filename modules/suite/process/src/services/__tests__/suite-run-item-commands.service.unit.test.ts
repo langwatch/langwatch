@@ -1,6 +1,8 @@
 import type {
+  CancelSuiteRunCommandData,
   CompleteSuiteRunItemCommandData,
   RecordSuiteRunItemStartedCommandData,
+  RecordSuiteRunItemTeardownCommandData,
   RegradeSuiteRunItemCommandData,
   StartSuiteRunCommandData,
 } from "@langwatch/suite-contract";
@@ -13,11 +15,15 @@ function recordingSenders() {
   const started: RecordSuiteRunItemStartedCommandData[] = [];
   const completed: CompleteSuiteRunItemCommandData[] = [];
   const regraded: RegradeSuiteRunItemCommandData[] = [];
+  const tornDown: RecordSuiteRunItemTeardownCommandData[] = [];
+  const cancelled: CancelSuiteRunCommandData[] = [];
   return {
     runs,
     started,
     completed,
     regraded,
+    tornDown,
+    cancelled,
     senders: {
       startSuiteRun: {
         send: async (payload: StartSuiteRunCommandData) => {
@@ -37,6 +43,16 @@ function recordingSenders() {
       regradeSuiteRunItem: {
         send: async (payload: RegradeSuiteRunItemCommandData) => {
           regraded.push(payload);
+        },
+      },
+      recordSuiteRunItemTeardown: {
+        send: async (payload: RecordSuiteRunItemTeardownCommandData) => {
+          tornDown.push(payload);
+        },
+      },
+      cancelSuiteRun: {
+        send: async (payload: CancelSuiteRunCommandData) => {
+          cancelled.push(payload);
         },
       },
     },
@@ -128,6 +144,24 @@ describe("SuiteRunItemCommandsService", () => {
         await service.regradeSuiteRunItem(itemRegraded);
 
         expect(recording.regraded).toEqual([itemRegraded]);
+        expect(recording.completed).toEqual([]);
+      });
+    });
+    describe("when the suite run is stopped", () => {
+      /** @scenario "Stopping the suite run between runs queues nothing further" */
+      it("sends cancelSuiteRun naming the suite run", async () => {
+        const recording = recordingSenders();
+        const service = SuiteRunItemCommandsService.create();
+        service.connect(recording.senders);
+        const cancel: CancelSuiteRunCommandData = {
+          tenantId: "project-1",
+          batchRunId: "batch-1",
+          occurredAt: 1_790_000_000_000,
+        };
+
+        await service.cancelSuiteRun(cancel);
+
+        expect(recording.cancelled).toEqual([cancel]);
         expect(recording.completed).toEqual([]);
       });
     });

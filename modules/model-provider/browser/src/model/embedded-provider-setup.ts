@@ -16,6 +16,7 @@ const PROVIDER_DOCS: Record<string, string> = {
   xai: "https://x.ai/",
   vertex_ai: "https://cloud.google.com/vertex-ai",
   cerebras: "https://cerebras.ai/",
+  mistral: "https://docs.mistral.ai/",
 };
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -35,7 +36,7 @@ const PROVIDERS_WITH_WELL_KNOWN_MODELS = new Set([
   "xai",
 ]);
 
-export const LANGWATCH_INTRODUCTION_DOCS = "https://docs.langwatch.ai/introduction";
+export const LANGWATCH_INTRODUCTION_DOCS = "https://langwatch.ai/docs/introduction";
 
 export function findProviderDocsUrl(providerKey: string): string | undefined {
   return PROVIDER_DOCS[providerKey];

@@ -201,7 +201,8 @@ type responsesUsagePayload struct {
 	OutputTokens       int `json:"output_tokens"`
 	TotalTokens        int `json:"total_tokens"`
 	InputTokensDetails struct {
-		CachedTokens int `json:"cached_tokens"`
+		CachedTokens     int `json:"cached_tokens"`
+		CacheWriteTokens int `json:"cache_write_tokens"`
 	} `json:"input_tokens_details"`
 	OutputTokensDetails struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
@@ -241,17 +242,17 @@ func recordResponsesResult(span *langwatch.Span, resp responsesResponse, capture
 // fields nil (unrecorded) when the wire value is absent / zero.
 //
 // InputTokens carries the NON-CACHED input only. The Responses API reports
-// input_tokens_details.cached_tokens as a subset of input_tokens, whereas
-// LangWatch costs the buckets additively (input at the input rate plus
-// cache-read at the cache-read rate), so the cached portion is subtracted out
-// here. That yields the same exclusive split Anthropic and Bedrock report
+// input_tokens_details.cached_tokens and cache_write_tokens as disjoint subsets
+// of input_tokens, whereas LangWatch costs the buckets additively (each at its
+// own rate), so both are subtracted out here. That yields the same exclusive split Anthropic and Bedrock report
 // natively. Reporting input_tokens as-is would bill the cached tokens twice.
 // TotalTokens is left as the provider's reported total.
 func (u responsesUsagePayload) toGenAIUsage() langwatch.GenAIUsage {
 	usage := langwatch.GenAIUsage{}
 	// Clamped at zero: a provider reporting cached > input is bad data, and the
 	// field stays nil rather than going negative.
-	if nonCached := u.InputTokens - u.InputTokensDetails.CachedTokens; nonCached > 0 {
+	details := u.InputTokensDetails
+	if nonCached := u.InputTokens - details.CachedTokens - details.CacheWriteTokens; nonCached > 0 {
 		usage.InputTokens = langwatch.Int(nonCached)
 	}
 	if u.OutputTokens > 0 {
@@ -260,8 +261,11 @@ func (u responsesUsagePayload) toGenAIUsage() langwatch.GenAIUsage {
 	if u.TotalTokens > 0 {
 		usage.TotalTokens = langwatch.Int(u.TotalTokens)
 	}
-	if u.InputTokensDetails.CachedTokens > 0 {
-		usage.CachedInputTokens = langwatch.Int(u.InputTokensDetails.CachedTokens)
+	if details.CachedTokens > 0 {
+		usage.CachedInputTokens = langwatch.Int(details.CachedTokens)
+	}
+	if details.CacheWriteTokens > 0 {
+		usage.CacheCreationInputTokens = langwatch.Int(details.CacheWriteTokens)
 	}
 	if u.OutputTokensDetails.ReasoningTokens > 0 {
 		usage.ReasoningTokens = langwatch.Int(u.OutputTokensDetails.ReasoningTokens)

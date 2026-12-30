@@ -7,9 +7,11 @@ import { ResultAtomsClickHouseRepository } from "../clickhouse/clickhouse.result
 import { RunConfigurationsClickHouseRepository } from "../clickhouse/clickhouse.run-configurations.repository.ts";
 import { ClickHouseScenarioSession } from "../clickhouse/clickhouse.scenario-session.store.ts";
 import { ClickHouseSimulationSession } from "../clickhouse/clickhouse.simulation-session.store.ts";
+import { ClickHouseSimulationStoredErrorRepository } from "../clickhouse/clickhouse.simulation-stored-error.repository.ts";
 import { ClickHouseStalledSimulationRunRepository } from "../clickhouse/clickhouse.stalled-simulation-run.repository.ts";
 import { SimulationClickHouseRepository } from "../clickhouse/simulation-clickhouse.repository.ts";
 import { PostgresScenarioRepositories } from "../prisma/prisma.scenario.repositories.ts";
+import { RedisScenarioBatchStopRepository } from "../redis/redis.scenario-batch-stop.repository.ts";
 import { RedisScenarioCancellationRepository } from "../redis/redis.scenario-cancellation.repository.ts";
 import { RedisScenarioRateLimitRepository } from "../redis/redis.scenario-rate-limit.repository.ts";
 import { RedisScenarioTabStoreRepository } from "../redis/redis.scenario-tab-store.repository.ts";
@@ -45,15 +47,21 @@ export class LiveScenarioRepositories {
       ...PostgresScenarioRepositories.create({ prisma, encryption }),
       simulationRunProcessing: RedisSimulationRunProcessingRepository.create({ clickhouse, redis }),
       stalledRuns: ClickHouseStalledSimulationRunRepository.create(clickhouse),
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+        client: clickhouse,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
+      }),
       tabs: RedisScenarioTabStoreRepository.create(redis),
       resultAtoms: ResultAtomsClickHouseRepository.create(sessions),
       runConfigurations: RunConfigurationsClickHouseRepository.create(sessions),
       voiceNonces: RedisVoiceNonceRepository.create(redis),
       simulations: SimulationClickHouseRepository.create(
         ClickHouseScenarioSession.resolverOver(clickhouse),
+        clickhouse,
       ),
       rateLimits: RedisScenarioRateLimitRepository.create(rateLimiter),
       cancellations: RedisScenarioCancellationRepository.create(redis),
+      batchStops: RedisScenarioBatchStopRepository.create(redis),
     };
   }
 }

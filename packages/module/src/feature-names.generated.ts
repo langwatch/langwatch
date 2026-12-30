@@ -1,5 +1,6 @@
 /** Generated from modules/catalogue.json. Do not edit by hand. */
 export const FEATURE_NAMES = [
+  "account-suspension",
   "agent",
   "analytics",
   "annotation",
@@ -47,6 +48,7 @@ export const FEATURE_NAMES = [
   "secret",
   "share",
   "slack",
+  "staff-access",
   "stored-object",
   "suite",
   "topic",

@@ -20,6 +20,7 @@ import {
   SuiteNotFoundError,
   runPlanWireSchema,
   type RunPlanWire,
+  type ShadowedEvaluator,
   type SuiteRunResult,
   runPlanIdParamsSchema,
   runPlanListQuerySchema,
@@ -42,7 +43,12 @@ type ProjectContext = z.output<typeof projectRequestContext.schema>;
 
 /** What every run of this family answers with. */
 function runWire(params: {
-  result: SuiteRunResult & { suiteId?: string; planName?: string; created?: boolean };
+  result: SuiteRunResult & {
+    suiteId?: string;
+    planName?: string;
+    created?: boolean;
+    shadowedEvaluators: ShadowedEvaluator[];
+  };
   plan: RunPlanWire;
 }): z.infer<typeof runPlanRunResultSchema> {
   const { result, plan } = params;
@@ -58,6 +64,7 @@ function runWire(params: {
     planName: result.planName ?? plan.name,
     created: result.created ?? false,
     platformUrl: plan.platformUrl,
+    shadowedEvaluators: result.shadowedEvaluators,
   };
 }
 
@@ -83,6 +90,7 @@ async function runConfiguration(params: {
     idempotencyKey: input.idempotencyKey ?? `api-${generate("suite").toString()}`,
     ...(input.parameters !== undefined && { parameters: input.parameters }),
     ...(input.note !== undefined && { note: input.note }),
+    ...(input.maxParallel !== undefined && { maxParallel: input.maxParallel }),
     ...(actor !== undefined && { actor }),
   });
   const plan = await app.getRunPlan({
@@ -122,6 +130,7 @@ async function rerunStoredPlan(params: {
     idempotencyKey: input.idempotencyKey ?? `api-${generate("suite").toString()}`,
     ...(input.parameters !== undefined && { parameters: input.parameters }),
     ...(input.note !== undefined && { note: input.note }),
+    ...(input.maxParallel !== undefined && { maxParallel: input.maxParallel }),
     ...(actor !== undefined && { actor }),
   });
 
@@ -177,6 +186,8 @@ export function createRunPlansRest(): Readonly<{
     )
 
     .post("/run", "runRunPlan")
+    .spends()
+    .runsCode()
     .keepsRecords()
     .withInput(runPlanRunInputSchema)
     .withPermission("scenarios:create")
@@ -215,6 +226,8 @@ export function createRunPlansRest(): Readonly<{
     )
 
     .post("/:id/run", "rerunRunPlan")
+    .spends()
+    .runsCode()
     .keepsRecords()
     .withParams(runPlanIdParamsSchema)
     .withInput(rerunInputSchema)

@@ -14,6 +14,7 @@ const seed = (overrides: Partial<SeededDraft> = {}): SeededDraft => ({
   text: "Write a short report",
   about: boardA,
   contextIds: ["board-a"],
+  epoch: 0,
   shown: false,
   ...overrides,
 });

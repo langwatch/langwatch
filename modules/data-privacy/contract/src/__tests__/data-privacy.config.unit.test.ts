@@ -1,7 +1,11 @@
 import { parseProcessConfig } from "@langwatch/config";
 import { describe, expect, it } from "vitest";
 
-import { dataPrivacyConfig, isGoogleDlpDisabled } from "../data-privacy.config.ts";
+import {
+  dataPrivacyConfig,
+  isGoogleDlpDisabled,
+  presidioChannelSettingsOf,
+} from "../data-privacy.config.ts";
 
 const read = (source: Record<string, string | undefined>) =>
   parseProcessConfig({
@@ -37,6 +41,27 @@ describe("data privacy server configuration", () => {
     });
   });
 
+  describe("given a langevals and what the deployment says of its Presidio", () => {
+    /** @scenario "Presidio counts as not set up when LANGWATCH_ENABLE_PRESIDIO is an off word" */
+    it.each([
+      ["false", false],
+      ["0", false],
+      ["No", false],
+      [" OFF ", false],
+      [undefined, true],
+      ["", true],
+      ["true", true],
+      ["1", true],
+    ])("reads %s as set up: %s", (value, isSetUp) => {
+      const endpoint = "http://langevals:5562";
+      const config = read({ LANGEVALS_ENDPOINT: endpoint, LANGWATCH_ENABLE_PRESIDIO: value });
+
+      expect(presidioChannelSettingsOf({ config })).toEqual({
+        endpoint: isSetUp ? endpoint : undefined,
+      });
+    });
+  });
+
   describe("given no privacy variable is set", () => {
     /** @scenario "The four privacy variables are read the way the application reads them" */
     it("leaves redaction on and carries each variable as the deployment wrote it", () => {
@@ -44,6 +69,20 @@ describe("data privacy server configuration", () => {
       expect(read({ LANGWATCH_DATA_PRIVACY_ENFORCEMENT: "off" }).enforcement).toBe("off");
       expect(read({ LANGWATCH_DISABLE_GOOGLE_DLP: "true" }).googleDlpDisabled).toBe("true");
       expect(read({}).googleDlpDisabled).toBeUndefined();
+    });
+  });
+
+  describe("given the PII redaction model settings", () => {
+    /** @scenario "A deployment that names no model behaves exactly as today" */
+    it("carries the one setting as written, an ARN or an address, and leaves it unset by default", () => {
+      const arn = "arn:aws:lambda:eu-central-1:123456789012:function:pii-model:live";
+
+      expect(read({ PII_REDACTION_MODEL_ENDPOINT: arn }).piiRedactionModelEndpoint).toBe(arn);
+      expect(
+        read({ PII_REDACTION_MODEL_ENDPOINT: "http://pii-redaction-model:8080" })
+          .piiRedactionModelEndpoint,
+      ).toBe("http://pii-redaction-model:8080");
+      expect(read({}).piiRedactionModelEndpoint).toBeUndefined();
     });
   });
 

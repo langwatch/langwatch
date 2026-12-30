@@ -9,8 +9,14 @@ import {
   SeriesPercentageUnsupportedError,
   type AnalyticsSeries,
 } from "@langwatch/analytics-contract";
-import { tenantScope, tenantSet } from "@langwatch/clickhouse-client";
-import { MAX_PROCESSED_SPANS } from "@langwatch/trace-contract";
+import { tenantScope, tenantSet, withoutRemovedTraces } from "@langwatch/clickhouse-client";
+import {
+  latestTraceVersionOnly,
+  MAX_PROCESSED_SPANS,
+  type SpanAnalyticsFloor,
+  type SpanAnalyticsSource,
+  spanAnalyticsSourceOf,
+} from "@langwatch/trace-contract";
 
 import { snakeCase } from "../../rules/string-casing.rules.ts";
 import {
@@ -19,8 +25,10 @@ import {
   extractReferencedEvaluationColumns,
   extractReferencedSpanColumns,
   extractReferencedTraceColumns,
+  JOINED_SPAN_ATTRIBUTES,
   narrowMapColumnProjection,
   narrowSpanAttributesColumns,
+  spanAnalyticsJoinParams,
   spanAttributesNarrowProjection,
   TRACE_ANALYTICS_COLUMNS,
   TRACE_IDENTITY_COLUMNS,
@@ -31,6 +39,7 @@ import {
   translateAllFilters,
 } from "./clickhouse.filter-translator.mapper.ts";
 import {
+  latestVersionKey,
   latestVersionSubquery,
   parseLatestVersionColumn,
 } from "./clickhouse.latest-version-dedup.mapper.ts";
@@ -109,6 +118,30 @@ const SPAN_TIME_FILTER_BOTH_PERIODS =
 const SPAN_TIME_FILTER_START_END =
   "AND StartTime >= {startDate:DateTime64(3)} - INTERVAL 2 DAY " +
   "AND StartTime < {endDate:DateTime64(3)} + INTERVAL 2 DAY";
+/** The 2-day cushion of the StartTime bounds above. */
+const SPAN_TIME_CUSHION_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** Where a span type is read for a StartTime bound opening at `boundStart`, minus the cushion. */
+function spanAnalyticsFor({
+  floor,
+  boundStart,
+}: {
+  floor: SpanAnalyticsFloor | null | undefined;
+  boundStart: Date;
+}): SpanAnalyticsSource {
+  return spanAnalyticsSourceOf({
+    floor,
+    windowStartMs: new Date(boundStart).getTime() - SPAN_TIME_CUSHION_MS,
+  });
+}
+
+/** The source a timeseries reads its span types from, for its both-periods span bound. */
+function timeseriesSpanAnalytics(input: TimeseriesQueryInput): SpanAnalyticsSource {
+  return spanAnalyticsFor({
+    floor: input.spanAnalyticsFloor,
+    boundStart: input.previousPeriodStartDate,
+  });
+}
 
 // Partition-pruning bounds for the evaluation_runs JOIN subquery (OccurredAt doesn't prune
 // there since it partitions on ScheduledAt/UpdatedAt). Lower bounds only, on both columns —
@@ -120,9 +153,9 @@ const EVAL_TIME_FILTER_BOTH_PERIODS =
   "AND evaluation_runs.UpdatedAt >= {previousStart:DateTime64(3)} - INTERVAL 7 DAY";
 
 /**
- * Deduped trace_summaries FROM-clause keeping the latest version of each trace: narrow `columns`
- * use the spillable argMax collapse of {@link latestVersionSubquery}, wide rows the IN-tuple form.
- * See dev/docs/best_practices/clickhouse-queries.md "Whole-range aggregates".
+ * Deduped trace_summaries FROM-clause keeping each trace's latest version: narrow `columns` use
+ * the argMax collapse of {@link latestVersionSubquery}, wide rows {@link latestTraceVersionOnly}.
+ * Both expose each column under {@link latestVersionKey}. See clickhouse-queries.md.
  */
 function dedupedTraceSummaries({
   alias,
@@ -143,18 +176,16 @@ function dedupedTraceSummaries({
       where: `${tenantScope("OccurredAt")} ${dateClause}`,
     });
   }
-  const columnList = columns ? Array.from(columns).join(", ") : TRACE_ANALYTICS_COLUMNS.join(", ");
+  const columnList = (columns ?? TRACE_ANALYTICS_COLUMNS)
+    .map((column) =>
+      latestVersionKey(column) === column ? column : `${column} AS ${latestVersionKey(column)}`,
+    )
+    .join(", ");
   return `(
     SELECT ${columnList} FROM trace_summaries
     WHERE ${tenantScope("OccurredAt")}
       ${dateClause}
-      AND (TenantId, TraceId, UpdatedAt) IN (
-        SELECT TenantId, TraceId, max(UpdatedAt)
-        FROM trace_summaries
-        WHERE ${tenantScope("OccurredAt")}
-          ${dateClause}
-        GROUP BY TenantId, TraceId
-      )
+      AND ${latestTraceVersionOnly({ where: `${tenantScope("OccurredAt")} ${dateClause}` })}
   ) ${alias}`;
 }
 
@@ -431,15 +462,18 @@ function shapeSeriesExpression({
 function translateSeriesCondition({
   series,
   params,
+  spanAnalytics,
 }: {
   series: AnalyticsSeries;
   params: Record<string, unknown>;
+  spanAnalytics: SpanAnalyticsSource;
 }): string {
   const filters = series.filters;
   if (!filters || Object.keys(filters).length === 0) return "";
 
   const translation = translateAllFilters(filters, {
     spanTimePredicate: SPAN_TIME_FILTER_BOTH_PERIODS,
+    spanAnalytics,
   });
   if (translation.whereClause === "1=1") return "";
   if (translation.requiredJoins.length > 0) {
@@ -466,13 +500,17 @@ function translateSeries({
   series,
   index,
   params,
+  spanAnalytics,
+  evaluationRows,
 }: {
   series: AnalyticsSeries;
   index: number;
   params: Record<string, unknown>;
+  spanAnalytics: SpanAnalyticsSource;
+  evaluationRows: string | undefined;
 }): SeriesMetric {
-  const translation = translateSeriesMetric({ series, index });
-  const seriesCondition = translateSeriesCondition({ series, params });
+  const translation = translateSeriesMetric({ series, index, evaluationRows });
+  const seriesCondition = translateSeriesCondition({ series, params, spanAnalytics });
   if (series.asPercent && seriesCondition && translation.requiresSubquery) {
     throw new SeriesPercentageUnsupportedError();
   }
@@ -518,6 +556,107 @@ function quoteIdentifier(identifier: string): string {
     return `\`${identifier}\``;
   }
   return identifier;
+}
+
+/** The verdict bucket of a joined evaluation row, its state first: see the verdict group-by. */
+const VERDICT_BUCKET = `multiIf(
+  ${tableAliases.evaluation_runs}.Status = 'error', 'error',
+  ${tableAliases.evaluation_runs}.Status = 'scheduled' OR ${tableAliases.evaluation_runs}.Status = 'in_progress', 'processing',
+  ${tableAliases.evaluation_runs}.Status = 'skipped', 'skipped',
+  ${tableAliases.evaluation_runs}.Passed IS NULL, 'unknown',
+  ${tableAliases.evaluation_runs}.Passed = 1, 'passed',
+  'failed'
+)`;
+
+/** A joined evaluation row's label, NULL when it is empty or the result was not processed. */
+const PROCESSED_LABEL = `if(${tableAliases.evaluation_runs}.Status != 'processed' OR ${tableAliases.evaluation_runs}.Label = '', NULL, ${tableAliases.evaluation_runs}.Label)`;
+
+/** The grouped evaluator's own rows, narrowed further by the query's evaluation predicate. */
+function evaluatorRowCondition({ evaluationRows }: { evaluationRows?: string }): string {
+  const ofEvaluator = `${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String}`;
+  return evaluationRows ? `${ofEvaluator} AND ${evaluationRows}` : ofEvaluator;
+}
+
+/**
+ * An online evaluation's own processed results, as its results list counts them (ADR-245); a
+ * target without Origin yet (NO-HOLDS) tells guardrails apart by IsGuardrail. Empty when the
+ * read counts every result.
+ */
+function onlineEvaluationRows(input: TimeseriesQueryInput): string {
+  if (!input.onlineResultsOnly) return "";
+  const er = tableAliases.evaluation_runs;
+  const online = `${er}.Status = 'processed' AND ${onlineOriginOf({ input, alias: `${er}.` })}`;
+  return countsLatestPerConversation(input)
+    ? `${online} AND (${er}.TenantId, ${er}.EvaluationId) NOT IN (${supersededConversationRunsSql(input)})`
+    : online;
+}
+
+/** Whether an origin is the online runtime's (ADR-245); without Origin, by the guardrail flag. */
+function onlineOriginOf({ input, alias }: { input: TimeseriesQueryInput; alias: string }): string {
+  return input.evaluationOriginColumn === false
+    ? `${alias}IsGuardrail = 0`
+    : `(${alias}Origin = 'online' OR ${alias}Origin = 'backfill' OR (${alias}Origin IS NULL AND ${alias}IsGuardrail = 0))`;
+}
+
+/** A target without ConversationId (NO-HOLDS) reads every conversation as NULL: all runs count. */
+function countsLatestPerConversation(input: TimeseriesQueryInput): boolean {
+  return (
+    input.onlineResultsOnly === true &&
+    input.latestPerConversation === true &&
+    input.evaluationConversationColumn !== false
+  );
+}
+
+/**
+ * The evaluators a conversation read ranks runs of: each series' key and the grouped one. Empty,
+ * so every evaluator is ranked, when any series reads all evaluators.
+ */
+function conversationEvaluatorIds(input: TimeseriesQueryInput): string[] {
+  if (input.series.some((series) => !series.key)) return [];
+  const ids = [input.groupByKey, ...input.series.map((series) => series.key)];
+  return [...new Set(ids.filter((id): id is string => !!id))];
+}
+
+/** The parameters {@link supersededConversationRunsSql} binds. */
+function latestPerConversationParams(input: TimeseriesQueryInput): Record<string, unknown> {
+  return countsLatestPerConversation(input)
+    ? { conversationEvaluatorIds: conversationEvaluatorIds(input) }
+    : {};
+}
+
+/**
+ * The online runs on traces still kept that a later run of the same conversation replaced, as
+ * the results list ranks them: by ScheduledAt, then EvaluationId, at each run's latest revision,
+ * whatever its status. The window is the evaluation join's, so ranking and counting agree.
+ */
+function supersededConversationRunsSql(input: TimeseriesQueryInput): string {
+  const evaluators =
+    conversationEvaluatorIds(input).length > 0
+      ? "AND EvaluatorId IN {conversationEvaluatorIds:Array(String)}"
+      : "";
+  return `
+    SELECT RunTenantId, RunId FROM (
+      SELECT RunTenantId, RunId, row_number() OVER (
+        PARTITION BY RunTenantId, RunEvaluatorId, RunConversationId
+        ORDER BY RunScheduledAt DESC, RunId DESC
+      ) AS ConversationRank
+      FROM (
+        SELECT
+          TenantId AS RunTenantId,
+          EvaluationId AS RunId,
+          argMax(EvaluatorId, UpdatedAt) AS RunEvaluatorId,
+          argMax(ConversationId, UpdatedAt) AS RunConversationId,
+          argMax(ScheduledAt, UpdatedAt) AS RunScheduledAt,
+          argMax(${onlineOriginOf({ input, alias: "" })}, UpdatedAt) AS RunIsOnline
+        FROM evaluation_runs
+        WHERE ${tenantSet()} ${EVAL_TIME_FILTER_BOTH_PERIODS} ${evaluators}
+          AND ${withoutRemovedTraces(tenantSet())}
+        GROUP BY TenantId, EvaluationId
+      )
+      WHERE RunIsOnline AND ifNull(RunConversationId, '') != ''
+    )
+    WHERE ConversationRank > 1
+  `;
 }
 
 /**
@@ -676,7 +815,9 @@ function spanModelPartitionMissExpr(): string {
  * Registry of groupBy expression builders by field type.
  * @param groupByKey - Optional key to filter results (e.g., specific evaluator ID)
  */
-const groupByExpressions: Partial<Record<string, (groupByKey?: string) => GroupByExpression>> = {
+const groupByExpressions: Partial<
+  Record<string, (groupByKey?: string, evaluationRows?: string) => GroupByExpression>
+> = {
   "topics.topics": () => ({
     column: `${tableAliases.trace_summaries}.TopicId`,
     requiredJoins: [],
@@ -723,40 +864,32 @@ const groupByExpressions: Partial<Record<string, (groupByKey?: string) => GroupB
 
   "metadata.span_type": () => ({
     column: `if(
-      ${tableAliases.stored_spans}.SpanAttributes['langwatch.span.type'] = '' OR
-      ${tableAliases.stored_spans}.SpanAttributes['langwatch.span.type'] IS NULL,
+      ${tableAliases.stored_spans}.${JOINED_SPAN_ATTRIBUTES}['langwatch.span.type'] = '' OR
+      ${tableAliases.stored_spans}.${JOINED_SPAN_ATTRIBUTES}['langwatch.span.type'] IS NULL,
       'unknown',
-      ${tableAliases.stored_spans}.SpanAttributes['langwatch.span.type']
+      ${tableAliases.stored_spans}.${JOINED_SPAN_ATTRIBUTES}['langwatch.span.type']
     )`,
     requiredJoins: ["stored_spans"],
     handlesUnknown: true,
   }),
 
-  "evaluations.evaluation_passed": (groupByKey) => ({
-    // Score-only evaluators (issue #2674): when filtered to a specific evaluator via
-    // groupByKey, rows that ran successfully (Status='processed') but have Passed IS NULL
-    // (a numeric score, no pass/fail threshold) are bucketed as 'unknown' instead of being
-    // dropped by `HAVING group_key IS NOT NULL`. Foreign-evaluator rows still hit ELSE NULL.
+  // A bucket per result state: errored, still processing and skipped results keep their own,
+  // and 'unknown' holds only processed results with no verdict (score-only). With a groupByKey,
+  // rows of other evaluators, or outside the query's evaluation predicate, are NULL and dropped.
+  "evaluations.evaluation_passed": (groupByKey, evaluationRows) => ({
     column: groupByKey
-      ? `CASE
-        WHEN ${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String} AND ${tableAliases.evaluation_runs}.Status = 'processed' AND ${tableAliases.evaluation_runs}.Passed IS NOT NULL AND ${tableAliases.evaluation_runs}.Passed = 1 THEN 'passed'
-        WHEN ${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String} AND ${tableAliases.evaluation_runs}.Status = 'processed' AND ${tableAliases.evaluation_runs}.Passed IS NOT NULL AND ${tableAliases.evaluation_runs}.Passed = 0 THEN 'failed'
-        WHEN ${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String} AND ${tableAliases.evaluation_runs}.Status = 'processed' AND ${tableAliases.evaluation_runs}.Passed IS NULL THEN 'unknown'
-        ELSE NULL
-      END`
-      : `CASE
-      WHEN ${tableAliases.evaluation_runs}.Passed = 1 THEN 'passed'
-      WHEN ${tableAliases.evaluation_runs}.Passed = 0 THEN 'failed'
-      ELSE 'unknown'
-    END`,
+      ? `if(${evaluatorRowCondition({ evaluationRows })}, ${VERDICT_BUCKET}, NULL)`
+      : VERDICT_BUCKET,
     requiredJoins: ["evaluation_runs"],
     handlesUnknown: true,
   }),
 
-  "evaluations.evaluation_label": (groupByKey) => ({
+  // An empty label, or a result that was not processed, is no label: it reads as NULL, which
+  // lands in the 'unknown' bucket, as the slim evaluation read counts it.
+  "evaluations.evaluation_label": (groupByKey, evaluationRows) => ({
     column: groupByKey
-      ? `if(${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String} AND ${tableAliases.evaluation_runs}.Status = 'processed', ${tableAliases.evaluation_runs}.Label, '')`
-      : `${tableAliases.evaluation_runs}.Label`,
+      ? `if(${evaluatorRowCondition({ evaluationRows })} AND ${tableAliases.evaluation_runs}.Status = 'processed', ${PROCESSED_LABEL}, '')`
+      : PROCESSED_LABEL,
     requiredJoins: ["evaluation_runs"],
   }),
 
@@ -828,6 +961,16 @@ export interface TimeseriesQueryInput {
   negateFilters?: boolean;
   /** Trace origins left out of the count, ANDed after the filters, never negated. */
   excludeOrigins?: string[];
+  /** Count only an online evaluation's own processed results (see onlineEvaluationRows). */
+  onlineResultsOnly?: boolean;
+  /** Whether the target's evaluation_runs carries Origin yet; absent, it is taken to. */
+  evaluationOriginColumn?: boolean;
+  /** With onlineResultsOnly, count only each conversation's latest run (as its list does). */
+  latestPerConversation?: boolean;
+  /** Whether the target's evaluation_runs carries ConversationId yet; absent, it is taken to. */
+  evaluationConversationColumn?: boolean;
+  /** Where span_analytics is complete; absent or null, span types come from stored_spans. */
+  spanAnalyticsFloor?: SpanAnalyticsFloor | null;
 }
 
 /**
@@ -885,7 +1028,7 @@ function getDateTruncFunction(timeScaleMinutes: number, timeZone: string): strin
 
   // Convert minutes to appropriate interval
   if (timeScaleMinutes <= 1) {
-    return `toStartOfMinute(ts.OccurredAt, '${validatedTimeZone}')`;
+    return `toStartOfMinute(ts.LatestOccurredAt, '${validatedTimeZone}')`;
   }
 
   if (timeScaleMinutes < MINUTES_PER_DAY) {
@@ -893,23 +1036,23 @@ function getDateTruncFunction(timeScaleMinutes: number, timeZone: string): strin
     // Otherwise use MINUTE interval to preserve precision (e.g., 90 minutes)
     if (timeScaleMinutes % MINUTES_PER_HOUR === 0) {
       const hours = timeScaleMinutes / MINUTES_PER_HOUR;
-      return `toStartOfInterval(ts.OccurredAt, INTERVAL ${hours} HOUR, '${validatedTimeZone}')`;
+      return `toStartOfInterval(ts.LatestOccurredAt, INTERVAL ${hours} HOUR, '${validatedTimeZone}')`;
     }
-    return `toStartOfInterval(ts.OccurredAt, INTERVAL ${timeScaleMinutes} MINUTE, '${validatedTimeZone}')`;
+    return `toStartOfInterval(ts.LatestOccurredAt, INTERVAL ${timeScaleMinutes} MINUTE, '${validatedTimeZone}')`;
   }
 
   // Days
   const days = Math.floor(timeScaleMinutes / MINUTES_PER_DAY);
   if (days === 1) {
-    return `toStartOfDay(ts.OccurredAt, '${validatedTimeZone}')`;
+    return `toStartOfDay(ts.LatestOccurredAt, '${validatedTimeZone}')`;
   }
   if (days <= DAYS_PER_WEEK) {
-    return `toStartOfInterval(ts.OccurredAt, INTERVAL ${days} DAY, '${validatedTimeZone}')`;
+    return `toStartOfInterval(ts.LatestOccurredAt, INTERVAL ${days} DAY, '${validatedTimeZone}')`;
   }
   if (days <= DAYS_PER_MONTH) {
-    return `toStartOfWeek(ts.OccurredAt, 1, '${validatedTimeZone}')`;
+    return `toStartOfWeek(ts.LatestOccurredAt, 1, '${validatedTimeZone}')`;
   }
-  return `toStartOfMonth(ts.OccurredAt, '${validatedTimeZone}')`;
+  return `toStartOfMonth(ts.LatestOccurredAt, '${validatedTimeZone}')`;
 }
 
 /**
@@ -920,14 +1063,14 @@ const defaultGroupByExpression: GroupByExpression = {
   requiredJoins: [],
 };
 
-/**
- * Get the groupBy column expression for a group field.
- * @param groupBy - The field to group by
- * @param groupByKey - Optional key to filter results (e.g., specific evaluator ID)
- */
-function getGroupByExpression(groupBy: string, groupByKey?: string): GroupByExpression {
-  const builder = groupByExpressions[groupBy];
-  return builder ? builder(groupByKey) : defaultGroupByExpression;
+/** The group-by column for the input's group field, narrowed to its groupByKey evaluator. */
+function getGroupByExpression(
+  input: TimeseriesQueryInput & { groupBy: string },
+): GroupByExpression {
+  const builder = groupByExpressions[input.groupBy];
+  return builder
+    ? builder(input.groupByKey, onlineEvaluationRows(input))
+    : defaultGroupByExpression;
 }
 
 /**
@@ -937,9 +1080,11 @@ function getGroupByExpression(groupBy: string, groupByKey?: string): GroupByExpr
 function translateSeriesMetric({
   series,
   index,
+  evaluationRows,
 }: {
   series: TimeseriesQueryInput["series"][number];
   index: number;
+  evaluationRows: string | undefined;
 }): MetricTranslation {
   const common = {
     metric: series.metric,
@@ -947,6 +1092,7 @@ function translateSeriesMetric({
     index,
     key: series.key,
     subkey: series.subkey,
+    evaluationRows,
   };
   if (!series.pipeline) return translateMetric(common);
   return translatePipelineAggregation({
@@ -1014,7 +1160,7 @@ function resolveTimeseriesGroupBy(input: TimeseriesQueryInput): {
       requiredJoins: [],
     };
   }
-  const groupByExpr = getGroupByExpression(input.groupBy, input.groupByKey);
+  const groupByExpr = getGroupByExpression({ ...input, groupBy: input.groupBy });
   return {
     groupByColumn: groupByExpr.column,
     usesArrayJoin: groupByExpr.usesArrayJoin ?? false,
@@ -1035,9 +1181,19 @@ export function buildTimeseriesQuery(input: TimeseriesQueryInput): BuiltQuery {
   const timeZone = input.timeZone ?? "UTC";
 
   const allJoins = new Set<CHTable>();
-  const seriesFilterParams: Record<string, unknown> = {};
+  const spanAnalytics = timeseriesSpanAnalytics(input);
+  const seriesFilterParams: Record<string, unknown> = {
+    ...spanAnalyticsJoinParams(spanAnalytics),
+    ...latestPerConversationParams(input),
+  };
   const metricTranslations = input.series.map((series, index) =>
-    translateSeries({ series, index, params: seriesFilterParams }),
+    translateSeries({
+      series,
+      index,
+      params: seriesFilterParams,
+      spanAnalytics,
+      evaluationRows: onlineEvaluationRows(input),
+    }),
   );
   for (const translation of metricTranslations) {
     for (const join of translation.requiredJoins) allJoins.add(join);
@@ -1053,6 +1209,7 @@ export function buildTimeseriesQuery(input: TimeseriesQueryInput): BuiltQuery {
   // cold-scanning S3 (see SPAN_TIME_FILTER_BOTH_PERIODS).
   const filterTranslation = translateAllFilters(input.filters ?? {}, {
     spanTimePredicate: SPAN_TIME_FILTER_BOTH_PERIODS,
+    spanAnalytics,
   });
   for (const join of filterTranslation.requiredJoins) {
     allJoins.add(join);
@@ -1099,6 +1256,7 @@ export function buildTimeseriesQuery(input: TimeseriesQueryInput): BuiltQuery {
         requiredColumns,
         spanTimeFilter: SPAN_TIME_FILTER_BOTH_PERIODS,
         evalTimeFilter: EVAL_TIME_FILTER_BOTH_PERIODS,
+        spanAnalytics: timeseriesSpanAnalytics(input),
       });
     })
     .join("\n");
@@ -1108,9 +1266,9 @@ export function buildTimeseriesQuery(input: TimeseriesQueryInput): BuiltQuery {
   // filter's) stays bracketed so it never reaches the fence.
   const baseWhere = `
     (
-      (${ts}.OccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.OccurredAt < {currentEnd:DateTime64(3)})
+      (${ts}.LatestOccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {currentEnd:DateTime64(3)})
       OR
-      (${ts}.OccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.OccurredAt < {previousEnd:DateTime64(3)})
+      (${ts}.LatestOccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {previousEnd:DateTime64(3)})
     )
   `;
 
@@ -1248,8 +1406,8 @@ function buildStandardTimeseriesQuery({
   // Add period indicator
   selectExprs.push(`
     CASE
-      WHEN ${ts}.OccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.OccurredAt < {currentEnd:DateTime64(3)} THEN 'current'
-      WHEN ${ts}.OccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.OccurredAt < {previousEnd:DateTime64(3)} THEN 'previous'
+      WHEN ${ts}.LatestOccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {currentEnd:DateTime64(3)} THEN 'current'
+      WHEN ${ts}.LatestOccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {previousEnd:DateTime64(3)} THEN 'previous'
     END AS period
   `);
 
@@ -1454,8 +1612,8 @@ function buildMixedEvalTimeseriesQuery({
   const innerSelectExprs: string[] = [
     `${ts}.TraceId AS trace_id`,
     `CASE
-      WHEN ${ts}.OccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.OccurredAt < {currentEnd:DateTime64(3)} THEN 'current'
-      WHEN ${ts}.OccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.OccurredAt < {previousEnd:DateTime64(3)} THEN 'previous'
+      WHEN ${ts}.LatestOccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {currentEnd:DateTime64(3)} THEN 'current'
+      WHEN ${ts}.LatestOccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {previousEnd:DateTime64(3)} THEN 'previous'
     END AS period`,
   ];
   if (dateTrunc) {
@@ -1507,7 +1665,7 @@ function buildMixedEvalTimeseriesQuery({
           ${periodInnerExprs.join(",\n          ")}
         FROM ${dedupedTraceSummaries({ alias: ts, columns: traceColumns, dateFilter: `AND OccurredAt >= {${startParam}:DateTime64(3)} AND OccurredAt < {${endParam}:DateTime64(3)}` })}
         ${joinClauses}
-        WHERE ${ts}.OccurredAt >= {${startParam}:DateTime64(3)} AND ${ts}.OccurredAt < {${endParam}:DateTime64(3)}
+        WHERE ${ts}.LatestOccurredAt >= {${startParam}:DateTime64(3)} AND ${ts}.LatestOccurredAt < {${endParam}:DateTime64(3)}
           ${filterWhere}
         GROUP BY ${periodInnerGroupBy.join(", ")}
       )`;
@@ -1650,6 +1808,7 @@ function traceIdPipelinesAsSimpleMetrics({
         index: i,
         key: series.key,
         subkey: series.subkey,
+        evaluationRows: onlineEvaluationRows(input),
       });
       // Swap alias to match the pipeline translation's alias (they're identical
       // for trace_id pipelines, but be explicit for clarity)
@@ -2010,8 +2169,8 @@ function buildArrayJoinTimeseriesQuery({
     : `if(${groupByColumn} IS NULL, 'unknown', toString(${groupByColumn})) AS group_key`;
 
   const periodCaseExpr = `CASE
-      WHEN ${ts}.OccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.OccurredAt < {currentEnd:DateTime64(3)} THEN 'current'
-      WHEN ${ts}.OccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.OccurredAt < {previousEnd:DateTime64(3)} THEN 'previous'
+      WHEN ${ts}.LatestOccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {currentEnd:DateTime64(3)} THEN 'current'
+      WHEN ${ts}.LatestOccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {previousEnd:DateTime64(3)} THEN 'previous'
     END`;
 
   // Separate eval and non-eval metrics so we can pre-aggregate evaluation
@@ -2333,8 +2492,8 @@ function buildSubqueryMetricCtes({
             SELECT ${nested.select}
             FROM ${dedupedTraceSummaries({ alias: ts, columns: traceColumns, dateFilter: DATE_FILTER_CURRENT })}
             ${joinClauses}
-            WHERE ${ts}.OccurredAt >= {currentStart:DateTime64(3)}
-              AND ${ts}.OccurredAt < {currentEnd:DateTime64(3)}
+            WHERE ${ts}.LatestOccurredAt >= {currentStart:DateTime64(3)}
+              AND ${ts}.LatestOccurredAt < {currentEnd:DateTime64(3)}
               ${filterWhere}
               ${seriesWhere}
             GROUP BY ${nested.groupBy}
@@ -2356,8 +2515,8 @@ function buildSubqueryMetricCtes({
             SELECT ${nested.select}
             FROM ${dedupedTraceSummaries({ alias: ts, columns: traceColumns, dateFilter: DATE_FILTER_PREVIOUS })}
             ${joinClauses}
-            WHERE ${ts}.OccurredAt >= {previousStart:DateTime64(3)}
-              AND ${ts}.OccurredAt < {previousEnd:DateTime64(3)}
+            WHERE ${ts}.LatestOccurredAt >= {previousStart:DateTime64(3)}
+              AND ${ts}.LatestOccurredAt < {previousEnd:DateTime64(3)}
               ${filterWhere}
               ${seriesWhere}
             GROUP BY ${nested.groupBy}
@@ -2378,8 +2537,8 @@ function buildSubqueryMetricCtes({
           SELECT ${subquery.innerSelect}${groupKeyInnerSelect}
           FROM ${dedupedTraceSummaries({ alias: ts, columns: traceColumns, dateFilter: DATE_FILTER_CURRENT })}
           ${joinClauses}
-          WHERE ${ts}.OccurredAt >= {currentStart:DateTime64(3)}
-            AND ${ts}.OccurredAt < {currentEnd:DateTime64(3)}
+          WHERE ${ts}.LatestOccurredAt >= {currentStart:DateTime64(3)}
+            AND ${ts}.LatestOccurredAt < {currentEnd:DateTime64(3)}
             ${filterWhere}
             ${seriesWhere}
           GROUP BY ${subquery.innerGroupBy}${groupKeyInnerGroupBy}
@@ -2396,8 +2555,8 @@ function buildSubqueryMetricCtes({
           SELECT ${subquery.innerSelect}${groupKeyInnerSelect}
           FROM ${dedupedTraceSummaries({ alias: ts, columns: traceColumns, dateFilter: DATE_FILTER_PREVIOUS })}
           ${joinClauses}
-          WHERE ${ts}.OccurredAt >= {previousStart:DateTime64(3)}
-            AND ${ts}.OccurredAt < {previousEnd:DateTime64(3)}
+          WHERE ${ts}.LatestOccurredAt >= {previousStart:DateTime64(3)}
+            AND ${ts}.LatestOccurredAt < {previousEnd:DateTime64(3)}
             ${filterWhere}
             ${seriesWhere}
           GROUP BY ${subquery.innerGroupBy}${groupKeyInnerGroupBy}
@@ -2491,8 +2650,8 @@ function buildSubqueryTimeseriesQuery({
           ${simpleSelectExprs.join(",\n          ")}
         FROM ${dedupedTraceSummaries({ alias: ts, columns: traceColumns, dateFilter: DATE_FILTER_CURRENT })}
         ${joinClauses}
-        WHERE ${ts}.OccurredAt >= {currentStart:DateTime64(3)}
-          AND ${ts}.OccurredAt < {currentEnd:DateTime64(3)}
+        WHERE ${ts}.LatestOccurredAt >= {currentStart:DateTime64(3)}
+          AND ${ts}.LatestOccurredAt < {currentEnd:DateTime64(3)}
           ${filterWhere}${simpleGroupBy}
       )`);
 
@@ -2502,8 +2661,8 @@ function buildSubqueryTimeseriesQuery({
           ${simpleSelectExprs.join(",\n          ")}
         FROM ${dedupedTraceSummaries({ alias: ts, columns: traceColumns, dateFilter: DATE_FILTER_PREVIOUS })}
         ${joinClauses}
-        WHERE ${ts}.OccurredAt >= {previousStart:DateTime64(3)}
-          AND ${ts}.OccurredAt < {previousEnd:DateTime64(3)}
+        WHERE ${ts}.LatestOccurredAt >= {previousStart:DateTime64(3)}
+          AND ${ts}.LatestOccurredAt < {previousEnd:DateTime64(3)}
           ${filterWhere}${simpleGroupBy}
       )`);
   }
@@ -2651,7 +2810,7 @@ function buildSimpleMetricsCte({
     for (const j of m.requiredJoins) simpleJoins.add(j);
   }
   if (input.groupBy) {
-    const gExpr = getGroupByExpression(input.groupBy, input.groupByKey);
+    const gExpr = getGroupByExpression({ ...input, groupBy: input.groupBy });
     for (const j of gExpr.requiredJoins) simpleJoins.add(j);
   }
   // Include filter joins by re-translating (idempotent, no side effects
@@ -2676,6 +2835,7 @@ function buildSimpleMetricsCte({
         requiredColumns,
         spanTimeFilter: SPAN_TIME_FILTER_BOTH_PERIODS,
         evalTimeFilter: EVAL_TIME_FILTER_BOTH_PERIODS,
+        spanAnalytics: timeseriesSpanAnalytics(input),
       });
     })
     .join("\n");
@@ -2775,8 +2935,8 @@ function buildDateBucketedPipelineQuery({
 
   const periodCase = `
     CASE
-      WHEN ${ts}.OccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.OccurredAt < {currentEnd:DateTime64(3)} THEN 'current'
-      WHEN ${ts}.OccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.OccurredAt < {previousEnd:DateTime64(3)} THEN 'previous'
+      WHEN ${ts}.LatestOccurredAt >= {currentStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {currentEnd:DateTime64(3)} THEN 'current'
+      WHEN ${ts}.LatestOccurredAt >= {previousStart:DateTime64(3)} AND ${ts}.LatestOccurredAt < {previousEnd:DateTime64(3)} THEN 'previous'
     END`;
 
   const groupKeyExpr = buildGroupKeyExpression({ groupByColumn, groupByHandlesUnknown });
@@ -3186,6 +3346,7 @@ export function buildTopDocumentsQuery({
   startDate,
   endDate,
   filters,
+  spanAnalyticsFloor,
 }: {
   startDate: Date;
   endDate: Date;
@@ -3195,6 +3356,8 @@ export function buildTopDocumentsQuery({
       string[] | Record<string, string[]> | Record<string, Record<string, string[]>>
     >
   >;
+  /** Where span_analytics is complete; absent or null, span types come from stored_spans. */
+  spanAnalyticsFloor?: SpanAnalyticsFloor | null;
 }): BuiltQuery {
   const ts = tableAliases.trace_summaries;
   const ss = tableAliases.stored_spans;
@@ -3202,6 +3365,7 @@ export function buildTopDocumentsQuery({
   // Translate filters
   const filterTranslation = translateAllFilters(filters ?? {}, {
     spanTimePredicate: SPAN_TIME_FILTER_START_END,
+    spanAnalytics: spanAnalyticsFor({ floor: spanAnalyticsFloor, boundStart: startDate }),
   });
   const filterWhere =
     filterTranslation.whereClause !== "1=1" ? `AND ${filterTranslation.whereClause}` : "";
@@ -3216,8 +3380,8 @@ export function buildTopDocumentsQuery({
   );
 
   // The JOIN's right side is hashed into memory, so it carries only what the
-  // ARRAY JOIN reads: the rag.contexts value, as a one-key map so the outer
-  // `ss.SpanAttributes[...]` access is unchanged, and only for the spans that
+  // ARRAY JOIN reads: the rag.contexts value, as a one-key map read the same
+  // `ss.JoinedSpanAttributes[...]` way as the whole map, and only for the spans that
   // have one. Selecting the whole SpanAttributes map buffered every span's
   // attributes in range (inputs, outputs, prompts) on the join side.
   const spanJoin = buildJoinClause({
@@ -3237,15 +3401,15 @@ export function buildTopDocumentsQuery({
         toString(context.content) AS content
       FROM ${dedupedTraceSummaries({ alias: ts, columns: traceColumns, dateFilter: DATE_FILTER_START_END })}
       ${spanJoin}
-      ARRAY JOIN JSONExtract(${ss}.SpanAttributes['${RAG_CONTEXTS_ATTRIBUTE}'], 'Array(JSON)') AS context
-      WHERE ${ts}.OccurredAt >= {startDate:DateTime64(3)}
-        AND ${ts}.OccurredAt < {endDate:DateTime64(3)}
+      ARRAY JOIN JSONExtract(${ss}.${JOINED_SPAN_ATTRIBUTES}['${RAG_CONTEXTS_ATTRIBUTE}'], 'Array(JSON)') AS context
+      WHERE ${ts}.LatestOccurredAt >= {startDate:DateTime64(3)}
+        AND ${ts}.LatestOccurredAt < {endDate:DateTime64(3)}
         ${filterWhere}
     )
     SELECT
       document_id AS documentId,
       count() AS count,
-      any(TraceId) AS traceId,
+      any(TraceId) AS trace_id,
       any(content) AS content,
       count() OVER () AS total
     FROM document_refs
@@ -3280,16 +3444,19 @@ function feedbackQueryParts({
   startDate,
   endDate,
   filters,
+  spanAnalyticsFloor,
 }: {
   startDate: Date;
   endDate: Date;
   filters?: FeedbackQueryFilters;
+  spanAnalyticsFloor?: SpanAnalyticsFloor | null;
 }): { fromClause: string; filterWhere: string; params: BuiltQuery["params"] } {
   const ts = tableAliases.trace_summaries;
 
   // Translate filters
   const filterTranslation = translateAllFilters(filters ?? {}, {
     spanTimePredicate: SPAN_TIME_FILTER_START_END,
+    spanAnalytics: spanAnalyticsFor({ floor: spanAnalyticsFloor, boundStart: startDate }),
   });
   const filterWhere =
     filterTranslation.whereClause !== "1=1" ? `AND ${filterTranslation.whereClause}` : "";
@@ -3331,10 +3498,13 @@ export function buildFeedbacksQuery({
   startDate,
   endDate,
   filters,
+  spanAnalyticsFloor,
 }: {
   startDate: Date;
   endDate: Date;
   filters?: FeedbackQueryFilters;
+  /** Where span_analytics is complete; absent or null, span types come from stored_spans. */
+  spanAnalyticsFloor?: SpanAnalyticsFloor | null;
 }): BuiltQuery {
   const ts = tableAliases.trace_summaries;
   const ss = tableAliases.stored_spans;
@@ -3342,6 +3512,7 @@ export function buildFeedbacksQuery({
     startDate,
     endDate,
     filters,
+    spanAnalyticsFloor,
   });
 
   const sql = `
@@ -3356,8 +3527,8 @@ export function buildFeedbacksQuery({
       ${ss}."Events.Timestamp" AS event_timestamp,
       ${ss}."Events.Name" AS event_name,
       ${ss}."Events.Attributes" AS event_attrs
-    WHERE ${ts}.OccurredAt >= {startDate:DateTime64(3)}
-      AND ${ts}.OccurredAt < {endDate:DateTime64(3)}
+    WHERE ${ts}.LatestOccurredAt >= {startDate:DateTime64(3)}
+      AND ${ts}.LatestOccurredAt < {endDate:DateTime64(3)}
       AND event_name = 'thumbs_up_down'
       AND mapContains(event_attrs, 'event.metrics.vote')
       ${filterWhere}
@@ -3379,12 +3550,15 @@ export function buildFeedbacksPageQuery({
   filters,
   after,
   limit,
+  spanAnalyticsFloor,
 }: {
   startDate: Date;
   endDate: Date;
   filters?: FeedbackQueryFilters;
   after?: AnalyticsFeedbackPosition;
   limit: number;
+  /** Where span_analytics is complete; absent or null, span types come from stored_spans. */
+  spanAnalyticsFloor?: SpanAnalyticsFloor | null;
 }): BuiltQuery {
   const ts = tableAliases.trace_summaries;
   const ss = tableAliases.stored_spans;
@@ -3392,6 +3566,7 @@ export function buildFeedbacksPageQuery({
     startDate,
     endDate,
     filters,
+    spanAnalyticsFloor,
   });
 
   const afterWhere = after
@@ -3412,8 +3587,8 @@ export function buildFeedbacksPageQuery({
       arrayEnumerate(${ss}."Events.Timestamp") AS event_index,
       ${ss}."Events.Name" AS event_name,
       ${ss}."Events.Attributes" AS event_attrs
-    WHERE ${ts}.OccurredAt >= {startDate:DateTime64(3)}
-      AND ${ts}.OccurredAt < {endDate:DateTime64(3)}
+    WHERE ${ts}.LatestOccurredAt >= {startDate:DateTime64(3)}
+      AND ${ts}.LatestOccurredAt < {endDate:DateTime64(3)}
       AND event_name = 'thumbs_up_down'
       AND mapContains(event_attrs, 'event.metrics.vote')
       ${filterWhere}

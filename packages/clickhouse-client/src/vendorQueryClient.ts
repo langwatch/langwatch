@@ -22,6 +22,8 @@ export interface VendorStatements {
   insert(params: {
     table: string;
     values: readonly Readonly<Record<string, unknown>>[];
+    /** As `@clickhouse/client`'s `InsertParams` declares it: a mutable non-empty tuple. */
+    columns?: [string, ...string[]];
     format: "JSONEachRow";
     clickhouse_settings?: Settings;
   }): Promise<unknown>;
@@ -36,15 +38,9 @@ export interface VendorStatements {
 const asRows = <Row>(rows: unknown): Row[] =>
   Array.isArray(rows) ? rows.filter((_row): _row is Row => true) : [];
 
-/** A client over `vendor` with `indexes` declared, each read as not filled. */
-export function vendorQueryClient({
-  vendor,
-  indexes,
-}: {
-  vendor: VendorStatements;
-  indexes: readonly IdIndexDeclaration[];
-}): ClickHouseQueryClient {
-  const driver: QueryDriver = {
+/** One identity's driver over `vendor`: a system, reader or writer connection alike. */
+export function vendorQueryDriver({ vendor }: { vendor: VendorStatements }): QueryDriver {
+  return {
     async execute<Row>(request: Parameters<QueryDriver["execute"]>[0]): Promise<QueryResult<Row>> {
       if (isIdIndexReadinessStatement(request)) {
         throw new Error("A suite's connection never reads an id index as filled.");
@@ -61,6 +57,7 @@ export function vendorQueryClient({
       await vendor.insert({
         table: request.table,
         values: request.rows,
+        ...(request.columns === undefined ? {} : { columns: [...request.columns] }),
         format: "JSONEachRow",
         ...(request.settings === undefined ? {} : { clickhouse_settings: request.settings }),
       });
@@ -73,7 +70,23 @@ export function vendorQueryClient({
       });
     },
   };
-  const client = new ClickHouseQueryClient({ driver, tenantGuard: new TenantGuard() });
+}
+
+/** A client over `vendor` with `indexes` declared, each read as not filled. */
+export function vendorQueryClient({
+  vendor,
+  indexes,
+  mutationWaitMs,
+}: {
+  vendor: VendorStatements;
+  indexes: readonly IdIndexDeclaration[];
+  mutationWaitMs?: number;
+}): ClickHouseQueryClient {
+  const client = new ClickHouseQueryClient({
+    driver: vendorQueryDriver({ vendor }),
+    tenantGuard: new TenantGuard(),
+    mutationWaitMs,
+  });
   client.declareIdIndexes({ indexes });
   return client;
 }

@@ -15,6 +15,9 @@ import type { FeatureSetup } from "@langwatch/process";
 import {
   ProjectApi,
   type ProjectApi as ProjectApiContract,
+  revokeLegacyApiKeysForSuspensionInputSchema,
+  type LegacyApiKeysRetired,
+  type RevokeLegacyApiKeysForSuspensionInput,
   type ActiveProjectsByScopes,
   type ActiveProjectsByScopesInput,
   type InternalProject,
@@ -24,6 +27,9 @@ import {
   type ArchivedProject,
   type Project,
   type ProjectIdentity,
+  type ProjectLegacyKey,
+  type ProjectLegacyKeyStatus,
+  type ProjectPersonalPrivacy,
   type ProjectWithTeam,
   type PaginatedProjects,
   type TraceDestinationDecision,
@@ -49,6 +55,7 @@ import type { Instant } from "@langwatch/time";
 import type { ProjectRepositories } from "../repositories/project.repositories.ts";
 import type { ProjectRepository } from "../repositories/project.repository.ts";
 import { AggregateProjectService } from "../services/aggregate-project.service.ts";
+import { PersonalProjectPrivacyService } from "../services/personal-project-privacy.service.ts";
 import { PersonalProjectService } from "../services/personal-project.service.ts";
 import {
   ProjectCreatedNoticeService,
@@ -60,8 +67,28 @@ import {
   type ProjectFactsBackfillReport,
   type ProjectFactsBackfillRun,
 } from "../services/project-facts-backfill.service.ts";
+import {
+  ProjectHistoryListingService,
+  type ProjectHistoryListingReport,
+  type ProjectHistoryListingRun,
+  type ProjectHistoryListingSenders,
+} from "../services/project-history-listing.service.ts";
+import {
+  ProjectLegacyKeyHashService,
+  type LegacyKeyHashReport,
+  type LegacyKeyHashRun,
+} from "../services/project-legacy-key-hash.service.ts";
+import {
+  ProjectLegacyKeyNoticeService,
+  type LegacyKeyNotice,
+} from "../services/project-legacy-key-notice.service.ts";
 import { ProjectOperationsService } from "../services/project-operations.service.ts";
 import { ProjectRequestService } from "../services/project-request.service.ts";
+import {
+  ProjectReservedSlugService,
+  type ReservedSlugReport,
+} from "../services/project-reserved-slug.service.ts";
+import { ProjectScheduledWorkService } from "../services/project-scheduled-work.service.ts";
 import { ProjectService as ProjectApplicationService } from "../services/project.service.ts";
 import type { ProjectManagementApi } from "../transport/project.rest.ts";
 import type { ProjectBrowserApi, ProjectPermissionScope } from "../transport/project.trpc.ts";
@@ -121,15 +148,23 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
   readonly #operations: ProjectOperationsService;
   readonly #lifecycle: ProjectCreatedNoticeService;
   readonly #factsBackfill: ProjectFactsBackfillService;
+  readonly #historyListing: ProjectHistoryListingService;
+  readonly #reservedSlugs: ProjectReservedSlugService;
+  readonly #legacyKeyHashes: ProjectLegacyKeyHashService;
+  readonly #scheduledWork: ProjectScheduledWorkService;
   readonly #authorization: AuthzApi;
   readonly #dataPrivacy: DataPrivacyApi;
   readonly #organizations: Pick<OrganizationApi, "isMember" | "getMember">;
   readonly #personalProjects: PersonalProjectService;
+  readonly #personalPrivacy: PersonalProjectPrivacyService;
+  readonly #legacyKeyNotices: ProjectLegacyKeyNoticeService;
   readonly #aggregates: AggregateProjectService;
   /** Governance's aggregate reads (M8487-RULE-OWNER); held as `auth.app.ts` holds its own. */
   readonly #aggregateReads: ProjectRepository;
   readonly #requests = ProjectRequestService.create({
     projects: this,
+    findLegacyKeys: (input) => this.#operations.findLegacyKeys(input),
+    decideManageable: (input) => this.#decideManageable(input),
     probePermission: (input) => this.probePermission(input),
   });
   private constructor({
@@ -137,6 +172,10 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     operations,
     lifecycle,
     factsBackfill,
+    historyListing,
+    reservedSlugs,
+    legacyKeyHashes,
+    scheduledWork,
     authorization,
     dataPrivacy,
     organizations,
@@ -148,6 +187,10 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     operations: ProjectOperationsService;
     lifecycle: ProjectCreatedNoticeService;
     factsBackfill: ProjectFactsBackfillService;
+    historyListing: ProjectHistoryListingService;
+    reservedSlugs: ProjectReservedSlugService;
+    legacyKeyHashes: ProjectLegacyKeyHashService;
+    scheduledWork: ProjectScheduledWorkService;
     authorization: AuthzApi;
     dataPrivacy: DataPrivacyApi;
     organizations: Pick<OrganizationApi, "isMember" | "getMember">;
@@ -159,12 +202,21 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     this.#operations = operations;
     this.#lifecycle = lifecycle;
     this.#factsBackfill = factsBackfill;
+    this.#historyListing = historyListing;
+    this.#reservedSlugs = reservedSlugs;
+    this.#legacyKeyHashes = legacyKeyHashes;
+    this.#scheduledWork = scheduledWork;
     this.#authorization = authorization;
     this.#dataPrivacy = dataPrivacy;
     this.#organizations = organizations;
     this.#personalProjects = personalProjects;
     this.#aggregates = aggregates;
     this.#aggregateReads = aggregateReads;
+    this.#personalPrivacy = PersonalProjectPrivacyService.create({
+      projects: aggregateReads,
+      authorization,
+    });
+    this.#legacyKeyNotices = ProjectLegacyKeyNoticeService.create({ projects: projectService });
   }
 
   static create({
@@ -200,6 +252,16 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
         lifecycle,
         logger: createLogger("langwatch:project:facts-backfill"),
       }),
+      historyListing: ProjectHistoryListingService.create({
+        projects: repositories.projects,
+        logger: createLogger("langwatch:project:history-listing"),
+      }),
+      reservedSlugs: ProjectReservedSlugService.create({ projects: repositories.projects }),
+      legacyKeyHashes: ProjectLegacyKeyHashService.create({ projects: repositories.projects }),
+      scheduledWork: ProjectScheduledWorkService.create({
+        projects: repositories.projects,
+        authorization: dependencies.authorization,
+      }),
       authorization: dependencies.authorization,
       dataPrivacy: dependencies.dataPrivacy,
       organizations: dependencies.organizations,
@@ -231,6 +293,11 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     this.#lifecycle.connect(senders);
   }
 
+  /** The history listing's senders, from the same pipeline. */
+  connectHistoryListing(senders: ProjectHistoryListingSenders): void {
+    this.#historyListing.connect(senders);
+  }
+
   /** Records a project organization created (a personal one, §9); throws so the queue retries. */
   recordProjectCreated(
     input: Readonly<{ projectId: string; organizationId: string }>,
@@ -246,6 +313,24 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
   /** The `project:record-created-facts` step's body: every project's facts, one pass. */
   recordExistingFacts(input: ProjectFactsBackfillRun): Promise<ProjectFactsBackfillReport> {
     return this.#factsBackfill.recordExisting(input);
+  }
+
+  /** The `project:list-personal-owner-and-first-message-facts` step's body, one pass. */
+  sendHistoryFacts(input: ProjectHistoryListingRun): Promise<ProjectHistoryListingReport> {
+    return this.#historyListing.sendHistory(input);
+  }
+
+  /** The `project:reslug-reserved-dashboards` step's body: moves projects off a reserved slug. */
+  reslugReservedProjects(input: {
+    dryRun: boolean;
+    signal: AbortSignal;
+  }): Promise<ReservedSlugReport> {
+    return this.#reservedSlugs.reslugReserved(input);
+  }
+
+  /** The `project:hash-legacy-api-keys` step's body: every project's key digest, one pass. */
+  hashLegacyApiKeys(input: LegacyKeyHashRun): Promise<LegacyKeyHashReport> {
+    return this.#legacyKeyHashes.hashExisting(input);
   }
 
   /**
@@ -286,8 +371,48 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#requests.archiveOtherProject(input);
   }
 
-  getLegacyKeyStatus(input: { projectId: string }): Promise<{ present: boolean }> {
+  legacyKeys(input: {
+    organizationId: string;
+    by: Readonly<{ id: string }>;
+  }): Promise<ProjectLegacyKey[]> {
+    return this.#requests.findLegacyKeys(input);
+  }
+
+  /** `project:manage` for every project read, in one decision off one grant snapshot. */
+  async #decideManageable({
+    organizationId,
+    projects,
+    by,
+  }: {
+    organizationId: string;
+    projects: readonly Readonly<{ projectId: string; teamId: string }>[];
+    by: Readonly<{ id: string }>;
+  }): Promise<ReadonlyMap<string, boolean>> {
+    const decision = await this.#authorization.canBatchByIds({
+      principal: { type: "user", id: by.id },
+      permission: "project:manage",
+      organizationId,
+      teams: [],
+      projects,
+    });
+
+    return decision.projects;
+  }
+
+  getLegacyKeyStatus(input: { projectId: string }): Promise<ProjectLegacyKeyStatus> {
     return this.#operations.getLegacyKeyStatus(input);
+  }
+
+  /** The notice that this personal project's own old key was refused, for its owner only. */
+  legacyKeyNotice(input: {
+    projectId: string;
+    by: Readonly<{ id: string }>;
+  }): Promise<LegacyKeyNotice> {
+    return this.#legacyKeyNotices.getNotice(input);
+  }
+
+  closeLegacyKeyNotice(input: { projectId: string; by: Readonly<{ id: string }> }): Promise<void> {
+    return this.#legacyKeyNotices.closeNotice(input);
   }
 
   revokeProjectApiKey(input: { projectId: string; by: Readonly<{ id: string }> }): Promise<void> {
@@ -368,12 +493,29 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#dataPrivacy.setPiiRedactionLevel(input);
   }
 
+  assertPiiRedactionLevelSettable(input: {
+    projectId: string;
+    level: DataPrivacyPiiRedactionLevel;
+  }): Promise<void> {
+    return this.#dataPrivacy.assertPiiRedactionLevelSettable(input);
+  }
+
   isPresenceEnabled(input: { projectId: string }): Promise<boolean> {
     return this.#projectService.isPresenceEnabled(input);
   }
 
   findOrganizationId(projectId: string): Promise<string | undefined> {
     return this.#projectService.findOrganizationId(projectId);
+  }
+
+  mayRunScheduledWork(input: { projectId: string }): Promise<boolean> {
+    return this.#scheduledWork.mayRun(input);
+  }
+
+  findOrganizationIds(input: {
+    projectIds: readonly string[];
+  }): Promise<projectContractModule.ProjectOrganizationRef[]> {
+    return this.#projectService.findOrganizationIds(input);
   }
 
   findSummaryById(projectId: string): Promise<{ name: string; slug: string } | null> {
@@ -466,6 +608,12 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#projectService.listLwqlKeys(input);
   }
 
+  findLwqlKeysByOrganization(
+    input: projectContractModule.ProjectLwqlKeysByOrganizationInput,
+  ): Promise<projectContractModule.ProjectLwqlKey[]> {
+    return this.#projectService.findLwqlKeysByOrganization(input);
+  }
+
   findSharedProjectSlugs(input: {
     organizationId: string;
     memberUserId?: string;
@@ -547,6 +695,15 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#aggregates.candidateMembers(input);
   }
 
+  personalPrivacy(input: {
+    organizationId: string;
+    projectId?: string | undefined;
+    projectSlug?: string | undefined;
+    by: Readonly<{ id: string }>;
+  }): Promise<ProjectPersonalPrivacy> {
+    return this.#personalPrivacy.describe(input);
+  }
+
   findAggregate(input: { aggregateProjectId: string }): Promise<StoredAggregateProject[]> {
     return this.#aggregateReads.findAggregate(input);
   }
@@ -594,6 +751,22 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
 
   findIdByLegacyApiKey(input: Readonly<{ token: string }>): Promise<string | null> {
     return this.#projectService.findIdByLegacyApiKey(input);
+  }
+
+  revokeLegacyApiKeysForSuspension(
+    input: RevokeLegacyApiKeysForSuspensionInput,
+  ): Promise<LegacyApiKeysRetired> {
+    return this.#operations.revokeLegacyApiKeysForSuspension(
+      revokeLegacyApiKeysForSuspensionInputSchema.parse(input),
+    );
+  }
+
+  markLegacyApiKeyUsed(input: Readonly<{ projectId: string }>): Promise<void> {
+    return this.#projectService.markLegacyApiKeyUsed(input);
+  }
+
+  markLegacyApiKeyRefused(input: Readonly<{ projectId: string }>): Promise<void> {
+    return this.#legacyKeyNotices.markRefused(input);
   }
 
   /** Both kill switches a trace share is minted under, read off this module's rows. */

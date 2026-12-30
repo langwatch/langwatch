@@ -4,6 +4,11 @@
  */
 import { createClient } from "@clickhouse/client";
 
+import {
+  authenticatedFromFile,
+  ClickHousePasswordFile,
+  usernameOf,
+} from "./clickhouse-password-file.ts";
 import type { ClickHouseConfig, DatabaseConfig } from "./config.ts";
 import type { BuiltMember } from "./datastore-members.ts";
 import type { ClickHouseAdmin, DatabaseTarget } from "./members.ts";
@@ -18,26 +23,51 @@ function parsedUrl(url: string | undefined): URL[] {
   }
 }
 
-/** Not configured where the URL is absent, unparsable or names no database; never a throw. */
-export function buildClickHouseAdmin(
-  config: ClickHouseConfig | undefined,
-): BuiltMember<ClickHouseAdmin> {
-  const [parsed] = parsedUrl(config?.url);
+/** The server origin and the database a URL's path names, or nothing where either is absent. */
+function targetOf(url: string | undefined): Readonly<{ url: string; database: string }>[] {
+  const [parsed] = parsedUrl(url);
   const database = parsed?.pathname.replace(/^\//, "") ?? "";
-  if (!parsed || !database || !config?.url) return { value: { configured: false } };
+  if (!parsed || !database) return [];
   const server = new URL(parsed.toString());
   server.username = "";
   server.password = "";
   server.pathname = "/";
   server.search = "";
-  const client = createClient({
-    url: config.url.trim(),
+  return [{ url: server.toString(), database }];
+}
+
+/**
+ * Not configured where neither `CLICKHOUSE_URL` nor the reader's URL names a server and a
+ * database. Without `CLICKHOUSE_URL` the target is the reader's and no client opens. Throws
+ * only when `CLICKHOUSE_PASSWORD_FILE` is set and gives no password, as the routed client does.
+ */
+export function buildClickHouseAdmin(
+  config: ClickHouseConfig | undefined,
+): BuiltMember<ClickHouseAdmin> {
+  const [target] = targetOf(config?.url);
+  if (!target || !config?.url) {
+    const [readerTarget] = config?.url?.trim() ? [] : targetOf(config?.readerUrl);
+    return {
+      value: readerTarget
+        ? { configured: true, target: readerTarget, statements: null }
+        : { configured: false },
+    };
+  }
+  const url = config.url.trim();
+  const passwordFile = config.passwordFile
+    ? ClickHousePasswordFile.open({ path: config.passwordFile })
+    : undefined;
+  const vendorClient = createClient({
+    url,
     ...(config.requestTimeoutMs === undefined ? {} : { request_timeout: config.requestTimeoutMs }),
   });
+  const client = passwordFile
+    ? authenticatedFromFile({ client: vendorClient, username: usernameOf(url), passwordFile })
+    : vendorClient;
   return {
     value: {
       configured: true,
-      target: { url: server.toString(), database },
+      target,
       statements: {
         async command(statement) {
           await client.command({ query: statement });
@@ -46,7 +76,8 @@ export function buildClickHouseAdmin(
           const result = await client.query({
             query: sql,
             format: "JSONEachRow",
-            ...(params ? { query_params: { ...params } } : {}),
+            // In the body: ClickHouse logs a request's URL, query parameters included, at trace.
+            ...(params ? { query_params: { ...params }, use_multipart_params: true } : {}),
           });
           return result.json<Record<string, unknown>>();
         },

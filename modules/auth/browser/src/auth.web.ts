@@ -21,6 +21,7 @@ export const authWeb = defineBrowserModule("auth")
     emailPasswordEnabled: auth.emailPasswordEnabled,
     federatedProviders: auth.federatedProviders,
     signUpMode: auth.signUpMode,
+    ...(auth.turnstileSiteKey ? { turnstileSiteKey: auth.turnstileSiteKey } : {}),
   }))
   .withScreens({
     // Placed by the application's route table until a top-level anchor accepts

@@ -20,36 +20,36 @@ export class LangyUiActionPageService {
   private constructor(private readonly uiActions: LangyUiActionRepository) {}
 
   /**
-   * The page asking to execute `actionId`. First caller wins (SET NX); every other tab, every
-   * stream replay, and a tab racing the dispatch's own handover to the backend gets `isClaimed:
-   * false` and drops.
+   * The page asking to execute `actionId`: only the turn's own user may claim, and the first of
+   * their tabs wins. Any later caller gets `isClaimed: false` and drops, except the winner asking
+   * again with the same `attemptId`, as its first answer can get lost on the way.
    */
   async claim({
     projectId,
     userId,
     conversationId,
     actionId,
+    attemptId,
   }: {
     projectId: string;
     userId: string;
     conversationId: string;
     actionId: string;
+    attemptId?: string | undefined;
   }): Promise<{ isClaimed: boolean }> {
-    const pending = await this.readPending(actionId);
-    if (!pending || pending.projectId !== projectId || pending.conversationId !== conversationId) {
+    if (!(await this.isPinnedTo({ actionId, projectId, conversationId, userId }))) {
       return { isClaimed: false };
     }
 
     return this.uiActions.claim({
       actionId,
       claimant: userId,
+      attemptId,
       ttlSeconds: UI_ACTION_CLAIM_TTL_SECONDS,
     });
   }
 
-  /**
-   * The page reporting the claimed action's outcome.
-   */
+  /** The page reporting the claimed action's outcome; refused unless the turn's user claimed it. */
   async complete({
     projectId,
     userId,
@@ -63,8 +63,7 @@ export class LangyUiActionPageService {
     actionId: string;
     completion: UiActionCompletion;
   }): Promise<{ isAccepted: boolean }> {
-    const pending = await this.readPending(actionId);
-    if (!pending || pending.projectId !== projectId || pending.conversationId !== conversationId) {
+    if (!(await this.isPinnedTo({ actionId, projectId, conversationId, userId }))) {
       return { isAccepted: false };
     }
 
@@ -86,8 +85,23 @@ export class LangyUiActionPageService {
     return { isAccepted: true };
   }
 
-  private async readPending(actionId: string): Promise<PendingUiAction | undefined> {
+  /**
+   * Whether the pending action belongs to this project, conversation and user. A teammate's tab
+   * can follow a shared conversation's turn, but the page actions stay with the turn's own user.
+   */
+  private async isPinnedTo({
+    actionId,
+    ...caller
+  }: Pick<PendingUiAction, "projectId" | "conversationId" | "userId"> & {
+    actionId: string;
+  }): Promise<boolean> {
     const read = await this.uiActions.readPending(actionId);
-    return read.kind === "hit" ? read.pending : undefined;
+    if (read.kind !== "hit") return false;
+    const { pending } = read;
+    return (
+      pending.projectId === caller.projectId &&
+      pending.conversationId === caller.conversationId &&
+      pending.userId === caller.userId
+    );
   }
 }

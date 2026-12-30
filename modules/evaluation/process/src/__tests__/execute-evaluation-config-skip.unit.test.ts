@@ -1,19 +1,24 @@
 /**
  * @vitest-environment node
  *
- * Unit tests for ExecuteEvaluationCommand — evaluator misconfiguration is a
- * skip, not a failure. All deps injected via the constructor; the logger is
+ * Unit tests for ExecuteEvaluationCommand: evaluator misconfiguration is a
+ * visible error, logged at info. All deps injected via the constructor; the logger is
  * mocked because the log *level* is the behaviour under test.
  *
  * Scenarios from specs/evaluators/evaluator-config-skips.feature are bound
  * individually via the `@scenario` annotations below.
  */
 
-import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
+import { PiiModelPlanRequiredError } from "@langwatch/data-privacy-contract";
+import {
+  evaluatorFailureHintOf,
+  type EvaluationProcessingEvent,
+} from "@langwatch/evaluation-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { UNJUDGED_SKIP_REASONS } from "../rules/evaluation-backfill.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -28,7 +33,7 @@ class EvaluatorConfigError extends HandledError {
 
 class EvaluatorInputTooLargeError extends HandledError {
   constructor() {
-    super("evaluator_input_too_large", "Evaluator input is too large — shorten the text", {
+    super("evaluator_input_too_large", "Evaluator input is too large, shorten the text", {
       fault: "customer",
     });
   }
@@ -57,15 +62,16 @@ function buildCommandWithMocks({ thrown }: { thrown: Error }) {
     monitor: buildMonitor({
       id: "mon_cfg",
       projectId: "proj-cfg-1",
-      checkType: "openai/moderation",
+      checkType: "presidio/pii_detection",
       name: "Test Monitor",
       slug: "test-monitor",
     }),
     executionError: thrown,
   });
-  const command = EvaluationExecutionIntentService.create(deps);
+  const monitorErrorRates = { observe: vi.fn(async () => undefined), runsLastHour: async () => 0 };
+  const command = EvaluationExecutionIntentService.create({ ...deps, monitorErrorRates });
 
-  return { command };
+  return { command, monitorErrorRates };
 }
 
 function eventDataOf(events: EvaluationProcessingEvent[]) {
@@ -86,22 +92,25 @@ function buildCommand() {
     tenantId: "proj-cfg-1",
     evaluationId: "eval_cfg",
     evaluatorId: "mon_cfg",
-    evaluatorType: "openai/moderation",
+    evaluatorType: "presidio/pii_detection",
     evaluatorName: "Test Monitor",
     traceId: "trace_cfg",
     isGuardrail: false,
   });
 }
 
-describe("Feature: Evaluator misconfiguration is a skip, not a failure", () => {
+describe("Feature: Evaluator misconfiguration is a visible error, never a platform fault", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
+  const setupError = evaluatorFailureHintOf("evaluator_model_disabled");
+
   describe("given the project has the provider configured but not enabled", () => {
     describe("when the command handles the evaluation", () => {
-      /** @scenario Monitor using a provider the project has disabled is skipped */
-      it("emits a skipped event carrying the configure message", async () => {
+      /** @scenario Monitor using a provider the project has disabled records a setup error */
+      /** @scenario "A project setup problem is an error, not a skip" */
+      it("emits an error event carrying the setup cause's plain sentence", async () => {
         const { command } = buildCommandWithMocks({
           thrown: new EvaluatorConfigError("Provider openai is not enabled"),
         });
@@ -109,8 +118,8 @@ describe("Feature: Evaluator misconfiguration is a skip, not a failure", () => {
         const events = await command.handle(buildCommand());
 
         expect(events).toHaveLength(1);
-        expect(eventDataOf(events).status).toBe("skipped");
-        expect(eventDataOf(events).details).toBe("Provider openai is not enabled");
+        expect(eventDataOf(events).status).toBe("error");
+        expect(eventDataOf(events).error).toBe(setupError);
       });
 
       it("does not log at error level", async () => {
@@ -138,24 +147,50 @@ describe("Feature: Evaluator misconfiguration is a skip, not a failure", () => {
             evaluatorId: "mon_cfg",
             traceId: "trace_cfg",
           }),
-          expect.stringMatching(/skipping/i),
+          expect.stringMatching(/setup refused/i),
         );
       });
     });
   });
 
+  describe("given an online PII evaluation of an organization without the plan", () => {
+    /** @scenario "An online PII evaluation without the plan is skipped, not failed" */
+    it.each([
+      { selfHosted: true, says: "needs an Enterprise licence" },
+      { selfHosted: false, says: "needs a paid plan" },
+    ])("skips it and says that PII detection $says", async ({ selfHosted, says }) => {
+      const { command, monitorErrorRates } = buildCommandWithMocks({
+        thrown: new PiiModelPlanRequiredError({ selfHosted }),
+      });
+
+      const events = await command.handle(buildCommand());
+
+      expect(events).toHaveLength(1);
+      expect(eventDataOf(events)).toMatchObject({
+        status: "skipped",
+        details: expect.stringContaining(says),
+        reason: "pii_model_plan_required",
+      });
+      expect(UNJUDGED_SKIP_REASONS).toContain("pii_model_plan_required");
+      expect(monitorErrorRates.observe).not.toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "error" }),
+      );
+    });
+  });
+
   describe("given the project never configured the provider", () => {
     describe("when the command handles the evaluation", () => {
-      /** @scenario Monitor using a provider the project never configured is skipped */
-      it("emits a skipped event carrying the configure message", async () => {
+      /** @scenario Monitor using a provider the project never configured records a setup error */
+      it("emits an error event carrying the setup cause's plain sentence", async () => {
         const { command } = buildCommandWithMocks({
           thrown: new EvaluatorConfigError("Provider anthropic is not configured"),
         });
 
         const events = await command.handle(buildCommand());
 
-        expect(eventDataOf(events).status).toBe("skipped");
-        expect(eventDataOf(events).details).toBe("Provider anthropic is not configured");
+        expect(eventDataOf(events).status).toBe("error");
+        expect(eventDataOf(events).error).toBe(setupError);
+        expect(loggerSpies.error).not.toHaveBeenCalled();
       });
     });
   });

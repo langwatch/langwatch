@@ -1,9 +1,14 @@
-import type { ModelProviderExecutionParameters } from "@langwatch/model-provider-contract";
+import type {
+  ModelProviderExecutionParameters,
+  PrivateEndpointsHeaders,
+} from "@langwatch/model-provider-contract";
 
 export type ModelProviderPingRequest = Readonly<{
   providerKey: string;
   model: string;
   parameters: ModelProviderExecutionParameters;
+  /** The organization's bindings, signed for the project (ADR-203), sent to nlpgo with the ping. */
+  privateEndpointsHeaders?: PrivateEndpointsHeaders;
 }>;
 
 /** What a provider said to one token of generation, in its own words when it refused. */
@@ -23,7 +28,7 @@ export abstract class ModelProviderConnectionPing {
 }
 
 /** The address a resolved model executes against when no NLP engine is configured. */
-const UNCONFIGURED_EXECUTION_PROXY = "http://nlp-engine-not-configured.invalid";
+export const UNCONFIGURED_EXECUTION_PROXY = "http://nlp-engine-not-configured.invalid";
 
 /** Where nlpgo answers the execution proxy, once an engine address is named. */
 const EXECUTION_PROXY_PATH = "/go/proxy/v1";

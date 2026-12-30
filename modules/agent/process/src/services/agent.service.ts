@@ -27,12 +27,18 @@ import {
   type AgentPage,
   type WorkflowAgentConfig,
   httpSecretsKeepingStored,
+  agentWriteAuthorOf,
+  type AgentCaller,
 } from "@langwatch/agent-contract";
 
 import type { AgentRepository, AgentPresenceInput } from "../repositories/agent.repository.ts";
 import { nextAgentId } from "../rules/agent-id.rules.ts";
 import { movesStoredSecrets } from "../rules/agent-secrets.rules.ts";
-import { workflowFieldsKeepingStored } from "../rules/agent-view.rules.ts";
+import {
+  declaredAgentParameters,
+  runParametersKeepingStored,
+  workflowFieldsKeepingStored,
+} from "../rules/agent-view.rules.ts";
 
 export class AgentService {
   #repository: AgentRepository;
@@ -53,6 +59,10 @@ export class AgentService {
     return this.#repository.findWorkflowConfigs(input);
   }
 
+  listLinkedWorkflowIds(input: AgentProjectInput): Promise<string[]> {
+    return this.#repository.findLinkedWorkflowIds(input);
+  }
+
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void> {
     return this.#repository.updateWorkflowConfig(input);
   }
@@ -65,8 +75,12 @@ export class AgentService {
     return this.#repository.findProjectIdsWithHttpAgents();
   }
 
-  getReferenceStates(input: AgentIdsInput): Promise<AgentReferenceState[]> {
-    return this.#repository.findReferenceStates(input);
+  async getReferenceStates(input: AgentIdsInput): Promise<AgentReferenceState[]> {
+    const records = await this.#repository.findReferenceStates(input);
+    return records.map(({ config, ...state }) => ({
+      ...state,
+      parameters: declaredAgentParameters({ type: state.type, config }),
+    }));
   }
 
   getNamesByIds(input: AgentIdsInput): Promise<AgentName[]> {
@@ -91,17 +105,21 @@ export class AgentService {
     };
   }
 
-  create(input: CreateAgentCommand): Promise<Agent> {
+  create(input: CreateAgentCommand & { caller?: AgentCaller }): Promise<Agent> {
     if (input.type === "connected") throw new AgentRegisterOnlyError();
 
     const result = createAgentCommandSchema.safeParse(input);
     if (!result.success) throw new InvalidAgentConfigError(input.type, result.error.issues);
 
     const command = result.data;
-    return this.#repository.create({ ...command, id: command.id ?? nextAgentId() });
+    return this.#repository.create({
+      ...command,
+      id: command.id ?? nextAgentId(),
+      author: agentWriteAuthorOf(input.caller),
+    });
   }
 
-  async update(input: UpdateAgentCommand): Promise<Agent> {
+  async update(input: UpdateAgentCommand & { caller?: AgentCaller }): Promise<Agent> {
     if (input.type === "connected") throw new AgentRegisterOnlyError();
 
     const existing = await this.#repository.getByIdIncludingArchived({
@@ -135,8 +153,16 @@ export class AgentService {
         incoming: checked.data.config,
       });
     }
+    if (checked.data.type !== "voice") {
+      config = runParametersKeepingStored({ stored: existing.config, incoming: config });
+    }
 
-    return this.#repository.update({ ...parsed.data, type, config });
+    return this.#repository.update({
+      ...parsed.data,
+      type,
+      config,
+      author: agentWriteAuthorOf(input.caller),
+    });
   }
 
   archive(input: GetAgentInput): Promise<Agent> {

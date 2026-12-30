@@ -4,6 +4,10 @@ import * as path from "node:path";
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import { createLogger } from "@langwatch/observability";
 
+import { CLUSTER_HOSTS } from "./cluster-replicas.ts";
+import { settingsUnknownToManagedServer } from "./managed-server.settings.ts";
+import { mergeTreeEngineOf } from "./merge-tree-engine.ts";
+
 const logger = createLogger("langwatch:clickhouse:migrations");
 
 /**
@@ -29,6 +33,29 @@ const AGGREGATING_DIMENSION_SETTING = "allow_dimensions_outside_sorting_key";
  * From 00087 on, such a column fails loudly instead of silently accepted.
  */
 const LAST_MIGRATION_NEEDING_DIMENSION_COMPAT = 86;
+
+/**
+ * What a replay of one migration's CREATE TABLE appends so it runs as goose's
+ * compat pass would: the relaxed setting through 00086 where the server
+ * enforces the check, else nothing.
+ */
+export function dimensionCompatSettingFor({
+  version,
+  serverEnforces,
+}: {
+  version: number;
+  serverEnforces: boolean;
+}): string {
+  return serverEnforces && version <= LAST_MIGRATION_NEEDING_DIMENSION_COMPAT
+    ? `, ${AGGREGATING_DIMENSION_SETTING} = 1`
+    : "";
+}
+
+/** Whether the server knows the setting, the runner's own test for "enforces the check". */
+export const DIMENSION_COMPAT_PROBE = {
+  query: "SELECT name FROM system.merge_tree_settings WHERE name = {setting:String}",
+  params: { setting: AGGREGATING_DIMENSION_SETTING },
+} as const;
 
 /**
  * The child-process default is one megabyte and kills a verbose migration run
@@ -57,6 +84,11 @@ export interface GooseOptions {
   database?: string; // Optional database override (takes precedence over URL path)
   /** `CLICKHOUSE_CLUSTER`, parsed by the caller; set, every engine is Replicated. */
   clusterName?: string;
+  /**
+   * The server is a managed service: it creates a Replicated database at a Keeper path of its own
+   * and refuses one it is given, so the database is created with no engine.
+   */
+  managed?: boolean;
   /** The system variables goose inherits (PATH, HOME, USER, SHELL, LANG, LC_ALL, TERM). */
   childEnvironment?: Readonly<Record<string, string | undefined>>;
   migrationsDir?: string;
@@ -85,6 +117,7 @@ export interface ClickHouseConfig {
   databaseUrl: string; // For bootstrap with database context
   gooseConnectionString: string; // HTTP connection string for goose
   clusterName: string | undefined; // If set, enables replication with this cluster name
+  managed: boolean; // If set, the server chooses the database engine's arguments
   /** Set during bootstrap: true if the 'local_primary' storage policy exists. */
   hasLocalPrimaryPolicy?: boolean;
   /**
@@ -140,10 +173,12 @@ export function parseConnectionUrl({
   connectionUrl: url,
   database: databaseOverride,
   clusterName,
+  managed,
 }: {
   connectionUrl?: string;
   database?: string;
   clusterName?: string;
+  managed?: boolean;
 }): ClickHouseConfig {
   if (!url) {
     throw new MigrationError("CLICKHOUSE_URL environment variable is not set", "preflight");
@@ -153,7 +188,7 @@ export function parseConnectionUrl({
   try {
     parsed = new URL(url);
   } catch {
-    throw new MigrationError(`Invalid CLICKHOUSE_URL: "${url}". Must be a valid URL.`, "preflight");
+    throw new MigrationError("CLICKHOUSE_URL is not a valid URL", "preflight");
   }
 
   // Use database override if provided, otherwise extract from URL path
@@ -204,6 +239,7 @@ export function parseConnectionUrl({
     databaseUrl,
     gooseConnectionString,
     clusterName: clusterName || undefined,
+    managed: managed ?? false,
   };
 }
 
@@ -265,6 +301,37 @@ export function isConnectionError(error: unknown): boolean {
     return isConnectionError(error.cause);
   }
   return false;
+}
+
+/** Code 202: ClickHouse refused the statement before running it, so a write may be sent again. */
+const SERVER_BUSY = {
+  codes: new Set(["202"]),
+  text: /\bCode: 202\b|TOO_MANY_SIMULTANEOUS_QUERIES/i,
+};
+/** Also a timeout or a dropped socket: retried only for reads, as a write may still be running. */
+const SERVER_TRANSIENT = {
+  codes: new Set(["202", "159", "209", "210"]),
+  text: /\bCode: (?:202|159|209|210)\b|TOO_MANY_SIMULTANEOUS_QUERIES|TIMEOUT_EXCEEDED|SOCKET_TIMEOUT/i,
+};
+
+function matchesServerError(error: unknown, match: typeof SERVER_BUSY): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = "code" in error ? error.code : undefined;
+  if (typeof code === "string" && match.codes.has(code)) return true;
+  if (match.text.test(error.message)) return true;
+  return (
+    error.cause !== undefined && error.cause !== error && matchesServerError(error.cause, match)
+  );
+}
+
+/** True when ClickHouse refused the statement for load (Code 202) before running it. */
+export function isServerBusyError(error: unknown): boolean {
+  return matchesServerError(error, SERVER_BUSY);
+}
+
+/** True for a busy server, a server-side timeout or a socket error: safe to retry for a read. */
+export function isTransientServerError(error: unknown): boolean {
+  return matchesServerError(error, SERVER_TRANSIENT);
 }
 
 /**
@@ -330,9 +397,9 @@ export interface WaitForClickHouseDeps {
 }
 
 /**
- * Pings until ClickHouse answers or `waitSeconds` pass. Only a failure to
- * connect is retried: a server that answers with an error, such as refused
- * credentials, fails on the first attempt.
+ * Pings until ClickHouse answers or `waitSeconds` pass. A failure to connect and
+ * a busy server (Code 202 and the like) are retried, the busy one with a growing
+ * backoff; any other answer, such as refused credentials, fails at once.
  */
 export async function waitForClickHouseReady({
   ping,
@@ -345,6 +412,7 @@ export async function waitForClickHouseReady({
   const startedAt = now();
   const deadline = startedAt + waitSeconds * 1000;
   let lastLogAt: number | undefined;
+  let busyAttempts = 0;
 
   for (;;) {
     // A hanging ping is abandoned after one attempt's timeout so the next
@@ -365,14 +433,18 @@ export async function waitForClickHouseReady({
       displayUrl,
       waitSeconds,
     });
+    const busy = !isConnectionError(failure.error);
+    busyAttempts = busy ? busyAttempts + 1 : 0;
     if (lastLogAt === undefined || current - lastLogAt >= WAIT_LOG_INTERVAL_MS) {
       const elapsed = Math.round((current - startedAt) / 1000);
+      const waitingFor = busy ? "to take queries" : "to accept connections";
       log(
-        `Waiting for ClickHouse at ${displayUrl} to accept connections (${elapsed}s of ${waitSeconds}s): ${describeError(failure.error)}`,
+        `Waiting for ClickHouse at ${displayUrl} ${waitingFor} (${elapsed}s of ${waitSeconds}s): ${describeError(failure.error)}`,
       );
       lastLogAt = current;
     }
-    await sleep(Math.min(WAIT_RETRY_INTERVAL_MS, deadline - current));
+    const interval = busy ? busyBackoffMs(busyAttempts) : WAIT_RETRY_INTERVAL_MS;
+    await sleep(Math.min(interval, deadline - current));
   }
 }
 
@@ -430,7 +502,8 @@ function throwUnlessRetryable({
 }): void {
   const reason = describeError(error);
   const cause = error instanceof Error ? error : undefined;
-  if (!isConnectionError(error)) {
+  const busy = !isConnectionError(error) && isTransientServerError(error);
+  if (!isConnectionError(error) && !busy) {
     throw new MigrationError(
       `ClickHouse at ${displayUrl} failed the connection check: ${reason}`,
       "preflight",
@@ -438,6 +511,13 @@ function throwUnlessRetryable({
     );
   }
   if (!isPastDeadline) return;
+  if (busy) {
+    throw new MigrationError(
+      `ClickHouse at ${displayUrl} stayed too busy to answer for ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS): ${reason}. ${BUSY_NEXT_STEP}`,
+      "preflight",
+      cause,
+    );
+  }
   const waited =
     waitSeconds > 0 ? ` after waiting ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS)` : "";
   throw new MigrationError(
@@ -497,11 +577,26 @@ interface DatabaseInfo {
   engine: string;
 }
 
+/** Why a cluster's database is refused for its engine; undefined where the engine is right. */
+export function databaseEngineRefusalOf({
+  config: { database, clusterName, managed },
+  engine,
+}: {
+  config: Pick<ClickHouseConfig, "database" | "clusterName" | "managed">;
+  engine: string;
+}): string | undefined {
+  if (!clusterName || engine.startsWith("Replicated")) return undefined;
+  if (managed) {
+    return `The managed ClickHouse gave database "${database}" the engine "${engine}", and LangWatch needs a Replicated one there. Create the database as Replicated through the service, or drop it: DROP DATABASE ${database}`;
+  }
+  return `Database "${database}" exists with engine "${engine}", but CLICKHOUSE_CLUSTER is set which requires Replicated engine. Manual intervention required: DROP DATABASE ${database}`;
+}
+
 async function verifyDatabaseEngine(
   client: ClickHouseClient,
-  database: string,
-  clusterName: string | undefined,
+  config: Pick<ClickHouseConfig, "database" | "clusterName" | "managed">,
 ): Promise<void> {
+  const { database, clusterName } = config;
   const result = await client.query({
     query: `SELECT engine FROM system.databases WHERE name = {database:String}`,
     query_params: { database },
@@ -515,12 +610,8 @@ async function verifyDatabaseEngine(
 
   const actualEngine = firstRow.engine;
 
-  if (clusterName && !actualEngine.startsWith("Replicated")) {
-    throw new MigrationError(
-      `Database "${database}" exists with engine "${actualEngine}", but CLICKHOUSE_CLUSTER is set which requires Replicated engine. Manual intervention required: DROP DATABASE ${database}`,
-      "verify",
-    );
-  }
+  const refusal = databaseEngineRefusalOf({ config, engine: actualEngine });
+  if (refusal !== undefined) throw new MigrationError(refusal, "verify");
 
   // Warn if DB is replicated but env var not set (works but may be misconfigured)
   if (!clusterName && actualEngine.startsWith("Replicated")) {
@@ -531,6 +622,29 @@ async function verifyDatabaseEngine(
   }
 
   logger.debug({ database, engine: actualEngine }, "Database engine verified");
+}
+
+async function verifyManagedServerSettings(
+  client: ClickHouseClient,
+  { managed }: Pick<ClickHouseConfig, "managed">,
+): Promise<void> {
+  if (!managed) return;
+  const unknown = await settingsUnknownToManagedServer({ client });
+  if (unknown.length === 0) return;
+  throw new MigrationError(
+    `The managed ClickHouse does not know ${unknown.join(", ")}, which LangWatch names on every statement there. Upgrade it to ClickHouse 26.3.11 or newer (26.4.3 on the 26.4 line)`,
+    "preflight",
+  );
+}
+
+/** The engine clause a self-run cluster's database is created with; none anywhere else. */
+export function databaseEngineClauseOf({
+  config,
+}: {
+  config: Pick<ClickHouseConfig, "database" | "clusterName" | "managed">;
+}): string {
+  if (!config.clusterName || config.managed) return "";
+  return `ENGINE = Replicated('/clickhouse/databases/${config.database}', '{shard}', '{replica}')`;
 }
 
 async function executeBootstrapSQL(
@@ -581,13 +695,8 @@ export function gooseVersionSyncStatement({
   return `SYSTEM SYNC REPLICA ON CLUSTER ${config.clusterName} ${config.database}.goose_db_version LIGHTWEIGHT`;
 }
 
-/**
- * The most replicas any shard of the cluster has. A Replicated database also lists a cluster under
- * its own name (rows with database_shard_name set), so a same-named one counted each replica twice;
- * the server's configured rows win, and the database's count only when it is the sole definition.
- */
-const CLUSTER_REPLICAS_QUERY = `SELECT toUInt32(if(countIf(database_shard_name = '') > 0,
-    countIf(database_shard_name = ''), count())) AS replicas FROM system.clusters
+/** The most replicas any shard of the cluster has. */
+const CLUSTER_REPLICAS_QUERY = `SELECT toUInt32(${CLUSTER_HOSTS}) AS replicas FROM system.clusters
   WHERE cluster = {cluster:String} GROUP BY shard_num ORDER BY replicas DESC LIMIT 1`;
 
 async function readClusterReplicas({
@@ -605,11 +714,117 @@ async function readClusterReplicas({
   const replicas = Number((await result.json<{ replicas: number | string }>())[0]?.replicas ?? 0);
   if (replicas < 1) {
     throw new MigrationError(
-      `CLICKHOUSE_CLUSTER is "${clusterName}", but system.clusters defines no replicas for it.`,
+      `The ClickHouse cluster is "${clusterName}", but system.clusters defines no replicas for it.`,
       "bootstrap",
     );
   }
   return replicas;
+}
+
+export interface RetryWhileReplicasMissingDeps<T> {
+  /** One attempt: a goose pass or a write that waits for every replica. */
+  run: () => Promise<T>;
+  waitSeconds: number;
+  /** The phase a failure past `waitSeconds` reports. */
+  phase: MigrationError["phase"];
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  log?: (message: string) => void;
+  /** Stops the retries: no new attempt starts once it aborts, such as when the lease is lost. */
+  signal?: AbortSignal | undefined;
+}
+
+const TOO_FEW_REPLICAS =
+  /Number of alive replicas \((\d+)\) is less than requested quorum \((\d+)(?:\/(\d+))?\)/;
+const REPLICA_RETRY_MAX_MS = 10_000;
+
+const BUSY_NEXT_STEP =
+  "Lower the query load on ClickHouse or raise CLICKHOUSE_MIGRATE_WAIT_SECONDS, then run the upgrade again.";
+
+/** Doubling from two seconds, at most ten: the wait before attempt `attempt + 1`. */
+function busyBackoffMs(attempt: number): number {
+  return Math.min(WAIT_RETRY_INTERVAL_MS * 2 ** (attempt - 1), REPLICA_RETRY_MAX_MS);
+}
+
+/** What a TOO_FEW_LIVE_REPLICAS (Code 285) refusal says about the replicas, else null. */
+export function describeTooFewReplicas(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : String(error);
+  const match = TOO_FEW_REPLICAS.exec(message);
+  if (match) {
+    const [alive, required] = [Number(match[1]), Number(match[2])];
+    return `${alive} of ${required} replicas are alive, ${required - alive} missing`;
+  }
+  return /TOO_FEW_LIVE_REPLICAS|Code: 285\b/.test(message)
+    ? "too few replicas are alive (counts unknown)"
+    : null;
+}
+
+/** The wait before the next attempt, or a throw when `error` is not retried or the wait is up. */
+function retryWaitOrThrow({
+  error,
+  attempt,
+  startedAt,
+  current,
+  waitSeconds,
+  phase,
+  log,
+}: {
+  error: unknown;
+  attempt: number;
+  startedAt: number;
+  current: number;
+  waitSeconds: number;
+  phase: MigrationError["phase"];
+  log: (message: string) => void;
+}): number {
+  const counts = describeTooFewReplicas(error);
+  if (counts === null && !isServerBusyError(error)) throw error;
+  const deadline = startedAt + waitSeconds * 1000;
+  if (current >= deadline) {
+    throw new MigrationError(
+      counts === null
+        ? `ClickHouse stayed too busy to run the migrations for ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS): ${describeError(error)}. ${BUSY_NEXT_STEP}`
+        : `ClickHouse refused a write that waits for every replica after waiting ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS): ${counts}`,
+      phase,
+      error instanceof Error ? error : undefined,
+    );
+  }
+  const waitMs = Math.min(busyBackoffMs(attempt), deadline - current);
+  const elapsed = Math.round((current - startedAt) / 1000);
+  const refusal =
+    counts === null
+      ? "ClickHouse was too busy to run a migration statement"
+      : `ClickHouse refused a write that waits for every replica (${counts})`;
+  log(`${refusal}; retrying in ${Math.round(waitMs / 1000)}s (${elapsed}s of ${waitSeconds}s)`);
+  return waitMs;
+}
+
+/**
+ * Runs `run` again while ClickHouse refuses a write for a replica still starting or is too busy
+ * to take it (Code 202 and the like); goose skips the versions it already applied. Past
+ * `waitSeconds` fails naming the refusal; any other failure is thrown.
+ */
+export async function retryWhileReplicasMissing<T>({
+  run,
+  waitSeconds,
+  phase,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now = Date.now,
+  log = (message) => logger.info(message),
+  signal,
+}: RetryWhileReplicasMissingDeps<T>): Promise<T> {
+  const startedAt = now();
+  for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      return await run();
+    } catch (error) {
+      const current = now();
+      await sleep(
+        retryWaitOrThrow({ error, attempt, startedAt, current, waitSeconds, phase, log }),
+      );
+    }
+  }
 }
 
 /** On a cluster: counts the replicas goose's writes wait for and catches each one up. */
@@ -651,7 +866,18 @@ async function insertInitialVersion({
 }
 
 // Must run BEFORE goose so goose_db_version is created with correct engine for replication
-async function bootstrapDatabase(config: ClickHouseConfig, verbose?: boolean): Promise<void> {
+async function bootstrapDatabase({
+  config,
+  verbose,
+  waitLeftSeconds,
+  signal,
+}: {
+  config: ClickHouseConfig;
+  verbose: boolean | undefined;
+  /** The wait left on the run's one bootstrap deadline, read when the replica retry starts. */
+  waitLeftSeconds: () => number;
+  signal: AbortSignal | undefined;
+}): Promise<void> {
   logger.debug(
     { database: config.database, clusterName: config.clusterName },
     "Bootstrapping ClickHouse database",
@@ -660,14 +886,14 @@ async function bootstrapDatabase(config: ClickHouseConfig, verbose?: boolean): P
   // Use a single client for all bootstrap operations to ensure we hit the same node
   // (NLB can route each connection to a different node, causing issues with Replicated DBs)
   await withClient(config.serverUrl, async (client) => {
-    await verifyDatabaseEngine(client, config.database, config.clusterName);
+    await verifyManagedServerSettings(client, config);
+    await verifyDatabaseEngine(client, config);
 
     // Create database with appropriate engine
     // For replicated setup, use ON CLUSTER to ensure all nodes register the database
-    const databaseEngine = config.clusterName
-      ? `ENGINE = Replicated('/clickhouse/databases/${config.database}', '{shard}', '{replica}')`
-      : "";
-    const onCluster = config.clusterName ? `ON CLUSTER ${config.clusterName}` : "";
+    const databaseEngine = databaseEngineClauseOf({ config });
+    const onCluster =
+      config.clusterName && !config.managed ? `ON CLUSTER ${config.clusterName}` : "";
 
     await executeBootstrapSQL(
       client,
@@ -692,6 +918,9 @@ async function bootstrapDatabase(config: ClickHouseConfig, verbose?: boolean): P
       );
     }
 
+    // The service chooses the engine itself: a plain one would keep each table on one node.
+    if (config.managed) await verifyDatabaseEngine(client, config);
+
     // Pre-creates goose_db_version to avoid a race when workers start
     // simultaneously; schema must match goose's own table. For Replicated
     // databases, DDL auto-replicates but data replication needs ReplicatedMergeTree.
@@ -710,7 +939,12 @@ async function bootstrapDatabase(config: ClickHouseConfig, verbose?: boolean): P
     );
 
     await syncClusterVersionTable({ client, config, verbose });
-    await insertInitialVersion({ client, config, verbose });
+    await retryWhileReplicasMissing({
+      run: () => insertInitialVersion({ client, config, verbose }),
+      waitSeconds: waitLeftSeconds(),
+      phase: "bootstrap",
+      signal,
+    });
   });
 
   // Check if 'local_primary' storage policy exists on this CH instance.
@@ -735,8 +969,8 @@ async function bootstrapDatabase(config: ClickHouseConfig, verbose?: boolean): P
   // setting's presence — not a version number — says whether the server enforces this.
   await withClient(config.databaseUrl, async (client) => {
     const result = await client.query({
-      query: `SELECT name FROM system.merge_tree_settings WHERE name = {setting:String}`,
-      query_params: { setting: AGGREGATING_DIMENSION_SETTING },
+      query: DIMENSION_COMPAT_PROBE.query,
+      query_params: DIMENSION_COMPAT_PROBE.params,
       format: "JSONEachRow",
     });
     config.requiresDimensionCompat = (await result.json()).length > 0;
@@ -765,16 +999,17 @@ function buildMigrationEnvVars({
 
     // ClickHouse vars
     CLICKHOUSE_DATABASE: config.database,
-    CLICKHOUSE_DATABASE_ENGINE: config.clusterName
-      ? `ENGINE = Replicated('/clickhouse/databases/${config.database}', '{shard}', '{replica}')`
-      : "",
-    CLICKHOUSE_ENGINE_MERGETREE: config.clusterName ? "ReplicatedMergeTree()" : "MergeTree()",
+    CLICKHOUSE_DATABASE_ENGINE: databaseEngineClauseOf({ config }),
+    CLICKHOUSE_ENGINE_MERGETREE: mergeTreeEngineOf({ replicated: Boolean(config.clusterName) }),
     CLICKHOUSE_ENGINE_REPLACING_PREFIX: config.clusterName
       ? "ReplicatedReplacingMergeTree("
       : "ReplacingMergeTree(",
     CLICKHOUSE_ENGINE_AGGREGATING: config.clusterName
       ? "ReplicatedAggregatingMergeTree()"
       : "AggregatingMergeTree()",
+    CLICKHOUSE_ENGINE_VERSIONED_COLLAPSING_PREFIX: config.clusterName
+      ? "ReplicatedVersionedCollapsingMergeTree("
+      : "VersionedCollapsingMergeTree(",
     // "1" when table data must go through Replicated engines to reach every
     // replica. Migrations use this to gate statements that are only correct
     // when a single node holds the complete dataset (e.g. carrying rows over
@@ -951,7 +1186,23 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
   await preflight(config, options);
 
   // Bootstrap creates the database and goose_db_version table with correct engines
-  await bootstrapDatabase(config, options.verbose);
+  const waitSeconds = options.waitSeconds ?? DEFAULT_CLICKHOUSE_WAIT_SECONDS;
+  const bootstrapStartedAt = globalThis.performance.now();
+  // Each attempt's own replica wait gets only what is left, so one deadline bounds them all.
+  const waitLeftSeconds = () =>
+    Math.max(0, waitSeconds - (globalThis.performance.now() - bootstrapStartedAt) / 1000);
+  await retryWhileReplicasMissing({
+    run: () =>
+      bootstrapDatabase({
+        config,
+        verbose: options.verbose,
+        waitLeftSeconds,
+        signal: options.signal,
+      }),
+    waitSeconds,
+    phase: "bootstrap",
+    signal: options.signal,
+  });
 
   // On a server that enforces the AggregatingMergeTree dimension check, the
   // merged history runs first with the compatibility setting relaxed.
@@ -966,11 +1217,17 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
     requiresDimensionCompat: config.requiresDimensionCompat === true,
     upTo: options.upTo,
   })) {
-    result = await executeGoose({
-      command: pass.command,
-      config,
-      options,
-      allowDimensionsOutsideSortingKey: pass.allowDimensionsOutsideSortingKey,
+    result = await retryWhileReplicasMissing({
+      run: () =>
+        executeGoose({
+          command: pass.command,
+          config,
+          options,
+          allowDimensionsOutsideSortingKey: pass.allowDimensionsOutsideSortingKey,
+        }),
+      waitSeconds: options.waitSeconds ?? DEFAULT_CLICKHOUSE_WAIT_SECONDS,
+      phase: "migrate",
+      signal: options.signal,
     });
   }
   logger.info("ClickHouse migrations completed.");
@@ -1028,8 +1285,8 @@ export async function runMigrations(options: GooseOptions = {}): Promise<void> {
   } catch (error) {
     if (error instanceof MigrationError) {
       logger.error(
-        { phase: error.phase, cause: error.cause?.message },
-        `ClickHouse migration failed in ${error.phase} phase: ${error.message}`,
+        { phase: error.phase, replicas: describeTooFewReplicas(error.cause) ?? undefined, error },
+        `ClickHouse migration failed in ${error.phase} phase`,
       );
     } else {
       logger.error({ error }, "Failed to run ClickHouse migrations");

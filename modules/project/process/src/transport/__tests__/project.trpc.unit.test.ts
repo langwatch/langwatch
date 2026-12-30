@@ -51,15 +51,23 @@ function mount({
   const application = createApiFixture<ProjectApi>(projects, "ProjectApi");
   const requests = ProjectRequestService.create({
     projects: application,
+    findLegacyKeys: async () => [],
+    decideManageable: async () => new Map(),
     probePermission: probe,
   });
 
   const revokeProjectApiKey = vi.fn(
     async (_input: { projectId: string; by: { id: string } }) => {},
   );
-  const getLegacyKeyStatus = vi.fn(async (_input: { projectId: string }) => ({ present: true }));
+  const getLegacyKeyStatus = vi.fn(async (_input: { projectId: string }) => ({
+    present: true,
+    lastUsedAt: null,
+  }));
   const browser: ProjectBrowserApi = {
     projects: () => application,
+    legacyKeys: (input) => requests.findLegacyKeys(input),
+    legacyKeyNotice: async () => ({ due: false }),
+    closeLegacyKeyNotice: async () => {},
     revokeProjectApiKey,
     getLegacyKeyStatus,
     probePermission: probe,
@@ -72,6 +80,10 @@ function mount({
       pending: [],
     }),
     aggregateMemberCandidates: async () => [],
+    personalPrivacy: async () => ({
+      areAdminsClosedOut: false,
+      isClosed: false,
+    }),
   };
 
   const trpc = initTRPC.context<ProjectTrpcTestContext>().create();
@@ -98,9 +110,13 @@ describe("the project tRPC namespace", () => {
       expect(Object.keys(router._def.procedures).toSorted()).toEqual([
         "aggregateMemberCandidates",
         "archiveById",
+        "closeLegacyKeyNotice",
         "create",
         "getHasFirstMessage",
         "getLegacyKeyStatus",
+        "legacyKeyNotice",
+        "legacyKeys",
+        "personalPrivacy",
         "revokeProjectApiKey",
         "update",
         "updateAggregateRule",
@@ -185,6 +201,7 @@ describe("the project tRPC namespace", () => {
 
       await expect(caller.getLegacyKeyStatus({ projectId: "project_123" })).resolves.toEqual({
         present: true,
+        lastUsedAt: null,
       });
     });
   });

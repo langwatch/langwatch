@@ -80,6 +80,12 @@ export const workflowTrpcTransport: TrpcRouterDeclaration<WorkflowBrowserApi, ty
       app.workflows().listWithCopyLineage({ projectId: input.projectId, viewerUserId: actor.id }),
     )
 
+    .procedure("hasStandalone")
+    .withPermission("workflows:view")
+    .handle(({ app, input }) =>
+      app.workflows().hasStandaloneWorkflows({ projectId: input.projectId }),
+    )
+
     .procedure("getCopies")
     .withPermission("workflows:view")
     .handle(({ app, input, actor }) => app.workflows().listPermittedCopies(input, actor))
@@ -174,12 +180,15 @@ export const workflowTrpcTransport: TrpcRouterDeclaration<WorkflowBrowserApi, ty
 
     .procedure("cascadeArchive")
     .withPermission("workflows:delete")
-    .handle(({ app, input }) =>
-      app.workflows().cascadeArchive({
-        projectId: input.projectId,
-        workflowId: input.workflowId,
-        unarchive: input.unarchive,
-      }),
+    .handle(({ app, input, actor }) =>
+      app.workflows().cascadeArchive(
+        {
+          projectId: input.projectId,
+          workflowId: input.workflowId,
+          unarchive: input.unarchive,
+        },
+        actor,
+      ),
     )
 
     .procedure("archive")
@@ -193,6 +202,7 @@ export const workflowTrpcTransport: TrpcRouterDeclaration<WorkflowBrowserApi, ty
     )
 
     .procedure("generateCommitMessage")
+    .spends()
     .withPermission("workflows:update")
     .handle(({ app, input }) => app.workflows().generateCommitMessage(input))
 

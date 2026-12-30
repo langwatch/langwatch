@@ -4,7 +4,7 @@
  * Spec: specs/identity/authentication-settings.feature
  */
 
-import { Box, HStack, VStack } from "@langwatch/design-system/primitives";
+import { HStack, VStack } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { type ReactNode, useState } from "react";
@@ -17,12 +17,9 @@ import { AddressRow } from "./address-row.tsx";
 
 export function EmailIdentifiersSection({
   providerRows,
-  trailingActions,
 }: {
   /** The linked-account rows, one list with the addresses. */
   providerRows?: ReactNode;
-  /** What shares the one action row with "Add email address". */
-  trailingActions?: ReactNode;
 }) {
   const identifiers = useEmailIdentifiers();
   const [isAdding, setIsAdding] = useState(false);
@@ -67,19 +64,6 @@ export function EmailIdentifiersSection({
           isOpen={isAdding}
           onToggle={isAdding ? closeDraft : () => setIsAdding(true)}
         />
-        {trailingActions ? (
-          <HStack gap={4} align="center" flexWrap="wrap">
-            <Box
-              display={{ base: "none", md: "block" }}
-              width="1px"
-              height="8"
-              backgroundColor="border.emphasized"
-              flexShrink={0}
-              aria-hidden="true"
-            />
-            {trailingActions}
-          </HStack>
-        ) : null}
       </HStack>
 
       {isAdding && identifiers.canSendEmail ? (

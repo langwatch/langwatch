@@ -97,7 +97,7 @@ $(cat "$err")"
     fi
     names="$(env_names_of "$doc")"
     for pair in "${DEFAULTS[@]}"; do
-      if printf '%s\n' "$names" | grep -qxF "${pair%%=*}"; then
+      if grep -qxF "${pair%%=*}" <<<"$names"; then
         fail "env-leak-$workload-${pair%%=*}" "$workload sets ${pair%%=*} in env, which outranks any value the operator supplies through extraEnvFrom."
       fi
     done

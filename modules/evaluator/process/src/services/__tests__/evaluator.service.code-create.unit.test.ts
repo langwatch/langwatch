@@ -1,3 +1,4 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { Evaluator } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
@@ -10,6 +11,7 @@ import type {
 } from "../../repositories/evaluator.repository.ts";
 import type { EvaluatorCodeExecution } from "../evaluator-code-execution.service.ts";
 import { EvaluatorHistoryService } from "../evaluator-history.service.ts";
+import { EvaluatorVersionService } from "../evaluator-version.service.ts";
 import { EvaluatorService } from "../evaluator.service.ts";
 
 /** The wire form of a config: what the repository row holds once persisted. */
@@ -30,11 +32,27 @@ function unusedRepository(): EvaluatorRepository {
     findByIdOrSlug: notUsedHere,
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
+    countByModel: notUsedHere,
+    findModelUses: notUsedHere,
+    findPromptConditions: notUsedHere,
+    findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
     update: notUsedHere,
     archive: notUsedHere,
     updateNameAndConfig: notUsedHere,
+    findVersions: notUsedHere,
+    findVersion: notUsedHere,
+    latestVersionNumbers: notUsedHere,
+    findLabels: notUsedHere,
+    assignLabel: notUsedHere,
+    removeLabel: notUsedHere,
+    findUnversioned: notUsedHere,
+    backfillFirstVersion: notUsedHere,
+    findWithWorkflowPins: notUsedHere,
+    findVersionsRunning: notUsedHere,
+    clearWorkflowPins: notUsedHere,
+    appendEngineMove: notUsedHere,
   };
 }
 
@@ -94,17 +112,25 @@ function buildService() {
 
   return EvaluatorService.create({
     repository,
+    versions: EvaluatorVersionService.create({
+      repository,
+      users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
+      permissions: createApiFixture<AuthzApi>({}),
+      auditLog: { listEntityHistory: async () => [] },
+    }),
     workflows,
     history: EvaluatorHistoryService.create({
       auditLog: {
         record: async () => ({ id: "audit", occurredAt: 0 }),
         listEntityHistory: async () => [],
         findByTargetKind: async () => [],
+        findForOrganization: async () => [],
         hasRecordedSince: async () => false,
       },
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
     }),
     codeExecution,
+    guardrails: { assertKeepsRunning: async () => undefined },
     generateId: () => "generated-id",
   });
 }

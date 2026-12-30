@@ -54,7 +54,7 @@
   "scripts": {
     "generate:vega-validator": "node --experimental-transform-types scripts/generate-vega-lite-validator.ts",
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
-    "test": "vitest run"
+    "test": "vitest run --fsModuleCache"
   },
   "dependencies": {
     "@langwatch/api": "workspace:*",
@@ -65,6 +65,7 @@
     "@langwatch/module": "workspace:*",
     "@langwatch/time": "workspace:*",
     "ajv": "catalog:",
+    "safe-regex2": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

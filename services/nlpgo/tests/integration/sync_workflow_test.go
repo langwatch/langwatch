@@ -58,7 +58,7 @@ func setupStack(t *testing.T) *stack {
 	httpExec := httpblock.New(httpblock.Options{
 		SSRF: httpblock.SSRFOptions{AllowedHosts: []string{host}},
 	})
-	codeExec, err := codeblock.New(codeblock.Options{})
+	codeExec, err := codeblock.New(codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 
 	eng := engine.New(engine.Options{HTTP: httpExec, Code: codeExec})

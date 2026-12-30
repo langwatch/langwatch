@@ -12,6 +12,7 @@ import {
   instantEvalPageJudgedEventSchema,
   instantEvalCancelRequestedEventSchema,
   instantEvalFinishedEventSchema,
+  instantEvalPageFailedEventSchema,
 } from "@langwatch/instant-eval-contract";
 
 import {
@@ -19,6 +20,7 @@ import {
   instantEvalProcessEventViewSchema,
   instantEvalProcessStateSchema,
   INSTANT_EVAL_PROCESS_INTENT_TYPES,
+  instantEvalBillLatePageIntentSchema,
   instantEvalFinishIntentSchema,
   instantEvalJudgePageIntentSchema,
   instantEvalPlanIntentSchema,
@@ -27,12 +29,14 @@ import {
   buildInstantEvalProcessEventView,
   handleInstantEvalCancelRequested,
   handleInstantEvalFinished,
+  handleInstantEvalPageFailed,
   handleInstantEvalPageJudged,
   handleInstantEvalPlanned,
   handleInstantEvalRequested,
   instantEvalWake,
 } from "./instant-eval-processing-evolution.process.ts";
 import {
+  createInstantEvalBillLatePageHandler,
   createInstantEvalFinishHandler,
   createInstantEvalJudgePageHandler,
   createInstantEvalPlanHandler,
@@ -63,10 +67,16 @@ export function instantEvalProcessManager(
         instantEvalFinishIntentSchema,
         createInstantEvalFinishHandler(dispatch),
       )
+      .intent(
+        INSTANT_EVAL_PROCESS_INTENT_TYPES.BILL_LATE_PAGE,
+        instantEvalBillLatePageIntentSchema,
+        createInstantEvalBillLatePageHandler(dispatch),
+      )
       .toPayload(instantEvalProcessEventViewSchema, buildInstantEvalProcessEventView)
       .on(instantEvalRequestedEventSchema, handleInstantEvalRequested)
       .on(instantEvalPlannedEventSchema, handleInstantEvalPlanned)
       .on(instantEvalPageJudgedEventSchema, handleInstantEvalPageJudged)
+      .on(instantEvalPageFailedEventSchema, handleInstantEvalPageFailed)
       .on(instantEvalCancelRequestedEventSchema, handleInstantEvalCancelRequested)
       .on(instantEvalFinishedEventSchema, handleInstantEvalFinished)
       .onWake(instantEvalWake)

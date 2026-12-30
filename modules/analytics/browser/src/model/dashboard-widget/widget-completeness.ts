@@ -9,6 +9,12 @@ import {
   type ChartQueryError,
 } from "@langwatch/analytics-contract/chart-frame-protocol";
 
+import { PROJECT_GATE } from "./widget-access.ts";
+import { nextMemoryRefusals } from "./widget-refresh-pause.ts";
+
+/** The code of the one answer a missing, foreign or unreadable project gets. */
+const PROJECT_NOT_FOUND_CODE = "project_not_found";
+
 /** What one query has answered since the frame (re)started. */
 export interface WidgetQueryRecord {
   /** The latest result's report; null when that result carried none. */
@@ -16,6 +22,8 @@ export interface WidgetQueryRecord {
   readonly hasResult: boolean;
   /** Failures since the last result, and the latest of them. */
   readonly failure?: { readonly error: ChartQueryError; readonly attempts: number };
+  /** Memory refusals in a row; any other outcome starts it over (`widget-refresh-pause.ts`). */
+  readonly memoryRefusals?: number;
 }
 
 /** Each query's record, by query name. */
@@ -48,7 +56,28 @@ export function recordQueryFailure({
 }): WidgetQueryRecords {
   const record = records[queryName] ?? UNANSWERED;
   const attempts = (record.failure?.attempts ?? 0) + 1;
-  return { ...records, [queryName]: { ...record, failure: { error, attempts } } };
+  const memoryRefusals = nextMemoryRefusals({
+    refusals: record.memoryRefusals ?? 0,
+    code: error.code,
+  });
+  return { ...records, [queryName]: { ...record, failure: { error, attempts }, memoryRefusals } };
+}
+
+/** Each query's memory refusals in a row. */
+export function memoryRefusalStreaks(records: WidgetQueryRecords): number[] {
+  return Object.values(records).map((record) => record.memoryRefusals ?? 0);
+}
+
+/** The records with every memory-refusal streak started over, as a member's refresh does. */
+export function forgetMemoryRefusals(records: WidgetQueryRecords): WidgetQueryRecords {
+  return Object.fromEntries(
+    Object.entries(records).map(([name, record]) => [name, { ...record, memoryRefusals: 0 }]),
+  );
+}
+
+/** No query has answered since the frame (re)started, so the card has nothing to draw yet. */
+export function awaitsFirstAnswer(records: WidgetQueryRecords): boolean {
+  return !Object.values(records).some((record) => record.hasResult);
 }
 
 /** What all of a widget's queries together say about their data. */
@@ -101,7 +130,10 @@ function isFinal(failure: NonNullable<WidgetQueryRecord["failure"]>): boolean {
 
 /** Every gate the queries were last refused for, sorted; empty when none was refused for access. */
 function gatesRefused(records: readonly WidgetQueryRecord[]): readonly string[] {
-  const gates = records.flatMap((record) => record.failure?.error.missingGates ?? []);
+  const gates = records.flatMap((record) => [
+    ...(record.failure?.error.missingGates ?? []),
+    ...(record.failure?.error.code === PROJECT_NOT_FOUND_CODE ? [PROJECT_GATE] : []),
+  ]);
   return [...new Set(gates)].toSorted();
 }
 

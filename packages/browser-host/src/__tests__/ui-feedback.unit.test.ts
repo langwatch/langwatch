@@ -121,19 +121,38 @@ describe("given a failure a screen hands over", () => {
     });
   });
 
+  describe("when the first tip points an API caller at a meta field", () => {
+    /** @scenario "A tip written for an API caller is not shown to a person" */
+    it("keeps that tip out of the toast", () => {
+      const copy = resolveUiFailureCopy({
+        error: trpcFailure("enterprise_plan_required", {
+          meta: { feature: "OCSF_EXPORT" },
+          tips: [
+            "This part of the API is available on the Enterprise plan; meta.feature names which capability was refused",
+            "Talk to your account team or visit the pricing page to upgrade the organization's plan",
+          ],
+        }),
+        fallbackTitle: "Couldn't add the source",
+      });
+
+      expect(copy.title).toBe("This needs the Enterprise plan");
+      expect(copy.description).not.toContain("meta.");
+    });
+  });
+
   describe("when the server sent remediation for a code this client cannot name", () => {
     /** @scenario "Remediation reaches the customer when we have nothing better" */
     it("shows the most actionable tip and keeps the docs link", () => {
       const copy = resolveUiFailureCopy({
         error: trpcFailure("dataset_import_stalled", {
           tips: ["Rotate the key", "Then retry"],
-          docsUrl: "https://docs.langwatch.ai/platform/datasets",
+          docsUrl: "https://langwatch.ai/docs/platform/datasets",
         }),
         fallbackTitle: "Couldn't import the dataset",
       });
 
       expect(copy.description).toBe("Rotate the key");
-      expect(copy.docsUrl).toBe("https://docs.langwatch.ai/platform/datasets");
+      expect(copy.docsUrl).toBe("https://langwatch.ai/docs/platform/datasets");
     });
   });
 
@@ -219,14 +238,14 @@ describe("given a failure a screen hands over", () => {
 
       BrowserUiFeedback.create(toaster).failed({
         error: trpcFailure("clickhouse_unavailable", {
-          docsUrl: "https://docs.langwatch.ai/support",
+          docsUrl: "https://langwatch.ai/docs/support",
           traceId: "trace-1",
         }),
         fallbackTitle: "Couldn't load the traces",
       });
 
       expect(toasts[0]?.meta).toEqual({
-        docsUrl: "https://docs.langwatch.ai/support",
+        docsUrl: "https://langwatch.ai/docs/support",
         traceId: "trace-1",
       });
     });

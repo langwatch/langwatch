@@ -14,6 +14,12 @@ export type LangWatchQLAppFunctionOption = string | number | readonly string[];
  */
 export const LWQL_HYDRATION_TRACE_IDS_PARAMETER = "lwql_hydration_trace_ids";
 
+/** The parameter a page binds its conversations to, when given them. Reserved the same way. */
+export const LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER = "lwql_hydration_conversation_ids";
+
+/** The column a page's conversations restrict: a statement given them must output it. */
+export const LWQL_PASS_CONVERSATION_COLUMN = "ConversationId";
+
 /**
  * The extraction call nested inside an eval call, the usual way to write one.
  * The identity UDFs leave the inner function's key in the column, so hydration
@@ -84,6 +90,13 @@ export type LangWatchQLJudgementAsked =
       options: readonly Readonly<{ name: string; description: string }>[];
     }>;
 
+/** The extraction an eval call judges, named with the kind of key it reads one trace by. */
+export type LangWatchQLJudgedText = Readonly<{
+  /** The extraction function, e.g. `llm_readable_trace`. */
+  function: string;
+  keyKind: "trace" | "span";
+}>;
+
 /**
  * One judged column of a statement: the question its call asks, plus how the
  * column reads the answer. Derived from the catalogue, so a caller never has
@@ -97,6 +110,11 @@ export type LangWatchQLJudgementCall = Readonly<{
   reads: LangWatchQLJudgementReading;
   /** Where a boolean call's probability becomes a pass. */
   threshold?: number;
+  /**
+   * The trace's or span's extraction the call judges, which ties its verdict to that trace
+   * (ADR-189). Absent for a thread's text or a literal one, which belong to no single trace.
+   */
+  judgedText?: LangWatchQLJudgedText;
 }> &
   LangWatchQLJudgementAsked;
 

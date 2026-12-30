@@ -30,6 +30,7 @@ import {
 } from "../eventing/experiment-result-mapping.process.ts";
 import { ExperimentRunSandboxKeyService } from "../features/run/services/experiment-run-sandbox-key.service.ts";
 import { targetReadsExternalAttachments } from "../rules/experiment-attachment-input.rules.ts";
+import { cellFailureLogOf } from "../rules/experiment-cell-evaluator-error.rules.ts";
 import type { ExperimentRunCollaborators } from "../rules/experiment-run-input.rules.ts";
 import { ExperimentEvaluatorInputService } from "./experiment-evaluator-input.service.ts";
 import type { LoadedEvaluators } from "./experiment-execution-data.service.ts";
@@ -212,10 +213,7 @@ export class ExperimentCellExecutionService {
       try {
         yield* this.runOneCellEvaluator({ ...context, evaluatorId, evaluatorNodeId });
       } catch (evalError) {
-        logger.warn(
-          { error: evalError, evaluatorId, rowIndex: cell.rowIndex, targetId: cell.targetId },
-          "Evaluator execution failed",
-        );
+        logger.warn(cellFailureLogOf({ error: evalError, evaluatorId, cell }), "Evaluator failed");
         yield evaluatorErrorResult({ cell, evaluatorId, error: evalError });
       }
     }
@@ -488,10 +486,7 @@ export class ExperimentCellExecutionService {
         });
       }
     } catch (error) {
-      logger.error(
-        { error, rowIndex: cell.rowIndex, targetId: cell.targetId },
-        "Cell execution failed",
-      );
+      logger.error(cellFailureLogOf({ error, cell }), "Cell execution failed");
       yield mapThrownErrorEvent({ error, rowIndex: cell.rowIndex, targetId: cell.targetId });
     }
   }

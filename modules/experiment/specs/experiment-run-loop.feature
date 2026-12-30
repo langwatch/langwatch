@@ -90,11 +90,11 @@ Feature: An experiment run executes on its pipeline
     Then both carry one idempotency key on the run's own aggregate
 
   @unit
-  Scenario: A run's cell window defaults to main's concurrency knob
+  Scenario: A run falls back to main's concurrency knob when active runs can't be read
     Given a deployment that names EVAL_V3_CONCURRENCY
     When the experiment config is read
-    Then a run with no limit of its own uses that many cells at once
-    And a deployment that names none uses ten
+    Then a run with no limit of its own whose active runs can't be read uses that many cells at once
+    And a deployment that names none falls back to ten
 
   @unit
   Scenario: The run manager sends cells up to the run's concurrency, then one per finished cell
@@ -116,6 +116,19 @@ Feature: An experiment run executes on its pipeline
     Given a run with a concurrency of one
     When the same cell's finish is delivered twice
     Then one more cell is sent, not two
+
+  @unit
+  Scenario: A run's plan numbers its target cells row by row in the order the rows were asked for
+    Given an experiment with two targets
+    When a run over rows 2 and then 0 is planned
+    Then the cells are numbered row 2's targets first, then row 0's
+
+  @unit
+  Scenario: A run with a concurrency of one sends its cells one at a time in ordinal order
+    Given a run of four cells started with a concurrency of one
+    When each cell finishes in turn
+    Then the manager sends only the first cell at the start
+    And sends each next cell only after the one before it has finished
 
   @unit
   Scenario: The run manager stops sending on abort and completes once its cells in flight finish
@@ -217,6 +230,18 @@ Feature: An experiment run executes on its pipeline
     Then the scored verdict keeps its cost currency
     And the failed verdict keeps its error type, traceback and code, under its own evaluator
 
+  @unit
+  Scenario: A verdict from a saved evaluator records the evaluator version that judged it
+    Given a cell whose evaluator is a saved evaluator whose latest version is 4
+    When the cell records its verdict
+    Then the evaluation reported for the verdict records evaluator version 4
+
+  @unit
+  Scenario: A verdict with no saved evaluator version records no version
+    Given a cell whose evaluator is configured inline, and one whose saved evaluator has no version rows
+    When their cells record the verdicts
+    Then the evaluations reported for both verdicts record no evaluator version
+
   @integration
   Scenario: A streamed workbench run executes on the worker and ends with done
     Given the experiment module installed in an api and a worker sharing one event store
@@ -250,6 +275,13 @@ Feature: An experiment run executes on its pipeline
     When the worker executes it
     Then at most two of its cells are in flight at any moment
     And every cell finishes and the run completes
+
+  @integration
+  Scenario: A sequential run executes one cell at a time in row order
+    Given a run over three rows and two targets started with a concurrency of one
+    When the worker executes it
+    Then each cell starts only after the cell before it has ended
+    And the cells run row by row, both targets of a row before the next row
 
   @integration
   Scenario: Comparison cells run only after every target cell has finished
@@ -384,6 +416,34 @@ Feature: An experiment run executes on its pipeline
     When the api plans it and sends its start
     Then the start carries the plan, credited to the person who posted it
     And the stream carries the run's frames once each, in seq order, and ends with done
+
+  # The worker publishes each event's frames in a job of its own, so they arrive in any order.
+  @unit
+  Scenario: Rows that finish together all reach the run's stream
+    Given a streamed run over three rows that answer at the same moment
+    When the run's frames arrive out of order, one of them twice
+    Then the stream carries every row's result once, in seq order
+    And it ends with done only after every frame before it
+
+  @unit
+  Scenario: A frame that never arrives is read from the run's progress
+    Given a streamed run with one frame that is never published
+    When the frames after it have waited a second for it
+    Then the stream carries that frame from the run's recent events, in its place
+    And a frame the run's progress no longer keeps is passed over, so the stream still ends
+
+  @unit
+  Scenario: A run whose last frame never arrives still ends its stream
+    Given a streamed run whose done frame is never published
+    When no frame has arrived for five seconds
+    Then the stream ends with the done frame the run's progress keeps
+
+  @unit
+  Scenario: Frames that arrive while the run's progress is read keep their order
+    Given a streamed run whose progress is being read for a missing frame
+    When that frame arrives, and then one that leaves a new gap
+    Then the frame in the new gap gets a wait of its own and is sent in its place
+    And a read that takes over a second is given up, so the stream goes on without it
 
   @integration
   Scenario: A workbench run against someone else's personal agent streams its refusal and starts nothing
@@ -551,3 +611,9 @@ Feature: An experiment run executes on its pipeline
     Given a chip comparison and a column comparison, and no target output yet
     When the comparison set is built
     Then each comparison is listed under its verdict column with the rows in scope it covers
+
+  @unit
+  Scenario: A workbench verdict is reported against the trace its target produced
+    Given a cell whose target produced a trace
+    When its evaluator answers with a verdict
+    Then the verdict is reported with that trace's id, so analytics can plot and filter it

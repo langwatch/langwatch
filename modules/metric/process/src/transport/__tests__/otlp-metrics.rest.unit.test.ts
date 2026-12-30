@@ -30,6 +30,8 @@ function mount() {
     prepareMetricDataPoints: unused,
     collectOtlpMetrics: unused,
     recordCanonicalMetricDataPoints: unused,
+    findCumulativeIncreases: unused,
+    countStoredMetricContent: unused,
     receiveOtlpMetrics: async ({ request }) => {
       received.push(request.path);
       return { outcome: "collected", acceptedDataPoints: 0, rejectedDataPoints: 0 };

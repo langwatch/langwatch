@@ -4,6 +4,7 @@ import { fromDate, Temporal, toDate, type Instant } from "@langwatch/time";
 import type {
   AuthSessionRepository,
   BrowserSessionRecord,
+  LapsedImpersonation,
   SessionExpiry,
   StoredBrowserSession,
 } from "../auth-session.repository.ts";
@@ -71,6 +72,23 @@ export class MemoryAuthSessionRepository implements AuthSessionRepository {
     return new Set(signedIn.map((session) => session.userId)).size;
   }
 
+  async findSessionUsersSince({
+    userIds,
+    since,
+  }: {
+    userIds: readonly string[];
+    since: number;
+  }): Promise<string[]> {
+    const among = new Set(userIds);
+    const used = this.memory.db.Session.filter(
+      (session) =>
+        among.has(session.userId) &&
+        ((session.updatedAt?.getTime() ?? 0) >= since ||
+          (session.lastSeenAt?.getTime() ?? 0) >= since),
+    );
+    return [...new Set(used.map((session) => session.userId))];
+  }
+
   async findById({ id }: { id: string }): Promise<StoredBrowserSession | null> {
     const session = this.memory.db.Session.find((row) => row.id === id);
 
@@ -107,6 +125,45 @@ export class MemoryAuthSessionRepository implements AuthSessionRepository {
     });
   }
 
+  async findLapsedImpersonations({
+    before,
+    limit,
+  }: {
+    before: Instant;
+    limit: number;
+  }): Promise<readonly LapsedImpersonation[]> {
+    const cutoff = toDate(before).getTime();
+    return this.memory.db.Session.flatMap((row) => {
+      const lapsedAt = row.impersonationExpiresAt;
+      if (!lapsedAt || lapsedAt.getTime() >= cutoff) return [];
+      return [
+        {
+          sessionId: row.id,
+          actorUserId: row.actorUserId ?? null,
+          subjectUserId: row.subjectUserId ?? null,
+          reason: row.impersonationReason ?? null,
+          expiresAt: fromDate(lapsedAt),
+        },
+      ];
+    })
+      .toSorted((a, b) => Temporal.Instant.compare(a.expiresAt, b.expiresAt))
+      .slice(0, limit);
+  }
+
+  async clearLapsedImpersonation({
+    sessionId,
+    expiresAt,
+  }: {
+    sessionId: string;
+    expiresAt: Instant;
+  }): Promise<boolean> {
+    const row = this.memory.db.Session.find((session) => session.id === sessionId);
+    const heldUntil = row?.impersonationExpiresAt?.getTime();
+    if (heldUntil !== toDate(expiresAt).getTime()) return false;
+    await this.clearImpersonation({ sessionId });
+    return true;
+  }
+
   async touch({ sessionId, at }: { sessionId: string; at: Instant }): Promise<void> {
     this.replace({ sessionId, change: { lastSeenAt: toDate(at) } });
   }
@@ -141,8 +198,18 @@ export class MemoryAuthSessionRepository implements AuthSessionRepository {
     );
   }
 
-  async deleteAllForUser({ userId }: { userId: string }): Promise<number> {
-    return this.remove((session) => session.userId === userId);
+  async deleteAllForUser({
+    userId,
+    createdUntil,
+  }: {
+    userId: string;
+    createdUntil?: Instant | undefined;
+  }): Promise<number> {
+    return this.remove(
+      (session) =>
+        session.userId === userId &&
+        !(createdUntil && Temporal.Instant.compare(instantOf(session.createdAt), createdUntil) > 0),
+    );
   }
 
   async deleteById({ id }: { id: string }): Promise<number> {

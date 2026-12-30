@@ -6,14 +6,14 @@ import {
 import type { TenantId } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { type OtlpResource, type OtlpSpan } from "@langwatch/otlp/trace-request";
-import { ATTR_KEYS } from "@langwatch/span-normalisation";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import type { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import { type PiiAnalysisService, PresidioNotUsedError } from "../pii-analysis.service.ts";
+import type { PiiLocalCheckService } from "../pii-local-check.service.ts";
 
 /**
  * Spec: modules/data-privacy/specs/span-pii-redaction.feature
@@ -68,6 +68,10 @@ class FakePiiAnalysis implements Pick<
   }
 }
 
+/** Neither the model nor Presidio is set up. */
+const notConfigured = () =>
+  new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not configured") });
+
 function resolvedPolicy(over: Partial<ResolvedDataPrivacy> = {}): ResolvedDataPrivacy {
   return {
     categories: { ...PLATFORM_DEFAULT_DATA_PRIVACY.categories },
@@ -113,22 +117,26 @@ function spanWith(attributes: { key: string; value: { stringValue: string } }[])
 function serviceWith(options: {
   transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
   policy?: ResolvedDataPrivacy | Error;
-  isLangevalsConfigured?: boolean;
   isProduction?: boolean;
   nativePolicyEnforced?: boolean;
-  flagDisabled?: boolean;
   maxAttributeLength?: number;
+  isSwitchedOff?: boolean;
+  localCheck?: Pick<PiiLocalCheckService, "clear">;
 }): OtlpSpanPiiRedactionService {
   return OtlpSpanPiiRedactionService.create({
     transport: options.transport,
-    isLangevalsConfigured: async () => options.isLangevalsConfigured ?? true,
     isProduction: options.isProduction ?? false,
     nativePolicyEnforced: options.nativePolicyEnforced ?? true,
     piiRedactionMaxAttributeLength: options.maxAttributeLength ?? 250_000,
     dataPrivacy: dataPrivacyReturning(options.policy ?? resolvedPolicy()),
-    featureFlags: flagsSaying(options.flagDisabled ?? false),
+    featureFlags: flagsSaying(options.isSwitchedOff ?? false),
+    ...(options.localCheck && { localCheck: options.localCheck }),
   });
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const TENANT = "project-1" as TenantId;
 const attributeValue = (span: OtlpSpan, key: string): string | undefined =>
@@ -329,16 +337,15 @@ describe("given the per-request level and the resolved policy disagree", () => {
 });
 
 describe("given the strict analysis service cannot run", () => {
-  /** @scenario "An unavailable analysis service marks the span rather than hiding the gap" */
-  it("marks the span incomplete when the service is not configured outside production", async () => {
-    const transport = new FakePiiAnalysis();
+  /** @scenario "A strict span the model does not take is checked in the process" */
+  it("masks the name itself and marks nothing when no service takes the span", async () => {
+    const transport = notConfigured();
     const span = spanWith([
       { key: "langwatch.input", value: { stringValue: "Ana Silva at ana@example.com" } },
     ]);
 
     await serviceWith({
       transport,
-      isLangevalsConfigured: false,
       policy: resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } }),
     }).redactSpan({
       span,
@@ -347,17 +354,19 @@ describe("given the strict analysis service cannot run", () => {
       tenantId: TENANT,
     });
 
-    expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBe("strict");
-    expect(attributeValue(span, "langwatch.input")).toBe("Ana Silva at [EMAIL_ADDRESS]");
+    expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBeUndefined();
+    expect(attributeValue(span, "langwatch.input")).toBe("[PERSON] at [EMAIL_ADDRESS]");
   });
 
   /** @scenario "An unavailable analysis service marks the span rather than hiding the gap" */
   it("stamps the marker once however many times a span passes through", async () => {
-    const transport = new FakePiiAnalysis();
+    const transport = new FakePiiAnalysis({
+      presidioThrows: new Error("presidio down"),
+      dlpThrows: new Error("analysis down"),
+    });
     const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
     const service = serviceWith({
       transport,
-      isLangevalsConfigured: false,
       policy: resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } }),
     });
 
@@ -399,6 +408,80 @@ describe("given the strict analysis service cannot run", () => {
         tenantId: TENANT,
       }),
     ).rejects.toThrow("analysis down");
+  });
+
+  /** @scenario "A number is hidden by the field name that stands before it" */
+  it("masks an attribute named for a number and keeps the ids that traces are grouped by", async () => {
+    const attributes = {
+      "app.policy_number": "731550862",
+      "form.versicherungsnummer": "731550863",
+      "app.order_count": "731550864",
+      "langwatch.customer_id": "KD-4471902",
+      "langwatch.user.id": "u731550865",
+      metadata: '{"customer_id":"KD-4471902","thread_id":"t731550866"}',
+    };
+    const span = spanWith(
+      Object.entries(attributes).map(([key, stringValue]) => ({ key, value: { stringValue } })),
+    );
+
+    await serviceWith({
+      transport: new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not used") }),
+      policy: resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } }),
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    expect(
+      Object.fromEntries(span.attributes.map(({ key, value }) => [key, value.stringValue])),
+    ).toEqual({
+      ...attributes,
+      "app.policy_number": "[PERSONAL_ID_NUMBER]",
+      "form.versicherungsnummer": "[PERSONAL_ID_NUMBER]",
+    });
+  });
+
+  /** @scenario "A number is hidden by the field name that stands before it" */
+  it("masks a number of a listed JSON field, which the check gets without its key", async () => {
+    const span = spanWith([
+      {
+        key: "input.value",
+        value: { stringValue: '{"policy_number":"HX-229014","item":"HX-229014"}' },
+      },
+    ]);
+
+    await serviceWith({
+      transport: new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not used") }),
+      policy: resolvedPolicy({
+        pii: { level: "strict", entities: [], exceptPatterns: [], fields: ["policy_number"] },
+      }),
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    expect(attributeValue(span, "input.value")).toBe(
+      '{"policy_number":"[PERSONAL_ID_NUMBER]","item":"HX-229014"}',
+    );
+  });
+
+  /** @scenario "Production refuses a span it could not fully scrub" */
+  it("re-throws in production when the check in the process fails", async () => {
+    const failure = new Error("check failed");
+    const localCheck = createApiFixture<Pick<PiiLocalCheckService, "clear">>({
+      clear: async () => {
+        throw failure;
+      },
+    });
+    const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
+
+    await expect(
+      serviceWith({
+        transport: new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not used") }),
+        isProduction: true,
+        policy: resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } }),
+        localCheck,
+      }).redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      }),
+    ).rejects.toBe(failure);
   });
 
   /** @scenario "An unavailable analysis service marks the span rather than hiding the gap" */
@@ -472,24 +555,21 @@ describe("given no policy can be resolved for the span", () => {
     expect(transport.presidioCalls).toHaveLength(1);
   });
 
-  /** @scenario "Production refuses a span it could not fully scrub" */
-  it("refuses to store the span when the analysis service is unset in production", async () => {
-    const transport = new FakePiiAnalysis();
+  /** @scenario "A pass without the native floor masks its identifiers in the local check too" */
+  it("masks the essential identifiers when nothing is set up, and never asks Google DLP", async () => {
+    const transport = notConfigured();
     const span = spanWith([{ key: "langwatch.input", value: { stringValue: "ana@example.com" } }]);
 
-    await expect(
-      serviceWith({
-        transport,
-        nativePolicyEnforced: false,
-        isLangevalsConfigured: false,
-        isProduction: true,
-      }).redactSpan({
-        span,
-        resource: null,
-        piiRedactionLevel: "ESSENTIAL",
-        tenantId: TENANT,
-      }),
-    ).rejects.toThrow("LANGEVALS_ENDPOINT is not set");
+    await serviceWith({ transport, nativePolicyEnforced: false, isProduction: true }).redactSpan({
+      span,
+      resource: null,
+      piiRedactionLevel: "ESSENTIAL",
+      tenantId: TENANT,
+    });
+
+    expect(attributeValue(span, "langwatch.input")).toBe("[EMAIL_ADDRESS]");
+    expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBeUndefined();
+    expect(transport.dlpCalls).toEqual([]);
   });
 
   /** @scenario "An explicit policy level beats the level the ingestion call asked for" */
@@ -509,32 +589,80 @@ describe("given no policy can be resolved for the span", () => {
   });
 });
 
-describe("given the operations kill switch for strict analysis is on", () => {
-  /** @scenario "An unavailable analysis service marks the span rather than hiding the gap" */
-  it("skips the analysis call and marks the span incomplete when the service is unset", async () => {
+describe("given strict analysis is switched off", () => {
+  const strict = resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } });
+
+  /** @scenario "Strict analysis switched off marks the span" */
+  it.each([
+    [strict, "strict"],
+    [resolvedPolicy({ pii: { level: "essential", entities: [], exceptPatterns: [] } }), undefined],
+  ])("under the rule %j, stores the name with the marker %s", async (policy, mark) => {
     const transport = new FakePiiAnalysis();
     const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
 
     await serviceWith({
       transport,
-      flagDisabled: true,
-      isLangevalsConfigured: false,
-      policy: resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } }),
-    }).redactSpan({
-      span,
-      resource: null,
-      piiRedactionLevel: "ESSENTIAL",
-      tenantId: TENANT,
-    });
+      isSwitchedOff: true,
+      policy,
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
 
     expect(transport.presidioCalls).toEqual([]);
+    expect(attributeValue(span, "langwatch.input")).toBe("Ana Silva");
+    expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBe(mark);
+  });
+
+  /** @scenario "Strict analysis switched off marks the span" */
+  it("replaces a marker the sender put there that is not text", async () => {
+    const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
+    span.attributes.push({ key: PRIVACY_PII_INCOMPLETE_MARKER_ATTR, value: { boolValue: false } });
+
+    await serviceWith({
+      transport: new FakePiiAnalysis(),
+      isSwitchedOff: true,
+      policy: strict,
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    const markers = span.attributes.filter(({ key }) => key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR);
+    expect(markers.map(({ value }) => value)).toEqual([{ stringValue: "strict" }]);
+  });
+});
+
+describe("given a rule that cannot be read and no analysis service", () => {
+  /** @scenario "A span whose rule could not be read is marked" */
+  it("marks the span, as the rule may have asked for names", async () => {
+    const span = spanWith([{ key: "langwatch.input", value: { stringValue: "I am Ana Silva" } }]);
+
+    await serviceWith({
+      transport: notConfigured(),
+      policy: new Error("database unreachable"),
+      isProduction: true,
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
     expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBe("strict");
+  });
+
+  /** @scenario "A span whose rule could not be read is marked" */
+  it("marks a span of many attributes once", async () => {
+    const values = Array.from({ length: 5 }, (_, i) => ({
+      key: `note.${i}`,
+      value: { stringValue: "I am Ana Silva" },
+    }));
+    const span = spanWith(values);
+
+    await serviceWith({
+      transport: notConfigured(),
+      policy: new Error("database unreachable"),
+      isProduction: true,
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    const keys = span.attributes.map(({ key }) => key);
+    expect(keys).toEqual([...values.map(({ key }) => key), PRIVACY_PII_INCOMPLETE_MARKER_ATTR]);
   });
 });
 
 describe("given a span whose text exceeds the batch budget", () => {
-  /** @scenario "A span past the batch ceiling is recorded as partly scanned" */
-  it("skips the oversized value and records that the pass was partial", async () => {
+  /** @scenario "A span past 1,000,000 characters keeps its first 1,000,000 redacted and the rest truncated" */
+  it("sends the value up to the limit and stores the marker for the rest", async () => {
     const transport = new FakePiiAnalysis();
     const span = spanWith([
       { key: "small", value: { stringValue: "Ana Silva" } },
@@ -552,30 +680,27 @@ describe("given a span whose text exceeds the batch budget", () => {
       tenantId: TENANT,
     });
 
-    expect(transport.presidioCalls[0]!.texts).toEqual(["Ana Silva"]);
-    expect(attributeValue(span, ATTR_KEYS.LANGWATCH_RESERVED_PII_REDACTION_STATUS)).toBe("partial");
+    expect(transport.presidioCalls[0]!.texts).toEqual(["Ana Silva", "x".repeat(41)]);
+    expect(attributeValue(span, "huge")).toBe("[PERSON][TRUNCATED]");
   });
 
-  /** @scenario "A span past the batch ceiling is recorded as partly scanned" */
-  it("records none when nothing at all could be collected", async () => {
+  /** @scenario "The span budget never splits a surrogate pair" */
+  it("stores the marker for a one-character value after a value cut before a pair", async () => {
     const transport = new FakePiiAnalysis();
-    const span = spanWith([{ key: "huge", value: { stringValue: "x".repeat(200) } }]);
+    const span = spanWith([
+      { key: "cut", value: { stringValue: "ab😀cd" } },
+      { key: "next", value: { stringValue: "z" } },
+    ]);
 
-    await serviceWith({
-      transport,
-      nativePolicyEnforced: false,
-      maxAttributeLength: 50,
-    }).redactSpan({
-      span,
-      resource: null,
-      piiRedactionLevel: "STRICT",
-      tenantId: TENANT,
-    });
+    await serviceWith({ transport, nativePolicyEnforced: false, maxAttributeLength: 3 }).redactSpan(
+      { span, resource: null, piiRedactionLevel: "STRICT", tenantId: TENANT },
+    );
 
-    expect(attributeValue(span, ATTR_KEYS.LANGWATCH_RESERVED_PII_REDACTION_STATUS)).toBe("none");
+    expect(transport.presidioCalls[0]!.texts).toEqual(["ab"]);
+    expect(attributeValue(span, "next")).toBe("[TRUNCATED]");
   });
 
-  /** @scenario "A span past the batch ceiling is recorded as partly scanned" */
+  /** @scenario "A process that injected no usable limit uses 1,000,000 characters" */
   it("falls back to the platform ceiling when the configured one is not a usable number", async () => {
     const transport = new FakePiiAnalysis();
     const span = spanWith([{ key: "a", value: { stringValue: "Ana Silva" } }]);
@@ -672,7 +797,6 @@ describe("given a service built without a feature-flag service", () => {
     const span = spanWith([{ key: "a", value: { stringValue: "Ana Silva" } }]);
     const service = OtlpSpanPiiRedactionService.create({
       transport,
-      isLangevalsConfigured: async () => true,
       isProduction: false,
       nativePolicyEnforced: false,
       piiRedactionMaxAttributeLength: 250_000,

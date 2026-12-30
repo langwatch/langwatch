@@ -7,12 +7,12 @@ import { ContentTabs } from "@langwatch/design-system/content-tabs";
 import { Drawer } from "@langwatch/design-system/drawer";
 import { Box, Text, VStack } from "@langwatch/design-system/primitives";
 import { AggregateReadOnlyNotice } from "@langwatch/error-views";
+import { useFloatingLangyAtOpen } from "@langwatch/langy-client";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { AnalyticsBoundary } from "react-contextual-analytics";
 
-import { useLangyStore } from "../../../../behavior/langy/langy.store.ts";
 import { useOptionalTraceHost } from "../../../../behavior/trace-host.ts";
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
 import { SdkSetup } from "../../../elements/explorer/onboarding/sdk-setup.tsx";
@@ -98,8 +98,7 @@ export function IntegrateDrawer({
     permissions: PROJECT_READ_PERMISSIONS,
   });
   const [segment, setSegment] = useState<Segment>("skill");
-  const floatingLangyOpen = useLangyStore((s) => s.isOpen && s.panelMode === "floating");
-  const [waitForFloatingLangy] = useState(() => floatingLangyOpen);
+  const waitForFloatingLangy = useFloatingLangyAtOpen();
 
   if (!project || !organization) return null;
 

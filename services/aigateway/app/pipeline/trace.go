@@ -79,44 +79,49 @@ func Trace(begin BeginSpanFunc, end EndSpanFunc) Interceptor {
 					if call.Request.Resolved != nil {
 						status, errType := classifyUpstream(err)
 						end(spanCtx, domain.AITraceParams{
-							ProjectID:          call.Bundle.ProjectID,
-							Model:              call.Request.Resolved.ModelID,
-							RequestedModel:     rewrittenFrom(call.Request),
-							ProviderID:         call.Request.Resolved.ProviderID,
-							InternalModel:      internalModel,
-							InternalProviderID: internalProviderID,
-							RequestType:        call.Request.Type,
-							VirtualKeyID:       call.Bundle.VirtualKeyID,
-							ModelProviderID:    call.Meta.DispatchedProviderID(),
-							VKTags:             call.Bundle.Config.VKTags,
-							GatewayRequestID:   gatewayRequestID,
-							RequestBody:        call.Request.Body,
-							UpstreamStatusCode: status,
-							UpstreamErrorType:  errType,
-							MirrorTier:         call.Bundle.Config.MirrorTier,
-							MirrorSourceOrgID:  call.Bundle.OrganizationID,
+							ProjectID:            call.Bundle.ProjectID,
+							Model:                call.Request.Resolved.ModelID,
+							RequestedModel:       rewrittenFrom(call.Request),
+							ProviderID:           call.Request.Resolved.ProviderID,
+							InternalModel:        internalModel,
+							InternalProviderID:   internalProviderID,
+							RequestType:          call.Request.Type,
+							VirtualKeyID:         call.Bundle.VirtualKeyID,
+							ModelProviderID:      call.Meta.DispatchedProviderID(),
+							VKTags:               call.Bundle.Config.VKTags,
+							GatewayRequestID:     gatewayRequestID,
+							RequestBody:          call.Request.Body,
+							UpstreamStatusCode:   status,
+							UpstreamErrorType:    errType,
+							GuardrailsNotApplied: call.Meta.Snapshot().GuardrailsNotApplied,
+							MirrorTier:           call.Bundle.Config.MirrorTier,
+							TraceContent:         call.Bundle.Config.TraceContent,
+							MirrorSourceOrgID:    call.Bundle.OrganizationID,
 						})
 					}
 					return nil, err
 				}
 				if call.Request.Resolved != nil {
 					end(spanCtx, domain.AITraceParams{
-						ProjectID:          call.Bundle.ProjectID,
-						Model:              call.Request.Resolved.ModelID,
-						RequestedModel:     rewrittenFrom(call.Request),
-						ProviderID:         call.Request.Resolved.ProviderID,
-						InternalModel:      internalModel,
-						InternalProviderID: internalProviderID,
-						Usage:              resp.Usage,
-						RequestType:        call.Request.Type,
-						VirtualKeyID:       call.Bundle.VirtualKeyID,
-						ModelProviderID:    call.Meta.DispatchedProviderID(),
-						VKTags:             call.Bundle.Config.VKTags,
-						GatewayRequestID:   gatewayRequestID,
-						RequestBody:        call.Request.Body,
-						ResponseBody:       resp.Body,
-						MirrorTier:         call.Bundle.Config.MirrorTier,
-						MirrorSourceOrgID:  call.Bundle.OrganizationID,
+						UnreportedSessions:   call.Meta.Snapshot().UnreportedSessions,
+						GuardrailsNotApplied: call.Meta.Snapshot().GuardrailsNotApplied,
+						ProjectID:            call.Bundle.ProjectID,
+						Model:                call.Request.Resolved.ModelID,
+						RequestedModel:       rewrittenFrom(call.Request),
+						ProviderID:           call.Request.Resolved.ProviderID,
+						InternalModel:        internalModel,
+						InternalProviderID:   internalProviderID,
+						Usage:                resp.Usage,
+						RequestType:          call.Request.Type,
+						VirtualKeyID:         call.Bundle.VirtualKeyID,
+						ModelProviderID:      call.Meta.DispatchedProviderID(),
+						VKTags:               call.Bundle.Config.VKTags,
+						GatewayRequestID:     gatewayRequestID,
+						RequestBody:          call.Request.Body,
+						ResponseBody:         resp.Body,
+						MirrorTier:           call.Bundle.Config.MirrorTier,
+						TraceContent:         call.Bundle.Config.TraceContent,
+						MirrorSourceOrgID:    call.Bundle.OrganizationID,
 					})
 				}
 				return resp, nil
@@ -152,6 +157,7 @@ func Trace(begin BeginSpanFunc, end EndSpanFunc) Interceptor {
 							UpstreamStatusCode: status,
 							UpstreamErrorType:  errType,
 							MirrorTier:         call.Bundle.Config.MirrorTier,
+							TraceContent:       call.Bundle.Config.TraceContent,
 							MirrorSourceOrgID:  call.Bundle.OrganizationID,
 						})
 					}
@@ -342,6 +348,7 @@ func (w *traceStreamWrapper) onClose() {
 				UpstreamStatusCode: status,
 				UpstreamErrorType:  errType,
 				MirrorTier:         w.bundle.Config.MirrorTier,
+				TraceContent:       w.bundle.Config.TraceContent,
 				MirrorSourceOrgID:  w.bundle.OrganizationID,
 			})
 			return nil

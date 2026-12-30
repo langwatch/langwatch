@@ -20,6 +20,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
 import type { InstantEvalJudgeRepositories } from "../instant-eval-judge.repositories.ts";
+import { MemoryInstantEvalJudgeHoldRepository } from "../memory/memory.instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../memory/memory.instant-eval-judge.repositories.ts";
 import { PostgresInstantEvalJudgeRepositories } from "../prisma/prisma.instant-eval-judge.repositories.ts";
 
@@ -35,7 +36,13 @@ type Backend = Readonly<{
 const CHANGE_STAMPED_AT = 100;
 
 function contractCases(backend: Backend): void {
-  const facts = () => InstantEvalJudgeFactsService.create({ repositories: backend.repositories() });
+  const facts = () =>
+    InstantEvalJudgeFactsService.create({
+      repositories: {
+        ...backend.repositories(),
+        holds: MemoryInstantEvalJudgeHoldRepository.create(),
+      },
+    });
   const organizationId = () => `org_${backend.namespace()}`;
   const billing = async (service: InstantEvalJudgeFactsService) => {
     const held = await service.getUsageBilling({ organizationId: organizationId() });

@@ -42,6 +42,19 @@ export class DuplicateRouteError extends Error {
 /** `CLICKHOUSE_URL__<label>__<organizationId>=<url>`; the label is for humans. */
 export const PRIVATE_ROUTE_ENV_PREFIX = "CLICKHOUSE_URL__";
 
+/**
+ * `CLICKHOUSE_STAGED_URL__<label>__<organizationId>=<url>`: a server being filled before cut-over.
+ * Migrations, LangWatchQL provisioning and the organization copy reach it; routing never does.
+ */
+export const STAGED_ROUTE_ENV_PREFIX = "CLICKHOUSE_STAGED_URL__";
+
+/**
+ * `CLICKHOUSE_RETIRED_URL__<label>__<organizationId>=<url>`: a server the organization moved back
+ * from. Nothing routes to it: the stores read its name to serve the organization from shared,
+ * and the organization copy reads its URL to catch shared up after the flip back.
+ */
+export const RETIRED_ROUTE_ENV_PREFIX = "CLICKHOUSE_RETIRED_URL__";
+
 /** Why a recorded private organization is refused rather than served from the shared server. */
 export type PrivateRouteProblem = "missing" | "malformed";
 
@@ -126,13 +139,43 @@ export interface RoutingTable {
   readonly variables?: ReadonlyMap<string, string>;
   /** organizationId -> the variable naming its unusable route: refused, never shared. */
   readonly malformed?: ReadonlyMap<string, string>;
+  /**
+   * organizationId -> the label of its retired route: the organization moved back to shared, so
+   * a recorded label equal to it is served from shared instead of refused.
+   */
+  readonly retired?: ReadonlyMap<string, string>;
+  /** organizationId -> the variable naming the route this identity lacks: refused, never shared. */
+  readonly missing?: ReadonlyMap<string, string>;
 }
 
 /**
  * Pure and total: never throws for a malformed entry (collected in
  * `skipped`), except a duplicate organisation — there's no safe way to pick.
  */
-export function parseRoutingTable(env: Record<string, string | undefined>): RoutingTable {
+export function parseRoutingTable(
+  env: Record<string, string | undefined>,
+  { prefix = PRIVATE_ROUTE_ENV_PREFIX }: { prefix?: string } = {},
+): RoutingTable {
+  return parseRouteFamily({ env, prefix });
+}
+
+/** The staged family, parsed by the same rules as the routes; never handed to a router. */
+export function parseStagedRoutingTable(env: Record<string, string | undefined>): RoutingTable {
+  return parseRouteFamily({ env, prefix: STAGED_ROUTE_ENV_PREFIX });
+}
+
+/** The retired family, parsed by the same rules as the routes; never handed to a router. */
+export function parseRetiredRoutingTable(env: Record<string, string | undefined>): RoutingTable {
+  return parseRouteFamily({ env, prefix: RETIRED_ROUTE_ENV_PREFIX });
+}
+
+function parseRouteFamily({
+  env,
+  prefix,
+}: {
+  env: Record<string, string | undefined>;
+  prefix: string;
+}): RoutingTable {
   const routes = new Map<string, string>();
   const source = new Map<string, string>();
   const variables = new Map<string, string>();
@@ -141,12 +184,9 @@ export function parseRoutingTable(env: Record<string, string | undefined>): Rout
   const ambiguous: { envVar: string; organizationId: string }[] = [];
 
   for (const [envVar, value] of Object.entries(env)) {
-    if (!envVar.startsWith(PRIVATE_ROUTE_ENV_PREFIX)) continue;
+    if (!envVar.startsWith(prefix)) continue;
 
-    const { label, organizationId } = privateRouteNameOf({
-      prefix: PRIVATE_ROUTE_ENV_PREFIX,
-      variable: envVar,
-    });
+    const { label, organizationId } = privateRouteNameOf({ prefix, variable: envVar });
 
     if (organizationId === "") {
       skipped.push({ envVar, reason: "no organization id in the name" });
@@ -218,10 +258,32 @@ export interface TenantRouterOptions {
   refusal?: PrivateRouteRefusalFactory | undefined;
 }
 
+/** The router's whole answer for a tenant, refusing nothing: a caller decides on disagreement. */
+export interface TenantPlacement {
+  readonly organizationId: string;
+  /** Recorded as keeping its data on its own server, or its route variable is malformed. */
+  readonly recordedPrivate: boolean;
+  /** Where this process resolves it: its private route, or shared where it has none. */
+  readonly route: TenantRoute;
+}
+
+/** A tenant's placement as the routed client reports it: a server's origin, never its URL. */
+export interface ClickHouseTenantPlacement {
+  /** `"shared"`, or the organisation whose private route it resolves to. */
+  readonly target: string;
+  readonly recordedPrivate: boolean;
+  /** The credential-free origin of the resolved server; null where this process has none. */
+  readonly origin: string | null;
+}
+
 export interface TenantRouter {
   route(tenantId: string): Promise<TenantRoute>;
+  /** The recorded placement beside the resolved route, so a gate can refuse when they disagree. */
+  placementOf(tenantId: string): Promise<TenantPlacement>;
   /** Where a known organization's statements go; refuses a recorded private one with no route. */
   routeOrganization(organizationId: string): Promise<TenantRoute>;
+  /** Throws the refusal for an organisation whose configured route is malformed or missing. */
+  assertRoutable(organizationId: string): void;
   /** The organisation a tenant belongs to, from the same cached directory `route` reads. */
   organizationOf(tenantId: string): Promise<string>;
   /**
@@ -261,6 +323,27 @@ class PlainRefusal extends PrivateRouteRefusalFactory {
   }
 }
 
+/** Throws for an unrouted organisation the table names as malformed or missing; never shared. */
+function assertConfiguredRoutable({
+  table,
+  refusal,
+  organizationId,
+}: {
+  table: TenantRouterOptions["table"];
+  refusal: PrivateRouteRefusalFactory;
+  organizationId: string;
+}): void {
+  if (table.routes.has(organizationId)) return;
+  const broken = table.malformed?.get(organizationId);
+  if (broken !== undefined) {
+    throw refusal.create({ organizationId, variable: broken, problem: "malformed" });
+  }
+  const lacking = table.missing?.get(organizationId);
+  if (lacking !== undefined) {
+    throw refusal.create({ organizationId, variable: lacking, problem: "missing" });
+  }
+}
+
 /**
  * The platform tenant and any organization never recorded as private share the cluster. A
  * malformed route, or a recorded one now missing, is refused: never the shared server.
@@ -280,12 +363,12 @@ async function routeForOrganization({
   const url = table.routes.get(organizationId);
   if (url !== undefined) return { kind: "private", organizationId, url };
 
-  const broken = table.malformed?.get(organizationId);
-  if (broken !== undefined) {
-    throw refusal.create({ organizationId, variable: broken, problem: "malformed" });
-  }
+  assertConfiguredRoutable({ table, refusal, organizationId });
   const recorded = await directory.recordedPrivateDataplaneOf?.(organizationId);
-  if (recorded?.clickhouseLabel != null) {
+  // A process that follows a move takes the route up at any time, also while it was looked up.
+  const followed = table.routes.get(organizationId);
+  if (followed !== undefined) return { kind: "private", organizationId, url: followed };
+  if (recorded?.clickhouseLabel != null && !movedBack({ table, organizationId, recorded })) {
     const variable = privateRouteVariableOf({
       prefix: PRIVATE_ROUTE_ENV_PREFIX,
       label: recorded.clickhouseLabel,
@@ -294,6 +377,45 @@ async function routeForOrganization({
     throw refusal.create({ organizationId, variable, problem: "missing" });
   }
   return { kind: "shared" };
+}
+
+/** The organization's retired route names the label it was recorded under: it moved back. */
+function movedBack({
+  table,
+  organizationId,
+  recorded,
+}: {
+  table: TenantRouterOptions["table"];
+  organizationId: string;
+  recorded: RecordedPrivateDataplane;
+}): boolean {
+  const label = table.retired?.get(organizationId);
+  return label !== undefined && label === recorded.clickhouseLabel;
+}
+
+/** What was recorded beside the route resolved, for {@link TenantRouter.placementOf}. */
+async function placementForOrganization({
+  table,
+  directory,
+  organizationId,
+}: {
+  table: TenantRouterOptions["table"];
+  directory: TenantDirectory;
+  organizationId: string;
+}): Promise<TenantPlacement> {
+  if (organizationId === PLATFORM_TENANT) {
+    return { organizationId, recordedPrivate: false, route: { kind: "shared" } };
+  }
+  const recorded = await directory.recordedPrivateDataplaneOf?.(organizationId);
+  const url = table.routes.get(organizationId);
+  return {
+    organizationId,
+    recordedPrivate:
+      (recorded?.clickhouseLabel != null && !movedBack({ table, organizationId, recorded })) ||
+      table.malformed?.has(organizationId) === true ||
+      table.missing?.has(organizationId) === true,
+    route: url === undefined ? { kind: "shared" } : { kind: "private", organizationId, url },
+  };
 }
 
 export function createTenantRouter({
@@ -333,8 +455,18 @@ export function createTenantRouter({
       const organizationId = await organizationFor(tenantId);
       return routeForOrganization({ table, directory, refusal, organizationId });
     },
+    async placementOf(tenantId) {
+      if (tenantId === "") throw new UnknownTenantError(tenantId);
+
+      const organizationId = await organizationFor(tenantId);
+      return placementForOrganization({ table, directory, organizationId });
+    },
     routeOrganization(organizationId) {
       return routeForOrganization({ table, directory, refusal, organizationId });
+    },
+    assertRoutable(organizationId) {
+      if (organizationId === PLATFORM_TENANT) return;
+      assertConfiguredRoutable({ table, refusal, organizationId });
     },
     async organizationOf(tenantId) {
       if (tenantId === "") throw new UnknownTenantError(tenantId);

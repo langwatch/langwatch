@@ -27,6 +27,15 @@ const bootIdentity = () =>
     .withConfig({
       identity: {
         ssoDomainProofDnsServers: [],
+        outboundProxy: {
+          HTTPS_PROXY: undefined,
+          https_proxy: undefined,
+          HTTP_PROXY: undefined,
+          http_proxy: undefined,
+          NO_PROXY: undefined,
+          no_proxy: undefined,
+        },
+        nodeEnvProxy: { NODE_USE_ENV_PROXY: false, NODE_OPTIONS: undefined },
         isSaas: false,
         publicBaseUrl: undefined,
         passkeysEnabled: false,
@@ -98,7 +107,9 @@ describe("sso admission installation", () => {
           .admit({
             user: { id: "user_1", email: "someone@example.com", name: "Someone" },
             connectionId: "credential",
+            account: { providerId: "credential", accountId: "user_1" },
             domain: "example.com",
+            assertedEmail: null,
           }),
       ).resolves.toBeUndefined();
     } finally {

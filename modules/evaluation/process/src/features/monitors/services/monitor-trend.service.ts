@@ -7,6 +7,7 @@ import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { nowInstant } from "@langwatch/time";
 
+import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
 import { previousPeriodStartMs } from "../../../rules/monitor-performance-window.rules.ts";
 import type { MonitorPerformanceService } from "./monitor-performance.service.ts";
 
@@ -47,6 +48,7 @@ export class MonitorTrendService {
       monitors: monitors.map((monitor) => ({
         id: monitor.id,
         isGuardrail: findEvaluatorDefinitions(monitor.checkType)[0]?.isGuardrail ?? false,
+        latestPerConversation: countsLatestPerConversation(monitor),
       })),
       previousStartMs: previousPeriodStartMs({ startMs: currentStartMs, endMs }),
       currentStartMs,

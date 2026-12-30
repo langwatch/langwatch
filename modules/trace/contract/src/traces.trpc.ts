@@ -4,10 +4,21 @@
  * sharedTrace (ADR-057); getSampleTraces stays on the API.
  */
 import { sharedFiltersInputSchema } from "@langwatch/analytics-contract";
+import { instantEvalTraceResultSchema } from "@langwatch/instant-eval-contract";
 import { defineTrpcContract, type Named } from "@langwatch/module";
 import { resolveRequestBound } from "@langwatch/plans";
 import { z } from "zod";
 
+import {
+  braidActivityInputSchema,
+  braidActivitySchema,
+  braidAttributeKeysInputSchema,
+  braidAttributeKeysSchema,
+  braidPreviewInputSchema,
+  braidPreviewSchema,
+  braidTestTraceInputSchema,
+  braidTestTraceSchema,
+} from "./features/braid/trace-braid.schemas.ts";
 import { explorerInstantEvalRunsSchema } from "./features/evaluation/trace-instant-eval.schemas.ts";
 import { FIRST_TRACE_RECORDED_EVENT_TYPE } from "./features/ingest/trace-project-milestones.events.ts";
 import { discoverResultSchema, facetValuesResultSchema } from "./features/list/trace-list-view.ts";
@@ -19,6 +30,7 @@ import {
 import { evaluationSchema, traceSchema } from "./trace-format.schemas.ts";
 import { checkPreconditionsSchema } from "./trace-precondition.schemas.ts";
 import {
+  agentCallGraphSchema,
   customersAndLabelsResultSchema,
   distinctFieldNamesResultSchema,
   tracesForProjectResultSchema,
@@ -54,7 +66,33 @@ import {
   promptStudioSpanSchema,
   spansForTraceSchema,
 } from "./trace.responses.ts";
-import { spanTreePageSchema } from "./trace.ts";
+import {
+  erasureOrganizationInputSchema,
+  erasureRequestDetailSchema,
+  erasureRequestInputSchema,
+  erasureRequestListSchema,
+  erasureRetryResultSchema,
+  spanTreePageSchema,
+  TRACE_ARCHIVED_EVENT_TYPE,
+  TRACE_ERASURE_COMPLETED_EVENT_TYPE,
+  TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE,
+  TRACE_ERASURE_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_REQUESTED_EVENT_TYPE,
+  TRACE_ERASURE_RETRIED_EVENT_TYPE,
+  TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE,
+  TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
+  TRACE_RESTORED_EVENT_TYPE,
+  traceArchiveResultSchema,
+  traceErasureFiledSchema,
+  traceErasureInputSchema,
+  traceRemovalStateInputSchema,
+  traceRemovalStateSchema,
+  traceRestoreResultSchema,
+  tracesByUserInputSchema,
+  tracesByUserSchema,
+  traceSelectionInputSchema,
+  userErasureInputSchema,
+} from "./trace.ts";
 
 /**
  * The outer validation shell is the registry's enterprise ceiling; the
@@ -476,6 +514,19 @@ export const tracesTrpc = defineTrpcContract("traces")
   )
   .withOutput(tracesEvaluationRunsSchema)
 
+  /** The trace's kept Instant Evals results, over its time window (ADR-189 section 3). */
+  .query("instantEvalResults")
+  .withInput(
+    z.object({
+      projectId: z.string(),
+      traceId: z.string(),
+      occurredFrom: z.number().int(),
+      occurredUntil: z.number().int(),
+      ...traceTenantShape,
+    }),
+  )
+  .withOutput(instantEvalTraceResultSchema.array())
+
   .query("traceLogs")
   .withInput(
     z.object({
@@ -572,12 +623,25 @@ export const tracesTrpc = defineTrpcContract("traces")
   )
   .withOutput(tracesSpanDetailsSchema)
 
+  /** Agents in the trace and the calls between them, A2A hops included. */
+  .query("agentCallGraph")
+  .withInput(
+    z.object({
+      projectId: z.string(),
+      traceId: z.string(),
+      ...spanReadHintShape,
+    }),
+  )
+  .withOutput(agentCallGraphSchema)
+
   .query("spanDetail")
   .withInput(
     z.object({
       projectId: z.string(),
       traceId: z.string(),
       spanId: z.string(),
+      /** A braided span's owner (ADR-201 §5); absent, the reader's own span. */
+      ownerProjectId: z.string().optional(),
       ...spanReadHintShape,
     }),
   )
@@ -612,6 +676,29 @@ export const tracesTrpc = defineTrpcContract("traces")
   )
   .withOutput(tracesTraceEventsSchema)
 
+  /**
+   * ADR-201 §7: the braid dialog's counts with the pair's live braids and the draft, and with the
+   * live ones alone, the owner's spans read under the owner's proof, and one example trace.
+   */
+  .query("braidPreview")
+  .withInput(braidPreviewInputSchema)
+  .withOutput(braidPreviewSchema)
+
+  /** The owner's span attribute keys over the last 7 days, for the condition editor. */
+  .query("braidAttributeKeys")
+  .withInput(braidAttributeKeysInputSchema)
+  .withOutput(braidAttributeKeysSchema)
+
+  /** Each braid's spans in the last 24 hours, counted for the page's own project. */
+  .query("braidActivity")
+  .withInput(braidActivityInputSchema)
+  .withOutput(braidActivitySchema)
+
+  /** One reader trace, the owner's spans marked by the pair's live braids and the draft. */
+  .query("braidTestTrace")
+  .withInput(braidTestTraceInputSchema)
+  .withOutput(braidTestTraceSchema)
+
   .build();
 
 /** The one public trace read (ADR-057): the share token in the input is the whole authorization. */
@@ -645,4 +732,67 @@ export const spansTrpc = defineTrpcContract("spans")
     }),
   )
   .withOutput(promptStudioSpanSchema)
+  .build();
+
+/**
+ * Every `traceRemoval.*` procedure (ADR-217). Removing a trace needs `traces:delete`; reading a
+ * trace's removal state needs `traces:view`. Org-wide procedures cover only the projects where
+ * the caller holds `traces:delete`. Spec: modules/trace/specs/trace-removal.feature
+ */
+
+const erasureProgress = [
+  { event: TRACE_ERASURE_REQUESTED_EVENT_TYPE, scope: "organizationId" },
+  { event: TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE, scope: "organizationId" },
+  { event: TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE, scope: "organizationId" },
+  { event: TRACE_ERASURE_COMPLETED_EVENT_TYPE, scope: "organizationId" },
+  { event: TRACE_ERASURE_FAILED_EVENT_TYPE, scope: "organizationId" },
+  { event: TRACE_ERASURE_RETRIED_EVENT_TYPE, scope: "organizationId" },
+] as const;
+
+export const traceRemovalTrpc = defineTrpcContract("traceRemoval")
+  .mutation("archive")
+  .withInput(traceSelectionInputSchema)
+  .withOutput(traceArchiveResultSchema)
+
+  /** Refuses with `trace_deleted` when any named trace was deleted forever. */
+  .mutation("restore")
+  .withInput(traceSelectionInputSchema)
+  .withOutput(traceRestoreResultSchema)
+
+  .mutation("requestErasure")
+  .withInput(traceErasureInputSchema)
+  .withOutput(traceErasureFiledSchema)
+
+  /** Counts only; nothing is hidden or deleted. */
+  .query("listTracesByUser")
+  .withInput(tracesByUserInputSchema)
+  .withOutput(tracesByUserSchema)
+
+  /** Refuses with `no_matching_traces` when no trace carries the user ID. */
+  .mutation("requestUserErasure")
+  .withInput(userErasureInputSchema)
+  .withOutput(traceErasureFiledSchema)
+
+  .query("listErasureRequests", { invalidatedBy: erasureProgress })
+  .withInput(erasureOrganizationInputSchema)
+  .withOutput(erasureRequestListSchema)
+
+  .query("getErasureRequest", { invalidatedBy: erasureProgress })
+  .withInput(erasureRequestInputSchema)
+  .withOutput(erasureRequestDetailSchema)
+
+  /** Marks a failed request's failed chunks again; a request that is not failed is left alone. */
+  .mutation("retryErasure")
+  .withInput(erasureRequestInputSchema)
+  .withOutput(erasureRetryResultSchema)
+
+  .query("removalState", {
+    invalidatedBy: [
+      { event: TRACE_ARCHIVED_EVENT_TYPE, scope: "projectId" },
+      { event: TRACE_RESTORED_EVENT_TYPE, scope: "projectId" },
+      { event: TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE, scope: "projectId" },
+    ],
+  })
+  .withInput(traceRemovalStateInputSchema)
+  .withOutput(traceRemovalStateSchema)
   .build();

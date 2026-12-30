@@ -1,3 +1,4 @@
+import { clipMrkdwn } from "@langwatch/internal-slack";
 import type { BugReport } from "@langwatch/ops-contract";
 
 import type { BugReportNotifier } from "../../app/ops.app.ts";
@@ -10,7 +11,7 @@ export interface OpsSlackAlertTransport {
   post(input: {
     token: string;
     channel: string;
-    payload: { blocks: unknown[] };
+    payload: { blocks: unknown[]; unfurl_links: false; unfurl_media: false };
     triggerName: string;
   }): Promise<void>;
 }
@@ -26,6 +27,23 @@ interface SlackBugReportNotifierConfig {
 
 const DEFAULT_CHANNEL = "#dev";
 const DEFAULT_BASE_HOST = "https://app.langwatch.ai";
+const FIELD_LIMIT = 200;
+const TITLE_LIMIT = 150;
+const SUMMARY_LIMIT = 600;
+
+/**
+ * Reporter text goes out as inline code: Slack neither links nor auto-links
+ * inside code, so a hostile URL or bare domain can't be clicked. Slack has no
+ * backtick escape, so backticks become apostrophes to keep the span closed.
+ */
+function inlineCode({ text, limit }: { text: string; limit: number }): string {
+  const flat = text.replaceAll("`", "'").replace(/\s+/g, " ").trim();
+  return "`" + clipMrkdwn({ text: flat, limit }) + "`";
+}
+
+function codeBlock({ text, limit }: { text: string; limit: number }): string {
+  return "```\n" + clipMrkdwn({ text: text.replaceAll("`", "'"), limit }) + "\n```";
+}
 
 /**
  * Team alert for a new bug report. Active only where the bot token is
@@ -53,14 +71,15 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
     const base = (this.config.baseHost ?? DEFAULT_BASE_HOST).replace(/\/+$/, "");
     const adminUrl = `${base}/ops/cloud/bug-reports?report=${report.id}`;
 
-    const summaryExcerpt = (report.summary ?? "").trim().slice(0, 600);
+    const summary = (report.summary ?? "").trim().slice(0, SUMMARY_LIMIT);
+    const field = (value: string) => inlineCode({ text: value, limit: FIELD_LIMIT });
     const facts = [
-      `*Kind:* ${report.kind}`,
-      `*Source:* ${report.source}`,
-      report.agent ? `*Agent:* ${report.agent}` : null,
-      report.cliVersion ? `*CLI:* ${report.cliVersion}` : null,
-      `*Project:* ${report.linkedProjectId ?? "not linked"}`,
-      report.contactEmail ? `*Contact:* ${report.contactEmail}` : null,
+      `*Kind:* ${field(report.kind)}`,
+      `*Source:* ${field(report.source)}`,
+      report.agent ? `*Agent:* ${field(report.agent)}` : null,
+      report.cliVersion ? `*CLI:* ${field(report.cliVersion)}` : null,
+      `*Project:* ${field(report.linkedProjectId ?? "not linked")}`,
+      report.contactEmail ? `*Contact:* ${field(report.contactEmail)}` : null,
     ]
       .filter(Boolean)
       .join("  \u2022  ");
@@ -69,24 +88,30 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
       token,
       channel,
       payload: {
+        unfurl_links: false,
+        unfurl_media: false,
         blocks: [
           {
             type: "header",
             text: {
               type: "plain_text",
-              text: `\ud83d\udcee New bug report: ${report.title}`.slice(0, 150),
+              text: "\ud83d\udcee New bug report",
               emoji: true,
             },
           },
+          {
+            type: "section",
+            text: {
+              type: "mrkdwn",
+              text: `*Title:* ${inlineCode({ text: report.title, limit: TITLE_LIMIT })}`,
+            },
+          },
           { type: "section", text: { type: "mrkdwn", text: facts } },
-          ...(summaryExcerpt.length > 0
+          ...(summary.length > 0
             ? [
                 {
                   type: "section",
-                  text: {
-                    type: "mrkdwn",
-                    text: `>${summaryExcerpt.replaceAll("\n", "\n>")}`,
-                  },
+                  text: { type: "mrkdwn", text: codeBlock({ text: summary, limit: 2900 }) },
                 },
               ]
             : []),
@@ -94,9 +119,43 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
             type: "section",
             text: { type: "mrkdwn", text: `<${adminUrl}|Open in Cloud admin>` },
           },
+          ...(report.agent || report.cliVersion || report.contactEmail
+            ? [{ type: "context", elements: [{ type: "mrkdwn", text: UNVERIFIED_NOTE }] }]
+            : []),
         ],
       },
       triggerName: "agent-report",
     });
   }
+
+  async notifyAlertCapReached({
+    cap,
+    windowSeconds,
+  }: {
+    cap: number;
+    windowSeconds: number;
+  }): Promise<void> {
+    const token = this.config.botToken;
+    if (!token) return;
+    const base = (this.config.baseHost ?? DEFAULT_BASE_HOST).replace(/\/+$/, "");
+    const minutes = Math.round(windowSeconds / 60);
+    const text =
+      `The alert budget of ${cap} bug reports per ${minutes} minutes is used up. ` +
+      `Further reports in this window are stored without an alert: ` +
+      `<${base}/ops/cloud/bug-reports|see Cloud admin>`;
+
+    await this.transport.post({
+      token,
+      channel: this.config.channel ?? DEFAULT_CHANNEL,
+      payload: {
+        unfurl_links: false,
+        unfurl_media: false,
+        blocks: [{ type: "section", text: { type: "mrkdwn", text } }],
+      },
+      triggerName: "agent-report-cap",
+    });
+  }
 }
+
+/** Shown under an alert whose reporter supplied any of these: the intake verifies none of them. */
+const UNVERIFIED_NOTE = "Contact, agent and CLI are as reported, not verified.";

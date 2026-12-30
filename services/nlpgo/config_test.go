@@ -1,6 +1,9 @@
 package nlpgo
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"strings"
 	"testing"
 )
 
@@ -62,7 +65,7 @@ func TestGatewayEgressPolicyUsesGlobalEnvironmentNames(t *testing.T) {
 // TestDeployedEnvNamesStillHydrate pins the exact variable names live
 // deployments set. The root leaves are bare because `charts/langwatch/
 // templates/langwatch_nlp/deployment.yaml` and
-// `infra/docker/Dockerfile.langwatch_nlp` set them under those names; the
+// `infra/docker/Dockerfile.go-services` set them under those names; the
 // engine leaves carry the NLPGO_ENGINE_ prefix the hydrator builds from the
 // Engine field's own env tag. Renaming either half silently detaches a
 // running deployment from its own configuration, which is why the names are
@@ -78,6 +81,7 @@ func TestDeployedEnvNamesStillHydrate(t *testing.T) {
 	t.Setenv("NLPGO_ENGINE_EVALUATOR_TIMEOUT_SECONDS", "44")
 	t.Setenv("NLPGO_ENGINE_STREAM_HEARTBEAT_SECONDS", "55")
 	t.Setenv("NLPGO_ENGINE_STREAM_IDLE_TIMEOUT_SECONDS", "66")
+	t.Setenv("NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS", "77")
 
 	cfg, err := LoadConfig(t.Context())
 	if err != nil {
@@ -96,6 +100,7 @@ func TestDeployedEnvNamesStillHydrate(t *testing.T) {
 		{"NLPGO_ENGINE_EVALUATOR_TIMEOUT_SECONDS", cfg.Engine.EvaluatorTimeoutSeconds, 44},
 		{"NLPGO_ENGINE_STREAM_HEARTBEAT_SECONDS", cfg.Engine.StreamHeartbeatSeconds, 55},
 		{"NLPGO_ENGINE_STREAM_IDLE_TIMEOUT_SECONDS", cfg.Engine.StreamIdleTimeoutSeconds, 66},
+		{"NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS", cfg.Engine.CodeBlockMaxConcurrentRuns, 77},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s hydrated to %v; want %v", tc.name, tc.got, tc.want)
@@ -123,4 +128,79 @@ func TestBlockTimeoutDefaultsMatchTodaysHardcodedValues(t *testing.T) {
 				tc.name, tc.got, twelveMinutes)
 		}
 	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigRefusesADeployedEnvironmentWithoutTheEgressFence(t *testing.T) {
+	for _, block := range []string{"", "false"} {
+		t.Run("BLOCK_LOCAL_HTTP_CALLS="+block, func(t *testing.T) {
+			t.Setenv("ENVIRONMENT", "production")
+			t.Setenv("BLOCK_LOCAL_HTTP_CALLS", block)
+
+			_, err := LoadConfig(t.Context())
+			if err == nil || !strings.Contains(err.Error(), "BLOCK_LOCAL_HTTP_CALLS=true") {
+				t.Fatalf("LoadConfig error = %v, want a refusal naming BLOCK_LOCAL_HTTP_CALLS=true", err)
+			}
+		})
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigStartsADeployedEnvironmentWithTheEgressFence(t *testing.T) {
+	t.Setenv("ENVIRONMENT", "production")
+	t.Setenv("BLOCK_LOCAL_HTTP_CALLS", "true")
+
+	if _, err := LoadConfig(t.Context()); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigKeepsTheLocalDefaultWithTheEgressFenceUnset(t *testing.T) {
+	for _, environment := range []string{"", "local", "development", "test"} {
+		t.Run("ENVIRONMENT="+environment, func(t *testing.T) {
+			t.Setenv("ENVIRONMENT", environment)
+			t.Setenv("BLOCK_LOCAL_HTTP_CALLS", "")
+
+			cfg, err := LoadConfig(t.Context())
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.BlockLocalHTTPCalls {
+				t.Error("BlockLocalHTTPCalls = true, want the permissive local default")
+			}
+		})
+	}
+}
+
+// LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY takes a comma-separated list so the
+// signing key can rotate: add the new verify key, switch the app's signing
+// key, then drop the old one.
+func TestLoadConfigAcceptsAListOfPrivateEndpointsVerifyKeys(t *testing.T) {
+	key1, key2 := testVerifyKey(t), testVerifyKey(t)
+	t.Setenv("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", key1+","+key2)
+
+	if _, err := LoadConfig(t.Context()); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+}
+
+// One malformed entry refuses to start: an engine that silently trusted
+// fewer keys than its operator listed would refuse envelopes at request time.
+func TestLoadConfigRefusesAMalformedPrivateEndpointsVerifyKeyInTheList(t *testing.T) {
+	t.Setenv("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", testVerifyKey(t)+",not-a-key")
+
+	_, err := LoadConfig(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY") {
+		t.Fatalf("LoadConfig error = %v, want a refusal naming LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", err)
+	}
+}
+
+func testVerifyKey(t *testing.T) string {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(pub)
 }

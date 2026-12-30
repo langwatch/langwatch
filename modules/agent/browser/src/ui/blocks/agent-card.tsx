@@ -1,7 +1,7 @@
-import type { Agent, AgentType } from "@langwatch/agent-contract";
+import type { Agent, AgentPersonView, AgentType } from "@langwatch/agent-contract";
 import type { WireOf } from "@langwatch/api/web";
 import { Menu } from "@langwatch/design-system/menu";
-import { Box, Button, HStack } from "@langwatch/design-system/primitives";
+import { Badge, Box, Button, HStack } from "@langwatch/design-system/primitives";
 import { ResourceTile } from "@langwatch/design-system/resource-tile";
 import {
   ArrowUp,
@@ -17,6 +17,7 @@ import {
   MoreVertical,
   Pencil,
   Play,
+  Plug,
   RefreshCw,
   Trash2,
   Workflow,
@@ -34,6 +35,7 @@ export const agentTypeIcons: Record<AgentType, LucideIcon> = {
   workflow: Workflow,
   connected: Bot,
   voice: Mic,
+  connector: Plug,
 };
 
 export const agentTypeLabels: Record<AgentType, string> = {
@@ -43,6 +45,7 @@ export const agentTypeLabels: Record<AgentType, string> = {
   workflow: "Workflow",
   connected: "Connected",
   voice: "Voice agent",
+  connector: "Scenario Connector",
 };
 
 /** The class that keeps a click inside the card menu out of the card click. */
@@ -124,7 +127,8 @@ export function AgentCardIcon({ icon: Icon }: { icon: LucideIcon }) {
 }
 
 export type AgentCardProps = {
-  agent: WireOf<Agent>;
+  /** The list rows carry the latest version number and the creator beside the agent. */
+  agent: WireOf<Agent> & { version?: number | null; createdBy?: AgentPersonView | null };
   updatedAtLabel: string;
   onClick?: () => void;
   onEdit?: () => void;
@@ -222,8 +226,25 @@ export function AgentCard({
         )
       }
       title={agent.name}
-      badges={agentHasDevTunnel(agent) && <LocalTunnelBadge />}
-      meta={`${agentTypeLabels[agent.type]} • ${updatedAtLabel}`}
+      badges={
+        (agentHasDevTunnel(agent) || agent.version) && (
+          <>
+            {agent.version ? (
+              <Badge size="xs" variant="subtle" data-testid={`agent-version-${agent.id}`}>
+                v{agent.version}
+              </Badge>
+            ) : null}
+            {agentHasDevTunnel(agent) && <LocalTunnelBadge />}
+          </>
+        )
+      }
+      meta={[
+        agentTypeLabels[agent.type],
+        agent.createdBy?.name ? `Created by ${agent.createdBy.name}` : null,
+        updatedAtLabel,
+      ]
+        .filter(Boolean)
+        .join(" • ")}
     />
   );
 }

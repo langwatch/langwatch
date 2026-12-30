@@ -264,7 +264,7 @@ func connectAddress(ctx context.Context, dest Destination) (netip.Addr, error) {
 	}
 	for _, a := range addrs {
 		if ssrf.Classify(a) == ssrf.CategoryMetadata {
-			return netip.Addr{}, refusal(msgResolvesMetadata)
+			return netip.Addr{}, addressRefusal{reasonMetadata}
 		}
 	}
 	return addrs[0].Unmap(), nil
@@ -275,6 +275,10 @@ func connectionError(err error, dest Destination) error {
 	var refused *RedirectRefusedError
 	if errors.As(err, &refused) {
 		return refused
+	}
+	var addressRefused addressRefusal
+	if errors.As(err, &addressRefused) {
+		return addressRefused
 	}
 	host, port := dest.RequestHost, dest.Port
 	var dnsErr *net.DNSError

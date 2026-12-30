@@ -5,25 +5,24 @@
  */
 
 import { Alert, Box, Button, Text, VStack } from "@langwatch/design-system/primitives";
+import { SupportEmailText } from "@langwatch/design-system/support-email-text";
 import { explainAnyError, explainHandledError } from "@langwatch/handled-error/presentation";
 import type { ReactNode } from "react";
+import { type Control, type FieldValues, useFormState } from "react-hook-form";
 
 export { ErrorActions } from "./error-actions.tsx";
 export { resolveErrorCopy, type ResolvedErrorCopy } from "./resolve-error-copy.ts";
 
-/**
- * As much of a react-hook-form as {@link FormServerError} reads — the whole-form
- * slot `applyHandledErrorToForm` writes into.
- */
-type MinimalForm = {
-  /** Not read here — it is what identifies the value as a form at all. */
-  setError: (name: never, error: { type: string; message: string }) => void;
-  formState?: { errors: Record<string, unknown> };
-};
-
 /** Renders whatever `applyHandledErrorToForm` put in the whole-form slot. */
-export function FormServerError({ form }: { form: MinimalForm }) {
-  const root = form.formState?.errors.root as { serverError?: { message?: string } } | undefined;
+export function FormServerError<TFieldValues extends FieldValues>({
+  form,
+}: {
+  form: { control: Control<TFieldValues> };
+}) {
+  // Subscribed, not read off `form`: the form object is stable, so under the React Compiler a
+  // slot reading `form.formState` is never re-rendered and a refusal shows nothing.
+  const { errors } = useFormState({ control: form.control });
+  const root = errors.root as { serverError?: { message?: string } } | undefined;
   const message = root?.serverError?.message;
   if (!message) return null;
   return (
@@ -68,7 +67,7 @@ export function HandledErrorState({
         {fallbackTitle ?? explanation.title}
       </Text>
       <Text color="fg.muted" textAlign="center" maxWidth="480px">
-        {explanation.description}
+        <SupportEmailText>{explanation.description}</SupportEmailText>
       </Text>
       {children}
     </VStack>
@@ -91,7 +90,9 @@ export function HandledErrorAlert({
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>{fallbackTitle ?? explanation.title}</Alert.Title>
-        <Alert.Description>{explanation.description}</Alert.Description>
+        <Alert.Description>
+          <SupportEmailText>{explanation.description}</SupportEmailText>
+        </Alert.Description>
       </Alert.Content>
       {onRetry && (
         <Button size="xs" variant="outline" onClick={onRetry}>

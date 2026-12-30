@@ -17,9 +17,17 @@ const datasetMappingSchemaDefinition = z.object({
 });
 export interface DatasetMappingSchema extends Named<typeof datasetMappingSchemaDefinition> {}
 export const datasetMappingSchema: DatasetMappingSchema = datasetMappingSchemaDefinition;
+/** The share of matches a dataset automation keeps, chosen per trace id. */
+export const datasetSampleRateSchema = z
+  .number()
+  .gt(0, "A sample rate is above 0.")
+  .max(1, "A sample rate is at most 1.");
+
 const datasetActionParamsSchemaDefinition = z.object({
   datasetId: z.string().min(1, "Pick a dataset to append matched traces to."),
-  datasetMapping: datasetMappingSchema,
+  /** Absent on a rows query: the row is then the columns the query selects. */
+  datasetMapping: datasetMappingSchema.optional(),
+  sampleRate: datasetSampleRateSchema.optional(),
 });
 export interface DatasetActionParamsSchema extends Named<
   typeof datasetActionParamsSchemaDefinition

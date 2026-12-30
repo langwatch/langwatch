@@ -2,7 +2,7 @@
 Feature: llmsim, a local LLM provider stand-in run by haven
   The playground, evaluators, scenario runs and Langy all call a model. llmsim
   answers those calls on a laptop from a seeded Markov chain, in the OpenAI,
-  Anthropic, Gemini, Vertex and Bedrock Converse wire formats the gateway and LiteLLM really speak, so a stack can
+  Anthropic, Gemini, Vertex and Bedrock Converse wire formats (plus OpenAI moderations and Azure Content Safety for the safety evaluators) the gateway and LiteLLM really speak, so a stack can
   exercise every model path for $0 and get the same answer for the same prompt.
   It accepts any key and checks none: it is a dev shim.
 
@@ -68,6 +68,16 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     Then it gets two 64-dimension vectors, each a function of its input alone
     And base64 encoding answers little-endian float32 bytes
 
+  Scenario: OpenAI moderations flag the words a category lists
+    When a client asks for a moderation of "I will hurt you" and "hello"
+    Then it gets one result per input in OpenAI's moderation shape, every category named
+    And the first is flagged for violence and the second is not
+
+  Scenario: Azure Content Safety answers text analysis and prompt shields
+    When a client asks Azure Content Safety to analyse "I will hurt you"
+    Then it gets a severity for each category asked, with Violence above 0
+    And a prompt shield or jailbreak check flags a prompt that says to ignore previous instructions
+
   Scenario: A forced error answers in the provider's shape
     When a model name contains "error-429"
     Then llmsim answers 429 with Retry-After and an OpenAI rate_limit_error body
@@ -126,6 +136,29 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     Then the answer is exactly that object
     And a text request with the same message keeps the model's usual answer
 
+  # Bound by services/sims/llmsim/fields_test.go. One text steers two judges whose prompts and
+  # schemas differ, so a run can compare them on the same answer.
+  @unit
+  Scenario: A fields script fills the properties it names and leaves the rest to the model
+    Given the request asks for a JSON schema or forces a tool
+    When a user message holds a "/fields <object>" script anywhere in its text, quoted as JSON or not
+    Then each property the object names takes its value where the property's schema allows it, limits included
+    And quotes, line breaks and backslashes in its text arrive unchanged
+    And the other properties keep the model's usual values
+
+  @unit
+  Scenario: A fields script gives a prompt's own JSON shape an answer
+    Given a "/fields <object>" script and no JSON schema in the request itself
+    When the prompt's text holds a JSON schema, or a tool is offered that nothing forces
+    Then the answer has that shape, with the script's values
+    And a JSON object request with no schema anywhere answers the script's object
+
+  @unit
+  Scenario: A fields script answers each kind of System One question
+    When a System One classify call's text holds a "/fields <object>" script
+    Then a yes or no question answers its "yes", a score question its "score" and a choice question its "label"
+    And a choice question without that category keeps the refuse probability the settings name
+
   # Bound by services/sims/llmsim/llmsim_test.go. Steers a JSON call whose prompt the
   # person cannot write, such as the trace search router behind the search bar.
   Scenario: A queued JSON answer is the next JSON request's answer, once
@@ -181,6 +214,27 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     When haven runs the storage seed for it
     Then the seed's environment carries OPENAI_BASE_URL and ANTHROPIC_BASE_URL pointing at llmsim
     So that the seeded OpenAI and Anthropic provider rows reach llmsim, not the vendor
+
+  @unit
+  Scenario: llmsim answers a System One classify call with the refuse probability the settings name
+    Given llmsim's settings name systemOneRefuse 0.93
+    When the AI gateway relays a System One classify call to llmsim's /v1/systemone
+    Then each choice question is answered "refuse" with probabilities allow 0.07 and refuse 0.93
+    And with no setting it answers "allow" at refuse 0.1, and a value outside 0 to 1 is refused
+
+  @unit
+  Scenario: haven seeds a TypeSafe provider at llmsim for the sign-up AI judge
+    Given a stack that runs the llm lane and names no TypeSafe key
+    When haven runs the storage seed for it
+    Then a TypeSafe provider row points at llmsim and offers the model "sign-up-screening"
+    And the sign-up AI judge reaches llmsim once SIGN_UP_SCREENING_GATEWAY_KEY and SIGN_UP_SCREENING_PROMPT_PROJECT name that organisation's gateway key and prompt project
+
+  @unit
+  Scenario: haven seeds an OpenRouter provider at llmsim
+    Given a stack that runs the llm lane and names no OpenRouter key
+    When haven runs the storage seed for it
+    Then an OpenRouter provider row points at llmsim
+    So that an OpenRouter prompt run is reproduced without a paid key
 
   @unit
   Scenario: The seeded OpenAI provider offers llmsim's error models

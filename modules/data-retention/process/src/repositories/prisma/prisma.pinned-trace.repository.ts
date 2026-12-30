@@ -69,6 +69,20 @@ export class PrismaPinnedTraceRepository
     });
   }
 
+  async eraseTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    if (traceIds.length === 0) return 0;
+    const result = await this.prisma.pinnedTrace.deleteMany({
+      where: { projectId, traceId: { in: [...traceIds] } },
+    });
+    return result.count;
+  }
+
   async hasManualPin({ projectId, traceId }: UnpinTraceInput): Promise<boolean> {
     const pin = await this.findByProjectAndTrace({ projectId, traceId });
 

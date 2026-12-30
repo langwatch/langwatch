@@ -5,6 +5,7 @@
 
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import { isNoDataPredicate, type GraphTriggerSweepCandidate } from "@langwatch/automation-contract";
+import { isHandledTransientRefusal } from "@langwatch/handled-error";
 import type { Instant } from "@langwatch/time";
 import { z } from "zod";
 
@@ -111,17 +112,18 @@ export class GraphTriggerHeartbeatService {
           })),
         );
       } catch (error) {
-        // One project's failure must not abort the sweep for the others: this
-        // is the ONLY path that fires no-data alerts, so a single project's
-        // transient DB error would otherwise silence every flagged project's
-        // absence alerts for as long as it persists.
-        deps.logger.error(
-          {
-            projectId,
-            error: error instanceof Error ? error.message : String(error),
-          },
-          "graphTriggerHeartbeat: project sweep failed, continuing with other projects",
-        );
+        // One project's failure must not abort the sweep for the others: this is the ONLY path
+        // that fires no-data alerts. A transient refusal (ClickHouse busy) is a warning: the
+        // next tick, 30 s later, sweeps the project again.
+        const fields = { projectId, error };
+        if (isHandledTransientRefusal(error)) {
+          deps.logger.warn(fields, "graphTriggerHeartbeat: project sweep refused for now");
+        } else {
+          deps.logger.error(
+            fields,
+            "graphTriggerHeartbeat: project sweep failed, continuing with other projects",
+          );
+        }
       }
     }
 
@@ -318,7 +320,7 @@ export class GraphTriggerHeartbeatService {
         {
           projectId,
           source,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "graphTriggerHeartbeat: recency read failed, treating recency as unknown",
       );

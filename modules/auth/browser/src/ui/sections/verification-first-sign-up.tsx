@@ -1,15 +1,29 @@
-import { isSafeReturnToPath, type SignUpEnrollment } from "@langwatch/auth-contract";
+import {
+  isSafeReturnToPath,
+  isSignUpRefusalCode,
+  type SignUpEnrollment,
+} from "@langwatch/auth-contract";
 import { HStack, Text } from "@langwatch/design-system/primitives";
 import type { RoutingDecision, SignInMethod } from "@langwatch/identity-contract";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { authApi as api } from "../../behavior/auth-api.ts";
-import { signIn } from "../../behavior/auth-client.tsx";
+import { signIn, useSession } from "../../behavior/auth-client.tsx";
+import { dropQueryParameter } from "../../behavior/browser-navigation.ts";
 import { confirmSignUpAddress } from "../../behavior/confirm-sign-up-address.ts";
 import { hardRedirect } from "../../behavior/hard-redirect.ts";
+import {
+  forgetHeldAddressProof,
+  type HeldAddressProof,
+  holdAddressProof,
+  takeHeldAddressProofOnReload,
+} from "../../behavior/held-address-proof.ts";
 import { usePasskeyCeremony } from "../../behavior/passkey-ceremony.store.ts";
 import { useSearchParams } from "../../behavior/use-route.ts";
 import { useSignInRouting } from "../../behavior/use-sign-in-routing.ts";
+import { useSignUpChallenge } from "../../behavior/use-sign-up-challenge.ts";
+import { useSignUpFirstTouch } from "../../behavior/use-sign-up-first-touch.ts";
 import { forgetCarriedEmail, readCarriedEmail } from "../../model/carried-email.ts";
 import type { FrontDoorDepth } from "../../model/ground-palette.ts";
 import { usePublishFrontDoorStage } from "../../model/ground-stage.ts";
@@ -22,6 +36,7 @@ import { CheckYourEmail } from "../elements/check-your-email.tsx";
 import { FrontDoorPrimaryButton } from "../elements/front-door-primary-button.tsx";
 import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
 import { SecondaryActionLink } from "../elements/secondary-action-link.tsx";
+import { SignUpChallengeWidget } from "../elements/sign-up-challenge-widget.tsx";
 import { SuccessPulse } from "../elements/success-pulse.tsx";
 import { CredentialSignInForm } from "./credential-sign-in-form.tsx";
 import { FrontDoorFinePrint } from "./front-door-fine-print.tsx";
@@ -48,6 +63,7 @@ async function spendSignUpLink({
   callbackUrl,
   decide,
   resolveEnrollment,
+  onAnswered,
   onSignedIn,
   onAccountReady,
   onProofSpent,
@@ -56,12 +72,19 @@ async function spendSignUpLink({
   callbackUrl: string | undefined;
   decide: Decide;
   resolveEnrollment: ResolveEnrollment;
+  /** The server answered, so the token is spent or refused: nothing is left to ask again. */
+  onAnswered: () => void;
   onSignedIn: (email: string) => void;
   onAccountReady: (email: string) => void;
   onProofSpent: (email: string) => void;
 }): Promise<void> {
-  const { email, accountCreated, accountExists, addressProof, signedIn } =
-    await confirmSignUpAddress({ token });
+  const answer = await confirmSignUpAddress({ token }).catch((failure: unknown) => {
+    // A request that never reached the server spent nothing: a reload may ask again.
+    if (!(failure instanceof TypeError)) onAnswered();
+    throw failure;
+  });
+  onAnswered();
+  const { email, accountCreated, accountExists, addressProof, signedIn } = answer;
   // The link opened the session: a full navigation, so everything cached as signed out goes.
   if (signedIn) {
     onSignedIn(email);
@@ -85,6 +108,8 @@ async function spendSignUpLink({
 async function requestSignUpLink({
   email,
   callbackUrl,
+  firstTouch,
+  challengeInput,
   request,
   decide,
   resolveEnrollment,
@@ -95,6 +120,10 @@ async function requestSignUpLink({
   email: string;
   /** Rides on the emailed link, so a sign-up finished in a fresh tab lands where this one went. */
   callbackUrl: string | undefined;
+  /** Rides on the emailed link too, so the tab it opens, on any device, keeps the campaign. */
+  firstTouch: FirstTouch | undefined;
+  /** The Turnstile token, where the deployment asks for one (ADR-211). */
+  challengeInput: { captchaToken?: string };
   request: RequestSignUpVerification;
   decide: Decide;
   resolveEnrollment: ResolveEnrollment;
@@ -103,7 +132,12 @@ async function requestSignUpLink({
   onAlreadyRegistered: (email: string) => void;
 }): Promise<"link_sent" | "unconfirmed" | null> {
   try {
-    const result = await request({ email, ...(callbackUrl ? { callbackUrl } : {}) });
+    const result = await request({
+      email,
+      ...(callbackUrl ? { callbackUrl } : {}),
+      ...(firstTouch ? { firstTouch } : {}),
+      ...challengeInput,
+    });
     if (!result.sent) {
       // No link can be mailed here, so the password step comes straight away.
       onUnconfirmed();
@@ -160,6 +194,48 @@ async function resendLink({
 }
 
 /**
+ * The card's hand-off into the app, once the person is in: the link signed them in, or
+ * a dead link opened in a browser already signed in (the link worked, then the page
+ * loaded again), which is not a failure to show.
+ */
+function useSignedInHandOff({
+  signedInAs,
+  verifyToken,
+  linkError,
+  readyAccount,
+  callbackUrl,
+}: {
+  signedInAs: string | null;
+  verifyToken: string | null | undefined;
+  linkError: unknown;
+  /** The address a reopened link confirmed, and whether an account already stands behind it. */
+  readyAccount: { email: string | null; isReady: boolean };
+  callbackUrl: string | undefined;
+}): { email: string | null; message: string } | null {
+  const { data: session } = useSession();
+  const deadLinkSignedIn = Boolean(verifyToken && linkError && session);
+  const readyAccountSignedIn =
+    readyAccount.isReady &&
+    readyAccount.email !== null &&
+    session?.user.email === readyAccount.email;
+  const signedIn = deadLinkSignedIn || readyAccountSignedIn;
+  useEffect(() => {
+    if (signedIn) hardRedirect(callbackUrl ?? JOIN_BEFORE_CREATE_PATH);
+  }, [signedIn, callbackUrl]);
+  if (signedInAs) {
+    return { email: signedInAs, message: `${signedInAs} is confirmed. Taking you to LangWatch.` };
+  }
+  if (!signedIn) return null;
+  const email = session?.user.email || null;
+  return {
+    email,
+    message: email
+      ? `You're signed in as ${email}. Taking you to LangWatch.`
+      : "You're signed in. Taking you to LangWatch.",
+  };
+}
+
+/**
  * Sign-up (D13, ADR-117 §6): address, link, proof, then password. The account
  * is created only by spending the proof the link returned. An address with an
  * account already becomes the log-in step, pre-filled, not a wall.
@@ -178,6 +254,13 @@ export function VerificationFirstSignUp() {
   useEffect(forgetCarriedEmail, []);
 
   const requestVerification = api.auth.requestSignUpVerification.useMutation();
+  const firstTouch = useSignUpFirstTouch();
+  // Where the finished sign-up goes, with the first touch on it for the page it lands on.
+  const landing =
+    firstTouch.destination({ callbackUrl, fallback: JOIN_BEFORE_CREATE_PATH }) ??
+    JOIN_BEFORE_CREATE_PATH;
+  // One challenge for whichever address step is showing; each answered request spends its token.
+  const challenge = useSignUpChallenge();
   // Spent against the Better Auth endpoint, which can set a cookie; its refusal is held here.
   const [linkError, setLinkError] = useState<unknown>(null);
   // The address the link signed in, once it has: the card becomes the hand-off into the app.
@@ -211,21 +294,26 @@ export function VerificationFirstSignUp() {
     onEnrolled: (email, proof) => {
       setVerifiedEmail(email);
       setAddressProof(proof);
+      holdAddressProof({ email, addressProof: proof });
     },
   });
   const { enrollment, failedLink, resolveEnrollment } = proofEnrollment;
+  const isRestoring = useHeldProofRestore({
+    verifyToken,
+    restoreEnrollment: proofEnrollment.restoreEnrollment,
+  });
 
-  // The emailed link is spent once, on arrival. Guarded by a ref rather than
-  // by request state because the token is single-use: a second attempt would
-  // fail on a link that worked.
+  // The emailed link is spent once, on arrival: the spend is shared per token across
+  // remounts, and the token leaves the address bar so a reload cannot spend it again.
   useEffect(() => {
     if (!verifyToken || spent.current) return;
     spent.current = true;
-    spendSignUpLink({
+    void spendSignUpLink({
       token: verifyToken,
-      callbackUrl,
+      callbackUrl: landing,
       decide,
       resolveEnrollment,
+      onAnswered: () => dropQueryParameter("verify"),
       onSignedIn: setSignedInAs,
       onAccountReady: (email) => {
         setVerifiedEmail(email);
@@ -233,14 +321,22 @@ export function VerificationFirstSignUp() {
       },
       onProofSpent: setProofRecoveryEmail,
     }).catch(setLinkError);
-  }, [verifyToken, callbackUrl, decide, resolveEnrollment]);
+  }, [verifyToken, landing, decide, resolveEnrollment]);
+
+  const handOff = useSignedInHandOff({
+    signedInAs,
+    verifyToken,
+    linkError,
+    readyAccount: { email: verifiedEmail, isReady: accountIsReady },
+    callbackUrl: landing,
+  });
 
   const instanceMethods = useInstanceMethods({ decide, verifyToken });
 
   const dialFederated = (method: SignInMethod) => {
     rememberPendingMethod(method);
-    void signIn(method.id, {
-      callbackUrl: callbackUrl ?? JOIN_BEFORE_CREATE_PATH,
+    return signIn(method.id, {
+      callbackUrl: landing,
       // The routed address prefills the provider's screen as the OIDC login hint.
       loginHint: routedEmail?.trim() || undefined,
     });
@@ -250,13 +346,16 @@ export function VerificationFirstSignUp() {
     requestSignUpLink({
       email,
       callbackUrl,
+      firstTouch: firstTouch.read(),
+      challengeInput: challenge.tokenInput,
       request: requestVerification.mutateAsync,
       decide,
       resolveEnrollment,
       onUnconfirmed: () => setAddressConfirmed(false),
       onSent: setSentTo,
       onAlreadyRegistered: setWelcomeBackEmail,
-    });
+    }).finally(challenge.renew);
+  const challengeWidget = <SignUpChallengeWidget {...challenge.widget} />;
 
   // Told once, from the same state the returns below branch on, so the ground
   // can never be showing a step other than the one drawn over it.
@@ -266,8 +365,9 @@ export function VerificationFirstSignUp() {
   usePublishFrontDoorStage({
     door: "signup",
     depth: signUpDepth({
-      verifiedEmail: signedInAs ?? verifiedEmail,
-      accountIsReady: accountIsReady || signedInAs !== null,
+      handOff,
+      verifiedEmail,
+      accountIsReady,
       addressProof,
       welcomeBackEmail,
       sentTo,
@@ -310,14 +410,12 @@ export function VerificationFirstSignUp() {
   }
 
   // The navigation is already under way; this is the card it leaves behind meanwhile.
-  if (signedInAs) {
+  if (handOff) {
     return (
       <AuthCard title="You're in">
         <HStack gap={3}>
           <SuccessPulse label="Signed in" />
-          <Text data-testid="signed-in-handoff">
-            {signedInAs} is confirmed. Taking you to LangWatch.
-          </Text>
+          <Text data-testid="signed-in-handoff">{handOff.message}</Text>
         </HStack>
       </AuthCard>
     );
@@ -327,8 +425,10 @@ export function VerificationFirstSignUp() {
     return (
       <LinkNoLongerWorks
         error={{ error: "identity_verification_used" }}
+        requestError={requestVerification.error}
         isSending={requestVerification.isPending}
         callbackUrl={callbackUrl}
+        challenge={challengeWidget}
         onResend={(email) =>
           resendLink({ email, sendTo, onSent: () => setProofRecoveryEmail(null) })
         }
@@ -352,7 +452,7 @@ export function VerificationFirstSignUp() {
         email={verifiedEmail}
         decision={routing.decision}
         lastUsedMethodId={lastUsedMethodId}
-        callbackUrl={callbackUrl ?? JOIN_BEFORE_CREATE_PATH}
+        callbackUrl={landing}
         onFederatedMethodChosen={dialFederated}
       />
     );
@@ -366,7 +466,7 @@ export function VerificationFirstSignUp() {
         addressConfirmed={addressConfirmed}
         enrollment={enrollment}
         lastUsedMethodId={lastUsedMethodId}
-        callbackUrl={callbackUrl ?? JOIN_BEFORE_CREATE_PATH}
+        callbackUrl={landing}
         onFederatedMethodChosen={dialFederated}
       />
     );
@@ -389,8 +489,10 @@ export function VerificationFirstSignUp() {
     return (
       <LinkNoLongerWorks
         error={linkError}
+        requestError={requestVerification.error}
         isSending={requestVerification.isPending}
         callbackUrl={callbackUrl}
+        challenge={challengeWidget}
         onResend={sendTo}
       />
     );
@@ -404,13 +506,16 @@ export function VerificationFirstSignUp() {
       <RoutedToConnection
         decision={routing.decision}
         onContinue={dialFederated}
-        callbackUrl={callbackUrl ?? JOIN_BEFORE_CREATE_PATH}
+        callbackUrl={landing}
         loginHint={routedEmail.trim() || undefined}
         title="Create your LangWatch account"
         footer={<LogInLink callbackUrl={callbackUrl} label="Or log in instead" />}
       />
     );
   }
+
+  // The tab holds a confirmed address: its step comes back rather than the address step flashing.
+  if (isRestoring) return <AuthCard title="Create your account" />;
 
   return (
     <AuthCard title="Create your LangWatch account" finePrint={<FrontDoorFinePrint />}>
@@ -432,6 +537,7 @@ export function VerificationFirstSignUp() {
         // No answer is not "no connection": a routing failure stops here, rendered above.
         onSubmit={({ email }) => routeThenSend({ email, decide, onRouted: setRoutedEmail, sendTo })}
         footer={<LogInLink callbackUrl={callbackUrl} label="Or log in instead" />}
+        challenge={challengeWidget}
         alternatives={
           hasAlternativeMethods({ methodSet: instanceMethods }) ? (
             <AlternativeMethods
@@ -559,13 +665,19 @@ function AccountIsReady({
  */
 function LinkNoLongerWorks({
   error,
+  requestError,
   isSending,
   callbackUrl,
+  challenge,
   onResend,
 }: {
   error: unknown;
+  /** Why the new link's request was refused, such as a failed challenge; shown over the link's. */
+  requestError: unknown;
   isSending: boolean;
   callbackUrl?: string;
+  /** Sign-up's human check: a new link is a new account's link. */
+  challenge: ReactNode;
   onResend: (email: string) => undefined | Promise<unknown>;
 }) {
   return (
@@ -573,12 +685,17 @@ function LinkNoLongerWorks({
       title="Create your LangWatch account"
       intro="Enter your email and we will send a new confirmation link."
     >
-      <HandledErrorAlert error={error} fallbackTitle="That confirmation link no longer works" />
+      {requestError ? (
+        <HandledErrorAlert error={requestError} fallbackTitle="Couldn't send a new link" />
+      ) : (
+        <HandledErrorAlert error={error} fallbackTitle="That confirmation link no longer works" />
+      )}
       <IdentifierStepForm
         submitLabel="Send a new link"
         isSubmitting={isSending}
         onSubmit={({ email }) => onResend(email)}
         footer={<LogInLink callbackUrl={callbackUrl} label="Or log in instead" />}
+        challenge={challenge}
       />
     </AuthCard>
   );
@@ -590,13 +707,16 @@ function LinkNoLongerWorks({
  * two can only ever agree.
  */
 function signUpDepth({
-  verifiedEmail,
-  accountIsReady,
+  handOff,
+  verifiedEmail: provenEmail,
+  accountIsReady: provenAccountIsReady,
   addressProof,
   welcomeBackEmail,
   sentTo,
   routedEmail,
 }: {
+  /** The hand-off into the app counts as a ready account for its address. */
+  handOff: { email: string | null } | null;
   verifiedEmail: string | null;
   accountIsReady: boolean;
   addressProof: string | null;
@@ -604,6 +724,8 @@ function signUpDepth({
   sentTo: string | null;
   routedEmail: string | null;
 }): FrontDoorDepth {
+  const verifiedEmail = handOff?.email ?? provenEmail;
+  const accountIsReady = provenAccountIsReady || handOff !== null;
   if (verifiedEmail && accountIsReady) return "settled";
   if (welcomeBackEmail !== null) return "credential";
   if (verifiedEmail !== null && addressProof !== null) return "credential";
@@ -674,7 +796,10 @@ function MethodChoice({
                 // This address arrived on a link that has just been spent, so
                 // there is no step behind this one to go back to. Changing it
                 // means starting a sign-up over, which is what this does.
-                onUseDifferentEmail={() => hardRedirect("/auth/signup")}
+                onUseDifferentEmail={() => {
+                  forgetHeldAddressProof();
+                  hardRedirect("/auth/signup");
+                }}
               />
             ) : null
           }
@@ -747,7 +872,48 @@ function useProofEnrollment({
     [decide, requestEnrollment, onWelcomeBack, onRouted, onEnrolled],
   );
 
-  return { enrollment, failedLink, resolveEnrollment, failure: error ?? routingError };
+  /** A held proof the server still enrols resumes its step; any other answer drops it quietly. */
+  const restoreEnrollment = useCallback(
+    async ({ email, addressProof: proof }: HeldAddressProof) => {
+      const answer = await requestEnrollment({ email, addressProof: proof }).catch(() => null);
+      if (answer?.outcome !== "enroll") {
+        forgetHeldAddressProof();
+        return;
+      }
+      setEnrollment(answer);
+      onEnrolled(email, proof);
+    },
+    [requestEnrollment, onEnrolled],
+  );
+
+  return {
+    enrollment,
+    failedLink,
+    resolveEnrollment,
+    restoreEnrollment,
+    failure: error ?? routingError,
+  };
+}
+
+/** Asks once, on arrival without a link, whether this tab's held proof still enrols. */
+function useHeldProofRestore({
+  verifyToken,
+  restoreEnrollment,
+}: {
+  verifyToken: string | null | undefined;
+  restoreEnrollment: (held: HeldAddressProof) => Promise<void>;
+}): boolean {
+  const [held] = useState(() => (verifyToken ? null : takeHeldAddressProofOnReload()));
+  const [isRestoring, setIsRestoring] = useState(held !== null);
+  const asked = useRef(false);
+
+  useEffect(() => {
+    if (!held || asked.current) return;
+    asked.current = true;
+    void restoreEnrollment(held).finally(() => setIsRestoring(false));
+  }, [held, restoreEnrollment]);
+
+  return isRestoring;
 }
 
 type ProofStep =
@@ -794,9 +960,13 @@ function PostLinkRoutingFailure({
   error: unknown;
   onRetry: () => Promise<void>;
 }) {
+  // A sign-up refusal is no success, so the card does not lead with the confirmation.
+  const refused = isSignUpRefusalCode(readHandledError(error)?.code);
   return (
     <AuthCard
-      title={addressConfirmed ? "Your email is confirmed" : "Create your LangWatch account"}
+      title={
+        addressConfirmed && !refused ? "Your email is confirmed" : "Create your LangWatch account"
+      }
     >
       <div data-testid="post-link-routing-failure" hidden />
       {error ? (
@@ -804,7 +974,19 @@ function PostLinkRoutingFailure({
       ) : (
         <Text>We couldn't check how this address should sign in.</Text>
       )}
-      <FrontDoorPrimaryButton onClick={() => void onRetry()}>Try again</FrontDoorPrimaryButton>
+      {refused ? (
+        // The same address gets the same refusal, so the way on is a new sign-up.
+        <FrontDoorPrimaryButton
+          onClick={() => {
+            forgetHeldAddressProof();
+            hardRedirect("/auth/signup");
+          }}
+        >
+          Use a different email
+        </FrontDoorPrimaryButton>
+      ) : (
+        <FrontDoorPrimaryButton onClick={() => void onRetry()}>Try again</FrontDoorPrimaryButton>
+      )}
     </AuthCard>
   );
 }

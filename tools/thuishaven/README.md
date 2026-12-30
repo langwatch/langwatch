@@ -60,13 +60,30 @@ hit `127.0.0.1:<port>` (see `haven status`). Mail, storage and analytics start w
 a little sample content (`MAILSIM_SEED`, `STORAGESIM_SEED`, `ANALYTICSSIM_SEED`,
 set to 1 by haven); each simulator's delete endpoint empties it.
 
-Two more are there only when the worktree asked for them (`haven up
-+design-system +mail-room`) — developer tools rather than parts of the product:
+Three more are there only when the worktree asked for them (`haven up
++design-system +mail-room +docs`) — developer tools rather than parts of the product:
 
-| Hostname                                   | Service                                   |
-| ------------------------------------------ | ----------------------------------------- |
-| `design-system.<slug>.langwatch.localhost` | The design system's Storybook             |
-| `mail-room.<slug>.langwatch.localhost`     | The mail studio — every message previewed |
+| Hostname                                   | Service                                            |
+| ------------------------------------------ | -------------------------------------------------- |
+| `design-system.<slug>.langwatch.localhost` | The design system's Storybook                      |
+| `mail-room.<slug>.langwatch.localhost`     | The mail studio — every message previewed          |
+| `app.<slug>.langwatch.localhost/docs/`     | The docs site, built and served by haven (`+docs`) |
+
+The docs lane builds `apps/docs` with `--base-path /docs --app-origin self` (skipped when its content check
+finds the last build current) and serves it natively from Go. With the lane on,
+`app.<slug>` routes to that mount, which hands every other path (websockets and streams too)
+to the app unchanged; `docs.<slug>` serves the same build and sends its root to `/docs/`.
+Production stays at the root of langwatch.ai/docs; hot reload while writing is
+`pnpm --filter @langwatch/docs-site dev`. `--app-origin self` points the playground's
+"Use my LangWatch account" at the app on the same origin (ADR-185).
+
+`haven up --only docs` runs the docs site alone, with no stack at all (no app, api, worker,
+databases, migrations or simulators): the build and the mount at `app.<slug>/docs/` and
+`docs.<slug>`, the way `haven sim idp` runs the IdP alone. `-d` backgrounds it like `haven up -d`; `haven logs docs [-f]` reads
+its capture, `haven status` reports it (`docsOnly` in JSON) and `haven down` stops it.
+`haven browser open` reaches it with no app to wait on; a browser first started this way keeps
+the docs host as its base until `haven browser stop`. A running stack refuses it; use `haven
+up +docs` there.
 
 The design system answers to a shorter spelling too: `ds` stands in for
 `design-system`. The mail studio has no alias — its hostname is
@@ -139,7 +156,7 @@ haven up         start or reconcile this worktree's stack — in a terminal it
                  runs in the BACKGROUND under an attached log view: ←/→/tab/digits
                  switch project tabs; the logs tab has per-service streams. q detaches (the stack
                  keeps running; haven down stops it). +svc/-svc picks services and
-                 sticks (+langy, +langevals, -nlp, -gateway, +design-system, +mail-room); a fresh
+                 sticks (+langy, +langevals, -nlp, -gateway, +design-system, +mail-room, +docs); a fresh
                  worktree runs ui + api + workers + nlp + gateway + idp, with
                  langy, langevals and the two developer tools off. -w watches
                  the Go services via
@@ -334,7 +351,13 @@ container (data kept), and content-addressed langy images — rebuilt only when
 the Dockerfile or a COPY source actually changed, pulled from CI when
 `HAVEN_LANGY_IMAGE_REGISTRY` is set, `--rebuild` to force. A failed migration
 stops the up and names the one recovery command (`haven db reset`); nothing is
-ever dropped silently.
+ever dropped silently. When Postgres, ClickHouse or Redis is not ready, `up`
+waits for it (15 to 60 seconds) and then refuses to start, rather than run the
+stack on the URL in `.env`, where other stacks may keep data.
+`LANGWATCH_HAVEN_PG=0`, `LANGWATCH_HAVEN_CH=0` and `LANGWATCH_HAVEN_REDIS=0` ask
+for that URL. A machine with no ClickHouse or Redis installed still uses it,
+with a warning, unless its `vm` setting is off and haven has no native ClickHouse
+for it: then `up` stops.
 
 **Project viewer.** The fixed tabs are session, logs, jobs, errors, traces,
 metrics, profiles, stores, mail and idp. Use `1`–`9` and `0`, arrows, Tab or
@@ -478,7 +501,8 @@ haven api --gateway GET /v1/models --vk budget-walk
 container and the observability stack are memory-capped (the container tier by
 cgroup, the native tier by `GOMEMLIMIT`; the colima VM is sized at creation), and the managed Redis gets a `maxmemory` ceiling
 (`HAVEN_REDIS_MAXMEMORY_MB`, default 512, `0` disables) so a leaky stack fails
-loudly instead of paging the machine. `haven status` shows each service's
+loudly instead of paging the machine. A Redis adopted on a machine without brew
+keeps its own. `haven status` shows each service's
 current memory use, and the hub + dashboard show each stack's RAM footprint.
 
 **Observability tier.** The observability stack is on by default. On macOS it
@@ -658,7 +682,7 @@ haven stack. On such a stack:
   an origin mismatch (`PORTLESS=0` makes the two agree). And its port pre-flight
   checks `PORT + 1000` even though the API binds the port haven allocated, so a
   busy `PORT + 1000` refuses a boot that would have worked.
-- The two developer-tool lanes (`design-system`, `mail-room`) have no packages
+- The developer-tool lanes (`design-system`, `mail-room`, `docs`) have no packages
   there. They are off by default; selecting one on a monolith stack starts a lane
   that fails.
 
@@ -733,10 +757,14 @@ The daemon's JSON, which the console reads:
   degrades to "slower" rather than expanding into whatever room the machine
   happens to have (`dev/docs/adr/100-the-typecheck-memory-ceiling.md`). On a
   machine already under memory pressure (ADR-090's levels) the queue goes
-  further: the derived slot limit narrows to one, `GOMEMLIMIT` drops to its
-  3 GiB floor and `GOMAXPROCS` is halved, so the check pays for the shortage
-  instead of everything else swapping. `CHECK_PRESSURE=green|amber|red`
-  forces the level; explicit `GOMEMLIMIT`/`GOMAXPROCS`/`CHECK_SLOTS` win. The
+  further: the unit budget halves on amber and quarters on red, never below
+  one check, and `GOMEMLIMIT` drops to its 3 GiB floor, so the check pays for
+  the shortage instead of everything else swapping. A load above one task per
+  core cuts the budget too, down to two thirds of the cores and no further. A queued run
+  re-reads memory and load every second and its waiting line says which one
+  holds it. `CHECK_PRESSURE=green|amber|red` only hints the level a run starts
+  with: haven's own reading replaces it, and memory haven cannot read means one
+  check at a time. Explicit `GOMEMLIMIT`/`GOMAXPROCS`/`CHECK_SLOTS` win. The
   same watch observes gopls, oxlint, vitest workers, node, bun and claude
   agents (never touched — observed only) and ships every class's footprint to
   the local Grafana as `haven_proc_*` metrics. See
@@ -827,7 +855,9 @@ refuse`. That one line is the whole point: a quieter isolation posture than the 
   In the container tiers the worker reaches the control plane + gateway back on the
   host via `host.docker.internal` (haven injects `LANGY_WORKER_CALLBACK_URL` /
   `LANGY_WORKER_GATEWAY_URL`), and the host reaches the manager over a published
-  loopback port. Production is never any of these — it always runs sandboxed under
+  loopback port. On the host tier haven sets `LANGY_WORKER_CALLBACK_URL` to the
+  API's loopback port: the API refuses `/api/internal/*` calls that come through
+  the portless proxy. Production is never any of these — it always runs sandboxed under
   gVisor.
 
 - **`haven machine clean`.** One cleanup command, and **two pickers in turn** — worktrees

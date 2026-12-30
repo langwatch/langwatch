@@ -9,11 +9,13 @@ import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { StudioServerEvent } from "@langwatch/workflow-contract";
+import { type StudioServerEvent } from "@langwatch/workflow-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpWorkflowChannels } from "../../channels/http/http.workflow.channels.ts";
@@ -87,6 +89,11 @@ async function appWith({
     relayTurnCeilingMs: void 0,
     publicBaseUrl: "https://app.test",
     nlpCodeBlockTimeoutSeconds: void 0,
+    isSaas: false,
+    blockLocalHttpCalls: false,
+    allowedProxyHosts: [],
+    deploymentEnvironment: "local",
+    privateEndpointsVerifyKey: void 0,
   };
   const secrets = new ScopedSecrets(async (handle, build) =>
     build(handle === WorkflowModule.secrets.nlpLambdaFleet ? fleetSecret : undefined),
@@ -106,7 +113,14 @@ async function appWith({
     config,
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets,
-    channels: await HttpWorkflowChannels.create({ config, secrets }),
+    channels: await HttpWorkflowChannels.create({
+      config,
+      secrets,
+      bound: {
+        spend: createApiFixture<GatewayApi>(),
+        evaluators: createApiFixture<EvaluatorApi>(),
+      },
+    }),
     repositories,
   });
 }
@@ -132,6 +146,7 @@ function fleetFingerprint(): string {
       codeBlockTimeoutRawValue: undefined,
       stagingThresholdBytesRawValue: undefined,
       stagingTtlSecondsRawValue: 600,
+      egress: { blockLocal: false, allowedHosts: [], environment: undefined },
     }),
   );
 }
@@ -146,6 +161,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -183,6 +199,32 @@ describe("a deployment that describes its per-project fleet", () => {
     });
     expect(received).toContainEqual(expect.objectContaining({ type: "is_alive_response" }));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a project whose function is still being updated", () => {
+  /** @scenario "A guardrail answers while its project's function is being updated" */
+  it("runs LangWatch's own program at the shared address and asks AWS nothing", async () => {
+    vi.spyOn(lambda.RecordingLambdaClient.prototype, "send").mockReturnValue(
+      new Promise(() => void 0),
+    );
+    fetchMock.mockResolvedValue(Response.json({ status: "success", result: { passed: true } }));
+    const app = await appWith({ fleetSecret: JSON.stringify(fleet) });
+
+    const answer = await app.executeFixedProgramSync({
+      projectId: "project_1",
+      program: {
+        name: "langevals/basic",
+        config: { code: "class Code: ...", inputs: [], outputs: [] },
+        data: {},
+        timeoutMs: 10_000,
+      },
+    });
+
+    expect(answer).toMatchObject({ status: "success", result: { passed: true } });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://engine.test:5561/go/studio/execute_sync");
+    expect(lambda.sent).toEqual([]);
   });
 });
 

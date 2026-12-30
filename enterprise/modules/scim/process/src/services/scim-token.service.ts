@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import crypto from "node:crypto";
 
+import { BRAIDS_MANAGE_PERMISSION } from "@langwatch/authz-contract";
 import {
   ScimConnectionNotFoundError,
   ScimConnectionRequiredError,
+  ScimProtocolError,
   ScimTokenNotFoundError,
   ScimTokenTooShortError,
   ScimTokenUnavailableError,
@@ -68,6 +70,8 @@ export class ScimTokenService {
     connectionId?: string | null;
     description?: string;
     secret?: string;
+    /** The API key minting it; such a token never adds anyone to a braiding group. */
+    mintedByApiKeyId?: string | null;
   }): Promise<{ token: string; tokenId: string; connectionId: string }> {
     if (!input.connectionId) {
       throw new ScimConnectionRequiredError();
@@ -103,6 +107,7 @@ export class ScimTokenService {
       hashedToken: digestScimToken({ token, scheme: "hmac-sha256", pepper }),
       hashScheme: "hmac-sha256",
       description: input.description ?? null,
+      mintedByApiKeyId: input.mintedByApiKeyId ?? null,
     });
     await this.lifecycle.tokenIssued({
       organizationId: input.organizationId,
@@ -191,6 +196,25 @@ export class ScimTokenService {
       organizationId: stored.organizationId,
       connectionId: stored.connectionId,
     };
+  }
+
+  /**
+   * Permissions this token may never confer through a group: a key never braids (ADR-201 §2).
+   * A token whose row is gone (revoked mid-request) is refused, never read as unrestricted.
+   */
+  async findWithheldPermissions(input: {
+    organizationId: string;
+    tokenId: string;
+  }): Promise<string[]> {
+    const minter = await this.repository.findTokenMinter(input);
+    if (!minter) {
+      throw new ScimProtocolError({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+        status: "401",
+        detail: "Bearer token is not valid",
+      });
+    }
+    return minter.apiKeyId ? [BRAIDS_MANAGE_PERMISSION] : [];
   }
 
   async recordTokenUse(input: { tokenId: string }): Promise<void> {

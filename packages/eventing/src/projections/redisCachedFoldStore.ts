@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs } from "@langwatch/time";
 import type { Cluster, Redis } from "ioredis";
 
 import {
@@ -12,9 +12,19 @@ import {
   observeEsFoldCacheGetDuration,
   observeEsFoldCacheStoreDuration,
 } from "../metrics.ts";
+import { ConfigurationError, FoldCacheWriteRefusedError } from "../services/errorHandling.ts";
 import { decodeFoldCacheEntry, encodeFoldCacheEntry } from "./foldCache/foldCacheEntry.ts";
+import { foldCacheKey } from "./foldCache/foldCacheRead.ts";
+import {
+  clearStaleFoldCacheEntry,
+  markFoldCacheEntryStale,
+} from "./foldCache/foldCacheStaleEntries.ts";
 import type { FoldProjectionStore, FoldStateRead } from "./foldProjection.types.ts";
-import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type {
+  ErasedStateContext,
+  FoldCacheRead,
+  ProjectionStoreContext,
+} from "./projectionStoreContext.ts";
 
 const logger = createLogger("langwatch:event-sourcing:redis-cached-fold-store");
 
@@ -37,6 +47,19 @@ export interface RedisCachedFoldStoreOptions<State = unknown> {
 const FOLD_CACHE_REPLICATION_LAG_SECONDS = 300;
 const DEFAULT_FOLD_CACHE_TTL_SECONDS = FOLD_CACHE_REPLICATION_LAG_SECONDS;
 const MIN_FOLD_CACHE_TTL_SECONDS = FOLD_CACHE_REPLICATION_LAG_SECONDS;
+
+/**
+ * How long an entry is kept for a batch that runs again after Redis refused its newer state: longer
+ * than the longest retry wait (10 min). A paused lane, a blocked group or a dead letter can wait
+ * longer. The entry is then gone, and a row that lists no events counts the batch twice.
+ */
+const REFUSED_WRITE_ENTRY_TTL_SECONDS = 3_600;
+
+/** An entry with less time left than this may expire before its batch has run again. */
+const REFUSED_WRITE_MIN_ENTRY_LIFE_MS = 90_000;
+
+/** What PTTL answers for a key without an expiry. */
+const ENTRY_NEVER_EXPIRES = -1;
 
 /**
  * The TTL is resolved on every construction (and thus potentially every fold
@@ -73,7 +96,7 @@ function resolveFoldCacheTtlSeconds(configuredSeconds: number | undefined): numb
 
 function readUpdatedAt<State>(state: State): number {
   const value = (state as { UpdatedAt?: unknown })?.UpdatedAt;
-  return typeof value === "number" ? value : nowInstant().epochMilliseconds;
+  return typeof value === "number" ? value : nowEpochMs();
 }
 
 /**
@@ -96,9 +119,34 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     this.updatedAtOf = options.updatedAtOf ?? readUpdatedAt;
   }
 
-  /** The durable store behind the cache, which a replay writes directly (ARCHITECTURE §9). */
-  durableTier(): FoldProjectionStore<State> {
-    return this.inner;
+  /**
+   * The durable store a replay writes directly (§9): drop the entry, write the row, cache it with
+   * its applied set; any step that fails fails the write, never leaving the old entry. Safe while
+   * replay markers hold the aggregate's live folds back, so a key names one aggregate.
+   */
+  replayTier(): FoldProjectionStore<State> {
+    const inner = this.inner;
+    const storeBatch = inner.storeBatch;
+    return {
+      get: (aggregateId, context) => inner.get(aggregateId, context),
+      ...(inner.getWithApplied ? { getWithApplied: inner.getWithApplied.bind(inner) } : {}),
+      store: async (state, context) => {
+        await this.evict([context]);
+        const persisted = (await inner.store(state, context)) ?? state;
+        await this.refill([{ state: persisted, context }]);
+        return persisted;
+      },
+      evict: (contexts) => this.evict(contexts),
+      ...(storeBatch
+        ? {
+            storeBatch: async (entries) => {
+              await this.evict(entries.map(({ context }) => context));
+              await storeBatch.call(inner, entries);
+              await this.refill(entries);
+            },
+          }
+        : {}),
+    };
   }
 
   async get(aggregateId: string, context: ProjectionStoreContext): Promise<FoldStateRead<State>> {
@@ -123,6 +171,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
      * it undeclared would silently disable that on a routine field refactor.
      */
     miss?: "absent" | "undecodable";
+    cacheRead?: FoldCacheRead;
   }> {
     // The executor's read-window fallback re-reads moments after its windowed
     // attempt already consulted the cache — a second Redis read is a
@@ -142,6 +191,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       return {
         state: cached.state,
         appliedEventIds: cached.appliedEventIds,
+        cacheRead: "hit",
       };
     }
 
@@ -155,7 +205,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       incrementEsFoldDedupUnavailable(this.keyPrefix, cached.reason);
     }
 
-    return durable;
+    return cached.reason === "read_error" ? { ...durable, cacheRead: "failed" } : durable;
   }
 
   private async readCached(
@@ -178,7 +228,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
         {
           aggregateId,
           tenantId: String(context.tenantId),
-          error: String(error),
+          error,
         },
         "Fold cache read failed — falling through to the durable store",
       );
@@ -207,7 +257,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
         {
           aggregateId,
           tenantId: String(context.tenantId),
-          error: String(error),
+          error,
         },
         "Fold cache entry was unreadable — falling through to the durable store, dedup unavailable for this read",
       );
@@ -253,20 +303,36 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     return { state: read.kind === "folded" ? read.state : null, appliedEventIds: [] };
   }
 
-  async store(state: State, context: ProjectionStoreContext): Promise<void> {
+  async store(state: State, context: ProjectionStoreContext): Promise<State> {
     const aggregateId = context.key ?? context.aggregateId;
     const startedAt = performance.now();
 
-    await this.inner.store(state, context);
-    await this.cache(state, aggregateId, context);
+    const persisted = (await this.inner.store(state, context)) ?? state;
+    await this.cache(persisted, aggregateId, context);
 
     observeEsFoldCacheStoreDuration(this.keyPrefix, performance.now() - startedAt);
+    return persisted;
   }
 
   /**
-   * A cache write failure is logged, not thrown: the durable write already
-   * succeeded, so the next read falls through to state that is genuinely
-   * there. The loss (read-your-writes window, applied-set) is counted.
+   * Deletes the durable row, then the cached entry, so no later fold reads the deleted state back;
+   * a store whose durable tier cannot delete refuses by name. A cache eviction failure throws.
+   */
+  async delete(aggregateId: string, context: ErasedStateContext): Promise<void> {
+    if (!this.inner.delete) {
+      throw new ConfigurationError(
+        "RedisCachedFoldStore.delete",
+        `The durable store behind fold cache "${this.keyPrefix}" cannot delete a folded state.`,
+      );
+    }
+    await this.inner.delete(aggregateId, context);
+    await this.redis.del(this.redisKey(context.key ?? aggregateId, context));
+  }
+
+  /**
+   * A refused cache write is counted. It fails the job when the older entry is still there, since
+   * the next batch would continue from it. Else the next read falls through to the durable row, and
+   * a state its store writes no row for is lost (ADR-066, "Refused cache writes").
    */
   private async cache(
     state: State,
@@ -276,26 +342,125 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     const key = this.redisKey(aggregateId, context);
 
     try {
-      // Applied-event-id set is stamped on context by upstream executor (unions
-      // on retry, resets on fresh). Cache persists it verbatim (dumb tier).
-      const payload = encodeFoldCacheEntry({
-        state,
-        updatedAt: this.updatedAtOf(state),
-        appliedEventIds: context.appliedEventIds ?? [],
-      });
-
-      observeEsFoldCacheEntryBytes(this.keyPrefix, Buffer.byteLength(payload));
-      await this.redis.set(key, payload, "EX", this.ttlSeconds);
+      await this.redis.set(key, this.entryOf(state, context), "EX", this.ttlSeconds);
+      clearStaleFoldCacheEntry({ redis: this.redis, key });
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
-      logger.warn(
-        { aggregateId, error: String(error) },
-        "Fold cache write failed after the durable write — reads fall through to the durable store",
+      logger.warn({ aggregateId, error }, "Fold cache write failed after the durable write");
+      const isOlderKept = await this.keepOlderEntry(key, context);
+      markFoldCacheEntryStale({
+        redis: this.redis,
+        key,
+        ttlSeconds: isOlderKept
+          ? Math.max(this.ttlSeconds, REFUSED_WRITE_ENTRY_TTL_SECONDS)
+          : this.ttlSeconds,
+      });
+      if (!isOlderKept) return;
+      throw new FoldCacheWriteRefusedError({
+        keyPrefix: this.keyPrefix,
+        aggregateId,
+        cause: error,
+      });
+    }
+  }
+
+  /**
+   * Whether an older entry is there for a queued batch to run again from; keeps it that long. An
+   * entry that is gone is no base to run again from. Redis allows EXPIRE when it is full.
+   */
+  private async keepOlderEntry(key: string, context: ProjectionStoreContext): Promise<boolean> {
+    if (context.foldCacheRead === undefined || context.deliveryAttempt === undefined) return false;
+    try {
+      const kept = await this.redis.expire(
+        key,
+        Math.max(this.ttlSeconds, REFUSED_WRITE_ENTRY_TTL_SECONDS),
+      );
+      return kept === 1;
+    } catch {
+      incrementEsFoldCacheRedisError(this.keyPrefix, "expire");
+      return context.foldCacheRead === "hit" && (await this.outlivesNextRun(key));
+    }
+  }
+
+  /**
+   * Whether an entry Redis refused to keep longer still lives when its batch runs again. One that
+   * would expire first is waited out, so the batch is not run again on a row that holds it.
+   */
+  private async outlivesNextRun(key: string): Promise<boolean> {
+    let lifeMs: number;
+    try {
+      lifeMs = await this.redis.pttl(key);
+    } catch {
+      return true;
+    }
+    if (lifeMs === ENTRY_NEVER_EXPIRES || lifeMs >= REFUSED_WRITE_MIN_ENTRY_LIFE_MS) return true;
+    if (lifeMs > 0) await new Promise((resolve) => setTimeout(resolve, lifeMs));
+    return false;
+  }
+
+  /** Drops each aggregate's entry, and throws when one could not be dropped. */
+  async evict(contexts: readonly ProjectionStoreContext[]): Promise<void> {
+    const keys = contexts.map((context) =>
+      this.redisKey(context.key ?? context.aggregateId, context),
+    );
+    const results = await Promise.allSettled(
+      keys.map(async (key) => {
+        await this.redis.del(key);
+        clearStaleFoldCacheEntry({ redis: this.redis, key });
+      }),
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure === undefined) return;
+    incrementEsFoldCacheRedisError(this.keyPrefix, "del");
+    throw new Error(
+      `Fold cache entries could not be dropped (${keys.length}): ${String(failure.reason)}`,
+    );
+  }
+
+  /** Caches each replayed aggregate's rebuilt row; one it cannot write fails the replay write. */
+  private async refill(
+    entries: readonly { state: State; context: ProjectionStoreContext }[],
+  ): Promise<void> {
+    try {
+      // One SET per key: a cluster refuses a multi-key write whose keys span slots. NX keeps
+      // a live fold that cached its row while this write stalled past the lease (never ours).
+      const results = await Promise.allSettled(
+        entries.map(({ state, context }) =>
+          this.redis.set(
+            this.redisKey(context.key ?? context.aggregateId, context),
+            this.entryOf(state, context),
+            "EX",
+            this.ttlSeconds,
+            "NX",
+          ),
+        ),
+      );
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) throw failure.reason;
+    } catch (error) {
+      incrementEsFoldCacheRedisError(this.keyPrefix, "set");
+      throw new Error(
+        `Fold cache entries could not be written after a replay write (${entries.length}): ${String(error)}`,
       );
     }
   }
 
+  /** The cached entry: the state with the applied set the executor stamped on the context. */
+  private entryOf(state: State, context: ProjectionStoreContext): string {
+    const payload = encodeFoldCacheEntry({
+      state,
+      updatedAt: this.updatedAtOf(state),
+      appliedEventIds: context.appliedEventIds ?? [],
+    });
+    observeEsFoldCacheEntryBytes(this.keyPrefix, Buffer.byteLength(payload));
+    return payload;
+  }
+
   private redisKey(aggregateId: string, context: ProjectionStoreContext): string {
-    return `fold:${this.keyPrefix}:${String(context.tenantId)}:${aggregateId}`;
+    return foldCacheKey({
+      keyPrefix: this.keyPrefix,
+      tenantId: String(context.tenantId),
+      aggregateId,
+    });
   }
 }

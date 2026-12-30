@@ -1,26 +1,48 @@
 /**
  * Which evaluations Instant Evals answers, and what their mapped data reads as (ADR-174
- * decisions 1 and 11): an LLM judge whose model is Instant Evals, never any other evaluator.
+ * decisions 1 and 11): an LLM judge whose model is a decision model, never any other evaluator.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
 import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
-import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
+import {
+  isDecisionModelId,
+  isJudgeRoutedModelId,
+  isOwnDecisionModelId,
+} from "@langwatch/model-provider-contract";
 
-import type {
-  InstantEvalJudge,
-  InstantEvalJudgeInputs,
+import {
+  INSTANT_EVAL_CONTENT_KEYS,
+  INSTANT_EVAL_PROMPT_PLACEHOLDER,
+  type InstantEvalJudge,
+  type InstantEvalJudgeInputs,
+  type InstantEvalNamedInput,
 } from "./instant-eval-judge-question.rules.ts";
 
-/** The judge Instant Evals answers for these settings, or `runs_as_today` for any other. */
+/**
+ * The judge Instant Evals answers for these settings, or `runs_as_today` for any other. Any
+ * decision model id means Instant Evals. Only an own pick is carried, as an override the
+ * resolver weighs; a hosted id only says whether the judge router may answer (ADR-190).
+ * @see dev/docs/adr/182-instant-evals-decision-model-is-a-default-model-column.md
+ */
 export function instantEvalJudgeOf({
   evaluatorType,
   settings,
 }: {
   evaluatorType: string;
   settings: Record<string, unknown> | undefined;
-}): { kind: "instant_eval"; judge: InstantEvalJudge } | { kind: "runs_as_today" } {
-  if (settings?.model !== INSTANT_EVAL_JUDGE_MODEL_ID) return { kind: "runs_as_today" };
+}):
+  | {
+      kind: "instant_eval";
+      judge: InstantEvalJudge;
+      decisionModel?: string | undefined;
+      isRoutable?: true;
+    }
+  | { kind: "runs_as_today" } {
+  if (!settings) return { kind: "runs_as_today" };
+  const { model } = settings;
+  if (typeof model !== "string" || !isDecisionModelId(model)) return { kind: "runs_as_today" };
+  const picked = instantEvalJudgePickOf(model);
 
   const prompt = textOr({
     value: settings.prompt,
@@ -28,10 +50,15 @@ export function instantEvalJudgeOf({
   });
   switch (evaluatorType) {
     case "langevals/llm_boolean":
-      return { kind: "instant_eval", judge: { evaluatorType, settings: { prompt } } };
+      return {
+        kind: "instant_eval",
+        ...picked,
+        judge: { evaluatorType, settings: { prompt } },
+      };
     case "langevals/llm_score":
       return {
         kind: "instant_eval",
+        ...picked,
         judge: {
           evaluatorType,
           settings: {
@@ -45,11 +72,28 @@ export function instantEvalJudgeOf({
       const saved = findCategories(settings.categories);
       const categories =
         saved.length > 0 ? saved : findCategories(defaultOf({ evaluatorType, key: "categories" }));
-      return { kind: "instant_eval", judge: { evaluatorType, settings: { prompt, categories } } };
+      return {
+        kind: "instant_eval",
+        ...picked,
+        judge: { evaluatorType, settings: { prompt, categories } },
+      };
     }
     default:
       return { kind: "runs_as_today" };
   }
+}
+
+/**
+ * An own model is carried for the resolver; LangWatch Evals (preview) only marks the judge as
+ * routable.
+ */
+export function instantEvalJudgePickOf(model: string): {
+  decisionModel?: string;
+  isRoutable?: true;
+} {
+  if (isOwnDecisionModelId(model)) return { decisionModel: model };
+  if (isJudgeRoutedModelId(model)) return { isRoutable: true };
+  return {};
 }
 
 /** A setting's generated default, read loosely: the generated map types each default per field. */
@@ -60,13 +104,50 @@ function defaultOf({ evaluatorType, key }: { evaluatorType: string; key: string 
 }
 
 /** The judge's mapped fields as text: structured values as JSON, each context as its text. */
-export function instantEvalJudgeInputsOf(data: Record<string, unknown>): InstantEvalJudgeInputs {
+export function instantEvalJudgeInputsOf({
+  data,
+  prompt,
+}: {
+  data: Record<string, unknown>;
+  /** The judge's prompt: a variable it names, such as `{{conversation}}`, is read too. */
+  prompt: string;
+}): InstantEvalJudgeInputs {
   const contexts = contextsOf(data.contexts);
-  return {
+  const content: InstantEvalJudgeInputs = {
     ...(data.input === undefined || data.input === null ? {} : { input: textOf(data.input) }),
     ...(data.output === undefined || data.output === null ? {} : { output: textOf(data.output) }),
     ...(contexts.length === 0 ? {} : { contexts }),
   };
+  const named = namedInputsOf({ data, prompt });
+  const texts = [content.input, content.output, ...contexts, ...named.map(({ text }) => text)];
+  const isBlank = texts.every((text) => !text?.trim());
+  const read = isBlank ? unnamedConversationOf(data) : named;
+  return { ...content, ...(read.length === 0 ? {} : { named: read }) };
+}
+
+/** The transcript of a conversation the prompt never names: the only text there is to judge. */
+function unnamedConversationOf({ conversation }: Record<string, unknown>): InstantEvalNamedInput[] {
+  return typeof conversation === "string" && conversation.trim()
+    ? [{ name: "conversation", text: conversation }]
+    : [];
+}
+
+/** Each variable the prompt names, once, in prompt order, that the mapped data holds. */
+function namedInputsOf({
+  data,
+  prompt,
+}: {
+  data: Record<string, unknown>;
+  prompt: string;
+}): InstantEvalNamedInput[] {
+  const names = new Set(
+    [...prompt.matchAll(INSTANT_EVAL_PROMPT_PLACEHOLDER)].map(([, name]) => name ?? ""),
+  );
+  return [...names].flatMap((name) => {
+    if (!name || INSTANT_EVAL_CONTENT_KEYS.includes(name) || !Object.hasOwn(data, name)) return [];
+    const value = data[name];
+    return value === undefined || value === null ? [] : [{ name, text: textOf(value) }];
+  });
 }
 
 function textOr({ value, fallback }: { value: unknown; fallback: unknown }): string {

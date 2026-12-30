@@ -210,12 +210,28 @@ function typeChangeFindings({ up, liveUp }: { up: string; liveUp: string }): Fin
     });
 }
 
+/** One column's definition from `start`: up to the first comma or semicolon outside parentheses. */
+function columnDefinition(sql: string, start: number): string {
+  let depth = 0;
+  for (let index = start; index < sql.length; index += 1) {
+    const char = sql[index];
+    if (char === "(") depth += 1;
+    else if (char === ")") depth -= 1;
+    else if ((char === "," || char === ";") && depth <= 0) return sql.slice(start, index);
+  }
+  return sql.slice(start);
+}
+
 function variableSizeFindings(liveUp: string): Finding[] {
-  const pattern = /\bADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?\s+([^,;]*)/gi;
+  const pattern = /\bADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?\s+/gi;
   return [...liveUp.matchAll(pattern)]
-    .filter((match) => /^\s*(Array|Map|Tuple|Nested)\s*\(/i.test(match[2] ?? ""))
-    .filter((match) => !/\bDEFAULT\b/i.test(match[2] ?? ""))
     .map((match) => ({
+      match,
+      definition: columnDefinition(liveUp, match.index + match[0].length),
+    }))
+    .filter(({ definition }) => /^\s*(Array|Map|Tuple|Nested)\s*\(/i.test(definition))
+    .filter(({ definition }) => !/\bDEFAULT\b/i.test(definition))
+    .map(({ match }) => ({
       rule: "add-variable-size-column-without-default",
       problem: `adds variable-size column ${match[1]} with no DEFAULT`,
       fix:

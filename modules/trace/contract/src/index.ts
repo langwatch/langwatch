@@ -5,7 +5,9 @@ export * from "./features/span/span-status-fold.ts";
 export * from "./features/span/span-timing-fold.ts";
 export * from "./features/analytics/trace-analytics-fold.ts";
 export * from "./features/attribute/trace-attribute-accumulation.ts";
+export * from "./features/attribute/trace-attribute-coverage.ts";
 export * from "./features/attribute/trace-attribute-extraction.ts";
+export * from "./features/attribute/trace-custom-metadata.ts";
 export * from "./features/attribute/trace-name-resolution.ts";
 export * from "./features/attribute/trace-origin-hoisting.ts";
 export * from "./features/ingest/trace-storage-anchor.ts";
@@ -41,10 +43,13 @@ export * from "./features/list/trace-explorer-url-state.ts";
 export * from "./explorer/actions/index.ts";
 export * from "./features/evaluation/trace-instant-eval-chips.ts";
 export * from "./features/evaluation/trace-instant-eval.schemas.ts";
+export * from "./features/braid/trace-braid.schemas.ts";
+export * from "./features/ops/trace-ops.schemas.ts";
 export * from "./features/query/trace-langwatch-ql-filter.ts";
 export * from "./features/query/trace-query-analysis.ts";
 export * from "./features/query/trace-query-ast.ts";
 export * from "./features/query/trace-custom-metadata-conditions.ts";
+export * from "./features/query/span-analytics-source.ts";
 export * from "./features/query/trace-query-evaluator-group.ts";
 export * from "./features/query/trace-query-examples.ts";
 export * from "./features/query/trace-query-grammar.ts";
@@ -57,16 +62,20 @@ export * from "./trace.queries.ts";
 export * from "./features/content/trace-content-read.service.ts";
 export {
   TraceApi,
+  type SpanAnalyticsFloor,
   type TraceAnnotationCommands,
   type TraceAnnotationMarker,
+  type TraceDrawerReadInput,
   type TraceMessagesSide,
   type TracePreconditionSampleInput,
   type TraceRenderedSpanMessages,
+  type TraceStartTime,
   type TraceSuggestionTarget,
   type TraceUsageCount,
   type ScenarioRoleMetrics,
   type ScenarioRoleMetricsInput,
 } from "./trace.api.ts";
+export * from "./trace-candidates.contract.ts";
 export * from "./trace-record.ts";
 export * from "./trace.errors.ts";
 export * from "./features/ingest/otlp-ingest.rest.ts";
@@ -116,6 +125,7 @@ export {
   type NormalizedLink,
   type NormalizedSpan,
   type NormalizedSpanSchema,
+  type OwnedSpan,
 } from "./trace.spans.ts";
 export {
   ADD_ANNOTATION_COMMAND_TYPE,
@@ -131,6 +141,11 @@ export {
   ASSIGN_TOPIC_COMMAND_TYPE,
   BULK_SYNC_ANNOTATIONS_COMMAND_TYPE,
   CHANGE_TRACE_NAME_COMMAND_TYPE,
+  EVALUATION_OUTCOME_RECORDED_EVENT_TYPE,
+  EVALUATION_OUTCOME_RECORDED_EVENT_VERSION_LATEST,
+  EVALUATION_OUTCOME_RECORDED_EVENT_VERSIONS,
+  EVALUATION_OUTCOME_OCCURRED_AT_MAX_MS,
+  EVALUATION_OUTCOME_TEXT_MAX_LENGTH,
   LOG_CONTRIBUTED_EVENT_TYPE,
   LOG_CONTRIBUTED_EVENT_VERSION_LATEST,
   LOG_RECORD_RECEIVED_EVENT_TYPE,
@@ -142,6 +157,7 @@ export {
   ORIGIN_RESOLVED_EVENT_TYPE,
   ORIGIN_RESOLVED_EVENT_VERSION_LATEST,
   ORIGIN_RESOLVED_EVENT_VERSIONS,
+  RECORD_EVALUATION_OUTCOME_COMMAND_TYPE,
   RECORD_LOG_CONTRIBUTION_COMMAND_TYPE,
   RECORD_METRIC_CORRELATION_COMMAND_TYPE,
   RECORD_SPAN_COMMAND_TYPE,
@@ -178,17 +194,26 @@ export {
   TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR,
   TRACE_SUMMARY_PROJECTION_VERSIONS,
   isStorageAnchoredVersion,
+  A2A_V0_METHODS,
+  A2A_V1_METHODS,
+  a2aSpanNameMatch,
+  isA2aSpanName,
+  isAgentCallSpanName,
+  type A2aSpanNameMatch,
   type TraceProcessingCommandType,
   type TraceProcessingEventType,
 } from "./trace.constants.ts";
 export * from "./features/edit-overlay/trace-edit-overlay-apply.ts";
 export * from "./features/content/trace-python-repr.ts";
 export * from "./features/analytics/trace-model-spend.ts";
+export * from "./features/analytics/trace-agent-traffic.ts";
+export * from "./features/analytics/trace-managed-prompt-version-floor.ts";
 export * from "./features/ingest/trace-collector-common.ts";
 export * from "./features/content/trace-rag-chunks.ts";
 export * from "./features/content/trace-rag-extraction.ts";
 export * from "./features/content/trace-pcm-to-wav.ts";
 export * from "./features/edit-overlay/trace-metadata-editable-keys.ts";
+export * from "./features/label/trace-labels.ts";
 export * from "./trace-viewer-protections.contract.ts";
 export * from "./trace-visibility-teaser.ts";
 export * from "./features/export/trace-export.errors.ts";
@@ -209,4 +234,8 @@ export * from "./explorer/origin-display.ts";
 export * from "./explorer/suggestion-items.ts";
 export * from "./trace-browser-slices.ts";
 export * from "./trace-lent-components.ts";
-export { traceConfig, type TraceServerConfig } from "./trace.config.ts";
+export {
+  DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
+  traceConfig,
+  type TraceServerConfig,
+} from "./trace.config.ts";

@@ -2,6 +2,8 @@
  * Types for platform-configured experiments (Experiments Workbench)
  */
 
+import type { ExperimentFeedbackStatus, ExperimentResultFeedback } from "./experiments-api.service";
+
 /**
  * Summary of a completed experiment run
  */
@@ -30,6 +32,9 @@ export type ExperimentRunSummary = {
     name: string;
     passed: number;
     failed: number;
+    /** Cells where the evaluator crashed and gave no verdict; absent on older servers. */
+    errored?: number;
+    /** 0 when the evaluator gave no verdict at all; check passed + failed before showing it. */
     passRate: number;
     avgScore?: number;
   }[];
@@ -37,6 +42,17 @@ export type ExperimentRunSummary = {
   totalFailed?: number;
   passRate?: number;
   totalCost?: number;
+};
+
+/**
+ * Experiment-only run options: the workflow evaluate endpoint has no such field.
+ */
+export type ExperimentConcurrencyOptions = {
+  /**
+   * Cells (one row against one target) run at once for this run only, 1 to 24; the
+   * experiment's saved setting is untouched. Defaults to the server's. 1 runs them in order.
+   */
+  concurrency?: number;
 };
 
 /**
@@ -55,6 +71,11 @@ export type RunExperimentOptions = {
    * Callback for progress updates
    */
   onProgress?: (progress: number, total: number) => void;
+  /**
+   * Version of the experiment's saved dataset to run. Overrides the version the
+   * experiment pins; without either, the run saves and reads the current content.
+   */
+  datasetVersion?: number;
 };
 
 /**
@@ -122,6 +143,10 @@ export type ExperimentRowResult = {
    * Evaluation results for this row keyed by evaluator name.
    */
   evaluations: Record<string, { score?: number; passed?: boolean }>;
+  /**
+   * People's thumbs up or down, with their comments, on this row's output.
+   */
+  feedback: ExperimentResultFeedback[];
 };
 
 /**
@@ -134,6 +159,21 @@ export type ExperimentRunWithResults = {
   status: string;
   summary: ExperimentRunSummary;
   rows: ExperimentRowResult[];
+  /** Whether each row's `feedback` holds every verdict, only the newest, or none could be read. */
+  feedbackStatus: ExperimentFeedbackStatus;
+};
+
+/**
+ * How `printSummary` decides whether to fail the process.
+ */
+export type PrintSummaryOptions = {
+  /** Call process.exit(1) on failure. Default true. */
+  exitOnFailure?: boolean;
+  /**
+   * Also fail when an evaluator returned a failing verdict or errored instead of judging,
+   * or when the server sent no evaluator results. Default false.
+   */
+  failOnEvaluatorFailures?: boolean;
 };
 
 /**
@@ -149,10 +189,12 @@ export type ExperimentRunResult = {
   runUrl: string;
   summary: ExperimentRunSummary;
   /**
-   * Print a CI-friendly summary of the results
-   * @param exitOnFailure - If true (default), calls process.exit(1) when there are failures
+   * Print a CI-friendly summary of the results. Exits 1 when a cell errored; pass
+   * `{ failOnEvaluatorFailures: true }` to also exit 1 when an evaluation failed or an
+   * evaluator errored.
+   * @param options - `exitOnFailure` (default true), or the options object
    */
-  printSummary: (exitOnFailure?: boolean) => void;
+  printSummary: (options?: boolean | PrintSummaryOptions) => void;
   /**
    * Human-readable string representation
    */

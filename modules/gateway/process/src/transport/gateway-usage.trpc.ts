@@ -64,4 +64,19 @@ export const gatewayUsageTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof
         model: input.model,
       });
     })
+
+    .procedure("langwatchModels")
+    .serviceAuthorized({
+      reason:
+        "the read covers only the projects the caller may see usage of: every project for an organization admin, else the ones holding gatewayUsage:view; the service decides that set and refuses a caller with none",
+      permissions: ["gatewayUsage:view"],
+    })
+    .handle(({ app, input, actor }) =>
+      app.langwatchModelsUsage({
+        organizationId: input.organizationId,
+        userId: actor.id,
+        fromDay: input.fromDay,
+        toDay: input.toDay,
+      }),
+    )
     .build();

@@ -9,6 +9,7 @@ import { Card } from "@langwatch/design-system/card";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Box, Text } from "@langwatch/design-system/primitives";
 
+import { slowQueryNoteOf } from "../../../../model/dashboard-widget/slow-query-note.ts";
 import { formatNumber } from "../../../../model/format.ts";
 import type { QueryLastRun } from "../../behavior/use-dashboard-widget-executor.ts";
 
@@ -36,7 +37,7 @@ export function DashboardWidgetQueryResultView({ run }: DashboardWidgetQueryResu
   if (run.error) {
     return (
       <Banner status="error" placement="inline" title={run.error.title}>
-        [{run.error.code}]: {run.error.message}
+        {run.error.message}
       </Banner>
     );
   }
@@ -46,9 +47,17 @@ export function DashboardWidgetQueryResultView({ run }: DashboardWidgetQueryResu
 
   const elapsedMs = elapsedMsOf(run);
   const shown = result.rows.slice(0, MAX_PREVIEW_ROWS);
+  const slowQueryNote = slowQueryNoteOf(result.diagnostics);
 
   return (
     <Box>
+      {slowQueryNote !== null && (
+        <Box marginBottom={2}>
+          <Banner status="warning" placement="inline" data-testid="slow-query-note">
+            {slowQueryNote}
+          </Banner>
+        </Box>
+      )}
       <Text textStyle="micro" color="fg.muted" marginBottom={1}>
         {formatNumber(result.rows.length)} row
         {result.rows.length === 1 ? "" : "s"}

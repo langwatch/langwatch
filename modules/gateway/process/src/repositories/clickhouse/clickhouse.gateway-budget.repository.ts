@@ -5,7 +5,7 @@
 import {
   type GatewayBudgetLedgerStatus,
   type GatewayBudgetResource,
-  type GatewayBudgetScopeType,
+  type GatewayLedgerScope,
   type GatewayBudgetWindow,
   computeBucketPeriodFloorMs,
   computeBudgetPeriodFloorMs,
@@ -15,12 +15,13 @@ import {
   parseSummedNanoUsd,
 } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
-import { type Instant, nowInstant, Temporal } from "@langwatch/time";
+import { type Instant, nowInstant, Temporal, toDate } from "@langwatch/time";
 
 import { budgetSpendTargetsFor } from "../../rules/gateway-budget-spend-targets.rules.ts";
 import type {
   GatewayBudgetSpendRepository,
   GatewayBudgetSpendRecord,
+  ModelSpend,
 } from "../gateway-budget-spend.repository.ts";
 import type { GatewayClickHouseResolver } from "./clickhouse.gateway-session.store.ts";
 
@@ -33,12 +34,31 @@ const TOTALS_TABLE = "gateway_budget_scope_totals" as const;
  */
 const RECENT_EVENTS_LOOKBACK_DAYS = 90;
 
+const DEBIT_INSERT_SETTINGS = { async_insert: 1, wait_for_async_insert: 1 } as const;
+
+/**
+ * Lets the server drop a debit another sender stored after this one looked. The token has to count
+ * for async inserts and for the view that adds the totals, which our server's defaults leave out.
+ */
+const COUNT_TOKEN_SETTINGS = {
+  async_insert_deduplicate: 1,
+  deduplicate_blocks_in_dependent_materialized_views: 1,
+} as const;
+
+/** How long a project's debits go without a token once its server refused one. */
+const TOKEN_REFUSAL_KEPT_MS = 60 * 60_000;
+
 const logger = createLogger("langwatch:gateway:budget-clickhouse-repository");
+
+/** ClickHouse's SUPPORT_IS_DISABLED, refused before a row is stored. */
+function isTokenRefusal(error: unknown): boolean {
+  return error instanceof Error && "code" in error && String(error.code) === "344";
+}
 
 type BudgetDebitRow = {
   tenantId: string;
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   window: GatewayBudgetWindow;
   virtualKeyId: string;
@@ -114,7 +134,7 @@ type PulledUsageTotals = {
 
 type ScopeSpend = {
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   /** The exact total, in the nano-USD integer the debits were priced in. */
   spentNanoUsd: number;
@@ -147,7 +167,7 @@ type BudgetBucketBoundary = {
  */
 type BudgetSpendTarget = {
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   window: GatewayBudgetWindow;
   match?: "exact" | "prefix";
@@ -219,12 +239,15 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
     return new GatewayBudgetClickHouseRepository(resolveClient);
   }
 
+  /** Projects on a server that refused a token, and until when that is taken as its answer. */
+  private readonly withoutTokenUntil = new Map<string, number>();
+
   constructor(private readonly resolveClient: GatewayClickHouseResolver) {}
 
   /**
    * Idempotent at the ledger level (ReplacingMergeTree dedups on merge), but the
-   * gateway_budget_scope_totals view aggregates at INSERT time and does not dedup — a replay
-   * without a pre-insert guard multiplies the rollup total until the next merge.
+   * gateway_budget_scope_totals view adds up at INSERT time: the look before the insert keeps a
+   * replay out, and the insert's token a second sender that looked at the same time.
    */
   async insertDebit(rows: BudgetDebitRow[]): Promise<void> {
     if (rows.length === 0) return;
@@ -272,10 +295,52 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
     return ((await probe.json()) as unknown[]).length > 0;
   }
 
-  /** Map + insert debit rows; shared by every probing insert path. */
+  /** The ledger's own key, so whoever sends the same debit again sends the same token. */
+  private static debitToken(rows: BudgetDebitRow[]): string {
+    const { tenantId, gatewayRequestId } = rows[0]!;
+    const budgetIds = [...new Set(rows.map((row) => row.budgetId))].toSorted();
+    return JSON.stringify(["gateway-budget-debit", tenantId, gatewayRequestId, ...budgetIds]);
+  }
+
+  /**
+   * Older servers (25.8 does) refuse a token that counts for a view on an async insert. A debit
+   * must not fail for it, so there it is stored without one, and the look before stays its guard.
+   */
+  private async insertWithToken({
+    tenantId,
+    token,
+    records,
+  }: {
+    tenantId: string;
+    token: string;
+    records: Record<string, unknown>[];
+  }): Promise<void> {
+    const client = await this.resolveClient(tenantId);
+    const insert = (settings: Record<string, string | number>) =>
+      client.insert({
+        table: EVENTS_TABLE,
+        values: records,
+        format: "JSONEachRow",
+        clickhouse_settings: { ...DEBIT_INSERT_SETTINGS, ...settings },
+      });
+    const now = nowInstant().epochMilliseconds;
+    if ((this.withoutTokenUntil.get(tenantId) ?? 0) > now) {
+      await insert({});
+      return;
+    }
+    try {
+      await insert({ ...COUNT_TOKEN_SETTINGS, insert_deduplication_token: token });
+    } catch (error) {
+      if (!isTokenRefusal(error)) throw error;
+      this.withoutTokenUntil.set(tenantId, now + TOKEN_REFUSAL_KEPT_MS);
+      logger.info({ tenantId }, "this ClickHouse takes no token on a budget debit, stored without");
+      await insert({});
+    }
+  }
+
+  /** Map + insert debit rows in one insert; shared by every probing insert path. */
   private async insertRows(rows: BudgetDebitRow[]): Promise<void> {
     const tenantId = rows[0]!.tenantId;
-    const client = await this.resolveClient(tenantId);
     const records = rows.map((r) => ({
       TenantId: r.tenantId,
       BudgetId: r.budgetId,
@@ -296,17 +361,13 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
       ProviderSlot: r.providerSlot ?? "",
       DurationMS: r.durationMs ?? 0,
       Status: r.status.toLowerCase(),
-      OccurredAt: r.occurredAt.epochMilliseconds,
+      OccurredAt: toDate(r.occurredAt),
       EventTimestamp: nowInstant().epochMilliseconds,
     }));
 
     try {
-      await client.insert({
-        table: EVENTS_TABLE,
-        values: records,
-        format: "JSONEachRow",
-        clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
-      });
+      const token = GatewayBudgetClickHouseRepository.debitToken(rows);
+      await this.insertWithToken({ tenantId, token, records });
     } catch (error) {
       logger.warn(
         { tenantId, count: rows.length, error },
@@ -355,7 +416,7 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
       ProviderSlot: "",
       DurationMS: 0,
       Status: "success",
-      OccurredAt: r.occurredAt.epochMilliseconds,
+      OccurredAt: toDate(r.occurredAt),
       // The ReplacingMergeTree version. Pull time, not bucket time: a
       // restatement of period P keeps P's OccurredAt, so ordering versions by
       // it would compare the period against itself.
@@ -539,9 +600,9 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
   }
 
   /**
-   * One request resolves several budgets, each landing its own row, so the probe is per
-   * (BudgetId, GatewayRequestId) rather than the whole-request one `insertDebit` takes — a
-   * whole-request probe would silently skip every budget after the first it saw.
+   * One request charges several budgets, a row each, so the look is per budget: one for the whole
+   * request would skip every budget after the first. Each budget is an insert of its own, so a
+   * second sender that knows more budgets still sends the same tokens.
    */
   async insertDebitsForBudgets(rows: BudgetDebitRow[]): Promise<void> {
     if (rows.length === 0) return;
@@ -580,8 +641,13 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
       );
     }
     const fresh = rows.filter((r) => !existing.has(r.budgetId));
-    if (fresh.length === 0) return;
-    await this.insertRows(fresh);
+    const freshBudgetIds = [...new Set(fresh.map((row) => row.budgetId))];
+    // A job that ran again beside an insert still under way could send that one twice.
+    const ended = await Promise.allSettled(
+      freshBudgetIds.map((id) => this.insertRows(fresh.filter((row) => row.budgetId === id))),
+    );
+    const failed = ended.find((insert) => insert.status === "rejected");
+    if (failed !== undefined) throw failed.reason;
   }
 
   /**
@@ -985,6 +1051,76 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
   }
 
   /**
+   * One bucket's successful spend per model since the target's floor, straight off the ledger.
+   * The inner read keeps one row per request, so a replayed request is counted once; the floor
+   * prunes partitions as `readFlooredTargetSpend` does.
+   */
+  async findModelSpendForTarget({
+    tenantIds,
+    target,
+  }: {
+    tenantIds: string[];
+    target: BudgetSpendTarget & { periodFloorMs: number };
+  }): Promise<ModelSpend[]> {
+    if (tenantIds.length === 0) return [];
+    const params: Record<string, string | number> = {
+      ...GatewayBudgetClickHouseRepository.tenantParams(tenantIds),
+      sep: PROVIDER_BUCKET_SEPARATOR,
+      budgetId: target.budgetId,
+      scope: GatewayBudgetClickHouseRepository.scopeToClickHouse(target.scope),
+      scopeId: target.scopeId,
+      window: GatewayBudgetClickHouseRepository.windowToClickHouse(target.window),
+      floor: target.periodFloorMs,
+    };
+    if (target.bucketSuffix) params.suffix = target.bucketSuffix;
+    const bucket = GatewayBudgetClickHouseRepository.bucketMatchSql({
+      target,
+      budgetIdParam: "budgetId",
+      scopeIdParam: "scopeId",
+      suffixParam: "suffix",
+    });
+    try {
+      const client = await this.resolveClient(tenantIds[0]!);
+      const result = await client.query({
+        query: `
+          SELECT
+            RequestModel AS Model,
+            toString(sum(RequestAmountNanoUSD)) AS SpentNanoUSD
+          FROM (
+            SELECT
+              GatewayRequestId,
+              any(Model) AS RequestModel,
+              any(AmountNanoUSD) AS RequestAmountNanoUSD
+            FROM ${EVENTS_TABLE} FINAL
+            WHERE TenantId IN (${GatewayBudgetClickHouseRepository.tenantPlaceholders(tenantIds)})
+              AND Status = 'success'
+              AND Scope = {scope:String}
+              AND ${bucket}
+              AND Window = {window:String}
+              AND OccurredAt >= fromUnixTimestamp64Milli({floor:Int64})
+            GROUP BY GatewayRequestId
+          )
+          GROUP BY Model
+        `,
+        query_params: params,
+        format: "JSONEachRow",
+        tenantIds,
+      });
+      const rows = (await result.json()) as { Model: string; SpentNanoUSD: string }[];
+      return rows.map((row) => ({
+        model: row.Model,
+        spentNanoUsd: BigInt(row.SpentNanoUSD || "0"),
+      }));
+    } catch (error) {
+      logger.warn(
+        { tenantIds, budgetId: target.budgetId, error },
+        "failed to read gateway budget bucket spend by model",
+      );
+      throw error;
+    }
+  }
+
+  /**
    * Most recent ledger events for one budget, ordered by `OccurredAt` descending. Backs the
    * budget detail page's recent-activity panel.
    */
@@ -1328,7 +1464,7 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
         });
   }
 
-  private static scopeToClickHouse(scope: GatewayBudgetScopeType): string {
+  private static scopeToClickHouse(scope: GatewayLedgerScope): string {
     switch (scope) {
       case "ORGANIZATION":
         return "org";
@@ -1344,6 +1480,8 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
         return "group";
       case "ATTRIBUTED_USER":
         return "attributed_user";
+      case "ONLINE_EVALUATION":
+        return "online_evaluation";
     }
   }
 

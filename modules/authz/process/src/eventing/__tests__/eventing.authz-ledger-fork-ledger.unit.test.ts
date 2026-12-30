@@ -176,6 +176,7 @@ describe("given a caller that only needs the role retired", () => {
       });
 
       expect(sent.map((command) => command.verb)).toEqual(["deleteRole"]);
+      expect(db.role.updateMany).toHaveBeenCalledTimes(1);
       expect(db.role.findFirst).not.toHaveBeenCalled();
       expect(epoch.bump).toHaveBeenCalledWith({ organizationId: ORG_ID });
     });
@@ -206,6 +207,35 @@ describe("given a custom role definition", () => {
         code: "platform_permission_not_assignable",
         meta: { permissions: ["ops:view"] },
       });
+      expect(sent).toEqual([]);
+    });
+  });
+
+  describe("when it, or an API key's private role, lists the braid permission", () => {
+    /** @scenario "No role, custom role or API key may list the braid permission" */
+    it("is refused naming it, even where the role already listed it", async () => {
+      const { writer, db, sent } = harness({});
+      db.role.findFirst.mockResolvedValue({
+        name: "Braided",
+        description: null,
+        permissions: ["project:view", "spans:braided"],
+      });
+
+      for (const kind of ["custom", "system_api_key"] as const) {
+        await expect(
+          writer.defineRole({
+            organizationId: ORG_ID,
+            roleId: "role_braided",
+            name: "Braided",
+            permissions: ["project:view", "spans:braided"],
+            kind,
+            actor: ACTOR,
+          }),
+        ).rejects.toMatchObject({
+          code: "grant_validation_failed",
+          meta: { permissions: ["spans:braided"] },
+        });
+      }
       expect(sent).toEqual([]);
     });
   });

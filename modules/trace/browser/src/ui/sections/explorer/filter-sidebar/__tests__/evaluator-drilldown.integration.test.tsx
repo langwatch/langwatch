@@ -81,6 +81,30 @@ describe("EvaluatorDrilldown", () => {
     });
   });
 
+  describe("given an evaluator with skipped evaluations", () => {
+    /** @scenario "Skipped evaluations get their own drilldown row" */
+    it("renders a Skipped row that filters the skipped verdict", async () => {
+      const { toggleSubFilter } = renderDrilldown({ item: buildItem({ skippedCount: 7 }) });
+
+      expect(screen.getByText("Skipped")).toBeInTheDocument();
+      expect(screen.getByText("7")).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByText("Skipped"));
+      expect(toggleSubFilter).toHaveBeenCalledWith({
+        field: "evaluatorVerdict",
+        value: "skipped",
+      });
+    });
+  });
+
+  describe("given aggregates without a skipped count", () => {
+    /** @scenario "A server that does not count skipped evaluations shows no Skipped row" */
+    it("renders no Skipped row", () => {
+      renderDrilldown();
+
+      expect(screen.queryByText("Skipped")).not.toBeInTheDocument();
+    });
+  });
+
   describe("given an evaluator that emits labels", () => {
     const labelItem = () =>
       buildItem({

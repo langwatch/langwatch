@@ -3,6 +3,8 @@ import {
   type GatewayBudgetDebitRow,
   type GatewayBudgetLedgerStatus,
   type GatewayResolvedBudget,
+  ONLINE_EVALUATION_SCOPE,
+  onlineEvaluationBudgetId,
 } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
@@ -10,6 +12,7 @@ import { Temporal } from "@langwatch/time";
 import type { WriteGatewayDebitsPayload } from "../../../eventing/gateway-debit.intent.ts";
 import type { GatewayBudgetSpendRepository } from "../../../repositories/gateway-budget-spend.repository.ts";
 import type { GatewayChangeEventsRepository } from "../../../repositories/gateway-change-event.repository.ts";
+import { debitedNanoUsdFor } from "../../../rules/gateway-debit.rules.ts";
 import { EMPTY_SPEND_USAGE } from "../../../rules/gateway-spend-projection.rules.ts";
 import type { GatewayService } from "../../../services/gateway.service.ts";
 import type { BudgetChangeEventDedupeService } from "../../budget/services/gateway-budget-change-dedupe.service.ts";
@@ -48,12 +51,14 @@ export class GatewaySpendDebitService {
       endUserId: payload.end_user_id || null,
     });
     const budgets = applicable.filter(({ budget }) => budgetAppliesToProvider(budget, providerKey));
-    if (budgets.length === 0) return;
+    const rows = [
+      ...this.debitRows(payload, budgets, providerKey),
+      ...this.onlineEvaluationRow(payload, providerKey),
+    ];
+    if (rows.length === 0) return;
 
     try {
-      await this.collaborators.spend.insertDebitsForBudgets(
-        this.debitRows(payload, budgets, providerKey),
-      );
+      await this.collaborators.spend.insertDebitsForBudgets(rows);
     } catch (error) {
       logger.error(
         { projectId: payload.project_id, gatewayRequestId: payload.gateway_request_id, error },
@@ -62,6 +67,7 @@ export class GatewaySpendDebitService {
       // Rethrown for the outbox retry: a lost debit under-enforces the cap.
       throw error;
     }
+    if (budgets.length === 0) return;
 
     // Throws for the outbox retry too: the insert skips a budget the request
     // already debited, so a re-drive writes nothing twice.
@@ -123,14 +129,42 @@ export class GatewaySpendDebitService {
     budgets: GatewayResolvedBudget[],
     providerKey: string | null,
   ): GatewayBudgetDebitRow[] {
-    const usage = payload.usage ?? EMPTY_SPEND_USAGE;
-    const status = this.ledgerStatus(payload);
     return budgets.map(({ budget, bucketScopeId }) => ({
-      tenantId: payload.project_id,
+      ...this.debitOf(payload, providerKey),
+      amountNanoUsd: debitedNanoUsdFor({ payload, budget }),
       budgetId: budget.id,
       scope: budget.scopeType,
       scopeId: bucketScopeId,
       window: budget.window,
+    }));
+  }
+
+  /** The evaluation's own UTC day, charged with or without a cap so a new cap counts it. */
+  private onlineEvaluationRow(
+    payload: WriteGatewayDebitsPayload,
+    providerKey: string | null,
+  ): GatewayBudgetDebitRow[] {
+    const onlineEvaluationId = payload.online_evaluation_id;
+    if (!onlineEvaluationId) return [];
+    return [
+      {
+        ...this.debitOf(payload, providerKey),
+        budgetId: onlineEvaluationBudgetId(onlineEvaluationId),
+        scope: ONLINE_EVALUATION_SCOPE,
+        scopeId: onlineEvaluationId,
+        window: "DAY",
+      },
+    ];
+  }
+
+  /** What every row of one request shares, whichever budget it is charged to. */
+  private debitOf(
+    payload: WriteGatewayDebitsPayload,
+    providerKey: string | null,
+  ): Omit<GatewayBudgetDebitRow, "budgetId" | "scope" | "scopeId" | "window"> {
+    const usage = payload.usage ?? EMPTY_SPEND_USAGE;
+    return {
+      tenantId: payload.project_id,
       virtualKeyId: payload.virtual_key_id,
       providerKey,
       gatewayRequestId: payload.gateway_request_id,
@@ -141,8 +175,8 @@ export class GatewaySpendDebitService {
       tokensCacheWrite: usage.cache_creation_input_tokens,
       model: payload.model || "unknown",
       durationMs: payload.duration_ms,
-      status,
+      status: this.ledgerStatus(payload),
       occurredAt: Temporal.Instant.fromEpochMilliseconds(payload.occurred_at),
-    }));
+    };
   }
 }

@@ -9,6 +9,8 @@ import {
   projectAggregateMemberCandidatesInputSchema,
   projectArchiveByIdInputSchema,
   projectCreateInputSchema,
+  projectLegacyKeysInputSchema,
+  projectPersonalPrivacyInputSchema,
   projectScopeSchema,
   projectUpdateAggregateRuleInputSchema,
   projectUpdateInputSchema,
@@ -20,7 +22,11 @@ import {
   projectApiKeyRevokedSchema,
   projectArchivedSchema,
   projectFirstMessageSchema,
+  projectLegacyKeyNoticeClosedSchema,
+  projectLegacyKeyNoticeSchema,
+  projectLegacyKeysSchema,
   projectLegacyKeyStatusSchema,
+  projectPersonalPrivacySchema,
   projectProvisionedSchema,
   projectSettingsSavedSchema,
 } from "./project.responses.ts";
@@ -42,6 +48,27 @@ export const projectTrpc = defineTrpcContract("project")
   })
   .withInput(projectScopeSchema)
   .withOutput(projectLegacyKeyStatusSchema)
+
+  // Every project in the organisation the caller can manage that still holds a
+  // live legacy key. The API keys screen is organisation-wide, so its nudge is
+  // too: one project's revoke never speaks for another's.
+  .query("legacyKeys", {
+    invalidatedBy: [{ event: PROJECT_LEGACY_KEY_REVOKED_EVENT_TYPE, scope: "organizationId" }],
+  })
+  .withInput(projectLegacyKeysInputSchema)
+  .withOutput(projectLegacyKeysSchema)
+
+  // Whether this reader is the owner told that the project's own old key was refused.
+  .query("legacyKeyNotice", {
+    invalidatedBy: [{ event: PROJECT_LEGACY_KEY_REVOKED_EVENT_TYPE, scope: "projectId" }],
+  })
+  .withInput(projectScopeSchema)
+  .withOutput(projectLegacyKeyNoticeSchema)
+
+  // The owner closes that notice for good.
+  .mutation("closeLegacyKeyNotice")
+  .withInput(projectScopeSchema)
+  .withOutput(projectLegacyKeyNoticeClosedSchema)
 
   // Revokes the legacy project key for good and shows no new key.
   .mutation("revokeProjectApiKey")
@@ -66,4 +93,9 @@ export const projectTrpc = defineTrpcContract("project")
   .query("aggregateMemberCandidates")
   .withInput(projectAggregateMemberCandidatesInputSchema)
   .withOutput(projectAggregateMemberCandidatesSchema)
+
+  // ADR-272: what a screen says about personal projects. Every read inside one still asks authz.
+  .query("personalPrivacy")
+  .withInput(projectPersonalPrivacyInputSchema)
+  .withOutput(projectPersonalPrivacySchema)
   .build();

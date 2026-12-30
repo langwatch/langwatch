@@ -2,14 +2,22 @@
  * @vitest-environment node
  * The installer over memory persistence, in both roles that boot it.
  */
+import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { evaluatorSchema, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi, type MonitorCreateInput } from "@langwatch/monitor-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
+import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { isDeclaredMigrationStep } from "@langwatch/upgrade/step";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
@@ -36,7 +44,7 @@ function process(role: "api" | "worker") {
   return bootInstalledProcess({
     role,
     modules: [monitorProcessModule],
-    config: { monitor: { publicBaseUrl: PUBLIC_BASE_URL } },
+    config: { monitor: { publicBaseUrl: PUBLIC_BASE_URL, isSaas: false } },
     stores: memoryStores(),
     peers: [
       testPeer({
@@ -47,13 +55,25 @@ function process(role: "api" | "worker") {
         token: EvaluatorApi,
         instance: createApiFixture<EvaluatorApi>({
           getById: async ({ id, projectId }) => evaluatorRow({ id, projectId }),
+          findByIdWithFields: async ({ id, projectId }) => ({
+            ...evaluatorRow({ id, projectId }),
+            fields: [],
+            outputFields: [],
+          }),
         }),
       }),
       testPeer({
         token: FeatureFlagApi,
         instance: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       }),
+      testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>() }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
+      testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
+      testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
+      testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
+      testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
     ],
   });
 }
@@ -100,6 +120,34 @@ describe("monitor app installation", () => {
           .service(MonitorApi)
           .platformUrl({ projectSlug: "acme", path: "/online-evaluations" }),
       ).toBe(`${PUBLIC_BASE_URL}/acme/online-evaluations`);
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  /** @scenario "The monitor module declares the move as an organization tenant step" */
+  it("declares its moves as background organization tenant steps", async () => {
+    const runtime = await process("worker");
+
+    try {
+      expect(runtime.migrationSteps(isDeclaredMigrationStep)).toEqual(
+        [
+          "monitor:move-to-queries",
+          "monitor:move-retired-evaluators",
+          "monitor:move-dropped-evaluators",
+        ].map((id) =>
+          expect.objectContaining({
+            id,
+            kind: "tenant",
+            mode: "background",
+            tenants: "organization",
+            runsAutomaticallyOnSelfHosted: true,
+            enrolledAutomatically: true,
+            requiresOperatorConfirmation: false,
+            needsOldWritersGone: true,
+          }),
+        ),
+      );
     } finally {
       await runtime.stop();
     }

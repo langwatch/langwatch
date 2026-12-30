@@ -8,6 +8,8 @@ export const AUTHZ_ACTIONS = {
   DELETE: "delete",
   MANAGE: "manage",
   SHARE: "share",
+  DEPLOY: "deploy",
+  CALL: "call",
 } as const;
 
 export type AuthzAction = (typeof AUTHZ_ACTIONS)[keyof typeof AUTHZ_ACTIONS];
@@ -19,6 +21,8 @@ export type AuthzAction = (typeof AUTHZ_ACTIONS)[keyof typeof AUTHZ_ACTIONS];
  */
 export const ORDERED_RESOURCES = [
   "traces",
+  // Sharing matching spans into another project's traces; manage is its only action (ADR-201 §2).
+  "braids",
   "cost",
   "scenarios",
   "annotations",
@@ -29,10 +33,15 @@ export const ORDERED_RESOURCES = [
   "workflows",
   "experiments",
   "prompts",
+  // Deploy labels of agents and evaluators; editing them stays under evaluations.
+  "agents",
+  "evaluators",
   "secrets",
   "auditLog",
   "team",
   "project",
+  // Looking inside other people's personal projects; no other resource brings it (ADR-272).
+  "personalProjects",
   // AI Governance — admins can grant subsets to custom roles
   // (for example "security analyst" gets governance:view + activityMonitor:view).
   "governance",
@@ -43,6 +52,8 @@ export const ORDERED_RESOURCES = [
   // AI Tools Portal — view defaults to all organization roles and manage is
   // administrator-only, so a custom role is how a scoped editor gets manage.
   "aiTools",
+  // LangWatch models on the gateway; call is its only action.
+  "models",
 ] as const;
 
 export type AuthzResource = (typeof ORDERED_RESOURCES)[number];
@@ -57,14 +68,24 @@ const VIEW_ONLY: readonly AuthzResource[] = [
   // are derived from governance folds, never created or deleted through them.
   "complianceExport",
   "activityMonitor",
+  "personalProjects",
 ];
 
 const VIEW_AND_MANAGE: readonly AuthzResource[] = ["secrets", "experiments"];
 
+const MANAGE_ONLY: readonly AuthzResource[] = ["braids"];
+
+const CALL_ONLY: readonly AuthzResource[] = ["models"];
+
 /** Which actions the editor offers for one resource. */
 export function validActionsForResource(resource: AuthzResource): AuthzAction[] {
   if (VIEW_ONLY.includes(resource)) return [AUTHZ_ACTIONS.VIEW];
-  if (resource === "traces") return [AUTHZ_ACTIONS.VIEW, AUTHZ_ACTIONS.SHARE];
+  if (MANAGE_ONLY.includes(resource)) return [AUTHZ_ACTIONS.MANAGE];
+  if (CALL_ONLY.includes(resource)) return [AUTHZ_ACTIONS.CALL];
+  if (resource === "traces") {
+    return [AUTHZ_ACTIONS.VIEW, AUTHZ_ACTIONS.SHARE, AUTHZ_ACTIONS.DELETE];
+  }
+  if (resource === "agents" || resource === "evaluators") return [AUTHZ_ACTIONS.DEPLOY];
   if (VIEW_AND_MANAGE.includes(resource)) return [AUTHZ_ACTIONS.VIEW, AUTHZ_ACTIONS.MANAGE];
   return [
     AUTHZ_ACTIONS.MANAGE,

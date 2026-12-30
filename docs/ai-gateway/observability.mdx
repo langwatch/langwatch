@@ -47,6 +47,7 @@ The table lists every attribute the gateway sets. An attribute whose value the g
 | `langwatch.labels`                            | The virtual key's tags. Trace Explorer filters on them as **Label**                                                                                                |
 | `langwatch.end_user_id`                       | End-user id from `X-LangWatch-End-User-Id`, its LiteLLM alias, or the `user` body field                                                                            |
 | `langwatch.reserved.request_metadata`         | The `X-LangWatch-Metadata` JSON object, echoed back verbatim                                                                                                       |
+| `langwatch.guardrail.not_applied`             | Why the key's guardrails did not run, for example `realtime_session` on a voice session. Same value as `X-LangWatch-Guardrails-Not-Applied`                        |
 | `http.response.status_code`                   | Upstream status, set when the provider answered 400 or above                                                                                                       |
 | `error.type`                                  | Error class on a failed request: `rate_limited`, `provider_timeout`, `provider_error`, `not_found`, `bad_request`, or the gateway error code that refused the call |
 
@@ -68,11 +69,14 @@ The table lists every attribute the gateway sets. An attribute whose value the g
 | `X-LangWatch-Fallback-Count`              | Number of failed attempts before the one that served the request                                                                              | One or more attempts failed                                                       |
 | `X-LangWatch-Cache-Mode`                  | `respect`, `force`, `disable` or `auto`                                                                                                       | Cache control resolved a mode                                                     |
 | `X-LangWatch-Budget-Warning`              | Comma-separated `<scope>:<percent>` entries, for example `project:95`. A provider-filtered budget reads `<scope>/<modelProviderId>:<percent>` | A budget crossed its warning threshold                                            |
+| `X-LangWatch-Usage-Warning`               | `realtime_unreported_sessions:<count>`, the voice sessions of this key with no usage reported, open or closed, the new one included            | A session mint, when the key has a blocking budget and 20 or more such sessions   |
 | `X-LangWatch-Params-Dropped`              | Comma-separated parameter names the parameter policy removed                                                                                  | A translated request dropped parameters                                           |
 | `X-LangWatch-Guardrails-Not-Applied`      | Reason the key's guardrails did not run, for example `realtime_session`                                                                       | Guardrails were skipped                                                           |
 | `X-LangWatch-Session-Id`                  | LangWatch id of the voice session a mint opened                                                                                               | Realtime session mints                                                            |
 | `X-LangWatch-Provider`                    | Provider that returned the error                                                                                                              | The gateway forwards a provider error                                             |
 | `X-Langwatch-Models-Discovery-Incomplete` | Providers that contributed no models, with the reason                                                                                         | `GET /v1/models` returned a partial list                                          |
+
+The count in `X-LangWatch-Usage-Warning` covers the current period of the key's blocking budget, 31 days at most. With a budget per end user, it covers that end user's sessions. See [Voice sessions with no usage report](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## Debugging a single request
 
@@ -83,7 +87,7 @@ curl -sD- -o /dev/null \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -X POST https://gateway.langwatch.ai/v1/chat/completions \
-  -d '{"model":"openai/gpt-5-mini","messages":[{"role":"user","content":"ping"}],"max_tokens":4}' \
+  -d '{"model":"openai/gpt-6-luna","messages":[{"role":"user","content":"ping"}],"max_completion_tokens":16,"reasoning_effort":"none"}' \
   | grep -i '^x-langwatch-'
 ```
 
@@ -127,6 +131,8 @@ The gateway serves `GET /metrics` on its own listener, separate from the API por
 | ---------------------------------- | ------- | ------ | ------------------------------------------------------- |
 | `gateway_auth_cache_hits_total`    | counter | `tier` | Virtual-key resolutions served from cache               |
 | `gateway_auth_cache_misses_total`  | counter | `tier` | Resolutions that fell through to the control plane      |
+| `gateway_auth_cache_refusals_total` | counter | `reason` | Cached keys refused by the revocation list (`denied_vk_revoked`, `denied_vk_disabled`) or the fail-closed rule (`fail_closed`) |
+| `gateway_auth_cache_stale_serves_total` | counter | `source` | Keys served from cache because the control plane could not answer (`stale_while_error`, `last_known`) |
 | `gateway_auth_cache_lookups_total` | counter | none   | Resolutions attempted. The denominator for the hit rate |
 | `gateway_auth_cache_size`          | gauge   | `tier` | Virtual keys held in the cache                          |
 
@@ -140,7 +146,7 @@ The gateway serves `GET /metrics` on its own listener, separate from the API por
 | `gateway_cache_hits_total`         | counter | `outcome`                 | Prompt-cache result: `hit` when the provider reported cache-read tokens, `miss` otherwise                                                                                                                                          |
 | `gateway_cache_rule_hits_total`    | counter | `rule_id`, `mode_applied` | Cache-control rule matches. `mode_applied` is `RESPECT`, `FORCE` or `DISABLE`                                                                                                                                                      |
 | `gateway_guardrail_verdicts_total` | counter | `direction`, `verdict`    | Guardrail decisions. `direction` is `request`, `response` or `stream_chunk`; `verdict` is `allow`, `block`, `modify` or `fail_open`. `fail_open` means the guardrail service could not be reached and the traffic passed unchecked |
-| `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd`                                                                                                                                                                     |
+| `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd` for a virtual key's limit, keyed by `vk_id`; `models_org_rpm` for the LangWatch models limit, where `vk_id` holds the organization id                                                                                                                                                                     |
 | `gateway_client_rejects_total`     | counter | `code`, `vk_id`           | Requests the gateway itself rejected as the caller's fault after authentication, by gateway error code and virtual key                                                                                                             |
 
 `gateway_client_rejects_total` counts only what the gateway refused. Three cases stay off it on purpose, because each would make a per-key alert fire for a key doing its job:

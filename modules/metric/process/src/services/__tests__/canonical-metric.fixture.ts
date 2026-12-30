@@ -1,7 +1,10 @@
 import { prepareMetricDataPoints } from "../canonical-metric.service.ts";
 import type { MetricRedaction } from "../metric-redaction.service.ts";
 
-export const noRedaction: MetricRedaction = { redactMetricAttributes: async () => {} };
+export const noRedaction: MetricRedaction = {
+  dropMetricContent: async () => undefined,
+  redactMetricAttributes: async () => {},
+};
 
 export function prepare({
   request,

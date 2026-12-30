@@ -2,7 +2,7 @@ from warnings import warn
 from .utils.module import module_property
 from .telemetry.tracing import trace
 from .telemetry.sampling import sampling_rate
-from .telemetry.context import get_current_trace, get_current_span
+from .telemetry.context import end_conversation, get_current_trace, get_current_span
 from .telemetry.span import span
 from .login import login
 from .state import get_api_key, get_endpoint
@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from .triggers import TriggersFacade
     from .workflows import WorkflowsFacade
     from .dashboards import DashboardsFacade
+    from .analytics_reports import AnalyticsReportsFacade
     from .annotations import AnnotationsFacade
     from .graphs import GraphsFacade
     from .model_providers import ModelProvidersFacade
@@ -66,6 +67,7 @@ if TYPE_CHECKING:
     from .monitors import MonitorsFacade
     from .virtual_keys import VirtualKeysFacade
     from .gateway_budgets import GatewayBudgetsFacade
+    from .models_facade import ModelsFacade
     from .spend_events import SpendEventsFacade
     from .webhooks import WebhooksFacade
     from .secrets import SecretsFacade
@@ -84,6 +86,7 @@ if TYPE_CHECKING:
     triggers: TriggersFacade
     workflows: WorkflowsFacade
     dashboards: DashboardsFacade
+    analytics_reports: AnalyticsReportsFacade
     annotations: AnnotationsFacade
     graphs: GraphsFacade
     model_providers: ModelProvidersFacade
@@ -92,6 +95,7 @@ if TYPE_CHECKING:
     monitors: MonitorsFacade
     virtual_keys: VirtualKeysFacade
     gateway_budgets: GatewayBudgetsFacade
+    models: ModelsFacade
     spend_events: SpendEventsFacade
     webhooks: WebhooksFacade
     secrets: SecretsFacade
@@ -111,6 +115,7 @@ def _api_key():
 
 # Lazy loading configuration
 _LAZY_MODULES = {
+    "braids": "langwatch.braids",
     "evaluations": "langwatch.evaluations",
     "experiment": "langwatch.experiment",
     "workflow": "langwatch.workflow",
@@ -133,6 +138,7 @@ _LAZY_FACADES = {
     "triggers": (".triggers", "TriggersFacade"),
     "workflows": (".workflows", "WorkflowsFacade"),
     "dashboards": (".dashboards", "DashboardsFacade"),
+    "analytics_reports": (".analytics_reports", "AnalyticsReportsFacade"),
     "annotations": (".annotations", "AnnotationsFacade"),
     "graphs": (".graphs", "GraphsFacade"),
     "model_providers": (".model_providers", "ModelProvidersFacade"),
@@ -141,6 +147,7 @@ _LAZY_FACADES = {
     "monitors": (".monitors", "MonitorsFacade"),
     "virtual_keys": (".virtual_keys", "VirtualKeysFacade"),
     "gateway_budgets": (".gateway_budgets", "GatewayBudgetsFacade"),
+    "models": (".models_facade", "ModelsFacade"),
     "spend_events": (".spend_events", "SpendEventsFacade"),
     "webhooks": (".webhooks", "WebhooksFacade"),
     "secrets": (".secrets", "SecretsFacade"),
@@ -254,11 +261,13 @@ __all__ = [
     "ensure_setup",
     "get_current_trace",
     "get_current_span",
+    "end_conversation",
     "experiment",
     "workflow",
     "evaluation",  # Deprecated, use experiment
     "dataset",
     "evaluations",
+    "braids",
     "langchain",
     "dspy",
     "FetchPolicy",
@@ -276,6 +285,7 @@ __all__ = [
     "triggers",
     "workflows",
     "dashboards",
+    "analytics_reports",
     "annotations",
     "graphs",
     "model_providers",
@@ -283,6 +293,7 @@ __all__ = [
     "traces",
     "virtual_keys",
     "gateway_budgets",
+    "models",
     "spend_events",
     "webhooks",
     "secrets",

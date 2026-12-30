@@ -16,6 +16,7 @@ export const EMPTY_SPEND_USAGE: SpendUsage = {
   input_tokens: 0,
   output_tokens: 0,
   cache_read_input_tokens: 0,
+  cache_read_audio_tokens: 0,
   cache_creation_input_tokens: 0,
   cache_creation_1h_tokens: 0,
   reasoning_tokens: 0,
@@ -26,4 +27,5 @@ export const EMPTY_SPEND_USAGE: SpendUsage = {
   input_image_tokens: 0,
   output_image_tokens: 0,
   image_count: 0,
+  web_search_requests: 0,
 };

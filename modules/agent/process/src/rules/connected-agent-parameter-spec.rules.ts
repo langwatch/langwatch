@@ -6,6 +6,7 @@
 
 import {
   AgentParameterInvalidError,
+  type ConnectedParameterDefinition,
   parameterNameSchema,
   TURN_FIELD_NAMES,
 } from "@langwatch/agent-contract";
@@ -15,13 +16,16 @@ import {
   MAX_PARAMETER_VALUE_LENGTH,
   MAX_SCENARIO_PARAMETER_DEFINITIONS,
   scenarioParameterDefinitionsSchema,
+  scenarioParameterValueSchema,
   type ScenarioParameterDefinition,
   type ScenarioParameterType,
-  type ScenarioParameterValue,
+  isJsonParameterValue,
+  type JsonParameterValue,
+  type ScalarParameterValue,
 } from "@langwatch/scenario-contract";
 
 export interface NormalizedParameters {
-  parameters: ScenarioParameterDefinition[];
+  parameters: ConnectedParameterDefinition[];
   /** What was changed on the way in, one line each, for the SDK to print. */
   notes: string[];
 }
@@ -60,6 +64,41 @@ function scalarTypeOf(property: Record<string, unknown>): {
   return { type: "string", isDowngraded: true };
 }
 
+/**
+ * Whether a property takes a JSON object or list: an object or array type, or, with no type,
+ * a `$ref` such as pydantic and zod emit for a model or an object or list default. It declares
+ * an untyped parameter, which takes any JSON.
+ */
+function isJsonProperty(property: Record<string, unknown>): boolean {
+  const declared = Array.isArray(property.type) ? property.type : [property.type];
+  const concrete = declared.filter((name) => name !== "null");
+  if (concrete.length === 1 && (concrete[0] === "object" || concrete[0] === "array")) return true;
+  if (!concrete.every((name) => name === undefined)) return false;
+  const hasJsonDefault = typeof property.default === "object" && property.default !== null;
+  return typeof property.$ref === "string" || hasJsonDefault;
+}
+
+/**
+ * The object or list default of a JSON property, or nothing. One the value limits refuse is
+ * dropped with a note, so a deep default does not refuse the whole registration.
+ */
+function findJsonDefault({
+  name,
+  property,
+  notes,
+}: {
+  name: string;
+  property: Record<string, unknown>;
+  notes: string[];
+}): JsonParameterValue | undefined {
+  const value = property.default;
+  if (typeof value !== "object" || value === null) return undefined;
+  const parsed = scenarioParameterValueSchema.safeParse(value);
+  if (parsed.success && isJsonParameterValue(parsed.data)) return parsed.data;
+  notes.push(`"${name}": the default was dropped, it is not a JSON value a run can carry`);
+  return undefined;
+}
+
 /** A string the text type accepts, cut to the cap, or nothing. */
 function findCoercedString(value: unknown): string | undefined {
   if (typeof value === "string") {
@@ -77,7 +116,7 @@ function findCoercedString(value: unknown): string | undefined {
 function findCoercedValue(
   value: unknown,
   type: ScenarioParameterType,
-): ScenarioParameterValue | undefined {
+): ScalarParameterValue | undefined {
   switch (type) {
     case "string":
       return findCoercedString(value);
@@ -99,14 +138,14 @@ function findOptions({
   property: Record<string, unknown>;
   type: ScenarioParameterType;
   notes: string[];
-}): ScenarioParameterValue[] | undefined {
+}): ScalarParameterValue[] | undefined {
   if (!Array.isArray(property.enum)) {
     return undefined;
   }
 
   const values = property.enum
     .map((value) => findCoercedValue(value, type))
-    .filter((value): value is ScenarioParameterValue => value !== undefined);
+    .filter((value): value is ScalarParameterValue => value !== undefined);
   if (values.length === 0) {
     return undefined;
   }
@@ -207,10 +246,23 @@ function normalizeProperty({
   raw: unknown;
   required: boolean;
   notes: string[];
-}): ScenarioParameterDefinition {
+}): ConnectedParameterDefinition {
   assertUsableName(name);
   const property = propertyObjectOf(raw);
   assertNotSecret({ name, property });
+  const description =
+    typeof property.description === "string"
+      ? property.description.slice(0, MAX_PARAMETER_DESCRIPTION_LENGTH)
+      : undefined;
+  if (isJsonProperty(property)) {
+    const jsonDefault = findJsonDefault({ name, property, notes });
+    return {
+      name,
+      ...(description !== undefined && { description }),
+      ...(jsonDefault !== undefined && { defaultValue: jsonDefault }),
+      ...(required && jsonDefault === undefined && { required: true }),
+    } as ConnectedParameterDefinition;
+  }
 
   const { type, isDowngraded } = scalarTypeOf(property);
   if (isDowngraded) {
@@ -220,10 +272,6 @@ function normalizeProperty({
   }
 
   const defaultValue = findCoercedValue(property.default, type);
-  const description =
-    typeof property.description === "string"
-      ? property.description.slice(0, MAX_PARAMETER_DESCRIPTION_LENGTH)
-      : undefined;
   const options = findOptions({ name, property, type, notes });
 
   return {
@@ -233,7 +281,7 @@ function normalizeProperty({
     ...(defaultValue !== undefined && { defaultValue }),
     ...(options !== undefined && { options }),
     ...(required && defaultValue === undefined && { required: true }),
-  } as ScenarioParameterDefinition;
+  } as ConnectedParameterDefinition;
 }
 
 /**

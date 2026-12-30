@@ -150,6 +150,22 @@ export interface DueWake {
   wakeAt: number;
 }
 
+/**
+ * Which of one process manager's rows to rewrite: those of the named instances, or those whose
+ * JSON holds one of `values` at one of `paths`. A path is a list of keys; "*" is every array item.
+ */
+export type PersistedRowSelection =
+  | { processKeys: readonly string[] }
+  | { paths: readonly (readonly string[])[]; values: readonly string[]; writtenSince: number };
+
+export interface PersistedRewrite {
+  processName: string;
+  projectId: string;
+  rows: PersistedRowSelection;
+  /** Pure and repeatable; answering the value it was given leaves the row as it is. */
+  rewrite: (persisted: JsonValue) => JsonValue;
+}
+
 export interface ProcessStore {
   findByRef<State = unknown>(params: {
     ref: ProcessRef;
@@ -187,6 +203,12 @@ export interface ProcessStore {
 
   /** All messages for one process, primarily for diagnostics and tests. */
   findMessagesByRef(params: { ref: ProcessRef }): Promise<OutboxMessageRecord[]>;
+
+  /**
+   * One trivial statement against the database the outbox lives in, timed by the pressure gate
+   * (ADR-279). A store that cannot say, the memory one, leaves it out and gets no gate.
+   */
+  probe?(): Promise<void>;
 
   /**
    * How many of one process's messages of one intent type are pending, and the soonest any
@@ -237,13 +259,17 @@ export interface ProcessStore {
     leaseDurationMs: number;
   }): Promise<{ applied: boolean }>;
 
-  /** Record a failed attempt; `dead: true` retires the message permanently. */
+  /**
+   * Record a failed attempt; `dead: true` retires the message permanently. `refundAttempt` hands
+   * back the attempt the lease charged, for a wait on capacity that is not a failed delivery.
+   */
   markFailed(params: {
     identity: OutboxMessageIdentity;
     leaseToken: string;
     now: number;
     nextAttemptAt: number;
     dead: boolean;
+    refundAttempt?: boolean;
   }): Promise<{ applied: boolean }>;
 
   /**
@@ -338,4 +364,19 @@ export interface ProcessStore {
     messageKeyPrefix?: string;
     now: number;
   }): Promise<number>;
+
+  /**
+   * Erasure: replaces what selected instances keep. Only the state and its revision move, so a
+   * transition that read the old state conflicts and reads again; the wake and clock stay.
+   */
+  rewriteInstanceStates(params: PersistedRewrite): Promise<{ rewritten: number }>;
+
+  /**
+   * Erasure: replaces the payload of selected outbox rows, in every status, and nothing else.
+   * `leased` counts the selected rows a dispatcher holds at `now`: its handler already read the
+   * old payload, so a caller erasing it looks again once the lease ends.
+   */
+  rewriteOutboxPayloads(
+    params: PersistedRewrite & { now: number },
+  ): Promise<{ rewritten: number; leased: number }>;
 }

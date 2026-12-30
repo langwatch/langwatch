@@ -11,7 +11,9 @@ export interface TraceClickHouseClient {
     query: string;
     query_params?: Record<string, unknown>;
     format: "JSONEachRow";
-    clickhouse_settings?: Record<string, string>;
+    clickhouse_settings?: Record<string, string | number>;
+    /** False when the statement's own time limit is its answer. */
+    retryOnTimeout?: false;
     /** For a statement carrying `{{idBound}}`: a time the caller has, and today's fallback. */
     idBound?: IdBoundOptions;
   }): Promise<{ json(): Promise<unknown[]> }>;
@@ -28,8 +30,10 @@ export interface TraceClickHouseWriteClient extends TraceClickHouseClient {
      * client a background process composes) satisfies it without copying.
      */
     values: readonly unknown[];
+    /** The columns the rows carry; needed to write a MATERIALIZED one. Mutable, as the vendor's. */
+    columns?: [string, ...string[]];
     format: "JSONEachRow";
-    clickhouse_settings?: Record<string, number>;
+    clickhouse_settings?: Record<string, string | number>;
   }): Promise<unknown>;
 }
 
@@ -75,7 +79,8 @@ export class MemberTraceClickHouseClientRepository implements TraceClickHouseWri
     query: string;
     query_params?: Record<string, unknown>;
     format: "JSONEachRow";
-    clickhouse_settings?: Record<string, string>;
+    clickhouse_settings?: Record<string, string | number>;
+    retryOnTimeout?: false;
     idBound?: IdBoundOptions;
   }): Promise<{ json(): Promise<unknown[]> }> {
     const result = await this.clickhouse.query<unknown>({
@@ -83,6 +88,7 @@ export class MemberTraceClickHouseClientRepository implements TraceClickHouseWri
       sql: input.query,
       params: input.query_params ?? {},
       ...(input.clickhouse_settings ? { settings: input.clickhouse_settings } : {}),
+      ...(input.retryOnTimeout === false ? { retryOnTimeout: false as const } : {}),
       ...(input.idBound ? { idBound: input.idBound } : {}),
     });
     return { json: async () => result.rows };
@@ -95,13 +101,15 @@ export class MemberTraceClickHouseClientRepository implements TraceClickHouseWri
   async insert(input: {
     table: string;
     values: readonly unknown[];
+    columns?: [string, ...string[]];
     format: "JSONEachRow";
-    clickhouse_settings?: Record<string, number>;
+    clickhouse_settings?: Record<string, string | number>;
   }): Promise<unknown> {
     return this.clickhouse.insert({
       tenantId: this.tenantId,
       table: input.table,
       rows: input.values as readonly Record<string, unknown>[],
+      ...(input.columns ? { columns: input.columns } : {}),
       ...(input.clickhouse_settings ? { settings: input.clickhouse_settings } : {}),
     });
   }

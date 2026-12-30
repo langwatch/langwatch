@@ -87,10 +87,18 @@ Rule: The hooks run the installed CLI through a committed launcher
   Scenario: The hooks run the launcher at the start and the end of a session
     Given the plugin's hook configuration
     When Claude Code loads it
-    Then it declares exactly the SessionStart and Stop events
+    Then it declares exactly the SessionStart, Stop and SessionEnd events
     And each runs the launcher that ships inside the plugin, naming the hook event
     And the guidance runs on SessionStart only
     And each is bounded by a timeout
+
+  # Claude Code gives a plugin's SessionEnd hook about 1.5 seconds in all.
+  @unit
+  Scenario: The end of a session without a transcript is reported in the background
+    Given a SessionEnd payload whose transcript_path does not exist
+    When the launcher runs the session end hook
+    Then it hands the CLI the hook's stdin and exits without waiting for it
+    And a session that kept its transcript runs no CLI at all
 
   @unit
   Scenario: The launcher runs the CLI at its recorded location before the one on PATH

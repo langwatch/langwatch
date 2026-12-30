@@ -1,7 +1,11 @@
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 // isolate:false shares the module graph across files: drop any catalog another file loaded.
 vi.hoisted(() => vi.resetModules());
+
+// The ids a test declares shut down.
+const shutDown = vi.hoisted(() => new Set<string>());
+vi.mock("../model-shutdowns.ts", () => ({ isShutDownModel: (id: string) => shutDown.has(id) }));
 
 vi.mock("../model-catalog.ts", () => {
   const catalog = (...ids: string[]) =>
@@ -60,6 +64,7 @@ import {
   pickRecommendedChatModel,
   findAliasTarget,
 } from "../latest-aliases.ts";
+import { pickNewestChatModel } from "../model-tiers.ts";
 
 describe("given latest-alias model resolution", () => {
   describe("when checking isLatestAlias", () => {
@@ -129,6 +134,27 @@ describe("given latest-alias model resolution", () => {
     });
   });
 
+  describe("when the pinned model cannot be used", () => {
+    afterEach(() => shutDown.clear());
+
+    /** @scenario A pinned model missing from the catalog gives way to the ranking */
+    it("ranks what the catalog does carry", () => {
+      expect(findAliasTarget("anthropic/latest")).toEqual(["anthropic/claude-opus-5"]);
+      expect(findAliasTarget("anthropic/latest-mini")).toEqual(["anthropic/claude-sonnet-5"]);
+    });
+
+    /** @scenario A pinned model its provider shut down gives way to the ranking */
+    it("ranks what the provider still serves", () => {
+      const offered = ["gemini/gemini-3.7-flash", "gemini/gemini-4-flash"];
+      expect(pickNewestChatModel({ models: offered })).toBe("gemini/gemini-3.7-flash");
+
+      shutDown.add("gemini/gemini-3.8-flash");
+
+      expect(findAliasTarget("gemini/latest")).toEqual(["gemini/gemini-3.7-flash"]);
+      expect(pickNewestChatModel({ models: offered })).toBe("gemini/gemini-4-flash");
+    });
+  });
+
   describe("when a provider without an alias asks for its recommendation", () => {
     /** @scenario DeepSeek recommends V4 Pro through the same ranking */
     it("recommends the newest main-tier model through the same ranking", () => {
@@ -169,5 +195,6 @@ describe("given latest-alias model resolution", () => {
 
 afterAll(() => {
   vi.doUnmock("../model-catalog.ts");
+  vi.doUnmock("../model-shutdowns.ts");
   vi.resetModules();
 });

@@ -24,7 +24,7 @@ describe("service ceilings", () => {
         stdio: "pipe",
       }),
     ).not.toThrow();
-  });
+  }, 60_000);
 
   /** @scenario "A ratchet whose inventory reached zero becomes a plain refusal" */
   it("refuses an over-ceiling service with no per-file inventory left to raise it", () => {

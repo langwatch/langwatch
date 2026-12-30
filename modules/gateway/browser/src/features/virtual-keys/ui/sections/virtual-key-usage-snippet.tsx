@@ -34,7 +34,7 @@ export type VirtualKeyUsageSnippetProps = {
   /**
    * Model string embedded in every snippet's call, `vendor/model` form (e.g.
    * `custom/Qwen2.5-0.5B-Instruct`). Callers thread the key's first eligible
-   * provider; `gpt-5-mini` is only the placeholder with no provider context.
+   * provider; `gpt-6-luna` is only the placeholder with no provider context.
    */
   model?: string;
 };
@@ -52,13 +52,13 @@ interface TabItem {
 /**
  * Copy-paste integration snippets for a virtual key: Python/TypeScript/Go/
  * cURL examples for the OpenAI SDK baseURL pattern. The real default is the
- * key's first eligible provider; gpt-5-mini is only the fallback.
+ * key's first eligible provider; gpt-6-luna is only the fallback.
  */
 export function VirtualKeyUsageSnippet({
   secret,
   gatewayBaseUrl,
   title = "Usage example",
-  model = "gpt-5-mini",
+  model = "gpt-6-luna",
 }: VirtualKeyUsageSnippetProps) {
   const { colorMode } = useColorMode();
   const accent = useProductAccent();

@@ -13,6 +13,7 @@ import {
 import {
   type ApiDoor,
   BrowserBundle,
+  EmbeddedDocument,
   FramedDocument,
   type HttpFailureAnswer,
   HttpMux,
@@ -24,7 +25,13 @@ import {
   SessionReader,
   type TransportSelection,
 } from "@langwatch/api/hosting";
-import { ClientAddress, SecurityHeaders } from "@langwatch/api/policy";
+import {
+  ClientAddress,
+  InternalNetworkGate,
+  RequestTargetScope,
+  SecurityHeaders,
+  servesPlainHttp,
+} from "@langwatch/api/policy";
 import {
   BrowserSessionIdentity,
   canonicalErrorAnswer,
@@ -32,10 +39,12 @@ import {
   type IdempotentRunner,
   loggerMiddleware,
   openConfirmationGate,
+  openStaffAccessGate,
   recordAnsweredCause,
   recordRequestPrincipal,
   RestHost,
   type RestConfirmationGate,
+  type RestStaffAccessGate,
 } from "@langwatch/api/rest";
 import {
   bindTrpcMiddlewareContext,
@@ -44,15 +53,19 @@ import {
   TrpcHost,
   type TrpcRequestContext,
 } from "@langwatch/api/trpc";
-import type { Logger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
+import { noteRouteTemplate } from "@langwatch/observability/metrics";
 import type { ProcessMemberSource } from "@langwatch/process-stores";
 import { TRPCError } from "@trpc/server";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { type Context, Hono } from "hono";
+import { matchedRoutes } from "hono/route";
 import { z } from "zod";
 
 import type { ExposedSurface } from "../process-supply.ts";
 import type { ApiUiBundle } from "./bundle-config.ts";
+import { docsCrossOrigin } from "./docs-cross-origin.ts";
+import { idempotencyReceiptsOn } from "./idempotency-receipts.ts";
 
 export type ApiSurfaceComposition = Readonly<{
   members: ProcessMemberSource;
@@ -63,9 +76,18 @@ export type ApiSurfaceComposition = Readonly<{
   trustedProxies: readonly string[] | undefined;
   /** TRUST_CLOUDFLARE_CLIENT_IP: honour CF-Connecting-IP from a peer inside `trustedProxies`. */
   trustCloudflare: boolean;
+  /** Whether `/api/internal/*` refuses proxied or public peers (ADR-224). */
+  internalRoutesPrivateNetworkOnly: boolean;
+  /** INTERNAL_ROUTES_NETWORKS: when set, the only ranges besides loopback that reach them. */
+  internalRoutesNetworks: readonly string[];
+  internalRoutesExtraNetworks: readonly string[];
+  /** LangWatch Cloud's connect host, served only its connect routes; undefined scopes no host. */
+  connectHost: string | undefined;
   executionProxyBaseUrl: string | undefined;
   /** The deployment's public address, which a proxy in front of the API may hide from it. */
   publicBaseUrl: string | undefined;
+  /** The documentation sites whose playground may call REST cross-origin (ADR-185). */
+  docsOrigins: readonly string[];
   production: boolean;
   selection: TransportSelection;
   /** The process's one upgrade router, where every declared socket protocol mounts. */
@@ -89,11 +111,16 @@ class ApiSurface {
     const { members, stores } = composition;
     // auth binds the one door; a process without it refuses here, by name (record §8).
     const door = openApiDoor(peers);
-    composition.sockets.withDoor(door);
+    // One scope for every door that reads a raw target: the HTTP listener and socket upgrades.
+    const targetScope = RequestTargetScope.create({
+      connectHost: composition.connectHost,
+      logger: createLogger("langwatch:request-target-scope"),
+    });
+    composition.sockets.withDoor(door).withTargetScope(targetScope);
     const sessions = SessionReader.create({ verify: door.sessions });
     const idempotency = stores.database
       ? IdempotencyLedger.create({
-          receipts: members.read("prisma"),
+          receipts: idempotencyReceiptsOn(members.read("prisma")),
           cipher: members.read("encryption"),
         }).run
       : void 0;
@@ -101,14 +128,18 @@ class ApiSurface {
 
     // The module that shows confirmation cards binds the gate; none bound refuses Langy deletes.
     const confirmations = openConfirmationGate(peers);
+    // The staff-access module binds the gate; none bound refuses every staff key.
+    const staffAccess = openStaffAccessGate(peers);
 
     return new ApiSurface({
       composition,
       door,
+      targetScope,
       sessions,
       idempotency,
       rateLimiter,
       confirmations,
+      staffAccess,
     });
   }
 
@@ -117,28 +148,34 @@ class ApiSurface {
 
   private readonly composition: ApiSurfaceComposition;
   private readonly door: ApiDoor;
+  private readonly targetScope: RequestTargetScope;
   private readonly sessions: SessionReader;
 
   private constructor({
     composition,
     door,
+    targetScope,
     sessions,
     idempotency,
     rateLimiter,
     confirmations,
+    staffAccess,
   }: {
     composition: ApiSurfaceComposition;
     door: ApiDoor;
+    targetScope: RequestTargetScope;
     sessions: SessionReader;
     idempotency: IdempotentRunner | undefined;
     rateLimiter: RateLimiter | undefined;
     confirmations: RestConfirmationGate | undefined;
+    staffAccess: RestStaffAccessGate | undefined;
   }) {
     this.composition = composition;
     this.door = door;
+    this.targetScope = targetScope;
     this.sessions = sessions;
     if (composition.selection.selected.rest) {
-      this.#rest = this.#restHost({ idempotency, rateLimiter, confirmations });
+      this.#rest = this.#restHost({ idempotency, rateLimiter, confirmations, staffAccess });
     }
     if (composition.selection.selected.trpc) this.#trpc = this.#trpcHost(rateLimiter);
   }
@@ -147,10 +184,12 @@ class ApiSurface {
     idempotency,
     rateLimiter,
     confirmations,
+    staffAccess,
   }: {
     idempotency: IdempotentRunner | undefined;
     rateLimiter: RateLimiter | undefined;
     confirmations: RestConfirmationGate | undefined;
+    staffAccess: RestStaffAccessGate | undefined;
   }): RestHost {
     return RestHost.create({
       identities: {
@@ -164,6 +203,7 @@ class ApiSurface {
       entitlements: this.door.entitlements,
       authz: this.door.authz,
       confirmations,
+      staffAccess,
     });
   }
 
@@ -206,22 +246,51 @@ class ApiSurface {
         : {}),
     });
     this.#rest?.assertEveryRouteDeclared();
-    const api = composeApiApplication({ rest: this.#rest, trpc: this.#trpc }, selected);
+    const api = composeApiApplication(
+      {
+        rest: this.#rest,
+        trpc: this.#trpc,
+        docsOrigins: composition.docsOrigins,
+        plainHttp: servesPlainHttp(composition.publicBaseUrl),
+      },
+      selected,
+    );
     const clientAddress = ClientAddress.fromTrustedProxies({
       addresses: composition.trustedProxies,
       trustCloudflare: composition.trustCloudflare,
     });
     const mux = HttpMux.create({ reporter: composition.logger })
       .use(clientAddress)
-      .use(SecurityHeaders.strict({ production: composition.production }))
+      .use(
+        InternalNetworkGate.create({
+          enabled: composition.internalRoutesPrivateNetworkOnly,
+          networks: composition.internalRoutesNetworks,
+          extraNetworks: composition.internalRoutesExtraNetworks,
+          logger: createLogger("langwatch:internal-network"),
+        }),
+      )
+      .use(
+        SecurityHeaders.strict({
+          production: composition.production,
+          publicBaseUrl: composition.publicBaseUrl,
+        }),
+      )
       .route("/api", api, { onFailure: answerApiFailure });
     for (const path of apiRootPaths(api))
       mux.route(path, api, { onFailure: answerApiFailure, exact: true });
     for (const document of selected.documents)
       mux.route(document.path, FramedDocument.create(document));
+    for (const selection of selected.embedded)
+      mux.route(
+        selection.path,
+        EmbeddedDocument.create({ selection, embedders: composition.docsOrigins }),
+      );
     const listener = composition.doors.ahead(mux.route("/", page).handler);
+    const { targetScope } = this;
     // A raw door (hosted MCP) answers ahead of the mux, so it reads the same resolved address.
+    // The target scope reads the raw target, before any parser folds its dot segments (ADR-225).
     return (request, response) => {
+      if (targetScope.refuses({ request, response })) return;
       clientAddress.handleIncoming(request);
       return listener(request, response);
     };
@@ -350,6 +419,18 @@ const shareViewerContext = defineMiddlewareContext(
 );
 
 /**
+ * The most specific non-wildcard route that matched is the request's template;
+ * the mux labels its HTTP metric with it rather than the raw path.
+ */
+export function noteMatchedRouteTemplate(context: Context): void {
+  const template = matchedRoutes(context)
+    .map((route) => route.path)
+    .reverse()
+    .find((path) => path !== "*" && path !== "/*");
+  if (template) noteRouteTemplate(context.req.raw, template);
+}
+
+/**
  * The API's whole surface: the tRPC lanes, every REST family, then the 404 — mount order is
  * match order, and only here is every declaration known to have mounted (ARCHITECTURE.md §4).
  */
@@ -357,13 +438,19 @@ export function composeApiApplication(
   hosts: {
     rest?: RestHost | undefined;
     trpc?: TrpcHost | undefined;
+    docsOrigins?: readonly string[] | undefined;
+    /** The deployment is served without TLS, so live streams arrive without `Sec-Fetch-Site`. */
+    plainHttp?: boolean | undefined;
   },
   policies: { trpc?: SecurityHeaders; rest?: SecurityHeaders } = {},
 ): Hono {
   const root = new Hono();
+  root.use("*", docsCrossOrigin({ origins: hosts.docsOrigins ?? [] }));
 
   root.use("*", async (context, next) => {
     await next();
+
+    noteMatchedRouteTemplate(context);
 
     const policy =
       context.req.path === TrpcHost.path || context.req.path.startsWith(`${TrpcHost.path}/`)
@@ -373,7 +460,7 @@ export function composeApiApplication(
     for (const [name, value] of Object.entries(policy?.headers ?? {})) context.header(name, value);
   });
 
-  if (hosts.trpc) root.route("/", trpcLanes(hosts.trpc));
+  if (hosts.trpc) root.route("/", trpcLanes(hosts.trpc, { plainHttp: hosts.plainHttp === true }));
 
   if (hosts.rest) {
     mountApiDiscovery({ root, restApp: hosts.rest.app });
@@ -412,7 +499,7 @@ const answerApiFailure: HttpFailureAnswer = (failure) => canonicalErrorAnswer(fa
  * and the subscription lane at `/api/sse`, so a procedure is reachable live
  * exactly when it is reachable at all.
  */
-function trpcLanes(trpc: TrpcHost): Hono {
+function trpcLanes(trpc: TrpcHost, { plainHttp }: { plainHttp: boolean }): Hono {
   const app = new Hono();
   app.onError((failure) => answerApiFailure(failure));
   // The same access record every REST family writes, so a dashboard 5xx is seen and alerted
@@ -448,6 +535,8 @@ function trpcLanes(trpc: TrpcHost): Hono {
       router: trpc.router,
       createContext,
       allowBatching: false,
+      // A query whose input is too long for a URL is sent as a POST; a mutation never runs on GET.
+      allowMethodOverride: true,
       responseMeta: ({ errors }) => ({ headers: trpc.retryAfterHeaders({ errors }) }),
       onError: ({ error }) => {
         failure = error;
@@ -464,6 +553,7 @@ function trpcLanes(trpc: TrpcHost): Hono {
   // The context each subscription's caller was built over, so its access record names the user.
   const sseContexts = new WeakMap<Request, TrpcRequestContext>();
   const sse = SseLane.create({
+    plainHttp,
     members: {
       procedureTypeAt: (path) => trpc.procedureTypeAt(path),
       createCaller: async ({ request, signal }) => {

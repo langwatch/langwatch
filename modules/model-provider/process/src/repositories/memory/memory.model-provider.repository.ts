@@ -8,8 +8,10 @@ import {
 
 import type {
   ModelProviderLegacyColumns,
+  ModelProviderLineage,
   ModelProviderRecord,
   ModelProviderRepository,
+  ModelProviderWithKeyState,
 } from "../model-provider.repository.ts";
 import type { MemoryModelProviderDatabase } from "./memory.model-provider.database.ts";
 import { byCreatedAtAscending, matchesAnyScope } from "./memory.model-provider.database.ts";
@@ -134,10 +136,23 @@ export class MemoryModelProviderRepository implements ModelProviderRepository {
     );
   }
 
+  async findWithKeyStateForOrganization(
+    organizationId: string,
+  ): Promise<ModelProviderWithKeyState[]> {
+    const rows = await this.findForOrganization(organizationId);
+    return rows.map((provider) => ({
+      provider,
+      keyState: provider.customKeys === null ? "absent" : "read",
+    }));
+  }
+
   // `async` so a refused handle arrives as a rejected promise, which is how
   // the Postgres unique index reports the same refusal.
-  async create(input: ModelProviderRecord): Promise<ModelProvider> {
-    return this.write(input);
+  async create(input: ModelProviderRecord, lineage: ModelProviderLineage): Promise<ModelProvider> {
+    const row = this.write(input);
+    this.database.lineages.set(row.id, lineage);
+
+    return row;
   }
 
   async update(input: ModelProviderRecord): Promise<ModelProvider> {
@@ -146,6 +161,7 @@ export class MemoryModelProviderRepository implements ModelProviderRepository {
 
   delete(input: { id: string }): Promise<void> {
     this.database.providers.delete(input.id);
+    this.database.lineages.delete(input.id);
 
     return Promise.resolve();
   }

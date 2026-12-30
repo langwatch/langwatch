@@ -101,13 +101,23 @@ export const MenuTriggerItem = React.forwardRef<HTMLDivElement, MenuTriggerItemP
       <ChakraMenu.TriggerItem ref={ref} {...rest}>
         {startIcon}
         {children}
-        <ChevronRight aria-hidden="true" />
+        <ChevronRight size={14} aria-hidden="true" style={{ marginInlineStart: "auto" }} />
       </ChakraMenu.TriggerItem>
     );
   },
 );
 
-export const MenuRadioItemGroup = ChakraMenu.RadioItemGroup;
+export const MenuRadioItemGroup = React.forwardRef<HTMLDivElement, ChakraMenu.RadioItemGroupProps>(
+  function MenuRadioItemGroup(props, ref) {
+    const { title, children, ...rest } = props;
+    return (
+      <ChakraMenu.RadioItemGroup ref={ref} {...rest}>
+        {title && <ChakraMenu.ItemGroupLabel userSelect="none">{title}</ChakraMenu.ItemGroupLabel>}
+        {children}
+      </ChakraMenu.RadioItemGroup>
+    );
+  },
+);
 export const MenuContextTrigger = ChakraMenu.ContextTrigger;
 export const MenuRoot = ChakraMenu.Root;
 export const MenuSeparator = ChakraMenu.Separator;

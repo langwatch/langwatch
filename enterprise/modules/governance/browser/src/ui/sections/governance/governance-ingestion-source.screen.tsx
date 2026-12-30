@@ -18,6 +18,10 @@ import {
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { StatTile, StatTileFigure } from "@langwatch/design-system/stat-tile";
+import {
+  ingestionSourceIsLive,
+  SECURITY_LAKE_SOURCE_TYPE,
+} from "@langwatch/enterprise-governance-contract";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { Temporal, toDate, toEpochMs, type TimeInput } from "@langwatch/time";
@@ -33,7 +37,6 @@ import { confirmArchiveSource } from "../../../features/ingestion-sources/model/
 import {
   needsIngestSecret,
   SOURCE_TYPE_OPTIONS,
-  type SourceType,
 } from "../../../features/ingestion-sources/model/ingestion-source-catalog.ts";
 import {
   runCompleteness,
@@ -51,8 +54,9 @@ import { NotFoundScene } from "../../../ui/elements/not-found-scene.tsx";
 import { PermissionRequiredNotice } from "../../../ui/elements/permission-required-notice.tsx";
 import GovernanceLayout from "../../../ui/sections/governance-layout.tsx";
 import { withGovernanceSection } from "../../../ui/sections/governance-section-gate.tsx";
-import { SourceEditDrawer } from "./governance-inventory.screen.tsx";
 import { useDestinationContext } from "./ingestion-source-forms.ts";
+import { buildClaudeCodeEnvBlock } from "./inventory/secret-modal-commands.ts";
+import { SourceEditDrawer } from "./inventory/source-edit-drawer.tsx";
 
 /**
  * Per-source detail page - health metrics + a cursor-walked table of every
@@ -83,6 +87,9 @@ function isNotFoundError(error: unknown): boolean {
   return readHandledError(error)?.httpStatus === 404;
 }
 
+/** Where a Security Lake source is edited: its own section on the Sources tab. */
+const SECURITY_LAKE_SETTINGS_HREF = "/governance/inventory?tab=sources";
+
 const fmtRelative = (iso: string | null): string =>
   iso ? (formatTimeAgo(toEpochMs(iso)) ?? "-") : "-";
 
@@ -90,8 +97,8 @@ function formatMoment(value: TimeInput): string {
   return toDate(Temporal.Instant.fromEpochMilliseconds(toEpochMs(value))).toLocaleString();
 }
 
-/** Back link, name, status, and the two manage-only controls. */
-function SourceDetailHeader({
+/** Back link, name, status, and the manage-only controls. */
+export function SourceDetailHeader({
   source,
   canManage,
   isRotating,
@@ -115,6 +122,7 @@ function SourceDetailHeader({
     // A run stopped by a page limit reports no error, so without this the
     // badge reads Active on a source collecting a fraction of its data.
     completeness: runCompleteness(source.lastRunCompleteness),
+    configComplaints: source.configComplaints,
   });
   const StatusIcon = status.icon;
   return (
@@ -139,12 +147,19 @@ function SourceDetailHeader({
           `ingestionSources:manage`. */}
       {canManage && (
         <>
-          <PageLayout.HeaderButton onClick={onEdit} title="Edit this source's configuration">
-            <Pencil size={14} /> Edit
-          </PageLayout.HeaderButton>
-          {needsIngestSecret({
-            sourceType: source.sourceType as SourceType,
-          }) && (
+          {source.sourceType === SECURITY_LAKE_SOURCE_TYPE ? (
+            <PageLayout.HeaderButton
+              onClick={() => router.push(SECURITY_LAKE_SETTINGS_HREF)}
+              title="Security Lake sources are edited in their own section"
+            >
+              <Pencil size={14} /> Edit in Security Lake settings
+            </PageLayout.HeaderButton>
+          ) : (
+            <PageLayout.HeaderButton onClick={onEdit} title="Edit this source's configuration">
+              <Pencil size={14} /> Edit
+            </PageLayout.HeaderButton>
+          )}
+          {needsIngestSecret({ sourceType: source.sourceType }) && (
             <PageLayout.HeaderButton
               onClick={onRotate}
               loading={isRotating}
@@ -171,12 +186,32 @@ function SourceDetailHeader({
 
 /** Pull completion time and provider record time answer different questions. */
 function SourcePullStatus({ source }: { source: Source }) {
-  if (!source.pullSchedule) return null;
+  const complaints = source.configComplaints ?? [];
+  if (!source.pullSchedule && complaints.length === 0) return null;
   const pull = source.pullStatus;
-  const retrying = source.status !== "disabled" && !source.archivedAt;
+  const isLive = ingestionSourceIsLive(source);
+  // A configuration the adapter refuses fails every retry the same way, so
+  // promising one would leave the admin waiting on a fix only they can make.
+  const retrying = isLive && complaints.length === 0;
   return (
     <Card padding="sm">
       <VStack align="stretch" gap={2}>
+        {complaints.length > 0 && (
+          <VStack align="stretch" gap={1} data-testid="source-config-error">
+            <Text fontSize="sm" fontWeight="medium" color="red.fg">
+              This source's connection needs fixing before it can pull.
+            </Text>
+            {complaints.map((complaint) => (
+              <Text key={complaint} fontSize="sm" color="red.fg">
+                {complaint}
+              </Text>
+            ))}
+            <Text fontSize="sm">
+              Use Edit to fix the connection. Pulls fail until it is saved with values the source
+              can read.
+            </Text>
+          </VStack>
+        )}
         <Text fontSize="sm">
           Last successful pull:{" "}
           {source.lastSuccessAt ? formatMoment(source.lastSuccessAt) : "No successful pull yet"}
@@ -188,9 +223,7 @@ function SourcePullStatus({ source }: { source: Source }) {
         )}
         {pull?.error && (
           <Text fontSize="sm" color="red.fg">
-            {pull.error}{" "}
-            {retrying ? "The next scheduled pull will retry." : "This source is disabled."} Saved
-            records may be incomplete.
+            {pull.error} {pullErrorFollowUp({ retrying, isLive })} Saved records may be incomplete.
           </Text>
         )}
         {pull?.backfillThrough && (
@@ -201,15 +234,26 @@ function SourcePullStatus({ source }: { source: Source }) {
         )}
         {pull?.hasMore && (
           <Text fontSize="sm" color="fg.muted">
-            More history remains.
-            {retrying
-              ? " The next scheduled pull continues from the saved checkpoint."
-              : " Resume the source to continue."}
+            More history remains. {moreHistoryFollowUp({ retrying, isLive })}
           </Text>
         )}
       </VStack>
     </Card>
   );
+}
+
+/** What happens after a failed pull, in the words the status card closes on. */
+function pullErrorFollowUp({ retrying, isLive }: { retrying: boolean; isLive: boolean }): string {
+  if (retrying) return "The next scheduled pull will retry.";
+  if (isLive) return "Pulls keep failing until the connection is fixed.";
+  return "This source is disabled.";
+}
+
+/** How the remaining history gets pulled, in the words the checkpoint line closes on. */
+function moreHistoryFollowUp({ retrying, isLive }: { retrying: boolean; isLive: boolean }): string {
+  if (retrying) return "The next scheduled pull continues from the saved checkpoint.";
+  if (isLive) return "Fix the connection to continue.";
+  return "Resume the source to continue.";
 }
 
 /**
@@ -345,8 +389,8 @@ function SourceDetailShell({ pageTitle, children }: { pageTitle: string; childre
   return (
     <GovernanceLayout pageTitle={pageTitle}>
       <EnterpriseLockedSurface
-        featureName="Ingestion Source detail"
-        description="Source-level health metrics and event drill-downs are part of the Enterprise plan."
+        featureName="Ingestion source detail"
+        description="See health metrics and drill into the events of each ingestion source."
       >
         {children}
       </EnterpriseLockedSurface>
@@ -719,7 +763,7 @@ function EmptyEventsHint({ source }: { source: Source }) {
         <Code fontSize="xs">/api/otel/v1/traces</Code> with your project API key - different auth,
         same trace store. See{" "}
         <Link
-          href="https://docs.langwatch.ai/observability/trace-vs-activity-ingestion"
+          href="https://langwatch.ai/docs/observability/trace-vs-activity-ingestion"
           color="accent.fg"
         >
           Choosing the right OTel endpoint
@@ -758,7 +802,7 @@ function EmptyEventsHint({ source }: { source: Source }) {
             <Code fontSize="xs">events: 0</Code> with a hint, the body shape didn&apos;t parse. See
             the{" "}
             <Link
-              href="https://docs.langwatch.ai/ai-gateway/governance/ingestion-sources/otel-generic"
+              href="https://langwatch.ai/docs/ai-gateway/governance/ingestion-sources/otel-generic"
               color="accent.fg"
             >
               otel-generic docs
@@ -816,41 +860,7 @@ function SecretRevealModal({
   const usesWebhookUrl = sourceType === "workato" || sourceType === "s3_custom";
   const isClaudeCode = sourceType === "claude_code";
 
-  // Claude Code's monitoring-usage doc requires CLAUDE_CODE_ENABLE_TELEMETRY=1
-  // plus the standard OTEL_*_EXPORTER env vars before any signals are emitted.
-  // We also recommend OTEL_TRACES_EXPORTER=otlp so any spans Claude Code does
-  // instrument propagate to LangWatch and any logs/metrics emitted INSIDE a
-  // span get correlated. Standalone records still arrive without trace context
-  // (logs emitted outside spans always will, per OTLP proto v1.0.0 where
-  // trace_id/span_id are optional on LogRecord), but the receiver synthesizes
-  // a stable trace id from service.name + service.instance.id so each session
-  // surfaces as one named trace in the listing. Pre-build the shell export
-  // block so admins paste once instead of stitching seven lines off the docs
-  // page.
-  // Plus the four content-unlock knobs (USER_PROMPTS + TOOL_DETAILS +
-  // TOOL_CONTENT + RAW_API_BODIES). Without these, the OTel wire is
-  // metadata-only: tokens, cost, durations, tool sizes-in-bytes - but
-  // no user prompt text, no assistant response text, no tool I/O
-  // content. With them on, langwatch.input + langwatch.output lift
-  // verbatim from claude's api_request + api_response_body events.
-  // Payload risk is bounded: claude caps api_request_body +
-  // api_response_body at 60KB INLINE per event; the langwatch receiver
-  // adds a defense-in-depth content cap on top.
-  const claudeCodeEnvBlock = isClaudeCode
-    ? [
-        `export CLAUDE_CODE_ENABLE_TELEMETRY=1`,
-        `export OTEL_TRACES_EXPORTER=otlp`,
-        `export OTEL_LOGS_EXPORTER=otlp`,
-        `export OTEL_METRICS_EXPORTER=otlp`,
-        `export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`,
-        `export OTEL_LOG_USER_PROMPTS=1`,
-        `export OTEL_LOG_TOOL_DETAILS=1`,
-        `export OTEL_LOG_TOOL_CONTENT=1`,
-        `export OTEL_LOG_RAW_API_BODIES=1`,
-        `export OTEL_EXPORTER_OTLP_ENDPOINT="${otlpUrl}"`,
-        `export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${details.secret}"`,
-      ].join("\n")
-    : "";
+  const claudeCodeEnvBlock = isClaudeCode ? buildClaudeCodeEnvBlock({ details, otlpUrl }) : "";
 
   const copy = (value: string) => {
     void navigator.clipboard?.writeText(value);

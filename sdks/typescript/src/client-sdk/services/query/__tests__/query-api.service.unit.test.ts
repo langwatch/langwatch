@@ -19,6 +19,26 @@ const scanCeilingBody = {
   },
 };
 
+/** A read of a whole-history view with no usable lower bound, refused by the required window. */
+const timeRangeRequiredViolation = {
+  code: "TIME_RANGE_REQUIRED",
+  clause: "filter",
+  message:
+    "traces reads its whole history unless the SELECT that reads it bounds OccurredAt below.",
+  hint: "Add a lower bound on traces.OccurredAt: WHERE OccurredAt >= now() - INTERVAL 7 DAY.",
+  view: "traces",
+  timeColumn: "OccurredAt",
+};
+const timeRangeRequiredBody = {
+  error: {
+    type: "bad_request",
+    code: "lwql_not_permitted",
+    message: "The submitted SQL is not permitted by the LangWatchQL analytics policy.",
+    meta: { violations: [timeRangeRequiredViolation] },
+    trace_id: "0af7651916cd43dd8448eb211c80319c",
+  },
+};
+
 /** The 401/403 shape, which is the same envelope at the same level. */
 const unauthorizedBody = {
   error: {
@@ -155,6 +175,54 @@ describe("given a QueryApiService", () => {
       expect((thrown as Error).message).toContain(
         "This query would scan more data than this key allows.",
       );
+    });
+  });
+
+  describe("when the required time window refuses the statement", () => {
+    it("surfaces lwql_not_permitted with the TIME_RANGE_REQUIRED violation in its meta", async () => {
+      const service = serviceWith({
+        error: timeRangeRequiredBody,
+        response: new Response(null, { status: 400 }),
+      });
+
+      const thrown = await service.query({ sql: "SELECT count() FROM traces" }).then(
+        () => {
+          throw new Error("expected query to reject");
+        },
+        (error: unknown) => error,
+      );
+
+      expect(isLangWatchHandledError(thrown)).toBe(true);
+      expect(thrown).toMatchObject({
+        code: "lwql_not_permitted",
+        httpStatus: 400,
+        meta: { violations: [timeRangeRequiredViolation] },
+      });
+    });
+  });
+
+  describe("when an unbounded read answers with UNBOUNDED_TIME_RANGE", () => {
+    it("returns the diagnostic with the view and time column it names", async () => {
+      const diagnostic = {
+        code: "UNBOUNDED_TIME_RANGE" as const,
+        message: "traces was read with no condition on OccurredAt.",
+        meta: { view: "traces", timeColumn: "OccurredAt" },
+      };
+      const service = serviceWith({
+        data: {
+          columns: [],
+          rows: [],
+          statistics: { elapsedMs: 1, rowsRead: 0, bytesRead: 0, rowsReturned: 0 },
+          followsTimeWindow: false,
+          followsGranularity: false,
+          diagnostics: [diagnostic],
+        },
+        response: new Response(null, { status: 200 }),
+      });
+
+      const result = await service.query({ sql: "SELECT count() FROM traces" });
+
+      expect(result.diagnostics).toEqual([diagnostic]);
     });
   });
 

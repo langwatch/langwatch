@@ -6,8 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/langwatch/langwatch/pkg/customertracebridge"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -22,8 +20,8 @@ type SpendAdmission struct {
 	ProjectID        string
 	VirtualKeyID     string
 	EndUserID        string
-	// TraceID joins the spend record to the request's trace without
-	// depending on the span pipeline having delivered it.
+	// TraceID joins the spend record to the request's trace. It is empty while
+	// that trace is not known: the outcome then states it.
 	TraceID      string
 	Model        string
 	RequestType  string
@@ -46,7 +44,8 @@ type SpendError struct {
 // to remember every admission until its outcome arrives, which cost one
 // durable row per request in a table with no retention. The two can never
 // disagree, because the outcome copies the value the admission was built
-// from rather than re-deriving it.
+// from rather than re-deriving it. The trace is the exception: its span opens
+// after the admission, so the outcome names the one the request landed in.
 type SpendAttribution struct {
 	OrganizationID string
 	VirtualKeyID   string
@@ -102,13 +101,22 @@ func Spend(emit SpendEmitter) Interceptor {
 				}
 				start := time.Now()
 				admission := admissionFor(ctx, call, start)
-				emit.AdmitSpend(admission)
+				// No outcome follows a session mint here, so its admission waits
+				// the milliseconds until the trace it opened is known.
+				isDeferred := deferredOutcome(call.Request.Type)
+				if !isDeferred {
+					emit.AdmitSpend(admission)
+				}
 				resp, err := next(ctx, call)
+				admission.TraceID = requestTraceID(ctx, call)
+				if isDeferred {
+					emit.AdmitSpend(admission)
+				}
 				if err != nil {
 					emit.FailSpend(outcomeFor(outcomeInput{call: call, start: start, err: classifySpendError(err), admission: admission}))
 					return nil, err
 				}
-				if deferredOutcome(call.Request.Type) {
+				if isDeferred {
 					return resp, nil
 				}
 				emit.ConfirmSpend(outcomeFor(outcomeInput{call: call, start: start, usage: resp.Usage, admission: admission}))
@@ -124,6 +132,7 @@ func Spend(emit SpendEmitter) Interceptor {
 				admission := admissionFor(ctx, call, start)
 				emit.AdmitSpend(admission)
 				iter, err := next(ctx, call)
+				admission.TraceID = requestTraceID(ctx, call)
 				if err != nil {
 					emit.FailSpend(outcomeFor(outcomeInput{call: call, start: start, err: classifySpendError(err), admission: admission}))
 					return nil, err
@@ -166,24 +175,17 @@ func deferredOutcome(t domain.RequestType) bool {
 	return t == domain.RequestTypeRealtimeSession
 }
 
-// traceIDFrom returns the trace this spend record joins to, or empty when
-// there is none: an all-zeros id must never masquerade as a join key.
-//
-// The customer-facing trace comes first. That is the trace the request lands
-// in for the project, so it is the one that matches the trace surface; the
-// ambient span belongs to the gateway's internal instrumentation and names a
-// different trace whenever the caller sent no traceparent of its own. The
-// ambient span is still the fallback, so a request outside the bridge keeps
-// the join it had.
-func traceIDFrom(ctx context.Context) string {
-	if id := customertracebridge.CustomerTraceID(ctx); id != "" {
-		return id
+// requestTraceID returns the trace the request lands in for the project, or
+// empty when there is none. The trace interceptor records it once it opens the
+// span; before that, and for a request refused before it, only a caller that
+// sent its own traceparent has a trace. The ambient span is never read: it is
+// the gateway's own, in a trace the project cannot open.
+func requestTraceID(ctx context.Context, call *Call) string {
+	traceparent := call.Meta.CustomerTraceparent()
+	if traceparent == "" {
+		traceparent = customertracebridge.TraceParent(ctx)
 	}
-	sc := trace.SpanFromContext(ctx).SpanContext()
-	if !sc.HasTraceID() {
-		return ""
-	}
-	return sc.TraceID().String()
+	return customertracebridge.TraceIDOf(traceparent)
 }
 
 func admissionFor(ctx context.Context, call *Call, at time.Time) SpendAdmission {
@@ -194,7 +196,7 @@ func admissionFor(ctx context.Context, call *Call, at time.Time) SpendAdmission 
 		ProjectID:        call.Bundle.ProjectID,
 		VirtualKeyID:     call.Bundle.VirtualKeyID,
 		EndUserID:        ResolveEndUser(ctx, call),
-		TraceID:          traceIDFrom(ctx),
+		TraceID:          requestTraceID(ctx, call),
 		Model:            call.Request.Model,
 		RequestType:      string(call.Request.Type),
 		Labels:           call.Bundle.Config.VKTags,
@@ -221,8 +223,13 @@ func ResolveEndUser(ctx context.Context, call *Call) string {
 			return ""
 		}
 		return customertracebridge.EndUserIDFromBody(call.Request.Body)
+	case domain.RequestTypeDecisions:
+		if err := call.MaterializeBody(); err != nil {
+			return ""
+		}
+		return customertracebridge.DecisionsEndUserIDFromBody(call.Request.Body)
 	case domain.RequestTypePassthrough, domain.RequestTypeTranscription,
-		domain.RequestTypeRealtimeSession:
+		domain.RequestTypeRealtimeSession, domain.RequestTypeSystemOne:
 		// Passthrough carries a provider-native body shape, transcription is
 		// multipart form, not JSON, and a session mint declares a socket
 		// rather than a completion: none exposes the OpenAI `user` field
@@ -267,7 +274,7 @@ func outcomeFor(in outcomeInput) SpendOutcome {
 }
 
 // attributionOf lifts the billing attribution out of an admission, so the
-// outcome states exactly what the admission stated.
+// outcome states what the admission stated.
 func attributionOf(a SpendAdmission) SpendAttribution {
 	return SpendAttribution{
 		OrganizationID: a.OrganizationID,

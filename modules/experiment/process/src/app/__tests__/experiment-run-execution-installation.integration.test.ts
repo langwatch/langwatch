@@ -13,6 +13,7 @@ import {
   COMPARISON_EVALUATOR_TYPE,
   type EvaluationV3Event,
   type EvaluatorConfig,
+  type ExecutionScope,
   ExperimentRunLoopUnavailableError,
   ExperimentRunNotFoundError,
   type PersistedEvaluationsV3State,
@@ -340,6 +341,134 @@ describe.skipIf(!connection)("given a saved workbench with one row and one promp
       },
     );
   });
+
+  /** @scenario "A run started with no browser keeps to the columns and rows Langy named" */
+  it("runs only the named column's named rows", async () => {
+    await withPair(
+      { answer: async ({ nodeId }) => succeeds(nodeId, { output: "4" }) },
+      async (pair) => {
+        const questions = ["What is 1 + 3?", "What is 2 + 2?", "What is 3 + 1?"];
+        const created = await pair.api.createEvaluationsV3(
+          {
+            projectId: ids.project,
+            state: {
+              ...savedState,
+              name: "Scoped installation run",
+              datasets: [
+                {
+                  id: "dataset_1",
+                  name: "Inline",
+                  type: "inline",
+                  columns,
+                  inline: { columns, records: { question: questions } },
+                },
+              ],
+              targets: [promptTarget("target_a"), promptTarget("target_b")],
+            },
+          },
+          { kind: "user", id: person.id },
+        );
+
+        const answer = await pair.api.startSavedRun({
+          projectId: ids.project,
+          projectSlug: "installation",
+          slug: created.slug,
+          body: "",
+          scope: { type: "target-rows", targetIds: ["target_b"], rowIndices: [0, 2] },
+          acceptsEvents: false,
+          credential: { kind: "apiKey", userId: person.id },
+        });
+        if (answer.kind !== "started") throw new Error("the saved run did not answer started");
+
+        expect(answer.total).toBe(2);
+        const settled = await settledStatus(pair, answer.runId);
+        expect(settled).toMatchObject({ status: "completed", progress: 2, total: 2 });
+        expect(pair.engine.dispatched.map((dispatch) => dispatch.nodeId)).toEqual([
+          "target_b",
+          "target_b",
+        ]);
+      },
+    );
+  });
+
+  /** @scenario "A run started with no browser refuses a column or row that is not there" */
+  it.each<[ExecutionScope, RegExp]>([
+    [{ type: "target", targetId: "target_gone" }, /no column target_gone/],
+    [{ type: "rows", rowIndices: [0, 7] }, /no row 7/],
+  ])("refuses %o and dispatches nothing", async (scope, reason) => {
+    await withPair({ answer: answersEveryNode }, async (pair) => {
+      const created = await pair.api.createEvaluationsV3(
+        { projectId: ids.project, state: { ...savedState, name: "Unknown scope run" } },
+        { kind: "user", id: person.id },
+      );
+
+      await expect(
+        pair.api.startSavedRun({
+          projectId: ids.project,
+          projectSlug: "installation",
+          slug: created.slug,
+          body: "",
+          scope,
+          acceptsEvents: false,
+          credential: { kind: "apiKey", userId: person.id },
+        }),
+      ).rejects.toMatchObject({ httpStatus: 400, message: expect.stringMatching(reason) });
+      expect(pair.engine.dispatched).toEqual([]);
+    });
+  });
+
+  /** @scenario "A run started with no browser reads or runs the column a comparison needs" */
+  it("reuses the other column's saved output and runs only the row without one", async () => {
+    await withPair({ answer: answersEveryNode }, async (pair) => {
+      const created = await pair.api.createEvaluationsV3(
+        {
+          projectId: ids.project,
+          state: {
+            ...savedState,
+            name: "Compared installation run",
+            datasets: [
+              {
+                id: "dataset_1",
+                name: "Inline",
+                type: "inline",
+                columns,
+                inline: { columns, records: { question: ["first", "second"] } },
+              },
+            ],
+            targets: [promptTarget("target_a"), promptTarget("target_b")],
+            evaluators: [judge(["target_a", "target_b"])],
+            results: {
+              targetOutputs: { target_a: ["the saved answer"] },
+              targetMetadata: {},
+              evaluatorResults: {},
+              errors: {},
+            },
+          },
+        },
+        { kind: "user", id: person.id },
+      );
+
+      const answer = await pair.api.startSavedRun({
+        projectId: ids.project,
+        projectSlug: "installation",
+        slug: created.slug,
+        body: "",
+        scope: { type: "target-rows", targetIds: ["target_b"] },
+        acceptsEvents: false,
+        credential: { kind: "apiKey", userId: person.id },
+      });
+      if (answer.kind !== "started") throw new Error("the saved run did not answer started");
+
+      expect(await settledStatus(pair, answer.runId)).toMatchObject({ status: "completed" });
+      const { dispatched } = pair.engine;
+      const reruns = dispatched.filter(({ nodeId }) => nodeId === "target_a");
+      expect(reruns).toHaveLength(1);
+      expect(asks(reruns[0]!, "second")).toBe(true);
+      const judged = dispatched.filter(({ nodeId }) => nodeId.endsWith("judge"));
+      expect(judged).toHaveLength(2);
+      expect(judged.filter((dispatch) => asks(dispatch, "the saved answer"))).toHaveLength(1);
+    });
+  });
 });
 
 describe.skipIf(!connection)("given a committed workflow", () => {
@@ -505,6 +634,45 @@ describe.skipIf(!connection)("given a run of six cells started with a concurrenc
           type: "done",
           summary: { totalCells: 6, completedCells: 6, failedCells: 0 },
         });
+      },
+    );
+  });
+});
+
+describe.skipIf(!connection)("given a run of six cells started with a concurrency of one", () => {
+  /** @scenario "A sequential run executes one cell at a time in row order" */
+  it("starts each cell only after the one before it ended, row by row", async () => {
+    const log: string[] = [];
+    await withPair(
+      {
+        answer: async (dispatch) => {
+          const row = ["one", "two", "three"].find((question) => asks(dispatch, question));
+          log.push(`start ${row} ${dispatch.nodeId}`);
+          await pause(20);
+          log.push(`end ${row} ${dispatch.nodeId}`);
+          return answersEveryNode(dispatch);
+        },
+      },
+      async ({ api, engine }) => {
+        const answer = await api.executeWorkbenchRun(
+          execution({
+            questions: ["one", "two", "three"],
+            targets: [promptTarget("target_a"), promptTarget("target_b")],
+            concurrency: 1,
+          }),
+          person,
+        );
+        await collect(answer.events).ended;
+
+        expect(engine.maxInFlight).toBe(1);
+        expect(log).toEqual(
+          ["one", "two", "three"].flatMap((row) =>
+            ["target_a", "target_b"].flatMap((target) => [
+              `start ${row} ${target}`,
+              `end ${row} ${target}`,
+            ]),
+          ),
+        );
       },
     );
   });

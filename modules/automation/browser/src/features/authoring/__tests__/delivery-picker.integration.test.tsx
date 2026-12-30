@@ -91,6 +91,16 @@ describe("DeliveryPicker", () => {
     });
   });
 
+  describe("given a trace automation's actions", () => {
+    /** @scenario "The automation drawer does not offer Add a label" */
+    it("offers no Add a label card, which this drawer cannot save", () => {
+      renderPicker({ source: "trace" });
+
+      expect(screen.getByRole("button", { name: /add to dataset/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /add a label/i })).not.toBeInTheDocument();
+    });
+  });
+
   describe("given a report draft", () => {
     /** @scenario "Report delivery options describe sending on a schedule" */
     it("describes Slack as posting the report on its schedule", () => {

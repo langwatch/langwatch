@@ -35,8 +35,9 @@ const row = {
   Details: "details",
   Error: null,
   Inputs: '{"query":"hello"}',
-  ScheduledAt: "1700000000000",
-  StartedAt: "1700000000100",
+  EvaluatorVersion: 3,
+  ScheduledAtMs: "1700000000000",
+  StartedAtMs: "1700000000100",
   CompletedAt: null,
 };
 
@@ -104,6 +105,7 @@ describe("the runs on a batch of traces", () => {
         details: "details",
         error: null,
         inputs: { query: "hello" },
+        evaluatorVersion: 3,
         timestamps: { scheduledAt: 1700000000000, startedAt: 1700000000100, completedAt: null },
       },
     ]);

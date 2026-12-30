@@ -20,15 +20,15 @@ export function MetricsSummary({ results, durationInMs }: MetricsSummaryProps) {
   const duration = durationInMs ? (durationInMs / 1000).toFixed(2) : "0.00";
 
   return (
-    <VStack align="start" gap={1} mb={3}>
+    <VStack align="start" gap={1}>
       <HStack>
-        <Text color="fg">Success Criteria:</Text>
+        <Text color={CONSOLE_COLORS.keyText}>Success Criteria:</Text>
         <Text color={metCount > 0 ? CONSOLE_COLORS.successColor : CONSOLE_COLORS.failureColor}>
           {metCount}/{totalCriteria}
         </Text>
       </HStack>
       <HStack>
-        <Text color="fg">Success Rate:</Text>
+        <Text color={CONSOLE_COLORS.keyText}>Success Rate:</Text>
         <Text
           color={
             parseFloat(successRate) > 50 ? CONSOLE_COLORS.successColor : CONSOLE_COLORS.failureColor
@@ -38,7 +38,7 @@ export function MetricsSummary({ results, durationInMs }: MetricsSummaryProps) {
         </Text>
       </HStack>
       <HStack>
-        <Text color="fg">Duration:</Text>
+        <Text color={CONSOLE_COLORS.keyText}>Duration:</Text>
         <Text color={CONSOLE_COLORS.consoleText}>{duration}s</Text>
       </HStack>
     </VStack>

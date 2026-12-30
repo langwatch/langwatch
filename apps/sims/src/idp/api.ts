@@ -73,6 +73,15 @@ export const signingSchema = z.object({
 });
 export type Signing = z.infer<typeof signingSchema>;
 
+/** Sign in with Claude's cases: app in testing, unverified addresses, Enterprise-managed people. */
+export const claudeSchema = z.object({
+  testing: z.boolean(),
+  testUsers: listOf(z.string()),
+  unverified: listOf(z.string()),
+  enterprise: listOf(z.string()),
+});
+export type ClaudeSettings = z.infer<typeof claudeSchema>;
+
 export const tenantSchema = z.object({
   id: z.number(),
   domain: z.string(),
@@ -93,6 +102,7 @@ export const tenantSchema = z.object({
   lastProvisioning: outcomeSchema.nullable(),
   scale: scaleSchema,
   signing: signingSchema.optional(),
+  claude: claudeSchema.optional(),
 });
 export type TenantView = z.infer<typeof tenantSchema>;
 
@@ -103,7 +113,15 @@ export const signInSchema = z.object({
   tenantId: z.number(),
   domain: z.string(),
   refusal: refusalSchema.nullable(),
-  users: listOf(z.object({ name: z.string(), email: z.string(), href: z.string() })),
+  users: listOf(
+    z.object({
+      name: z.string(),
+      email: z.string(),
+      href: z.string(),
+      /** What the provider will do with this person, when that is not simply "sign in". */
+      note: z.string().optional(),
+    }),
+  ),
   /** The social provider being played; absent for the tenant's own OIDC. */
   provider: z.string().optional(),
   /** Declines the sign-in: the client gets access_denied back. */

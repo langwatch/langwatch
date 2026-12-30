@@ -41,10 +41,10 @@ Feature: Workspace switcher
     Then no "My Workspace" row shows under that organization
 
   @integration
-  Scenario: With a single governance organization, My Workspace links to /me
+  Scenario: With a single governance organization, My Workspace links to /coding-agents
     Given exactly one organization I belong to enables governance
     When I click "My Workspace"
-    Then the browser opens "/me"
+    Then the browser opens "/coding-agents"
 
   @integration
   Scenario: A single governance organization still shows its name with My Workspace nested under it
@@ -127,6 +127,33 @@ Feature: Workspace switcher
     Then the chosen organization becomes the current organization
     And the browser opens "/settings"
 
+  @integration
+  Scenario: Switching organization deep inside settings stays on the same settings page
+    Given I belong to more than one organization
+    And I open "/settings/members"
+    When I pick another organization from the switcher
+    Then the browser opens "/settings/members"
+
+  @integration
+  Scenario: Switching organization on a settings page that names a team leaves that page
+    Given I belong to more than one organization
+    And I open the settings page of one of my teams
+    When I pick another organization from the switcher
+    Then the browser opens that organization's project home
+
+  @integration
+  Scenario: Switching organization forgets the team as well as the project
+    Given I belong to more than one organization
+    When I pick another organization from the switcher
+    Then the remembered team is cleared
+    And the remembered project is cleared
+
+  @integration
+  Scenario: The switcher offers no organization until the product gates answer
+    Given I belong to more than one organization
+    And the product gates for the other organizations have not answered yet
+    Then the switcher does not take a choice yet
+
   # -------------------------------------------------------------------------
   # Project switching (buildProjectSwitchHref)
   # -------------------------------------------------------------------------
@@ -143,6 +170,14 @@ Feature: Workspace switcher
     When I pick another project from the switcher
     Then the browser opens the target project's home
     And the extra segments are dropped
+
+  @unit
+  Scenario: Picking a project from a From LangWatch board opens the same board
+    Given I am on a From LangWatch board of a project
+    When I pick another project from the switcher
+    Then the browser opens the same board on the target project
+    And it does so even when the first project's slug equals the board's id
+    # Its id names a catalogue template every project has, unlike a stored board's id.
 
   @unit
   Scenario: Picking a project from a non-project route falls back to project root

@@ -21,6 +21,9 @@ if TYPE_CHECKING:
     from ..models.get_api_gateway_v1_virtual_keys_response_200_data_item_metadata import (
         GetApiGatewayV1VirtualKeysResponse200DataItemMetadata,
     )
+    from ..models.get_api_gateway_v1_virtual_keys_response_200_data_item_provider_credential_type_0 import (
+        GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0,
+    )
     from ..models.get_api_gateway_v1_virtual_keys_response_200_data_item_scopes_item import (
         GetApiGatewayV1VirtualKeysResponse200DataItemScopesItem,
     )
@@ -51,6 +54,7 @@ class GetApiGatewayV1VirtualKeysResponse200DataItem:
         routing_policy_id (None | str):
         routing_mode (GetApiGatewayV1VirtualKeysResponse200DataItemRoutingMode):
         config (Any):
+        provider_credential (GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0 | None):
         revision (str):
         created_at (datetime.datetime):
         updated_at (datetime.datetime):
@@ -76,6 +80,7 @@ class GetApiGatewayV1VirtualKeysResponse200DataItem:
     routing_policy_id: None | str
     routing_mode: GetApiGatewayV1VirtualKeysResponse200DataItemRoutingMode
     config: Any
+    provider_credential: GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0 | None
     revision: str
     created_at: datetime.datetime
     updated_at: datetime.datetime
@@ -84,6 +89,10 @@ class GetApiGatewayV1VirtualKeysResponse200DataItem:
     expires_at: datetime.datetime | None
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.get_api_gateway_v1_virtual_keys_response_200_data_item_provider_credential_type_0 import (
+            GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0,
+        )
+
         id = self.id
 
         organization_id = self.organization_id
@@ -123,6 +132,12 @@ class GetApiGatewayV1VirtualKeysResponse200DataItem:
         routing_mode = self.routing_mode.value
 
         config = self.config
+
+        provider_credential: dict[str, Any] | None
+        if isinstance(self.provider_credential, GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0):
+            provider_credential = self.provider_credential.to_dict()
+        else:
+            provider_credential = self.provider_credential
 
         revision = self.revision
 
@@ -168,6 +183,7 @@ class GetApiGatewayV1VirtualKeysResponse200DataItem:
                 "routing_policy_id": routing_policy_id,
                 "routing_mode": routing_mode,
                 "config": config,
+                "provider_credential": provider_credential,
                 "revision": revision,
                 "created_at": created_at,
                 "updated_at": updated_at,
@@ -183,6 +199,9 @@ class GetApiGatewayV1VirtualKeysResponse200DataItem:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.get_api_gateway_v1_virtual_keys_response_200_data_item_metadata import (
             GetApiGatewayV1VirtualKeysResponse200DataItemMetadata,
+        )
+        from ..models.get_api_gateway_v1_virtual_keys_response_200_data_item_provider_credential_type_0 import (
+            GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0,
         )
         from ..models.get_api_gateway_v1_virtual_keys_response_200_data_item_scopes_item import (
             GetApiGatewayV1VirtualKeysResponse200DataItemScopesItem,
@@ -250,6 +269,25 @@ class GetApiGatewayV1VirtualKeysResponse200DataItem:
         routing_mode = GetApiGatewayV1VirtualKeysResponse200DataItemRoutingMode(d.pop("routing_mode"))
 
         config = d.pop("config")
+
+        def _parse_provider_credential(
+            data: object,
+        ) -> GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0 | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0 = (
+                    GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0.from_dict(data)
+                )
+
+                return provider_credential_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiGatewayV1VirtualKeysResponse200DataItemProviderCredentialType0 | None, data)
+
+        provider_credential = _parse_provider_credential(d.pop("provider_credential"))
 
         revision = d.pop("revision")
 
@@ -319,6 +357,7 @@ class GetApiGatewayV1VirtualKeysResponse200DataItem:
             routing_policy_id=routing_policy_id,
             routing_mode=routing_mode,
             config=config,
+            provider_credential=provider_credential,
             revision=revision,
             created_at=created_at,
             updated_at=updated_at,

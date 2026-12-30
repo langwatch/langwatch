@@ -17,6 +17,10 @@ import {
   type AggregateRule,
   type AggregateRuleMembers,
   type ProjectApi,
+  type ProjectLegacyKey,
+  type ProjectLegacyKeyStatus,
+  type ProjectLegacyKeyNotice,
+  type ProjectPersonalPrivacy,
 } from "@langwatch/project-contract";
 
 /** A scope a probe is asked at, when the declaration resolved a different one. */
@@ -49,8 +53,20 @@ export interface ProjectBrowserApi {
     projectToArchiveId: string;
     by: Readonly<{ id: string }>;
   }): Promise<{ alreadyArchived: boolean }>;
+  /** Every project in the organisation the caller may manage that still holds a live legacy key. */
+  legacyKeys(input: {
+    organizationId: string;
+    by: Readonly<{ id: string }>;
+  }): Promise<ProjectLegacyKey[]>;
   /** Whether the legacy project key still authenticates; never the key. */
-  getLegacyKeyStatus(input: { projectId: string }): Promise<{ present: boolean }>;
+  getLegacyKeyStatus(input: { projectId: string }): Promise<ProjectLegacyKeyStatus>;
+  /** Whether this reader is the owner told that the project's own old key was refused. */
+  legacyKeyNotice(input: {
+    projectId: string;
+    by: Readonly<{ id: string }>;
+  }): Promise<ProjectLegacyKeyNotice>;
+  /** The owner closes that notice for good; anyone else changes nothing. */
+  closeLegacyKeyNotice(input: { projectId: string; by: Readonly<{ id: string }> }): Promise<void>;
   /** Revokes the legacy project key for good, audited; no key is returned. */
   revokeProjectApiKey(input: { projectId: string; by: Readonly<{ id: string }> }): Promise<void>;
   /** ADR-177: an organisation admin replaces an aggregate's rule; its members answer pending. */
@@ -64,6 +80,13 @@ export interface ProjectBrowserApi {
     organizationId: string;
     by: Readonly<{ id: string }>;
   }): Promise<AggregateMemberCandidate[]>;
+  /** ADR-272: what the screens may say about personal projects, and whether this one is closed. */
+  personalPrivacy(input: {
+    organizationId: string;
+    projectId?: string | undefined;
+    projectSlug?: string | undefined;
+    by: Readonly<{ id: string }>;
+  }): Promise<ProjectPersonalPrivacy>;
 }
 
 export const ProjectBrowserApi = moduleApi<ProjectBrowserApi>()("project");
@@ -76,6 +99,14 @@ export const ProjectBrowserApi = moduleApi<ProjectBrowserApi>()("project");
 const CREATE_RESOLVES_ITS_OWN_TIER =
   "creating INTO a team asks that team for project:create; creating a team alongside asks the organization for organization:manage, and which of the two was asked for is only known once the input is parsed";
 
+/**
+ * The input names an organisation, but the standing asked is each project's
+ * `project:manage`, and which projects hold a live legacy key is only known
+ * once they are read. A team admin who manages some of them keeps their rows.
+ */
+const LEGACY_KEYS_RESOLVE_THEIR_OWN_PROJECTS =
+  "the organisation-wide read asks project:manage of every project it found holding a live legacy key, which is only knowable after the read";
+
 export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, typeof projectTrpc> =
   defineTrpcRouter(ProjectBrowserApi, projectTrpc)
     /**
@@ -84,6 +115,9 @@ export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, type
      * which is what `PersonalWorkspaceBoundaryError` refuses.
      */
     .procedure("create")
+    // Onboarding creates the first project through the app, never through this door (ADR-220).
+    // No review-hold mark: a project spends nothing; its own key is held where used (ADR-223).
+    .createsTenant()
     .serviceAuthorized({
       reason: CREATE_RESOLVES_ITS_OWN_TIER,
       permissions: ["project:create", "organization:manage"],
@@ -121,9 +155,38 @@ export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, type
       return { firstMessage: project ? hasTracesToShow(project) : false };
     })
 
+    /** The organisation-wide nudge: one project's revoke never speaks for another's. */
+    .procedure("legacyKeys")
+    .serviceAuthorized({
+      reason: LEGACY_KEYS_RESOLVE_THEIR_OWN_PROJECTS,
+      permissions: ["project:manage"],
+      enforces: {
+        organizationId:
+          "findLegacyKeys decides project:manage for every project it read and drops the ones refused",
+      },
+    })
+    .handle(({ app, input, actor }) =>
+      app.legacyKeys({ organizationId: input.organizationId, by: actor }),
+    )
+
     .procedure("getLegacyKeyStatus")
     .withPermission("project:manage")
     .handle(({ app, input }) => app.getLegacyKeyStatus({ projectId: input.projectId }))
+
+    /** Read to anyone who views the project; the service answers due to its owner alone. */
+    .procedure("legacyKeyNotice")
+    .withPermission("project:view")
+    .handle(({ app, input, actor }) =>
+      app.legacyKeyNotice({ projectId: input.projectId, by: actor }),
+    )
+
+    .procedure("closeLegacyKeyNotice")
+    .withPermission("project:view")
+    .handle(async ({ app, input, actor }) => {
+      await app.closeLegacyKeyNotice({ projectId: input.projectId, by: actor });
+
+      return { closed: true as const };
+    })
 
     .procedure("revokeProjectApiKey")
     .withPermission("project:manage")
@@ -196,6 +259,18 @@ export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, type
     .withPermission("organization:manage")
     .handle(({ app, input, actor }) =>
       app.aggregateMemberCandidates({ organizationId: input.organizationId, by: actor }),
+    )
+
+    /** Asked of the organisation: a project closed to the reader could not be asked of itself. */
+    .procedure("personalPrivacy")
+    .withPermission("organization:view")
+    .handle(({ app, input, actor }) =>
+      app.personalPrivacy({
+        organizationId: input.organizationId,
+        projectId: input.projectId,
+        projectSlug: input.projectSlug,
+        by: actor,
+      }),
     )
     .build();
 

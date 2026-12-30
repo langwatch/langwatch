@@ -161,3 +161,187 @@ Feature: Stripe webhook handling grants and removes plans correctly
     Given the Stripe delivery channel over the provider and over its memory twin, each holding a signing secret
     When a delivery signed with that secret, one signed with another secret and one where no secret is held arrive
     Then each tier answers the first with its event and refuses the other two
+
+  # Moving a legacy tiered organization to Growth seats activates the new subscription and must
+  # cancel the old one. Every message that shows the Growth subscription active stops the old
+  # plan, so the order Stripe delivers them in cannot leave the organization paying for both.
+
+  @unit @regression
+  Scenario: An upgrade's checkout, subscription-active and payment messages arrive together in any order and the old plan stops
+    Given an organization on a tiered plan that pays for Growth seats
+    When Stripe's checkout-completed, subscription-active and payment-succeeded messages arrive at the same moment, in each of the six orders
+    Then the old tiered subscription is cancelled at Stripe once, with proration, and in our records
+    And the organization is moved to seat pricing
+    And the Growth subscription is active
+
+  @unit @regression
+  Scenario: An organization already billed for both plans is healed by its next Growth payment
+    Given an organization whose Growth seat subscription is active
+    And whose old tiered subscription is still active
+    When its next Growth invoice is paid
+    Then the old tiered subscription is cancelled at Stripe and in our records
+    And the organization is moved to seat pricing
+
+  @unit @regression
+  Scenario: Stripe refusing to cancel the old plan fails the delivery so Stripe sends it again
+    Given an organization upgrading from a tiered plan to Growth seats
+    And Stripe refuses to cancel the old tiered subscription the first time
+    When the payment-succeeded message is handled and then redelivered
+    Then the first delivery fails and the old plan stays active in our records
+    And the redelivery cancels it at Stripe once and in our records
+    And the Growth subscription is announced as started once
+
+  @unit @regression
+  Scenario: A checkout whose old plan Stripe refuses to cancel still records the rest of the checkout
+    Given an organization upgrading from a tiered plan to Growth seats with members waiting on the payment
+    And Stripe refuses to cancel the old tiered subscription
+    When the checkout-completed message is handled
+    Then the waiting members are let in and the Growth subscription is announced as started
+    And the delivery fails so Stripe sends it again
+
+  @unit @regression
+  Scenario: A cancel Stripe refuses because a parallel delivery already ended the old plan counts as done
+    Given an organization whose Growth seat subscription is active and whose old tiered subscription is live
+    And another delivery ends the old plan at Stripe just before this one asks
+    When its Growth invoice is paid
+    Then the delivery succeeds and the old plan is cancelled in our records
+
+  @unit @regression
+  Scenario: An old plan Stripe already ended is not cancelled at Stripe again
+    Given an organization whose Growth seat subscription is active
+    And whose old tiered subscription is ended at Stripe but still live in our records
+    When its next Growth invoice is paid
+    Then Stripe is not asked to cancel it
+    And it is cancelled in our records
+
+  @unit @regression
+  Scenario: A Growth renewal on seat pricing with no old plan left changes nothing
+    Given an organization on seat pricing whose Growth seat subscription is active and that holds no other live subscription
+    When its next Growth invoice is paid
+    Then nothing is cancelled and the pricing model is not recorded again
+
+  @unit @regression
+  Scenario: An organization left on tiered pricing with no old plan is moved to seat pricing by its next Growth payment
+    Given an organization still on tiered pricing whose Growth seat subscription is active
+    And whose old tiered subscription has already ended
+    When its next Growth invoice is paid
+    Then the organization is moved to seat pricing and nothing is cancelled
+
+  @unit @regression
+  Scenario: A checkout whose pricing-model change is refused still records the rest of the checkout and is retried
+    Given an organization upgrading from a tiered plan to Growth seats with members waiting on the payment
+    And recording the move to seat pricing fails the first time
+    When the checkout-completed message is handled and then redelivered
+    Then the first delivery lets the waiting members in, announces the start and fails so Stripe sends it again
+    And the redelivery moves the organization to seat pricing and cancels the old plan once
+
+  @unit @regression
+  Scenario: An old plan our records cancelled but Stripe still bills is cancelled at Stripe by the next Growth payment
+    Given an organization on seat pricing whose Growth seat subscription is active
+    And whose old tiered subscription is cancelled in our records but still active at Stripe
+    When its next Growth invoice is paid
+    Then the old tiered subscription is cancelled at Stripe once, with proration
+
+  @unit @regression
+  Scenario: An old plan Stripe no longer holds does not block the Growth payment
+    Given an organization whose Growth seat subscription is active
+    And whose old tiered subscription Stripe no longer holds
+    When its next Growth invoice is paid
+    Then the delivery succeeds and the old plan is cancelled in our records
+
+  @unit @regression
+  Scenario: A Stripe failure on an old plan our records already cancelled does not fail the Growth payment
+    Given an organization whose Growth seat subscription is active
+    And whose old tiered subscription our records already cancelled
+    When its next Growth invoice is paid while Stripe fails to answer for the old plan
+    Then the delivery succeeds
+    And the old plan is checked at Stripe again on the next Growth invoice
+
+  @unit @regression
+  Scenario: A subscription-active message on its own stops the old plan
+    Given an organization on a tiered plan whose Growth seat subscription is awaiting payment
+    When only the message that the Growth subscription became active arrives
+    Then the old plan is cancelled once at Stripe and in our records
+
+  # Receipt and hand-off (enterprise/modules/billing/adrs/003-stripe-webhook-handoff.md):
+  # billing-stripe-webhook-receipt.service.ts, stripe-webhook.pipeline.ts,
+  # license-purchase.service.ts, billing-license-webhook.service.ts
+
+  @unit
+  Scenario: A signed delivery is answered once it is queued, and handled by the worker afterwards
+    Given a hosted deployment with Stripe and its webhook signing secret
+    When a delivery signed with that secret arrives
+    Then it is acknowledged as soon as the event is queued on the billing pipeline
+    And the event is handled only when the queued command runs
+
+  @unit
+  Scenario: A queued Stripe event whose handling fails is retried by the queue
+    Given a queued Stripe event whose handler reports a failure
+    When the queued command runs
+    Then the command fails so the queue runs it again
+
+  @unit
+  Scenario: Each queued Stripe event is retried on its own
+    Given two queued Stripe events
+    When one keeps failing
+    Then each is queued in its own group, so the other is not held up
+
+  @unit
+  Scenario: A delivery that cannot be queued makes Stripe send it again
+    Given a hosted deployment whose billing pipeline refuses the event
+    When a signed delivery arrives
+    Then it is answered with a server error so Stripe retries it
+
+  @unit
+  Scenario: An event from the other Stripe mode is refused
+    Given a deployment whose Stripe key is a live key
+    When a correctly signed test-mode event arrives
+    Then it is refused as a bad request and nothing is queued
+
+  @unit
+  Scenario: A refused delivery logs a warning, not an error
+    Given a delivery with no signature, and one whose signature does not match
+    When each is refused
+    Then each refusal is logged at warn level, and none at error level
+
+  @unit
+  Scenario: The callback answers only at the address the provider's dashboard holds
+    Given the provider callback declaration
+    When a delivery arrives at the /api/v1 address
+    Then it is not found, and the callback publishes no /api/v1 twin
+
+  @unit
+  Scenario: A licence checkout delivered twice mints and mails one licence
+    Given a paid licence checkout
+    When its completion is handled twice
+    Then one licence is signed, recorded and mailed
+
+  @unit
+  Scenario: A licence checkout whose claim write fails once still yields one licence
+    Given a paid licence checkout whose signed licence cannot be kept on the first attempt
+    When the purchase is handled again
+    Then one licence is recorded and mailed
+
+  @unit
+  Scenario: A licence checkout whose mail fails after recording mails the same licence on retry
+    Given a paid licence checkout whose licence is recorded but whose mail fails once
+    When the purchase is handled again
+    Then the same licence is mailed and the registry holds it once
+
+  @unit
+  Scenario: An unpaid licence checkout mints nothing until its payment succeeds
+    Given a licence checkout completed with its payment still pending
+    When the completion is handled, and later the payment succeeds
+    Then no licence is minted at completion, and one is minted when the payment succeeds
+
+  @unit
+  Scenario: A licence checkout that needed no payment mints nothing and warns
+    Given a licence checkout completed with nothing to pay
+    When the completion is handled
+    Then no licence is minted, and a warning names the checkout so it can be issued by hand
+
+  @unit
+  Scenario: A Stripe event that runs out of retries blocks only its own group
+    Given the registered Stripe event command
+    When an event's handling keeps failing until its retries run out
+    Then the event's job stays in its own blocked group for an operator, and is never dead-lettered

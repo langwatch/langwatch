@@ -42,20 +42,46 @@ must cover the expected replication-lag window. A cache hit wins. A cache miss
 may read ClickHouse. A cache read error is measured separately from a miss,
 because it does not prove replication has settled.
 
-The fold persists its complete recoverable working state, including version
-and durable applied-event identifiers. A cold cache reads that stored state;
-live delivery does not reconstruct the aggregate from the event log. A state
-whose stored version cannot satisfy the current fold contract is rebuilt
-deliberately through the replay path.
+The fold persists its complete recoverable working state, including its version
+and, where the store keeps them, the applied-event identifiers. A cold cache
+reads that stored state; live delivery does not reconstruct the aggregate from
+the event log. A state whose stored version cannot satisfy the current fold
+contract is rebuilt deliberately through the replay path.
 
-The write order is durable store followed by cache. A rejected cache write is
-reported at the write boundary. The event identifiers stored with the durable
-row make a redelivered batch idempotent even when the cache entry is absent.
+The write order is durable store followed by cache. A rejected cache write
+fails the queued job while the older cache entry is still there, and the batch
+runs again from that entry, which lists the events it holds. Most durable rows
+do not list theirs, so a batch that runs again on a row alone counts twice.
 
 When a fold declares a business-time read window, the executor computes it
 from the event and passes it to the repository. A windowed miss is checked once
 without the window before absence is accepted or the declared rebuild policy
 runs. Repositories do not invent their own windows.
+
+A fold that rebuilds its state from the event log on a store miss asks the log
+first whether the aggregate is new, with two existence checks that read no
+events. A log that shows the delivered event and nothing before it proves the
+aggregate new, and the fold starts from an empty state without replaying. Earlier
+events with no saved state, or a log that does not show the delivered event yet,
+most likely mean the answering replica has not caught up with a write. The job
+then goes back to the queue for a jittered wait of 2 to 5 seconds, at most twice
+by default, before the next miss replays the history. A row the store found but
+cannot decode is rebuilt at once. A fold running outside the queue, or keyed
+across aggregates, replays at once as before.
+
+### Refused cache writes
+
+With no older entry the job completes, and the next batch continues from the
+durable row. Known limits while Redis refuses writes:
+
+- A store can decline to write a row, such as a trace summary with no span,
+  input or output yet. With nothing cached either, that state is lost.
+- After a failed cache read and a refused write that left an older entry in
+  place, the durable row can be newer than the entry. A batch that later
+  continues from the entry overwrites what only the row holds.
+- A claim that cannot put its batch siblings back is left for recovery without
+  counting the failure. While Redis keeps refusing, the group repeats that work
+  and does not reach its retry limit.
 
 ### Bounded coalescing
 

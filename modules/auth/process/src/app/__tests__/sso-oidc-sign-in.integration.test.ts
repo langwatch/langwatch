@@ -97,8 +97,10 @@ async function composedBetterAuth(provider: ServedOidcProvider): Promise<BetterA
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
+      turnstileSiteKey: undefined,
       isSaas: false,
       signInProviders: NO_SIGN_IN_PROVIDERS,
       signUpMode: "open",
@@ -119,6 +121,9 @@ async function composedBetterAuth(provider: ServedOidcProvider): Promise<BetterA
       identity: identityFor(provider),
       organizations: createApiFixture<OrganizationApi>({
         checkSignUp: async () => ({ allowed: true, via: "open" }),
+        screenSignUp: async () => ({ outcome: "off" }),
+        linkSignUpScreening: async () => undefined,
+        linkSignUpAccount: async () => undefined,
       }),
       entitlements: createApiFixture<EntitlementApi>(),
       notifications: createApiFixture<NotificationService>(),
@@ -131,7 +136,7 @@ async function composedBetterAuth(provider: ServedOidcProvider): Promise<BetterA
         record: async () => ({ id: "audit", occurredAt: 0 }),
       }),
     },
-    channels: MemoryAuthChannels.create({
+    channels: await MemoryAuthChannels.create({
       bound: { notifications: createApiFixture<NotificationService>() },
     }),
     resources: { own: () => undefined } as never,
@@ -241,6 +246,16 @@ describe.skipIf(!DB_URL)("given a verified single sign-on connection", () => {
           select: { providerAccountId: true },
         }),
       ).not.toBeNull();
+    });
+
+    /** @scenario "A single sign-on account keeps the issuer the connection verified" */
+    it("stores their account under the issuer the connection verified", async () => {
+      const account = await prisma.account.findFirst({
+        where: { provider: PROVIDER_ID, providerAccountId: SUBJECT },
+        select: { issuer: true },
+      });
+
+      expect(account?.issuer).toBe(provider.issuer);
     });
   });
 });

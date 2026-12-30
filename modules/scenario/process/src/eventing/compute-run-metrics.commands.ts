@@ -13,6 +13,8 @@ import {
 } from "@langwatch/scenario-contract";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 
+import { hasRunTraceMetrics } from "../rules/run-trace-metrics.rules.ts";
+
 const logger = createLogger("langwatch:simulation-processing:compute-run-metrics");
 
 const MAX_RETRIES = 3;
@@ -158,13 +160,8 @@ class ComputeRunMetricsAdapter implements CommandHandler<
 
       // No role-bearing span and no cost is the trace's settled shape, so a retry repeats the
       // read; spans still arriving settle later and `createTraceSpanMetricsSyncHandler` computes
-      // then. No zero-metrics event: it would take this run's idempotency key and the log would
-      // drop real metrics a later settle found. Role latency alone is enough to emit.
-      if (
-        Object.keys(roleCosts).length === 0 &&
-        Object.keys(roleLatencies).length === 0 &&
-        traceSummary.totalCost === null
-      ) {
+      // then. Role latency alone is enough to emit.
+      if (!hasRunTraceMetrics({ roleCosts, roleLatencies, totalCost: traceSummary.totalCost })) {
         logger.info(
           { tenantId, scenarioRunId, traceId, retryCount: data.retryCount },
           "Trace has no role-attributed spans and no cost, so this run has no cost or latency from it",
@@ -195,7 +192,8 @@ class ComputeRunMetricsAdapter implements CommandHandler<
       version: SIMULATION_EVENT_VERSIONS.METRICS_COMPUTED,
       data: eventData,
       occurredAt: data.occurredAt,
-      idempotencyKey: `${tenantIdStr}:${scenarioRunId}:${traceId}:computeRunMetrics`,
+      // Dated by the pass: a retry keeps its key, and a later pass replaces the trace's metrics.
+      idempotencyKey: `${tenantIdStr}:${scenarioRunId}:${traceId}:computeRunMetrics:${data.occurredAt}`,
     });
 
     logger.debug(

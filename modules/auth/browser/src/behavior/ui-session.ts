@@ -26,6 +26,7 @@ import { useEffect, useLayoutEffect } from "react";
 import {
   keepAnsweredReaderOnFailedReread,
   readUiActor,
+  signOutUi,
   uiAuthClient,
   UI_SESSION_QUERY_KEY,
   type UiSessionReading as UiSessionResponse,
@@ -61,6 +62,10 @@ export function uiSignedOutDeparture({
 }): string | null {
   if (!isAnswered || actor !== null || isPublicRoute || !isOnline) return null;
   if (isApiUnreachable) return null;
+  return uiSignInDepartureTo(address);
+}
+
+function uiSignInDepartureTo(address: string): string {
   return `${UI_SIGN_IN_PATH}?callbackUrl=${encodeURIComponent(address)}`;
 }
 
@@ -128,6 +133,11 @@ export class BrowserUiSession extends UiSession {
     if (!this.state.refresh) return super.refresh();
     return this.state.refresh();
   }
+
+  /** Auth owns sign-out, so every screen with the control asks this port for it. */
+  override signOut(): Promise<void> {
+    return signOutUi();
+  }
 }
 
 /**
@@ -138,11 +148,14 @@ export class BrowserUiSession extends UiSession {
 export function useUiSessionReading({
   isPublicRoute,
   authClient,
+  carryFirstTouch,
 }: {
   /** Whether this address renders without a session — the scope host service reads it. */
   isPublicRoute: boolean;
   /** The deployment's own client unless a test answers with a recorded session. */
   authClient?: UiAuthClient;
+  /** Onboarding's first touch added to a path; the sign-in's callbackUrl carries it onward. */
+  carryFirstTouch?: (path: string) => string;
 }): UiSessionReading {
   const address = useUiAddress();
 
@@ -177,8 +190,10 @@ export function useUiSessionReading({
 
   useEffect(() => {
     if (departure === null) return;
-    uiLeaveTo(departure);
-  }, [departure]);
+    // Carried here, not at render: by now the outermost provider has captured the landing.
+    const carried = carryFirstTouch?.(address) ?? address;
+    uiLeaveTo(carried === address ? departure : uiSignInDepartureTo(carried));
+  }, [departure, address, carryFirstTouch]);
 
   return readSession(session);
 }
@@ -246,19 +261,23 @@ function readSession(query: UseQueryResult<UiSessionResponse>): UiSessionReading
 }
 
 /**
- * One grant read answers both, as on main: organization permissions follow it
- * (scope knot Q2). A project write on an aggregate is refused (ADR-177 decision 8).
+ * One grant read answers both: organization permissions also hold its organization set, so a
+ * member with no project grant keeps the organization floor. A project write on an aggregate is
+ * refused (ADR-177 decision 8).
  */
 function readPermissions(
   scope: UiActiveScopeReading,
   grantRead: UseQueryResult<UiEffectivePermissionsRead>,
 ): UiSessionSnapshot["permissions"] {
   const status = permissionStatus(scope.status, grantRead);
-  const grants = new Set(grantRead.isError ? [] : grantRead.data?.permissions);
+  const read = grantRead.isError ? undefined : grantRead.data;
+  const grants = new Set(read?.permissions);
+  const organizationGrants = new Set([...grants, ...(read?.organizationPermissions ?? [])]);
   const canInOrganization = (requested: string) =>
-    scope.status === "ready" && permissionSatisfiedBy({ granted: grants, requested });
+    scope.status === "ready" && permissionSatisfiedBy({ granted: organizationGrants, requested });
   const can = (requested: string) =>
-    canInOrganization(requested) &&
+    scope.status === "ready" &&
+    permissionSatisfiedBy({ granted: grants, requested }) &&
     !(
       isRegistryPermission(requested) &&
       refusedOnAggregate({ kind: scope.project?.kind, permission: requested })

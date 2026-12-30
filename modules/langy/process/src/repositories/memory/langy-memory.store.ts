@@ -9,6 +9,7 @@ import type { Instant } from "@langwatch/time";
 import type { LangyAnalyticsEventRecord } from "../langy-analytics-event.repository.ts";
 import type { LangyTurnAccess, LangyTurnHandoff } from "../langy-live-turn.repository.ts";
 import type { ConnectedWorkspace, OwedConnectTurn } from "../langy-local-presence.repository.ts";
+import type { LangyOpenedPullRequest } from "../langy-pull-request.repository.ts";
 import type { LangyStreamRead } from "../langy-token-buffer.repository.ts";
 import type { PendingUiAction } from "../langy-ui-action.repository.ts";
 
@@ -87,6 +88,8 @@ export class LangyMemoryStore {
     string,
     { projectId: string; projection: StoredProjection<LangyConversationStateData> }
   >();
+  /** Keyed `repository#number`, repository lowercased. */
+  readonly pullRequests = new Map<string, LangyOpenedPullRequest>();
   /** Keyed `projectId:conversationId:turnId`. */
   readonly turns = new Map<
     string,
@@ -106,7 +109,10 @@ export class LangyMemoryStore {
   readonly virtualKeys: LangyMemoryVirtualKey[] = [];
   /** The ui-action channel's rows, keyed by action id, each with its expiry. */
   readonly uiActionPending = new Map<string, { value: PendingUiAction; expiresAt: number }>();
-  readonly uiActionClaims = new Map<string, { value: string; expiresAt: number }>();
+  readonly uiActionClaims = new Map<
+    string,
+    { value: string; attemptId: string | undefined; expiresAt: number }
+  >();
   readonly uiActionResults = new Map<string, { value: string[]; expiresAt: number }>();
 
   static create(): LangyMemoryStore {

@@ -97,6 +97,15 @@ export const projectUpdateAggregateRuleInputSchema: ProjectUpdateAggregateRuleIn
   projectUpdateAggregateRuleInputSchemaDefinition;
 export type ProjectUpdateAggregateRuleInput = z.infer<typeof projectUpdateAggregateRuleInputSchema>;
 
+/** The organisation whose live legacy project keys are being asked about. */
+const projectLegacyKeysInputSchemaDefinition = z.object({ organizationId: z.string() });
+export interface ProjectLegacyKeysInputSchema extends Named<
+  typeof projectLegacyKeysInputSchemaDefinition
+> {}
+export const projectLegacyKeysInputSchema: ProjectLegacyKeysInputSchema =
+  projectLegacyKeysInputSchemaDefinition;
+export type ProjectLegacyKeysInput = z.infer<typeof projectLegacyKeysInputSchema>;
+
 /** The organisation whose projects an aggregate's explicit rule may name. */
 const projectAggregateMemberCandidatesInputSchemaDefinition = z.object({
   organizationId: z.string(),
@@ -106,3 +115,19 @@ export interface ProjectAggregateMemberCandidatesInputSchema extends Named<
 > {}
 export const projectAggregateMemberCandidatesInputSchema: ProjectAggregateMemberCandidatesInputSchema =
   projectAggregateMemberCandidatesInputSchemaDefinition;
+
+/**
+ * An organisation, and one project of it when the wording is about that project: by its id, or by
+ * its address where that is all the reader has.
+ */
+const projectPersonalPrivacyInputSchemaDefinition = z.object({
+  organizationId: z.string(),
+  projectId: z.string().optional(),
+  projectSlug: z.string().min(1).max(200).optional(),
+});
+export interface ProjectPersonalPrivacyInputSchema extends Named<
+  typeof projectPersonalPrivacyInputSchemaDefinition
+> {}
+export const projectPersonalPrivacyInputSchema: ProjectPersonalPrivacyInputSchema =
+  projectPersonalPrivacyInputSchemaDefinition;
+export type ProjectPersonalPrivacyInput = z.infer<typeof projectPersonalPrivacyInputSchema>;

@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-markers";
 import { EventUtils } from "@langwatch/eventing";
 import {
   EVENTREF_ATTR_PREFIX,
@@ -10,11 +11,11 @@ import {
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
-import type { TraceFullIo } from "../../features/read/services/trace-read-full-io.service.ts";
 import {
   applyTraceFullReadProtections,
   internalTraceFullReadProtections,
-} from "../../rules/trace-full-protection.rules.ts";
+} from "../../features/read/rules/trace-full-protection.rules.ts";
+import type { TraceFullIo } from "../../features/read/services/trace-read-full-io.service.ts";
 import {
   type StoredSpanRow,
   collectDroppedCategories,
@@ -26,6 +27,7 @@ import {
   mapTraceMetadata,
   withoutEventReferences,
 } from "../../rules/trace-full-record.rules.ts";
+import { offloadedFieldKey } from "../../rules/trace-offload-recall.rules.ts";
 import { TraceFullRecordRepository } from "../trace-full-record.repository.ts";
 import type { TracePayloadReaderRepository } from "../trace-payload-reader.repository.ts";
 import type {
@@ -33,6 +35,9 @@ import type {
   TraceClickHouse,
 } from "./clickhouse.trace-member-client.repository.ts";
 import { chBoolean, chNumber, chString, chStringMap } from "./stored-span-row.mapper.ts";
+
+/** An archived or deleted trace reads as missing here too (ADR-217 §4). */
+const HIDES_REMOVED = withoutRemovedTraces("TenantId = {tenantId:String}");
 
 const PARTITION_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
 const MAX_SPANS = 10_000;
@@ -93,8 +98,6 @@ const storedSpanRowSchema: z.ZodType<StoredSpanRow> = z.looseObject({
 });
 
 const storedSpanRowsSchema = z.array(storedSpanRowSchema);
-
-type PayloadReference = { traceId: string; eventId: string; field: string };
 
 /** Full-record reader with package-owned normalized mapping and bounded recall. */
 export class ClickHouseTraceFullRecordRepository extends TraceFullRecordRepository {
@@ -177,7 +180,7 @@ export class ClickHouseTraceFullRecordRepository extends TraceFullRecordReposito
     const result = await client.query({
       query: `SELECT TraceId, toUnixTimestamp64Milli(OccurredAt) AS OccurredAtMs FROM trace_summaries
         WHERE TenantId = {tenantId:String} AND Attributes['gen_ai.conversation.id'] = {threadId:String}
-        AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt) FROM trace_summaries
+        AND ${HIDES_REMOVED} AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt) FROM trace_summaries
           WHERE TenantId = {tenantId:String} AND Attributes['gen_ai.conversation.id'] = {threadId:String} GROUP BY TenantId, TraceId)
         ORDER BY OccurredAt ASC, TraceId ASC LIMIT {limit:UInt32}`,
       query_params: {
@@ -215,7 +218,7 @@ export class ClickHouseTraceFullRecordRepository extends TraceFullRecordReposito
         TimeToFirstTokenMs, TotalDurationMs, TotalPromptTokenCount, TotalCompletionTokenCount, TotalCost, TokensEstimated,
         toUnixTimestamp64Milli(OccurredAt) AS OccurredAtMs, toUnixTimestamp64Milli(CreatedAt) AS CreatedAtMs,
         toUnixTimestamp64Milli(UpdatedAt) AS UpdatedAtMs FROM trace_summaries WHERE TenantId = {tenantId:String}
-        AND TraceId = {traceId:String} {{idBound:trace_summaries.TraceId:traceId}} AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt)
+        AND TraceId = {traceId:String} {{idBound:trace_summaries.TraceId:traceId}} AND ${HIDES_REMOVED} AND (TenantId, TraceId, UpdatedAt) IN (SELECT TenantId, TraceId, max(UpdatedAt)
           FROM trace_summaries WHERE TenantId = {tenantId:String} AND TraceId = {traceId:String} {{idBound:trace_summaries.TraceId:traceId}} GROUP BY TenantId, TraceId) LIMIT 1`,
       query_params: { tenantId: input.tenantId, traceId: input.traceId },
       format: "JSONEachRow",
@@ -280,38 +283,26 @@ export class ClickHouseTraceFullRecordRepository extends TraceFullRecordReposito
       row,
       original: deserializeStoredAttributes(row.SpanAttributes),
     }));
-    const reads = new Map<string, PayloadReference>();
-    for (const plan of plans) {
-      for (const reference of ClickHouseTraceFullRecordRepository.eventReferences(plan.original)) {
-        reads.set(ClickHouseTraceFullRecordRepository.referenceKey(plan.row.TraceId, reference), {
-          traceId: plan.row.TraceId,
-          eventId: reference.eventId,
-          field: reference.field,
-        });
-      }
-    }
-    const values = new Map<string, string | null>();
-    await ClickHouseTraceFullRecordRepository.mapWithConcurrency(
-      [...reads.entries()],
-      PAYLOAD_READ_CONCURRENCY,
-      async ([key, reference]) => {
-        try {
-          values.set(key, await this.payloads.read({ tenantId, ...reference }));
-        } catch {
-          values.set(key, null);
-        }
-      },
+    const references = plans.flatMap(({ row, original }) =>
+      ClickHouseTraceFullRecordRepository.eventReferences(original).map(({ eventId, field }) => ({
+        traceId: row.TraceId,
+        eventId,
+        field,
+      })),
     );
+    const outcomes = await this.payloads.recall({
+      tenantId,
+      references,
+      concurrency: PAYLOAD_READ_CONCURRENCY,
+    });
 
     return plans.map(({ row, original }) => {
       const attributes = withoutEventReferences(original);
       let recalled = false;
       for (const reference of ClickHouseTraceFullRecordRepository.eventReferences(original)) {
-        const value = values.get(
-          ClickHouseTraceFullRecordRepository.referenceKey(row.TraceId, reference),
-        );
-        if (value !== null && value !== void 0) {
-          attributes[reference.attrKey] = deserializeStoredValue(value);
+        const outcome = outcomes.get(offloadedFieldKey({ traceId: row.TraceId, ...reference }));
+        if (outcome?.ok) {
+          attributes[reference.attrKey] = deserializeStoredValue(outcome.value);
           recalled = true;
         }
       }
@@ -354,13 +345,6 @@ export class ClickHouseTraceFullRecordRepository extends TraceFullRecordReposito
   private static ownString(value: object, key: string): string | null {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     return typeof descriptor?.value === "string" ? descriptor.value : null;
-  }
-
-  private static referenceKey(
-    traceId: string,
-    reference: { eventId: string; field: string },
-  ): string {
-    return `${traceId}\u0000${reference.eventId}\u0000${reference.field}`;
   }
 
   private static summaryContent(value: string | null): { type: string; value: string } | null {

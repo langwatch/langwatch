@@ -31,7 +31,15 @@ export type CardVariant =
 export type CardBandTone = "blue" | "purple" | "teal" | "amber" | "pink" | "gray";
 
 /** The palette roles a nested card or an accent row may carry; omitted, nothing is coloured. */
-export type CardTone = "neutral" | "teal" | "blue" | "yellow" | "red" | "purple" | "green";
+export type CardTone =
+  | "neutral"
+  | "teal"
+  | "blue"
+  | "yellow"
+  | "red"
+  | "purple"
+  | "green"
+  | "orange";
 
 /**
  * Tone belongs to `nested` (a tinted well: border, fill and heading) and `accent-row` (only the
@@ -70,6 +78,8 @@ interface CardBaseProps {
   status?: CardStatus;
   /** A StatusChip, a count. */
   badge?: ReactNode;
+  /** end (default): the badge at the header's right end. title: right after the title. */
+  badgePlacement?: "end" | "title";
   /**
    * md 16px, sm 12px, xs 8px; none: a ListTable, code block or editor fills it. lg 20px is the old
    * Chakra card's space. xl 24px all round; inline-lg 24px across, 20px down. Default md;
@@ -102,6 +112,8 @@ interface PlainCardProps {
   actions?: ReactNode;
   /** What the reader can do, under the body. */
   footer?: ReactNode;
+  /** A rule between the body and the footer, so the footer reads as the card's conclusion. */
+  footerDivider?: boolean;
 }
 
 /** A card that opens something: its children are only presentation, so no controls inside. */
@@ -114,6 +126,7 @@ interface LinkedCardProps {
   opener: ReactElement<OpenerProps>;
   actions?: never;
   footer?: never;
+  footerDivider?: never;
 }
 
 export type CardProps = CardBaseProps & ToneProps & (PlainCardProps | LinkedCardProps);
@@ -137,8 +150,8 @@ const RECIPE_VARIANT = {
   banded: "outline",
 } as const;
 
-/** frame keeps the panel's border and drops its fill, shadow and blur. */
-const FRAME = { background: "transparent", boxShadow: "none", backdropFilter: "none" } as const;
+/** frame keeps the panel's border and drops its fill and shadow. */
+const FRAME = { background: "transparent", boxShadow: "none" } as const;
 
 /** panel-fill: the panel (border, radius, shadow, ground) filling a bounded parent. */
 const PANEL_FILL = {
@@ -153,7 +166,6 @@ const PANEL_FILL = {
 /** image-frame: a bounded presentation frame round an image, letterboxed on the subtle ground. */
 const IMAGE_FRAME = {
   boxShadow: "none",
-  backdropFilter: "none",
   background: "bg.subtle",
   borderWidth: "1px",
   borderColor: "border",
@@ -170,7 +182,6 @@ function bandedPaint({ bandTone }: { bandTone: CardBandTone }) {
     borderColor: "border.muted",
     overflow: "hidden",
     boxShadow: "none",
-    backdropFilter: "none",
     transition: "border-color 150ms ease, box-shadow 150ms ease",
     _hover: { borderColor: `${bandTone}.muted`, boxShadow: "sm" },
     "@media (prefers-reduced-motion: reduce)": { transition: "none" },
@@ -207,7 +218,6 @@ const ACCENT_ROW = {
   borderColor: "border",
   borderRadius: "md",
   boxShadow: "none",
-  backdropFilter: "none",
 } as const;
 
 /** One half of a pair: studio paint, 8px outer corners, no border on the joining side. */
@@ -216,7 +226,6 @@ function joinedPaint({ edge }: { edge: "start" | "end" }) {
     background: "bg",
     borderColor: "border.emphasized",
     boxShadow: "sm",
-    backdropFilter: "none",
     ...(edge === "start"
       ? { borderRadius: 0, borderStartRadius: "lg", borderEndWidth: 0 }
       : { borderRadius: 0, borderEndRadius: "lg", borderStartWidth: 0 }),
@@ -250,7 +259,7 @@ const OVERRIDES: Partial<
   "accent-row": ACCENT_ROW,
 };
 
-const NO_LIFT = { boxShadow: "none", backdropFilter: "none" } as const;
+const NO_LIFT = { boxShadow: "none" } as const;
 
 /** A nested card's tinted well; neutral is an inset in the border and subtle fill. */
 function wellPaint({ tone }: { tone: CardTone }) {
@@ -379,7 +388,10 @@ function OpenerLayer({ opener, title }: { opener: ReactElement<OpenerProps>; tit
   );
 }
 
-type HeaderParts = Pick<CardBaseProps, "title" | "status" | "icon" | "badge" | "description"> & {
+type HeaderParts = Pick<
+  CardBaseProps,
+  "title" | "status" | "icon" | "badge" | "badgePlacement" | "description"
+> & {
   actions?: ReactNode;
 };
 
@@ -389,7 +401,7 @@ function CardHeader({
   band,
   headTone,
   titleLevel,
-  parts: { title, status, icon, badge, actions, description },
+  parts: { title, status, icon, badge, badgePlacement, actions, description },
 }: {
   inset: { x: number; y: number };
   band: typeof FILLS.band | typeof NO_FILLS.band;
@@ -423,8 +435,9 @@ function CardHeader({
             {title}
           </Text>
         )}
+        {badgePlacement === "title" && badge}
         <Spacer />
-        {badge}
+        {badgePlacement !== "title" && badge}
         {actions != null && (
           <HStack gap={1} flexShrink={0}>
             {actions}
@@ -558,6 +571,36 @@ function refuseUnsupportedShape({
   }
 }
 
+/** What the reader can do, under the body; a divided footer sits under a border-grey rule. */
+function CardFooter({
+  band,
+  insetX,
+  insetY,
+  divided,
+  children,
+}: {
+  band: typeof FILLS.band | typeof NO_FILLS.band;
+  insetX: number;
+  insetY: number;
+  divided: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <HStack
+      gap={2}
+      flexWrap="wrap"
+      {...band}
+      paddingX={insetX || 4}
+      paddingTop={divided ? 3 : 2}
+      paddingBottom={divided ? 3 : insetY || 3}
+      {...(divided ? { borderTopWidth: "1px", borderColor: "border" } : {})}
+      data-card-footer-divider={divided ? "" : undefined}
+    >
+      {children}
+    </HStack>
+  );
+}
+
 export function Card({
   variant = "panel",
   tone,
@@ -571,8 +614,10 @@ export function Card({
   icon,
   status,
   badge,
+  badgePlacement = "end",
   actions,
   footer,
+  footerDivider = false,
   opener,
   padding: paddingProp,
   bodyLayout = "flow",
@@ -634,14 +679,14 @@ export function Card({
             band={fit.band}
             headTone={headTone}
             titleLevel={titleLevel}
-            parts={{ title, status, icon, badge, actions, description }}
+            parts={{ title, status, icon, badge, badgePlacement, actions, description }}
           />
         )}
         {children != null && (
           <Box
             paddingX={insetX}
             paddingTop={hasHeader ? 0 : insetY}
-            paddingBottom={footer != null ? 0 : insetY}
+            paddingBottom={footer != null && !footerDivider ? 0 : insetY}
             flex={1}
             minWidth={0}
             {...fit.content}
@@ -659,16 +704,9 @@ export function Card({
           </Box>
         )}
         {footer != null && (
-          <HStack
-            gap={2}
-            flexWrap="wrap"
-            {...fit.band}
-            paddingX={insetX || 4}
-            paddingTop={2}
-            paddingBottom={insetY || 3}
-          >
+          <CardFooter band={fit.band} insetX={insetX} insetY={insetY} divided={footerDivider}>
             {footer}
-          </HStack>
+          </CardFooter>
         )}
       </ChakraCard.Body>
     </ChakraCard.Root>

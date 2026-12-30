@@ -28,6 +28,7 @@ These are the default resource requests and limits from the Helm chart (`values.
 | LangEvals                                 | 1000m       | 2000m     | 6Gi            | 8Gi          | ---                                          |
 | AI Gateway (2 to 10 replicas, autoscaled) | 200m        | 1000m     | 256Mi          | 512Mi        | ---                                          |
 | Langy                                     | 500m        | 2000m     | 1Gi            | 4Gi          | ---                                          |
+| PII redaction model (off by default)      | 2000m       | 4000m     | 7Gi            | 7Gi          | ---                                          |
 | PostgreSQL                                | 250m        | 1000m     | 512Mi          | 1Gi          | 20Gi                                         |
 | ClickHouse                                | 2 cores     | 2 cores   | 4Gi            | 4Gi          | 50Gi                                         |
 | Redis                                     | 250m        | 500m      | 256Mi          | 512Mi        | 10Gi                                         |
@@ -50,15 +51,15 @@ For development, demos and small teams.
 
 - LangWatch App: 1 replica, 250m/1 CPU, 1Gi/3Gi memory
 - LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
-- LangWatch NLP: 1 replica, 100m/500m CPU, 512Mi/1Gi memory
+- LangWatch NLP: 1 replica, 100m/1 CPU, 512Mi/1Gi memory
 - LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 2Gi memory, 5Gi storage
 - PostgreSQL: 100m/500m CPU, 256Mi/512Mi memory, 2Gi storage
-- Redis: 50m/250m CPU, 64Mi/256Mi memory, 1Gi storage
+- Redis: 50m/250m CPU, 256Mi/1Gi memory, 1Gi storage
 - Prometheus: 50m/250m CPU, 128Mi/512Mi memory, 7d retention, 2Gi storage
-- Total: ~2.8 CPU, ~6.9 Gi RAM requests
+- Total: ~2.8 CPU, ~7.1 Gi RAM requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
@@ -66,15 +67,24 @@ helm install langwatch langwatch/langwatch \
 --set autogen.enabled=true
 ```
 
-`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~6.8 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
+`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~7.0 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
 
 ### Minimal (`size-minimal.yaml`)
 
 The smallest configuration the platform still boots in. Trims the app, NLP, PostgreSQL and Redis further, drops ClickHouse to 1Gi and turns off Prometheus.
 
+- LangWatch App: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
+- LangWatch NLP: 1 replica, 50m/250m CPU, 256Mi/512Mi memory
+- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
+- AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
+- Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
+- ClickHouse: 1 CPU, 1Gi memory, 1Gi storage
+- PostgreSQL: 50m/250m CPU, 128Mi/256Mi memory, 1Gi storage
+- Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
 - Total: ~2.6 CPU, ~5.2 Gi RAM requests
 
-LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
+LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once a model is loaded.
 
 ### Production (`size-prod.yaml`)
 
@@ -91,6 +101,7 @@ For production with single-node ClickHouse.
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 5Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 30d retention, 20Gi storage
 - Total: ~9.1 CPU, ~23.8 Gi RAM requests
+- If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, adding 4 CPU and 14 Gi to the requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
@@ -113,18 +124,42 @@ For production with replicated ClickHouse.
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 50Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 10Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 60d retention, 50Gi storage
-- Total: ~23.1 CPU, ~85.6 Gi RAM requests
+- Total: ~23.1 CPU, ~85.5 Gi RAM requests
+- If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, spread across zones, adding 4 CPU and 14 Gi to the requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
   -f examples/overlays/size-ha.yaml \
-  -f examples/overlays/access-ingress.yaml \
-  -f examples/overlays/cold-storage-s3.yaml \
-  --set clickhouse.objectStorage.bucket=my-langwatch-data \
-  --set clickhouse.objectStorage.region=us-east-1
+  -f examples/overlays/access-ingress.yaml
 ```
 
+Add ClickHouse backups to an object store as in [Backups](/self-hosting/configuration/backups).
+
 Both production overlays turn off the local-filesystem volume for stored objects, because more than one replica cannot share it. Set `app.dataplane.enabled: true` with an S3 or Azure Blob bucket, or stored objects (audio, images and documents) land on the pods' ephemeral disk and are lost on restart. Both commands also need the Secrets from [Provide the Secrets](/self-hosting/deployment/kubernetes-helm#1-provide-the-secrets), or `--set autogen.enabled=true` for a test install.
+
+### PII redaction model
+
+The PII redaction model does the Strict PII level's analysis instead of the rule-based check inside LangWatch, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license.
+
+It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
+
+| Per replica | Value |
+| --- | --- |
+| Memory request and limit | 7Gi |
+| CPU request and limit | 2 / 4 |
+| Memory at rest, fresh pod (measured) | about 1.2 GB |
+| Memory after one long text, kept until restart (measured) | about 4.2 GB |
+| Peak memory, one request at a time (measured) | 4.4 to 4.9 GB; 5.3 GB on a 100,000-character text |
+| Throughput (measured on AWS Lambda at about 4 vCPU, not on a pod) | about 250 to 300 characters per second |
+
+- With the [Presidio fallback](/self-hosting/security#pii-redaction) on, text that these points send to the rule-based check inside LangWatch goes to Presidio instead.
+- Each replica analyzes one batch at a time. Another batch waits for it; the model gives each batch 45 s, waiting included, and fails one it cannot finish in that time; that batch falls back to the rule-based check inside LangWatch without pausing the model for other batches.
+- At that rate a 1,000-character span takes 3 to 4 seconds, so one replica handles roughly 15 such spans a minute. Add replicas for more Strict traffic.
+- A batch over 8,000 characters, or one the model does not answer within 50 s, goes to the rule-based check inside LangWatch instead.
+- After three timeouts in a row, the batch of the third tries the model once more. If the model answers, Strict batches go to it again at once. Otherwise, for 1 minute, that process sends every Strict batch of up to 8,000 characters with lines still to send to the rule-based check inside LangWatch. A batch whose lines all have kept answers is cleared from them, with no call.
+- The model needs an Enterprise license: an organization without one stays on the rule-based check inside LangWatch, whatever the chart sets. It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
+- With neither `piiRedactionModel.enabled` nor `piiRedactionModel.externalEndpoint` set, Strict stays on the rule-based check inside LangWatch. An `externalEndpoint` sends a licensed organization's Strict analysis to that model even when `enabled` is `false`.
+- If the model is down, Strict falls back to the rule-based check inside LangWatch, so turning it off or losing a pod does not stop redaction.
 
 ## Throughput by size
 
@@ -132,17 +167,17 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 
 | Profile | Accepts (spans per second) | Processes (spans per second) | Spans per day | Spans per month | ClickHouse disk per day | Redis memory limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 128Mi |
-| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 512Mi |
-| `size-prod.yaml` | ~2,500 | ~700 | ~60M | ~1.8B | ~60 GB | 3Gi |
-| `size-ha.yaml` | ~2,500 | ~800 | ~70M | ~2.1B | ~70 GB | 3Gi |
+| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~20 GB | 512Mi |
+| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~80 GB | 1Gi |
+| `size-prod.yaml` | ~2,500 | ~700 | ~60M | ~1.8B | ~280 GB | 3Gi |
+| `size-ha.yaml` | ~2,500 | ~800 | ~70M | ~2.1B | ~330 GB | 3Gi |
 
 - These rates are for traffic from many projects. One project on its own processes about 60 spans per second under the default per-project limit: if most of your traffic comes from one project, [raise the limit](#per-project-limit).
 - Per day, per month and disk follow the processing rate, which is what the install keeps up with all day.
 - Treat these as ceilings and plan to run at about 70% of them. Long prompts and completions lower them.
 - Per day and per month assume the same rate around the clock. Size for your busiest hour.
-- Disk is an estimate at about 1 KB per span. `size-prod.yaml` gives ClickHouse 100Gi, which fills in under two days at full rate: give it more storage or turn on [cold storage](#clickhouse-cold-storage-s3).
-- `size-dev.yaml` ships Redis at 256Mi. Raise `redis.master.resources.limits.memory` to 512Mi to reach its rate.
+- Disk is an estimate at about 4.7 KB per span, before free space for merges; short texts take less. `size-prod.yaml` gives ClickHouse 100Gi, which fills in about 9 hours at full rate: give it more storage. See [Storage sizing](/self-hosting/configuration/storage-sizing).
+- `size-minimal.yaml` and `size-dev.yaml` give Redis more memory than their rate needs, which leaves room for queued jobs when the workers fall behind. Keep at least the limit the profile ships.
 - `size-minimal.yaml` is held back by ClickHouse memory. Setting `clickhouse.memory` to 2Gi roughly doubles its processing rate.
 
 ### Changing `size-prod.yaml`
@@ -179,6 +214,72 @@ Each project gets a fair share of the workers, so one busy project can't slow do
 
 To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs`: the number of traces one project can have in progress at once (default `50`). At the default, one project on its own processes about 60 spans per second. Setting it to `0` turns the limit off and lets one project take every worker.
 
+Evaluations running for a project, with the jobs that store their results, use at most 80% of this number (40 of 50), so its new traces are still processed while evaluations wait. A limit of `1` is not split.
+
+The other 20% also needs free slots on the workers: one worker starts with 100, shared by all projects. Before you raise the limit, or when several projects run many evaluations at once, add up 80% of the limit for each busy project and keep the total below 100 for each worker replica.
+
+### Traces per second with online evaluations
+
+Highest steady rate of one project, with the default settings:
+
+| LLM evaluations on each trace | Traces per second | Evaluations per second | New trace processed within (p50 / p95) | ClickHouse CPU used |
+| --- | --- | --- | --- | --- |
+| 0 | 16 (about 1.4 million a day) | 0 | 1.8 / 2.2 s | 3.7 to 4.3 |
+| 10 | 1.4 (about 120,000 a day) | 14 | 1.7 / 2.6 s | 3.7 to 4.4 |
+
+- **Setup.** 3 workers with 2 CPUs and 4Gi each, and one ClickHouse server with 5 CPUs, on nodes with 8 CPUs and 32Gi. The traces were small, with 3 spans each, and a test model answered each evaluation in 0.9 s.
+- **Version.** These rates need the release that added `clickhouse.asyncInsertBusyTimeoutMs`, or a later one. Earlier releases handle less than half.
+- **Above the limit.** At 22 traces per second without evaluations, the project completed about 20 and its delay kept growing. A small project beside it still had its traces within 1.9 s.
+- **Small traces.** Spans per second are much lower here than in [Throughput by size](#throughput-by-size). If your traces have few spans, size by traces per second with this section.
+
+To size ClickHouse, estimate the CPU it needs at your busiest hour:
+
+```text
+ClickHouse CPUs = traces per second x (0.25 + 0.25 x LLM evaluations per trace)
+```
+
+Then leave 20 to 30% of the CPU free. For example, 2 traces per second with 5 evaluations each need 3 CPUs, so set `clickhouse.cpu: 4`. The formula fits a busy server. At 8 traces per second without evaluations it gives 2 CPUs, and ClickHouse used 2.7 to 3.5.
+
+### How long a write waits
+
+ClickHouse holds small writes for a moment and stores them together. A worker waits until its write is stored before it finishes the job, so the wait takes up one of its job slots. `clickhouse.asyncInsertBusyTimeoutMs` sets the longest time ClickHouse holds a write before it starts to store it, in milliseconds (default `200`). Storing the batch comes on top.
+
+Measured with 1.8 traces per second and 10 LLM evaluations on each trace, on 3 workers and one ClickHouse server limited to 5 CPUs. One project could use 150 job slots:
+
+| | `1000` | `500` | `200` |
+| --- | --- | --- | --- |
+| Evaluations done per second (18 needed) | 10 to 11 | about 18 | 18 |
+| Job slots used, of 150 | 150 | 150 | 60 to 110 |
+| New trace processed within (p50 / p95) | 4.0 / 12.4 s | 2.6 / 7.0 s | 1.7 / 2.3 s |
+| New parts per second, whole server | 20 | 36 | 77 |
+| Most active parts in one weekly partition | 13 to 19 | 14 | 13 |
+| ClickHouse CPU used | 2.6 to 2.9 | 3.5 to 4.3 | 4.8 to 4.9 |
+
+With the default of 50 slots per project, `200` completed about 14 evaluations per second for that project, and its new traces took 2.7 s at p95.
+
+- **More, smaller parts.** A shorter wait makes ClickHouse store more parts, each with fewer rows, and merge them in the background. Merges kept up at every setting here, and at `200` ClickHouse delayed and rejected no inserts in 30 minutes.
+- **CPU.** Each evaluation costs the same ClickHouse CPU at every setting. ClickHouse uses more in total at `200` because it completes more work, so give it room.
+- **When to raise it.** The bundled ClickHouse slows writes down at 150 active parts in one partition and refuses them at 250 with `Too many parts`. If you get near 150, give it more CPU first, then raise the wait.
+- **Object storage.** With the default settings the chart stores new parts on the local disk, with cold storage on too, so a shorter wait adds no S3 request for each write. New parts go straight to S3 in two cases: the local disk is almost full, or you set `MAX_DATA_PART_SIZE_BYTES` and the part is larger than that.
+- **Your own ClickHouse.** The chart value doesn't apply: set `async_insert_busy_timeout_ms` on that server. If its new data goes straight to object storage, every part costs at least one write request, and 77 parts per second is about 6.7 million a day. Keep `1000` there.
+
+An `ASYNC_INSERT_BUSY_TIMEOUT_MS` under `clickhouse.env` wins over the chart value. Changing either restarts the ClickHouse pods.
+
+To see how many active parts the fullest partitions hold:
+
+```sql
+SELECT table, partition, count() AS parts
+FROM system.parts
+WHERE active AND database = 'langwatch'
+GROUP BY table, partition
+ORDER BY parts DESC
+LIMIT 10
+```
+
+### Background work and a busy PostgreSQL
+
+Workers can slow their background work down while PostgreSQL is busy. By default they only measure. See [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) for the settings and the metrics.
+
 ## Scaling Guidelines
 
 ### What to scale first
@@ -190,9 +291,50 @@ To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers
 | Trace ingestion is slow, each worker near one core | LangWatch Workers | Increase `workers.replicaCount` (about 350 spans per second each) |
 | One project falls behind while others keep up       | LangWatch Workers  | Raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs` (default `50`) |
 | UI is slow, many concurrent users                   | LangWatch App      | Increase `app.replicaCount`                                          |
+| Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
-| Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
+| Evaluations are slow                                | LangWatch Workers  | Increase `workers.replicaCount`, and `langwatch_nlp.replicaCount` for LLM judges |
+| Code, regex rule, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
+| Daily topic clustering is slow in projects without an active **Topics** evaluation | LangEvals | Increase `langevals.replicaCount` |
+| `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
+
+### Code runs at once
+
+Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
+
+Exact match evaluations, basic rules without a regular expression and competitor blocklists run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, many rules or names on a long text, and names in other alphabets than Latin.
+
+A guardrail cannot judge a streamed chunk with a check that needs Python (a regex rule with a pattern, a format check, a context check on long texts, or one of the exceptions above): the gateway lets the chunk through. Run such a check on the whole response, and with streaming off, as the gateway checks a whole response only then.
+
+- The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
+- A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
+- If your code spends most of its time waiting for other services, raise the limit. For code that waits 1 second, a 1 CPU service completed about 3 runs a second at 4 at once and 6 at 8 or more.
+- To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
+- One short run takes about 0.25 CPU seconds, nearly all of it to start Python. A replica completes about 2 runs a second with a 500m CPU limit, 3 with 1 CPU and 6 with 2 CPUs. Plan for half of that: a replica that receives runs as fast as it can complete them does not catch up after a burst. Your own code adds to it.
+- A run waits for at most half of its time limit, or half of the time its caller waits if that is shorter.
+- A run somebody waits for, such as a guardrail or a call to the evaluate API, starts before queued online evaluations. After 3 of them in a row, one queued evaluation starts, so the queue always advances. If a queued evaluation runs a workflow, an evaluator or an agent that calls another one through LangWatch, the code of that second call starts with the runs somebody waits for.
+- A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. A gateway guardrail that gets no turn answers a `503` the caller can send again, or lets the request through if you set it to fail open. Every other run ends with an error that asks to try again.
+- The limit is soft. Code with an open connection to the host and port of the configured `LANGWATCH_ENDPOINT` does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
+
+### Exact checks used as guardrails
+
+A guardrail that runs a regex rule, a format check, or a context check on long texts starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, these checks answer with an error that says what is missing, and the guardrail blocks, unless you set it to fail open in the gateway.
+
+LLM judges need the NLP service too: each model call goes through it. A server without one answers with an error that says so, and the guardrail blocks in the same way.
+
+The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
+
+| Checks at once | Regex rule, typical and slowest 5% | SQL format, typical and slowest 5% |
+| -------------- | --------------------------------- | --------------------------------- |
+| 1              | 0.06 s, 0.07 s                    | 0.12 s, 0.14 s                    |
+| 8              | 0.7 s, 0.8 s                      | 1.3 s, 1.5 s                      |
+| 16             | 1.5 s, 2 s                        | 2.8 s, 3.7 s                      |
+| 32, half waiting | 3 s, 5 s                          | 5.5 s, 9 s                        |
+
+That is about 11 regex rules or 6 SQL checks a second for each CPU. A check waits up to 5 seconds for its turn and is stopped after 10 seconds of running. In both cases the gateway answers a `503` the caller can send again, or lets the request through if you set the guardrail to fail open.
+
+If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
 
 ### Horizontal Pod Autoscaler (HPA)
 
@@ -220,28 +362,7 @@ spec:
 
 ## Storage Sizing
 
-### ClickHouse hot storage
-
-- ~1 KB per span (compressed, varies with payload size)
-- 100K traces/day with avg 5 spans = ~500 MB/day = ~15 GB/month
-- 1M traces/day with avg 5 spans = ~5 GB/day = ~150 GB/month
-- Plan for 3-6 months of hot data before cold storage kicks in
-
-### ClickHouse cold storage (S3)
-
-- Enable with `clickhouse.cold.enabled: true`
-- Default TTL: 49 days (data older than this moves to S3). We recommend multiples of 7 to align with ClickHouse's weekly partition boundaries
-- S3 cost is typically 10-20x cheaper than SSD storage
-
-### PostgreSQL
-
-- Grows slowly: metadata only (users, projects, configurations)
-- 10-20 GB is sufficient for the size profiles on this page
-
-### Redis
-
-- Minimal storage: job queue, cache and sessions
-- 1-5 GB is sufficient
+See [Storage Sizing](/self-hosting/configuration/storage-sizing) for the ClickHouse disk to provision per million traces, S3 cold storage, PostgreSQL and Redis.
 
 ## Redis or Valkey
 

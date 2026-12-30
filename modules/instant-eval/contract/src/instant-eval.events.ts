@@ -1,5 +1,5 @@
 /**
- * What one run records as it goes. None of the five carries judged text: a page
+ * What one run records as it goes. None of the seven carries judged text: a page
  * event carries counts and a cursor, so a hundred thousand rows is a couple of
  * hundred events. @see modules/instant-eval/specs/instant-eval-pipeline.feature
  */
@@ -41,6 +41,11 @@ const instantEvalRequestedEventDataSchemaDefinition = z.object({
   /** The eval functions the statement projects, derived from it at creation. */
   questions: z.array(z.object({ id: z.string(), kind: z.string() }).passthrough()),
   rowLimit: z.number().int().positive(),
+  /**
+   * The run's frozen cost ceiling in nano-USD, set only on a run created routed (ADR-190
+   * decision 14). Absent means unrouted, which is every run created before it.
+   */
+  routedCeilingNanoUsd: z.number().int().positive().optional(),
 });
 export interface InstantEvalRequestedEventDataSchema extends Named<
   typeof instantEvalRequestedEventDataSchemaDefinition
@@ -109,6 +114,17 @@ const instantEvalPageJudgedEventDataSchemaDefinition = z.object({
   skipped: z.number().int().nonnegative(),
   inputTokens: z.number().int().nonnegative(),
   requests: z.number().int().nonnegative(),
+  /** What this page's routed calls cost us, summed; zero when the run is not routed. */
+  costNanoUsd: z.number().int().nonnegative().default(0),
+  /** The input tokens `costNanoUsd` covers; an event written before it reads as unrouted. */
+  routedInputTokens: z.number().int().nonnegative().default(0),
+  /** Output tokens this page's judgements reported, never priced; an older event reads none. */
+  outputTokens: z.number().int().nonnegative().default(0),
+  /**
+   * What sends with no usage back may have cost us: never billed, but used up on a routed run's
+   * ceiling. Left out when there is none.
+   */
+  unbilledNanoUsd: z.number().int().positive().optional(),
   /** The last trace id of this page, where the next one starts. Null ends the run. */
   cursor: z.string().nullable(),
   cursorSpanId: z.string().nullable().default(null),
@@ -169,6 +185,8 @@ const instantEvalFinishedEventDataSchemaDefinition = z.object({
   /** What the run judged in total, summed from its pages. */
   inputTokens: z.number().int().nonnegative(),
   requests: z.number().int().nonnegative(),
+  /** What the run's routed calls cost us, summed from its pages; zero when it was not routed. */
+  costNanoUsd: z.number().int().nonnegative().default(0),
   /** What the judge charged us, and what the customer is charged. */
   costUsd: z.number().nonnegative(),
   priceUsd: z.number().nonnegative(),
@@ -193,10 +211,118 @@ export const instantEvalFinishedEventSchema: InstantEvalFinishedEventSchema =
   instantEvalFinishedEventSchemaDefinition;
 export type InstantEvalFinishedEvent = z.infer<typeof instantEvalFinishedEventSchema>;
 
+/**
+ * A routed page that reported after its run finished: the finish did not count it, so it is
+ * billed on its own spend row, and its cost and price are added to the finished run's row.
+ */
+const instantEvalLatePageBilledEventDataSchemaDefinition = z.object({
+  runId: z.string().min(1),
+  page: z.number().int().positive(),
+  inputTokens: z.number().int().nonnegative(),
+  requests: z.number().int().nonnegative(),
+  costNanoUsd: z.number().int().nonnegative(),
+  routedInputTokens: z.number().int().nonnegative(),
+  /** What this page cost us and what the customer is charged for it, as its spend row bills. */
+  costUsd: z.number().nonnegative(),
+  priceUsd: z.number().nonnegative(),
+});
+export interface InstantEvalLatePageBilledEventDataSchema extends Named<
+  typeof instantEvalLatePageBilledEventDataSchemaDefinition
+> {}
+export const instantEvalLatePageBilledEventDataSchema: InstantEvalLatePageBilledEventDataSchema =
+  instantEvalLatePageBilledEventDataSchemaDefinition;
+export type InstantEvalLatePageBilledEventData = z.infer<
+  typeof instantEvalLatePageBilledEventDataSchema
+>;
+
+const instantEvalLatePageBilledEventSchemaDefinition = z.object({
+  ...instantEvalEventSchema.shape,
+  type: z.literal(INSTANT_EVAL_EVENT_TYPES.LATE_PAGE_BILLED),
+  version: z.literal(INSTANT_EVAL_EVENT_VERSIONS.LATE_PAGE_BILLED),
+  data: instantEvalLatePageBilledEventDataSchema,
+});
+export interface InstantEvalLatePageBilledEventSchema extends Named<
+  typeof instantEvalLatePageBilledEventSchemaDefinition
+> {}
+export const instantEvalLatePageBilledEventSchema: InstantEvalLatePageBilledEventSchema =
+  instantEvalLatePageBilledEventSchemaDefinition;
+export type InstantEvalLatePageBilledEvent = z.infer<typeof instantEvalLatePageBilledEventSchema>;
+
+/**
+ * Spend billed beside a run, which its finish never counts: a page attempt that was judged and then
+ * failed, or a send given up on whose tokens came later. Added to the run's row, before or after
+ * its finish, so the row's price is everything the run was charged.
+ */
+const instantEvalSpendBesideBilledEventDataSchemaDefinition = z.object({
+  runId: z.string().min(1),
+  /** The id its spend row carries, so a repeated command adds it once. */
+  besideId: z.string().min(1),
+  /** What it cost us and what the customer is charged for it, as its spend row bills. */
+  costUsd: z.number().nonnegative(),
+  priceUsd: z.number().nonnegative(),
+});
+export interface InstantEvalSpendBesideBilledEventDataSchema extends Named<
+  typeof instantEvalSpendBesideBilledEventDataSchemaDefinition
+> {}
+export const instantEvalSpendBesideBilledEventDataSchema: InstantEvalSpendBesideBilledEventDataSchema =
+  instantEvalSpendBesideBilledEventDataSchemaDefinition;
+export type InstantEvalSpendBesideBilledEventData = z.infer<
+  typeof instantEvalSpendBesideBilledEventDataSchema
+>;
+
+const instantEvalSpendBesideBilledEventSchemaDefinition = z.object({
+  ...instantEvalEventSchema.shape,
+  type: z.literal(INSTANT_EVAL_EVENT_TYPES.SPEND_BESIDE_BILLED),
+  version: z.literal(INSTANT_EVAL_EVENT_VERSIONS.SPEND_BESIDE_BILLED),
+  data: instantEvalSpendBesideBilledEventDataSchema,
+});
+export interface InstantEvalSpendBesideBilledEventSchema extends Named<
+  typeof instantEvalSpendBesideBilledEventSchemaDefinition
+> {}
+export const instantEvalSpendBesideBilledEventSchema: InstantEvalSpendBesideBilledEventSchema =
+  instantEvalSpendBesideBilledEventSchemaDefinition;
+export type InstantEvalSpendBesideBilledEvent = z.infer<
+  typeof instantEvalSpendBesideBilledEventSchema
+>;
+
+/**
+ * A page that failed on its last attempt, or with an error the outbox will not retry. It names
+ * only the page and the code: the run's process finishes it as failed with what its judged pages
+ * summed, so the finish bills them (ADR-174 decision 24).
+ */
+const instantEvalPageFailedEventDataSchemaDefinition = z.object({
+  runId: z.string().min(1),
+  page: z.number().int().positive(),
+  /** The failure's code, never prose. */
+  errorCode: z.string().min(1),
+});
+export interface InstantEvalPageFailedEventDataSchema extends Named<
+  typeof instantEvalPageFailedEventDataSchemaDefinition
+> {}
+export const instantEvalPageFailedEventDataSchema: InstantEvalPageFailedEventDataSchema =
+  instantEvalPageFailedEventDataSchemaDefinition;
+export type InstantEvalPageFailedEventData = z.infer<typeof instantEvalPageFailedEventDataSchema>;
+
+const instantEvalPageFailedEventSchemaDefinition = z.object({
+  ...instantEvalEventSchema.shape,
+  type: z.literal(INSTANT_EVAL_EVENT_TYPES.PAGE_FAILED),
+  version: z.literal(INSTANT_EVAL_EVENT_VERSIONS.PAGE_FAILED),
+  data: instantEvalPageFailedEventDataSchema,
+});
+export interface InstantEvalPageFailedEventSchema extends Named<
+  typeof instantEvalPageFailedEventSchemaDefinition
+> {}
+export const instantEvalPageFailedEventSchema: InstantEvalPageFailedEventSchema =
+  instantEvalPageFailedEventSchemaDefinition;
+export type InstantEvalPageFailedEvent = z.infer<typeof instantEvalPageFailedEventSchema>;
+
 /** Every event one run's pipeline folds. */
 export type InstantEvalProcessingEvent =
   | InstantEvalRequestedEvent
   | InstantEvalPlannedEvent
   | InstantEvalPageJudgedEvent
   | InstantEvalCancelRequestedEvent
-  | InstantEvalFinishedEvent;
+  | InstantEvalFinishedEvent
+  | InstantEvalLatePageBilledEvent
+  | InstantEvalSpendBesideBilledEvent
+  | InstantEvalPageFailedEvent;

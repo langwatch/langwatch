@@ -1,3 +1,4 @@
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import {
   extractStatusFromResponse,
   formatApiErrorForOperation,
@@ -93,7 +94,8 @@ export class TracesApiService {
     const { data, error, response } = await this.apiClient.GET("/api/v1/traces/facets", {
       params: { query: query ?? {} },
     });
-    if (error) this.handleApiError("read trace facets", error, response);
+    if (isFailedResponse({ error, response }) || data === undefined)
+      this.handleApiError("read trace facets", error, response);
     return data;
   }
 

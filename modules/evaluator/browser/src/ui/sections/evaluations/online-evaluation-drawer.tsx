@@ -8,6 +8,7 @@ import {
   useDrawerParams,
 } from "@langwatch/browser-host/drawer";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
+import { DeployLabelSelect } from "@langwatch/design-system/deploy-label-select";
 import { Drawer } from "@langwatch/design-system/drawer";
 import {
   Alert,
@@ -21,7 +22,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { evaluatorClient } from "@langwatch/evaluator-client";
-import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
+import { PII_DETECTION_EVALUATOR, type EvaluatorWithFields } from "@langwatch/evaluator-contract";
 import { validateEvaluatorMappingsWithFields } from "@langwatch/experiment-contract/mapping-validation";
 import type {
   CheckPrecondition,
@@ -64,6 +65,11 @@ import { SmallLabel } from "@langwatch/design-system/small-label";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 
 import { evaluatorApi } from "../../../behavior/evaluator-api.ts";
+import {
+  type LabelledEvaluatorVersion,
+  useEvaluatorLabelOptions,
+} from "../../../behavior/use-evaluator-label-options.ts";
+import { usePiiPriceAsk } from "../../../behavior/use-pii-price-ask.tsx";
 import { EvaluatorSelectionBox } from "../../elements/evaluations/evaluator-selection-box.tsx";
 import { StepRadio } from "../../elements/evaluations/step-button.tsx";
 import type { EvaluatorMappingsConfig } from "../evaluators/evaluator-editor-shared.tsx";
@@ -92,6 +98,7 @@ let onlineEvaluationDrawerState: {
   mappings: Record<string, UIFieldMapping>;
   preconditions: CheckPrecondition[];
   threadIdleTimeout: number | null; // Seconds to wait after last message (thread level only)
+  evaluatorLabel?: string; // The evaluator deploy label the monitor runs; absent runs latest
   pendingEvaluatorId?: string; // ID of newly created evaluator to load
 } | null = null;
 
@@ -162,6 +169,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
     sample: number;
     preconditions: CheckPrecondition[];
     threadIdleTimeout: number | null;
+    evaluatorLabel: string | undefined;
     // Note: selectedEvaluator and mappings are managed separately because they're complex objects
     // that need special handling (module-level persistence, callbacks, etc.)
   };
@@ -174,6 +182,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
       sample: onlineEvaluationDrawerState?.sample ?? 1.0,
       preconditions: onlineEvaluationDrawerState?.preconditions ?? [DEFAULT_PRECONDITION],
       threadIdleTimeout: onlineEvaluationDrawerState?.threadIdleTimeout ?? 300,
+      evaluatorLabel: onlineEvaluationDrawerState?.evaluatorLabel,
     },
   });
 
@@ -183,6 +192,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   const sample = form.watch("sample");
   const preconditions = form.watch("preconditions");
   const threadIdleTimeout = form.watch("threadIdleTimeout");
+  const evaluatorLabel = form.watch("evaluatorLabel");
 
   // These are managed separately due to complex interactions with drawer system
   const [selectedEvaluator, setSelectedEvaluator] = useState<WireEvaluatorWithFields | null>(
@@ -237,6 +247,18 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   const updateMutation = evaluatorApi.monitors.update.useMutation({
     onSuccess: () => finishSave(monitorId),
   });
+  const labelOptions = useEvaluatorLabelOptions({
+    projectId: project?.id,
+    evaluatorId: selectedEvaluator?.id,
+  });
+  const piiPrice = usePiiPriceAsk({
+    projectId: project?.id,
+    saved: savedAsItRuns({
+      saved: monitorQuery.data,
+      selectedEvaluator,
+      labelOptions,
+    }),
+  });
 
   // Compute all fields from the evaluator (pre-computed by API for both built-in and workflow)
 
@@ -271,6 +293,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
         sample: 1.0,
         preconditions: [DEFAULT_PRECONDITION],
         threadIdleTimeout: 300,
+        evaluatorLabel: undefined,
       });
       setSelectedEvaluator(null);
       setMappings({});
@@ -293,10 +316,20 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
       mappings,
       preconditions,
       threadIdleTimeout,
+      evaluatorLabel,
       pendingEvaluatorId: onlineEvaluationDrawerState?.pendingEvaluatorId,
     };
-  }, [isOpen, level, name, selectedEvaluator, sample, mappings, preconditions, threadIdleTimeout]);
-
+  }, [
+    isOpen,
+    level,
+    name,
+    selectedEvaluator,
+    sample,
+    mappings,
+    preconditions,
+    threadIdleTimeout,
+    evaluatorLabel,
+  ]);
   // Mark form as dirty when user makes changes to non-form-managed state
   const markDirty = useCallback(() => setHasUnsavedChanges(true), []);
 
@@ -363,7 +396,13 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   // Compute field groups for the dropdown
   const fieldGroups = useMemo(() => getFieldOptionsByCategory(), []);
 
-  const isLoading = createMutation.isPending || updateMutation.isPending;
+  const hold = useSaveHold({
+    isSaving: createMutation.isPending || updateMutation.isPending,
+    saved: monitorQuery.data,
+    selectedEvaluator,
+    evaluatorLabel,
+    labelOptions,
+  });
   const configureRef = useRef<HTMLButtonElement>(null);
   const { shown, rejectSave } = useSaveValidation({
     draft: { level, selectedEvaluator, name },
@@ -373,18 +412,28 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   });
 
   const handleSave = useCallback(() => {
-    if (isLoading) return;
+    if (hold.isHeld()) return;
     const sent = saveMonitor({
       monitorId,
       projectId: project?.id,
       blocked: hasPendingMappings,
-      draft: { selectedEvaluator, name, preconditions, mappings, sample, level, threadIdleTimeout },
-      create: createMutation.mutate,
-      update: updateMutation.mutate,
+      draft: {
+        selectedEvaluator,
+        name,
+        preconditions,
+        mappings,
+        sample,
+        level,
+        threadIdleTimeout,
+        evaluatorLabel,
+        labelledVersion: hold.keptVersion ?? labelOptions.versionAt(evaluatorLabel),
+      },
+      create: (payload) => piiPrice.ask(payload, createMutation.mutate),
+      update: (payload) => piiPrice.ask(payload, updateMutation.mutate),
     });
     if (!sent) rejectSave();
   }, [
-    isLoading,
+    hold,
     rejectSave,
     selectedEvaluator,
     project?.id,
@@ -396,8 +445,11 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
     preconditions,
     updateMutation,
     createMutation,
+    piiPrice,
     level,
     threadIdleTimeout,
+    evaluatorLabel,
+    labelOptions,
   ]);
 
   // Run on text
@@ -412,11 +464,12 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
       title={monitorId ? "Edit Online Evaluation" : "New Online Evaluation"}
       footer={onlineEvaluationFooter({
         monitorId,
-        isLoading,
+        isLoading: hold.isLoading,
         onCancel: handleClose,
         onSave: handleSave,
       })}
     >
+      {piiPrice.question}
       <VStack gap={0} align="stretch">
         {/* Evaluation Level */}
         <HorizontalFormControl
@@ -467,6 +520,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
                 onRemoveSelection={() => {
                   setSelectedEvaluator(null);
                   form.setValue("name", "");
+                  form.setValue("evaluatorLabel", undefined);
                   setMappings({});
                   setHasUnsavedChanges(true);
                 }}
@@ -507,6 +561,21 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
                 {...form.register("name")}
                 data-testid="online-evaluation-name-input"
                 placeholder="Enter evaluation name"
+              />
+            </HorizontalFormControl>
+            <HorizontalFormControl
+              label="Deploy label"
+              helper="Which version of the evaluator this online evaluation runs"
+              invalid={!!hold.labelError}
+              error={hold.labelError}
+            >
+              <DeployLabelSelect
+                value={evaluatorLabel}
+                onChange={(label) => form.setValue("evaluatorLabel", label)}
+                labels={labelOptions.labels}
+                latestVersion={labelOptions.latestVersion}
+                aria-label="Deploy label"
+                data-testid="online-evaluation-label-select"
               />
             </HorizontalFormControl>
             <HorizontalFormControl
@@ -644,6 +713,7 @@ function monitorFormValues(monitor: {
   threadIdleTimeout?: number | null;
   level?: unknown;
   mappings?: unknown;
+  evaluatorLabel?: string | null;
 }) {
   const level = (monitor.level as EvaluationLevel) ?? "trace";
   const existingMappings = monitor.mappings as MappingState | null;
@@ -654,6 +724,7 @@ function monitorFormValues(monitor: {
       preconditions: (monitor.preconditions as CheckPrecondition[]) ?? [],
       threadIdleTimeout: monitor.threadIdleTimeout ?? null,
       level,
+      evaluatorLabel: monitor.evaluatorLabel ?? undefined,
     },
     mappings: existingMappings?.mapping
       ? deserializeMappingStateToUI(existingMappings, level as "trace" | "thread")
@@ -756,6 +827,112 @@ function withPreconditionEdit(
   return { ...p, ...updates };
 }
 
+/** The check type of an evaluator, by the version a deploy label points at when there is one. */
+function checkTypeOf({
+  evaluator,
+  labelledVersion,
+}: {
+  evaluator: WireEvaluatorWithFields;
+  labelledVersion: LabelledEvaluatorVersion | undefined;
+}): string {
+  const { type, config } = labelledVersion ?? evaluator;
+  return monitorCheckType({
+    isWorkflowEvaluator: type === "workflow",
+    evaluatorKind: type,
+    evaluatorId: evaluator.id,
+    configuredEvaluatorType: (config as { evaluatorType?: string } | null)?.evaluatorType,
+  });
+}
+
+/** Holds Save while it is saving, or while what a changed deploy label points at is not known. */
+function useSaveHold({
+  isSaving,
+  saved,
+  selectedEvaluator,
+  evaluatorLabel,
+  labelOptions: { isUnread, isReading, readAgain },
+}: {
+  isSaving: boolean;
+  saved: SavedCheck | undefined;
+  selectedEvaluator: WireEvaluatorWithFields | null;
+  evaluatorLabel: string | undefined;
+  labelOptions: ReturnType<typeof useEvaluatorLabelOptions>;
+}) {
+  const [isPressed, setIsPressed] = useState(false);
+  const keptVersion = keptVersionOf({ saved, selectedEvaluator, evaluatorLabel, isUnread });
+  const isSameEvaluator = !!selectedEvaluator && saved?.evaluatorId === selectedEvaluator.id;
+  const savedLabel = isSameEvaluator ? saved.evaluatorLabel : undefined;
+  const isLabelUnread = isUnread && !keptVersion && [evaluatorLabel, savedLabel].some(Boolean);
+  const isLoading = isSaving || (isLabelUnread && isReading);
+  const isFailed = isLabelUnread && !isLoading;
+  return {
+    keptVersion,
+    isLoading,
+    labelError:
+      isPressed && isFailed ? "Couldn't read the evaluator's versions. Try again." : undefined,
+    /** Whether a press of Save writes nothing; versions that could not be read are read again. */
+    isHeld: () => {
+      setIsPressed(true);
+      if (isFailed) readAgain();
+      return isLoading || isFailed;
+    },
+  };
+}
+
+/**
+ * What the saved evaluation runs, while the versions are not known and the edit leaves its
+ * evaluator and label alone: such an edit switches nothing on, so it need not wait for them.
+ */
+function keptVersionOf({
+  saved,
+  selectedEvaluator,
+  evaluatorLabel,
+  isUnread,
+}: {
+  saved: SavedCheck | undefined;
+  selectedEvaluator: WireEvaluatorWithFields | null;
+  evaluatorLabel: string | undefined;
+  isUnread: boolean;
+}): LabelledEvaluatorVersion | undefined {
+  if (!isUnread || !saved?.evaluatorLabel || !selectedEvaluator) return undefined;
+  if (saved.evaluatorId !== selectedEvaluator.id) return undefined;
+  if (saved.evaluatorLabel !== evaluatorLabel) return undefined;
+  // Saving one that paused itself switches it on again, so what it runs has to be known.
+  if (saved.autoPausedAt && !saved.enabled) return undefined;
+  const { checkType, parameters } = saved;
+  return {
+    type: selectedEvaluator.type,
+    config: { evaluatorType: checkType, settings: parameters ?? {} },
+  };
+}
+
+type SavedCheck = {
+  checkType: string;
+  evaluatorId?: string | null | undefined;
+  evaluatorLabel?: string | null | undefined;
+  parameters?: unknown;
+  enabled?: boolean;
+  autoPausedAt?: unknown;
+};
+
+/** The saved evaluation with the check type its own deploy label runs. */
+function savedAsItRuns<Saved extends SavedCheck>({
+  saved,
+  selectedEvaluator,
+  labelOptions: { isUnread, versionAt },
+}: {
+  saved: Saved | undefined;
+  selectedEvaluator: WireEvaluatorWithFields | null;
+  labelOptions: Pick<ReturnType<typeof useEvaluatorLabelOptions>, "isUnread" | "versionAt">;
+}): Saved | undefined {
+  if (saved?.evaluatorLabel && isUnread) return saved;
+  if (!saved || !selectedEvaluator || saved.evaluatorId !== selectedEvaluator.id) return saved;
+  const labelledVersion = versionAt(saved.evaluatorLabel);
+  // Its latest version may have left PII detection; one that became it was never asked about here.
+  if (!labelledVersion && saved.checkType !== PII_DETECTION_EVALUATOR) return saved;
+  return { ...saved, checkType: checkTypeOf({ evaluator: selectedEvaluator, labelledVersion }) };
+}
+
 function monitorPayload({
   selectedEvaluator,
   projectId,
@@ -765,6 +942,8 @@ function monitorPayload({
   sample,
   level,
   threadIdleTimeout,
+  evaluatorLabel,
+  labelledVersion,
 }: {
   selectedEvaluator: WireEvaluatorWithFields;
   projectId: string;
@@ -774,20 +953,16 @@ function monitorPayload({
   sample: number;
   level: EvaluationLevel;
   threadIdleTimeout: number | null;
+  evaluatorLabel: string | undefined;
+  labelledVersion: LabelledEvaluatorVersion | undefined;
 }) {
-  const evaluatorConfig = selectedEvaluator.config as {
-    evaluatorType?: string;
+  const evaluatorConfig = (labelledVersion ?? selectedEvaluator).config as {
     settings?: Record<string, unknown>;
   } | null;
   return {
     projectId,
     name: name.trim(),
-    checkType: monitorCheckType({
-      isWorkflowEvaluator: selectedEvaluator.type === "workflow",
-      evaluatorKind: selectedEvaluator.type,
-      evaluatorId: selectedEvaluator.id,
-      configuredEvaluatorType: evaluatorConfig?.evaluatorType,
-    }),
+    checkType: checkTypeOf({ evaluator: selectedEvaluator, labelledVersion }),
     preconditions,
     settings: evaluatorSettingsSchema.parse(evaluatorConfig?.settings ?? {}),
     mappings: serializeMappingsToMappingState(mappings),
@@ -796,6 +971,7 @@ function monitorPayload({
     evaluatorId: selectedEvaluator.id,
     level: level ?? "trace",
     threadIdleTimeout: level === "thread" ? threadIdleTimeout : null,
+    evaluatorLabel: evaluatorLabel ?? null,
   };
 }
 
@@ -1058,6 +1234,7 @@ type DrawerFormValues = {
   sample: number;
   preconditions: CheckPrecondition[];
   threadIdleTimeout: number | null;
+  evaluatorLabel: string | undefined;
 };
 
 /**
@@ -1333,6 +1510,10 @@ function useEvaluatorFlow({
       setSelectedEvaluator(evaluator);
       setHasUnsavedChanges(true);
       if (!name) form.setValue("name", newName);
+      // Labels belong to one evaluator, so another evaluator starts on latest.
+      const evaluatorLabel =
+        evaluator.id === selectedEvaluator?.id ? form.getValues("evaluatorLabel") : undefined;
+      form.setValue("evaluatorLabel", evaluatorLabel);
       const autoMappings = autoInferMappings({ evaluator, level });
       setMappings(autoMappings);
       onlineEvaluationDrawerState = {
@@ -1343,6 +1524,7 @@ function useEvaluatorFlow({
         mappings: autoMappings,
         preconditions,
         threadIdleTimeout,
+        evaluatorLabel,
       };
       openEvaluatorEditor({
         openDrawer,
@@ -1362,6 +1544,7 @@ function useEvaluatorFlow({
       form,
       openDrawer,
       handleMappingChange,
+      selectedEvaluator,
       setSelectedEvaluator,
       setMappings,
       setHasUnsavedChanges,

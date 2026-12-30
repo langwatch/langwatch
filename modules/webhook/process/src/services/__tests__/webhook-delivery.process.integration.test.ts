@@ -44,6 +44,7 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { WEBHOOK_SPEND_DELIVERY_REQUESTED_EVENT_TYPE } from "@langwatch/webhook-contract";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/fixtures/erased-traces.fixture.ts";
 import { WebhookModule, type WebhookId, type WebhookSecret } from "../../app/webhook.app.ts";
 import { PrismaWebhookEndpointRepository } from "../../repositories/prisma/prisma.webhook-endpoint.repository.ts";
 import type { WebhookEndpointRepository } from "../../repositories/webhook-endpoint.repository.ts";
@@ -359,6 +360,8 @@ describe.skipIf(!databaseUrl)("webhook delivery via the transactional inbox", ()
       processStore: store,
       endpoints,
       pruneExpiredIdempotencyReceipts: async () => 0,
+      erasedCallers: new ErasedTraces().erasedCallers,
+      erasure: new ErasedTraces().erasure,
       dispatch: dispatchMock,
       getPlan: async () => ({ webhookEndpointsEnabled: true }),
       now: () => clock,

@@ -21,6 +21,7 @@ import {
   type InternalProject,
   type Project,
   type ProjectIdentity,
+  type ProjectLwqlKey,
   type ProjectWithTeam,
   type TraceDestinationProject,
 } from "@langwatch/project-contract";
@@ -29,8 +30,10 @@ import { fromDate } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import type {
+  LegacyApiKeyRefusal,
   ProjectBackfillEntry,
   ProjectRepository,
+  ProjectSlugMove,
 } from "../../repositories/project.repository.ts";
 import { ProjectCreatedNoticeService } from "../project-created-notice.service.ts";
 import { ProjectCredentials } from "../project-credentials.service.ts";
@@ -130,12 +133,14 @@ class StubRepository implements ProjectRepository {
   existing: InternalProject | null = null;
   findInternalByOrganization = vi.fn(async () => this.existing);
   findInternalBySlug = vi.fn(async (_slug: string): Promise<InternalProject | null> => null);
+  findSlugHolders = vi.fn(async () => []);
+  replaceSlug = vi.fn(async (): Promise<ProjectSlugMove> => "gone");
   findLiveInternalIds = vi.fn(async (_input: { kind: string }): Promise<string[]> => []);
   createInternalOrFindWinner = vi.fn(async () => project);
   isPresenceEnabled = vi.fn(async () => true);
   findBySlugInTeam = vi.fn(async () => null);
   findAllByTeam = vi.fn(async () => [applicationProject]);
-  findNamesByIds = vi.fn<(projectIds: string[]) => Promise<ProjectIdentity[]>>(async () => []);
+  findNamesByIds = vi.fn<ProjectRepository["findNamesByIds"]>(async () => []);
   findIdentity = vi.fn<(id: string) => Promise<ProjectIdentity | null>>(async () => null);
   findIdsByOrganization = vi.fn<(organizationId: string) => Promise<string[]>>(async () => []);
   findLiveNonGovernanceIds = vi.fn<
@@ -150,9 +155,11 @@ class StubRepository implements ProjectRepository {
   listAllWithOrganization = vi.fn(async () => ({ projects: [], orphanIds: [], next: null }));
   listAllWithPrivateS3 = vi.fn(async () => ({ projects: [], next: null }));
   listLwqlKeys = vi.fn(async () => ({ projects: [], next: null }));
+  findLwqlKeysByOrganization = vi.fn(async (): Promise<ProjectLwqlKey[]> => []);
   create = vi.fn(async () => applicationProject);
   findById = vi.fn(async () => applicationProject);
   findOrganizationId = vi.fn<(projectId: string) => Promise<string | undefined>>(async () => "org");
+  findOrganizationIds = vi.fn(async () => []);
   findWithTeam = vi.fn<(id: string) => Promise<ProjectWithTeam | null>>(async () => null);
   findLiveWithTeamByIds = vi.fn<(ids: readonly string[]) => Promise<ProjectWithTeam[]>>(
     async () => [],
@@ -184,7 +191,22 @@ class StubRepository implements ProjectRepository {
   findTraceDestination = vi.fn(async () => null);
   findTraceDestinations = vi.fn(async () => []);
   findIdByLegacyApiKey = vi.fn(async (): Promise<string | null> => null);
+  markLegacyApiKeyUsed = vi.fn(async (): Promise<void> => undefined);
+  findLegacyApiKeyLastUsedAt = vi.fn(async () => null);
+  // No test here writes the refusal notice: an unplanned call fails by name.
+  markLegacyApiKeyRefused = vi.fn(async (): Promise<void> =>
+    unconfigured("markLegacyApiKeyRefused"),
+  );
+  closeLegacyApiKeyNotice = vi.fn(async (): Promise<void> =>
+    unconfigured("closeLegacyApiKeyNotice"),
+  );
+  getLegacyApiKeyRefusal = vi.fn(async (): Promise<LegacyApiKeyRefusal> =>
+    unconfigured("getLegacyApiKeyRefusal"),
+  );
+  findLiveLegacyKeys = vi.fn(async () => []);
   rotateLegacyApiKey = vi.fn(async () => true);
+  findLegacyKeyPage = vi.fn(async () => []);
+  storeLegacyKeyHash = vi.fn(async () => true);
   findPersonalProjectOwner = vi.fn(
     async (): Promise<{ ownerUserId: string | null } | null> => null,
   );
@@ -195,6 +217,10 @@ class StubRepository implements ProjectRepository {
   findAggregate = vi.fn(async () => []);
   findLiveAggregateIds = vi.fn(async (): Promise<string[]> => []);
   findAllLiveAggregates = vi.fn(async () => []);
+}
+
+function unconfigured(operation: string): never {
+  throw new Error(`${operation} is not configured in this test`);
 }
 
 class StubOrganizationService {
@@ -1064,7 +1090,10 @@ describe("ProjectService", () => {
         kind: PROJECT_KIND.APPLICATION,
       },
     ]);
-    expect(repository.findNamesByIds).toHaveBeenCalledWith(["project_1", "project_2"]);
+    expect(repository.findNamesByIds).toHaveBeenCalledWith({
+      projectIds: ["project_1", "project_2"],
+      liveOnly: false,
+    });
   });
 
   it("lists durable project ids for an organization", async () => {

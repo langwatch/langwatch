@@ -39,6 +39,19 @@ type Input struct {
 	// differ from the release line's copy. The name alone does not make a port
 	// history: databases that ran the release recorded that name for its SQL.
 	Diverged []Divergence
+	// Copies are the entries the branch head adds whose contents are identical
+	// to a touched base entry's, read only for renumberCandidates.
+	Copies []Copy
+	// AddedAt is the commit time each renumber candidate and every base entry
+	// sharing its key first reached the base branch, read only for addedLast.
+	// An entry whose add commit git cannot find is absent.
+	AddedAt map[string]int64
+}
+
+// Copy is an entry the branch head adds with the contents From had on base.
+type Copy struct {
+	From string
+	To   string
 }
 
 // Divergence is a released migration the branch carries with other contents.
@@ -67,8 +80,8 @@ type Finding struct {
 // Check reports the migrations the branch adds that are out of order.
 //
 // Only what the branch adds is judged. Migrations already on the base branch are
-// history — some predate the naming convention, and a few share a key — and
-// renumbering them is not on the table.
+// history and stay as they are, save one repair: moving, unchanged, the
+// later-merged of two goose files sharing a key to a free key (renumbered).
 func Check(in Input) []Finding {
 	var findings []Finding
 
@@ -95,28 +108,6 @@ func Check(in Input) []Finding {
 
 	base := strings.TrimPrefix(in.BaseRef, "origin/")
 
-	for _, entry := range slices.Sorted(slices.Values(in.Touched)) {
-		if existing[entry] {
-			findings = append(findings, Finding{
-				Set:     in.Set.Name,
-				Entry:   entry,
-				Problem: "already merged, and migrations that have run somewhere cannot change",
-				Fix:     fmt.Sprintf("git checkout %s -- %s", in.BaseRef, shellArg(in.Set.Directory+"/"+entry)),
-			})
-		}
-	}
-
-	for _, divergence := range slices.SortedFunc(slices.Values(in.Diverged), func(a, b Divergence) int {
-		return cmp.Compare(a.Entry, b.Entry)
-	}) {
-		findings = append(findings, Finding{
-			Set:     in.Set.Name,
-			Entry:   divergence.Entry,
-			Problem: fmt.Sprintf("differs from %s:%s, and migrations that have run somewhere cannot change", divergence.Ref, divergence.Path),
-			Fix:     restoreReleased(divergence, in.Set),
-		})
-	}
-
 	// Keys are taken by everything ever seen on either ref: a migration deleted
 	// from the base branch after this branch forked has still run somewhere, so
 	// its key is not free to reuse.
@@ -131,13 +122,11 @@ func Check(in Input) []Finding {
 	releasedKeys, highestReleased := keysOf(in.Released, in.Set)
 
 	var added []migration
-	for _, entry := range slices.Sorted(slices.Values(in.Head)) {
-		if existing[entry] {
-			continue
-		}
+	var addedFindings []Finding
+	for _, entry := range addedEntries(in) {
 		key, ok := keyOf(entry, in.Set)
 		if !ok {
-			findings = append(findings, Finding{
+			addedFindings = append(addedFindings, Finding{
 				Set:     in.Set.Name,
 				Entry:   entry,
 				Problem: fmt.Sprintf("has no ordering key, so it has no place in the sequence — migrations are named %s", in.Set.Format),
@@ -174,35 +163,35 @@ func Check(in Input) []Finding {
 
 		switch {
 		case in.Set.RetiredKeys[m.key] != "":
-			findings = append(findings, Finding{
+			addedFindings = append(addedFindings, Finding{
 				Set:     in.Set.Name,
 				Entry:   m.entry,
 				Problem: fmt.Sprintf("takes key %d, which is retired (%s), and a database already past it would skip this file", m.key, in.Set.RetiredKeys[m.key]),
 				Fix:     suggest(m.entry),
 			})
 		case taken[m.key] != "":
-			findings = append(findings, Finding{
+			addedFindings = append(addedFindings, Finding{
 				Set:     in.Set.Name,
 				Entry:   m.entry,
 				Problem: fmt.Sprintf("takes key %d, which %s already took on %s", m.key, taken[m.key], base),
 				Fix:     suggest(m.entry),
 			})
 		case m.key < highest:
-			findings = append(findings, Finding{
+			addedFindings = append(addedFindings, Finding{
 				Set:     in.Set.Name,
 				Entry:   m.entry,
 				Problem: fmt.Sprintf("is numbered below %d, the newest migration on %s, so it runs out of order or not at all", highest, base),
 				Fix:     suggest(m.entry),
 			})
 		case portedKeys[m.key] != "":
-			findings = append(findings, Finding{
+			addedFindings = append(addedFindings, Finding{
 				Set:     in.Set.Name,
 				Entry:   m.entry,
 				Problem: fmt.Sprintf("shares key %d with %s, a released migration this branch ports", m.key, portedKeys[m.key]),
 				Fix:     suggest(m.entry),
 			})
 		case in.Set.ReleaseKeysTaken && releasedKeys[m.key] != "":
-			findings = append(findings, Finding{
+			addedFindings = append(addedFindings, Finding{
 				Set:   in.Set.Name,
 				Entry: m.entry,
 				Problem: fmt.Sprintf("takes key %d, which %s already took on %s, released or not, and one database cannot record two migrations at one version",
@@ -210,7 +199,7 @@ func Check(in Input) []Finding {
 				Fix: suggest(m.entry),
 			})
 		case twin:
-			findings = append(findings, Finding{
+			addedFindings = append(addedFindings, Finding{
 				Set:     in.Set.Name,
 				Entry:   m.entry,
 				Problem: fmt.Sprintf("shares key %d with another migration in this branch", m.key),
@@ -219,7 +208,135 @@ func Check(in Input) []Finding {
 		}
 	}
 
-	return findings
+	flagged := map[string]bool{}
+	for _, finding := range addedFindings {
+		flagged[finding.Entry] = true
+	}
+
+	for _, entry := range slices.Sorted(slices.Values(in.Touched)) {
+		if existing[entry] && !renumbered(in, entry, flagged) {
+			findings = append(findings, Finding{
+				Set:     in.Set.Name,
+				Entry:   entry,
+				Problem: "already merged, and migrations that have run somewhere cannot change",
+				Fix:     fmt.Sprintf("git checkout %s -- %s", in.BaseRef, shellArg(in.Set.Directory+"/"+entry)),
+			})
+		}
+	}
+
+	for _, divergence := range slices.SortedFunc(slices.Values(in.Diverged), func(a, b Divergence) int {
+		return cmp.Compare(a.Entry, b.Entry)
+	}) {
+		findings = append(findings, Finding{
+			Set:     in.Set.Name,
+			Entry:   divergence.Entry,
+			Problem: fmt.Sprintf("differs from %s:%s, and migrations that have run somewhere cannot change", divergence.Ref, divergence.Path),
+			Fix:     restoreReleased(divergence, in.Set),
+		})
+	}
+
+	return append(findings, addedFindings...)
+}
+
+// addedEntries are the head entries no ref in play already had, sorted.
+func addedEntries(in Input) []string {
+	existing := map[string]bool{}
+	for _, entry := range slices.Concat(in.Base, in.MergeBase, in.Released) {
+		existing[entry] = true
+	}
+	var added []string
+	for _, entry := range slices.Sorted(slices.Values(in.Head)) {
+		if !existing[entry] {
+			added = append(added, entry)
+		}
+	}
+	return added
+}
+
+// renumberCandidates are the touched entries whose move could repair a key
+// the base tip holds twice in a set whose runner refuses that: gone from the
+// head, never released, and with a sibling on that key the branch leaves alone.
+func renumberCandidates(in Input) []string {
+	if !in.Set.ReleaseKeysTaken {
+		return nil
+	}
+	var candidates []string
+	for _, entry := range slices.Sorted(slices.Values(in.Touched)) {
+		if !slices.Contains(in.Base, entry) || slices.Contains(in.Head, entry) || slices.Contains(in.Released, entry) {
+			continue
+		}
+		if slices.ContainsFunc(baseTwins(in, entry), func(twin string) bool {
+			return !slices.Contains(in.Touched, twin)
+		}) {
+			candidates = append(candidates, entry)
+		}
+	}
+	return candidates
+}
+
+// baseTwins are the other base entries sharing entry's key.
+func baseTwins(in Input, entry string) []string {
+	key, ok := keyOf(entry, in.Set)
+	if !ok {
+		return nil
+	}
+	var twins []string
+	for _, other := range in.Base {
+		otherKey, ok := keyOf(other, in.Set)
+		if ok && otherKey == key && other != entry {
+			twins = append(twins, other)
+		}
+	}
+	return twins
+}
+
+// addedLast reports whether entry reached the base branch strictly after every
+// other base entry on its key: a database built from base in between recorded
+// the key for the earlier one, so only the later copy may move. A tie or an
+// unknown time could be either, and refuses.
+func addedLast(in Input, entry string) bool {
+	at, ok := in.AddedAt[entry]
+	if !ok {
+		return false
+	}
+	for _, twin := range baseTwins(in, entry) {
+		if twinAt, known := in.AddedAt[twin]; !known || twinAt >= at {
+			return false
+		}
+	}
+	return true
+}
+
+// renumbered reports whether the branch moved entry, the later-merged renumber
+// candidate on its key, to exactly one added entry with its contents, which no
+// other entry moved to and which passes every added-entry rule (flagged holds
+// the ones that did not).
+func renumbered(in Input, entry string, flagged map[string]bool) bool {
+	if !renumberable(in, entry) {
+		return false
+	}
+	var targets []string
+	for _, c := range in.Copies {
+		if c.From == entry {
+			targets = append(targets, c.To)
+		}
+	}
+	if len(targets) != 1 || flagged[targets[0]] || !slices.Contains(addedEntries(in), targets[0]) {
+		return false
+	}
+	sources := 0
+	for _, c := range in.Copies {
+		if c.To == targets[0] {
+			sources++
+		}
+	}
+	return sources == 1
+}
+
+// renumberable reports whether entry is a renumber candidate that merged after
+// every twin on its key.
+func renumberable(in Input, entry string) bool {
+	return slices.Contains(renumberCandidates(in), entry) && addedLast(in, entry)
 }
 
 // portedEntries are the released entries the branch head carries that the base

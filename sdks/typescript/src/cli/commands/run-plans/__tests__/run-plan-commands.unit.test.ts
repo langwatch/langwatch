@@ -187,6 +187,57 @@ describe("runRunPlanCommand() with --evaluators-json", () => {
   });
 });
 
+describe("runRunPlanCommand() when a test suite shadows a plan evaluator", () => {
+  const shadowLines = () => stdoutLines().filter((line) => line.includes("different mapping"));
+
+  describe("when the platform names one shadowed evaluator", () => {
+    /** @scenario "Run with a plan evaluator a test suite already maps differently" */
+    it("prints one line saying the suite's mapping is used and how to change it", async () => {
+      runSpy.mockResolvedValue(
+        makeRunResult({
+          shadowedEvaluators: [{ evaluatorId: "evaluator_capital", suiteId: "suite_capitals" }],
+        }),
+      );
+
+      await runRunPlanCommand({
+        all: true,
+        target: ["http:agent_abc"],
+        evaluatorsJson: JSON.stringify([
+          {
+            evaluatorId: "evaluator_capital",
+            mappings: {
+              output: {
+                type: "source",
+                sourceId: "trace",
+                path: ["tool_calls", "lookup_capital", "output"],
+              },
+            },
+          },
+        ]),
+      });
+
+      const lines = shadowLines();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("evaluator_capital");
+      expect(lines[0]).toContain("suite_capitals");
+      expect(lines[0]).toContain("the suite's mapping is used");
+      expect(lines[0]).toContain("edit the suite's attachment or drop the evaluator");
+    });
+  });
+
+  describe("when the platform predates shadowed evaluators", () => {
+    /** @scenario "Run against a server that predates shadowed evaluators" */
+    it("reports the run and prints no shadowed evaluator line", async () => {
+      runSpy.mockResolvedValue(makeRunResult());
+
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
+
+      expect(stdoutLines().some((line) => line.includes("batch_123"))).toBe(true);
+      expect(shadowLines()).toEqual([]);
+    });
+  });
+});
+
 describe("getRunPlanCommand() with evaluators", () => {
   /** @scenario "Read a run plan shows its evaluators" */
   it("shows each evaluator with its gate and its mappings", async () => {
@@ -448,6 +499,46 @@ describe("runRunPlanCommand()", () => {
       await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
 
       expect(runSpy.mock.calls[0]![0]).not.toHaveProperty("name");
+    });
+  });
+
+  describe("when --max-parallel is given", () => {
+    /** @scenario "Run at most a few scenarios at once" */
+    it("asks for this run's max, outside the configuration", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], maxParallel: "2" });
+
+      const body = runSpy.mock.calls[0]![0];
+      expect(body).toMatchObject({ maxParallel: 2 });
+      expect(body.config).not.toHaveProperty("maxParallel");
+    });
+
+    /** @scenario "Run at most a few scenarios at once" */
+    it("leaves the plan's own setting alone when the flag is absent", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
+
+      expect(runSpy.mock.calls[0]![0]).not.toHaveProperty("maxParallel");
+    });
+  });
+
+  describe("when --max-parallel is above 100", () => {
+    /** @scenario "Refuse a max parallel runs outside 1 to 100" */
+    it("exits with an error naming the range, and runs nothing", async () => {
+      await expect(
+        runRunPlanCommand({ all: true, target: ["http:agent_abc"], maxParallel: "101" }),
+      ).rejects.toThrow(ProcessExitError);
+
+      const reported = vi.mocked(console.error).mock.calls.flat().join("\n");
+      expect(reported).toContain("--max-parallel takes a whole number from 1 to 100");
+      expect(runSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when --one-at-a-time is given", () => {
+    /** @scenario "Run one scenario at a time" */
+    it("asks for this run's max to be 1", async () => {
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"], oneAtATime: true });
+
+      expect(runSpy.mock.calls[0]![0]).toMatchObject({ maxParallel: 1 });
     });
   });
 

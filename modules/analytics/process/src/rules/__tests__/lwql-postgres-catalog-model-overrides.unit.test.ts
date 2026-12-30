@@ -206,6 +206,17 @@ describe("given the derived Postgres catalog's overrides", () => {
     });
   });
 
+  describe("when the ingestion templates view is derived", () => {
+    /** @scenario "LWQL reads a template's OTTL rules only with aiTools:manage" */
+    it("gates the OTTL rules column behind aiTools:manage", () => {
+      const ottl = byModel
+        .get("IngestionTemplate")!
+        .columns.find((column) => column.name === "OttlRules")!;
+
+      expect(ottl.gates).toContain("aiTools:manage");
+    });
+  });
+
   describe("when a model's own repository enforces per-user visibility", () => {
     const LANGY_MODELS = [
       "LangyConversationProjection",
@@ -221,6 +232,14 @@ describe("given the derived Postgres catalog's overrides", () => {
         const view = byModel.get(baseRelation)!;
         expect(view.postgres?.rowFilter, `${baseRelation} should carry a rowFilter`).toBeDefined();
         expect(view.postgres!.rowFilter).toContain('"m".');
+      }
+    });
+
+    it("drops a team conversation from every Langy view, shared flag or not (ADR-232)", () => {
+      for (const baseRelation of LANGY_MODELS) {
+        expect(byModel.get(baseRelation)!.postgres!.rowFilter).toContain(
+          `"visibility" IS DISTINCT FROM 'team'`,
+        );
       }
     });
 

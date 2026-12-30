@@ -67,8 +67,14 @@ const MAY_CONSTRUCT = new Set([
   // Per call, against a URL that is not the application's.
   "packages/clickhouse-migrations/src/goose.migration-runner.ts",
   "packages/clickhouse-migrations/src/ttl.reconciler.ts",
+  // The administrator of a managed server, who gives the app's user its rights, and that user once
+  // to see whether it signs in: a refusal is the answer, so nothing may be tried again.
+  "packages/clickhouse-migrations/src/managed-server.app-user.ts",
   // The tasks role reading goose versions for the upgrade ledger seed: untenanted, before serve.
   "apps/tasks/src/upgrade-ledger-seed.ts",
+  // The organization copy: one statement per table can run for hours, past the managed
+  // client's statement limit, against the shared server and the organization's new one.
+  "apps/tasks/src/clickhouse-copy-organization.ts",
   // The upgrade runner applying ClickHouse steps per target: untenanted, before serve.
   "packages/upgrade/src/runner/image-upgrade.ts",
   // The restricted LangWatchQL identity, whose limits are server-side.
@@ -79,7 +85,10 @@ const MAY_CONSTRUCT = new Set([
   // A throwaway container, test endpoints and a never-connected double: no tenant rows.
   "modules/analytics/process/scripts/generate-lwql-columns-manifest.ts",
   "packages/clickhouse-client/src/clickhouse-test-endpoints.ts",
+  "packages/clickhouse-client/src/routedTestQueryClient.ts",
   "packages/test-harness/src/client-doubles/clickhouse.double.ts",
+  // A suite's own container, as its admin and as the app reader it provisions there (ADR-272).
+  "packages/test-harness/src/clickhouse-app-reader.ts",
 ]);
 
 /**

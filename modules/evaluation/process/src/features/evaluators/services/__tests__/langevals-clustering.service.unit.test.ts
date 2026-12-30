@@ -76,6 +76,7 @@ describe("LangevalsClusteringService", () => {
           kind: "topic_clustering_batch",
           staging,
           signal,
+          onSend: expect.any(Function),
         },
       ]);
     });

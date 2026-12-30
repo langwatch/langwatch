@@ -532,6 +532,10 @@ func decodeLLMErrorBody(peeked []byte, resp upstreamResponse) (e herr.E, typed b
 	return decodeProviderErrorBody(peeked, resp.status, resp.contentType), false
 }
 
+// gatewayProviderErrorCode is the gateway's fallback code when it has no
+// parsed provider body to forward (writeUpstreamError in aigateway's router).
+const gatewayProviderErrorCode = "provider_error"
+
 // decodeProviderErrorBody captures a body KNOWN to be provider-native, skipping
 // the gateway-envelope test that decodeLLMErrorBody opens with.
 //
@@ -565,21 +569,31 @@ func decodeProviderErrorBody(peeked []byte, status int, contentType string) herr
 	}
 	if refusal, ok := credentialRefusalReason(status); ok && refusal != code {
 		e.Reasons = append(e.Reasons, herr.E{Code: refusal})
+	} else if code == gatewayProviderErrorCode && status > 0 {
+		// The gateway's generic envelope names no cause, so the status (a 404 is
+		// a missing model) still has to reach the panel.
+		e.Reasons = append(e.Reasons, herr.E{Code: upstreamHTTPReasonCode(status)})
 	}
 	if cause, ok := accountCauseReason(status, peeked); ok {
 		e.Reasons = append(e.Reasons, herr.E{Code: cause})
 	}
+	if providererr.ModelRetired(status, peeked) {
+		e.Reasons = append(e.Reasons, herr.E{Code: ErrProviderModelRetired})
+	}
 	return e
 }
 
-// The account-level causes a provider body names in prose only (Anthropic's
-// spent balance is a 400 invalid_request_error), classified here so the panel
-// can say which one it was while the sentence itself stays behind.
+// The causes a provider body names in prose only (Anthropic's spent balance is
+// a 400 invalid_request_error, Bedrock's retired model a bare 404), classified
+// here so the panel can say which one it was while the sentence stays behind.
 const (
 	// ErrProviderOutOfCredit marks a provider account with no credit or quota left.
 	ErrProviderOutOfCredit = herr.Code("llm_provider_out_of_credit")
 	// ErrProviderKeyRejected marks a key the provider refused on a status other than 401 or 403.
 	ErrProviderKeyRejected = herr.Code("llm_provider_key_rejected")
+	// ErrProviderModelRetired marks a model the provider retired (Bedrock's 404
+	// "reached the end of its life"): another model fixes it, a retry never does.
+	ErrProviderModelRetired = herr.Code("llm_provider_model_retired")
 )
 
 func accountCauseReason(status int, body []byte) (herr.Code, bool) {

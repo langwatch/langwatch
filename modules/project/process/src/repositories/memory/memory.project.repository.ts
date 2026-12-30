@@ -2,6 +2,7 @@ import type { PersonalFeatures } from "@langwatch/organization-contract";
 import {
   NEVER_LANDED_ON_PROJECT_KINDS,
   NON_DESTINATION_PROJECT_KINDS,
+  UNMANAGED_PROJECT_KEY_KINDS,
   aggregateRuleSchema,
   type AggregateMemberCandidate,
   type AggregateRule,
@@ -30,17 +31,30 @@ import {
   type UpdateProjectMetadataInput,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type ProjectKind,
 } from "@langwatch/project-contract";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import {
+  isLegacyKeyRevoked,
+  legacyKeyHash,
+  legacyKeyHashColumn,
+} from "../../rules/legacy-project-key.rules.ts";
 import type {
+  LegacyApiKeyRefusal,
+  LegacyKeyRow,
+  LiveLegacyKey,
   ProjectBackfillEntry,
   ProjectRepository,
+  ProjectSlugHolder,
+  ProjectSlugMove,
   ProjectWithOrgAdmin,
   TouchCodingAgentActivityInput,
 } from "../project.repository.ts";
@@ -139,6 +153,25 @@ export class MemoryProjectRepository implements ProjectRepository {
       .map((row) => row.id);
   }
 
+  async findSlugHolders({ slug }: { slug: string }): Promise<ProjectSlugHolder[]> {
+    return this.#database
+      .projects()
+      .filter((row) => row.slug === slug)
+      .map(({ id, name, slug: held }) => ({ id, name, slug: held }));
+  }
+
+  async replaceSlug(input: {
+    projectId: string;
+    from: string;
+    to: string;
+  }): Promise<ProjectSlugMove> {
+    const project = this.#database.findProject(input.projectId);
+    if (!project || project.slug !== input.from) return "gone";
+    if (this.#database.projects().some((row) => row.slug === input.to)) return "taken";
+    this.#database.putProject({ ...project, slug: input.to });
+    return "moved";
+  }
+
   async findInternalBySlug(slug: string): Promise<InternalProject | null> {
     const project = this.#database.projects().find((row) => row.slug === slug);
     if (!project || !internalProjectKindSchema.validate(project.kind)) return null;
@@ -159,7 +192,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     if (winner) return this.#internal(winner);
 
     return this.#internal(
-      this.#database.putProject(
+      this.#putWithKeyHash(
         this.#row({
           id: input.id,
           name: input.name,
@@ -190,6 +223,18 @@ export class MemoryProjectRepository implements ProjectRepository {
     const project = this.#database.findProject(projectId);
 
     return project ? this.#database.findTeam(project.teamId)?.organizationId : undefined;
+  }
+
+  async findOrganizationIds({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOrganizationRef[]> {
+    return [...new Set(projectIds)].flatMap((id) => {
+      const project = this.#database.findProject(id);
+      const organizationId = project && this.#database.findTeam(project.teamId)?.organizationId;
+      return organizationId === undefined ? [] : [{ id, organizationId }];
+    });
   }
 
   async findWithTeam(id: string): Promise<ProjectWithTeam | null> {
@@ -265,6 +310,8 @@ export class MemoryProjectRepository implements ProjectRepository {
           presenceEnabled: project.presenceEnabled,
           isArchived: project.archivedAt !== null,
           adminUserId: organization.adminUserIds[0] ?? null,
+          ownerUserId: project.ownerUserId,
+          firstMessage: project.firstMessage,
         },
       };
     });
@@ -300,7 +347,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   }
 
   async create(input: CreateProjectInput): Promise<Project> {
-    return this.#database.putProject(this.#row(input));
+    return this.#putWithKeyHash(this.#row(input));
   }
 
   async update(input: {
@@ -310,9 +357,14 @@ export class MemoryProjectRepository implements ProjectRepository {
   }): Promise<Project> {
     const project = this.#live(input.id, input.organizationId);
 
-    return this.#database.putProject(
-      projectSchema.parse({ ...project, ...input.data, updatedAt: toDate(nowInstant()) }),
-    );
+    const updated = projectSchema.parse({
+      ...project,
+      ...input.data,
+      updatedAt: toDate(nowInstant()),
+    });
+    return input.data.apiKey === undefined
+      ? this.#database.putProject(updated)
+      : this.#putWithKeyHash(updated);
   }
 
   async archive(input: { id: string; organizationId: string }): Promise<ArchivedProject> {
@@ -329,6 +381,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects> {
     const matching = this.#database
       .projects()
@@ -338,7 +391,10 @@ export class MemoryProjectRepository implements ProjectRepository {
           (input.includeGovernance === true || project.kind !== PROJECT_KIND.INTERNAL_GOVERNANCE) &&
           !input.hiddenKinds?.some((kind) => kind === project.kind) &&
           this.#database.isInOrganization(project, input.organizationId) &&
-          (!input.projectIds || input.projectIds.includes(project.id)),
+          (!input.projectIds || input.projectIds.includes(project.id)) &&
+          (!input.personalWorkspacesOf ||
+            !project.isPersonal ||
+            project.ownerUserId === input.personalWorkspacesOf),
       )
       .toSorted(newestFirst);
     const from = (input.page - 1) * input.limit;
@@ -372,9 +428,16 @@ export class MemoryProjectRepository implements ProjectRepository {
     return project ? this.#identity(project) : null;
   }
 
-  async findNamesByIds(projectIds: string[]): Promise<ProjectIdentity[]> {
+  async findNamesByIds({
+    projectIds,
+    liveOnly,
+  }: {
+    projectIds: string[];
+    liveOnly: boolean;
+  }): Promise<ProjectIdentity[]> {
     return projectIds.flatMap((projectId) => {
       const project = this.#database.findProject(projectId);
+      if (liveOnly && project?.archivedAt) return [];
       const identity = project ? this.#identity(project) : null;
 
       return identity ? [identity] : [];
@@ -459,6 +522,24 @@ export class MemoryProjectRepository implements ProjectRepository {
     if (limit === undefined || projects.length <= limit) return { projects, next: null };
     const page = projects.slice(0, limit);
     return { projects: page, next: page[page.length - 1]?.id ?? null };
+  }
+
+  async findLwqlKeysByOrganization({
+    organizationId,
+    afterId,
+    limit,
+  }: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.#database
+      .projects()
+      .filter(
+        (project) =>
+          project.archivedAt === null &&
+          (afterId === undefined || project.id > afterId) &&
+          this.#database.isInOrganization(project, organizationId),
+      )
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, limit)
+      .map((project) => ({ id: project.id, lwqlKey: project.lwqlKey }));
   }
 
   async countWithTraces({ organizationId }: { organizationId: string }): Promise<number> {
@@ -645,19 +726,96 @@ export class MemoryProjectRepository implements ProjectRepository {
     });
   }
 
+  /** The Postgres lookup's steps over the twin: by digest, refusing a stale one, then by column. */
   async findIdByLegacyApiKey(input: { token: string }): Promise<string | null> {
-    const project = this.#database
-      .projects()
-      .find((row) => row.apiKey === input.token && row.archivedAt === null);
+    const apiKeyHash = legacyKeyHash(input.token);
+    const live = this.#database.projects().filter((row) => row.archivedAt === null);
+    const hashed = live.find((row) => this.#database.findLegacyKeyHash(row.id) === apiKeyHash);
+    if (hashed?.apiKey === input.token) return hashed.id;
+    if (hashed) this.#database.putLegacyKeyHash(hashed.id, null);
 
-    return project?.id ?? null;
+    const project = live.find((row) => row.apiKey === input.token);
+    if (!project) return null;
+    this.#database.putLegacyKeyHash(project.id, legacyKeyHashColumn(input.token).apiKeyHash);
+    return project.id;
+  }
+
+  async findLegacyKeyPage(input: {
+    afterProjectId: string | null;
+    limit: number;
+  }): Promise<LegacyKeyRow[]> {
+    return this.#database
+      .projects()
+      .filter((row) => input.afterProjectId === null || row.id > input.afterProjectId)
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, input.limit)
+      .map((row) => ({
+        projectId: row.id,
+        apiKey: row.apiKey,
+        apiKeyHash: this.#database.findLegacyKeyHash(row.id) ?? null,
+      }));
+  }
+
+  async storeLegacyKeyHash(input: { projectId: string; apiKey: string }): Promise<boolean> {
+    const project = this.#database.findProject(input.projectId);
+    if (!project || project.apiKey !== input.apiKey) return false;
+    this.#database.putLegacyKeyHash(input.projectId, legacyKeyHashColumn(input.apiKey).apiKeyHash);
+    return true;
+  }
+
+  async markLegacyApiKeyUsed(input: { projectId: string; at: Instant }): Promise<void> {
+    this.#database.putLegacyKeyUse(input.projectId, input.at);
+  }
+
+  async markLegacyApiKeyRefused(input: { projectId: string; at: Instant }): Promise<void> {
+    const refusal = this.#database.findLegacyKeyRefusal(input.projectId);
+    if (refusal.refusedAt !== null) return;
+    this.#database.putLegacyKeyRefusal(input.projectId, { ...refusal, refusedAt: input.at });
+  }
+
+  async closeLegacyApiKeyNotice(input: { projectId: string; at: Instant }): Promise<void> {
+    const refusal = this.#database.findLegacyKeyRefusal(input.projectId);
+    if (refusal.noticeClosedAt !== null) return;
+    this.#database.putLegacyKeyRefusal(input.projectId, { ...refusal, noticeClosedAt: input.at });
+  }
+
+  async getLegacyApiKeyRefusal(input: { projectId: string }): Promise<LegacyApiKeyRefusal> {
+    if (!this.#database.findProject(input.projectId)) {
+      throw new ProjectNotFoundError("Project not found");
+    }
+    return this.#database.findLegacyKeyRefusal(input.projectId);
+  }
+
+  async findLegacyApiKeyLastUsedAt(input: { projectId: string }): Promise<Instant | null> {
+    return this.#database.findLegacyKeyUse(input.projectId) ?? null;
+  }
+
+  async findLiveLegacyKeys(input: { organizationId: string }): Promise<LiveLegacyKey[]> {
+    return this.#database
+      .projects()
+      .filter(
+        (project) =>
+          project.archivedAt === null &&
+          !UNMANAGED_PROJECT_KEY_KINDS.includes(project.kind) &&
+          this.#database.isInOrganization(project, input.organizationId) &&
+          !isLegacyKeyRevoked(project.apiKey),
+      )
+      .toSorted((left, right) => left.name.localeCompare(right.name))
+      .map((project) => ({
+        projectId: project.id,
+        teamId: project.teamId,
+        projectName: project.name,
+        projectSlug: project.slug,
+        isPersonal: project.isPersonal,
+        lastUsedAt: this.#database.findLegacyKeyUse(project.id) ?? null,
+      }));
   }
 
   /** Answers false for a project this memory holds no live row for, as the fenced UPDATE does. */
   async rotateLegacyApiKey(input: { projectId: string; token: string }): Promise<boolean> {
     const project = this.#database.findProject(input.projectId);
     if (!project || project.archivedAt !== null) return false;
-    this.#database.putProject({ ...project, apiKey: input.token });
+    this.#putWithKeyHash({ ...project, apiKey: input.token });
 
     return true;
   }
@@ -673,7 +831,7 @@ export class MemoryProjectRepository implements ProjectRepository {
       .projects()
       .find((row) => row.teamId === input.teamId && row.isPersonal);
     if (existing) return existing.id;
-    this.#database.putProject(
+    this.#putWithKeyHash(
       this.#row({
         id: input.id,
         name: "Personal Workspace",
@@ -899,6 +1057,12 @@ export class MemoryProjectRepository implements ProjectRepository {
   }
 
   /** A freshly inserted row, with the columns the database defaults. */
+  /** Every write of the key column writes its digest in step, as the Postgres writes do. */
+  #putWithKeyHash(project: Project): Project {
+    this.#database.putLegacyKeyHash(project.id, legacyKeyHashColumn(project.apiKey).apiKeyHash);
+    return this.#database.putProject(project);
+  }
+
   #row(input: CreateProjectInput & Partial<Project>): Project {
     const now = toDate(nowInstant());
 

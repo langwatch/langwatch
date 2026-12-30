@@ -11,6 +11,7 @@ import {
 } from "@langwatch/coding-agent-contract";
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
+import { LANGY_FIRST_MESSAGE_SEEN_EVENT_TYPE } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -22,13 +23,22 @@ function nurturing() {
   const delivered: NurturingSignal[] = [];
   const codingBatches: CodingAgentSessionStoredEventData[][] = [];
   const pipeline = buildNurturingPipeline({
+    organizationMembers: async () => ["user-1"],
+    organizationAdmins: async () => ["user-1"],
+    projectOrganization: async () => null,
     deliver: async ({ signal }) => void delivered.push(signal),
-    projectCreated: async () => undefined,
     guidedTurnFailed: async () => undefined,
     usageReportReceived: async () => undefined,
     evaluationsCompleted: async () => undefined,
     simulationRunsFinished: async () => undefined,
     codingSessionsStored: async ({ sessions }) => void codingBatches.push([...sessions]),
+    forgetErasedUser: async () => undefined,
+    virtualKeyCreated: async () => undefined,
+    keyBudgetCrossed: async () => undefined,
+    keyFirstRequested: async () => undefined,
+    unbudgetedSpendRecorded: async () => undefined,
+    governanceSourceConnected: async () => undefined,
+    governanceSourceLive: async () => undefined,
   });
   const subscribers: EventSubscriberDefinition<Event>[] = [];
   const registry = createApiFixture<
@@ -40,7 +50,7 @@ function nurturing() {
   return { delivered, codingBatches, lanesOf };
 }
 
-const appOpenedFact = (): Event =>
+const appOpenedFact = (page = "me_sessions"): Event =>
   ({
     id: "evt-app-opened",
     aggregateId: "user-1",
@@ -50,8 +60,8 @@ const appOpenedFact = (): Event =>
     occurredAt: AT,
     type: APP_PAGE_OPENED_EVENT_TYPE,
     version: "2026-10-21",
-    data: { tenantId: "user-1", userId: "user-1", page: "me_sessions", occurredAt: AT },
-    idempotencyKey: `user-1:app_page_opened:me_sessions:${AT}`,
+    data: { tenantId: "user-1", userId: "user-1", page, occurredAt: AT },
+    idempotencyKey: `user-1:app_page_opened:${page}:${AT}`,
   }) as Event;
 
 const sessionStoredFact = (): Event =>
@@ -96,6 +106,29 @@ describe("nurturing's appPageOpened peer subscriber", () => {
       ]);
     });
   });
+
+  describe("when auth records an open of the usage page", () => {
+    /** @scenario "A usage, cost or plan page open identifies usage_page_viewed_at on the opening user" */
+    /** @scenario "Any tracked page open identifies app_last_opened_at" */
+    it("delivers the app open and usage page signals and nothing about the sessions page", async () => {
+      const { delivered, lanesOf } = nurturing();
+
+      for (const lane of lanesOf(APP_PAGE_OPENED_EVENT_TYPE)) {
+        await lane.handle?.(appOpenedFact("settings_usage"), {
+          tenantId: createTenantId("user-1"),
+          aggregateId: "user-1",
+        });
+      }
+
+      expect(
+        delivered.map((signal) => [signal.kind, "userId" in signal ? signal.userId : null]),
+      ).toEqual([
+        ["app_opened", "user-1"],
+        ["usage_page_opened", "user-1"],
+        ["usage_page_viewed", "user-1"],
+      ]);
+    });
+  });
 });
 
 describe("nurturing's codingAgentSessionStored peer subscriber", () => {
@@ -114,5 +147,21 @@ describe("nurturing's codingAgentSessionStored peer subscriber", () => {
 
       expect(codingBatches).toEqual([[event.data]]);
     });
+  });
+});
+
+describe("nurturing pipeline once-per-person lanes", () => {
+  describe("when a delivery uses up its retries", () => {
+    /** @scenario "A person's later facts are not held behind a spent send" */
+    it.each([APP_PAGE_OPENED_EVENT_TYPE, LANGY_FIRST_MESSAGE_SEEN_EVENT_TYPE])(
+      "dead-letters the %s job",
+      (type) => {
+        expect(
+          nurturing()
+            .lanesOf(type)
+            .map((lane) => lane.options?.onExhausted),
+        ).toEqual(["dead-letter"]);
+      },
+    );
   });
 });

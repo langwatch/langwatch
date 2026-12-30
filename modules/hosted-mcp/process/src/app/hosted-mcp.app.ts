@@ -1,6 +1,8 @@
+import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuthApi } from "@langwatch/auth-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   HostedMcpApi,
   type HostedMcpApiContract,
@@ -37,14 +39,18 @@ type HostedMcpDependencies = Readonly<{
 }>;
 
 type HostedMcpDependenciesMap = Readonly<{
-  /** Resolves the project an MCP bearer belongs to, without this module reading its tables. */
+  /** The project an approval names, for the consent step. */
   projects: typeof ProjectApi;
-  /** Re-checks the grant an OAuth bearer was minted from. */
+  /** Resolves an MCP bearer key to its project, the one lookup the REST door asks too. */
+  apiKeys: typeof ApiKeyApi;
+  /** Re-checks the grant an OAuth bearer came from, and says what is closed to a legacy key. */
   authorization: typeof AuthzApi;
   /** Issues and reads the access and refresh tokens an MCP sign-in answers. */
   sessions: typeof AuthApi;
   /** Installs governance's tools on each session (Alex, 2026-09-27). */
   governance: typeof GovernanceRestApi;
+  /** Which projects' legacy keys keep full access (`legacy_project_key_full_access`). */
+  featureFlags: typeof FeatureFlagApi;
 }>;
 
 type HostedMcpSetup = FeatureSetup<
@@ -58,9 +64,11 @@ export class HostedMcpModule implements HostedMcpApiContract, McpAuthorizeApi {
   static readonly contract = HostedMcpApi;
   static readonly dependencies: HostedMcpDependenciesMap = {
     projects: ProjectApi,
+    apiKeys: ApiKeyApi,
     authorization: AuthzApi,
     sessions: AuthApi,
     governance: GovernanceRestApi,
+    featureFlags: FeatureFlagApi,
   };
   static readonly config = hostedMcpConfig;
 
@@ -109,7 +117,11 @@ export class HostedMcpModule implements HostedMcpApiContract, McpAuthorizeApi {
     return new HostedMcpModule(
       {
         repositories,
-        projects: ProjectMcpProjectLookupService.create({ projects: dependencies.projects }),
+        projects: ProjectMcpProjectLookupService.create({
+          apiKeys: dependencies.apiKeys,
+          authorization,
+          featureFlags: dependencies.featureFlags,
+        }),
         grants: AuthzMcpSessionGrantService.create({ authorization: dependencies.authorization }),
         cliSessions: dependencies.sessions,
         address: ResolvedMcpClientAddressService.create(),

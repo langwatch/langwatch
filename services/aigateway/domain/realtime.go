@@ -28,6 +28,9 @@ const (
 	// Conversational AI agent. The agent lives at the vendor and is
 	// addressed by its id.
 	RealtimeVendorElevenLabs RealtimeVendor = "elevenlabs"
+	// RealtimeVendorGemini is Google's Live Interactions socket, which is
+	// only ever relayed: Google bills it by the second of open session.
+	RealtimeVendorGemini RealtimeVendor = "gemini"
 )
 
 // ElevenLabsConvAIModel is the catalog id a brokered ElevenLabs conversation
@@ -80,7 +83,7 @@ func (r RealtimeSessionRequest) Kind() RealtimeSessionKind {
 }
 
 // RealtimeSessionKind is the pricing family of a booked session. The control
-// plane reads it to rate reports and to estimate a session that never reports.
+// plane reads it to rate reports.
 type RealtimeSessionKind string
 
 const (
@@ -182,8 +185,7 @@ type RealtimeReservation struct {
 	// the settlement can write the call's cost back into the same trace.
 	// Empty when the request carried no trace context.
 	TraceID string
-	// Kind is the pricing family, which also picks the estimate a session
-	// that never reports settles at.
+	// Kind is the pricing family the session's reports are rated under.
 	Kind RealtimeSessionKind
 	// Metering names who reports usage. Empty when the vendor does, as on a
 	// hosted agent.
@@ -479,16 +481,8 @@ func parseRealtimeUsageObject(root gjson.Result) (Usage, bool, error) {
 // RealtimeTranscriptionModel reads the input transcription model an OpenAI
 // session declares, as the catalog id that prices it. Empty when the session
 // asks for no transcription.
-func RealtimeTranscriptionModel(mintBody []byte) string {
-	model := strings.TrimSpace(gjson.GetBytes(mintBody, "session.audio.input.transcription.model").String())
-	if model == "" {
-		return ""
-	}
-	prefix := string(ProviderOpenAI) + "/"
-	if strings.HasPrefix(model, prefix) {
-		return model
-	}
-	return prefix + model
+func RealtimeTranscriptionModel(cred Credential, mintBody []byte) string {
+	return RealtimeCatalogModel(cred, strings.TrimSpace(gjson.GetBytes(mintBody, realtimeTranscriptionModelField).String()))
 }
 
 // RealtimeMint is what a vendor mint call produced. The gateway returns
@@ -519,10 +513,9 @@ type RealtimeMint struct {
 // pipeline prices them separately, so they are taken out here the same way
 // the completion lanes take them out.
 //
-// When the vendor splits the cached count by modality, only the cached text
-// is reported as cache-read. Cached audio stays in the input audio count and
-// bills at the full audio rate, the conservative side, because the spend
-// vocabulary has no cached-audio quantity yet (langwatch/langwatch#7048).
+// When the vendor splits the cached count by modality, cached audio is
+// reported as cache-read too, and named on its own as well: it has a rate of
+// its own, far below fresh audio (langwatch/langwatch#7048).
 func ParseRealtimeUsage(body []byte) (Usage, error) {
 	root := gjson.ParseBytes(body)
 	if !root.IsObject() {
@@ -539,9 +532,9 @@ func ParseRealtimeUsage(body []byte) (Usage, error) {
 		return Usage{}, errRealtimeUsageShape
 	}
 
-	cached := usage.Get("input_token_details.cached_tokens").Int()
+	cached, cachedAudio := usage.Get("input_token_details.cached_tokens").Int(), int64(0)
 	if details := usage.Get("input_token_details.cached_tokens_details"); details.IsObject() {
-		cached = details.Get("text_tokens").Int()
+		cached, cachedAudio = details.Get("text_tokens").Int(), details.Get("audio_tokens").Int()
 	}
 	out := Usage{
 		PromptTokens:     int(usage.Get("input_tokens").Int()),
@@ -566,7 +559,21 @@ func ParseRealtimeUsage(body []byte) (Usage, error) {
 	if out.CacheReadTokens > out.PromptTokens {
 		out.CacheReadTokens = 0
 	}
-	return out, nil
+	return withCachedAudio(out, int(cachedAudio)), nil
+}
+
+// withCachedAudio moves cached audio out of the fresh audio count and into the
+// cache read. A count larger than the audio itself is impossible, so it is
+// dropped and that audio bills as fresh, the higher figure.
+func withCachedAudio(usage Usage, cachedAudio int) Usage {
+	if cachedAudio <= 0 || cachedAudio > usage.InputAudioTokens {
+		return usage
+	}
+	usage.InputAudioTokens -= cachedAudio
+	usage.PromptTokens += cachedAudio
+	usage.CacheReadTokens += cachedAudio
+	usage.CacheReadAudioTokens = cachedAudio
+	return usage
 }
 
 var errRealtimeUsageShape = errors.New(
@@ -574,13 +581,12 @@ var errRealtimeUsageShape = errors.New(
 		`either on its own or under "usage"`)
 
 // OpenAIRealtimeSurface is POST /v1/realtime/client_secrets: OpenAI's own
-// mint path, served only by an OpenAI credential. The body reaches OpenAI as
-// the caller wrote it apart from the resolved model, so no other vendor can
-// answer it.
+// mint path, served by the two vendors that speak it, OpenAI and Azure OpenAI.
+// The body reaches them as the caller wrote it apart from the model names.
 func OpenAIRealtimeSurface() Surface {
 	return Surface{
 		Name:      "/v1/realtime/client_secrets",
-		Providers: []ProviderID{ProviderOpenAI},
+		Providers: []ProviderID{ProviderOpenAI, ProviderAzure},
 	}
 }
 

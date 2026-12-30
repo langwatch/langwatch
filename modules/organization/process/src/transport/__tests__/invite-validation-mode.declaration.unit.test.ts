@@ -3,6 +3,7 @@ import type { TrpcProcedureFactory, TrpcProcedureRequest } from "@langwatch/api/
  * @vitest-environment node
  * Which validation mode each door asks for - a choice no request schema carries.
  * @see specs/organizations/organization-members-rest-api.feature
+ * @see modules/auth/specs/turnstile-invites.feature
  */
 import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import { TeamNotInOrganizationError } from "@langwatch/organization-contract";
@@ -183,12 +184,57 @@ describe("given the browser's invite form over tRPC", () => {
           args: unknown,
           ...facts: unknown[]
         ) => Promise<unknown>
-      )({ app, input: TRPC_INPUT, actor: { type: "user", id: "user-1" } }, null);
+      )({ app, input: TRPC_INPUT, actor: { type: "user", id: "user-1" } }, null, null);
 
       expect(app.createInvitations.mock.calls[0]?.[0]).toEqual({
         ...TRPC_INPUT,
         validation: "lenient",
+        humanCheck: { token: undefined, callerAddress: null },
       });
+    });
+  });
+});
+
+/** The procedure's arguments, as the runtime hands them: the session person, then the address. */
+type ProcedureHandle = (args: unknown, person: unknown, callerAddress: unknown) => Promise<unknown>;
+
+describe("given the browser's invite procedures carrying a challenge token", () => {
+  const TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
+  const CALLER = "198.51.100.11";
+  const actor = { type: "user", id: "user-1" };
+
+  /** @scenario "The invite procedures carry the browser's token and the resolved caller to organization" */
+  it("hands the invite form's token and the resolved caller to the application, not the batch", async () => {
+    const app = recordingApp();
+
+    await (trpcProcedure("invite.createInvites").handle as ProcedureHandle)(
+      { app, input: { ...TRPC_INPUT, captchaToken: TOKEN }, actor },
+      null,
+      CALLER,
+    );
+
+    expect(app.createInvitations.mock.calls[0]?.[0]).toEqual({
+      ...TRPC_INPUT,
+      validation: "lenient",
+      humanCheck: { token: TOKEN, callerAddress: CALLER },
+    });
+  });
+
+  /** @scenario "The invite procedures carry the browser's token and the resolved caller to organization" */
+  it("hands an acceptance's token and the resolved caller to the application", async () => {
+    const acceptInvitation = vi.fn<(input: unknown, by: unknown) => Promise<unknown>>(async () => ({
+      success: true,
+    }));
+
+    await (trpcProcedure("invite.acceptInvite").handle as ProcedureHandle)(
+      { app: { acceptInvitation }, input: { inviteCode: "code-1", captchaToken: TOKEN }, actor },
+      { name: "Sam", email: "sam@acme.test" },
+      CALLER,
+    );
+
+    expect(acceptInvitation.mock.calls[0]?.[0]).toEqual({
+      inviteCode: "code-1",
+      humanCheck: { token: TOKEN, callerAddress: CALLER },
     });
   });
 });

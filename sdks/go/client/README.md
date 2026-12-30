@@ -19,7 +19,7 @@ hand-wrapped for a clean, discoverable Go surface.
 go get github.com/langwatch/langwatch/sdks/go/client
 ```
 
-Requires Go 1.25+.
+Requires Go 1.26+.
 
 ## Quick start
 
@@ -112,7 +112,7 @@ ctx := context.Background()
 // Create a prompt.
 p, err := lw.Prompts.Create(ctx, client.CreatePromptParams{
 	Handle: "support-greeting",
-	Model:  "openai/gpt-5-mini",
+	Model:  "openai/gpt-6-luna",
 	Messages: []client.Message{
 		{Role: client.RoleSystem, Content: "You are a friendly support agent."},
 	},
@@ -129,7 +129,7 @@ prod, err = lw.Prompts.Get(ctx, "support-greeting:production", nil)
 // Update (creates a new version).
 p, err = lw.Prompts.Update(ctx, "support-greeting", client.UpdatePromptParams{
 	CommitMessage: "Warmer tone",
-	Model:         "openai/gpt-5-mini",
+	Model:         "openai/gpt-6-luna",
 })
 
 // Existence check without handling a 404 yourself.

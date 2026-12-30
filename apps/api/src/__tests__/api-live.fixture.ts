@@ -3,8 +3,10 @@
  * ClickHouse (ARCHITECTURE.md §7: one store tier per process), served on a free loopback port.
  * Every secret is a synthetic test value: nothing here is read from `.env`.
  */
+import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 
+import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import { classifyEventLogRowRetention } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
@@ -312,8 +314,10 @@ async function removeOrganizationRows({
   await prisma.grant.deleteMany({ where });
   await prisma.roleBinding.deleteMany({ where });
   await prisma.project.deleteMany({ where: { teamId: { in: teams.map(({ id }) => id) } } });
+  await prisma.teamUser.deleteMany({ where: { teamId: { in: teams.map(({ id }) => id) } } });
   await prisma.team.deleteMany({ where });
   await prisma.organizationUser.deleteMany({ where });
+  await prisma.organizationInvite.deleteMany({ where });
   await prisma.organization.deleteMany({ where: { id: { in: [...organizationIds] } } });
 }
 
@@ -356,6 +360,67 @@ export function seedProject({
       framework: "openai",
     },
   });
+}
+
+/**
+ * A restricted key holding only `permissions` on one project, as the mint writes it: the key,
+ * its own role and that role's grant at the project. With `userId` null it is a project key that
+ * stands for no person. The answer is the bearer token.
+ */
+export async function seedRestrictedProjectKey({
+  prisma,
+  organizationId,
+  projectId,
+  userId,
+  permissions,
+  name,
+}: {
+  prisma: PrismaClient;
+  organizationId: string;
+  projectId: string;
+  userId: string | null;
+  permissions: readonly string[];
+  name: string;
+}): Promise<string> {
+  const lookupId = randomBytes(8).toString("hex");
+  const secret = randomBytes(24).toString("hex");
+  const apiKey = await prisma.apiKey.create({
+    data: {
+      name,
+      lookupId,
+      hashedSecret: createHash("sha256").update(secret).digest("hex"),
+      permissionMode: "restricted",
+      userId,
+      createdByUserId: userId,
+      organizationId,
+    },
+  });
+  const roleId = `apikey:${apiKey.id}`;
+  await prisma.role.create({
+    data: {
+      id: roleId,
+      organizationId,
+      name: roleId,
+      permissions: [...permissions],
+      kind: "system_api_key",
+      occurredAt: new Date(),
+    },
+  });
+  await prisma.grant.create({
+    data: {
+      id: `grant-${apiKey.id}`,
+      organizationId,
+      principalType: "API_KEY",
+      principalId: apiKey.id,
+      roleKey: `custom:${roleId}`,
+      source: "grants-service",
+      scopeType: "PROJECT",
+      scopeId: projectId,
+      occurredAt: new Date(),
+    },
+  });
+
+  return `${API_KEY_PREFIX}${lookupId}_${secret}`;
 }
 
 /**
@@ -412,7 +477,45 @@ export async function seedTraceSummary({
   });
 }
 
-/** Removes the trace rows {@link seedTraceSummary} wrote for these tenants. */
+/** One processed online evaluation run in the live ClickHouse, as the worker folds it. */
+export async function seedEvaluationRun({
+  tenantId,
+  evaluatorId,
+  evaluatorType,
+}: {
+  tenantId: string;
+  evaluatorId: string;
+  evaluatorType: string;
+}): Promise<void> {
+  const { client } = await startMigratedClickHouseEndpoint();
+  const at = new Date();
+  await client.insert({
+    table: "evaluation_runs",
+    values: [
+      {
+        ProjectionId: `projection-${generate("test").toString()}`,
+        TenantId: tenantId,
+        EvaluationId: `eval-${generate("test").toString()}`,
+        Version: "1",
+        EvaluatorId: evaluatorId,
+        EvaluatorType: evaluatorType,
+        TraceId: `trace-${generate("test").toString()}`,
+        IsGuardrail: 0,
+        Status: "processed",
+        Score: null,
+        Passed: 1,
+        Label: null,
+        ScheduledAt: at,
+        UpdatedAt: at,
+        LastProcessedEventId: `event-${generate("test").toString()}`,
+      },
+    ],
+    format: "JSONEachRow",
+    clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+  });
+}
+
+/** Removes the trace and evaluation rows the seeds above wrote for these tenants. */
 export async function removeSeededTraces({
   tenantIds,
 }: {

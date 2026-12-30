@@ -97,14 +97,14 @@ afterEach(() => {
 
 describe("installSessionContextHooks", () => {
   describe("given no settings file at all", () => {
-    it("creates one carrying a SessionStart and a Stop entry", () => {
+    it("creates one carrying a SessionStart, a Stop and a SessionEnd entry", () => {
       const result = install();
 
       expect(result.action).toBe("created");
       expect(result.path).toBe(settingsPath);
       expect(result.displayPath).toBe("~/.claude/settings.json");
       expect(readSettings()).toEqual({
-        hooks: { SessionStart: [ourSessionStartEntry], Stop: [ourEntry] },
+        hooks: { SessionStart: [ourSessionStartEntry], Stop: [ourEntry], SessionEnd: [ourEntry] },
       });
     });
 

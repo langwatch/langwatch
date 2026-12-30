@@ -10,7 +10,10 @@ import { Fragment, memo, type ReactNode, useLayoutEffect, useMemo, useRef } from
 
 import { formatPreview } from "../../../../behavior/preview-formatter.ts";
 import { useStoredObjectUrl } from "../../../../behavior/stored-object/use-stored-object-url.ts";
-import { useDensityStore } from "../../../../features/explorer/behavior/density.store.ts";
+import {
+  type Density,
+  useDensityStore,
+} from "../../../../features/explorer/behavior/density.store.ts";
 import { tryParseChat } from "../../../../model/explorer/trace-table/chat-content.ts";
 import { useDensityTokens } from "../hooks/use-density-tokens.ts";
 
@@ -34,6 +37,8 @@ interface IOPreviewProps {
   showMissingPlaceholders?: boolean;
   inputRedacted?: boolean | null;
   outputRedacted?: boolean | null;
+  /** Fixes the density for a list outside the trace table; absent, the reader's own choice. */
+  density?: Density;
 }
 
 // memo: the addon cell re-renders with identical props whenever the table
@@ -47,8 +52,10 @@ export const IOPreview = memo(function IOPreview({
   showMissingPlaceholders = false,
   inputRedacted,
   outputRedacted,
+  density: fixedDensity,
 }: IOPreviewProps) {
-  const density = useDensityStore((s) => s.density);
+  const chosenDensity = useDensityStore((s) => s.density);
+  const density = fixedDensity ?? chosenDensity;
   const placeholders = missingPlaceholderSides({
     input,
     output,

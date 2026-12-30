@@ -72,7 +72,7 @@ function scope(clients: PushWindowClient[]) {
 describe("given a push for a conversation", () => {
   describe("when no visible tab shows it", () => {
     /** @scenario "A push for a conversation no visible tab shows is shown" */
-    it("shows the notification with its title, body and tag", async () => {
+    it("shows the notification with its title, body, tag and the LangWatch icon", async () => {
       const hidden = tab({ focused: false, visibilityState: "hidden" });
       const { worker, shown } = scope([hidden, tab({ handled: false })]);
 
@@ -81,7 +81,12 @@ describe("given a push for a conversation", () => {
       expect(shown).toEqual([
         {
           title: "Langy finished",
-          options: { body: PAYLOAD.body, tag: PAYLOAD.tag, data: PAYLOAD },
+          options: {
+            body: PAYLOAD.body,
+            tag: PAYLOAD.tag,
+            icon: `${ORIGIN}/images/notification-icon.png`,
+            data: PAYLOAD,
+          },
         },
       ]);
       expect(hidden.received).toEqual([]);

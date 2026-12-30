@@ -12,9 +12,12 @@ import (
 	"sync"
 	"testing"
 
+	scenario "github.com/langwatch/scenario/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -74,6 +77,42 @@ func TestAgentTestTurnAnswersThroughTheFencedHTTPTarget(t *testing.T) {
 	assert.Empty(t, gotTraceparent, "an agent test turn runs outside a traced simulation")
 }
 
+// @scenario "A Go service states an error by its types and its length"
+func TestAFailedRunLogsNoneOfTheTargetsText(t *testing.T) {
+	const marker = "zq7marka"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte("no agent for " + marker))
+	}))
+	defer srv.Close()
+	for name, job := range map[string]string{
+		"a refused turn":            agentTestJob(srv.URL + "/chat"),
+		"a target it cannot reach":  agentTestJob("http://127.0.0.1:1/chat"),
+		"a job that does not parse": `{"kind":"` + marker + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run(context.Background(), baseEnv(openPolicy), IO{Stdin: strings.NewReader(job), Stdout: &stdout, Stderr: &stderr})
+
+			assert.Equal(t, 1, code)
+			assert.NotContains(t, stderr.String(), marker)
+			assert.Contains(t, stderr.String(), `"msg":"scenario execution failed","name":"langwatch:scenarios:child"`)
+			assert.Contains(t, stderr.String(), `"cause":"`)
+		})
+	}
+}
+
+// @scenario "A Go service states an error by its types and its length"
+func TestAFailedVerdictIsLoggedByTheLengthOfItsReasoning(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+
+	out := outcome(&scenario.ScenarioResult{Reasoning: "the agent said zq7marka"}, nil, zap.New(core))
+
+	assert.Equal(t, "the agent said zq7marka", out.Reasoning)
+	require.Len(t, logs.All(), 1)
+	assert.Equal(t, map[string]any{"reasoningLength": int64(23)}, logs.All()[0].ContextMap())
+}
+
 // @scenario "An HTTP target behind the fence is refused before any connection is made"
 func TestAgentTestTurnIsRefusedByTheFence(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
@@ -83,7 +122,7 @@ func TestAgentTestTurnIsRefusedByTheFence(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, false, answer["success"])
-	assert.Contains(t, answer["error"], "could not be reached: Access to private or localhost IP addresses is not allowed for security reasons")
+	assert.Contains(t, answer["error"], "could not be reached: This destination is not allowed by the outbound address policy")
 }
 
 // @scenario "A run without its egress policy or telemetry destination refuses by name"
@@ -122,6 +161,19 @@ type fakePlatform struct {
 	secrets    []string
 	agentCalls int
 	resource   map[string]string
+	// bound is each call's private endpoint headers, keyed by path.
+	bound map[string][]string
+}
+
+// recordBound keeps the private endpoint headers a call carried, "|" when none.
+func (f *fakePlatform) recordBound(r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.bound == nil {
+		f.bound = map[string][]string{}
+	}
+	f.bound[r.URL.Path] = append(f.bound[r.URL.Path],
+		r.Header.Get(privateEndpointsHeader)+"|"+r.Header.Get(privateEndpointsProjectHeader))
 }
 
 func (f *fakePlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +181,7 @@ func (f *fakePlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.paths = append(f.paths, r.URL.Path)
 	f.mu.Unlock()
+	f.recordBound(r)
 	switch r.URL.Path {
 	case "/go/proxy/v1/chat/completions":
 		f.mu.Lock()
@@ -145,6 +198,9 @@ func (f *fakePlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"answer":"hello, how can I help?"}`))
+	case "/go/studio/execute_sync":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success","result":{"output":"from the workflow"}}`))
 	default:
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{}`))
@@ -234,4 +290,70 @@ func TestSimulationRunsOnTheGoSDKAndReportsTheVerdict(t *testing.T) {
 	assert.Contains(t, platform.paths, "/api/scenario-events", "run events reach LangWatch")
 	assert.Equal(t, "platform", platform.resource["langwatch.origin.source"], "spans are flushed with the parent's resource")
 	assert.Equal(t, "smoke", platform.resource["scenario.labels"])
+}
+
+// Private endpoint headers (ADR-203) as the parent signs them for a job.
+const (
+	privateEndpointsHeader        = "X-LangWatch-Private-Endpoints"
+	privateEndpointsProjectHeader = "X-LangWatch-Project-Id"
+	signedBindings                = `"privateEndpointsHeaders":{"X-LangWatch-Private-Endpoints":"signed-envelope","X-LangWatch-Project-Id":"project_1"}`
+	boundHeaders                  = "signed-envelope|project_1"
+)
+
+// The signed bindings (ADR-203) ride every model call, never the HTTP agent.
+func TestSimulationSendsTheBindingsToTheProxyButNotToTheHTTPAgent(t *testing.T) {
+	t.Setenv("SCENARIO_HEADLESS", "true")
+	t.Setenv("SCENARIO_DISABLE_SIMULATION_REPORT_INFO", "1")
+	platform := &fakePlatform{}
+	srv := httptest.NewServer(platform)
+	defer srv.Close()
+	env := baseEnv(openPolicy)
+	env.LangWatchEndpoint = srv.URL
+	job := `{"context":{"projectId":"project_1","scenarioId":"scen_1","setId":"set_1","batchRunId":"batch_1"},
+		"scenario":{"id":"scen_1","name":"Greets","situation":"A user says hi","criteria":["says hello"],"labels":[],"maxTurns":1},
+		"adapterData":{"type":"http","agentId":"a","url":"` + srv.URL + `/agent","method":"POST","headers":[],"outputPath":"$.answer"},
+		"simulatorModelParams":{"model":"openai/sim"},"judgeModelParams":{"model":"openai/judge"},
+		"nlpServiceUrl":"` + srv.URL + `","target":{"type":"http","referenceId":"a"},` + signedBindings + `}`
+
+	code, _, line := runJobText(t, env, job)
+
+	require.Equal(t, 0, code, line)
+	proxied := platform.bound["/go/proxy/v1/chat/completions"]
+	require.NotEmpty(t, proxied)
+	for _, got := range proxied {
+		assert.Equal(t, boundHeaders, got, "every simulator and judge call carries both headers")
+	}
+	assert.Equal(t, []string{"|"}, platform.bound["/agent"], "an HTTP agent target never gets the bindings")
+	for _, got := range platform.bound["/api/scenario-events"] {
+		assert.Equal(t, "|", got, "LangWatch's own API never gets the bindings")
+	}
+}
+
+func TestAgentTestTurnSendsTheBindingsOnAWorkflowsDirectPost(t *testing.T) {
+	platform := &fakePlatform{}
+	srv := httptest.NewServer(platform)
+	defer srv.Close()
+	job := `{"kind":"agent-test-turn","adapterData":{"type":"workflow","workflow":{"name":"wf"}},
+		"executeSyncRoute":{"mode":"direct","nlpServiceUrl":"` + srv.URL + `"},
+		"message":"hi","timeoutMs":5000,"nlpTimeouts":{},` + signedBindings + `}`
+
+	code, answer, line := runJobText(t, baseEnv(openPolicy), job)
+
+	require.Equal(t, 0, code, line)
+	assert.Equal(t, "from the workflow", answer["output"])
+	assert.Equal(t, []string{boundHeaders}, platform.bound["/go/studio/execute_sync"])
+}
+
+func TestAgentTestTurnWithoutBindingsSendsNone(t *testing.T) {
+	platform := &fakePlatform{}
+	srv := httptest.NewServer(platform)
+	defer srv.Close()
+	job := `{"kind":"agent-test-turn","adapterData":{"type":"workflow","workflow":{"name":"wf"}},
+		"executeSyncRoute":{"mode":"direct","nlpServiceUrl":"` + srv.URL + `"},
+		"message":"hi","timeoutMs":5000,"nlpTimeouts":{}}`
+
+	code, _, line := runJobText(t, baseEnv(openPolicy), job)
+
+	require.Equal(t, 0, code, line)
+	assert.Equal(t, []string{"|"}, platform.bound["/go/studio/execute_sync"])
 }

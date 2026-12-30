@@ -1,0 +1,132 @@
+diff --git a/dist/index-CndkJEsk.d.mts b/dist/index-CndkJEsk.d.mts
+index f81f3bac4368d1c6b9a5360fd54994f0b7e0831c..845b3fd5ff85cbcdeb4035a6697302fc1a491ceb 100644
+--- a/dist/index-CndkJEsk.d.mts
++++ b/dist/index-CndkJEsk.d.mts
+@@ -158,6 +158,13 @@ interface SAMLConfig {
+    * responses when RelayState has no safe callback, including error redirects.
+    */
+   idpInitiatedCallbackUrl?: string | undefined;
++  /**
++   * Accept unsolicited (IdP-initiated) responses for this provider alone,
++   * as `saml.allowIdpInitiated` does for every provider.
++   *
++   * @default false
++   */
++  allowIdpInitiated?: boolean | undefined;
+   idpMetadata: SAMLIdentityProviderMetadata;
+   /**
+    * SP metadata configuration. All fields are optional; when omitted,
+@@ -320,6 +327,14 @@ interface SSOProviderMutationGuardContext {
+   database: DBTransactionAdapter;
+ }
+ interface SSOOptions {
++  /**
++   * OIDC ID-token verification: the clock drift allowed on exp, nbf and iat,
++   * and the oldest iat accepted (jose's `clockTolerance` and `maxTokenAge`).
++   */
++  oidc?: {
++    clockTolerance?: number | string;
++    maxTokenAge?: number | string;
++  } | undefined;
+   /**
+    * Resolve a verified provider identity to a Better Auth user.
+    *
+@@ -586,6 +601,17 @@ interface SSOOptions {
+      * @default false
+      */
+     allowIdpInitiated?: boolean;
++    /**
++     * Where an admitted IdP-initiated response lands. Its RelayState is not
++     * parsed as engine state; this answers the landing, which still passes
++     * the safe-redirect check. Without it, the provider's fallbacks apply.
++     */
++    resolveIdpInitiatedLanding?: (input: {
++      providerId: string;
++      relayState: string | undefined;
++      samlConfig: SAMLConfig;
++      appOrigin: string;
++    }) => string | Promise<string>;
+     /**
+      * TTL for AuthnRequest records in milliseconds.
+      * Requests older than this will be rejected.
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 1a382f54e227a8346af56e7a0e38871f23b66ff1..dd83efd480aa3da20ff524466b782e46ff13d8ca 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -569,7 +569,9 @@ async function validateOIDCIdToken(token, jwksEndpoint, options, isTrustedOrigin
+ 	const verified = await verifyIdToken(token, {
+ 		jwks,
+ 		audience: options.audience,
+-		issuer: options.issuer
++		issuer: options.issuer,
++		clockTolerance: options.clockTolerance,
++		maxTokenAge: options.maxTokenAge
+ 	});
+ 	assertOIDCAuthorizedParty(verified.payload, options.audience);
+ 	return verified;
+@@ -2835,11 +2837,11 @@ async function processSAMLResponse(ctx, params, options) {
+ 	if (!parsedSamlConfig) throw new APIError("BAD_REQUEST", { message: "Invalid SAML configuration" });
+ 	const sp = createSP(parsedSamlConfig, ctx.context.baseURL, providerId, { clockSkew: options?.saml?.clockSkew });
+ 	const idp = createIdP(parsedSamlConfig);
+-	const redirectCandidates = getSAMLRedirectCandidates(relayState?.callbackURL, parsedSamlConfig, options?.saml);
+-	const samlRedirectUrl = getSafeRedirectUrl(redirectCandidates, currentCallbackPath, appOrigin, (url, settings) => ctx.context.isTrustedOrigin(url, settings));
++	let redirectCandidates = getSAMLRedirectCandidates(relayState?.callbackURL, parsedSamlConfig, options?.saml);
++	let samlRedirectUrl = getSafeRedirectUrl(redirectCandidates, currentCallbackPath, appOrigin, (url, settings) => ctx.context.isTrustedOrigin(url, settings));
+ 	const samlErrorRedirectUrl = getSafeRedirectUrl([relayState?.errorURL, samlRedirectUrl], currentCallbackPath, appOrigin, (url, settings) => ctx.context.isTrustedOrigin(url, settings));
+ 	params.onErrorRedirectResolved?.(samlErrorRedirectUrl);
+-	const stateProviderReference = parseSSOProviderReference(relayState?.serverContext?.[SSO_PROVIDER_STATE_KEY]);
++	let stateProviderReference = parseSSOProviderReference(relayState?.serverContext?.[SSO_PROVIDER_STATE_KEY]);
+ 	validateSingleAssertion(SAMLResponse);
+ 	let parsedResponse;
+ 	try {
+@@ -2896,10 +2898,24 @@ async function processSAMLResponse(ctx, params, options) {
+ 		providerId,
+ 		options: {
+ 			enableInResponseToValidation: options?.saml?.enableInResponseToValidation,
+-			allowIdpInitiated: options?.saml?.allowIdpInitiated
++			allowIdpInitiated: options?.saml?.allowIdpInitiated || parsedSamlConfig.allowIdpInitiated === true
+ 		},
+ 		redirectUrl: samlErrorRedirectUrl
+ 	}))?.providerReference;
++	let sessionAtUnsolicitedResponse = null;
++	if (options?.saml?.enableInResponseToValidation !== false && !extract.response?.inResponseTo) {
++		sessionAtUnsolicitedResponse = await getSessionFromCtx(ctx);
++		relayState = null;
++		relayStateValidationFailed = false;
++		stateProviderReference = void 0;
++		redirectCandidates = options?.saml?.resolveIdpInitiatedLanding ? [await options.saml.resolveIdpInitiatedLanding({
++			providerId,
++			relayState: params.RelayState || void 0,
++			samlConfig: parsedSamlConfig,
++			appOrigin
++		})] : getSAMLRedirectCandidates(void 0, parsedSamlConfig, options?.saml);
++		samlRedirectUrl = getSafeRedirectUrl(redirectCandidates, currentCallbackPath, appOrigin, (url, settings) => ctx.context.isTrustedOrigin(url, settings));
++	}
+ 	if (relayStateValidationFailed) throw ctx.redirect(buildSAMLRedirectUrl(samlErrorRedirectUrl, {
+ 		error: "invalid_state",
+ 		error_description: "invalid_or_expired_relay_state"
+@@ -3046,6 +3062,13 @@ async function processSAMLResponse(ctx, params, options) {
+ 				deferNonDatabaseWrites: !!options?.resolveUser,
+ 				requireExactAccountBinding: !!options?.resolveUser
+ 			});
++			if (sessionAtUnsolicitedResponse && authentication.data?.user && authentication.data.user.id !== sessionAtUnsolicitedResponse.user.id) {
++				ctx.context.logger.warn("SAML IdP-initiated SSO refused: the browser holds a session for another user", { providerId });
++				throw new APIError("FORBIDDEN", {
++					code: "signed_in_as_another_user",
++					message: "Sign out before signing in as another user"
++				});
++			}
+ 			return options?.resolveUser ? requireSuccessfulSSOAuthentication(authentication) : authentication;
+ 		}, { onAfterCommitHookError() {
+ 			ctx.context.logger.error("Committed SSO authentication after-hook failed");
+@@ -3880,7 +3903,9 @@ async function handleOIDCCallback(ctx, options, providerId, stateData, parsedPro
+ 		if (!jwksEndpoint) return redirectOIDCError("invalid_provider", "jwks_endpoint_not_found");
+ 		const verified = await validateOIDCIdToken(tokenResponse.idToken, jwksEndpoint, {
+ 			audience: config.clientId,
+-			issuer: provider.issuer
++			issuer: provider.issuer,
++			clockTolerance: options?.oidc?.clockTolerance,
++			maxTokenAge: options?.oidc?.maxTokenAge
+ 		}, (url) => ctx.context.isTrustedOrigin(url)).catch((error) => {
+ 			if (error instanceof DiscoveryError) return redirectOIDCError("invalid_provider", error.message);
+ 			ctx.context.logger.error(error);

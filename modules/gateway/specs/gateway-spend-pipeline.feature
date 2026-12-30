@@ -32,6 +32,14 @@ Feature: The gateway registers its own spend pipeline
     Then the admission open on the shared server is still settled
 
   @unit
+  Scenario: An admission left behind on the server an organization moved from is not settled
+    Given the worker's spend pipeline connected to its registered senders
+    And an organization on its own server whose copy on the shared server still reads as open
+    When the settlement sweep runs
+    Then nothing is settled from the copy it left behind
+    And an open admission naming no organization is settled where it is found
+
+  @unit
   Scenario: The worker's spend fold reads through the Redis fold cache under main's keyspace
     Given the worker's spend pipeline built over the process's Redis
     When the fold reads one request's spend state
@@ -92,3 +100,23 @@ Feature: The gateway registers its own spend pipeline
     When the month's spend is read from the rollup
     Then the request's cost is counted once
     And the crossing it recorded carries that figure
+
+  # ClickHouse 26.8 reads an unquoted integer into DateTime64 as Unix seconds
+  # (ClickHouse #108091), so an epoch-millisecond OccurredAt lands at 9999-12-31.
+  @unit @regression
+  Scenario: A spend ledger row carries OccurredAt as an instant, not epoch milliseconds
+    Given a settled gateway request that occurred at a known instant
+    When the spend fold writes its ledger row to ClickHouse
+    Then the row sends OccurredAt as that instant in ISO form
+
+  @unit @regression
+  Scenario: A budget ledger debit carries OccurredAt as an instant, not epoch milliseconds
+    Given a budget debit that occurred at a known instant
+    When the budget ledger writes the debit to ClickHouse
+    Then the row sends OccurredAt as that instant in ISO form
+
+  @unit @regression
+  Scenario: A pulled-usage ledger row carries OccurredAt as an instant, not epoch milliseconds
+    Given provider usage pulled for a bucket that occurred at a known instant
+    When the budget ledger writes the pulled-usage row to ClickHouse
+    Then the row sends OccurredAt as that instant in ISO form

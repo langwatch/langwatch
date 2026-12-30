@@ -80,6 +80,8 @@ function recordingPorts() {
       },
       since: () => Promise.resolve({ currentRevision: 1n, events: [] }),
       currentRevision: () => Promise.resolve(1n),
+      latestRevision: () => Promise.resolve(1n),
+      headsAfter: () => Promise.resolve([]),
     } satisfies GatewayChangeEventsRepository,
     auditPort: {
       append: (input: { action: string }, transaction?: unknown) => {

@@ -3,13 +3,14 @@ import { DesignSystemProvider } from "@langwatch/design-system/provider";
  * @vitest-environment jsdom
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import type { AvailableSource } from "@langwatch/design-system/variable-mapping";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { forwardRef, useReducer } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AvailableSource } from "../../variable-mapping-input.tsx";
 import type { Variable } from "../../variables-section.tsx";
+import { renderLiquidText } from "../components/liquid-highlight.tsx";
 import { PromptTextAreaWithVariables } from "../prompt-textarea-with-variables.tsx";
 
 // Mock rich-textarea since jsdom doesn't support getBoundingClientRect properly
@@ -489,6 +490,23 @@ describe("PromptTextAreaWithVariables", () => {
       expect(warning).toBeInTheDocument();
       expect(warning.textContent).toContain("unknown");
       expect(warning.textContent).not.toContain("question");
+    });
+
+    /** @scenario "What a raw or a comment block holds is text" */
+    it("neither warns of nor highlights a variable inside a raw or a comment block", () => {
+      const value = "{% raw %}{{ shown }}{% endraw %}{% comment %}{{ note }}{% endcomment %}";
+      renderComponent({ value, variables: [] });
+      const nodes = renderLiquidText({
+        text: value,
+        isKnownVariable: () => false,
+        borderless: false,
+      });
+
+      expect(screen.queryByText(/Undefined variables:/)).not.toBeInTheDocument();
+      expect(nodes?.filter((node) => typeof node === "string")).toEqual([
+        "{{ shown }}",
+        "{{ note }}",
+      ]);
     });
 
     it("shows warning for multiple undefined variables", () => {

@@ -81,14 +81,14 @@ describe("the scenario runner's outbound fence", () => {
 
         await expect(
           runnerUrlValidator(blocking)("https://agent.internal.example.test/chat"),
-        ).rejects.toThrow(/private or localhost IP/i);
+        ).rejects.toMatchObject({ reason: "private_address" });
       });
 
       /** @scenario 'Private IP literals are blocked when BLOCK_LOCAL_HTTP_CALLS is "true"' */
       it("refuses a private IP literal", async () => {
-        await expect(runnerUrlValidator(blocking)("http://10.0.0.5:8080/chat")).rejects.toThrow(
-          /private or localhost IP/i,
-        );
+        await expect(
+          runnerUrlValidator(blocking)("http://10.0.0.5:8080/chat"),
+        ).rejects.toMatchObject({ reason: "private_address" });
       });
     });
   });
@@ -106,7 +106,7 @@ describe("the scenario runner's outbound fence", () => {
         for (const source of toggles) {
           await expect(
             runnerUrlValidator(source)("http://169.254.169.254/latest/meta-data/"),
-          ).rejects.toThrow(/cloud metadata endpoints is not allowed/i);
+          ).rejects.toMatchObject({ reason: "metadata_endpoint" });
         }
       });
     });
@@ -115,9 +115,9 @@ describe("the scenario runner's outbound fence", () => {
       /** @scenario "Cloud provider internal domains are blocked even when BLOCK_LOCAL_HTTP_CALLS is <toggle>" */
       it("refuses it whatever the local-address policy says", async () => {
         for (const source of toggles) {
-          await expect(runnerUrlValidator(source)("https://s3.amazonaws.com/chat")).rejects.toThrow(
-            /cloud provider internal domains is not allowed/i,
-          );
+          await expect(
+            runnerUrlValidator(source)("https://s3.amazonaws.com/chat"),
+          ).rejects.toMatchObject({ reason: "cloud_internal_domain" });
         }
       });
     });
@@ -143,7 +143,7 @@ describe("the scenario runner's outbound fence", () => {
           runnerUrlValidator({ IS_SAAS: "false", BLOCK_LOCAL_HTTP_CALLS: "true" })(
             "http://10.0.5.3/",
           ),
-        ).rejects.toThrow(/private or localhost IP/i);
+        ).rejects.toMatchObject({ reason: "private_address" });
       });
     });
   });

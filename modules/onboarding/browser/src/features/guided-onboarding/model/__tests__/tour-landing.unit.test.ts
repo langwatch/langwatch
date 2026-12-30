@@ -14,10 +14,17 @@ describe("firstNameOf", () => {
     expect(firstNameOf("Riley Stone")).toBe("Riley");
   });
 
-  it("answers undefined for an email or a blank name", () => {
+  it("trims around a name padded with spaces", () => {
+    expect(firstNameOf("  Riley   Stone ")).toBe("Riley");
+  });
+
+  it("answers undefined for an email or a missing, empty or blank name", () => {
     expect(firstNameOf("riley@acme.com")).toBeUndefined();
     expect(firstNameOf(undefined)).toBeUndefined();
+    expect(firstNameOf(null)).toBeUndefined();
+    expect(firstNameOf("")).toBeUndefined();
     expect(firstNameOf("  ")).toBeUndefined();
+    expect(firstNameOf("\t\n")).toBeUndefined();
   });
 });
 
@@ -107,6 +114,16 @@ describe("landingNeedsKickoff", () => {
 });
 
 describe("tourStatusForLanding", () => {
+  /** @scenario the models path goes straight to the kickoff with no tour */
+  it("is none for the models path, which has no tour", () => {
+    expect(
+      tourStatusForLanding({ paths: ["models"], currentPath: "models", donePaths: [] }, "models"),
+    ).toBe("none");
+    expect(landingNeedsTour({ paths: ["models"], currentPath: "models", donePaths: [] })).toBe(
+      false,
+    );
+  });
+
   /** @scenario the coding path queues the kickoff with no tour */
   it("is none for a path with no tour", () => {
     expect(

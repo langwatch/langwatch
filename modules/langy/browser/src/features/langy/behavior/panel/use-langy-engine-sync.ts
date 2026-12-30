@@ -10,6 +10,7 @@ import {
   shouldRefetchHistoryForAdoptedTurn,
   shouldResumeAdoptedTurn,
 } from "../../model/logic/adopted-turn-resume.ts";
+import { isWrittenByAnotherPerson } from "../../model/logic/langy-message-author.ts";
 import type { LangyMessagesResult } from "../data/use-langy-messages.ts";
 import { catchUpToSnapshot } from "../logic/langy-durable-catch-up.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
@@ -62,33 +63,33 @@ export function useLangyEngineHistorySync({
   activeConversationId,
   historyMessages,
   isFetchingHistory,
-  applyHistoryToEngine,
+  loadStoredHistory,
 }: {
   activeConversationId: string | null;
   historyMessages: HistoryMessages;
   isFetchingHistory: boolean;
-  applyHistoryToEngine: (messages: HistoryMessages) => void;
+  loadStoredHistory: (messages: HistoryMessages) => void;
 }) {
   const historyLoadConversationId = useLangyStore((s) => s.historyLoadConversationId);
   const consumeHistoryLoad = useLangyStore((s) => s.consumeHistoryLoad);
   useEffect(() => {
     if (!historyLoadConversationId || historyLoadConversationId !== activeConversationId) return;
     if (isFetchingHistory) return;
-    applyHistoryToEngine(historyMessages);
+    loadStoredHistory(historyMessages);
     consumeHistoryLoad();
   }, [
     historyLoadConversationId,
     activeConversationId,
     isFetchingHistory,
     historyMessages,
-    applyHistoryToEngine,
+    loadStoredHistory,
     consumeHistoryLoad,
   ]);
 
   // Fires only on the transition to null, so a first send is never wiped.
   useEffect(() => {
-    if (activeConversationId === null) applyHistoryToEngine([]);
-  }, [activeConversationId, applyHistoryToEngine]);
+    if (activeConversationId === null) loadStoredHistory([]);
+  }, [activeConversationId, loadStoredHistory]);
 }
 
 /** Foreign-turn re-hydration: a turn another tab ran lands in this engine from the record. */
@@ -136,6 +137,8 @@ export function useLangyForeignTurnRehydration({
 export function useLangyAdoptedTurnResume({
   dispatchedTurnIdRef,
   resumedTurnIdRef,
+  foreignTurnIdRef,
+  readerUserId,
   foldInFlightTurnId,
   historyMessageCount,
   isFetchingHistory,
@@ -146,6 +149,10 @@ export function useLangyAdoptedTurnResume({
 }: {
   dispatchedTurnIdRef: RefObject<string | null>;
   resumedTurnIdRef: RefObject<string | null>;
+  /** Set to the resumed turn when another person wrote its opening message, else cleared. */
+  foreignTurnIdRef: RefObject<string | null>;
+  /** Who is reading, to tell their own turns from a teammate's. */
+  readerUserId: string | null;
   foldInFlightTurnId: string | null;
   historyMessageCount: number;
   isFetchingHistory: boolean;
@@ -182,6 +189,11 @@ export function useLangyAdoptedTurnResume({
   ]);
 
   const lastEngineRole = engineMessages.at(-1)?.role ?? null;
+  // The resume waits for the turn's own user message, so the last message names who started it.
+  const isStartedByAnotherPerson = isWrittenByAnotherPerson({
+    message: engineMessages.at(-1),
+    readerUserId,
+  });
   useEffect(() => {
     const resume = shouldResumeAdoptedTurn({
       turnActive,
@@ -194,6 +206,7 @@ export function useLangyAdoptedTurnResume({
     });
     if (!resume) return;
     resumedTurnIdRef.current = localTurnId;
+    foreignTurnIdRef.current = isStartedByAnotherPerson ? localTurnId : null;
     void resumeStream();
   }, [
     turnActive,
@@ -201,8 +214,10 @@ export function useLangyAdoptedTurnResume({
     isBusy,
     historyLoadConversationId,
     lastEngineRole,
+    isStartedByAnotherPerson,
     resumeStream,
     dispatchedTurnIdRef,
     resumedTurnIdRef,
+    foreignTurnIdRef,
   ]);
 }

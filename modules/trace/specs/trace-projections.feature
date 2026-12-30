@@ -26,6 +26,14 @@ Feature: Trace rollups and span storage fold idempotently
     When the rollup projection totals it
     Then its total matches every other surface's price for the same call
 
+  # Feedback is stored as a span without a parent, so it looks like the root of a trace.
+  @unit
+  Scenario: A feedback event is not counted as a trace of its own
+    Given a trace that got a thumbs up through the events endpoint
+    When the rollup projection counts its spans
+    Then the rollup holds one trace, as trace_summaries does
+    And the feedback span still counts as a span
+
   @unit @unimplemented
   Scenario: A late-arriving span updates the rollup it belongs to
     Given a trace already rolled up
@@ -68,3 +76,31 @@ Feature: Trace rollups and span storage fold idempotently
     Given main queued a span_received event read back from the event log, its metadata only a traceparent or absent
     When this release's worker parses it for a peer subscriber such as traceEvaluationTrigger or traceSpanMetricsSync
     Then the event parses and runs instead of being refused and blocking its trace's group
+
+  # #9575: trace_summaries ids keep the KSUID byte layout their row was stored with.
+  @unit
+  Scenario: A trace summary stored before its id layout was recorded keeps its id on the next write
+    Given a trace summary row stored without an IdLayout
+    When the summary fold reads it back and writes it again
+    Then its id is derived in the legacy layout, exactly as it was stored
+    And the row records the layout "v1-legacy"
+
+  @unit
+  Scenario: A new trace summary mints a corrected id and records its layout
+    Given a trace that was never stored
+    When its first span is folded and the summary written
+    Then its id is derived in the corrected layout
+    And the row records the layout "v2"
+
+  @unit
+  Scenario: A trace summary records when its first span arrived
+    Given a trace whose first span waited in our queues before it was folded
+    When that span and a later one are folded and the summary written
+    Then the row records when the first span arrived
+    And reading the row back gives the same time
+
+  @unit
+  Scenario: A summary stored without its first arrival never takes a later span's
+    Given a trace summary with spans, stored by a release that did not record the first arrival
+    When another span is folded and the summary written
+    Then the row still records no first arrival

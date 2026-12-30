@@ -8,7 +8,7 @@ import {
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { PROJECT_READER_ROLE_KEY } from "./roles.ts";
+import { BILLING_ROLE_KEY, PROJECT_READER_ROLE_KEY } from "./roles.ts";
 
 /** Portable AuthZ vocabulary. Persisted and transport values validate here. */
 export const teamUserRoleSchema = z.enum(["ADMIN", "MEMBER", "VIEWER", "CUSTOM"]);
@@ -28,6 +28,10 @@ const projectScopeRefSchema = z
     organizationId: z.string(),
     /** `Project.kind` (ADR-177), when the scope was read from the project. */
     kind: z.string().optional(),
+    /** Whether it sits in a personal workspace; left out, authz looks it up where it matters. */
+    isPersonal: z.boolean().optional(),
+    /** Whose personal workspace; null when nobody is on record. */
+    ownerUserId: z.string().nullable().optional(),
   })
   .strict();
 
@@ -37,6 +41,7 @@ const teamScopeRefSchema = z
     id: z.string(),
     organizationId: z.string(),
     isPersonal: z.boolean().optional(),
+    ownerUserId: z.string().nullable().optional(),
     name: z.string().optional(),
   })
   .strict();
@@ -71,6 +76,8 @@ const resourceScopeRefSchema = z
     projectId: z.string(),
     teamId: z.string(),
     organizationId: z.string(),
+    isPersonal: z.boolean().optional(),
+    ownerUserId: z.string().nullable().optional(),
   })
   .strict();
 
@@ -135,6 +142,8 @@ const resourceGrantSchemaDefinition = z
     // Legacy rows may carry unknown strings. New write schemas are stricter.
     permission: z.string(),
     audience: grantAudienceSchema,
+    /** Who made the share link; absent where the record names nobody. */
+    createdByUserId: z.string().optional(),
   })
   .strict();
 export interface ResourceGrantSchema extends Named<typeof resourceGrantSchemaDefinition> {}
@@ -158,15 +167,22 @@ export const bindingRoleKeySchema = z.custom<BindingRoleKey>(
 export type SharedRoleKey = typeof PROJECT_READER_ROLE_KEY;
 const sharedRoleKeySchema = z.custom<SharedRoleKey>((value) => value === PROJECT_READER_ROLE_KEY);
 
+/** The Billing role's key (specs/licensing/billing-role.feature); no legacy role carries it. */
+export type BillingRoleKey = typeof BILLING_ROLE_KEY;
+const billingRoleKeySchema = z.custom<BillingRoleKey>((value) => value === BILLING_ROLE_KEY);
+
 const collectedBindingSchemaDefinition = z
   .object({
-    roleKey: bindingRoleKeySchema.or(sharedRoleKeySchema),
+    roleKey: bindingRoleKeySchema.or(sharedRoleKeySchema).or(billingRoleKeySchema),
     scopeType: grantScopeTierSchema,
     scopeId: z.string(),
     viaGroupId: z.string().nullable().optional(),
     /** Reported, never filtered, by the reader: whether an elapsed one still grants is
      *  the collector's call. */
     expiresAtMs: z.number().int().nullable().optional(),
+    /** The stored grant carries a condition: only the proof narrows by one, so no yes/no
+     *  decision counts it (ADR-201 v1.10). */
+    conditioned: z.boolean().optional(),
   })
   .strict();
 export interface CollectedBindingSchema extends Named<typeof collectedBindingSchemaDefinition> {}
@@ -198,6 +214,8 @@ const collectedGrantsSchemaDefinition = z
     organizationRole: organizationRoleSchema.nullable(),
     isOrgMember: z.boolean(),
     membershipDisabled: z.boolean().default(false),
+    /** ADR-201 §2: absent is off; while on, only organisation-wide bindings confer it. */
+    braidsOrganizationAdminsOnly: z.boolean().optional(),
     bindings: z.array(collectedBindingSchema),
     customRolePermissions: customRolePermissionsSchema,
   })
@@ -211,8 +229,23 @@ export const authzGrantViaSchema = z.enum([
   "org-role-floor",
   "demo-project",
   "resource-grant",
+  "personal-project-right",
 ]);
 export type AuthzGrantVia = z.infer<typeof authzGrantViaSchema>;
+
+/** Why an allowed read inside a personal project was allowed (ADR-272), for its record. */
+const personalProjectLookSchemaDefinition = z
+  .object({
+    ownerUserId: z.string().nullable(),
+    because: z.enum(["own", "right", "admin", "direct-grant"]),
+  })
+  .strict();
+export interface PersonalProjectLookSchema extends Named<
+  typeof personalProjectLookSchemaDefinition
+> {}
+export const personalProjectLookSchema: PersonalProjectLookSchema =
+  personalProjectLookSchemaDefinition;
+export type PersonalProjectLook = z.infer<typeof personalProjectLookSchema>;
 
 const authzDecisionSchemaDefinition = z
   .object({
@@ -224,6 +257,8 @@ const authzDecisionSchemaDefinition = z
     via: authzGrantViaSchema.optional(),
     matchedBinding: collectedBindingSchema.optional(),
     denialReason: authzDenialReasonSchema.optional(),
+    /** Set when a personal project was opened for a reason ADR-272 names. */
+    personalProjectLook: personalProjectLookSchema.optional(),
     audience: z.enum(["member", "public"]),
   })
   .strict();
@@ -245,3 +280,29 @@ export type Authorized<
   readonly permission: Permission;
   readonly scope: { readonly tier: Tier; readonly id: string };
 };
+
+/** What a route asks besides its own permission, where it changes something inside a project. */
+export type AuthzContentPermissionInput = Readonly<{
+  /** Who asks; null for a project's old key, which names nobody and holds its whole project. */
+  principal: AuthzPrincipalRef | null;
+  projectId: string;
+  permission: "project:view" | "traces:view" | "prompts:view";
+}>;
+
+/** Who would do what only the owner of a personal project may, and in which project or team. */
+export type AuthzOwnerOnlyInput = Readonly<{
+  /** Null for a project's old key, which is nobody's own. */
+  asker: AuthzPrincipalRef | null;
+  scope: Readonly<{ type: "project" | "team"; id: string }>;
+}>;
+
+type NamedPrincipal = Exclude<AuthzPrincipalRef, { type: "anonymous" }>;
+
+/** Whom a key a request came in on asks as: itself, a login's person, or nobody (an old key). */
+export function deriveKeyPrincipal({
+  apiKeyId,
+  ownerUserId,
+}: Readonly<{ apiKeyId: string | null; ownerUserId: string | null }>): NamedPrincipal | null {
+  if (apiKeyId !== null) return { type: "apiKey", id: apiKeyId };
+  return ownerUserId === null ? null : { type: "user", id: ownerUserId };
+}

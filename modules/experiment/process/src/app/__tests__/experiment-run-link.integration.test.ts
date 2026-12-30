@@ -50,6 +50,8 @@ async function bootWith({
         blockLocalHttpCalls: false,
         allowedProxyHosts: [],
         runConcurrency: 10,
+        projectCellBudget: 24,
+        globalCellBudget: undefined,
         publicBaseUrl,
         legacyPublicBaseUrl,
         isSaas: false,
@@ -58,6 +60,7 @@ async function bootWith({
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .provide({
       workflow: createApiFixture({}),
+      annotation: createApiFixture({}),
       dataset: createApiFixture({}),
       monitor: createApiFixture({}),
       agent: createApiFixture({}),

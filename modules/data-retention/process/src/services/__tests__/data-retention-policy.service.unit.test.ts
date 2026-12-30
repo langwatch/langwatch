@@ -4,7 +4,10 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { createDataRetentionTestAuthz } from "../../app/__tests__/data-retention.fixture.ts";
+import {
+  createDataRetentionTestAuthz,
+  createDataRetentionTestEntitlement,
+} from "../../app/__tests__/data-retention.fixture.ts";
 import {
   type DataRetentionDirectoryReader,
   type RetentionOrganizationDirectory,
@@ -12,7 +15,7 @@ import {
 } from "../../app/data-retention.app.ts";
 import { DataRetentionPolicyService } from "../data-retention-policy.service.ts";
 import { RetentionPermissionsService } from "../retention-permissions.service.ts";
-import type { DataRetentionPlan, RetentionPlanService } from "../retention-plan.service.ts";
+import { RetentionPlanService } from "../retention-plan.service.ts";
 
 const ACTOR = { userId: "user_alice", email: "alice@example.com" };
 
@@ -33,19 +36,23 @@ class StubDirectory implements DataRetentionDirectoryReader {
   async findScopeProjects(): Promise<readonly { id: string; teamId: string }[]> {
     return [];
   }
-}
-
-class StubPlans implements Pick<RetentionPlanService, "getPlan"> {
-  constructor(private readonly plan: DataRetentionPlan) {}
-  async getPlan(): Promise<DataRetentionPlan> {
-    return this.plan;
+  async findOrganizationCreatedAt(): ReturnType<
+    DataRetentionDirectoryReader["findOrganizationCreatedAt"]
+  > {
+    return [];
   }
 }
+
+const FREE = { free: true, type: "FREE" };
+const LAUNCH = { free: false, type: "LAUNCH" };
+const GROWTH = { free: false, type: "GROWTH_SEAT_USD_ANNUAL" };
+const ENTERPRISE = { free: false, type: "ENTERPRISE" };
 
 function policy(options: {
   organizationId?: string | null;
   allow?: boolean;
-  plan?: DataRetentionPlan;
+  plan?: Readonly<{ free: boolean; type: string }>;
+  isSaas?: boolean;
   admin?: boolean;
 }) {
   return DataRetentionPolicyService.create({
@@ -55,19 +62,11 @@ function policy(options: {
     permissions: RetentionPermissionsService.create({
       authz: createDataRetentionTestAuthz(options.allow ?? true, options.admin ?? false),
     }),
-    plans: new StubPlans(options.plan ?? { free: false, uncapped: false }),
+    plans: RetentionPlanService.create({
+      entitlement: createDataRetentionTestEntitlement(options.plan ?? ENTERPRISE),
+      isSaas: options.isSaas ?? true,
+    }),
   });
-}
-
-/** The refusal a synchronous gate threw, so the case can assert on its code. */
-function refusalOf(run: () => void): { code?: unknown; httpStatus?: unknown } {
-  try {
-    run();
-  } catch (error) {
-    return error as { code?: unknown; httpStatus?: unknown };
-  }
-
-  throw new Error("expected the gate to refuse, but it returned");
 }
 
 describe("given a plan-gated write", () => {
@@ -75,7 +74,7 @@ describe("given a plan-gated write", () => {
     /** @scenario "A retention rule saved on a free plan is refused by name" */
     it("refuses by name", async () => {
       await expect(
-        policy({ plan: { free: true, uncapped: false } }).assertPlanForProject({
+        policy({ plan: FREE }).assertPlanForProject({
           actor: ACTOR,
           projectId: "proj_a",
         }),
@@ -96,55 +95,80 @@ describe("given a plan-gated write", () => {
   });
 });
 
-describe("given a value a plan may or may not persist", () => {
-  /**
-   * @scenario "A retention length the plan does not offer is refused by name"
-   * @scenario "A paid organization cannot save an off-menu retention value"
-   */
-  it("allows only the fixed presets on a capped plan", () => {
-    const capped = { free: false, uncapped: false };
-    expect(() =>
-      DataRetentionPolicyService.assertPlanAllowsRetentionValue(capped, 35),
-    ).not.toThrow();
-    expect(() =>
-      DataRetentionPolicyService.assertPlanAllowsRetentionValue(capped, 63),
-    ).not.toThrow();
-    expect(
-      refusalOf(() => DataRetentionPolicyService.assertPlanAllowsRetentionValue(capped, 98)),
-    ).toMatchObject({ code: "data_retention_length_not_on_plan", httpStatus: 403 });
-  });
+describe("given a value a paid plan may persist", () => {
+  const write = (retentionDays: number) =>
+    policy({ plan: ENTERPRISE }).assertWriteAllowed({
+      actor: ACTOR,
+      organizationId: "org_1",
+      retentionDays,
+      through: "scope",
+    });
 
   /**
-   * @scenario "A retention length under the plan's floor is told the floor"
-   * @scenario "An enterprise organization gets the full menu and a custom value"
+   * @scenario "Any paid plan may save any whole-week length from one week up"
+   * @scenario "A paid organization can save a retention as short as one week"
+   * @scenario "A paid organization can save a custom retention"
    */
-  it("allows any whole-week value at or above the floor on an uncapped plan", () => {
-    const uncapped = { free: false, uncapped: true };
-    expect(() =>
-      DataRetentionPolicyService.assertPlanAllowsRetentionValue(uncapped, 49),
-    ).not.toThrow();
-    expect(() =>
-      DataRetentionPolicyService.assertPlanAllowsRetentionValue(uncapped, 700),
-    ).not.toThrow();
-    // The paid short presets stay the sole exceptions below the floor.
-    expect(() =>
-      DataRetentionPolicyService.assertPlanAllowsRetentionValue(uncapped, 35),
-    ).not.toThrow();
-    expect(
-      refusalOf(() => DataRetentionPolicyService.assertPlanAllowsRetentionValue(uncapped, 42)),
-    ).toMatchObject({
-      code: "data_retention_length_below_plan_minimum",
-      meta: { minimumDays: 49 },
+  it("allows one week, two weeks and any custom whole-week length", async () => {
+    for (const days of [7, 14, 21, 35, 42, 98, 1827]) {
+      await expect(write(days)).resolves.toBeUndefined();
+    }
+  });
+
+  /** @scenario "A paid cloud plan below Enterprise keeps data for at most one year" */
+  it("caps a paid cloud plan below Enterprise at one year, and not a self-hosted one", async () => {
+    const launch = (isSaas: boolean, retentionDays: number) =>
+      policy({ plan: LAUNCH, isSaas }).assertWriteAllowed({
+        actor: ACTOR,
+        organizationId: "org_1",
+        retentionDays,
+        through: "scope",
+      });
+
+    await expect(launch(true, 7)).resolves.toBeUndefined();
+    await expect(launch(true, 371)).resolves.toBeUndefined();
+    await expect(launch(true, 378)).rejects.toMatchObject({
+      code: "data_retention_length_above_plan_maximum",
+      httpStatus: 403,
+    });
+    await expect(launch(false, 1827)).resolves.toBeUndefined();
+  });
+
+  it("caps a billed Growth length at one year on the billing write too", async () => {
+    const growth = (retentionDays: number) =>
+      policy({ plan: GROWTH }).assertWriteAllowed({
+        actor: ACTOR,
+        organizationId: "org_1",
+        retentionDays,
+        through: "billing",
+      });
+
+    await expect(growth(371)).resolves.toBeUndefined();
+    await expect(growth(1827)).rejects.toMatchObject({
+      code: "data_retention_length_above_plan_maximum",
     });
   });
 
-  it("leaves the indefinite sentinel to the platform-administrator gate", () => {
-    expect(() =>
-      DataRetentionPolicyService.assertPlanAllowsRetentionValue(
-        { free: false, uncapped: false },
-        0,
-      ),
-    ).not.toThrow();
+  it("still refuses a free plan by name", async () => {
+    await expect(
+      policy({ plan: FREE }).assertWriteAllowed({
+        actor: ACTOR,
+        organizationId: "org_1",
+        retentionDays: 7,
+        through: "scope",
+      }),
+    ).rejects.toMatchObject({ code: "data_retention_not_on_plan", httpStatus: 403 });
+  });
+
+  it("sends a custom length above 90 days on a plan that bills storage through billing", async () => {
+    await expect(
+      policy({ plan: GROWTH }).assertWriteAllowed({
+        actor: ACTOR,
+        organizationId: "org_1",
+        retentionDays: 98,
+        through: "scope",
+      }),
+    ).rejects.toMatchObject({ code: "data_retention_billed_through_billing" });
   });
 });
 
@@ -179,9 +203,18 @@ describe("given the read side's configurable flag", () => {
     ).resolves.toBe(false);
   });
 
+  it("reports the plan's billing and ceiling for the settings page", async () => {
+    await expect(
+      policy({ plan: GROWTH }).planLimits({ organizationId: "org_1", actor: ACTOR }),
+    ).resolves.toEqual({ storageBilled: true, maxRetentionDays: 371 });
+    await expect(
+      policy({ plan: ENTERPRISE }).planLimits({ organizationId: "org_1", actor: ACTOR }),
+    ).resolves.toEqual({ storageBilled: false, maxRetentionDays: 65534 });
+  });
+
   it("reports false on a free plan and true otherwise", async () => {
     await expect(
-      policy({ plan: { free: true, uncapped: false } }).canConfigureRetention({
+      policy({ plan: FREE }).canConfigureRetention({
         organizationId: "org_1",
         actor: ACTOR,
       }),

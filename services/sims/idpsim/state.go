@@ -1,6 +1,9 @@
 package idpsim
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
@@ -41,6 +44,8 @@ type savedTenant struct {
 	Amr              []string             `json:"amr,omitempty"`
 	EmailVerified    string               `json:"emailVerified,omitempty"`
 	LastAssertionID  string               `json:"lastAssertionId,omitempty"`
+	ClaudeKey        []byte               `json:"claudeKey,omitempty"`
+	Claude           *ClaudeSettings      `json:"claude,omitempty"`
 }
 
 type stateStore struct {
@@ -125,6 +130,12 @@ func restoreTenant(raw json.RawMessage, id int, baseURL string) (*Tenant, error)
 		codes:          map[string]*authCode{}, grants: map[string]*accessGrant{},
 		keyVersion: max(saved.KeyVersion, 1), skew: saved.Skew, amr: saved.Amr, emailVerified: saved.EmailVerified, lastAssertionID: saved.LastAssertionID,
 	}
+	if t.claudeKey, err = restoreClaudeKey(saved.ClaudeKey); err != nil {
+		return nil, err
+	}
+	if saved.Claude != nil {
+		t.claude = *saved.Claude
+	}
 	if len(saved.PreviousKey) == 0 {
 		return t, nil
 	}
@@ -133,6 +144,18 @@ func restoreTenant(raw json.RawMessage, id int, baseURL string) (*Tenant, error)
 		return nil, fmt.Errorf("previous key: %w", err)
 	}
 	return t, nil
+}
+
+// restoreClaudeKey decodes the saved ES256 key, minting one for state saved before it existed.
+func restoreClaudeKey(der []byte) (*ecdsa.PrivateKey, error) {
+	if len(der) == 0 {
+		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	}
+	key, err := x509.ParseECPrivateKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("parsing the Claude signing key: %w", err)
+	}
+	return key, nil
 }
 
 // parseKeyPair decodes a saved signing key and certificate, refusing a pair that does not match.
@@ -163,6 +186,15 @@ func (t *Tenant) snapshotState() (json.RawMessage, error) {
 		SamlpSubjects: t.samlpSubjects, Events: t.events,
 		LegacyProvider: t.legacyProvider,
 		KeyVersion:     t.keyVersion, Skew: t.skew, Amr: t.amr, EmailVerified: t.emailVerified, LastAssertionID: t.lastAssertionID,
+	}
+	claudeKey, err := x509.MarshalECPrivateKey(t.claudeKey)
+	if err != nil {
+		return nil, fmt.Errorf("encoding the Claude signing key: %w", err)
+	}
+	saved.ClaudeKey = claudeKey
+	if !t.claude.empty() {
+		claude := t.claude
+		saved.Claude = &claude
 	}
 	if t.previousKey != nil {
 		saved.PreviousKey, saved.PreviousCert = x509.MarshalPKCS1PrivateKey(t.previousKey), t.previousCert.Raw

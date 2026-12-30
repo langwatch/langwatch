@@ -4,6 +4,7 @@ import { type Prompt } from "@/client-sdk/services/prompts";
 
 import { type SpanInputOutput, type ChatMessage } from "../../internal/generated/types/tracer";
 import { type AddEvaluationParams } from "../evaluation";
+import { type DataCaptureMode } from "../features/data-capture/types";
 
 /**
  * Simple chat message type with just role and content
@@ -94,6 +95,11 @@ export interface LangWatchSpanMetrics {
 export interface LangWatchSpanOptions extends SpanOptions {
   /** Additional attributes to add to the span. */
   attributes?: SemConvAttributes;
+  /**
+   * What `withActiveSpan` records automatically for this span, overriding the
+   * `dataCapture` given to `setupObservability`. Explicit `setInput`/`setOutput` always win.
+   */
+  dataCapture?: DataCaptureMode;
 }
 
 /**
@@ -102,7 +108,7 @@ export interface LangWatchSpanOptions extends SpanOptions {
  */
 export interface LangWatchSpan extends Span {
   /**
-   * Records a `langwatch.evaluation.custom` event, matching the Python SDK's `add_evaluation`.
+   * Records a `gen_ai.evaluation.result` event, matching the Python SDK's `add_evaluation`.
    * @param params - Evaluation params; only `name` is required. {@link AddEvaluationParams}
    * @returns this
    */
@@ -131,6 +137,14 @@ export interface LangWatchSpan extends Span {
   setAttribute(key: keyof SemConvAttributes, value: AttributeValue): this;
 
   /**
+   * Marks this span's conversation as ended, so a conversation-level online evaluation
+   * judges the conversation when this trace arrives instead of waiting for the quiet minutes.
+   * Sets the reserved `langwatch.conversation.ended` attribute to true.
+   * @returns this
+   */
+  endConversation(): this;
+
+  /**
    * Sets the span type (e.g. 'llm', 'rag', 'tool') for downstream filtering and analytics.
    * @param type - The span type (see SpanType)
    * @returns this
@@ -138,7 +152,7 @@ export interface LangWatchSpan extends Span {
   setType(type: SpanType): this;
 
   /**
-   * The model sent in the API request (e.g. 'gpt-4'), as opposed to the response model.
+   * The model sent in the API request (e.g. 'gpt-6-luna'), as opposed to the response model.
    * @param model - The request model name
    * @returns this
    */

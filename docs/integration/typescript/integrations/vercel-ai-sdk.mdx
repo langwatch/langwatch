@@ -53,7 +53,7 @@ registerTelemetry(new OpenTelemetry({ runtimeContext: true }));
 
 async function main(message: string): Promise<string> {
   const response = await generateText({
-    model: openai("gpt-5-mini"),
+    model: openai("gpt-6-luna"),
     instructions: "You are a witty assistant.",
     prompt: message,
   });
@@ -77,7 +77,7 @@ import { openai } from "@ai-sdk/openai";
 setupObservability({ serviceName: "<project_name>" });
 
 const response = await generateText({
-  model: openai("gpt-5-mini"),
+  model: openai("gpt-6-luna"),
   system: "You are a witty assistant.",
   prompt: "Hey, tell me a joke",
   experimental_telemetry: { isEnabled: true },
@@ -111,7 +111,7 @@ Pass `runtimeContext` to the call and list the keys you want on the spans in
 
 ```typescript
 const response = await generateText({
-  model: openai("gpt-5-mini"),
+  model: openai("gpt-6-luna"),
   prompt: message,
   runtimeContext: {
     labels: ["checkout", "beta"],
@@ -138,7 +138,7 @@ keys such as `ai.settings.context.a.b`.
 
 ```typescript
 const response = await generateText({
-  model: openai("gpt-5-mini"),
+  model: openai("gpt-6-luna"),
   prompt: message,
   experimental_telemetry: {
     isEnabled: true,
@@ -165,6 +165,12 @@ one you pass here. Labels are the exception: the two sets are combined, so the
 trace keeps both. See
 [Capturing Metadata and Attributes](/integration/typescript/tutorials/capturing-metadata)
 for the attribute names.
+
+## Check it worked
+
+Run the example. The SDK flushes pending spans when the process exits. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `generateText` call and its model request as spans.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the process runs in.
 
 ## Related
 

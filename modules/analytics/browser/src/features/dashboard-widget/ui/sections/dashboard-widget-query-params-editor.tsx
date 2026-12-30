@@ -1,15 +1,26 @@
 /**
- * Editor for one query's declared parameters, checked against a live
- * `LW.query` call by `validateDashboardWidgetQueryParams`. Each row is a
- * name, JS type, and optional default — the Run button's only value source.
+ * Editor for one query's declared parameters, checked against a live `LW.query` call by
+ * `validateDashboardWidgetQueryParams`. Each row is a name, JS type and optional default, the
+ * Run button's only value source; the built-in `sources` row leads them, as the query runs.
  */
 
+import {
+  effectiveSources,
+  readsSourcesParameter,
+  TRACE_SOURCES,
+  type TraceSource,
+} from "@langwatch/analytics-contract";
 import {
   type DashboardWidgetQuery,
   type DashboardWidgetQueryParameterDeclaration,
   RESERVED_PARAMETERS,
 } from "@langwatch/analytics-contract/dashboard-widget-definition";
+import { useContext } from "react";
 
+import { useReadableProjects } from "../../../../behavior/use-readable-projects.ts";
+import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
+import { BoardDataFromNameContext } from "../../behavior/use-dashboard-widget-executor.ts";
+import { queryProjectsView, withoutProjectAt } from "../../model/query-projects.ts";
 import {
   type QueryParameterRowVM,
   QueryParametersPanel,
@@ -92,14 +103,50 @@ function rowVM({
 interface DashboardWidgetQueryParamsEditorProps {
   params: DashboardWidgetQueryParameterDeclaration[];
   onChange: (params: DashboardWidgetQueryParameterDeclaration[]) => void;
+  /** The query's list; unset (absent or null), it runs with the default and shows it. */
+  sources: readonly TraceSource[] | null | undefined;
+  /** Any change stores the list, the default included once a pill is touched. */
+  onSourcesChange: (sources: TraceSource[]) => void;
+  /** The query's SQL: a statement that never reads the sources parameter ignores the list. */
+  sql: string;
+  /** The projects the query names; unset, it reads the board's project. */
+  projects: readonly string[] | null | undefined;
+  onProjectsChange: (projects: string[] | null) => void;
 }
+
+/** Why the sources row is off while the SQL ignores the parameter (AC204b). */
+export const SOURCES_IGNORED_REASON = "The SQL does not read {dashboard_context_sources}";
 
 export function DashboardWidgetQueryParamsEditor({
   params,
   onChange,
+  sources,
+  onSourcesChange,
+  sql,
+  projects,
+  onProjectsChange,
 }: DashboardWidgetQueryParamsEditorProps) {
+  const host = useAnalyticsHost();
+  const readable = useReadableProjects({ projectId: host.project()?.id ?? "" });
+  const dataFromName = useContext(BoardDataFromNameContext);
+  const picked = projects ?? [];
+
   return (
     <QueryParametersPanel
+      sources={{
+        picked: effectiveSources(sources),
+        all: TRACE_SOURCES,
+        onChange: onSourcesChange,
+        ...(readsSourcesParameter(sql) ? {} : { disabledReason: SOURCES_IGNORED_REASON }),
+      }}
+      projects={{
+        view: queryProjectsView({ picked: projects, readable }),
+        follows: dataFromName
+          ? `${dataFromName} (the board's Data from)`
+          : `${host.project()?.name ?? "this project"} (the board's project)`,
+        onAdd: (projectId) => onProjectsChange([...picked, projectId]),
+        onRemove: (index) => onProjectsChange(withoutProjectAt({ picked, index })),
+      }}
       reserved={RESERVED_PARAMETERS}
       typeOptions={TYPE_OPTIONS}
       rows={params.map((param, index) =>

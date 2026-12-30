@@ -29,6 +29,7 @@ const EVERYTHING = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
   canSeeCosts: true,
+  contentCategories: { tools: { canSee: true } },
   catalogue: { permissions: cataloguePermissions({ catalog: LWQL_CATALOG }) },
 };
 
@@ -38,7 +39,6 @@ function main(): void {
   const reference = buildQueryReference({
     protections: EVERYTHING,
     lwqlEnabled: true,
-    database: DATABASE,
     schema: LangWatchQLSchemaService.create().describe({
       database: DATABASE,
       protections: EVERYTHING,

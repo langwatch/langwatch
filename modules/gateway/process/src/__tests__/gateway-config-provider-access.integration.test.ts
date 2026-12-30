@@ -20,9 +20,11 @@ import {
   CONFIG_SPEND_READ_TIMEOUT_MS,
   GatewayConfigMaterialiserService,
 } from "../services/gateway-config-materialisation.service.ts";
+import { GatewayKeyChainReadService } from "../services/gateway-key-chain-read.service.ts";
 import { GatewayScopeResolutionService } from "../services/gateway-scope-resolution.service.ts";
 import type { GatewayService } from "../services/gateway.service.ts";
 import { PrismaGatewayAdapter } from "./support/postgres.gateway-service.ts";
+import { PostgresVirtualKeyAdapter } from "./support/postgres.virtual-key.ts";
 import { organizationApiOver } from "./support/prisma-organization-api.ts";
 import { seededCustomKeys } from "./support/seeded-custom-keys.ts";
 
@@ -118,6 +120,14 @@ const MP_POLICY_OMITTED_ID = `mp-mat-omitted-${suffix}`;
 const RP_ID = `rp-mat-${suffix}`;
 const VK_NO_RP_ID = `vk-mat-norp-${suffix}`;
 const VK_POLICY_ALLOWLIST_ID = `vk-mat-policy-allow-${suffix}`;
+// Staff key-chain reads: a product-managed key, a key that only traces into the project, a key
+// the project does not reach, and another organization's key.
+const VK_LANGY_ID = `vk-mat-langy-${suffix}`;
+const VK_TRACE_ONLY_ID = `vk-mat-trace-only-${suffix}`;
+const VK_ELSEWHERE_ID = `vk-mat-elsewhere-${suffix}`;
+const OTHER_ORG_ID = `org-mat-other-${suffix}`;
+const VK_OTHER_ORG_ID = `vk-mat-other-org-${suffix}`;
+const STAFF_READ_KEY_IDS = [VK_LANGY_ID, VK_TRACE_ONLY_ID, VK_ELSEWHERE_ID, VK_OTHER_ORG_ID];
 
 const MODEL_PROVIDER_IDS = [
   MP_ID,
@@ -149,6 +159,46 @@ const materialiser = (chRepo: GatewayBudgetSpendRepository | null = null) =>
       projects: createSuiteProjects(),
     }),
   });
+
+const keyChains = () =>
+  GatewayKeyChainReadService.create({
+    virtualKeys: PostgresVirtualKeyAdapter.createVirtualKeyServiceForTest(
+      prisma,
+      createSuiteProjects(),
+    ),
+    dispatch: materialiser(),
+  });
+
+/** One staff-read key row; every one belongs to the suite's user. */
+async function createStaffReadKey({
+  id,
+  organizationId = ORG_ID,
+  purpose = "USER",
+  traceProjectId,
+  scope,
+}: {
+  id: string;
+  organizationId?: string;
+  purpose?: "USER" | "LANGY";
+  traceProjectId: string | null;
+  scope: { scopeType: "ORGANIZATION" | "PROJECT"; scopeId: string };
+}) {
+  await prisma.virtualKey.create({
+    data: {
+      id,
+      organizationId,
+      purpose,
+      name: id,
+      hashedSecret: `hash-${id}`,
+      displayPrefix: "lw_vk_live_xxx_9",
+      principalUserId: USER_ID,
+      createdById: USER_ID,
+      traceProjectId,
+      config: {},
+      scopes: { create: [scope] },
+    },
+  });
+}
 
 async function bundleFor(keyId: string, chRepo: GatewayBudgetSpendRepository | null = null) {
   const vk = await PrismaGatewayVirtualKeyRepository.create(prisma).findById({
@@ -338,11 +388,37 @@ describe.skipIf(!databaseUrl)("gateway bundle provider access (real PG)", () => 
         scopes: { create: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }] },
       },
     });
+
+    await prisma.organization.create({
+      data: { id: OTHER_ORG_ID, name: `Mat Other ${suffix}`, slug: `mat-other-${suffix}` },
+    });
+    await createStaffReadKey({
+      id: VK_LANGY_ID,
+      purpose: "LANGY",
+      traceProjectId: null,
+      scope: { scopeType: "PROJECT", scopeId: PROJECT_ID },
+    });
+    await createStaffReadKey({
+      id: VK_TRACE_ONLY_ID,
+      traceProjectId: PROJECT_ID,
+      scope: { scopeType: "ORGANIZATION", scopeId: ORG_ID },
+    });
+    await createStaffReadKey({
+      id: VK_ELSEWHERE_ID,
+      traceProjectId: null,
+      scope: { scopeType: "ORGANIZATION", scopeId: ORG_ID },
+    });
+    await createStaffReadKey({
+      id: VK_OTHER_ORG_ID,
+      organizationId: OTHER_ORG_ID,
+      traceProjectId: null,
+      scope: { scopeType: "ORGANIZATION", scopeId: OTHER_ORG_ID },
+    });
   }, 60_000);
 
   afterAll(async () => {
     await prisma.virtualKey.deleteMany({
-      where: { id: { in: [VK_NO_RP_ID, VK_POLICY_ALLOWLIST_ID] } },
+      where: { id: { in: [VK_NO_RP_ID, VK_POLICY_ALLOWLIST_ID, ...STAFF_READ_KEY_IDS] } },
     });
     await prisma.routingPolicyScope.deleteMany({ where: { routingPolicyId: RP_ID } });
     await prisma.routingPolicy.deleteMany({ where: { id: RP_ID } });
@@ -354,7 +430,8 @@ describe.skipIf(!databaseUrl)("gateway bundle provider access (real PG)", () => 
     await prisma.user.deleteMany({ where: { id: USER_ID } });
     await prisma.project.deleteMany({ where: { id: PROJECT_ID } });
     await prisma.team.deleteMany({ where: { id: TEAM_ID } });
-    await prisma.organization.deleteMany({ where: { id: ORG_ID } });
+    await prisma.gatewayChangeEvent.deleteMany({ where: { organizationId: OTHER_ORG_ID } });
+    await prisma.organization.deleteMany({ where: { id: { in: [ORG_ID, OTHER_ORG_ID] } } });
     await connection?.closeOnce();
   }, 60_000);
 
@@ -413,6 +490,91 @@ describe.skipIf(!databaseUrl)("gateway bundle provider access (real PG)", () => 
         MP_SAFETY_ID,
       );
       expect(bundle.routing_policy_name).toBe(`mat-rp-${suffix}`);
+    });
+  });
+
+  describe("when staff read a key's dispatch chain", () => {
+    /** @scenario "The gateway answers a key's dispatch chain from the same resolution its config ships" */
+    it("answers the bundle's provider order and the bundle's own exclusions", async () => {
+      const vk = await PrismaGatewayVirtualKeyRepository.create(prisma).findById({
+        id: VK_POLICY_ALLOWLIST_ID,
+        organizationId: ORG_ID,
+      });
+      const bundle = await materialiser().materialise(vk!);
+
+      const chain = await materialiser().dispatchChain(vk!);
+
+      expect(chain.chain.map((entry) => entry.modelProviderId)).toEqual(bundle.fallback.chain);
+      expect(chain.routingExcluded).toEqual(
+        bundle.routing_excluded_providers.map(({ id, type }) => ({
+          modelProviderId: id,
+          provider: type,
+        })),
+      );
+      expect(chain.accessExcluded).toEqual(
+        bundle.access_excluded_providers.map(({ id, type }) => ({
+          modelProviderId: id,
+          provider: type,
+        })),
+      );
+      expect(chain).toMatchObject({
+        virtualKeyId: VK_POLICY_ALLOWLIST_ID,
+        routingPolicyId: RP_ID,
+        routingPolicyName: `mat-rp-${suffix}`,
+        providersAllowed: [MP_ID, MP_POLICY_OMITTED_ID],
+      });
+      expect(JSON.stringify(chain)).not.toContain("sk-");
+    });
+  });
+
+  describe("when staff read named keys' chains through the gateway", () => {
+    /** @scenario "org.gateway_key_chain answers one key's allowlist, routing policy and dispatch chain" */
+    it("answers a product-managed key's chain and each named key once", async () => {
+      const chains = await keyChains().findKeyDispatchChains({
+        organizationId: ORG_ID,
+        virtualKeyIds: [VK_LANGY_ID, VK_POLICY_ALLOWLIST_ID, VK_LANGY_ID],
+      });
+
+      expect(chains.map((chain) => chain.virtualKeyId).toSorted()).toEqual(
+        [VK_LANGY_ID, VK_POLICY_ALLOWLIST_ID].toSorted(),
+      );
+      expect(chains.find((chain) => chain.virtualKeyId === VK_LANGY_ID)?.purpose).toBe("LANGY");
+    });
+
+    /** @scenario "org.gateway_key_chain refuses a key or project outside the organization" */
+    it("leaves out another organization's key and an id that names no key", async () => {
+      const chains = await keyChains().findKeyDispatchChains({
+        organizationId: ORG_ID,
+        virtualKeyIds: [VK_OTHER_ORG_ID, `vk-missing-${suffix}`],
+      });
+
+      expect(chains).toEqual([]);
+    });
+  });
+
+  describe("when staff list the keys a project reaches", () => {
+    /** @scenario "org.gateway_key_chain answers each key of one project" */
+    it("finds keys by project scope and by trace project, product-managed ones too, oldest first", async () => {
+      const refs = await keyChains().findVirtualKeysForProject({
+        organizationId: ORG_ID,
+        projectId: PROJECT_ID,
+      });
+
+      expect(refs.map((ref) => ref.id).toSorted()).toEqual(
+        [VK_NO_RP_ID, VK_POLICY_ALLOWLIST_ID, VK_LANGY_ID, VK_TRACE_ONLY_ID].toSorted(),
+      );
+      const times = refs.map((ref) => ref.createdAt);
+      expect(times).toEqual(times.toSorted((left, right) => left - right));
+    });
+
+    /** @scenario "org.gateway_key_chain refuses a key or project outside the organization" */
+    it("finds none of the project's keys for another organization", async () => {
+      await expect(
+        keyChains().findVirtualKeysForProject({
+          organizationId: OTHER_ORG_ID,
+          projectId: PROJECT_ID,
+        }),
+      ).resolves.toEqual([]);
     });
   });
 

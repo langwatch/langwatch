@@ -3,11 +3,24 @@
  * tenant or explicit organisation belongs on, whether or not it skipped the
  * tenant check. Statements naming neither route to the shared instance.
  */
-import { nowInstant } from "@langwatch/time";
+import { type AbortSignalLike, AcquireAbortedError } from "@langwatch/limiter";
+import { nowEpochMs, nowInstant } from "@langwatch/time";
 
 import type { ClickHouseCloseableClient, ClickHouseConnection } from "./connection.ts";
+import {
+  FINAL_PRUNING_ASK_AGAIN_MS,
+  FINAL_PRUNING_QUERY,
+  FINAL_PRUNING_SETTING,
+  FINAL_PRUNING_SETTINGS,
+  isUnknownSettingRefusal,
+  opensEveryPartition,
+  readsFinal,
+} from "./finalPruning.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
+import { namesAutoQuorum, REPLICA_COUNT_QUERY, withinQuorum } from "./quorum.ts";
 import { inbandExceptionOf } from "./statementShape.ts";
+import { isThreadCapRefusal, THREAD_CAP_QUERY, threadCapOf, withinThreadCap } from "./threadCap.ts";
+import { wellFormedRows } from "./wellFormedRows.ts";
 
 /**
  * Anything a routed connection can run a statement against. Method shorthand
@@ -23,22 +36,54 @@ export interface RoutableStatementClient extends ClickHouseCloseableClient {
   }>;
 }
 
-async function serverFor<Client extends RoutableStatementClient>(
-  connection: ClickHouseConnection<Client>,
-  request: Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds">,
-): Promise<Client> {
-  if (request.tenantIds !== void 0) {
-    return connection.resolveTenantSet({
+/** What a statement names its route by. */
+export type StatementRouteKey = Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds">;
+
+/**
+ * The one order a statement's route is chosen in: a declared tenant set, then an explicit
+ * organisation, then the shared instance for no tenant, else its tenant. The driver picks its
+ * server by it and the client picks the statement bound by it, so the two never disagree.
+ */
+export function byStatementRoute<Result>({
+  request,
+  tenantSet,
+  organization,
+  shared,
+  tenant,
+}: {
+  request: StatementRouteKey;
+  tenantSet: (input: {
+    tenantId: string;
+    tenantIds: readonly string[];
+    organizationId: string | undefined;
+  }) => Result;
+  organization: (organizationId: string) => Result;
+  shared: () => Result;
+  tenant: (tenantId: string) => Result;
+}): Result {
+  if (request.tenantIds !== undefined) {
+    return tenantSet({
       tenantId: request.tenantId,
       tenantIds: request.tenantIds,
       organizationId: request.organizationId,
     });
   }
-  if (request.organizationId !== void 0) {
-    return connection.resolveOrganization(request.organizationId);
-  }
+  if (request.organizationId !== undefined) return organization(request.organizationId);
+  return request.tenantId === "" ? shared() : tenant(request.tenantId);
+}
 
-  return request.tenantId === "" ? connection.shared() : connection.resolve(request.tenantId);
+function serverFor<Client extends RoutableStatementClient>(
+  connection: ClickHouseConnection<Client>,
+  request: StatementRouteKey,
+): Promise<Client> {
+  return byStatementRoute<Promise<Client>>({
+    request,
+    tenantSet: (tenantSet) => connection.resolveTenantSet(tenantSet),
+    organization: (organizationId) =>
+      Promise.resolve(connection.resolveOrganization(organizationId)),
+    shared: () => Promise.resolve(connection.shared()),
+    tenant: (tenantId) => connection.resolve(tenantId),
+  });
 }
 
 /** Whether an insert's `async_insert` turns async off: the one rule both insert paths use. */
@@ -66,9 +111,11 @@ export function insertSettings(
 function insertParams(request: InsertRequest): Record<string, unknown> {
   return {
     table: request.table,
-    values: request.rows,
+    values: wellFormedRows(request.rows),
+    ...(request.columns === undefined ? {} : { columns: [...request.columns] }),
     format: "JSONEachRow",
     clickhouse_settings: insertSettings(request.settings),
+    ...(request.writeRole === undefined ? {} : { role: request.writeRole }),
   };
 }
 
@@ -89,7 +136,40 @@ function queryParams(request: QueryRequest): Record<string, unknown> {
     params.abort_signal = request.signal;
   }
 
+  if (request.writeRole !== undefined) {
+    params.role = request.writeRole;
+  }
+
   return params;
+}
+
+/**
+ * ClickHouse cancels a query whose client went away only when the query is read-only, and a POST
+ * is read-only only under `readonly` 1 or 2. Every routed read carries both, so a read the app
+ * abandons stops on the server (ADR-197).
+ */
+export const CANCELLED_ON_CLIENT_CLOSE = {
+  readonly: "2",
+  cancel_http_readonly_queries_on_client_close: "1",
+} as const;
+
+/** A read's settings: the caller's, read-only and cancelled on client close, whatever it set. */
+export function readSettings(
+  settings: Record<string, string | number> | undefined,
+): Record<string, string | number> {
+  return { ...settings, ...CANCELLED_ON_CLIENT_CLOSE };
+}
+
+/** One read, sent with the cancellation settings over the caller's own. */
+function sendRead<Client extends RoutableStatementClient>(
+  vendor: Client,
+  request: QueryRequest,
+): ReturnType<RoutableStatementClient["query"]> {
+  return vendor.query({
+    ...queryParams(request),
+    clickhouse_settings: readSettings(request.settings),
+    format: "JSONEachRow",
+  });
 }
 
 /**
@@ -135,19 +215,6 @@ function isSchemaBehind(error: Error): boolean {
   );
 }
 
-/** Runs one statement on `vendor`, naming its private target on a schema-behind failure. */
-async function onTarget<Client extends RoutableStatementClient, Result>(
-  connection: ClickHouseConnection<Client>,
-  vendor: Client,
-  run: () => Promise<Result>,
-): Promise<Result> {
-  try {
-    return await run();
-  } catch (error) {
-    throw targetTagged(connection, vendor, error);
-  }
-}
-
 function targetTagged<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,
   vendor: Client,
@@ -160,44 +227,199 @@ function targetTagged<Client extends RoutableStatementClient>(
     : new PrivateTargetSchemaError({ privateTarget, cause: error });
 }
 
+/** The answer, or, once cancelled, the refusal a statement gets that is cancelled in the queue. */
+function unlessAborted<Answer>({
+  answer,
+  signal,
+}: {
+  answer: Promise<Answer>;
+  signal: AbortSignalLike | undefined;
+}): Promise<Answer> {
+  if (signal === undefined) return answer;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new AcquireAbortedError());
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    void answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+/**
+ * Fits a statement's settings to its organisation's own server; the shared server's go unread. A
+ * failed read leaves the statement as it is, and a cancelled one stops waiting for the answer.
+ */
+class OwnServerSettings<Client extends RoutableStatementClient> {
+  /** Read once per server, for a statement naming threads, until the server refuses the number. */
+  private readonly caps = new WeakMap<Client, Promise<number | undefined>>();
+
+  constructor(private readonly connection: ClickHouseConnection<Client>) {}
+
+  async fitted<Request extends InsertRequest | QueryRequest>(
+    vendor: Client,
+    request: Request,
+  ): Promise<Request> {
+    const { settings, signal } = request;
+    if (settings === undefined || this.connection.privateTargetOf(vendor) === undefined) {
+      return request;
+    }
+    let fitted = settings;
+    if (settings.max_threads !== undefined) {
+      const cap = await unlessAborted({ answer: this.capOf(vendor), signal });
+      fitted = withinThreadCap({ settings: fitted, cap });
+    }
+    // Read every time: a plan that gains replicas must get its quorum back without a restart.
+    if (namesAutoQuorum(settings)) {
+      const rows = await unlessAborted({ answer: rowsOf(vendor, REPLICA_COUNT_QUERY), signal });
+      fitted = withinQuorum({ settings: fitted, rows });
+    }
+    return { ...request, settings: fitted };
+  }
+
+  /** Drops the cap where the server refused the thread count, so the next statement reads it. */
+  learnFrom(vendor: Client, error: unknown): void {
+    if (isThreadCapRefusal(error)) this.caps.delete(vendor);
+  }
+
+  private capOf(vendor: Client): Promise<number | undefined> {
+    const known = this.caps.get(vendor);
+    if (known !== undefined) return known;
+    const read = rowsOf(vendor, THREAD_CAP_QUERY).then((rows) => {
+      if (rows === undefined) this.caps.delete(vendor);
+      return threadCapOf(rows ?? []);
+    });
+    this.caps.set(vendor, read);
+    return read;
+  }
+}
+
+/**
+ * Keeps this client's FINAL reads inside their time bound on every server, the shared one included.
+ * LangWatchQL reads with a client of its own, whose settings profile does the same.
+ */
+class FinalReadSettings<Client extends RoutableStatementClient> {
+  /** Read once per server; asked again after `until` where the server did not know the setting. */
+  private readonly opening = new WeakMap<Client, { answer: Promise<boolean>; until: number }>();
+
+  async fitted<Request extends InsertRequest | QueryRequest>(
+    vendor: Client,
+    request: Request,
+  ): Promise<Request> {
+    if (!("sql" in request) || !readsFinal(request.sql)) return request;
+    const { settings, signal } = request;
+    if (settings !== undefined && FINAL_PRUNING_SETTING in settings) return request;
+    const isOpening = await unlessAborted({ answer: this.opensEveryPartition(vendor), signal });
+    if (!isOpening) return request;
+    return { ...request, settings: { ...settings, ...FINAL_PRUNING_SETTINGS } };
+  }
+
+  /** Forgets a server's answer once it refuses the setting, so the next FINAL read asks again. */
+  forget(vendor: Client): void {
+    this.opening.delete(vendor);
+  }
+
+  private opensEveryPartition(vendor: Client): Promise<boolean> {
+    const known = this.opening.get(vendor);
+    if (known !== undefined && nowEpochMs() < known.until) return known.answer;
+    const read = {
+      until: Infinity,
+      answer: rowsOf(vendor, FINAL_PRUNING_QUERY).then((rows) => {
+        if (rows === undefined) this.opening.delete(vendor);
+        if (rows?.length === 0) read.until = nowEpochMs() + FINAL_PRUNING_ASK_AGAIN_MS;
+        return opensEveryPartition(rows ?? []);
+      }),
+    };
+    this.opening.set(vendor, read);
+    return read.answer;
+  }
+}
+
+/** A system read's rows; undefined where the server did not answer it. */
+async function rowsOf(
+  vendor: RoutableStatementClient,
+  query: string,
+): Promise<readonly unknown[] | undefined> {
+  try {
+    const rows = await (await vendor.query({ query, format: "JSONEachRow" })).json();
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return undefined;
+  }
+}
+
 export function routingDriver<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,
 ): QueryDriver {
+  const own = new OwnServerSettings(connection);
+  const final = new FinalReadSettings<Client>();
+  const failed = (vendor: Client, error: unknown): unknown => {
+    own.learnFrom(vendor, error);
+    return targetTagged(connection, vendor, error);
+  };
+  /**
+   * Runs a statement with its server's settings. Behind one address an older server may refuse the
+   * FINAL setting this driver added: it reads right without it, so the statement is sent once more.
+   */
+  const fittedRun = async <Request extends InsertRequest | QueryRequest, Result>(
+    vendor: Client,
+    asked: Request,
+    run: (request: Request) => Promise<Result>,
+  ): Promise<Result> => {
+    const plain = await own.fitted(vendor, asked);
+    const request = await final.fitted(vendor, plain);
+    try {
+      return await run(request);
+    } catch (error) {
+      if (request === plain || !isUnknownSettingRefusal(error)) throw error;
+      final.forget(vendor);
+      return run(plain);
+    }
+  };
+  /** Runs one statement on its server, naming its private target on a schema-behind failure. */
+  const sent = async <Request extends InsertRequest | QueryRequest, Result>(
+    asked: Request,
+    run: (vendor: Client, request: Request) => Promise<Result>,
+  ): Promise<Result> => {
+    const server = await serverFor(connection, asked);
+    const vendor =
+      asked.writeDatabase === undefined
+        ? server
+        : connection.inDatabase({ client: server, database: asked.writeDatabase });
+    try {
+      return await fittedRun(vendor, asked, (request) => run(vendor, request));
+    } catch (error) {
+      throw failed(vendor, error);
+    }
+  };
   return {
-    async insert(request: InsertRequest): Promise<void> {
-      const vendor = await serverFor(connection, request);
-      await onTarget(connection, vendor, () => vendor.insert(insertParams(request)));
+    async insert(asked: InsertRequest): Promise<void> {
+      await sent(asked, (vendor, request) => vendor.insert(insertParams(request)));
     },
 
-    async command(request: QueryRequest): Promise<void> {
-      const vendor = await serverFor(connection, request);
-      await onTarget(connection, vendor, () => vendor.command(queryParams(request)));
+    async command(asked: QueryRequest): Promise<void> {
+      await sent(asked, (vendor, request) => vendor.command(queryParams(request)));
     },
 
-    async execute<Row>(request: QueryRequest): Promise<QueryResult<Row>> {
-      const vendor = await serverFor(connection, request);
-
-      const started = nowInstant().epochMilliseconds;
-      const rows = await onTarget(connection, vendor, async () => {
-        const resultSet = await vendor.query({ ...queryParams(request), format: "JSONEachRow" });
-        const read = (await resultSet.json()) as Row[];
-        refuseInbandException(read);
-        return read;
+    execute<Row>(asked: QueryRequest): Promise<QueryResult<Row>> {
+      return sent(asked, async (vendor, request) => {
+        const started = nowInstant().epochMilliseconds;
+        const resultSet = await sendRead(vendor, request);
+        const rows = (await resultSet.json()) as Row[];
+        refuseInbandException(rows);
+        return { rows, stats: { durationMs: nowInstant().epochMilliseconds - started } };
       });
-      return { rows, stats: { durationMs: nowInstant().epochMilliseconds - started } };
     },
 
-    async *stream<Row>(request: QueryRequest): AsyncGenerator<Row[]> {
-      const vendor = await serverFor(connection, request);
+    async *stream<Row>(asked: QueryRequest): AsyncGenerator<Row[]> {
+      const vendor = await serverFor(connection, asked);
       try {
-        const resultSet = await vendor.query({ ...queryParams(request), format: "JSONEachRow" });
+        const resultSet = await fittedRun(vendor, asked, (request) => sendRead(vendor, request));
         for await (const batch of resultSet.stream<Row>()) {
           const rows = batch.map((row) => row.json());
           refuseInbandException(rows);
           yield rows;
         }
       } catch (error) {
-        throw targetTagged(connection, vendor, error);
+        throw failed(vendor, error);
       }
     },
   };

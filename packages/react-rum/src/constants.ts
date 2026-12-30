@@ -44,21 +44,23 @@ export const ATTR_NAVIGATION_FROM_PATH = "langwatch.navigation.from_path";
 export const ATTR_NAVIGATION_SUPERSEDED = "langwatch.navigation.superseded";
 
 /**
- * Session the spans belong to, sent as a header so the ingest route can rate
- * limit per browser rather than per IP — an office or a NAT shares one address,
- * and limiting those together would throttle innocent users first.
- */
-export const RUM_SESSION_HEADER = "x-langwatch-rum-session";
-
-/**
  * Largest export body accepted, comfortably under the collector's own 32MB cap
  * so we reject with a clear answer rather than having the collector do it.
  */
 export const RUM_MAX_BODY_BYTES = 1_000_000;
 
 /**
- * Largest number of spans accepted in one export. The byte cap alone doesn't
- * bound work — minimal spans are small, so a body under the size limit can
- * still carry thousands. More than this in one batch is malfunctioning or malicious.
+ * Largest number of spans in one export: the browser batch processor exports at most this many,
+ * and the ingest route refuses more. The byte cap alone does not bound the work of a report.
  */
-export const RUM_MAX_SPANS = 2_000;
+export const RUM_MAX_SPANS = 512;
+
+/**
+ * Where the session id and its last activity live in `sessionStorage`. The boot report
+ * (apps/ui/vite/boot-report.ts) runs before any module and joins the same session.
+ */
+export const RUM_SESSION_ID_KEY = "langwatch.rum.session.id";
+export const RUM_SESSION_LAST_SEEN_KEY = "langwatch.rum.session.lastSeen";
+
+/** A gap longer than this ends the session; the next span starts a new one. */
+export const SESSION_INACTIVITY_MS = 30 * 60 * 1000;

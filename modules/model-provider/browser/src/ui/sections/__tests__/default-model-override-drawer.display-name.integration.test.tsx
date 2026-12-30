@@ -18,6 +18,11 @@ const mockListAllForProjectForFrontend = vi.fn();
 const mockSave = vi.fn();
 const mockInvalidate = vi.fn();
 
+// The drawer asks the judge router flag; off unless a case turns it on.
+vi.mock("@langwatch/feature-flag-client", () => ({
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({
     closeDrawer: mockCloseDrawer,
@@ -28,10 +33,6 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
     currentDrawer: undefined,
   }),
   useDrawerParams: () => ({}),
-}));
-
-vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
 }));
 
 // Orthogonal to display-name threading and pulls in its own data hooks.
@@ -47,6 +48,8 @@ vi.mock("@langwatch/design-system/scope-chip-picker", async () => {
 
 vi.mock("../../../behavior/model-provider-api.ts", () => ({
   modelProviderApi: {
+    // Not answered yet: LangWatch Instant (preview) stays offered, as before the read lands.
+    instantEval: { access: { useQuery: () => ({ data: undefined, isLoading: true }) } },
     useUtils: () => ({ modelProvider: { invalidate: mockInvalidate } }),
     modelProvider: {
       getDefaultModelsForProject: {
@@ -55,6 +58,7 @@ vi.mock("../../../behavior/model-provider-api.ts", () => ({
       getInheritedValuesForScopes: {
         useQuery: () => mockGetInheritedValues(),
       },
+      listDecisionModelsForScopes: { useQuery: () => ({ data: [], isLoading: false }) },
       listAllForProjectForFrontend: {
         useQuery: () => mockListAllForProjectForFrontend(),
       },
@@ -326,8 +330,8 @@ describe("<DefaultModelOverrideDrawer/>", () => {
         renderDrawer();
 
         const box = within(listboxFor("default"));
-        expect(box.getByText("gpt-4o-mini")).toBeInTheDocument();
-        expect(box.getByText("gpt-4o")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-luna")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-sol")).toBeInTheDocument();
         expect(box.getByText(DISPLAY_NAME)).toBeInTheDocument();
       });
 
@@ -336,8 +340,8 @@ describe("<DefaultModelOverrideDrawer/>", () => {
         renderDrawer();
 
         const box = within(listboxFor("default"));
-        expect(box.getByText("gpt-4o-mini")).toBeInTheDocument();
-        expect(box.getByText("gpt-4o")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-luna")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-sol")).toBeInTheDocument();
         expect(box.getByText("Latest")).toBeInTheDocument();
         const { subtitle } = modelPickerOption({
           displayNames: undefined,

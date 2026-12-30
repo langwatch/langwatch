@@ -36,4 +36,12 @@ export class ExperimentRunProgressStore implements FoldProjectionStore<Experimen
 
     return read;
   }
+
+  /** The key is shared by runId, so another experiment's run under it is left alone. */
+  async delete(aggregateId: string): Promise<void> {
+    const read = await this.get(aggregateId);
+    if (read.kind !== "folded") return;
+
+    await this.repository.deleteProgress({ runId: parseExperimentRunKey(aggregateId).runId });
+  }
 }

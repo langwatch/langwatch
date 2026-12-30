@@ -61,6 +61,14 @@
     "./hosting/mux": {
       "types": "./dist/hosting/http-mux.d.ts",
       "default": "./src/hosting/http-mux.ts"
+    },
+    "./hosting/door": {
+      "types": "./dist/hosting/api-door.d.ts",
+      "default": "./src/hosting/api-door.ts"
+    },
+    "./protocol-connection": {
+      "types": "./dist/protocol-connection.d.ts",
+      "default": "./src/protocol-connection.ts"
     }
   },
   "scripts": {
@@ -89,8 +97,7 @@
   "devDependencies": {
     "@langwatch/vitest-config": "workspace:*",
     "@opentelemetry/core": "catalog:",
-    "@opentelemetry/sdk-trace-base": "catalog:",
-    "@opentelemetry/sdk-trace-web": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/ws": "catalog:",
@@ -100,7 +107,7 @@
   "peerDependencies": {
     "react": "^19.2.7"
   },
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.10.1",
   "langwatch": {
     "group": "framework"
   }

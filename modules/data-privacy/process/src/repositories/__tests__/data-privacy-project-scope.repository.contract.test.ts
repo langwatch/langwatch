@@ -74,6 +74,29 @@ function contractCases(backend: Backend): void {
       repository.find({ projectId: `project-without-row-${randomUUID()}` }),
     ).resolves.toBeNull();
   });
+
+  /** @scenario "The memory and Postgres placement readers answer alike" */
+  it("answers many projects in one read as one read each would, leaving out one without a row", async () => {
+    const seeded = backend.seeded();
+    const repository = backend.repository();
+    const projectIds = [
+      seeded.liveProjectId,
+      seeded.personalProjectId,
+      seeded.ownerlessPersonalProjectId,
+    ];
+    const one = await Promise.all(projectIds.map((projectId) => repository.find({ projectId })));
+
+    const many = await repository.findMany({
+      projectIds: [...projectIds, `project-without-row-${randomUUID()}`],
+    });
+
+    const byId = (rows: readonly ({ projectId: string } | null)[]) =>
+      rows
+        .flatMap((row) => (row ? [row] : []))
+        .toSorted((a, b) => a.projectId.localeCompare(b.projectId));
+    expect(byId(many)).toEqual(byId(one));
+    await expect(repository.findMany({ projectIds: [] })).resolves.toEqual([]);
+  });
 }
 
 describe("given the memory placement reader", () => {

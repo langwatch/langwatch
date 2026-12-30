@@ -30,6 +30,13 @@ Feature: LangWatch Cloud receives the daily usage report
     Then it is refused as a validation error and the receiver never runs
 
   @unit
+  Scenario: A report carrying malformed text is refused before the receiver runs
+    Given a report whose text, in any known field, holds half of a character pair
+    When it is posted
+    Then it is refused as a validation error and the receiver never runs
+    And nothing reaches the install registry or the event log
+
+  @unit
   Scenario: An accepted report is recorded and sent to product analytics
     Given a report carrying a field this release has no name for
     When Cloud accepts it

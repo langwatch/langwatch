@@ -7,7 +7,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { socialProviderBasesPlugin } from "../http.social-provider-bases.channel.ts";
 
-const NO_BASES = { google: undefined, github: undefined, gitlab: undefined, microsoft: undefined };
+const NO_BASES = {
+  google: undefined,
+  github: undefined,
+  gitlab: undefined,
+  microsoft: undefined,
+  claude: undefined,
+};
 const CREDENTIALS = { clientId: "id", clientSecret: "secret" };
 const GITHUB_BASE = "http://idp.test/t/1/social/github";
 const GOOGLE_BASE = "http://idp.test/t/1/social/google";

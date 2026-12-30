@@ -241,7 +241,7 @@ export const registry: IntegrationRegistry = [
     label: "OpenAI Agents",
     category: "agents",
     docs: {
-      internal: "/integration/python/integrations/openai-agents",
+      internal: "/integration/python/integrations/open-ai-agents",
       external: "https://platform.openai.com/docs/guides/agents",
     },
     icon: iconWithLabel(

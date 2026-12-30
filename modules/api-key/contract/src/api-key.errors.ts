@@ -76,6 +76,21 @@ export class ApiKeyAlreadyRevokedError extends HandledError {
   }
 }
 
+/** An expired key keeps its expiry through a rotation, so a new secret for it would be dead. */
+export class ApiKeyExpiredError extends HandledError {
+  declare readonly code: "api_key_expired";
+
+  constructor(id: string) {
+    super("api_key_expired", "API Key has expired", {
+      meta: { apiKeyId: id },
+      httpStatus: 409,
+      fault: "customer",
+      ...remediation("api_key_expired"),
+    });
+    this.name = "ApiKeyExpiredError";
+  }
+}
+
 export class ApiKeyReservedNameError extends HandledError {
   declare readonly code: "api_key_reserved_name";
 
@@ -122,6 +137,50 @@ export class ApiKeyPermissionDeniedError extends HandledError {
       },
     );
     this.name = "ApiKeyPermissionDeniedError";
+  }
+}
+
+/** What a refused project key's holder uses instead; the hosted MCP takes a sign-in or API key. */
+const PROJECT_KEY_ADVICE = {
+  personal: "For anything else, create a personal key in Settings > API Keys and use that.",
+  shared: "Create an API key with the permissions this call needs and send it instead.",
+  hostedMcp:
+    "To use the MCP server, sign in to LangWatch from your MCP client, or send an API key from Settings > API Keys instead.",
+};
+
+/**
+ * A legacy project key (`Project.apiKey`) asked beyond ingestion and its project's scopes. A closed
+ * personal project enables no scope, so its key is told that instead (ADR-272).
+ */
+export class LegacyProjectKeyIngestionOnlyError extends HandledError {
+  declare readonly code: "legacy_project_key_ingestion_only";
+
+  constructor(
+    options: {
+      permission?: string;
+      /** Authz's answer that the key's own project is closed, never the project's row. */
+      personalProject?: boolean;
+      /** Refused by the hosted MCP, where the advice is to sign in or send an API key. */
+      hostedMcp?: boolean;
+      meta?: Record<string, unknown>;
+    } = {},
+  ) {
+    super(
+      "legacy_project_key_ingestion_only",
+      options.personalProject
+        ? `This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. ${PROJECT_KEY_ADVICE[options.hostedMcp ? "hostedMcp" : "personal"]}`
+        : `This legacy project key is limited to ingestion and the scopes enabled for its project. ${PROJECT_KEY_ADVICE[options.hostedMcp ? "hostedMcp" : "shared"]}`,
+      {
+        meta: {
+          ...(options.permission ? { permission: options.permission } : {}),
+          ...options.meta,
+        },
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("legacy_project_key_ingestion_only"),
+      },
+    );
+    this.name = "LegacyProjectKeyIngestionOnlyError";
   }
 }
 
@@ -185,5 +244,19 @@ export class AggregateProjectHasNoCredentialError extends HandledError {
       { httpStatus: 403, meta: options.meta },
     );
     this.name = "AggregateProjectHasNoCredentialError";
+  }
+}
+
+/** A signing key that is not in the named project, or does not exist: one answer for both. */
+export class SigningKeyNotFoundError extends NotFoundError {
+  declare readonly code: "not_found";
+
+  constructor(keyId: string) {
+    super(
+      "not_found",
+      { resource: "Signing key", id: keyId },
+      { meta: { signingKeyId: keyId }, fault: "customer" },
+    );
+    this.name = "SigningKeyNotFoundError";
   }
 }

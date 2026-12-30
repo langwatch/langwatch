@@ -1,23 +1,28 @@
 import type { Authorization } from "@langwatch/authorization";
 import {
   type AuthorizedClickHouse,
+  ClickHouseColumns,
   type IdBoundOptions,
+  ownProjectIdOf,
   type TenantScopedReader,
   tenantScope,
   tenantScopeKey,
   tenantSet,
 } from "@langwatch/clickhouse-client";
 import { EventUtils } from "@langwatch/eventing";
+import { KSUID_LAYOUTS, type KsuidLayout } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import {
-  firstUsableAnchor,
   isStorageAnchoredVersion,
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import {
+  storageAnchorAsStored,
+  wholeNumbersAsStored,
+} from "../../rules/trace-summary-stored-values.rules.ts";
 import {
   TraceSummaryProjectionRepository,
   type TraceSummaryProjectionEntry,
@@ -86,6 +91,12 @@ interface TraceSummaryFieldsBase {
 
 const TABLE_NAME = "trace_summaries" as const;
 
+/** Goose 00130 and 00154 columns, read as NULL while the tenant's target lacks them (NO-HOLDS). */
+const LATE_COLUMNS = {
+  IdLayout: "CAST(NULL AS Nullable(String))",
+  FirstSpanArrivedAtMs: "CAST(NULL AS Nullable(UInt64))",
+} as const;
+
 const logger = createLogger("langwatch:trace:trace-summary-repository");
 
 function validateBatchTenants<T extends { tenantId: string }>(
@@ -118,16 +129,6 @@ type ClickHouseSummaryWriteRecord = Omit<
   LastEventOccurredAt: Date;
 };
 
-/**
- * OccurredAt partition value with fallback chain; validated on every write.
- */
-function storageAnchorForWrite(data: TraceSummaryData): number {
-  return firstUsableAnchor({
-    candidates: [data.storageAnchorMs, data.createdAt],
-    now: nowInstant().epochMilliseconds,
-  });
-}
-
 interface ClickHouseSummaryRecord extends TraceSummaryFieldsBase {
   ProjectionId: string;
   Version: string;
@@ -140,6 +141,10 @@ interface ClickHouseSummaryRecord extends TraceSummaryFieldsBase {
    * this too; ADR-087 split them. Absent pre-00072 (version gate handles it).
    */
   EarliestSpanStartMs?: number | string;
+  /** KSUID byte layout of ProjectionId; NULL on rows written before goose 00130. */
+  IdLayout: KsuidLayout | null;
+  /** When the first span arrived, epoch ms; NULL when not known (goose 00154). */
+  FirstSpanArrivedAtMs: number | null;
   _retention_days: number;
 }
 
@@ -150,10 +155,10 @@ const summaryReadRowSchema = z.looseObject({
   TraceId: chString,
   Version: chString,
   Attributes: chStringMap,
-  OccurredAt: chNumber,
+  OccurredAtMs: chNumber,
   EarliestSpanStartMs: chNumber.optional(),
   CreatedAt: chNumber,
-  UpdatedAt: chNumber,
+  UpdatedAtMs: chNumber,
   LastEventOccurredAt: chNumber.optional(),
   ComputedIOSchemaVersion: chString,
   ComputedInput: chString.nullable(),
@@ -191,6 +196,8 @@ const summaryReadRowSchema = z.looseObject({
   AnnotationIds: z.array(chString),
   HasAnnotation: chBoolean.nullable(),
   TraceName: chString,
+  IdLayout: z.enum(KSUID_LAYOUTS).nullable().optional(),
+  FirstSpanArrivedAtMs: chNumber.nullable().optional(),
 });
 
 const summaryReadRowsSchema = z.array(summaryReadRowSchema);
@@ -217,7 +224,7 @@ function logSummaryReadFailure({
     {
       traceId,
       scope: tenantScopeKey({ authorization, reads: "traces" }),
-      error: error instanceof Error ? error.message : String(error),
+      error,
     },
     "Failed to get trace summary from ClickHouse",
   );
@@ -246,18 +253,11 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
   async upsert(data: TraceSummaryData, tenantId: string, retentionDays: number): Promise<void> {
     EventUtils.validateTenantId({ tenantId }, "TraceSummaryClickHouseRepository.upsert");
 
-    const projectionId = createTraceSummaryProjectionId({
-      tenantId,
-      traceId: data.traceId,
-      occurredAtMs: data.occurredAt,
-    });
-
     try {
       const client = await this.options.resolveClient(tenantId);
       const record = this.toClickHouseRecord({
         data,
         tenantId,
-        projectionId,
         version: TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
         retentionDays,
       });
@@ -269,9 +269,8 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         clickhouse_settings: { async_insert: 1, wait_for_async_insert: 0 },
       });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
       logger.warn(
-        { tenantId, traceId: data.traceId, error: errorMessage },
+        { tenantId, traceId: data.traceId, error },
         "Failed to store trace summary in ClickHouse",
       );
       throw error;
@@ -291,20 +290,14 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
 
     try {
       const client = await this.options.resolveClient(tenantId);
-      const records = entries.map(({ data, tenantId: tid, retentionDays: rd }) => {
-        const projectionId = createTraceSummaryProjectionId({
-          tenantId: tid,
-          traceId: data.traceId,
-          occurredAtMs: data.occurredAt,
-        });
-        return this.toClickHouseRecord({
+      const records = entries.map(({ data, tenantId: tid, retentionDays: rd }) =>
+        this.toClickHouseRecord({
           data,
           tenantId: tid,
-          projectionId,
           version: TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
           retentionDays: rd,
-        });
-      });
+        }),
+      );
 
       await client.insert({
         table: TABLE_NAME,
@@ -313,9 +306,8 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
       });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
       logger.warn(
-        { tenantId, count: entries.length, error: errorMessage },
+        { tenantId, count: entries.length, error },
         "Failed to batch store trace summaries in ClickHouse",
       );
       throw error;
@@ -405,7 +397,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         {
           traceId,
           scope: tenantScopeKey({ authorization, reads: "traces" }),
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to resolve the tenant of a trace from ClickHouse",
       );
@@ -468,26 +460,27 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
     idBound: IdBoundOptions;
   }): Promise<TraceSummaryRead | null> {
     const client = this.reader(authorization);
+    const lateColumns = await this.lateColumns({ authorization });
     // IN-tuple dedup over the ReplacingMergeTree: the inner SELECT scans
     // only (TenantId, TraceId, UpdatedAt) — small, sparse — to find the
     // latest version, then the outer SELECT pulls the heavy columns
     // (ComputedInput, ComputedOutput, Attributes, etc.) for that one row.
     // See dev/docs/best_practices/clickhouse-queries.md.
 
-    // The windowed fence sits in the inner SELECT only: the outer `OccurredAt`
-    // is the projected integer, compared against a DateTime64 bound as seconds.
+    // The windowed fence sits in the inner SELECT only. No output takes a name
+    // the fence reads (ADR-201 §3), so those times leave as `OccurredAtMs` and `UpdatedAtMs`.
     const result = await client.query({
       query: `
         SELECT
           t.ProjectionId AS ProjectionId,
-          t.TenantId AS TenantId,
-          t.TraceId AS TraceId,
+          t.TenantId,
+          t.TraceId,
           t.Version AS Version,
           t.Attributes AS Attributes,
-          toUnixTimestamp64Milli(t.OccurredAt) AS OccurredAt,
+          toUnixTimestamp64Milli(t.OccurredAt) AS OccurredAtMs,
           t.EarliestSpanStartMs AS EarliestSpanStartMs,
           toUnixTimestamp64Milli(t.CreatedAt) AS CreatedAt,
-          toUnixTimestamp64Milli(t.UpdatedAt) AS UpdatedAt,
+          toUnixTimestamp64Milli(t.UpdatedAt) AS UpdatedAtMs,
           t.ComputedIOSchemaVersion AS ComputedIOSchemaVersion,
           t.ComputedInput AS ComputedInput,
           t.ComputedOutput AS ComputedOutput,
@@ -523,7 +516,8 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
           t.SubTopicId AS SubTopicId,
           t.AnnotationIds AS AnnotationIds,
           t.HasAnnotation AS HasAnnotation,
-          t.TraceName AS TraceName
+          t.TraceName AS TraceName,
+          ${lateColumns}
         FROM ${TABLE_NAME} AS t
         WHERE ${tenantSet()}
           AND t.TraceId = {traceId:String}
@@ -548,6 +542,15 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
     const row = rows[0];
     if (!row) return null;
     return { ...this.fromClickHouseRecord(row), tenantId: row.TenantId };
+  }
+
+  /** The late columns' select for the proof's own target; a cross-owner proof names them. */
+  private async lateColumns({ authorization }: { authorization: Authorization }): Promise<string> {
+    const input = { table: TABLE_NAME, alias: "t", columns: LATE_COLUMNS };
+    const client = await Promise.resolve()
+      .then(() => this.options.resolveClient(ownProjectIdOf({ authorization, reads: "traces" })))
+      .catch(() => undefined);
+    return (await client?.select?.(input)) ?? ClickHouseColumns.named(input);
   }
 
   private fromClickHouseRecord(record: SummaryReadRow): TraceSummaryData {
@@ -593,31 +596,39 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       traceName: record.TraceName ?? "",
       attributes: record.Attributes ?? {},
       // Anchor is frozen; occurrence time from separate column for span baseline.
-      storageAnchorMs: record.OccurredAt,
+      storageAnchorMs: record.OccurredAtMs,
       occurredAt: isStorageAnchoredVersion(record.Version)
         ? Number(record.EarliestSpanStartMs ?? 0)
-        : record.OccurredAt,
+        : record.OccurredAtMs,
       createdAt: record.CreatedAt,
-      updatedAt: record.UpdatedAt,
+      updatedAt: record.UpdatedAtMs,
       LastEventOccurredAt: Number(record.LastEventOccurredAt ?? 0),
+      idLayout: record.IdLayout ?? "v1-legacy",
+      firstSpanArrivedAt: record.FirstSpanArrivedAtMs ?? undefined,
     };
   }
 
+  /** The row's id keeps the layout it was stored with; a state without one is pre-00130. */
   private toClickHouseRecord({
     data,
     tenantId,
-    projectionId,
     version,
     retentionDays,
   }: {
     data: TraceSummaryData;
     tenantId: string;
-    projectionId: string;
     version: string;
     retentionDays: number;
   }): ClickHouseSummaryWriteRecord {
+    const idLayout = data.idLayout ?? "v1-legacy";
+    const whole = wholeNumbersAsStored(data);
     return {
-      ProjectionId: projectionId,
+      ProjectionId: createTraceSummaryProjectionId({
+        tenantId,
+        traceId: data.traceId,
+        occurredAtMs: data.occurredAt,
+        layout: idLayout,
+      }),
       TenantId: tenantId,
       TraceId: data.traceId,
       Version: version,
@@ -625,7 +636,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       // OccurredAt is the storage / partition / TTL anchor (ADR-087). The span
       // timing baseline is persisted separately so a late earlier-starting span
       // cannot move this address.
-      OccurredAt: new Date(storageAnchorForWrite(data)),
+      OccurredAt: new Date(storageAnchorAsStored(data)),
       EarliestSpanStartMs: data.occurredAt,
       CreatedAt: new Date(data.createdAt),
       UpdatedAt: new Date(data.updatedAt),
@@ -635,11 +646,10 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       ComputedIOSchemaVersion: data.computedIOSchemaVersion,
       ComputedInput: data.computedInput,
       ComputedOutput: data.computedOutput,
-      TimeToFirstTokenMs:
-        data.timeToFirstTokenMs != null ? Math.round(data.timeToFirstTokenMs) : null,
-      TimeToLastTokenMs: data.timeToLastTokenMs != null ? Math.round(data.timeToLastTokenMs) : null,
-      TotalDurationMs: Math.round(data.totalDurationMs),
-      TokensPerSecond: data.tokensPerSecond != null ? Math.round(data.tokensPerSecond) : null,
+      TimeToFirstTokenMs: whole.timeToFirstTokenMs,
+      TimeToLastTokenMs: whole.timeToLastTokenMs,
+      TotalDurationMs: whole.totalDurationMs,
+      TokensPerSecond: whole.tokensPerSecond,
       SpanCount: data.spanCount,
       ContainsErrorStatus: data.containsErrorStatus ? 1 : 0,
       ContainsOKStatus: data.containsOKStatus ? 1 : 0,
@@ -669,6 +679,8 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       AnnotationIds: data.annotationIds,
       HasAnnotation: data.annotationIds.length > 0 ? 1 : 0,
       TraceName: data.traceName,
+      IdLayout: idLayout,
+      FirstSpanArrivedAtMs: data.firstSpanArrivedAt ?? null,
       _retention_days: retentionDays,
     };
   }

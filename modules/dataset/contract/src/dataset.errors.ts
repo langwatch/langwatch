@@ -146,6 +146,23 @@ export class DuplicateRecordIdError extends HandledError {
 }
 
 /**
+ * A write that skips ids it already holds named an id another dataset holds: a record id is
+ * unique across datasets, so the row cannot be added here and is not counted as written.
+ */
+export class DatasetRecordIdTakenError extends HandledError {
+  declare readonly code: "dataset_record_id_taken";
+
+  constructor(recordIds: readonly string[]) {
+    super(
+      "dataset_record_id_taken",
+      `Record ids already used by another dataset: ${recordIds.slice(0, 5).join(", ")}`,
+      { httpStatus: 409, fault: "customer", meta: { recordIds: recordIds.slice(0, 20) } },
+    );
+    this.name = "DatasetRecordIdTakenError";
+  }
+}
+
+/**
  * Thrown when a dataset's persisted columnTypes is not a valid array of {name, type} objects.
  * This indicates a data integrity issue — the schema stored in the database is corrupt.
  */
@@ -356,6 +373,22 @@ export class DatasetChunkCountMissingError extends Error {
   }
 }
 
+/**
+ * A copy that failed after its target dataset existed. It names the target so the caller can
+ * record what was made; every refusal before the target exists is thrown as itself.
+ */
+export class DatasetCopyInterruptedError extends Error {
+  readonly targetDatasetId: string;
+
+  constructor({ targetDatasetId, cause }: { targetDatasetId: string; cause: unknown }) {
+    super(`The copy into dataset ${targetDatasetId} failed after the dataset was created`, {
+      cause,
+    });
+    this.name = "DatasetCopyInterruptedError";
+    this.targetDatasetId = targetDatasetId;
+  }
+}
+
 export class DatasetRecordNotFoundError extends Error {
   constructor(message = "Dataset record not found") {
     super(message);
@@ -531,5 +564,51 @@ export class DatasetInlineFileUnreadableError extends HandledError {
       { httpStatus: 422, fault: "customer", meta: { column } },
     );
     this.name = "DatasetInlineFileUnreadableError";
+  }
+}
+
+/** The dataset has no version with that number in this project, or retention removed it. */
+export class DatasetVersionNotFoundError extends HandledError {
+  declare readonly code: "dataset_version_not_found";
+
+  constructor({ version }: { version?: number } = {}) {
+    super(
+      "dataset_version_not_found",
+      version === undefined ? "Dataset version not found" : `Dataset version ${version} not found`,
+      {
+        httpStatus: 404,
+        fault: "customer",
+        ...(version === undefined ? {} : { meta: { version } }),
+      },
+    );
+    this.name = "DatasetVersionNotFoundError";
+  }
+}
+
+/** A legacy single-file dataset is read-only to a restore; copying it first moves it to chunks. */
+export class DatasetVersionRestoreUnsupportedError extends HandledError {
+  declare readonly code: "dataset_version_restore_unsupported";
+
+  constructor() {
+    super(
+      "dataset_version_restore_unsupported",
+      "This dataset is kept in the legacy single-file layout and cannot be restored in place",
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "DatasetVersionRestoreUnsupportedError";
+  }
+}
+
+/** A version larger than one whole read answers; paging it still works. */
+export class DatasetVersionTooLargeError extends HandledError {
+  declare readonly code: "dataset_version_too_large";
+
+  constructor({ maxBytes, maxRows }: { maxBytes: number; maxRows: number }) {
+    super(
+      "dataset_version_too_large",
+      `This dataset version is larger than one read answers (${maxRows} rows, ${maxBytes} bytes)`,
+      { httpStatus: 413, fault: "customer", meta: { maxBytes, maxRows } },
+    );
+    this.name = "DatasetVersionTooLargeError";
   }
 }

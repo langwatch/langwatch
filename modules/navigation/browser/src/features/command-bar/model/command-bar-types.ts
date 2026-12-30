@@ -66,7 +66,7 @@ export interface SearchResult {
   description?: string;
   icon: LucideIcon;
   path: string;
-  type: "prompt" | "agent" | "dataset" | "workflow" | "evaluator" | "trace";
+  type: "prompt" | "agent" | "dataset" | "workflow" | "evaluator" | "dashboard" | "trace";
   /** If set, opens a drawer instead of navigating */
   drawerAction?: {
     drawer: CommandDrawerName;

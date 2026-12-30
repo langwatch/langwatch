@@ -27,10 +27,15 @@ import {
   SimulationRunAgentInstanceRecordedEventSchema,
   SimulationRunCutAtLimitRecordedEventSchema,
   SimulationRunHooksRecordedEventSchema,
+  SimulationRunRedTeamReportRecordedEventSchema,
   SimulationRunDeletedEventSchema,
   SimulationSetArchivedEventSchema,
 } from "@langwatch/scenario-contract";
-import { SPAN_RECEIVED_EVENT_TYPE, spanReceivedEventDataSchema } from "@langwatch/trace-contract";
+import {
+  admitEventsOfKeptTraces,
+  type ErasedTraceLookup,
+  SPAN_RECEIVED_EVENT_TYPE,
+} from "@langwatch/trace-contract";
 
 import type { ScenarioModule } from "../app/scenario.app.ts";
 import { ComputeRunMetricsCommand } from "./compute-run-metrics.commands.ts";
@@ -51,8 +56,11 @@ import {
   type SnapshotUpdateBroadcastSubscriberDeps,
 } from "./snapshot-update-broadcast.subscriber.ts";
 import {
+  carriesScenarioRunMarker,
   createTraceMetricsSyncSubscriber,
   createTraceSpanMetricsSyncHandler,
+  scenarioTraceSpanSchema,
+  TRACE_SPAN_METRICS_LATE_MS,
   TRACE_SPAN_METRICS_SETTLE_MS,
   type TraceMetricsSyncSubscriberDeps,
   type TraceSpanMetricsSyncDeps,
@@ -76,6 +84,8 @@ interface SimulationProcessingPipelineDeps {
   snapshotUpdateBroadcast: SnapshotUpdateBroadcastSubscriberDeps;
   traceMetricsSync: TraceMetricsSyncSubscriberDeps;
   traceSpanMetricsSync: TraceSpanMetricsSyncDeps;
+  /** Which traces were deleted forever: no event naming one is stored or folded (ADR-217 §9). */
+  erasedTraces: ErasedTraceLookup;
   /** Each tenant's retention, stamped on the run rows in place of the default (§9). */
   retention?: RetentionPolicyResolver;
 }
@@ -133,9 +143,11 @@ function buildSimulationProcessingPipelineDefinition(
       SimulationRunAgentInstanceRecordedEventSchema,
       SimulationRunCutAtLimitRecordedEventSchema,
       SimulationRunHooksRecordedEventSchema,
+      SimulationRunRedTeamReportRecordedEventSchema,
       SimulationRunDeletedEventSchema,
       SimulationSetArchivedEventSchema,
     ])
+    .withEventAdmission(admitEventsOfKeptTraces(deps.erasedTraces))
     .withClickHouseFoldProjection(
       SimulationRunStateFoldProjection.create({ store: deps.simulationRunStore }),
     )
@@ -152,8 +164,8 @@ function buildSimulationProcessingPipelineDefinition(
     )
     .withPeerSubscriber("traceSpanMetricsSync", {
       eventType: SPAN_RECEIVED_EVENT_TYPE,
-      // Reads no span field: the folded summary is read through TraceApi at handling.
-      data: spanReceivedEventDataSchema.pick({}),
+      // Reads the run marker only: the folded summary is read through TraceApi at handling.
+      data: scenarioTraceSpanSchema,
       options: {
         delay: TRACE_SPAN_METRICS_SETTLE_MS,
         deduplication: {
@@ -161,12 +173,36 @@ function buildSimulationProcessingPipelineDefinition(
             `subscriber:traceSpanMetricsSync:${event.tenantId}:${String(event.aggregateId)}`,
           ttlMs: TRACE_SPAN_METRICS_SETTLE_MS,
         },
+        enqueue: { filter: carriesScenarioRunMarker },
+        // Recomputes the run's metrics from the trace summary: order is not load-bearing (§9).
+        onExhausted: "dead-letter",
       },
       handle: (_data, context) =>
         traceSpanMetricsSync({
           tenantId: String(context.tenantId),
           traceId: String(context.aggregateId),
           occurredAt: context.occurredAt,
+        }),
+    })
+    .withPeerSubscriber("traceSpanMetricsLateSync", {
+      eventType: SPAN_RECEIVED_EVENT_TYPE,
+      data: scenarioTraceSpanSchema,
+      options: {
+        delay: TRACE_SPAN_METRICS_LATE_MS,
+        deduplication: {
+          makeId: (event) =>
+            `subscriber:traceSpanMetricsLateSync:${event.tenantId}:${String(event.aggregateId)}`,
+          ttlMs: TRACE_SPAN_METRICS_LATE_MS,
+        },
+        enqueue: { filter: carriesScenarioRunMarker },
+        onExhausted: "dead-letter",
+      },
+      // Dated after the first pass, so its row is the newest of the run and trace.
+      handle: (_data, context) =>
+        traceSpanMetricsSync({
+          tenantId: String(context.tenantId),
+          traceId: String(context.aggregateId),
+          occurredAt: context.occurredAt + TRACE_SPAN_METRICS_LATE_MS,
         }),
     })
     .withProcessManager(deps.scenarioRunExecution.name, deps.scenarioRunExecution.process)
@@ -195,6 +231,7 @@ function buildSimulationProcessingPipelineDefinition(
     .withCommand("recordAgentInstance", commands.recordAgentInstance)
     .withCommand("recordCutAtLimit", commands.recordCutAtLimit)
     .withCommand("recordHooks", commands.recordHooks)
+    .withCommand("recordRedTeamReport", commands.recordRedTeamReport)
     .withCommandInstance({
       name: "computeRunMetrics",
       handlerClass: ComputeRunMetricsCommand,
@@ -237,11 +274,13 @@ export const simulationProcessingEventing = defineEventingModule({
     app,
     participation,
     priorEvents,
+    eventStore,
     resources,
   }: EventingSetup<never, ScenarioModule, Pick<ResourceOwnership, "own">>) =>
     app.simulationPipeline({
       participation,
       ...(priorEvents ? { priorEvents } : {}),
+      ...(eventStore ? { eventStore } : {}),
       ...(resources ? { resources } : {}),
     }),
   connect: ({ app, commands }) => app.connectSimulationCommands(commands),

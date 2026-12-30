@@ -11,6 +11,7 @@ import {
   type MutationOptions,
   type ObservedRequestInit,
 } from "@/client-sdk/services/_shared/mutation-options";
+import { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
 import { throwIfHandledError } from "@/client-sdk/services/_shared/throw-handled-error";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
@@ -188,6 +189,8 @@ export class WebhooksApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "WebhooksApiError";
@@ -227,12 +230,7 @@ export class WebhooksApiService {
       ),
     });
     if (!response.ok) {
-      let parsedBody: unknown;
-      try {
-        parsedBody = await response.json();
-      } catch {
-        parsedBody = await response.text();
-      }
+      const parsedBody = await readFailedBody(response);
       const message = formatApiErrorForOperation({
         operation,
         error: parsedBody,
@@ -244,7 +242,7 @@ export class WebhooksApiService {
         status: response.status,
         message,
       });
-      throw new WebhooksApiError(message, operation, parsedBody);
+      throw new WebhooksApiError(message, operation, parsedBody, response.status);
     }
     init?.onResponse?.(response);
     return (await response.json()) as T;

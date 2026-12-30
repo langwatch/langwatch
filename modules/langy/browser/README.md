@@ -4,7 +4,7 @@ The browser half of [langy](../README.md). What a browser installs when it insta
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/langy.web.ts:17` (`defineBrowserModule("langy")`), exported as `langyWeb` at `./declaration`.
+Declared in `src/langy.web.ts:18` (`defineBrowserModule("langy")`), exported as `langyWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
@@ -24,7 +24,7 @@ None.
 
 - `withApi(langyApi)`, tRPC contracts: –.
 - Client packages (package.json): `@langwatch/feature-flag-client`, `@langwatch/github-client`, `@langwatch/langy-client`, `@langwatch/model-provider-client`, `@langwatch/onboarding-client`.
-- Lends: `GuidedOnboardingToken`, `LangyAskToken`.
+- Lends: `GuidedOnboardingToken`, `LangyAskToken`, `LangyAskGateToken`.
 - Host APIs it requires: `LangyHostApi`.
 
 <!-- readme:generated:end -->

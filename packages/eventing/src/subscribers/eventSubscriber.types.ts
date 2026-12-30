@@ -1,10 +1,11 @@
+import type { ExhaustedOutcome } from "@langwatch/group-queue";
 import type { z } from "zod";
 
 import type { AggregateType } from "../domain/aggregateType.ts";
 import type { ParsingSchema } from "../domain/eventSchemas.ts";
 import type { TenantId } from "../domain/tenantId.ts";
 import type { Event, EventMetadataBase } from "../domain/types.ts";
-import type { DeduplicationStrategy } from "../queues/queue.types.ts";
+import type { DeduplicationStrategy, LimitedSlots } from "../queues/queue.types.ts";
 
 /**
  * A staged queue payload (ADR-069): a plain versioned job DTO a `stage` hook
@@ -55,6 +56,11 @@ export interface EventSubscriberOptions<E extends Event = Event> {
   /** Compile-time off switch. */
   disabled?: boolean;
   delay?: number;
+  /**
+   * The instant `delay` counts from, by default the event's `occurredAt`. A lane on an event dated
+   * in the past (ADR-087) names `createdAt`, or its delay is over before the event is written.
+   */
+  scoreFn?: (event: E) => number;
   deduplication?: DeduplicationStrategy<E>;
   groupKeyFn?: (event: E) => string;
   /**
@@ -68,6 +74,10 @@ export interface EventSubscriberOptions<E extends Event = Event> {
    * Defaults to 1, no coalescing; above 1 the definition must declare `handleBatch`.
    */
   coalesceMaxBatch?: number;
+  /** A spent job blocks its group (the default) or is dead-lettered; order-tolerant lanes only. */
+  onExhausted?: ExhaustedOutcome;
+  /** `"first"` for a reaction to what slow limited work produced; see {@link LimitedSlots}. */
+  limitedSlots?: LimitedSlots;
 }
 
 /**
@@ -125,12 +135,18 @@ interface PeerSubscriberDeclaration<Data extends ParsingSchema> {
   eventType: string;
   data: Data;
   /**
-   * Enqueue shaping as an event subscriber declares it: delay, dedup, group lane and filter.
-   * `coalesceMaxBatch` above 1 needs `handleBatch`.
+   * Enqueue shaping as an event subscriber declares it: delay, dedup, group lane, filter and the
+   * outcome of a spent job. `coalesceMaxBatch` above 1 needs `handleBatch`.
    */
   options?: Pick<
     EventSubscriberOptions,
-    "delay" | "deduplication" | "groupKeyFn" | "coalesceMaxBatch"
+    | "delay"
+    | "scoreFn"
+    | "deduplication"
+    | "groupKeyFn"
+    | "coalesceMaxBatch"
+    | "onExhausted"
+    | "limitedSlots"
   > & {
     enqueue?: PeerSubscriberEnqueueOptions<Data>;
   };

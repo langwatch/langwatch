@@ -7,8 +7,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GroupQueueRuntimeDefinition } from "../contracts.ts";
 import { EnvelopeBlobLifecycle } from "../envelopeBlobLifecycle.ts";
 import { HandBackGroupQueueError, NonRetryableGroupQueueError } from "../errors.ts";
-import { GroupQueueProcessor, HAND_BACK_CONFIG, handBackOutcome } from "../groupQueue.ts";
-import { PayloadTooLargeError } from "../jobEnvelope.ts";
+import {
+  GroupQueueProcessor,
+  HAND_BACK_CONFIG,
+  handBackOutcome,
+  JOB_RETRY_CONFIG,
+} from "../groupQueue.ts";
+import { PayloadTooLargeError, splitEnvelope } from "../jobEnvelope.ts";
 import { type DrainedJob, GroupStagingScripts } from "../scripts.ts";
 import { TransientBlobStoreError } from "../tieredBlobStore.ts";
 
@@ -51,12 +56,17 @@ function jobValue(id: string, jobName = "job"): string {
 
 type Scenario = {
   decode?: (value: string) => Promise<Record<string, unknown>>;
+  /** Fails every write of a new body, as a full Redis or an unreachable blob store does. */
+  encodeError?: Error;
+  /** Fails every re-stage of a drained sibling. */
+  stageError?: Error;
   process?: (payload: TestPayload) => Promise<void>;
   processBatch?: (payloads: TestPayload[]) => Promise<void>;
   siblings?: DrainedJob[];
   failStreak?: number;
   retryable?: boolean;
   retryAfterMs?: number;
+  waiting?: boolean;
   /** Another worker recovered the claim, so every fenced write answers false. */
   claimLost?: boolean;
   onExhausted?: GroupQueueRuntimeDefinition<TestPayload>["onExhausted"];
@@ -105,6 +115,7 @@ function recordingProcessor(scenario: Scenario): {
   for (const [name, answer] of scriptAnswers) {
     vi.spyOn(GroupStagingScripts.prototype, name).mockImplementation(async (...args: unknown[]) => {
       log(`scripts.${name}`, args);
+      if (name === "stage" && scenario.stageError) throw scenario.stageError;
       return answer();
     });
   }
@@ -116,6 +127,7 @@ function recordingProcessor(scenario: Scenario): {
   });
   vi.spyOn(EnvelopeBlobLifecycle.prototype, "encode").mockImplementation(async (input) => {
     log("blob.encode", [input]);
+    if (scenario.encodeError) throw scenario.encodeError;
     return JSON.stringify(input.jobData);
   });
   for (const name of ["releaseLease", "transferLease", "renewLease"] as const) {
@@ -150,6 +162,7 @@ function recordingProcessor(scenario: Scenario): {
       classify: () => ({
         retryable: scenario.retryable ?? true,
         ...(scenario.retryAfterMs === undefined ? {} : { retryAfterMs: scenario.retryAfterMs }),
+        ...(scenario.waiting === undefined ? {} : { waiting: scenario.waiting }),
       }),
     },
   });
@@ -223,6 +236,233 @@ describe("given a claimed job", () => {
       },
     });
     expect(calls).toMatchSnapshot();
+  });
+
+  describe("when the job spent its earlier retries on an overloaded server", () => {
+    /** A stored envelope whose header carries the attempt and the overload retries spent. */
+    type SpentRetries = { attempt: number; overloadAttempts: number };
+    const storedAfterOverload = ({ attempt, overloadAttempts }: SpentRetries) => {
+      const header = JSON.stringify({
+        v: 2,
+        e: "j",
+        m: { __attempt: attempt, __overloadAttempts: overloadAttempts },
+      });
+      return `GQ2|${Buffer.byteLength(header)}|${header}${JSON.stringify({ id: "job-1" })}`;
+    };
+    const unreachable = async (): Promise<Record<string, unknown>> => {
+      throw new TransientBlobStoreError({ projectId: "project_1", hash: "h", cause: "down" });
+    };
+    const transientOutcome = async ({ attempt, overloadAttempts }: SpentRetries) => {
+      const { processor, calls } = recordingProcessor({ decode: unreachable });
+      await processor["processClaimedJob"]({
+        stagedJobId: "job-1",
+        groupId: GROUP,
+        jobDataJson: storedAfterOverload({ attempt, overloadAttempts }),
+        originalScore: 1000,
+        claimToken: "claim-1",
+      });
+      const named = (name: string) =>
+        calls.filter((call) => Array.isArray(call) && call[0] === name);
+      return { restaged: named("scripts.retryRestage"), discarded: named("scripts.discardClaim") };
+    };
+
+    /** @scenario "An ordinary failure after an overload spell still gets its ordinary budget" */
+    it("re-stages a transiently unreachable body past the ordinary attempt count", async () => {
+      const { restaged, discarded } = await transientOutcome({ attempt: 30, overloadAttempts: 29 });
+
+      expect(restaged).toHaveLength(1);
+      expect(restaged[0]).toEqual([
+        "scripts.retryRestage",
+        [expect.objectContaining({ attempt: 31 })],
+      ]);
+      expect(discarded).toHaveLength(0);
+    });
+
+    it("drops it once the ordinary rungs on top of the overload retries are spent", async () => {
+      const { restaged } = await transientOutcome({ attempt: 54, overloadAttempts: 29 });
+
+      expect(restaged).toHaveLength(0);
+    });
+  });
+
+  describe("when its handler fails and its new body cannot be written", () => {
+    const body = JSON.stringify({ id: "job-1", groupId: GROUP });
+    const stored = (machinery: Record<string, unknown>) => {
+      const header = JSON.stringify({ v: 2, e: "j", n: "job", m: machinery });
+      return `GQ2|${Buffer.byteLength(header)}|${header}${body}`;
+    };
+    const outcomeOf = async (scenario: Scenario) => {
+      const { processor, calls } = recordingProcessor({
+        decode: async () => JSON.parse(body),
+        encodeError: new Error("OOM command not allowed"),
+        process: async () => {
+          throw new Error("handler failed");
+        },
+        ...scenario,
+      });
+      await processor["processClaimedJob"]({
+        stagedJobId: "job-1",
+        groupId: GROUP,
+        jobDataJson: stored({ __attempt: 1 }),
+        originalScore: 1000,
+        claimToken: "claim-1",
+      });
+      const named = (name: string) =>
+        calls.filter((call) => Array.isArray(call) && call[0] === name);
+      const [restage] = named("scripts.retryRestage") as [string, [{ jobDataJson: string }]][];
+      return {
+        restaged: splitEnvelope(restage?.[1][0].jobDataJson ?? ""),
+        completed: named("scripts.complete"),
+        released: named("blob.releaseLease"),
+        renewed: named("blob.renewLease"),
+      };
+    };
+
+    /** @scenario "A job whose new body cannot be written stays in the queue on the body it has" */
+    it("re-stages the body it has, with the attempt and the overload retry counted", async () => {
+      const { restaged, completed, released, renewed } = await outcomeOf({ retryAfterMs: 0 });
+
+      expect(restaged.body).toBe(body);
+      expect(restaged.header).toMatchObject({
+        n: "job",
+        m: { __attempt: 2, __overloadAttempts: 1 },
+      });
+      expect(completed).toHaveLength(0);
+      expect(released).toHaveLength(0);
+      expect(renewed).toHaveLength(1);
+    });
+
+    /** @scenario "A job whose new body cannot be written stays in the queue on the body it has" */
+    it("re-stages a planned wait on the body it has, with the start of the wait", async () => {
+      const { restaged, completed } = await outcomeOf({ waiting: true, retryAfterMs: 1000 });
+
+      expect(restaged.body).toBe(body);
+      expect(restaged.header.m).toMatchObject({
+        __attempt: 1,
+        __waitingSince: expect.any(Number),
+      });
+      expect(completed).toHaveLength(0);
+    });
+  });
+
+  describe("when Redis refuses to re-stage a sibling of its batch", () => {
+    const sibling = (id: string): DrainedJob => ({
+      stagedJobId: id,
+      jobDataJson: jobValue(id),
+      originalScore: 1001,
+    });
+    const foreignHeader = JSON.stringify({ v: 2, e: "j", n: "other" });
+    const foreignSibling: DrainedJob = {
+      ...sibling("job-2"),
+      jobDataJson: `GQ2|${Buffer.byteLength(foreignHeader)}|${foreignHeader}{}`,
+    };
+    const refusedRun = async (scenario: Scenario) => {
+      const { processor, calls } = recordingProcessor({
+        stageError: new Error("OOM command not allowed"),
+        ...scenario,
+      });
+      const logged = vi.spyOn(processor["logger"], "error");
+      const outcome = processor["processClaimedJob"]({
+        stagedJobId: "job-1",
+        groupId: GROUP,
+        jobDataJson: jobValue("job-1"),
+        originalScore: 1000,
+        claimToken: "claim-1",
+      });
+      await expect(outcome).rejects.toMatchObject({ operation: "restageDrainedSiblings" });
+      const names = calls.map((call) => (Array.isArray(call) ? call[0] : undefined));
+      return { names, errors: logged.mock.calls.map(([fields]) => fields) };
+    };
+
+    /** @scenario "A refused re-stage of a batch sibling leaves the whole claim for recovery" */
+    it("tries every sibling and finishes nothing after its batch failed", async () => {
+      const { names, errors } = await refusedRun({
+        siblings: [sibling("job-2"), sibling("job-3")],
+        processBatch: async () => {
+          throw new Error("batch failed");
+        },
+        retryAfterMs: 0,
+      });
+
+      expect(names.filter((name) => name === "scripts.stage")).toHaveLength(2);
+      expect(names).not.toContain("scripts.retryRestage");
+      expect(names).not.toContain("scripts.restageAndBlock");
+      expect(names).not.toContain("scripts.complete");
+      expect(errors).toEqual([
+        expect.objectContaining({ refusedSiblings: 2, siblings: 2 }),
+        expect.objectContaining({ stagedJobId: "job-1", attempt: 1 }),
+      ]);
+      expect(String(errors[1]?.error)).toContain("batch failed");
+    });
+
+    /** @scenario "A refused re-stage of a batch sibling leaves the whole claim for recovery" */
+    it("runs nothing when the sibling belongs to another job", async () => {
+      const { names } = await refusedRun({
+        siblings: [foreignSibling],
+        processBatch: async () => {},
+      });
+
+      expect(names).not.toContain("handler.process");
+      expect(names).not.toContain("handler.processBatch");
+      expect(names).not.toContain("scripts.complete");
+    });
+  });
+
+  describe("when a job staged with its staging time fails retryably", () => {
+    /** @scenario "a retried job keeps the time it was first staged" */
+    it("re-encodes the retry with the time it was first staged", async () => {
+      const stagedAtMs = 1_763_283_600_000;
+      const header = JSON.stringify({ v: 2, e: "j", a: stagedAtMs, m: { __attempt: 1 } });
+      const body = JSON.stringify({ id: "job-1", groupId: GROUP });
+      const { processor, calls } = recordingProcessor({
+        decode: async () => JSON.parse(body),
+        process: async () => {
+          throw new Error("handler failed");
+        },
+      });
+
+      await processor["processClaimedJob"]({
+        stagedJobId: "job-1",
+        groupId: GROUP,
+        jobDataJson: `GQ2|${Buffer.byteLength(header)}|${header}${body}`,
+        originalScore: 1000,
+        claimToken: "claim-1",
+      });
+
+      const encodes = calls.filter((call) => Array.isArray(call) && call[0] === "blob.encode");
+      expect(encodes).toEqual([["blob.encode", [expect.objectContaining({ stagedAtMs })]]]);
+    });
+  });
+
+  describe("when a job staged with its staging time fails for good", () => {
+    /** @scenario "a job re-staged into its blocked group keeps the time it was first staged" */
+    it("re-stages it into the blocked group with the time it was first staged", async () => {
+      const stagedAtMs = 1_763_283_600_000;
+      const header = JSON.stringify({ v: 2, e: "j", a: stagedAtMs, m: { __attempt: 1 } });
+      const body = JSON.stringify({ id: "job-1", groupId: GROUP });
+      const { processor, calls } = recordingProcessor({
+        decode: async () => JSON.parse(body),
+        retryable: false,
+        process: async () => {
+          throw new NonRetryableGroupQueueError("never again");
+        },
+      });
+
+      await processor["processClaimedJob"]({
+        stagedJobId: "job-1",
+        groupId: GROUP,
+        jobDataJson: `GQ2|${Buffer.byteLength(header)}|${header}${body}`,
+        originalScore: 1000,
+        claimToken: "claim-1",
+      });
+
+      const named = (name: string) =>
+        calls.filter((call) => Array.isArray(call) && call[0] === name);
+      expect(named("blob.encode")).toEqual([
+        ["blob.encode", [expect.objectContaining({ stagedAtMs })]],
+      ]);
+      expect(named("scripts.restageAndBlock")).toHaveLength(1);
+    });
   });
 
   it("drops a job whose value cannot be decoded", async () => {
@@ -528,6 +768,117 @@ describe("given a dispatch that read the group's retry-chain counter inside the 
 
     expect(named(calls, "handler.process")).toHaveLength(1);
     expect(named(calls, "redis.get")).toHaveLength(0);
+  });
+
+  describe("when the job has used the ordinary attempt budget", () => {
+    const spent = { ...dispatched, groupAttempt: JOB_RETRY_CONFIG.maxAttempts };
+    const failing = async () => {
+      throw new Error("Too many queries in flight");
+    };
+
+    /** @scenario "An overloaded server does not spend a group's ordinary retry budget" */
+    it("re-stages an overloaded failure instead of blocking the group", async () => {
+      const { processor, calls } = recordingProcessor({ retryAfterMs: 0, process: failing });
+
+      await processor["processWithRetries"](spent);
+
+      expect(named(calls, "scripts.retryRestage")).toHaveLength(1);
+      expect(named(calls, "scripts.restageAndBlock")).toHaveLength(0);
+    });
+
+    it("blocks the group on an ordinary failure", async () => {
+      const { processor, calls } = recordingProcessor({ process: failing });
+
+      await processor["processWithRetries"](spent);
+
+      expect(named(calls, "scripts.retryRestage")).toHaveLength(0);
+      expect(named(calls, "scripts.restageAndBlock")).toHaveLength(1);
+    });
+
+    /** @scenario "An overloaded server does not spend a group's ordinary retry budget" */
+    it("blocks the group once the overload budget is spent too", async () => {
+      const { processor, calls } = recordingProcessor({ retryAfterMs: 0, process: failing });
+
+      await processor["processWithRetries"]({
+        ...dispatched,
+        groupAttempt: JOB_RETRY_CONFIG.maxOverloadedAttempts,
+      });
+
+      expect(named(calls, "scripts.retryRestage")).toHaveLength(0);
+      expect(named(calls, "scripts.restageAndBlock")).toHaveLength(1);
+    });
+  });
+
+  describe("when the job spent its earlier retries on an overloaded server", () => {
+    const failing = async () => {
+      throw new Error("handler failed");
+    };
+    const afterOverload = ({
+      attempt,
+      overloadAttempts,
+    }: {
+      attempt: number;
+      overloadAttempts: number;
+    }) => ({
+      ...dispatched,
+      jobDataJson: JSON.stringify({
+        id: "job-1",
+        groupId: GROUP,
+        __jobName: "job",
+        __attempt: attempt,
+        __overloadAttempts: overloadAttempts,
+      }),
+      groupAttempt: attempt,
+    });
+    const encodedRetry = (calls: unknown[]) =>
+      named(calls, "blob.encode").map(
+        (call) => (call as [string, [{ jobData: Record<string, unknown> }]])[1][0].jobData,
+      );
+
+    /** @scenario "An ordinary failure after an overload spell still gets its ordinary budget" */
+    it("re-stages an ordinary failure instead of blocking the group", async () => {
+      const { processor, calls } = recordingProcessor({ process: failing });
+
+      await processor["processWithRetries"](afterOverload({ attempt: 30, overloadAttempts: 29 }));
+
+      expect(named(calls, "scripts.retryRestage")).toHaveLength(1);
+      expect(named(calls, "scripts.restageAndBlock")).toHaveLength(0);
+      expect(encodedRetry(calls)).toEqual([
+        expect.objectContaining({ __attempt: 31, __overloadAttempts: 29 }),
+      ]);
+    });
+
+    /** @scenario "An ordinary failure after an overload spell still gets its ordinary budget" */
+    it("blocks the group once the ordinary rungs on top are spent", async () => {
+      const { processor, calls } = recordingProcessor({ process: failing });
+
+      await processor["processWithRetries"](afterOverload({ attempt: 54, overloadAttempts: 29 }));
+
+      expect(named(calls, "scripts.retryRestage")).toHaveLength(0);
+      expect(named(calls, "scripts.restageAndBlock")).toHaveLength(1);
+    });
+
+    /** @scenario "An ordinary failure after an overload spell still gets its ordinary budget" */
+    it("never retries an ordinary failure past the overload budget", async () => {
+      const { processor, calls } = recordingProcessor({ process: failing });
+
+      await processor["processWithRetries"](
+        afterOverload({ attempt: JOB_RETRY_CONFIG.maxOverloadedAttempts, overloadAttempts: 50 }),
+      );
+
+      expect(named(calls, "scripts.retryRestage")).toHaveLength(0);
+      expect(named(calls, "scripts.restageAndBlock")).toHaveLength(1);
+    });
+
+    it("counts another overload retry in the job it re-stages", async () => {
+      const { processor, calls } = recordingProcessor({ retryAfterMs: 0, process: failing });
+
+      await processor["processWithRetries"](afterOverload({ attempt: 30, overloadAttempts: 29 }));
+
+      expect(encodedRetry(calls)).toEqual([
+        expect.objectContaining({ __attempt: 31, __overloadAttempts: 30 }),
+      ]);
+    });
   });
 
   it("still reads the counter itself when the claim carried none", async () => {

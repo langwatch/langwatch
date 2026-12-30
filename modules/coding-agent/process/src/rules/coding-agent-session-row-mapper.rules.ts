@@ -143,6 +143,7 @@ function gitContextColumns(state: CodingAgentSessionState): {
   repositoryName: string;
   gitBranch: string;
   gitBranches: string[];
+  gitBranchRepositories: CodingAgentSessionRow["gitBranchRepositories"];
   gitWorktree: string;
   title: string;
   titleSource: string;
@@ -153,6 +154,7 @@ function gitContextColumns(state: CodingAgentSessionState): {
     repositoryName: state.repositoryName ?? "",
     gitBranch: state.gitBranch ?? "",
     gitBranches: state.gitBranches,
+    gitBranchRepositories: state.gitBranchRepositories ?? [],
     gitWorktree: state.gitWorktree ?? "",
     title: state.title ?? "",
     titleSource: state.titleSource ?? "",

@@ -5,10 +5,13 @@
 
 import { useDrawer } from "@langwatch/browser-host/drawer";
 import { formatTimeAgo } from "@langwatch/browser-host/format-time-ago";
+import { DeployLabelsDialog } from "@langwatch/design-system/deploy-labels-dialog";
 import { Drawer } from "@langwatch/design-system/drawer";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Box, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
+import { VersionList } from "@langwatch/design-system/version-list";
 import { evaluatorClient } from "@langwatch/evaluator-client";
+import { checkEvaluatorLabel } from "@langwatch/evaluator-contract";
 import { toEpochMs } from "@langwatch/time";
 import {
   ArrowUp,
@@ -17,10 +20,14 @@ import {
   Edit,
   type LucideIcon,
   RefreshCw,
+  Rocket,
   Trash2,
   X,
 } from "lucide-react";
+import { useState } from "react";
 
+import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
+import { useLabelPriceAsk } from "../../behavior/use-label-price-ask.tsx";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
 
 const ACTION_META = {
@@ -31,6 +38,8 @@ const ACTION_META = {
   "evaluators.copy": { label: "Replicated", icon: Copy },
   "evaluators.pushToCopies": { label: "Pushed to replicas", icon: ArrowUp },
   "evaluators.syncFromSource": { label: "Synced from source", icon: RefreshCw },
+  "evaluators.assignLabel": { label: "Deployed a label", icon: Rocket },
+  "evaluators.removeLabel": { label: "Removed a label", icon: Rocket },
 } as const satisfies Record<string, { label: string; icon: LucideIcon }>;
 
 /**
@@ -62,9 +71,54 @@ export function EvaluatorHistoryPanel({
     { evaluatorId, projectId: projectId ?? "" },
     { enabled: !!projectId && !!evaluatorId },
   );
+  const versions = useEvaluatorVersions({ projectId: projectId ?? "", evaluatorId });
+  const piiPrice = useLabelPriceAsk({ projectId: projectId ?? "", evaluatorId });
+  const [deployOpen, setDeployOpen] = useState(false);
+  const hasVersions = versions.versions.length > 0;
 
   return (
-    <Drawer onClose={closeDrawer} title={`${evaluatorName} history`}>
+    <Drawer
+      onClose={closeDrawer}
+      title={`${evaluatorName} history`}
+      {...(hasVersions
+        ? { headerAction: { label: "Deploy", onClick: () => setDeployOpen(true) } }
+        : {})}
+    >
+      {hasVersions && (
+        <VersionList
+          data-testid="evaluator-versions"
+          versions={versions.versions.map((row) => ({
+            ...row,
+            createdAtLabel: formatTimeAgo(toEpochMs(row.createdAt)) ?? "",
+          }))}
+        />
+      )}
+      {versions.isError && (
+        <Text role="alert" color="red.fg" fontSize="sm" paddingY={2}>
+          Failed to load versions.
+        </Text>
+      )}
+      <DeployLabelsDialog
+        open={deployOpen}
+        onClose={() => {
+          piiPrice.cancel();
+          setDeployOpen(false);
+        }}
+        entityName={evaluatorName}
+        entityNoun="evaluator"
+        state={{
+          ...versions,
+          save: async () => (await piiPrice.ask(versions)) && (await versions.save()),
+        }}
+        checkLabel={checkEvaluatorLabel}
+        testIdPrefix="evaluator-deploy"
+      />
+      {piiPrice.question}
+      {hasVersions && (
+        <Text fontWeight="semibold" fontSize="sm" paddingTop={4} paddingBottom={2}>
+          Activity
+        </Text>
+      )}
       {isLoading && (
         <HStack justify="center" paddingY={8}>
           <Spinner />
@@ -83,7 +137,7 @@ export function EvaluatorHistoryPanel({
             {
               kind: "docs",
               label: "Saved evaluators",
-              href: "https://docs.langwatch.ai/evaluations/evaluators/saved-evaluators",
+              href: "https://langwatch.ai/docs/evaluations/evaluators/saved-evaluators",
             },
           ]}
         />

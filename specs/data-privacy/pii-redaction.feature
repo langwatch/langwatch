@@ -8,10 +8,11 @@ Feature: Redacting personal data from traces
   # pattern-based identifiers - emails, phone numbers, credit cards, IP
   # addresses, national IDs (including the Brazilian CPF) - and runs natively in
   # the ingestion pipeline with no external call, so it is fast and cheap.
-  # "Strict" additionally catches names and locations, which need the heavier
-  # analysis service. "Custom" lets a team pick exactly which identifiers to
-  # redact: the pattern-based ones run natively, and any that need the analysis
-  # service (names, locations) are sent there only when selected. "Disabled"
+  # "Strict" additionally catches names and locations: the PII redaction model
+  # for organizations on it, a check in the process for everyone else
+  # (modules/data-privacy/specs/pii-local-names.feature). "Custom" lets a team pick
+  # exactly which identifiers to redact: the pattern-based ones run natively, and
+  # names and locations are looked for only when selected. "Disabled"
   # turns it off. Like secrets, detected PII is replaced with a redaction
   # placeholder, and the level is part of the same scoped privacy policy so it
   # inherits org -> department -> team -> project.
@@ -32,6 +33,8 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input contains a person's name
     Then the stored input still contains the name
 
+  # "The analysis service" is the PII redaction model where the organization is routed to it, or
+  # Presidio where an operator went back to it. Every other trace is checked in the process.
   @integration
   Scenario: Strict level redacts names using the analysis service
     Given the resolved PII level for "web-app" is strict
@@ -39,18 +42,23 @@ Feature: Redacting personal data from traces
     Then the stored input has the name redacted
     And the analysis service was called
 
+  # Strict stores what the analysis service redacts, and that service reads
+  # capitals as evidence of a name. How a name in capitals is still found:
+  # specs/evaluators/langevals-presidio-allcaps-person-names.feature
+
   # Strict layers names and locations on top of the essential entities. If the
-  # analysis service is unreachable (or simply not configured in development),
+  # analysis service is unreachable outside production, or not set up at all,
   # strict must not leave everything exposed: the native essential pass still
-  # scrubs emails, cards, and the other pattern-based identifiers, so the failure
-  # mode is "names slip through" rather than "all personal data is stored".
+  # scrubs emails, cards, and the other pattern-based identifiers. Where the
+  # model does not take the trace, a check in the process masks the names and
+  # places it finds.
   @integration
   Scenario: Strict falls back to the native essential floor when the analysis service is unavailable
     Given the resolved PII level for "web-app" is strict
-    And the analysis service is unavailable
+    And no analysis service is set up
     When a trace is ingested whose input contains an email address and a person's name
     Then the stored input has the email address redacted
-    And the stored input still contains the name
+    And the names the process finds on its own are redacted
 
   # Falling back silently would let names slip through with no sign that strict
   # redaction did not fully run, so a reader assumes the trace is fully scrubbed
@@ -78,6 +86,43 @@ Feature: Redacting personal data from traces
     Then the stored input has the card number redacted
     And the order id is left intact
 
+  # A text over 250,000 characters is read in slices that overlap, so a long list of numbers
+  # never holds the server for the whole text. Strict runs this pass first as well, whatever
+  # the analysis service takes.
+  @unit
+  Scenario: A long text is redacted as a short one is
+    Given the resolved PII level for "web-app" is essential or custom
+    When a trace is ingested whose input is longer than 250,000 characters, as plain text or JSON
+    Then the personal data at its start, in its middle and at its end is redacted
+    And the marker count is the number of values
+
+  @unit
+  Scenario: A value on the cut between two slices of a long text is redacted whole
+    Given a long text with an identifier that starts before a cut and ends after it
+    When the text is redacted
+    Then the identifier has one marker, wherever in it the cut falls
+    And a word before the cut that says what a number is still counts
+
+  @unit
+  Scenario: An exception keeps its values in every slice of a long text
+    Given an exception for one email address
+    When a long text holding that address and others is redacted
+    Then the excepted address stays in every slice and the others are redacted
+
+  @unit
+  Scenario: A long text gives other work a turn between its slices
+    Given a server that redacts a text longer than 250,000 characters
+    When other work is waiting
+    Then the other work runs before the whole text is redacted
+    And the result is the same as without a pause
+
+  @unit
+  Scenario: A long Strict text gets the native pass before the analysis service
+    Given the resolved PII level for "web-app" is strict
+    When a trace is ingested whose input is longer than 250,000 characters
+    Then the analysis service receives the text with its pattern-based identifiers masked
+    And they stay masked in the stored input when the service is unavailable
+
   # The Brazilian CPF (individual taxpayer registry) is a native essential
   # identifier, validated by its two check digits so a random eleven-digit number
   # is not mistaken for one. Because the strict level runs the native floor too,
@@ -88,6 +133,109 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input contains a valid CPF and an eleven-digit number with bad check digits
     Then the stored input has the CPF redacted
     And the invalid number is left intact
+
+  # An Indian Aadhaar number is twelve digits, the first 2 to 9, the last a Verhoeff
+  # check digit. Printed in 4-4-4 groups it is redacted on the check digit alone; a
+  # bare twelve-digit run, or any number near the word "Aadhaar", needs that word.
+  @unit
+  Scenario: An Aadhaar number in its printed groups is redacted on its check digit alone
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds "2345 6789 0124" with no context word
+    Then the stored input has the number redacted as an Aadhaar number
+
+  @unit
+  Scenario: A grouped twelve-digit number that fails the Aadhaar check digit is left intact
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds "2345 6789 0125" with no context word
+    Then the stored input still contains the number
+
+  @unit
+  Scenario: A CPF made of one repeated digit is left intact
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds "111.111.111-11"
+    Then the stored input still contains the number
+
+  # National ID and tax numbers of 40 countries with a check digit or a strict structure
+  # (dev/docs/research/national-ids.md) are native essential identifiers, each with its own
+  # marker. One cheap scan finds candidates by their written shape; only a candidate whose
+  # check passes is redacted. Shapes that collide with everyday numbers are left out.
+  @unit
+  Scenario: A national ID number in its written form is redacted with its own marker
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds a valid Spanish DNI and a UK National Insurance number written in groups
+    Then the stored input holds [ES_NIF] and [UK_NINO] in their places
+
+  @unit
+  Scenario: Every national ID document is found in each written form it supports
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds a valid number of each supported document in its usual written form
+    Then each is found as its own entity
+
+  @unit
+  Scenario: A national ID shaped number whose check character fails is left intact
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds each supported document with a wrong check character
+    Then the stored input still contains every number
+
+  @unit
+  Scenario: A national ID number glued to more letters or digits is left intact
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds a valid PESEL inside a longer number, a path or an amount
+    Then the stored input still contains it
+
+  @unit
+  Scenario: Trace ids, phone numbers, dates, amounts and order numbers are not national IDs
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds trace and span ids, a UUID, phone numbers, dates, amounts and order numbers
+    Then the stored input is unchanged
+
+  @unit
+  Scenario: A selection of national ID kinds reads a shared shape as the selected kind
+    Given a custom PII level for "web-app" that selects the Finnish identity code but not the Swedish personnummer
+    When a trace is ingested whose input holds a number that passes both checks in their shared written form
+    Then the stored input holds [FI_PERSONAL_IDENTITY_CODE] in its place
+
+  @unit
+  Scenario: A recent millisecond timestamp is a national ID only beside an ID word
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds a recent millisecond timestamp that passes the Romanian CNP check
+    Then the stored input still contains it
+    And the same number after the word "CNP" is redacted as [RO_CNP]
+
+  @unit
+  Scenario: Strict redacts an Aadhaar number and a CPF with typed markers before the model runs
+    Given the resolved PII level for "web-app" is strict
+    When a trace is ingested whose input holds a valid Aadhaar number, a valid CPF, a card number and a medical licence number
+    Then the native floor writes [IN_AADHAAR], [BR_CPF], [CREDIT_CARD] and [MEDICAL_LICENSE] in their places
+
+  # When a project's policy cannot be read, the analysis service still answers for the
+  # requested level. The check-digit pass needs no policy, so it runs first.
+  @unit
+  Scenario: National IDs are masked even when the project's policy cannot be read
+    Given the privacy policy for "web-app" cannot be read
+    When a strict span, log record or metric point holds a valid Aadhaar number and a valid CPF
+    Then each is masked as [IN_AADHAAR] and [BR_CPF] before the analysis service sees the text
+
+  @unit
+  Scenario: Secrets are masked when the project's policy cannot be read and LangWatch checks the text itself
+    Given the privacy policy for "web-app" cannot be read
+    And no analysis service is used
+    When a span, a log record or a metric point holds a password under its own name and a bearer token
+    Then both are masked, as the platform does by default
+
+  @unit
+  Scenario: Other countries' national IDs are masked when the project's policy cannot be read
+    Given the privacy policy for "web-app" cannot be read
+    When a span holds a valid UK National Insurance number, Canadian SIN and Dutch BSN
+    Then each is masked with its own marker before the analysis service sees the text
+
+  @unit
+  Scenario: The unread-policy pass reads a long value to its end and only on the check digit
+    Given the privacy policy for "web-app" cannot be read
+    When a strict span holds a valid CPF after 260,000 other characters
+    And another holds the word Aadhaar beside a number whose check digit fails
+    Then the CPF is masked as [BR_CPF]
+    And the number that fails its check digit reaches the analysis service unchanged
 
   # The custom level redacts exactly the identifiers a team selects. The
   # pattern-based selections run natively; selections that need the analysis
@@ -350,6 +498,33 @@ Feature: Redacting personal data from traces
     Then only the phone number is replaced by its marker
 
   @unit
+  Scenario: A first-person pronoun the analysis service reads as a person is not redacted
+    Given the analysis service finds "I" or "I'm" or "I've" as a person in an assistant's reply
+    When the reply is redacted at the strict level
+    Then the pronoun stays in the text
+    And a real name found beside it is still replaced by its marker
+
+  @unit
+  Scenario: A first-person pronoun in escaped JSON stays when the model's mask is kept
+    Given the model reads the escaped JSON text {"content":"I'm sorry, Ivan.\nBye"} and finds "I'm" and "Ivan" as persons
+    When the text is redacted at the strict level
+    Then "I'm" stays in the text
+    And "Ivan" is replaced by its marker
+
+  @unit
+  Scenario: The masked text of an evaluated text leaves out a pronoun finding
+    Given the model finds "I" and "Ivan" as persons in "I am Ivan"
+    When the text is evaluated
+    Then the evaluator reports one finding
+    And its masked text is "I am <PERSON>"
+
+  @unit
+  Scenario: A finding that cannot be placed keeps the service's full redaction
+    Given the analysis service returns a finding that falls outside the text
+    When the text is redacted
+    Then the service's own masked text is kept
+
+  @unit
   Scenario: Overlapping findings in a model name are redacted as one span
     Given the analysis service finds two overlapping identifiers in a model name value
     When the value is redacted
@@ -360,6 +535,12 @@ Feature: Redacting personal data from traces
     Given an older analysis service that returns no finding positions for a model name value
     When the value is redacted
     Then the analysis service's own redaction is kept, names included
+
+  @unit
+  Scenario: A model name the analysis service would strip keeps the full redaction
+    Given a model name value that starts or ends with whitespace the analysis service strips, such as a next-line character
+    When the value is redacted
+    Then the analysis service's own redaction is kept, and no character of an identifier is left raw
 
   @unit
   Scenario: The fallback detector also keeps a model name's name findings
@@ -709,6 +890,27 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input is a long opaque token
     Then the stored input is byte-for-byte what was sent
 
+  # Finding an address used to take time that grew with the square of the
+  # value's length: the address pattern was retried from every position of a
+  # long run of letters and digits. One large span (an embedded image, a token
+  # or a hash beside an "@") held a worker for over a minute, and every other
+  # job on it waited. The address is now found in one pass, and it finds the
+  # same addresses the pattern did.
+  #
+  # Bindings: packages/redaction/src/__tests__/essentialPii.emailScan.unit.test.ts
+  @unit
+  Scenario: A large value beside an address marker does not hold up the worker
+    When a trace is ingested whose input is a value of 250,000 characters,
+      one long run of letters and digits with an "@" beside it
+    Then redaction of that value finishes within a second
+
+  @unit
+  Scenario: Every address in packed text is redacted, and look-alikes are left alone
+    When a trace is ingested whose input packs addresses against each other
+      and against text that only looks like an address
+    Then each address is replaced by an address marker
+    And text with no domain ending after its "@" is left as it was
+
   # Phone numbers are the same idea again, counted in digits rather than in
   # characters: text whose longest run of digits is shorter than any phone
   # number is skipped. A trace full of version numbers, token counts and
@@ -728,4 +930,42 @@ Feature: Redacting personal data from traces
   Scenario: Numeric text that is no phone number is left alone
     When a trace is ingested whose input carries version numbers and counts but
       no run of digits long enough to be a phone number
+    Then the stored input is unchanged
+
+  # A number written the national way, with a trunk 0 or local digit groups and
+  # no country code, is not a valid US number, so the default reading misses
+  # it. The floor reads it again in the common regions (Europe, Australia,
+  # India, Brazil). Only a mobile, or a landline written with its area code
+  # and digit groups, counts; a bare run without a leading 0 never does. A
+  # mobile written without a leading 0 or bracketed area code (Spain, Italy,
+  # Portugal, India) also needs a phone word just before it: on real trace text
+  # that shape was mostly product codes, ids and table cells.
+  #
+  # Bindings: packages/redaction/src/__tests__/essentialPii.nationalPhones.unit.test.ts
+
+  @unit
+  Scenario: A phone number written without its country code is redacted
+    When a trace is ingested whose input contains mobile numbers written the
+      national way in the United Kingdom, the Netherlands, Germany, France,
+      Belgium, Spain, Italy, Portugal, Ireland, Austria, Switzerland,
+      Australia, India and Brazil
+    Then every one of them is redacted
+
+  @unit
+  Scenario: A barcode, date, timestamp or order number is not read as a national phone number
+    When a trace is ingested whose input carries barcodes, dates, timestamps,
+      invoice numbers, order numbers and decimals
+    Then the stored input is unchanged
+
+  @unit
+  Scenario: A digit group without a leading zero and no phone word nearby is left alone
+    When a trace is ingested whose input carries a nine or ten digit run in
+      groups, with no leading 0, no area code and no phone word before it
+    Then the stored input is unchanged
+
+  @unit
+  Scenario: A grouped IBAN, a VAT number, a product code or a table cell is not read as a phone number
+    When a trace is ingested whose input carries a grouped IBAN, a VAT number,
+      a code ending in a single check digit, a postal code, a log line and a
+      table of numbers
     Then the stored input is unchanged

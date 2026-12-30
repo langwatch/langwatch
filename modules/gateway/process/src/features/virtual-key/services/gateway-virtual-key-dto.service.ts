@@ -3,6 +3,7 @@ import {
   type VirtualKeyCamelDtoResponse,
   type VirtualKeyWithScopes,
   metadataFromRow,
+  toProviderCredentialDto,
   toWireEnum,
 } from "@langwatch/gateway-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -60,6 +61,7 @@ function baseVk(vk: VirtualKeyWithScopes, facts: TraceDestinationFacts): BaseVk 
     routingPolicyId: vk.routingPolicyId,
     routingMode: vk.routingMode,
     config: vk.config,
+    providerCredential: vk.providerCredential ?? null,
     revision: vk.revision.toString(),
     createdAt: toDate(vk.createdAt).toISOString(),
     updatedAt: toDate(vk.updatedAt).toISOString(),
@@ -137,6 +139,9 @@ export class GatewayVirtualKeyDtoService {
       routing_policy_id: base.routingPolicyId,
       routing_mode: toWireEnum(base.routingMode),
       config: base.config,
+      provider_credential: base.providerCredential
+        ? toProviderCredentialDto(base.providerCredential)
+        : null,
       revision: base.revision,
       created_at: base.createdAt,
       updated_at: base.updatedAt,

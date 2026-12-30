@@ -4,6 +4,8 @@ import { SessionCallbackEvidenceChannel } from "../http.session-callback-evidenc
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+const ISSUER = "https://idp.acme.test";
+
 describe("SessionCallbackEvidenceChannel", () => {
   /** @scenario Simultaneous provider callbacks cannot exchange evidence */
   it("keeps each overlapping request's accepted account to itself", async () => {
@@ -16,7 +18,12 @@ describe("SessionCallbackEvidenceChannel", () => {
       providerAccountId: string;
     }) =>
       channel.runWithScope(async () => {
-        channel.recordAuthenticatedSsoAccount({ providerId, providerAccountId });
+        channel.recordAuthenticatedSsoAccount({
+          providerId,
+          providerAccountId,
+          issuer: ISSUER,
+          email: "sam@acme.com",
+        });
         await tick();
         return channel.findAcceptedAccounts({ providerId });
       });
@@ -38,6 +45,8 @@ describe("SessionCallbackEvidenceChannel", () => {
       channel.recordAuthenticatedSsoAccount({
         providerId: "auth0",
         providerAccountId: "auth0|sam",
+        issuer: ISSUER,
+        email: "sam@acme.com",
       });
 
       expect(channel.findAcceptedAccounts({ providerId: "auth0" })).toEqual([
@@ -52,11 +61,82 @@ describe("SessionCallbackEvidenceChannel", () => {
     });
   });
 
+  /** @scenario "A single sign-on account keeps the issuer the connection verified" */
+  it("answers the verified issuer only for the account the plugin admitted", () => {
+    const channel = SessionCallbackEvidenceChannel.create();
+    return channel.runWithScope(async () => {
+      channel.recordAuthenticatedSsoAccount({
+        providerId: "acme-oidc",
+        providerAccountId: "sam-subject",
+        issuer: ISSUER,
+        email: "sam@acme.com",
+      });
+
+      expect(
+        channel.findSsoAccountIssuers({
+          providerId: "acme-oidc",
+          providerAccountId: "sam-subject",
+        }),
+      ).toEqual([ISSUER]);
+      expect(
+        channel.findSsoAccountIssuers({ providerId: "acme-oidc", providerAccountId: "other" }),
+      ).toEqual([]);
+      expect(
+        channel.findSsoAccountIssuers({ providerId: "google", providerAccountId: "sam-subject" }),
+      ).toEqual([]);
+    });
+  });
+
+  it("answers the session this request minted only for the person it was minted for", () => {
+    const channel = SessionCallbackEvidenceChannel.create();
+    return channel.runWithScope(async () => {
+      expect(channel.findMintedSessionTokens({ userId: "sam" })).toEqual([]);
+
+      channel.recordMintedSession({ userId: "sam", token: "token-1" });
+
+      expect(channel.findMintedSessionTokens({ userId: "sam" })).toEqual(["token-1"]);
+      expect(channel.findMintedSessionTokens({ userId: "mia" })).toEqual([]);
+    });
+  });
+
   it("finds nothing outside a request scope", () => {
     const channel = SessionCallbackEvidenceChannel.create();
-    channel.recordAuthenticatedSsoAccount({ providerId: "auth0", providerAccountId: "auth0|sam" });
+    channel.recordAuthenticatedSsoAccount({
+      providerId: "auth0",
+      providerAccountId: "auth0|sam",
+      issuer: ISSUER,
+      email: "sam@acme.com",
+    });
 
     expect(channel.findAcceptedAccounts({ providerId: "auth0" })).toEqual([]);
+  });
+
+  /** @scenario "An SSO sign-in confirms only the address its provider asserted in that sign-in" */
+  it("answers the address the provider asserted only for the account the plugin admitted", () => {
+    const channel = SessionCallbackEvidenceChannel.create();
+    return channel.runWithScope(async () => {
+      channel.recordAuthenticatedSsoAccount({
+        providerId: "acme-oidc",
+        providerAccountId: "sam-subject",
+        issuer: ISSUER,
+        email: "Sam@acme.com",
+      });
+
+      expect({
+        admitted: channel.findSsoAssertedEmails({
+          providerId: "acme-oidc",
+          providerAccountId: "sam-subject",
+        }),
+        otherSubject: channel.findSsoAssertedEmails({
+          providerId: "acme-oidc",
+          providerAccountId: "someone-else",
+        }),
+        otherProvider: channel.findSsoAssertedEmails({
+          providerId: "google",
+          providerAccountId: "sam-subject",
+        }),
+      }).toEqual({ admitted: ["Sam@acme.com"], otherSubject: [], otherProvider: [] });
+    });
   });
 
   describe("when a deployment Okta or Auth0 callback verified an ID token", () => {

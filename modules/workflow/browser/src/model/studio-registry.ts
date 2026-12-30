@@ -38,7 +38,7 @@ const signature: Signature = {
       identifier: "llm",
       type: "llm",
       value: {
-        model: "openai/gpt-4o",
+        model: "openai/gpt-6-luna",
         temperature: 0,
         max_tokens: 2048,
       },
@@ -111,9 +111,7 @@ const promptingTechniques: PromptingTechnique[] = [
 
 const ALLOWED_EVALUATORS = [
   "langevals/exact_match",
-  "langevals/llm_answer_match",
   "ragas/factual_correctness",
-  "lingua/language_detection",
   "langevals/llm_boolean",
   "langevals/llm_score",
   "langevals/llm_category",
@@ -126,14 +124,10 @@ const ALLOWED_EVALUATORS = [
   "ragas/response_context_recall",
   "ragas/summarization_score",
   "langevals/basic",
-  "azure/prompt_injection",
-  "openai/moderation",
   "presidio/pii_detection",
   "langevals/valid_format",
   "ragas/rubrics_based_scoring",
   "ragas/sql_query_equivalence",
-  "ragas/bleu_score",
-  "ragas/rouge_score",
 ];
 
 const studioEvaluatorFields = (fields: string[], optional = false): Field[] =>

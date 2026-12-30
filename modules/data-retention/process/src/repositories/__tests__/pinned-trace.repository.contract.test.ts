@@ -221,6 +221,31 @@ function contractCases(backend: Backend): void {
       ).resolves.toHaveLength(1);
     });
   });
+
+  describe("when an erasure names traces deleted forever", () => {
+    /** @scenario The erasure job erases the traces' annotations, pins, sent alerts and voice sessions */
+    it("deletes only that project's pins of those traces, and a repeat deletes nothing", async () => {
+      const repository = backend.repository();
+      await repository.create({ projectId: backend.projectId(), traceId: TRACE, source: "manual" });
+      await repository.create({ projectId: backend.projectId(), traceId: "kept", source: "share" });
+      await repository.create({
+        projectId: backend.otherProjectId(),
+        traceId: TRACE,
+        source: "manual",
+      });
+      const input = { projectId: backend.projectId(), traceIds: [TRACE] };
+
+      await expect(repository.eraseTraces(input)).resolves.toBe(1);
+      await expect(repository.eraseTraces(input)).resolves.toBe(0);
+
+      await expect(repository.findAllTraceIds({ projectId: backend.projectId() })).resolves.toEqual(
+        ["kept"],
+      );
+      await expect(
+        repository.findAllTraceIds({ projectId: backend.otherProjectId() }),
+      ).resolves.toEqual([TRACE]);
+    });
+  });
 }
 
 describe("given the memory pinned trace repository", () => {

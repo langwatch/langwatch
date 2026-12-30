@@ -6,6 +6,7 @@ import type * as connectedModule from "./config/connected.ts";
 import { HTTP_METHODS, httpAuthSchema, httpHeaderSchema } from "./config/http.ts";
 import {
   codeAgentConfigSchema,
+  connectorAgentConfigSchema,
   httpAgentConfigSchema,
   signatureAgentConfigSchema,
   voiceAgentConfigSchema,
@@ -33,8 +34,15 @@ export const httpAgentTestInputSchema: HttpAgentTestInputSchema =
 
 export type HttpAgentTestInput = z.infer<typeof httpAgentTestInputSchema>;
 
+const commitMessageSchema = z
+  .string()
+  .max(500)
+  .optional()
+  .describe("What changed, kept on the version this write creates.");
+
 const createAgentRequestBaseSchema = z.object({
   name: z.string().min(1).max(255),
+  commitMessage: commitMessageSchema,
   workflowId: z.string().optional(),
   copiedFromAgentId: z.string().optional(),
 });
@@ -70,6 +78,11 @@ const createAgentRequestVariants = [
     ...createAgentRequestBaseSchema.shape,
     type: z.literal("voice"),
     config: voiceAgentConfigSchema,
+  }),
+  z.object({
+    ...createAgentRequestBaseSchema.shape,
+    type: z.literal("connector"),
+    config: connectorAgentConfigSchema,
   }),
 ] as const;
 
@@ -111,6 +124,10 @@ const createAgentCommandSchemaDefinition = z.discriminatedUnion("type", [
     ...createAgentCommandBaseSchema.shape,
     ...createAgentRequestVariants[5].shape,
   }),
+  z.object({
+    ...createAgentCommandBaseSchema.shape,
+    ...createAgentRequestVariants[6].shape,
+  }),
 ]);
 export interface CreateAgentCommandSchema extends Named<
   typeof createAgentCommandSchemaDefinition
@@ -120,9 +137,12 @@ export const createAgentCommandSchema: CreateAgentCommandSchema =
 
 const updateAgentRequestSchemaDefinition = z.object({
   name: z.string().min(1).max(255).optional(),
-  type: z.enum(["signature", "code", "workflow", "http", "connected", "voice"]).optional(),
+  type: z
+    .enum(["signature", "code", "workflow", "http", "connected", "voice", "connector"])
+    .optional(),
   config: z.record(z.string(), z.unknown()).optional(),
   workflowId: z.string().nullable().optional(),
+  commitMessage: commitMessageSchema,
 });
 export interface UpdateAgentRequestSchema extends Named<
   typeof updateAgentRequestSchemaDefinition

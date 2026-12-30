@@ -6,15 +6,32 @@ import {
 } from "../errors.ts";
 import type { RestCaller, RestIdentity } from "../hosting/api-door.ts";
 
+/** The shortest previous token admitted during a rotation. */
+export const MIN_PREVIOUS_TOKEN_LENGTH = 32;
+
 export class BearerIdentity implements RestIdentity {
   readonly #name: string;
   readonly #token: string | undefined;
-  private constructor(name: string, token: string | undefined) {
+  readonly #previousToken: string | undefined;
+  private constructor(name: string, token: string | undefined, previousToken: string | undefined) {
     this.#name = name;
     this.#token = token;
+    this.#previousToken = previousToken;
   }
-  static create(options: { name: string; token: string | undefined }): BearerIdentity {
-    return new BearerIdentity(options.name, options.token);
+  /**
+   * `previousToken` is also admitted while the secret rotates; unset, blank or shorter than
+   * {@link MIN_PREVIOUS_TOKEN_LENGTH} (a placeholder such as "unset") admits `token` only.
+   */
+  static create(options: {
+    name: string;
+    token: string | undefined;
+    previousToken?: string | undefined;
+  }): BearerIdentity {
+    const previous =
+      (options.previousToken?.trim().length ?? 0) >= MIN_PREVIOUS_TOKEN_LENGTH
+        ? options.previousToken
+        : undefined;
+    return new BearerIdentity(options.name, options.token, previous);
   }
   authenticate(): never {
     throw new SurfaceUnverifiedError(this.#name);
@@ -26,13 +43,7 @@ export class BearerIdentity implements RestIdentity {
 
     const token = bearerTokenOf(request.headers.get("authorization"));
 
-    if (
-      token === null ||
-      !isInternalSecretValid({
-        authorizationHeader: `Bearer ${token}`,
-        expected: this.#token.trim(),
-      })
-    )
+    if (token === null || !this.#matchesAnyToken({ token, current: this.#token }))
       throw new SurfaceUnverifiedError(this.#name);
 
     return {
@@ -40,6 +51,19 @@ export class BearerIdentity implements RestIdentity {
       scope: null,
       internal: { type: "internalSecret", secretName: this.#name },
     };
+  }
+  /** Every candidate is compared, so the timing does not tell which one matched. */
+  #matchesAnyToken({ token, current }: { token: string; current: string }): boolean {
+    const candidates = this.#previousToken ? [current, this.#previousToken] : [current];
+    let matched = false;
+    for (const candidate of candidates) {
+      const equal = isInternalSecretValid({
+        authorizationHeader: `Bearer ${token}`,
+        expected: candidate.trim(),
+      });
+      matched = matched || equal;
+    }
+    return matched;
   }
 }
 

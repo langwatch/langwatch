@@ -20,6 +20,7 @@ import { writeGatewayDebitsSchema } from "../eventing/gateway-debit.intent.ts";
 import type { ConfirmSpendCommandData } from "../eventing/gateway-spend-commands.process.ts";
 import { GatewayBudgetChangeDedupeService } from "../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import type { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
+import { GatewayBudgetUnreportedSessionsService } from "../features/budget/services/gateway-budget-unreported-sessions.service.ts";
 import { GatewayRealtimeSessionMeteringService } from "../features/realtime-session/services/gateway-realtime-session-metering.service.ts";
 import {
   GatewayRealtimeSessionReconciliationService,
@@ -33,6 +34,7 @@ import {
   type GatewayRealtimeSessionCollaborators,
 } from "../features/realtime-session/services/gateway-realtime-session.service.ts";
 import type { GatewaySpanIngestion } from "../features/realtime-session/services/gateway-realtime-settlement-span.service.ts";
+import { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import {
@@ -47,6 +49,7 @@ import { PrismaGatewayRealtimeSessionRepository } from "../repositories/prisma/p
 import { EMPTY_SPEND_USAGE } from "../rules/gateway-spend-projection.rules.ts";
 import { GatewayElevenLabsCredentialService } from "../services/gateway-elevenlabs-credential.service.ts";
 import type { GatewayService } from "../services/gateway.service.ts";
+import { ErasedTraces } from "./support/erased-traces.fixture.ts";
 import { PrismaGatewayAdapter } from "./support/postgres.gateway-service.ts";
 import { organizationApiOver } from "./support/prisma-organization-api.ts";
 
@@ -98,6 +101,7 @@ const collaborators: GatewayRealtimeSessionCollaborators = {
   }),
   spendRating: ModelCatalogGatewaySpendRatingService.create(),
   spendConfirmation: new RecordingSpendConfirmation(),
+  erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
   spanIngestion: new RecordingSpanIngestion(),
 };
 
@@ -414,6 +418,148 @@ describe.skipIf(!databaseUrl)("given a virtual key that brokers realtime voice s
     // there is no trace to write it into.
     expect(sentConfirmations).toHaveLength(1);
     expect(ingestedSpans).toHaveLength(0);
+  });
+
+  /** @scenario "A session whose trace was erased before it settled still bills" */
+  it("bills an erased open session's report against the project and keeps its tombstone", async () => {
+    const vk = await keyWithCap(`vk-erased-${nanoid(6)}`, null);
+    const sessionId = `er-${nanoid(6)}`;
+    const traceId = `trace-${nanoid(10)}`;
+    await realtimeSessions.reserveRealtimeSession(reservation(vk, sessionId, traceId));
+    await prisma.gatewayRealtimeSession.update({
+      where: { id: sessionId },
+      data: { endUserId: `end-user-${suffix}` },
+    });
+
+    await collaborators.sessions.eraseTraces({ projectId: PROJECT_ID, traceIds: [traceId] });
+
+    const erased = await prisma.gatewayRealtimeSession.findUniqueOrThrow({
+      where: { id: sessionId },
+    });
+    expect(erased).toMatchObject({
+      status: "OPEN",
+      traceId: null,
+      erasurePending: true,
+      virtualKeyId: vk,
+    });
+
+    await realtimeSessions.closeAndConfirmRealtimeSession({
+      session: toSessionRecord(erased),
+      usage: { audio_ms: 4000 },
+      durationMs: 4000,
+      reason: "post-call report",
+      collaborators,
+    });
+
+    expect(sentConfirmations).toHaveLength(1);
+    expect(sentConfirmations[0]).toMatchObject({
+      gateway_request_id: sessionId,
+      tenantId: PROJECT_ID,
+      usage: expect.objectContaining({ audio_ms: 4000 }),
+    });
+    expect(sentConfirmations[0]!.cost_nano_usd).toBeGreaterThan(0);
+    expect(ingestedSpans).toHaveLength(0);
+    await expect(
+      prisma.gatewayRealtimeSession.findUniqueOrThrow({ where: { id: sessionId } }),
+    ).resolves.toMatchObject({ status: "CLOSED", erasurePending: true, endUserId: null });
+  });
+
+  /** @scenario "A late report for an expired session whose trace was erased still bills" */
+  it("bills a late report for an expired session whose trace was erased", async () => {
+    const vk = await keyWithCap(`vk-erased-late-${nanoid(6)}`, null);
+    const sessionId = `el-${nanoid(6)}`;
+    const traceId = `trace-${nanoid(10)}`;
+    await realtimeSessions.reserveRealtimeSession(reservation(vk, sessionId, traceId));
+    await realtimeSessions.releaseRealtimeSession({
+      sessionId,
+      projectId: PROJECT_ID,
+      status: "EXPIRED",
+      reason: "no vendor report arrived within the longest possible call",
+      collaborators,
+    });
+
+    await collaborators.sessions.eraseTraces({ projectId: PROJECT_ID, traceIds: [traceId] });
+
+    const late = await realtimeSessions.findMatchingRealtimeSession({
+      vendor: "elevenlabs",
+      organizationId: ORG_ID,
+      modelProviderId: PROVIDER_ID,
+      echoedSessionId: sessionId,
+      collaborators,
+    });
+    expect(late).toMatchObject({ id: sessionId, status: "EXPIRED", traceId: null });
+
+    await realtimeSessions.closeAndConfirmRealtimeSession({
+      session: late!,
+      usage: { audio_ms: 5000 },
+      durationMs: 5000,
+      reason: "post-call report",
+      collaborators,
+    });
+
+    expect(sentConfirmations).toHaveLength(1);
+    expect(sentConfirmations[0]).toMatchObject({
+      gateway_request_id: sessionId,
+      tenantId: PROJECT_ID,
+      usage: expect.objectContaining({ audio_ms: 5000 }),
+    });
+    expect(ingestedSpans).toHaveLength(0);
+    await expect(
+      prisma.gatewayRealtimeSession.findUniqueOrThrow({ where: { id: sessionId } }),
+    ).resolves.toMatchObject({ status: "CLOSED", erasurePending: true });
+  });
+
+  /** @scenario "A resent webhook for an erased closed session changes nothing" */
+  it("matches a resent report to the erased closed session's tombstone and closes nothing else", async () => {
+    const vk = await keyWithCap(`vk-erased-resent-${nanoid(6)}`, null);
+    const erasedId = `rs-${nanoid(6)}`;
+    const otherId = `ro-${nanoid(6)}`;
+    const conversationId = `conv-${nanoid(8)}`;
+    const traceId = `trace-${nanoid(10)}`;
+    await realtimeSessions.reserveRealtimeSession(reservation(vk, erasedId, traceId));
+    await collaborators.sessions.correlate({
+      sessionId: erasedId,
+      projectId: PROJECT_ID,
+      vendorConversationId: conversationId,
+    });
+    const minted = await prisma.gatewayRealtimeSession.findUniqueOrThrow({
+      where: { id: erasedId },
+    });
+    await realtimeSessions.closeAndConfirmRealtimeSession({
+      session: toSessionRecord(minted),
+      usage: { audio_ms: 3000 },
+      durationMs: 3000,
+      reason: "post-call report",
+      collaborators,
+    });
+    await collaborators.sessions.eraseTraces({ projectId: PROJECT_ID, traceIds: [traceId] });
+    await realtimeSessions.reserveRealtimeSession(reservation(vk, otherId));
+    sentConfirmations.length = 0;
+    ingestedSpans.length = 0;
+
+    const resent = await realtimeSessions.findMatchingRealtimeSession({
+      vendor: "elevenlabs",
+      organizationId: ORG_ID,
+      modelProviderId: PROVIDER_ID,
+      vendorConversationId: conversationId,
+      collaborators,
+    });
+    expect(resent).toMatchObject({ id: erasedId, status: "CLOSED", traceId: null });
+    const outcome = await realtimeSessions.closeAndConfirmRealtimeSession({
+      session: resent!,
+      usage: { audio_ms: 3000 },
+      durationMs: 3000,
+      reason: "post-call report, resent",
+      collaborators,
+    });
+
+    expect(outcome.closed).toBe(false);
+    expect(ingestedSpans).toHaveLength(0);
+    // The resend confirms under the same request id, which the spend pipeline collapses.
+    expect(sentConfirmations.map((sent) => sent.gateway_request_id)).toEqual([erasedId]);
+    await expect(
+      prisma.gatewayRealtimeSession.findUniqueOrThrow({ where: { id: otherId } }),
+    ).resolves.toMatchObject({ status: "OPEN" });
   });
 
   /** @scenario "A mint past the cap is refused and books nothing" */
@@ -757,6 +903,7 @@ const meteredCollaborators: GatewayRealtimeSessionCollaborators = {
   }),
   spendRating: rating,
   spendConfirmation: new DebitingSpendConfirmation(),
+  erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
   spanIngestion: new MeteredSpanIngestion(),
   attribution: {
     findSessionAttribution: async ({ virtualKeyId, projectId }) => {
@@ -769,11 +916,13 @@ const meteredCollaborators: GatewayRealtimeSessionCollaborators = {
   },
   budgets: {
     checkBudget: (input) => budgetService.checkBudget(input),
+    resolveApplicableBudgets: (input) => budgetService.resolveApplicableBudgets(input),
+    findBucketBoundaries: (input) => budgetService.findBucketBoundaries(input),
   },
 };
 
 /** A project, a key on it, a 5 USD blocking budget on the key and a 50 USD one on the project. */
-async function budgetedChain(options: { endUserId?: string } = {}) {
+async function budgetedChain(options: { endUserId?: string; model?: string } = {}) {
   const tag = nanoid(6);
   const projectId = `project-rtm-${tag}`;
   const virtualKeyId = `vk-rtm-${tag}`;
@@ -842,7 +991,7 @@ async function budgetedChain(options: { endUserId?: string } = {}) {
     virtualKeyId,
     modelProviderId: PROVIDER_ID,
     vendor: "openai",
-    model: REALTIME_MODEL,
+    model: options.model ?? REALTIME_MODEL,
     traceId,
     kind: "realtime",
     metering: "client",
@@ -850,7 +999,27 @@ async function budgetedChain(options: { endUserId?: string } = {}) {
     collaborators: meteredCollaborators,
   });
 
-  const report = (input: { usage?: Partial<SpendUsage>; reportKey?: string; final?: boolean }) =>
+  /** Books another session of the client's own on the same key. */
+  const mint = (id: string, endUserId?: string) =>
+    realtimeSessions.reserveRealtimeSession({
+      sessionId: id,
+      endUserId,
+      projectId,
+      organizationId: METERED_ORG_ID,
+      virtualKeyId,
+      modelProviderId: PROVIDER_ID,
+      vendor: "openai",
+      model: REALTIME_MODEL,
+      kind: "realtime",
+      metering: "client",
+      collaborators: meteredCollaborators,
+    });
+  const report = (input: {
+    usage?: Partial<SpendUsage>;
+    reportKey?: string;
+    final?: boolean;
+    sessionId?: string;
+  }) =>
     metering.reportRealtimeSessionUsage({
       sessionId,
       projectId,
@@ -917,6 +1086,7 @@ async function budgetedChain(options: { endUserId?: string } = {}) {
     projectBudgetId,
     sessionId,
     traceId,
+    mint,
     report,
     ledger,
     nextRequest,
@@ -965,7 +1135,11 @@ describe.skipIf(!databaseUrl || !chUrl)(
         database: prisma,
         organizations: organizationApiOver(prisma),
         projects: createApiFixture<ProjectApi>(
-          { listIdsByOrganization: async () => [...meteredProjectIds] },
+          {
+            listIdsByOrganization: async () => [...meteredProjectIds],
+            listNamesByIds: async () => [],
+            listTraceDestinations: async () => [],
+          },
           "MeteredSuiteProjects",
         ),
         evaluators: {} as never,
@@ -1053,6 +1227,30 @@ describe.skipIf(!databaseUrl || !chUrl)(
         expect((await chain.ledger(chain.keyBudgetId)).spentNanoUsd).toBe(USD);
         expect((await chain.ledger(chain.projectBudgetId)).spentNanoUsd).toBe(USD);
         expect((await chain.session()).reportCount).toBe(1);
+      });
+    });
+
+    describe("when an Azure session's reports take the key's budget to its limit", () => {
+      /** @scenario "An Azure session's reports count against the key's budget" */
+      it("debits Azure's price, flags the budget and blocks the key's next request", async () => {
+        const chain = await budgetedChain({ model: "azure/gpt-realtime-2.1" });
+
+        const under = await chain.report({
+          reportKey: "resp_1",
+          usage: { output_audio_tokens: 25_000 },
+        });
+        const breaching = await chain.report({
+          reportKey: "resp_2",
+          usage: { output_audio_tokens: 50_000 },
+        });
+
+        // 70.40 USD per million output audio tokens: 1.76, then 5.28 of the 5 USD budget.
+        expect(under).toMatchObject({ costNanoUsd: 1_760_000_000, budget: { exceeded: false } });
+        expect(breaching).toMatchObject({
+          sessionCostNanoUsd: 5_280_000_000,
+          budget: { exceeded: true, scope: "virtual_key", budgetId: chain.keyBudgetId },
+        });
+        expect((await chain.nextRequest()).decision).toBe("hard_block");
       });
     });
 
@@ -1176,33 +1374,156 @@ describe.skipIf(!databaseUrl || !chUrl)(
     });
 
     describe("when a realtime session never reported and outlived the open window", () => {
-      /** @scenario "An unreported realtime session settles at the estimate" */
-      it("confirms the estimate as its one report, debits it and closes", async () => {
+      /** @scenario "An unreported realtime session closes with its cost unknown" */
+      it("confirms nothing, debits nothing and closes", async () => {
         const chain = await budgetedChain();
         await chain.ageSessionPastTheWindow();
 
         const tick = await reconciler().poll();
 
-        // Ten minutes assumed: 6000 input audio tokens and 6000 output audio tokens.
-        const estimate = rating.rate({
-          model: REALTIME_MODEL,
-          usage: { ...EMPTY_SPEND_USAGE, input_audio_tokens: 6000, output_audio_tokens: 6000 },
-        }).costNanoUsd;
-        expect(estimate).toBeGreaterThan(0);
-        expect(tick.estimated).toBeGreaterThanOrEqual(1);
+        expect(tick.unreported).toBeGreaterThanOrEqual(1);
         const stored = await chain.session();
         expect(stored.status).toBe("CLOSED");
-        expect(stored.closeReason).toBe("estimated: no usage report arrived");
-        expect(stored.reportCount).toBe(1);
-        expect(Number(stored.reportedCostNanoUsd)).toBe(estimate);
-        expect(await chain.ledger(chain.keyBudgetId)).toEqual({
-          debits: [`${chain.sessionId}.estimate`],
-          spentNanoUsd: estimate,
+        expect(stored.closeReason).toBe("cost unknown: no usage report arrived");
+        expect(stored.reportCount).toBe(0);
+        expect(chain.confirmations()).toHaveLength(0);
+        const untouched = { debits: [], spentNanoUsd: 0 };
+        expect(await chain.ledger(chain.keyBudgetId)).toEqual(untouched);
+        expect(await chain.ledger(chain.projectBudgetId)).toEqual(untouched);
+      });
+
+      /** @scenario "A late report replaces the unknown cost of a session" */
+      it("debits a report that arrives afterwards and confirms the session's own record", async () => {
+        const chain = await budgetedChain();
+        await chain.ageSessionPastTheWindow();
+        await reconciler().poll();
+
+        const late = await chain.report({ reportKey: "resp_1", usage: usd(1) });
+
+        expect(late).toMatchObject({ status: "recorded", costNanoUsd: USD });
+        const debited = { debits: [`${chain.sessionId}.resp_1`], spentNanoUsd: USD };
+        expect(await chain.ledger(chain.keyBudgetId)).toEqual(debited);
+        expect(await chain.ledger(chain.projectBudgetId)).toEqual(debited);
+        expect(chain.confirmations().at(-1)).toMatchObject({
+          gateway_request_id: chain.sessionId,
+          cost_nano_usd: 0,
         });
-        expect(await chain.ledger(chain.projectBudgetId)).toEqual({
-          debits: [`${chain.sessionId}.estimate`],
-          spentNanoUsd: estimate,
+        const stored = await chain.session();
+        expect(stored.closeReason).toBe("usage reported after the session closed");
+        expect(Number(stored.reportedCostNanoUsd)).toBe(USD);
+      });
+    });
+
+    describe("when the key's sessions go unreported", () => {
+      /** @scenario "A reservation warns from the twentieth unreported session" */
+      it("warns from the twentieth and keeps booking", async () => {
+        const chain = await budgetedChain();
+        // Half of them stay open and half close without usage: both count.
+        for (let index = 2; index <= 19; index += 1) {
+          const id = `${chain.sessionId}-${index}`;
+          expect(await chain.mint(id)).toEqual({ ok: true });
+          if (index % 2 === 0) await chain.report({ sessionId: id, final: true });
+        }
+
+        for (let index = 20; index <= 27; index += 1) {
+          expect(await chain.mint(`${chain.sessionId}-${index}`)).toEqual({
+            ok: true,
+            unreported: { count: index },
+          });
+        }
+      });
+
+      /** @scenario "A usage report takes its session out of the count" */
+      it("counts one less after a report, late or not, and the same after a bare close", async () => {
+        const chain = await budgetedChain();
+        for (let index = 2; index <= 25; index += 1) {
+          await chain.mint(`${chain.sessionId}-${index}`);
+        }
+        const countAfterMint = async (id: string) => {
+          const booked = await chain.mint(`${chain.sessionId}-${id}`);
+          return booked.ok ? booked.unreported?.count : booked;
+        };
+        await chain.report({ final: true });
+        expect(await countAfterMint("a")).toBe(26);
+
+        await chain.report({ reportKey: "resp_1", usage: { output_audio_tokens: 10 } });
+        expect(await countAfterMint("b")).toBe(26);
+
+        await chain.report({
+          sessionId: `${chain.sessionId}-2`,
+          reportKey: "resp_1",
+          usage: { output_audio_tokens: 10 },
         });
+        expect(await countAfterMint("c")).toBe(26);
+      });
+
+      /** @scenario "Resetting one end user's spend starts their count again" */
+      it("reads the stored reset of one end user, and leaves the other's count", async () => {
+        const chain = await budgetedChain();
+        // Only the per-end-user budget counts here: the chain's own would count the whole key.
+        await prisma.gatewayBudget.updateMany({
+          where: { id: { in: [chain.keyBudgetId, chain.projectBudgetId] } },
+          data: { archivedAt: toDate(nowInstant()) },
+        });
+        const budgetId = await chain.perEndUserBudget({ limitUsd: "5" });
+        for (let index = 1; index <= 25; index += 1) {
+          await chain.mint(`${chain.sessionId}-alice-${index}`, "alice");
+          await chain.mint(`${chain.sessionId}-bob-${index}`, "bob");
+        }
+
+        await budgetService.reset({
+          id: budgetId,
+          organizationId: METERED_ORG_ID,
+          actorUserId: METERED_USER_ID,
+          endUserId: "alice",
+        });
+
+        expect(await chain.mint(`${chain.sessionId}-alice-next`, "alice")).toEqual({ ok: true });
+        expect(await chain.mint(`${chain.sessionId}-bob-next`, "bob")).toEqual({
+          ok: true,
+          unreported: { count: 26 },
+        });
+      });
+
+      it("still counts the sessions of a key that is disabled since", async () => {
+        const chain = await budgetedChain();
+        const { virtualKeyId } = await chain.session();
+        await prisma.virtualKey.update({
+          where: { id: virtualKeyId },
+          data: { status: "DISABLED" },
+        });
+
+        const inScope = await budgetService.listKeyIdsInScope({
+          organizationId: METERED_ORG_ID,
+          scope: { scopeType: "ORGANIZATION", scopeId: METERED_ORG_ID },
+        });
+
+        expect(inScope).toContain(virtualKeyId);
+      });
+
+      it("counts them for the budgets whose scope they are in", async () => {
+        const chain = await budgetedChain();
+        await chain.mint(`${chain.sessionId}-named`, "alice");
+        await chain.report({ reportKey: "resp_1", usage: { output_audio_tokens: 10 } });
+        await chain.mint(`${chain.sessionId}-anonymous`);
+        const perEndUserId = await chain.perEndUserBudget({ limitUsd: "5" });
+        // The per-end-user budget is the newest: the sessions above predate it.
+        await chain.mint(`${chain.sessionId}-later`, "bob");
+        const unreported = GatewayBudgetUnreportedSessionsService.create({
+          sessions: meteredCollaborators.sessions,
+          scopes: budgetService,
+        });
+        const countFor = async (budgetId: string) => {
+          const detail = await budgetService.findDetailById({
+            id: budgetId,
+            organizationId: METERED_ORG_ID,
+          });
+          return (await unreported.findForBudget({ budget: detail!.budget }))?.count;
+        };
+
+        expect(await countFor(chain.keyBudgetId)).toBe(3);
+        expect(await countFor(chain.projectBudgetId)).toBe(3);
+        expect(await countFor(perEndUserId)).toBe(1);
       });
     });
 

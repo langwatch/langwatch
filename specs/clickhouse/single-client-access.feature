@@ -113,6 +113,65 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
     When the statements are issued
     Then no more statements run at once than the whole budget allows
 
+  # An async insert that waits for the server's flush holds its slot the whole
+  # flush while the server does nothing for it. Writers that insert a row at a
+  # time then spend slots at the rate rows arrive, so a burst fills the insert
+  # lane and sheds rows while ClickHouse has CPU and memory to spare. The
+  # server merges those rows into one flush anyway, so the client carries the
+  # rows that wait for a slot together in one statement: the slots a burst
+  # needs follow the tables being written, not the rows. Only inserts of one
+  # route (tenant, organisation, tenant set) share, and only those that turn
+  # async deduplication off explicitly: a deduplicated insert is known by its
+  # own data, which a shared statement would change.
+  @unit
+  Scenario: async inserts waiting for a slot go as one statement
+    Given the insert lane has used every slot it may hold
+    When several async inserts of one route and table with the same settings are issued
+    Then one statement carries all their rows once a slot frees
+    And every caller learns the statement's outcome
+
+  @unit
+  Scenario: an async insert with a slot free goes at once, alone
+    Given the insert lane has a free slot
+    When async inserts are issued in the same tick
+    Then each starts at once with its own rows
+
+  @unit
+  Scenario: only inserts that can share a statement share one
+    Given the insert lane has used every slot it may hold
+    When inserts are issued for different routes or tables, with different settings, with deduplication left on or tokened, or without waiting for the flush
+    Then each that cannot share a statement goes in its own
+
+  @unit
+  Scenario: a coalesced statement never exceeds its row cap
+    Given the insert lane has used every slot it may hold
+    When more rows wait for one table than one statement may carry
+    Then they go in as many statements as the cap requires
+    And an insert larger than the cap goes in a statement of its own
+
+  @unit
+  Scenario: a refused coalesced statement refuses and counts every caller
+    Given async inserts are waiting together for a slot that never frees
+    When the wait bound elapses
+    Then every caller is refused as overloaded
+    And each caller counts as one shed statement
+
+  # No failure proves the batch unwritten: another client's bad row in the
+  # server's async buffer fails every entry flushed with it, after the others
+  # were written, and nothing deduplicates a resend, so the rows would land twice.
+  @unit
+  Scenario: a failed coalesced statement is never resent
+    Given async inserts went together as one statement
+    When the statement fails, even as unparsable rows
+    Then every caller sees that failure
+    And no caller's rows are sent again
+
+  @unit
+  Scenario: coalesced inserts keep to the insert lane
+    Given async inserts are waiting together for a slot
+    Then reads still start at once
+    And a saturated read lane does not delay them
+
   # Sizing the bound is where this went wrong in practice. The budget was read
   # as one server's allowance and then divided across the whole fleet, but the
   # cluster runs several nodes and the fleet's statements spread over all of
@@ -130,6 +189,16 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
       When the platform sizes each process's bound
       Then the budget it divides is the whole cluster's capacity, not one node's
       And a fleet of the same size is allowed a proportionally larger bound
+
+    @integration
+    Scenario: The Helm chart sizes the bound from the bundled ClickHouse's own limit
+      Given a Helm install whose ClickHouse the chart runs, with no concurrent-query limit set
+      When the chart tells the app and the workers the cluster's concurrent-query budget
+      Then the budget is the limit the ClickHouse image derives from its CPU, 25 queries a core and at most 200
+      And a limit the operator sets for that ClickHouse is the budget instead
+      # Telling the clients 300 against a server that admits 50 sized every pool for six
+      # times the capacity: a burst of traces turned into thousands of "Too many
+      # simultaneous queries" refusals and retries.
 
     @unit
     Scenario: A single-node cluster is sized exactly as before
@@ -261,6 +330,64 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
       When a repository streams the read
       Then the batches before the failure arrive
       And the stream then fails with the server's code
+
+  # ClickHouse cancels a query whose HTTP client went away only for a read-only query, and a POST
+  # is read-only only under readonly 1 or 2. ADR-197.
+  Rule: A read the app abandons stops on the server
+
+    @unit
+    Scenario: A routed read is sent read-only, so the server cancels it when the app leaves
+      Given a repository reads through the routed client, whole or streamed
+      When the read is sent
+      Then it carries readonly=2 and cancel_http_readonly_queries_on_client_close=1
+      And the read's own settings and parameters still apply
+
+    @unit
+    Scenario: A read cannot change its read-only mode
+      Given a read that sets readonly itself
+      When the read is sent
+      Then readonly=0 is replaced by readonly=2
+
+    @unit
+    Scenario: Commands and inserts are not sent read-only
+      Given a command or an insert through the routed client
+      When it is sent
+      Then it carries only its own settings
+
+    @integration
+    Scenario: A read the app abandons stops running on the server
+      Given a routed read that runs for minutes on the server
+      When the client's request timeout fires, or the caller aborts it
+      Then the server no longer runs it
+      And the same read sent without the read-only settings keeps running
+
+    @integration
+    Scenario: A timed-out read is not retried in place and leaves nothing running on the server
+      Given a routed read that outlasts the request timeout
+      When it times out under a retry policy that allows three attempts
+      Then the server runs that query once
+      And it is not still running after the read fails
+
+    # A readonly=1 user refuses every setting change, so no routed client may connect as one; the
+    # vendor client's own defaults already fail there. ADR-197.
+    @unit
+    Scenario: A read the server refuses for readonly fails and is not resent
+      Given the server refuses a read with READONLY (164)
+      When a repository runs the read
+      Then the read fails with the server's error
+      And the read is not sent again without the read-only settings
+      And the next read still carries readonly=2 and cancel_http_readonly_queries_on_client_close=1
+
+  # Text cut in the middle of an emoji holds half of a character pair. ClickHouse refuses the
+  # whole insert for it, and an async insert that does not wait never tells its caller. Its
+  # setting that keeps a bad escape still breaks the row when an escaped quote follows the half.
+  @unit
+  Scenario: Every routed insert replaces half of a character pair
+    Given rows whose text or keys, at any depth, hold half of a character pair
+    When the client inserts them into any table
+    Then each half is sent as the replacement character
+    And whole emoji and every other value are sent unchanged
+    And rows that hold no half are sent as they are, not copied
 
   @unit
   Scenario: ClickHouse is reached through a repository, from the application object

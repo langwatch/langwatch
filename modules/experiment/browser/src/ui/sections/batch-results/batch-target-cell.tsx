@@ -18,19 +18,26 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { LuCheck, LuCopy, LuListTree } from "react-icons/lu";
 
+import { useHoverReveal } from "../../../behavior/batch-evaluation-results/use-hover-reveal.ts";
+import { type RowCost, rowCostOf } from "../../../model/batch-evaluation-results.row-cost.ts";
 import {
   COLLAPSED_CELL_HEIGHT_PX,
+  collapsedPreviewOf,
   DEFAULT_ROW_HEIGHT,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
 import { formatTargetOutput } from "../../../model/format-target-output.ts";
+import { isRatableCell } from "../../../model/result-feedback.ts";
 import { EvaluatorResultCell } from "../../elements/evaluator/evaluator-result-cell.tsx";
+import { useEscapeHold } from "../../elements/result-feedback/use-escape-hold.ts";
 import type { BatchEvaluatorResult, BatchTargetOutput } from "../batch-evaluation-results.types.ts";
 import {
   type BatchCellFailure,
   type DescribeBatchCellFailure,
+  expandedPositionOf,
   formatLatency,
   type RenderBatchEvaluatorResult,
+  type RenderResultFeedback,
   type RenderTracePeek,
   useEscapeKey,
 } from "./presentation.tsx";
@@ -56,6 +63,9 @@ type BatchTargetCellProps = {
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
   onOpenTrace?: (traceId: string) => void;
+  /** The run row this cell sits in, which people's verdicts are keyed on. */
+  rowIndex?: number;
+  renderFeedback?: RenderResultFeedback;
 };
 
 /** A single cost/latency readout in the action bar — same tooltip + text shell either way. */
@@ -91,20 +101,7 @@ const cellFailureOf = ({
   return error ? { title: error, description: "", raw: error } : null;
 };
 
-/**
- * Where the expanded overlay opens: over this value's own position (a diff-mode td holds
- * several values), at least the td's width, and pulled left rather than past the viewport.
- */
-const expandedPositionOf = (cell: HTMLDivElement) => {
-  const rect = cell.getBoundingClientRect();
-  const tdWidth = cell.closest("td")?.getBoundingClientRect().width ?? rect.width;
-  const width = Math.max(rect.width, tdWidth) + 24;
-  const safetyMargin = 32;
-  const maxLeft = window.innerWidth - width - safetyMargin;
-  return { top: rect.top, left: Math.min(rect.left - 12, maxLeft), width };
-};
-
-const useExpandedCell = () => {
+const useExpandedCell = ({ isEscapeHeld }: { isEscapeHeld: boolean }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const cellRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 0 });
@@ -113,7 +110,7 @@ const useExpandedCell = () => {
     setIsExpanded(true);
   }, []);
   const close = useCallback(() => setIsExpanded(false), []);
-  useEscapeKey({ enabled: isExpanded, onEscape: close });
+  useEscapeKey({ enabled: isExpanded && !isEscapeHeld, onEscape: close });
   return { cellRef, isExpanded, position, expand, close };
 };
 
@@ -212,8 +209,8 @@ const CollapsedOutput = ({
   rowHeight: RowHeight;
   onExpand: () => void;
 }) => {
-  const isTruncated = output.length > MAX_DISPLAY_CHARS;
-  const isLikelyOverflowing = isTextLikelyOverflowing(output);
+  const { preview, isCut } = collapsedPreviewOf({ text: output, rowHeight });
+  const isLikelyOverflowing = isCut || isTextLikelyOverflowing(output);
   return (
     <Box position="relative">
       <Box
@@ -223,7 +220,7 @@ const CollapsedOutput = ({
         cursor={isLikelyOverflowing ? "pointer" : undefined}
         onClick={isLikelyOverflowing ? onExpand : undefined}
       >
-        <OutputText text={output.slice(0, MAX_DISPLAY_CHARS)} isTruncated={isTruncated} />
+        <OutputText text={preview} isTruncated={false} />
       </Box>
       {isLikelyOverflowing && (
         <Box
@@ -306,19 +303,24 @@ const EvaluatorChip = ({
   );
 };
 
+const NO_RESULTS: BatchEvaluatorResult[] = [];
+
 const EvaluatorChips = ({
   results,
   suppressedEvaluatorIds,
   renderEvaluatorResult,
+  feedback,
 }: {
+  /** People's thumbs and comments, beside the evaluators' verdicts. */
+  feedback?: ReactNode;
   results: BatchEvaluatorResult[];
   suppressedEvaluatorIds?: Set<string>;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
 }) => {
   const visibleResults = results.filter((r) => !suppressedEvaluatorIds?.has(r.evaluatorId));
-  if (visibleResults.length === 0) return null;
+  if (visibleResults.length === 0 && !feedback) return null;
   return (
-    <HStack flexWrap="wrap" gap={1.5}>
+    <HStack flexWrap="wrap" gap={1.5} _empty={{ display: "none" }}>
       {visibleResults.map((result) => (
         <EvaluatorChip
           key={result.evaluatorId}
@@ -326,30 +328,36 @@ const EvaluatorChips = ({
           renderEvaluatorResult={renderEvaluatorResult}
         />
       ))}
+      {feedback}
     </HStack>
   );
 };
 
-const CostAndLatency = ({ targetOutput }: { targetOutput: BatchTargetOutput }) => (
-  <>
-    {targetOutput.cost !== null && (
-      <MetricBadge
-        testId={`cost-${targetOutput.targetId}`}
-        tooltipLabel={`Cost: ${formatCost(targetOutput.cost)}`}
-      >
-        {formatCost(targetOutput.cost)}
-      </MetricBadge>
-    )}
-    {targetOutput.duration !== null && (
-      <MetricBadge
-        testId={`latency-${targetOutput.targetId}`}
-        tooltipLabel={`Latency: ${formatLatency(targetOutput.duration)}`}
-      >
-        {formatLatency(targetOutput.duration)}
-      </MetricBadge>
-    )}
-  </>
-);
+const rowCostLabel = (cost: RowCost): string =>
+  cost.evaluations === null
+    ? `Cost: ${formatCost(cost.total)}`
+    : `Cost: ${formatCost(cost.total)} (target ${formatCost(cost.target)}, evaluations ${formatCost(cost.evaluations)})`;
+
+const CostAndLatency = ({ targetOutput }: { targetOutput: BatchTargetOutput }) => {
+  const cost = rowCostOf(targetOutput);
+  return (
+    <>
+      {cost !== null && (
+        <MetricBadge testId={`cost-${targetOutput.targetId}`} tooltipLabel={rowCostLabel(cost)}>
+          {formatCost(cost.total)}
+        </MetricBadge>
+      )}
+      {targetOutput.duration !== null && (
+        <MetricBadge
+          testId={`latency-${targetOutput.targetId}`}
+          tooltipLabel={`Latency: ${formatLatency(targetOutput.duration)}`}
+        >
+          {formatLatency(targetOutput.duration)}
+        </MetricBadge>
+      )}
+    </>
+  );
+};
 
 const TraceActions = ({
   traceId,
@@ -413,6 +421,8 @@ const CopyButton = ({
 
 type CellBodyProps = Omit<BatchTargetCellProps, "rowHeight" | "describeFailure"> & {
   expanded: boolean;
+  /** The collapsed cell draws its action bar only once it was hovered or focused. */
+  showActions?: boolean;
   rowHeight: RowHeight;
   failure: BatchCellFailure | null;
   output: string;
@@ -420,6 +430,23 @@ type CellBodyProps = Omit<BatchTargetCellProps, "rowHeight" | "describeFailure">
   onCopy: () => void;
   onExpand: () => void;
   onViewTrace: () => void;
+  onFeedbackOpenChange: (isOpen: boolean) => void;
+};
+
+/** The thumbs and comments of a cell that holds a person-readable output of its own. */
+const feedbackOf = ({ props }: { props: CellBodyProps }): ReactNode => {
+  const { renderFeedback, rowIndex, targetOutput } = props;
+  if (!renderFeedback || rowIndex === undefined || props.isEvaluator) return null;
+  return renderFeedback({
+    rowIndex,
+    targetOutput,
+    isRatable: isRatableCell({
+      hasOutput: props.output !== "",
+      hasError: props.failure !== null,
+      isRunning: false,
+    }),
+    onOpenChange: props.onFeedbackOpenChange,
+  });
 };
 
 /** The cell's contents, shared by the collapsed cell and its expanded overlay. */
@@ -428,7 +455,7 @@ const CellBody = (props: CellBodyProps) => {
   const traceId = showOutput ? targetOutput.traceId : null;
   return (
     <>
-      {(showOutput || showCostAndLatency) && (
+      {(expanded || props.showActions) && (showOutput || showCostAndLatency) && (
         <HStack
           position="absolute"
           top={-1}
@@ -475,13 +502,12 @@ const CellBody = (props: CellBodyProps) => {
           />
         )
       )}
-      {showEvaluations && (
-        <EvaluatorChips
-          results={targetOutput.evaluatorResults}
-          suppressedEvaluatorIds={props.suppressedEvaluatorIds}
-          renderEvaluatorResult={props.renderEvaluatorResult}
-        />
-      )}
+      <EvaluatorChips
+        results={showEvaluations ? targetOutput.evaluatorResults : NO_RESULTS}
+        suppressedEvaluatorIds={props.suppressedEvaluatorIds}
+        renderEvaluatorResult={props.renderEvaluatorResult}
+        feedback={showOutput ? feedbackOf({ props }) : null}
+      />
     </>
   );
 };
@@ -496,7 +522,12 @@ export function BatchTargetCell({
   onOpenTrace,
   ...rest
 }: BatchTargetCellProps) {
-  const { cellRef, isExpanded, position, expand, close } = useExpandedCell();
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const isFeedbackHeld = useEscapeHold(isFeedbackOpen);
+  const { cellRef, isExpanded, position, expand, close } = useExpandedCell({
+    isEscapeHeld: isFeedbackHeld,
+  });
+  const { isRevealed, revealHandlers } = useHoverReveal({ onExpand: expand });
   // {output: "hello"} reads "hello"; {pizza: false} reads as formatted JSON.
   const output = formatTargetOutput(targetOutput.output);
   const { hasCopied, copy } = useCopyText(output);
@@ -521,6 +552,7 @@ export function BatchTargetCell({
     onCopy: copy,
     onExpand: expand,
     onViewTrace: handleViewTrace,
+    onFeedbackOpenChange: setIsFeedbackOpen,
   };
 
   return (
@@ -530,9 +562,12 @@ export function BatchTargetCell({
         position="relative"
         align="stretch"
         gap={2}
-        css={{ "&:hover .cell-action-btn": { opacity: 1 } }}
+        css={{ "&:hover .cell-action-btn, &:focus-within .cell-action-btn": { opacity: 1 } }}
+        {...revealHandlers}
+        aria-label={`Result for ${targetOutput.targetId}, press Enter to expand`}
+        data-testid={`target-cell-${targetOutput.targetId}`}
       >
-        <CellBody {...body} expanded={false} />
+        <CellBody {...body} expanded={false} showActions={isRevealed} />
       </VStack>
 
       {isExpanded && (

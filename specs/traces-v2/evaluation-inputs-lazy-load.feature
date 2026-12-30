@@ -25,3 +25,25 @@ Feature: Lazy-loaded evaluation inputs in the trace drawer
     Given an evaluation whose trace-wide inputs read is too heavy
     When the inputs are requested for that one evaluation
     Then the read is keyed by the evaluation id so it stays within memory
+
+  @integration
+  Scenario: Inputs kept only as a preview show the preview with a notice
+    Given an evaluation whose inputs were too large and are kept only as a preview
+    When I open that evaluation's details in the drawer
+    Then I see that the inputs were too large and only a preview is kept
+    And I see the preview
+    And the internal stored-object marker is never shown as an input
+
+  @integration
+  Scenario: A verdict list that carries an offload marker asks for the inputs instead
+    Given a trace evaluation whose verdict list carries the offload marker as its inputs
+    When I open that evaluation's details in the drawer
+    Then the evaluator inputs are fetched for that single evaluation and shown
+    And the marker from the verdict list is never shown as an input
+
+  @integration
+  Scenario: A batch-level result shows the inputs read again from its trace
+    Given a batch-level evaluation whose run stored only a preview and the item it came from
+    When I open that evaluation's details in the drawer
+    Then the inputs are fetched for that single evaluation and shown in full
+    And when the server answers only the stored marker, I see its preview instead

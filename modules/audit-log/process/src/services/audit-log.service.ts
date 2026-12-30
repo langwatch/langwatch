@@ -1,9 +1,12 @@
 import {
   findAuditLogByTargetKindInputSchema,
+  findAuditLogForOrganizationInputSchema,
   recordAuditLogCommandSchema,
+  type AuditLogExportEntry,
   type AuditLogHistoryEntry,
   type AuditLogTargetEntry,
   type FindAuditLogByTargetKindInput,
+  type FindAuditLogForOrganizationInput,
   type AuditLogJsonValue,
   type ListAuditLogEntityHistoryInput,
   type RecordAuditLogCommand,
@@ -51,6 +54,36 @@ const DESCRIBING_LAST_WORDS = new Set([
 
 const REDACTED = "[redacted]";
 
+/** The text as Postgres can hold it: a NUL and half of a surrogate pair read as U+FFFD. */
+function storableText(text: string): string {
+  return text.replace(/\p{Surrogate}/gu, "\uFFFD").replaceAll("\0", "\uFFFD");
+}
+
+/** A refused call is recorded too, so an entry carries whatever text its caller sent. */
+function storable<T>(value: T): T {
+  if (typeof value === "string") return storableText(value) as T;
+  if (Array.isArray(value)) return value.map(storable) as T;
+  if (value === null || typeof value !== "object") return value;
+
+  // A key that reads as one already taken is numbered, so no argument replaces another. The last
+  // number is kept per key: a caller can send thousands that read the same.
+  const stored = new Map<string, unknown>();
+  const lastNumbers = new Map<string, number>();
+  for (const [key, item] of Object.entries(value)) {
+    const text = storableText(key);
+    let storedKey = text;
+    let number = lastNumbers.get(text) ?? 1;
+    while (stored.has(storedKey)) {
+      number += 1;
+      storedKey = `${text}${number}`;
+    }
+    lastNumbers.set(text, number);
+    stored.set(storedKey, storable(item));
+  }
+
+  return Object.fromEntries(stored) as T;
+}
+
 export class AuditLogService {
   private constructor(
     private readonly repository: AuditLogRepository,
@@ -68,7 +101,8 @@ export class AuditLogService {
   }
 
   async record(command: RecordAuditLogCommand): Promise<RecordedAuditLogEntry> {
-    const { idempotencyKey, ...parsed } = recordAuditLogCommandSchema.parse(command);
+    const { idempotencyKey, occurredAt, ...given } = recordAuditLogCommandSchema.parse(command);
+    const parsed = storable(given);
     const entry = {
       ...parsed,
       args:
@@ -77,13 +111,24 @@ export class AuditLogService {
           : AuditLogService.boundJson(AuditLogService.redact(parsed.args), this.maxArgsBytes),
       metadata: parsed.metadata === undefined ? undefined : AuditLogService.redact(parsed.metadata),
     };
-    if (idempotencyKey === undefined) return this.repository.create(entry);
+    if (idempotencyKey === undefined) {
+      if (occurredAt !== undefined)
+        throw new Error("an audit moment comes with its idempotency key");
+      return this.repository.create(entry);
+    }
     // The key was minted when the producer committed, so the row keeps the action's moment.
     const key = parse(idempotencyKey);
     if (key.resource !== AUDIT_KEY_RESOURCE) {
       throw new Error(`an audit idempotency key is an "${AUDIT_KEY_RESOURCE}" KSUID`);
     }
-    return this.repository.createOnce({ entry, idempotencyKey, occurredAt: key.date.getTime() });
+    if (occurredAt !== undefined && Math.floor(occurredAt / 1000) !== key.timestamp) {
+      throw new Error("an audit moment falls inside its idempotency key's second");
+    }
+    return this.repository.createOnce({
+      entry,
+      idempotencyKey,
+      occurredAt: occurredAt ?? key.date.getTime(),
+    });
   }
 
   /** Who, what and which target stay; only secret-bearing values are replaced. */
@@ -133,8 +178,15 @@ export class AuditLogService {
     return this.repository.findByTargetKind(findAuditLogByTargetKindInputSchema.parse(input));
   }
 
+  async findForOrganization(
+    input: FindAuditLogForOrganizationInput,
+  ): Promise<AuditLogExportEntry[]> {
+    return this.repository.findForOrganization(findAuditLogForOrganizationInputSchema.parse(input));
+  }
+
   private static truncateString(value: string, maxLength: number): string {
-    return value.length <= maxLength ? value : `${value.slice(0, maxLength)}...`;
+    // The cut can fall inside a surrogate pair, which leaves half of it behind.
+    return value.length <= maxLength ? value : `${storableText(value.slice(0, maxLength))}...`;
   }
 
   private static truncateValue(

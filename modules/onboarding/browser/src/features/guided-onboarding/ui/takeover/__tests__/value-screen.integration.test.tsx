@@ -23,14 +23,22 @@ afterEach(cleanup);
 
 function renderValue({
   target = "ACME",
+  firstName = "Rogerio",
   onNext = vi.fn(),
 }: {
   target?: string;
+  /** `null` stands for an account with no name. */
+  firstName?: string | null;
   onNext?: (paths: string[]) => void;
 } = {}) {
   render(
     <DesignSystemProvider forcedTheme="light">
-      <ValueScreen firstName="Rogerio" target={target} fading={false} onNext={onNext} />
+      <ValueScreen
+        firstName={firstName ?? undefined}
+        target={target}
+        fading={false}
+        onNext={onNext}
+      />
     </DesignSystemProvider>,
   );
   act(() => {
@@ -75,6 +83,14 @@ describe("ValueScreen", () => {
         "So tell me, Rogerio, what are the most valuable things we can set up for ACME today?",
       );
       expect(emitMock).toHaveBeenCalledWith("viewed", "value");
+    });
+
+    /** @scenario The value question leaves the name out when the account has none */
+    it("asks the question without a name or a placeholder", () => {
+      renderValue({ target: "ACME", firstName: null });
+      expect(screen.getByTestId("value-line")).toHaveTextContent(
+        /^So tell me, what are the most valuable things we can set up for ACME today\?/,
+      );
     });
 
     /** @scenario The value question says "you" when the user is on their own */
@@ -182,6 +198,12 @@ describe("ValueScreen", () => {
       expect(next()).toHaveAttribute("aria-hidden", "false");
       fireEvent.click(card("Governance"));
       expect(next()).toHaveAttribute("aria-hidden", "true");
+    });
+
+    /** @scenario "The value screen says nothing about picking while LangWatch Models is not offered" */
+    it("shows no pick hint on the screen as it was before LangWatch Models", () => {
+      renderValue();
+      expect(screen.queryByTestId("value-hint")).not.toBeInTheDocument();
     });
 
     it("hands the picks, in order, to the caller on Next", () => {

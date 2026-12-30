@@ -15,23 +15,22 @@ By default we exclude HTTP request spans.
 <CodeGroup>
 ```typescript With setupObservability
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
-// We are specifying a custom trace exporter, so we need to disable default
-// integration to prevent double exporting
-langwatch: "disabled",
-traceExporter: new LangWatchTraceExporter(),
+  // We are specifying a custom trace exporter, so we need to disable default
+  // integration to prevent double exporting
+  langwatch: "disabled",
+  traceExporter: new LangWatchTraceExporter(),
 });
-
-````
+```
 
 ```typescript Creating an exporter
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 // Default: excludes HTTP request spans
 const exporter = new LangWatchTraceExporter();
-````
+```
 
 </CodeGroup>
 
@@ -132,7 +131,7 @@ new LangWatchTraceExporter({
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -146,15 +145,15 @@ setupObservability({
 
 ```typescript Via BatchSpanProcessor
 import { setupObservability } from "langwatch/observability/node";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { LangWatchTraceExporter } from "langwatch";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
   // integration to prevent double exporting
   langwatch: "disabled",
   spanProcessors: [
-    new BatchSpanProcessor(new LangWatchTraceExporter({ filters: [{ preset: "vercelAIOnly" }] })),
+    new BatchSpanProcessor({ exporter: new LangWatchTraceExporter({ filters: [{ preset: "vercelAIOnly" }] }) }),
   ],
 });
 ```
@@ -169,7 +168,7 @@ setupObservability({
 ## Types
 
 ```typescript
-import type { TraceFilter, Criteria, Match } from "langwatch";
+import type { TraceFilter, Criteria, Match } from "langwatch/observability";
 ```
 
 <Tip>

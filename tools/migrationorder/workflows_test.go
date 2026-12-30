@@ -172,7 +172,7 @@ func TestCompatWorkflowFailsASuiteThatPassedNothing(t *testing.T) {
 func TestCompatWorkflowUnsetsCIForTheBaseSuites(t *testing.T) {
 	workflow, _ := loadWorkflow(t, "migration-compat.yml")
 	step := stepNamed(t, workflow.Jobs["n-minus-one"].Steps, "Base's live api suites on head's schema")
-	if !strings.Contains(step.Run, "env -u CI pnpm test") {
+	if !strings.Contains(step.Run, `env -u CI pnpm "$script"`) {
 		t.Errorf("the base suites run with CI set:\n%s", step.Run)
 	}
 	for _, key := range []string{"LANGWATCH_TEST_DATABASE_URL", "LANGWATCH_TEST_REDIS_URL", "LANGWATCH_TEST_CLICKHOUSE_URL"} {
@@ -290,6 +290,13 @@ func TestCompatWorkflowBootsThePreviousReleaseImageNightly(t *testing.T) {
 	steps := workflow.Jobs["previous-release"].Steps
 	if read := stepNamed(t, steps, "Read the previous release"); !strings.Contains(read.Run, "sort -V | tail -n 1") {
 		t.Errorf("the previous release is not the newest manifest:\n%s", read.Run)
+	}
+	// Head's upgrade boots the module tree, which needs auth's and hosted MCP's base URLs.
+	migrate := stepNamed(t, steps, "Migrate with head's tasks")
+	for _, key := range []string{"BASE_HOST", "NEXTAUTH_URL"} {
+		if migrate.Env[key] != "http://localhost:5560" {
+			t.Errorf("head's upgrade on the previous release's schema sets %s = %q", key, migrate.Env[key])
+		}
 	}
 	smoke := stepNamed(t, steps, "The previous release's image answers and names nothing missing")
 	for _, want := range []string{"/api/health", "does not exist", "P2022"} {

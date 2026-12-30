@@ -62,3 +62,16 @@ export function procedurePathOf(queryKey: QueryKey): string | undefined {
   if (!Array.isArray(path) || !path.every((segment) => typeof segment === "string")) return;
   return path.join(".");
 }
+
+const READ_HINT_GAP_META = "readHintGapMs";
+
+/** A heavy read's `meta`: hints refetch it at most once every `gapMs`, and after the last one. */
+export function readHintGap({ gapMs }: { gapMs: number }): Record<string, unknown> {
+  return { [READ_HINT_GAP_META]: gapMs };
+}
+
+/** The gap a read's `meta` asked for, or none. */
+export function readHintGapOf(meta: Record<string, unknown> | undefined): number {
+  const gapMs = meta?.[READ_HINT_GAP_META];
+  return typeof gapMs === "number" ? gapMs : 0;
+}

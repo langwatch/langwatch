@@ -403,7 +403,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
           "Check the trace id — traces are deleted after the retention window",
           "If you just sent this trace, retry in a few seconds — ingestion is asynchronous",
         ],
-        docsUrl: "https://docs.langwatch.ai/platform/data-retention",
+        docsUrl: "https://langwatch.ai/docs/platform/data-retention",
       },
     });
 
@@ -411,7 +411,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
       "Check the trace id — traces are deleted after the retention window",
       "If you just sent this trace, retry in a few seconds — ingestion is asynchronous",
     ]);
-    expect(parsed.docUrl).toBe("https://docs.langwatch.ai/platform/data-retention");
+    expect(parsed.docUrl).toBe("https://langwatch.ai/docs/platform/data-retention");
   });
 
   it("keeps the remediation copy out of meta — it is not domain context", () => {
@@ -422,7 +422,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
         message: "Trace not found",
         traceId: "abc",
         tips: ["Check the trace id"],
-        docsUrl: "https://docs.langwatch.ai/platform/data-retention",
+        docsUrl: "https://langwatch.ai/docs/platform/data-retention",
         fault: "customer",
       },
     });
@@ -443,7 +443,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
           kind: "rate_limited",
           meta: {},
           tips: ["Query in smaller windows and paginate through the results"],
-          docsUrl: "https://docs.langwatch.ai/platform/rate-limits",
+          docsUrl: "https://langwatch.ai/docs/platform/rate-limits",
         },
       },
     });
@@ -451,7 +451,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
     expect(parsed.suggestions).toEqual([
       "Query in smaller windows and paginate through the results",
     ]);
-    expect(parsed.docUrl).toBe("https://docs.langwatch.ai/platform/rate-limits");
+    expect(parsed.docUrl).toBe("https://langwatch.ai/docs/platform/rate-limits");
   });
 
   it("still reads a document written under the CLI's own older names", () => {
@@ -465,12 +465,12 @@ describe("parseHandledError, given the platform's remediation channel", () => {
         message: "Dataset not found",
         meta: {},
         suggestions: ["Run `lw dataset list` to see what exists"],
-        docUrl: "https://docs.langwatch.ai/datasets",
+        docUrl: "https://langwatch.ai/docs/datasets",
       },
     });
 
     expect(parsed.suggestions).toEqual(["Run `lw dataset list` to see what exists"]);
-    expect(parsed.docUrl).toBe("https://docs.langwatch.ai/datasets");
+    expect(parsed.docUrl).toBe("https://langwatch.ai/docs/datasets");
   });
 });
 
@@ -505,6 +505,20 @@ describe("parseHandledError, given a failure the platform did NOT name", () => {
       isHandled: false,
       httpStatus: 502,
     });
+  });
+
+  // A 403 the platform did not explain is still missing access, never a lapsed sign-in.
+  /** @scenario "A refusal the platform did not explain reads as missing access" */
+  it("reads a body-less 403 as forbidden, not unauthorized", () => {
+    const parsed = parseHandledError({ status: 403, body: "<html>Forbidden</html>" });
+
+    expect(parsed).toMatchObject({ code: "forbidden", kind: "forbidden", httpStatus: 403 });
+  });
+
+  it("keeps a body-less 401 as unauthorized", () => {
+    const parsed = parseHandledError({ status: 401, body: "" });
+
+    expect(parsed).toMatchObject({ code: "unauthorized", kind: "unauthorized", httpStatus: 401 });
   });
 
   it("calls a dead socket a network error, with status 0 semantics unchanged", () => {
@@ -983,6 +997,16 @@ describe("isTerminalFailure", () => {
 
     it("leaves rate limiting open, since waiting is a fix", () => {
       expect(isTerminalFailure(failure({ status: 429, code: "rate_limited" }))).toBe(false);
+    });
+
+    /** @scenario A fresh trace_not_found is retryable, not terminal */
+    it("leaves a 404 the platform marked retryable open, since it may still arrive", () => {
+      const parsed = parseHandledError({
+        status: 404,
+        body: { code: "trace_not_found", message: "trace_not_found", meta: {}, retryable: true },
+      });
+      expect(isTerminalFailure(parsed)).toBe(false);
+      expect(toCliErrorDocument(parsed).error).toMatchObject({ retryable: true, terminal: false });
     });
   });
 

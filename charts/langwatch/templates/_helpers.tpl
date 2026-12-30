@@ -390,7 +390,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/* Validate NextAuth OAuth provider secrets */}}
-{{- $oauthProviders := list "auth0" "azureAd" "cognito" "github" "gitlab" "google" "okta" "onelogin" "oidc" }}
+{{- $oauthProviders := list "auth0" "azureAd" "claude" "cognito" "github" "gitlab" "google" "okta" "onelogin" "oidc" }}
 {{- range $provider := $oauthProviders }}
   {{- $providerConfig := index $.Values.app.nextAuth.providers $provider }}
   {{- if $providerConfig }}
@@ -783,6 +783,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* ============================================================ */}}
 {{/* Common env vars shared between app and workers deployments */}}
 
+{{/* Private model endpoints (ADR-203): the app and the workers sign an organization's bindings with
+     the private key and hand the public key to each per-project NLP Lambda they create. Only those
+     two containers get them: a migrate job, a hook or the NLP service holding the signing key could
+     forge bindings. Optional keys of the app Secret, never generated: without them no bindings are
+     sent or honoured. Keys and rotation: .env.example and ADR-203. */}}
+{{- define "langwatch.privateEndpointsEnv" }}
+- name: LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" . }}
+      key: LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+      optional: true
+- name: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" . }}
+      key: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+      optional: true
+{{- end }}
+
 {{- define "langwatch.sharedEnv" }}
 - name: NODE_ENV
   value: {{ .Values.app.nodeEnv | default .Values.global.env | default "production" }}
@@ -803,12 +823,19 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* SKIP_ENV_VALIDATION is no longer emitted: no process reads it, since config
      parses at each owner (ADR-132). app.features.skipEnvValidation is inert. */}}
 {{- if .Values.app.features.disableStrictPiiRedaction }}
-- name: OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED
+- name: OPS_PII_STRICT_REDACTION_DISABLED
   value: "1"
 {{- end }}
 
+{{/* Read by the app and workers to save and prepare Bedrock rows; the NLP
+     service and the gateway read the same variable, so all of them agree. */}}
+- name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+  value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
+
+{{- if include "langwatch.nlpServiceConfigured" . }}
 - name: LANGWATCH_NLP_SERVICE
-  value: {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
+  value: {{ include "langwatch.nlpServiceUrl" . }}
+{{- end }}
 
 {{/* Shared credential for the app -> NLP service hop. The app sends it on every
      NLP request and the NLP service refuses requests that do not carry it, so
@@ -935,6 +962,36 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.clickhouse.external.cluster | quote }}
 {{- end }}
 {{- end }}
+{{- /* The app reader (ADR-272 slice 4): its URLs come from the hook Secret, or the operator's. */}}
+{{- if and .Values.clickhouse.chartManaged .Values.clickhouse.appReader.enabled }}
+{{- $readerSecret := include "langwatch.clickhouse.appReaderSecret" . }}
+- name: CLICKHOUSE_READER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ $readerSecret }}
+      key: CLICKHOUSE_READER_URL
+{{- if gt (float64 .Values.clickhouse.appReader.shadowSampleRate) 0.0 }}
+- name: CLICKHOUSE_ENFORCING_READER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ $readerSecret }}
+      key: CLICKHOUSE_ENFORCING_READER_URL
+- name: CLICKHOUSE_SHADOW_SAMPLE_RATE
+  value: {{ .Values.clickhouse.appReader.shadowSampleRate | quote }}
+{{- end }}
+{{- end }}
+{{- /* The app writer (ADR-272 Decided 12): its URL comes from the hook Secret, or the operator's. */}}
+{{- if and .Values.clickhouse.chartManaged .Values.clickhouse.appWriter.enabled }}
+- name: CLICKHOUSE_WRITER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.clickhouse.appWriterSecret" . }}
+      key: CLICKHOUSE_WRITER_URL
+{{- end }}
+{{- if .Values.clickhouse.appReader.enforce }}
+- name: CLICKHOUSE_TENANCY_ENFORCE
+  value: "true"
+{{- end }}
 {{- $workerReplicas := 0 }}
 {{- if .Values.workers.enabled }}
   {{- $workerReplicas = int .Values.workers.replicaCount }}
@@ -946,7 +1003,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $serverMaxConcurrentQueries := int .Values.clickhouse.external.serverMaxConcurrentQueries }}
 {{- if .Values.clickhouse.chartManaged }}
   {{- $serverNodes = int .Values.clickhouse.replicas }}
-  {{- $serverMaxConcurrentQueries = int (index (.Values.clickhouse.env | default dict) "MAX_CONCURRENT_QUERIES" | default 300) }}
+  {{- /* The image's own default: 25 queries per core (cores rounded up), at most 200. */}}
+  {{- $cpu := toString .Values.clickhouse.cpu }}
+  {{- $cpuMillis := 0 }}
+  {{- if hasSuffix "m" $cpu }}
+    {{- $cpuMillis = int (trimSuffix "m" $cpu) }}
+  {{- else }}
+    {{- $cpuMillis = int (mulf (float64 $cpu) 1000) }}
+  {{- end }}
+  {{- $cores := max 1 (div (add $cpuMillis 999) 1000) }}
+  {{- $imageMaxConcurrentQueries := min (mul $cores 25) 200 }}
+  {{- $serverMaxConcurrentQueries = int (index (.Values.clickhouse.env | default dict) "MAX_CONCURRENT_QUERIES" | default $imageMaxConcurrentQueries) }}
 {{- end }}
 - name: CLICKHOUSE_CLIENT_REPLICAS
   value: {{ $clientReplicas | quote }}
@@ -956,14 +1023,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ $serverMaxConcurrentQueries | quote }}
 {{- if .Values.clickhouse.client.maxOpenConnections }}
 - name: CLICKHOUSE_MAX_OPEN_CONNECTIONS
-  value: {{ .Values.clickhouse.client.maxOpenConnections | quote }}
+  value: {{ .Values.clickhouse.client.maxOpenConnections | int64 | quote }}
 {{- end }}
 {{- $chCold := (.Values.clickhouse).cold }}
 {{- if $chCold.enabled }}
 - name: CLICKHOUSE_COLD_STORAGE_ENABLED
   value: "true"
 - name: CLICKHOUSE_COLD_STORAGE_DEFAULT_TTL_DAYS
-  value: {{ $chCold.defaultTtlDays | default "49" | quote }}
+  value: {{ $chCold.defaultTtlDays | default "49" | int64 | quote }}
 {{- end }}
 {{/* Backup-status gauges (system.backup_log) are opt-OUT in the app/worker: an
      unset CLICKHOUSE_BACKUP_METRICS_ENABLED collects, so no deployment can lose
@@ -1110,9 +1177,19 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: S3_BUCKET_NAME
   value: {{ .Values.app.dataplane.bucket | quote }}
 {{- include "langwatch.secretOrValue" (dict "envName" "S3_ENDPOINT" "fieldValues" .Values.app.dataplane.providers.awsS3.endpoint) }}
+{{- include "langwatch.secretOrValue" (dict "envName" "S3_REGION" "fieldValues" .Values.app.dataplane.providers.awsS3.region) }}
 {{- include "langwatch.secretOrValue" (dict "envName" "S3_ACCESS_KEY_ID" "fieldValues" .Values.app.dataplane.providers.awsS3.accessKeyId) }}
 {{- include "langwatch.secretOrValue" (dict "envName" "S3_SECRET_ACCESS_KEY" "fieldValues" .Values.app.dataplane.providers.awsS3.secretAccessKey) }}
 {{- include "langwatch.secretOrValue" (dict "envName" "S3_KEY_SALT" "fieldValues" .Values.app.dataplane.providers.awsS3.keySalt) }}
+{{- end }}
+{{- /* Where clients send upload bytes (#9666): straight to the bucket, or through
+       LangWatch's signed route when browsers and SDKs cannot reach the bucket. */}}
+{{- with .Values.app.dataplane.uploads }}
+{{- if not (has (toString .) (list "direct" "through-langwatch")) }}
+{{- fail (printf "app.dataplane.uploads is %q; use direct or through-langwatch, or leave it empty for direct." (toString .)) }}
+{{- end }}
+- name: STORED_OBJECTS_UPLOADS
+  value: {{ . | quote }}
 {{- end }}
 {{/* The active provider's WRITE configuration above never depends on the
      legacy read flags below — an Azure->S3 migration must configure S3
@@ -1156,6 +1233,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: S3_BUCKET_NAME
   value: {{ .Values.app.dataplane.legacyS3ReadBucket | quote }}
 {{- include "langwatch.secretOrValue" (dict "envName" "S3_ENDPOINT" "fieldValues" .Values.app.dataplane.providers.awsS3.endpoint) }}
+{{- include "langwatch.secretOrValue" (dict "envName" "S3_REGION" "fieldValues" .Values.app.dataplane.providers.awsS3.region) }}
 {{- include "langwatch.secretOrValue" (dict "envName" "S3_ACCESS_KEY_ID" "fieldValues" .Values.app.dataplane.providers.awsS3.accessKeyId) }}
 {{- include "langwatch.secretOrValue" (dict "envName" "S3_SECRET_ACCESS_KEY" "fieldValues" .Values.app.dataplane.providers.awsS3.secretAccessKey) }}
 {{- include "langwatch.secretOrValue" (dict "envName" "S3_KEY_SALT" "fieldValues" .Values.app.dataplane.providers.awsS3.keySalt) }}
@@ -1170,6 +1248,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 # enable dataplane with a real object-storage backend.
 - name: LANGWATCH_LOCAL_STORAGE_PATH
   value: {{ .Values.app.storedObjects.localFilesystem.path | quote }}
+{{- else }}
+# Neither a bucket nor the local-filesystem volume: stored objects would land
+# on the pods' ephemeral disk. Trace media then stays inline in ClickHouse
+# instead of being moved there and lost on the next restart.
+- name: RELEASE_TRACE_MEDIA_EXTRACTION
+  value: "0"
 {{- end }}
 
 # NextAuth secret. Lives in sharedEnv (not just the app Deployment) because
@@ -1287,7 +1371,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.app.email.providers.smtp.host | quote }}
 {{- if .Values.app.email.providers.smtp.port }}
 - name: SMTP_PORT
-  value: {{ .Values.app.email.providers.smtp.port | quote }}
+  value: {{ .Values.app.email.providers.smtp.port | int64 | quote }}
 {{- end }}
 {{- /* Emptiness, not truthiness: `secure: false` is a real setting
        (force STARTTLS on 465) and must not be dropped. */}}
@@ -1439,6 +1523,34 @@ LWQL_POSTGRES_READER_PASSWORD
   {{- printf "%s-lwql-passwords" (include "langwatch.fullname" .) -}}
 {{- end -}}
 
+{{/* The chart-owned app reader Secret (templates/clickhouse/app-reader-secret.yaml). */}}
+{{- define "langwatch.clickhouse.appReaderSecretName" -}}
+  {{- printf "%s-clickhouse-app-reader" (include "langwatch.fullname" .) -}}
+{{- end -}}
+
+{{/* The Secret the reader URLs are read from: the chart's hook Secret, or the operator's. */}}
+{{- define "langwatch.clickhouse.appReaderSecret" -}}
+{{- if include "langwatch.lwql.passwordsChartOwned" . -}}
+{{- include "langwatch.clickhouse.appReaderSecretName" . -}}
+{{- else -}}
+{{- include "langwatch.lwql.passwordSecret" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The chart-owned app writer Secret (templates/clickhouse/app-writer-secret.yaml). */}}
+{{- define "langwatch.clickhouse.appWriterSecretName" -}}
+  {{- printf "%s-clickhouse-app-writer" (include "langwatch.fullname" .) -}}
+{{- end -}}
+
+{{/* The Secret the writer URL is read from: the chart's hook Secret, or the operator's. */}}
+{{- define "langwatch.clickhouse.appWriterSecret" -}}
+{{- if include "langwatch.lwql.passwordsChartOwned" . -}}
+{{- include "langwatch.clickhouse.appWriterSecretName" . -}}
+{{- else -}}
+{{- include "langwatch.lwql.passwordSecret" . -}}
+{{- end -}}
+{{- end -}}
+
 {{/* ClickHouse: Password secret key */}}
 {{- define "langwatch.clickhouse.secretKey" -}}
   {{- .Values.clickhouse.auth.secretKeys.passwordKey | default "password" -}}
@@ -1503,7 +1615,7 @@ LWQL_POSTGRES_READER_PASSWORD
   per node core: eight on an 8-vCPU node, sixty-four on a 64-vCPU one.
 
   That matters because the pool is not cheap. Each worker lazily loads its OWN
-  copy of every local model it serves (PII detection, language detection), so
+  copy of every local model it serves (PII detection), so
   resident memory grows by roughly 2.1Gi per worker as traffic round-robins
   across the pool, until every worker holds every model. Measured on a 1-CPU
   container on an 8-vCPU node: 11Gi and still climbing, having OOM-killed at
@@ -1530,6 +1642,22 @@ LWQL_POSTGRES_READER_PASSWORD
 {{- else -}}
 {{- max 1 (ceil (float64 $cpu)) -}}
 {{- end -}}
+{{- end -}}
+
+{{/* PII_REDACTION_MODEL_ENDPOINT: the chart's Service when piiRedactionModel.enabled,
+     else piiRedactionModel.externalEndpoint, else nothing. */}}
+{{- define "langwatch.piiRedactionModel.endpoint" -}}
+{{- if .Values.piiRedactionModel.enabled -}}
+http://{{ .Release.Name }}-pii-redaction-model:{{ .Values.piiRedactionModel.service.port }}
+{{- else -}}
+{{- .Values.piiRedactionModel.externalEndpoint | default "" | trim -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The common labels without app.kubernetes.io/name and instance, for a
+     component that sets its own: langwatch.labels repeats both keys. */}}
+{{- define "langwatch.componentLabels" -}}
+{{- toYaml (omit (include "langwatch.labels" . | fromYaml) "app.kubernetes.io/name" "app.kubernetes.io/instance") -}}
 {{- end -}}
 
 {{- define "langwatch.storedObjects.localFilesystemIsActive" -}}
@@ -1638,6 +1766,68 @@ containers:
 {{- printf "%s|%s|%s" .Chart.Version (.Chart.AppVersion | default "") (toJson .Values) | sha256sum -}}
 {{- end -}}
 
+{{- /* Node sizes its heap at about half the memory it sees, so a 4Gi process
+       died of heap exhaustion with 2 GiB of its container free. Three quarters
+       leaves a quarter outside the heap. Only with a limit (without one the
+       percentage is of the node), never beside an operator's NODE_OPTIONS, and
+       not when global.nodeHeapCeiling.enabled is false. specs/setup/helm-heap-ceiling.feature */}}
+{{- define "langwatch.heapCeilingEnv" -}}
+{{- $operatorNodeOptions := false }}
+{{- range .extraEnvs }}
+{{- if eq (toString .name) "NODE_OPTIONS" }}{{- $operatorNodeOptions = true }}{{- end }}
+{{- end }}
+{{- $enabled := dig "nodeHeapCeiling" "enabled" true (.global | default dict) }}
+{{- if and $enabled (dig "limits" "memory" "" (.resources | default dict)) (not $operatorNodeOptions) }}
+- name: NODE_OPTIONS
+  value: "--max-old-space-size-percentage=75"
+{{- end }}
+{{- end }}
+
+{{/* A Kubernetes quantity (250m, 1, 0.5, 4Gi, 512M) as a plain number in base
+     units, for comparing two sizes. A values file hands numbers over as floats. */}}
+{{- define "langwatch.quantityNumber" -}}
+{{- $q := toString . -}}
+{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+|m|k|M|G|T|P|Ki|Mi|Gi|Ti|Pi)?$" $q) -}}
+{{- fail (printf "%q is not a Kubernetes quantity: use a number, an exponent or an m, k, M, G, T, P, Ki, Mi, Gi, Ti or Pi suffix" $q) -}}
+{{- end -}}
+{{- $unit := regexFind "[A-Za-z]+$" $q -}}
+{{- $multipliers := dict "" 1.0 "m" 0.001 "k" 1000.0 "M" 1000000.0 "G" 1000000000.0 "T" 1000000000000.0 "P" 1000000000000000.0 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 -}}
+{{- printf "%f" (mulf (float64 (trimSuffix $unit $q)) (get $multipliers $unit)) -}}
+{{- end -}}
+
+{{/* The pre-roll migration Job's resources: app.migrations.resources when set.
+     Unset (also under --reuse-values from a release without the key), each
+     request and limit is the larger of 250m/2Gi requested, 1/4Gi limit and the
+     app's own, so an upgrade never gives the Job less than app.resources did.
+     specs/setup/helm-heap-ceiling.feature */}}
+{{- define "langwatch.migrationResources" -}}
+{{- $own := dig "migrations" "resources" dict .Values.app | default dict -}}
+{{- if $own -}}
+{{- toYaml $own -}}
+{{- else -}}
+{{- $app := .Values.app.resources | default dict -}}
+{{- $floor := dict "requests" (dict "cpu" "250m" "memory" "2Gi") "limits" (dict "cpu" "1000m" "memory" "4Gi") -}}
+{{- $out := dict -}}
+{{- range $kind := list "requests" "limits" -}}
+{{- $sized := dict -}}
+{{- range $resource := list "cpu" "memory" -}}
+{{- $pick := index $floor $kind $resource -}}
+{{- $candidates := list (dig $kind $resource "" $app) -}}
+{{- if eq $kind "limits" -}}{{- $candidates = append $candidates (index $out "requests" $resource) -}}{{- end -}}
+{{- range $candidate := $candidates -}}
+{{- if and (kindIs "float64" $candidate) (eq $candidate (floor $candidate)) -}}{{- $candidate = printf "%.0f" $candidate -}}{{- else if kindIs "float64" $candidate -}}{{- $candidate = printf "%v" $candidate -}}{{- end -}}
+{{- if and (ne (toString $candidate) "") (gt (float64 (include "langwatch.quantityNumber" $candidate)) (float64 (include "langwatch.quantityNumber" $pick))) -}}
+{{- $pick = toString $candidate -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $sized $resource $pick -}}
+{{- end -}}
+{{- $_ := set $out $kind $sized -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+{{- end }}
+
 {{/* The worker container: the workers Deployment, or a sidecar in each app pod when workers.enabled is false. */}}
 {{- define "langwatch.workersContainer" -}}
 - name: {{ .Release.Name }}-workers
@@ -1650,6 +1840,7 @@ containers:
   args: ['run', 'start']
   env:
     {{- include "langwatch.sharedEnv" . | nindent 4 }}
+    {{- include "langwatch.privateEndpointsEnv" . | nindent 4 }}
     {{- include "langwatch.shutdownEnv" (dict "component" .Values.workers "name" "workers") | nindent 4 }}
     # See the app deployment — named per role so worker telemetry is
     # separable from the app's.
@@ -1657,19 +1848,27 @@ containers:
       value: {{ .Values.workers.otel.serviceName | default "langwatch-workers" | quote }}
     - name: LANGWATCH_ENDPOINT
       value: {{ .Values.workers.upstreams.langwatch.scheme | default "http" }}://{{ .Values.workers.upstreams.langwatch.name | default (printf "%s-app" .Release.Name) }}:{{ .Values.workers.upstreams.langwatch.port | default 5560 }}
+    {{- include "langwatch.heapCeilingEnv" (dict "global" .Values.global "resources" .Values.workers.resources "extraEnvs" (concat (default (list) .Values.app.extraEnvs) (default (list) .Values.workers.extraEnvs))) | nindent 4 }}
     {{- /* Everything the app is given beyond its port and its own address:
            the worker parses the same config over the same modules (Alex,
            2026-09-30), including the Langy pair its turns are dispatched
-           with. app.extraEnvs reaches it too; workers.extraEnvs renders
-           after and so wins a duplicate. */}}
+           with. app.extraEnvs reaches it too, minus any name workers.extraEnvs
+           also sets: a duplicate env name breaks `helm upgrade` (strategic
+           merge patch refuses it), so the workers value is the only one. */}}
     {{- include "langwatch.processEnv" . | nindent 4 }}
     {{- if and (not .Values.workers.enabled) .Values.app.telemetry.metrics.enabled }}
     # Sidecar: the api in this pod holds 9464, so the worker scrapes on 9465 (SIDECAR-METRICS-9465).
     - name: OTEL_EXPORTER_PROMETHEUS_PORT
       value: "9465"
     {{- end }}
-    {{- with .Values.app.extraEnvs}}
-    {{- toYaml . | nindent 4 }}
+    {{- $workerEnvNames := list }}
+    {{- range (default (list) .Values.workers.extraEnvs) }}
+    {{- $workerEnvNames = append $workerEnvNames .name }}
+    {{- end }}
+    {{- range (default (list) .Values.app.extraEnvs) }}
+    {{- if not (has .name $workerEnvNames) }}
+    {{- toYaml (list .) | nindent 4 }}
+    {{- end }}
     {{- end }}
     {{- with .Values.workers.extraEnvs}}
     {{- include "langwatch.assertNoReservedTimeoutEnvs" (dict "envs" . "path" "workers.extraEnvs") }}
@@ -2021,6 +2220,18 @@ here, once, by name, so both consuming templates agree.
 - name: TRUST_CLOUDFLARE_CLIENT_IP
   value: "true"
 {{- end }}
+{{- if eq (toString .Values.app.internalRoutesPrivateNetworkOnly) "false" }}
+- name: INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY
+  value: "false"
+{{- end }}
+{{- with .Values.app.internalRoutesExtraNetworks }}
+- name: INTERNAL_ROUTES_EXTRA_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.app.internalRoutesNetworks }}
+- name: INTERNAL_ROUTES_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
 
 # Content-hashed asset base (ADR-086). Empty by default → assets are
 # served same-origin from the pod. Set to a commit-prefixed CDN base
@@ -2070,6 +2281,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ include "langwatch.appSecretName" . }}
       key: {{ include "langwatch.gatewayJwtSecretKey" . }}
+{{- with ((.Values.gateway).secrets).internalSecretPreviousKey }}
+# Also accepted on the internal door while the internal secret rotates.
+- name: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" $ }}
+      key: {{ . }}
+{{- end }}
 {{- end }}
 
 {{- if (index .Values "langyagent").chartManaged }}
@@ -2083,7 +2302,21 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ (index .Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" .) }}
       key: {{ (index .Values "langyagent").secrets.internalSecretKey | default "LANGY_INTERNAL_SECRET" }}
+{{- with (index .Values "langyagent").secrets.internalSecretPreviousKey }}
+# Also accepted on Langy's internal routes while the secret rotates.
+- name: LANGY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ (index $.Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" $) }}
+      key: {{ . }}
+{{- end }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
+{{- end }}
+{{- /* Strict PII analysis goes to this model; unset, it stays on the rule-based check.
+       Only the app and workers call it, so it is not in sharedEnv. */}}
+{{- with (include "langwatch.piiRedactionModel.endpoint" .) }}
+- name: PII_REDACTION_MODEL_ENDPOINT
+  value: {{ . | quote }}
 {{- end }}
 {{- /* Langy's rollout flag is SYSTEM-scoped and defaults off, because
        the hosted product opens it one cohort at a time. A self-hosted
@@ -2101,6 +2334,11 @@ here, once, by name, so both consuming templates agree.
 {{- end }}
 {{- if and (index .Values "langyagent").chartManaged (index .Values "langyagent").enableForAllUsers }}
 {{- $forcedFlags = append $forcedFlags "release_langy_enabled" }}
+{{- end }}
+{{- /* Configuring a PII redaction model is the decision to use it, as for
+       Langy. Its price is the server's rule: never priced on self-hosted. */}}
+{{- if include "langwatch.piiRedactionModel.endpoint" . }}
+{{- $forcedFlags = append $forcedFlags "release_pii_redaction_model_enabled" }}
 {{- end }}
 {{- if $forcedFlags }}
 - name: FEATURE_FLAG_FORCE_ENABLE
@@ -2172,13 +2410,14 @@ here, once, by name, so both consuming templates agree.
 {{- end }}
 {{- end }}
 
-# NextAuth - SSO OAuth providers (auth0, azureAd, cognito, github,
-# gitlab, google, okta, onelogin, oidc).
+# NextAuth - SSO OAuth providers (auth0, azureAd, claude, cognito,
+# github, gitlab, google, okta, onelogin, oidc).
 # These are this chart's values keys, which map to env prefixes; the
 # provider id the app selects on is app.nextAuth.provider.
 {{- $oauthProviders := list
   (dict "key" "auth0"    "prefix" "AUTH0"    "fields" (list "clientId" "clientSecret" "issuer"))
   (dict "key" "azureAd"  "prefix" "AZURE_AD" "fields" (list "clientId" "clientSecret" "tenantId"))
+  (dict "key" "claude"   "prefix" "CLAUDE"   "fields" (list "clientId" "clientSecret"))
   (dict "key" "cognito"  "prefix" "COGNITO"  "fields" (list "clientId" "clientSecret" "issuer"))
   (dict "key" "github"   "prefix" "GITHUB"   "fields" (list "clientId" "clientSecret"))
   (dict "key" "gitlab"   "prefix" "GITLAB"   "fields" (list "clientId" "clientSecret"))
@@ -2365,4 +2604,78 @@ envFrom:
 {{- if eq $override "" -}}{{- $bytes = divf $bytes 2.0 -}}{{- end -}}
 {{- printf "%d" (int64 (floor $bytes)) -}}
 {{- end -}}
+{{- end }}
+
+{{/* "true" when an NLP service answers: this chart's own, or one app.upstreams.nlp points at.
+     Else no address is given to anyone, so the app sees that none is configured: LLM judges say
+     so in their error and topic clustering stays on langevals. */}}
+{{- define "langwatch.nlpServiceConfigured" -}}
+{{- $nlp := .Values.app.upstreams.nlp -}}
+{{- if or .Values.langwatch_nlp.enabled $nlp.name (ne (toString ($nlp.port | default 5561)) "5561") (ne ($nlp.scheme | default "http") "http") -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/* Whether the NLP service, where evaluators run, refuses private addresses:
+     its extraEnvs entry beats its security value. */}}
+{{- define "langwatch.nlp.blockLocalHTTPCalls" -}}
+{{- $block := toString .Values.langwatch_nlp.security.blockLocalHTTPCalls -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if eq .name "BLOCK_LOCAL_HTTP_CALLS" -}}{{- $block = ternary "false" "true" (eq (lower (toString .value)) "false") -}}{{- end -}}
+{{- end -}}
+{{- ternary "false" "true" (has $block (list "false" "" "<nil>")) -}}
+{{- end }}
+
+{{/* Private hosts the NLP service may reach while it blocks the rest, comma separated. */}}
+{{- define "langwatch.nlp.allowedProxyHosts" -}}
+{{- $hosts := .Values.langwatch_nlp.security.allowedProxyHosts | default list -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $hosts = splitList "," (toString .value) -}}{{- end -}}
+{{- end -}}
+{{- join "," $hosts -}}
+{{- end }}
+
+{{/* Whether langevals refuses private addresses. Its own setting wins; left
+     unset, it follows langwatch_nlp, and an app that blocks them itself
+     through app.extraEnvs. */}}
+{{- define "langwatch.langevals.blockLocalHTTPCalls" -}}
+{{- $own := .Values.langevals.security.blockLocalHTTPCalls -}}
+{{- $block := include "langwatch.nlp.blockLocalHTTPCalls" . -}}
+{{- if not (kindIs "invalid" $own) -}}
+{{- $block = toString $own -}}
+{{- else -}}
+{{- range .Values.app.extraEnvs -}}
+{{- if and (eq .name "BLOCK_LOCAL_HTTP_CALLS") (ne (lower (toString .value)) "false") -}}{{- $block = "true" -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- ternary "false" "true" (has $block (list "false" "" "<nil>")) -}}
+{{- end }}
+
+{{/* Private hosts langevals may reach while it blocks the rest: its own list
+     and langwatch_nlp's, or the entry in its extraEnvs, comma separated. */}}
+{{- define "langwatch.langevals.allowedProxyHosts" -}}
+{{- $nlp := include "langwatch.nlp.allowedProxyHosts" . | splitList "," | compact -}}
+{{- concat (.Values.langevals.security.allowedProxyHosts | default list) $nlp | uniq | join "," -}}
+{{- end }}
+
+{{/* Hosts langevals allows and the NLP service does not, comma separated: evaluators run on
+     the NLP service, so they lose these hosts while it blocks private addresses. */}}
+{{- define "langwatch.langevals.hostsMissingOnNlp" -}}
+{{- $own := .Values.langevals.security.allowedProxyHosts | default list -}}
+{{- range .Values.langevals.extraEnvs -}}
+{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $own = splitList "," (toString .value) -}}{{- end -}}
+{{- end -}}
+{{- $nlp := include "langwatch.nlp.allowedProxyHosts" . | lower | nospace | splitList "," -}}
+{{- $missing := list -}}
+{{- range $own -}}
+{{- $host := trim (toString .) -}}
+{{- if and $host (not (has (lower $host) $nlp)) -}}{{- $missing = append $missing $host -}}{{- end -}}
+{{- end -}}
+{{- $missing | uniq | join ", " -}}
+{{- end }}
+
+{{/* The NLP service URL. The app calls it, and langevals derives the one engine
+     proxy it may route a call through from it (ADR-203), so both read this. */}}
+{{- define "langwatch.nlpServiceUrl" -}}
+{{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
 {{- end }}

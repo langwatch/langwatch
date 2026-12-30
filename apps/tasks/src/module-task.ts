@@ -9,9 +9,12 @@ import {
   Server,
 } from "@langwatch/process";
 import { Task, TaskCatalogue } from "@langwatch/task";
+import { upcastStepsOf } from "@langwatch/upgrade/runner";
+import { isDeclaredMigrationStep } from "@langwatch/upgrade/step";
 
 import { processEnvironment } from "./config.ts";
 import { processModules } from "./process-modules.generated.ts";
+import type { DeclaredCodeSteps } from "./upgrade.ts";
 
 /** Each module's id-index fill raises its indexes' retention through data-retention. */
 const raiseThroughDataRetention: IdIndexRetention =
@@ -58,6 +61,13 @@ export async function withTasksApp<Result>({
     await server.close();
   }
 }
+
+/** The tasks process's `.withMigrations` steps (round 14) and event upcasts (Alex, 2026-10-09). */
+export const installedCodeSteps: DeclaredCodeSteps = (use) =>
+  withTasksApp({
+    use: (app) =>
+      use({ steps: app.migrationSteps(isDeclaredMigrationStep), upcasts: upcastStepsOf({ app }) }),
+  });
 
 /**
  * Boots the modules in the tasks role and runs one declared task: main's `<name> <args…>`.

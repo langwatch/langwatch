@@ -18,6 +18,7 @@ import {
   useModelProvidersSettings,
 } from "@langwatch/model-provider-client";
 import {
+  lookUpMappedDeployment,
   skipListToInput,
   type ModelProviderEditorValue,
   modelProviders as modelProvidersRegistry,
@@ -51,6 +52,7 @@ import {
   hasUserModifiedNonApiKeyFields,
 } from "../../model/model-provider-helpers.ts";
 import { useModelProviderHost } from "../../model/model-provider-host.ts";
+import { keysForValidation, refusalsOfTypedValues } from "../../model/provider-secret-write.ts";
 import { parseZodFieldErrors, type ZodErrorStructure } from "../../model/zod-field-errors.ts";
 import { CodexSignIn } from "./codex-sign-in.tsx";
 import { EmbeddedProviderForm } from "./embedded-provider-form.tsx";
@@ -102,6 +104,21 @@ function countEnabledProviders({
 }
 
 /** Enabled with no stored credentials means the environment supplies them. */
+/** A stored deployment mapping wins, read the same way execution reads it. */
+function mappedDeployment({
+  provider,
+  model,
+}: {
+  provider: ModelProviderEditorValue;
+  model: string;
+}): string {
+  const mapped = lookUpMappedDeployment({
+    deploymentMapping: provider.deploymentMapping,
+    qualifiedModel: `${provider.provider}/${model}`,
+  });
+  return mapped.kind === "mapped" ? mapped.deployment : model;
+}
+
 function readsCredentialsFromEnvironment(provider: ModelProviderEditorValue): boolean {
   if (!provider.enabled) return false;
 
@@ -229,7 +246,10 @@ function findCredentialFieldErrors({
   const result = schema.safeParse({ ...values });
   if (result.success) return null;
 
-  const zodError = result.error as ZodErrorStructure;
+  const { issues } = result.error as ZodErrorStructure;
+  const zodError = { issues: refusalsOfTypedValues({ issues, values }) };
+  if (zodError.issues.length === 0) return null;
+
   const fieldErrors = parseZodFieldErrors(zodError);
   anchorSchemaWideMessage({ displayKeys, fieldErrors, requiredKeys, values, zodError });
 
@@ -810,10 +830,15 @@ export const EditModelProviderForm = ({
     guided,
     providerKey: provider.provider,
     chatModel: guidedSave.chatModel,
+    registersModel: guidedSave.registersModel,
     state,
     actions,
     storedRow: provider,
   });
+  // Only the guided panel names the model up front; the drawer probes without one.
+  const chatModel = guidedSave.chatModel;
+  const probedModel =
+    guided && chatModel ? mappedDeployment({ provider, model: chatModel }) : undefined;
 
   // Same answer the credential fields render their required markers from.
   const requiredKeys = useRequiredCredentialKeys({
@@ -839,6 +864,7 @@ export const EditModelProviderForm = ({
   } = useModelProviderApiKeyValidation({
     provider: provider.provider,
     customKeys: state.customKeys,
+    model: probedModel,
     projectId,
     organizationId: organization?.id,
     scopes: state.scopes,
@@ -848,7 +874,9 @@ export const EditModelProviderForm = ({
   // end of the road on one surface and a hard block on the next.
   const { probeRequired, recordRefusal, clearRefusal, saveLabel } = useCredentialProbeGate({
     customKeys: state.customKeys,
+    model: probedModel,
     resetKey: providerId,
+    refusalCode: apiKeyValidationErrorCode,
   });
 
   const reportRefusal = useEffectEvent((code: string) =>
@@ -876,7 +904,11 @@ export const EditModelProviderForm = ({
       isUsingEnvVars: Boolean(isUsingEnvVars),
       keysSchema: providerDefinition?.keysSchema,
       requiredKeys,
-      values: state.customKeys,
+      values: keysForValidation({
+        customKeys: state.customKeys,
+        storedKeys: provider.customKeys as Record<string, unknown> | null,
+        removed: state.removedSecrets,
+      }),
     });
     if (credentialErrors) {
       setFieldErrors(credentialErrors);
@@ -900,6 +932,8 @@ export const EditModelProviderForm = ({
     providerDefinition,
     requiredKeys,
     state.customKeys,
+    state.removedSecrets,
+    provider.customKeys,
     state.displayKeys,
     state.initialKeys,
     actions,
@@ -932,7 +966,8 @@ export const EditModelProviderForm = ({
         canResolveTarget={!cannotResolveTarget}
         fieldErrors={fieldErrors}
         setFieldErrors={setFieldErrors}
-        refusal={apiKeyValidationError}
+        refusal={apiKeyValidationError ?? state.errors.customKeysRoot}
+        refusalCode={apiKeyValidationErrorCode}
         clearRefusal={clearApiKeyError}
         connectLabel={probeRequired ? "Connect" : saveLabel}
         onConnect={() => void handleSave()}

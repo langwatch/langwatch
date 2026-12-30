@@ -7,7 +7,15 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     description: "Experiment run results: completion counts, cost, and aggregate scores",
     grain: "one row per (RunId, ExperimentId)",
     timeColumn: "StartedAt",
-    dedup: { versionColumn: "UpdatedAt" },
+    // Latest-in-order: a stock widget reads it (analytics ADR-006).
+    dedup: {
+      // Keyed (the default): an event folded before Started stores the fold's clock, and Started
+      // then moves StartedAt earlier (experiment-run-state.projection.ts,
+      // handleExperimentRunStarted).
+      versionColumn: "UpdatedAt",
+      strategy: "latest-in-order",
+      tieBreakColumns: ["Version"],
+    },
     columnUnits: {
       TotalDurationMs: "ms",
     },
@@ -16,7 +24,14 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     description: "Individual item results within an experiment run with evaluations",
     grain: "one row per (RunId, ProjectionId)",
     timeColumn: "OccurredAt",
-    dedup: { versionColumn: "OccurredAt" },
+    // Latest-in-order: a stock widget reads it (analytics ADR-006).
+    dedup: {
+      versionColumn: "OccurredAt",
+      strategy: "latest-in-order",
+      // Stable: OccurredAt is the version, so the survivor holds the highest
+      // (experiment-run-result-storage.projection.ts, mapExperimentRunTargetResult).
+      floorKind: "stable",
+    },
     columnUnits: {
       TargetDurationMs: "ms",
       EvaluationDurationMs: "ms",
@@ -26,6 +41,10 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     description: "DSPy optimizer steps with prompts, examples, and LLM call details",
     grain: "one row per (ExperimentId, RunId, StepIndex)",
     timeColumn: "CreatedAt",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      // Keyed (the default): upsert keeps the CreatedAt it read, but two first writes racing
+      // can each store their own (clickhouse.experiment-dspy.repository.ts, upsert).
+      versionColumn: "UpdatedAt",
+    },
   },
 };

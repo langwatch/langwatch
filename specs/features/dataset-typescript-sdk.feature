@@ -282,10 +282,28 @@ Feature: Dataset TypeScript SDK
     Then the SDK creates the dataset from the file
 
   @integration
-  Scenario: Upload with replace strategy deletes records then uploads
-    Given the dataset has existing records
+  Scenario: Upload with replace strategy replaces every existing record with the file's rows
+    Given the dataset has more than one page of existing records
     When I call langwatch.datasets.upload("my-data", file, { ifExists: "replace" })
-    Then all existing records are deleted before uploading
+    Then the file is uploaded first
+    And the records that were there before are removed after the upload succeeded
+    And only the file's rows remain
+
+  @integration
+  Scenario: Upload with replace strategy keeps the existing records when the file is refused
+    Given the dataset has existing records
+    And the server refuses the file, for example because its columns do not match
+    When I call langwatch.datasets.upload("my-data", file, { ifExists: "replace" })
+    Then the SDK throws a DatasetApiError with the server's status
+    And no record is removed
+
+  @integration
+  Scenario: Upload with replace strategy keeps both old and new records when the old ones cannot be removed
+    Given the dataset has existing records
+    And removing records fails after the file was uploaded
+    When I call langwatch.datasets.upload("my-data", file, { ifExists: "replace" })
+    Then the SDK throws a DatasetApiError whose operation is "replace: remove old records"
+    And the new records and the old records not yet removed are still there
 
   @integration
   Scenario: Upload with error strategy throws if dataset exists

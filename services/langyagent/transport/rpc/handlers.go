@@ -32,6 +32,9 @@ type chatRequest struct {
 	// conversation. Absent for a brand-new conversation or an older control
 	// plane.
 	HistorySeed string `json:"historySeed,omitempty"`
+	// Images are the user's pasted or attached images for this turn, checked by
+	// domain.ValidateTurnImages. Their data is never logged.
+	Images []domain.TurnImage `json:"images,omitempty"`
 	// Credentials has no tag of its own — the validator descends into it and
 	// checks its own `validate:"required"` fields (see domain.Credentials).
 	Credentials   domain.Credentials `json:"credentials"`
@@ -79,6 +82,18 @@ type cancelRequest struct {
 	ProjectID      string `json:"projectId,omitempty"`
 }
 
+type turnStateRequest struct {
+	ConversationID string `json:"conversationId"      validate:"required"`
+	TurnID         string `json:"turnId"              validate:"required"`
+	ProjectID      string `json:"projectId,omitempty"`
+}
+
+type turnStateResponse struct {
+	// State is "held" (a worker is running the turn or delivering its final),
+	// "undelivered" (it finished but the final never landed) or "unknown".
+	State app.TurnState `json:"state"`
+}
+
 // warmTimeout bounds a detached spawn so a wedged warm cannot leak a goroutine.
 // Consumed by RPC.HandleWarm.
 const warmTimeout = 90 * time.Second
@@ -96,12 +111,6 @@ const (
 	workerIntentRevive   = "revive"
 	workerIntentContinue = "continue"
 )
-
-// maxTurnDuration bounds a detached turn so a wedged agent stream (one that
-// never sends a terminal event) cannot leak the drive goroutine forever. It is a
-// generous ceiling well above any realistic turn — the turn normally ends on its
-// terminal frame long before this fires.
-const maxTurnDuration = 30 * time.Minute
 
 // chatHandler is the per-request worker dispatcher. Transport-only: it reads the
 // body (capped at maxBodyBytes), validates inputs, and runs the SYNCHRONOUS half
@@ -127,6 +136,10 @@ func chatHandler(application *app.App, maxBodyBytes int64, intent string) http.H
 			herr.WriteHTTP(w, herr.New(ctx, domain.ErrInvalidConversationID, herr.M{"message": "invalid conversationId"}))
 			return
 		}
+		if msg := domain.ValidateTurnImages(req.Images); msg != "" {
+			herr.WriteHTTP(w, herr.New(ctx, domain.ErrInvalidImages, herr.M{"message": msg}))
+			return
+		}
 
 		// Stamp the turn's identity + intent onto the context logger so every line
 		// the app, pool, worker, and agent reader emit for this turn carries it —
@@ -150,6 +163,7 @@ func chatHandler(application *app.App, maxBodyBytes int64, intent string) http.H
 			Prompt:         req.Prompt,
 			System:         req.System,
 			HistorySeed:    req.HistorySeed,
+			Images:         req.Images,
 			Credentials:    creds,
 			ResumeToken:    req.ResumeToken,
 			TurnID:         req.TurnID,
@@ -166,13 +180,11 @@ func chatHandler(application *app.App, maxBodyBytes int64, intent string) http.H
 		}
 
 		// Accepted: the worker is claimed. Detach the drive from the request (the
-		// 202 ends it) with a panic guard, bounded by maxTurnDuration so a wedged
-		// stream cannot leak the goroutine.
+		// 202 ends it) with a panic guard; the app bounds the turn itself (its
+		// turn limit and idle watchdog), so a wedged stream cannot leak it.
 		w.WriteHeader(http.StatusAccepted)
 		clog.Go(ctx, "langy-turn", func() {
-			turnCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxTurnDuration)
-			defer cancel()
-			run(turnCtx)
+			run(context.WithoutCancel(ctx))
 		})
 	}
 }

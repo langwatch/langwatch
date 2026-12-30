@@ -40,7 +40,7 @@ describe("given one of the four annotation views", () => {
     it("gives the queue view no heading, because the queue's own name is one", () => {
       expect(annotationViewCopy("queue").heading).toBeUndefined();
       expect(annotationViewCopy("inbox").heading).toBe("Inbox");
-      expect(annotationViewCopy("all").heading).toBe("All Annotations");
+      expect(annotationViewCopy("all").heading).toBe("All items");
     });
 
     it("has something to say to every view when it holds nothing", () => {

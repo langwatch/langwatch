@@ -10,19 +10,19 @@ import { isPersonalProject, type AnalyticsScopeGraph } from "../analytics-person
 const GRAPH: AnalyticsScopeGraph = [
   {
     teams: [
-      { isPersonal: true, projects: [{ id: "project-mine" }] },
-      { isPersonal: false, projects: [{ id: "project-team" }] },
+      { isPersonal: true, projects: [{ id: "project-mine", slug: "mine", name: "Mine" }] },
+      { isPersonal: false, projects: [{ id: "project-team", slug: "team", name: "Team" }] },
     ],
   },
 ];
 
 describe("isPersonalProject", () => {
-  /** @scenario "AC198 Langy: a board in a personal project shows Langy's conversations" */
+  /** @scenario "A personal project's Analytics reads keep Langy's turns" */
   it("is true for the project of a personal workspace", () => {
     expect(isPersonalProject({ graph: GRAPH, projectId: "project-mine" })).toBe(true);
   });
 
-  /** @scenario "AC198 Langy: a board in a personal project shows Langy's conversations" */
+  /** @scenario "A personal project's Analytics reads keep Langy's turns" */
   it.each([
     { given: "a team's project", graph: GRAPH, projectId: "project-team" },
     { given: "a project the graph does not name", graph: GRAPH, projectId: "project-other" },

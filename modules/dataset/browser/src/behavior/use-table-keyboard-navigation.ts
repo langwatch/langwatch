@@ -16,6 +16,8 @@ type UseTableKeyboardNavigationParams = {
   setSelectedCell: (cell: { row: number; columnId: string } | undefined) => void;
   setEditingCell: (cell: { row: number; columnId: string } | undefined) => void;
   toggleRowSelection: (rowIndex: number) => void;
+  /** Shift+Enter on a selected cell; absent, Shift+Enter acts like Enter. */
+  onOpenRow?: (rowIndex: number) => void;
 };
 
 /**
@@ -88,6 +90,29 @@ function selectNextCell({
   } else if (selectedCell.row < displayRowCount - 1) {
     setSelectedCell({ row: selectedCell.row + 1, columnId: allColumns[0]!.id });
   }
+}
+
+/**
+ * Where a table can open a row: Shift+Enter on a selected cell opens it, and keys typed into the
+ * row panel's own controls are not the grid's. True when the key is dealt with here.
+ */
+function handleRowPanelKey({
+  event,
+  editingCell,
+  selectedCell,
+  onOpenRow,
+}: {
+  event: KeyboardEvent;
+  editingCell: Cell | undefined;
+  selectedCell: Cell | undefined;
+  onOpenRow: ((rowIndex: number) => void) | undefined;
+}): boolean {
+  if (!onOpenRow || editingCell || !selectedCell) return false;
+  if (event.target instanceof Element && event.target.closest("[role='dialog']")) return true;
+  if (event.key !== "Enter" || !event.shiftKey) return false;
+  event.preventDefault();
+  onOpenRow(selectedCell.row);
+  return true;
 }
 
 /** Applies one keydown to the table's cell selection/editing state. A no-op
@@ -204,11 +229,13 @@ export const useTableKeyboardNavigation = ({
   setSelectedCell,
   setEditingCell,
   toggleRowSelection,
+  onOpenRow,
 }: UseTableKeyboardNavigationParams): NavigableColumn[] => {
   const allColumns = buildNavigableColumns(datasetColumns, targets);
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) =>
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (handleRowPanelKey({ event, editingCell, selectedCell, onOpenRow })) return;
       handleTableKeyDown({
         event,
         editingCell,
@@ -219,6 +246,7 @@ export const useTableKeyboardNavigation = ({
         setEditingCell,
         toggleRowSelection,
       });
+    };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
@@ -230,6 +258,7 @@ export const useTableKeyboardNavigation = ({
     setSelectedCell,
     setEditingCell,
     toggleRowSelection,
+    onOpenRow,
   ]);
 
   return allColumns;

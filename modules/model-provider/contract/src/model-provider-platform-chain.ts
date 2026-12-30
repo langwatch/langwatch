@@ -16,6 +16,8 @@ export type PlatformProviderEntry = {
   /** The credential's declared name, which is also the key of the credential bag. */
   credentialKey: string;
   credential: string;
+  /** Settings the row carries beside its credential, such as the region it is pinned to. */
+  extraKeys?: Readonly<Record<string, string>>;
 };
 
 /**

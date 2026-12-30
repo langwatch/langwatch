@@ -39,15 +39,9 @@ export function EvaluatorTypeSelectorContent({
         }
         openDrawer("evaluatorEditor", { evaluatorType, category });
       }}
-      onConfigureAzureSafety={() => {
+      onUpgradePlan={() => {
         onClose?.();
-        void router.push({
-          pathname: "/settings/model-providers",
-          query: {
-            "drawer.open": "editModelProvider",
-            "drawer.providerKey": "azure_safety",
-          },
-        });
+        void router.push({ pathname: "/settings/plans" });
       }}
     />
   );

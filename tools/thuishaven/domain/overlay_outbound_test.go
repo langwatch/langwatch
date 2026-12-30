@@ -25,6 +25,8 @@ func TestOutboundProviderEnvPointsSlackAtOutboundsimAndAdmitsLocalWebhooks(t *te
 		"SLACK_API_BASE=" + endpoint + "/api",
 		"SLACK_WEBHOOK_BASE=" + endpoint,
 		"WEBHOOKS_UNSAFE_ALLOW_LOCAL_URLS=1",
+		"SLACK_SIGNUPS_CHANNEL_ID=C0SIGNUPS",
+		"SLACK_BUG_REPORTS_BOT_TOKEN=xoxb-outboundsim",
 	} {
 		if !slices.Contains(env, want) {
 			t.Errorf("overlay %v is missing %s", env, want)
@@ -57,11 +59,37 @@ func TestOutboundProviderEnvPointsSlackAddressesAtOutboundsimUnlessChosen(t *tes
 			t.Errorf("overlay %v is missing %s", env, want)
 		}
 	}
-	own := OutboundProviderEnv(map[string]string{"SLACK_API_BASE": "https://slack.com/api", "SLACK_WEBHOOK_BASE": "https://hooks.slack.com"}, endpoint, 6970)
+	own := OutboundProviderEnv(map[string]string{
+		"SLACK_API_BASE": "https://slack.com/api", "SLACK_WEBHOOK_BASE": "https://hooks.slack.com",
+		"SLACK_SIGNUPS_CHANNEL_ID": "C0OWN", "SLACK_BUG_REPORTS_BOT_TOKEN": "xoxb-own",
+	}, endpoint, 6970)
 	for _, line := range own {
-		if strings.HasPrefix(line, "SLACK_API_BASE=") || strings.HasPrefix(line, "SLACK_WEBHOOK_BASE=") {
+		if strings.HasPrefix(line, "SLACK_API_BASE=") || strings.HasPrefix(line, "SLACK_WEBHOOK_BASE=") ||
+			strings.HasPrefix(line, "SLACK_SIGNUPS_CHANNEL_ID=") || strings.HasPrefix(line, "SLACK_BUG_REPORTS_BOT_TOKEN=") {
 			t.Errorf("overlay %v overrides a Slack address .env chose", own)
 		}
+	}
+	webhook := OutboundProviderEnv(map[string]string{
+		"SLACK_CHANNEL_SIGNUPS": "https://hooks.slack.com/services/own",
+	}, endpoint, 6970)
+	for _, line := range webhook {
+		if strings.HasPrefix(line, "SLACK_SIGNUPS_CHANNEL_ID=") ||
+			strings.HasPrefix(line, "SLACK_BUG_REPORTS_BOT_TOKEN=") {
+			t.Errorf("overlay %v sets %s over the sign-ups webhook .env chose", webhook, line)
+		}
+	}
+}
+
+// @scenario "LANGWATCH_HAVEN_SLACK_BOT=0 leaves the sign-up cards on the webhook"
+func TestOutboundProviderEnvLeavesTheCardBotOffWhenAsked(t *testing.T) {
+	env := OutboundProviderEnv(map[string]string{"LANGWATCH_HAVEN_SLACK_BOT": "0"}, "https://outbound.feat-x.langwatch.localhost", 6970)
+	for _, line := range env {
+		if strings.HasPrefix(line, "SLACK_SIGNUPS_CHANNEL_ID=") || strings.HasPrefix(line, "SLACK_BUG_REPORTS_BOT_TOKEN=") {
+			t.Errorf("overlay %v sets %s although the bot was switched off", env, line)
+		}
+	}
+	if !slices.ContainsFunc(env, func(line string) bool { return strings.HasPrefix(line, "SLACK_CHANNEL_SIGNUPS=") }) {
+		t.Errorf("overlay %v drops the sign-ups webhook the cards fall back to", env)
 	}
 }
 

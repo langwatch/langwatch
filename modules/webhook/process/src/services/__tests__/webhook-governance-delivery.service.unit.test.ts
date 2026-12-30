@@ -15,6 +15,7 @@ import type { RecordVkLifecycleCommandData } from "@langwatch/gateway-contract";
 import { WEBHOOK_GOVERNANCE_DELIVERY_REQUESTED_EVENT_TYPE } from "@langwatch/webhook-contract";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/fixtures/erased-traces.fixture.ts";
 import { MemorySqsWebhookDestinationChannel } from "../../channels/memory/memory.sqs-webhook-destination.channel.ts";
 import { MemoryWebhookRepositories } from "../../repositories/memory/memory.webhook.repositories.ts";
 import { GOVERNANCE_EVENTS_PROCESS_NAME } from "../../rules/webhook-delivery-contract.rules.ts";
@@ -58,6 +59,8 @@ function worker() {
     processStore: store,
     endpoints,
     pruneExpiredIdempotencyReceipts: async () => 0,
+    erasedCallers: new ErasedTraces().erasedCallers,
+    erasure: new ErasedTraces().erasure,
     dispatch: WebhookDeliveryService.dispatchThrough({
       destinations: WebhookDestinationDispatchService.create({
         egress: receiver,

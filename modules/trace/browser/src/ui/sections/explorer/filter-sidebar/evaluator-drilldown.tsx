@@ -37,11 +37,11 @@ const VERDICT_FIELD = EVALUATOR_VERDICT_FIELD;
 const LABEL_FIELD = EVALUATOR_LABEL_FIELD;
 
 interface VerdictRowSpec {
-  verdict: "pass" | "fail" | "error";
+  verdict: "pass" | "fail" | "error" | "skipped";
   label: string;
   count: number;
   /** Chakra palette token used for the dot + active state. */
-  palette: "green" | "red" | "yellow";
+  palette: "green" | "red" | "yellow" | "gray";
 }
 
 /**
@@ -150,6 +150,7 @@ function buildVerdictSpecs(aggregates: {
   passedCount: number;
   failedCount: number;
   erroredCount: number;
+  skippedCount?: number;
 }): VerdictRowSpec[] {
   return [
     {
@@ -173,6 +174,12 @@ function buildVerdictSpecs(aggregates: {
       label: "Errored",
       count: aggregates.erroredCount,
       palette: "yellow",
+    },
+    {
+      verdict: "skipped",
+      label: "Skipped",
+      count: aggregates.skippedCount ?? 0,
+      palette: "gray",
     },
   ];
 }

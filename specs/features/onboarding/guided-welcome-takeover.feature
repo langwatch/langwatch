@@ -90,10 +90,11 @@ Feature: Guided welcome flow and takeover screens
     Then Next fades in shortly after
 
   @integration
-  Scenario: A user without a first name is greeted as "there"
-    Given my account has no name
+  Scenario: A user without a name is greeted without a placeholder
+    Given my account has no name, or only spaces, or only my email address
     When the hello screen opens
-    Then the greeting starts with "Hello there"
+    Then the greeting types out "Hello, I'm Langy 👋"
+    And it does not call me "there" or by my email address
 
   # ============================================================================
   # Value
@@ -104,6 +105,12 @@ Feature: Guided welcome flow and takeover screens
     Given I said I use LangWatch for my company "ACME"
     When the value screen opens
     Then Langy asks "So tell me, Rogerio, what are the most valuable things we can set up for ACME today?"
+
+  @integration
+  Scenario: The value question leaves the name out when the account has none
+    Given my account has no name
+    When the value screen opens
+    Then Langy asks "So tell me, what are the most valuable things we can set up for ACME today?"
 
   @integration
   Scenario: The value question says "you" when the user is on their own
@@ -142,6 +149,20 @@ Feature: Guided welcome flow and takeover screens
     Then Next is offered
     When I unpick it again
     Then Next is not offered
+
+  @integration
+  Scenario: The value screen says nothing about picking while LangWatch Models is not offered
+    Given LangWatch Models is not offered
+    When the value screen opens
+    Then no hint is shown
+
+  @integration
+  Scenario: The value screen says what to do while nothing is picked
+    Given LangWatch Models is offered
+    When the value screen opens
+    Then a hint reads "Pick at least one to continue."
+    When I pick a card
+    Then the hint is gone and Next is offered
 
   @integration
   Scenario: Leaving the value screen records the picks in order
@@ -193,23 +214,71 @@ Feature: Guided welcome flow and takeover screens
     And the pills can no longer be changed once connected
 
   @unit
-  Scenario: The recommended model is the newest main-tier model in the catalog
+  Scenario: The recommended model is the provider's pinned main-tier model
     Given the committed model catalog
     When the chat models are listed for OpenAI, Anthropic, Gemini or DeepSeek
-    Then the first pill is the provider's recommendation, the newest main-tier model the catalog carries
+    Then the first pill is the provider's recommendation, the main-tier model pinned for it
     And it is the model the provider's latest alias resolves to where one exists
     And no pill is a typed id: every pill is a bare name the catalog carries for that provider
-    # The catalog is synced weekly; a typed default went stale next to it.
+    # A person moves the pin; the weekly catalog sync does not.
 
   @integration
-  Scenario: Azure, Bedrock and Custom take credentials and a typed model name
-    When I select Azure
-    Then the connect panel asks for the credentials and a chat model
-    And the hint reads "Type it exactly as deployed: Azure OpenAI has no model list we can read for you."
+  Scenario: Bedrock and Custom take credentials and a typed model name
     When I select Bedrock
-    Then the hint names Bedrock
+    Then the connect panel asks for the credentials and a chat model
+    And the hint reads "Type it exactly as deployed: Bedrock has no model list we can read for you."
     When I select Custom
     Then the hint names Custom
+    When I type a model and connect
+    Then the connection saves the typed model as the provider's model and Langy runs on it
+
+  # Azure OpenAI hosts OpenAI's models, so its card borrows OpenAI's pills.
+  # No deployment mapping is written: the deployment name is the model id.
+  @integration
+  Scenario: Azure offers OpenAI's chat models and an optional deployment name
+    When I select Azure
+    Then the connect panel asks for the endpoint and the key
+    And the default chat model pills show OpenAI's recommended model first, picked
+    And a "Deployment name" field is empty
+    And the hint reads "Pick the model you deployed. If your deployment has a different name, type it instead."
+
+  @integration
+  Scenario: Azure connects with the picked model as the deployment
+    Given I selected Azure and typed an endpoint and a key
+    When I pick a model pill and connect
+    Then the key is checked against a deployment of that name
+    And the connection saves that model as the provider's model and Langy runs on it
+
+  @integration
+  Scenario: Connecting a stored Azure row keeps its own models
+    Given an Azure row is already stored with models of its own
+    And the recommended model pill is picked
+    When I pick another model pill and connect
+    Then the saved models are the stored ones plus that pick
+    And the recommended model is not saved
+
+  @integration
+  Scenario: A stored Azure deployment mapping names the deployment checked
+    Given an Azure row is already stored with a deployment mapping for the picked model
+    When I type a new key and connect
+    Then the key is checked against the mapped deployment, the one the model runs on
+
+  @integration
+  Scenario: A typed Azure deployment name wins over the picked model
+    Given I selected Azure and typed an endpoint and a key
+    When I type a deployment name
+    Then no model pill is picked
+    And connecting checks and saves the typed deployment name as the model
+
+  @integration
+  Scenario: A missing Azure deployment is named and checked again once corrected
+    Given I selected Azure and typed a deployment name the resource does not have
+    When I click Connect
+    Then I read that there is no deployment by that name
+    And the message sits under the deployment name, not under the endpoint it says works
+    And nothing is saved
+    When I correct the deployment name and click Connect
+    Then the key is checked again against the corrected deployment
 
   @integration
   Scenario: Connecting with a key checks it and then reports Connected
@@ -374,6 +443,86 @@ Feature: Guided welcome flow and takeover screens
     When I go through hello, value and provider
     Then the viewed, selected, clicked, connected and skip events carry the screen, the paths and the provider
     And no event carries the API key
+
+  # ============================================================================
+  # LangWatch Models (cloud only, behind release_onboarding_models_card and release_ui_models_enabled)
+  # ============================================================================
+
+  @integration
+  Scenario: LangWatch Models is a fifth card when both flags are on
+    Given LangWatch Models is offered to my organization
+    When the value screen opens
+    Then a fifth card titled "LangWatch Models" comes last, tagged "New", across the full width
+    And its description is "LangWatch's own judge, eval and PII models"
+
+  @integration
+  Scenario: With either flag off, or while the flags load, the value and provider screens are as before
+    Given LangWatch Models is not offered
+    When the value screen and the provider screen open
+    Then the four cards and the providers are shown, with no LangWatch card
+    # Below the medium breakpoint the cards still stack in one column (next scenario): the
+    # narrow-screen fix holds whatever the flags say, so "as before" is true from that width up.
+
+  @unit
+  Scenario: Both flags are needed, and they are read for the new organization
+    Given the card flag and the Models area flag
+    When either is off, still loading or failed, or no organization is known
+    Then LangWatch Models is not offered
+    And the Models area is available whenever its own flag is on
+
+  @unit
+  Scenario: A self-hosted install never sees LangWatch Models
+    Given a self-hosted install with both flags on
+    When the offer is read
+    Then it is not offered, the Models area is not available and no flag is asked
+
+  @integration
+  Scenario: A flag that answers after the question is typed does not change the cards
+    Given the value question has finished typing
+    When the flags answer afterwards
+    Then the cards stay as they were
+
+  @integration
+  Scenario: Models takes its place in the pick order
+    When I pick LangWatch Models first, in the middle, last and alone
+    Then its badge shows 1, 2, 3 and 1 and the other cards renumber around it
+    And the paths are recorded in that order
+
+  @integration
+  Scenario: The value cards stack in one column on a narrow screen
+    # Not behind the flags: on main two columns squeezed each card to a few letters at 390 px.
+    Given LangWatch Models is offered or not
+    When the value screen opens on a phone-width screen
+    Then the cards sit one above the other, each as wide as the screen allows
+    And from the medium breakpoint up they sit two to a row
+
+  @integration
+  Scenario: The chat-provider step offers only chat providers
+    Given LangWatch Models is offered to my organization
+    When the provider screen opens
+    Then the marks are the chat providers and nothing else, with no LangWatch mark and no LangWatch panel
+    And the step is as it is without LangWatch Models, whatever I picked, Models alone included
+    And the "Skip Guided Tour" link is there, so a Models-only pick has a way out
+
+  @unit
+  Scenario: Models lands on the Models Overview, or on the traces when the area is not available
+    When the first pick is Models
+    Then I land on "/gateway/models" if the area is available, else on the project's traces
+
+  @integration
+  Scenario: Every landing opens in the organization just set up
+    Given I am an administrator of an older organization and create a second one
+    When the guide ends on any landing, also after a reload
+    Then the landing selects the new organization first, so the Models page shows its money and not the older one's
+    And a pending continuation is followed as it was asked for
+    And with only one organization the landing asks for nothing
+    And when the new organization cannot be found the Models page is not opened in the older one: the person lands on the home page instead
+
+  @integration
+  Scenario: A resumed landing on models waits for the flag, and no other path waits
+    Given an organization resumed with its provider connected
+    When its landing path is models the redirect waits for the Models area flag, for at most three seconds, then lands on the traces
+    Then every other landing path redirects at once
 
   # ============================================================================
   # End to end, in a real browser (apps/ui/e2e/langy/guided-onboarding.e2e.test.ts)

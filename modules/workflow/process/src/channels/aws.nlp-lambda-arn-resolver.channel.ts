@@ -1,7 +1,8 @@
 /**
  * Finds, creates, or reconciles the Lambda function one project's studio
- * engine runs on, and answers with its ARN — reconciling because
- * `UpdateFunctionCode` touches only the image, not the rest of the config.
+ * engine runs on, and answers with its ARN. A pod never moves a function to an
+ * older release than it runs: during a rollout old and new pods serve together.
+ * @see specs/nlp-go/studio-lambda-cache.feature
  */
 import type { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 import { CreateLogGroupCommand, PutRetentionPolicyCommand } from "@aws-sdk/client-cloudwatch-logs";
@@ -9,6 +10,7 @@ import {
   type LambdaClient,
   CreateFunctionCommand,
   GetFunctionCommand,
+  TagResourceCommand,
   UpdateFunctionCodeCommand,
   UpdateFunctionConfigurationCommand,
   type FunctionConfiguration,
@@ -17,12 +19,17 @@ import type { Logger } from "@langwatch/observability";
 
 import {
   LAMBDA_INVOCATION_TIMEOUT_SECONDS,
+  NLP_LAMBDA_IMAGE_ORDER_TAG,
   NLP_LAMBDA_MEMORY_SIZE_MB,
-  NLP_LAMBDA_NAME_PREFIX,
+  nlpLambdaFunctionName,
   buildStudioLambdaEnvironment,
+  recordedImageOrder,
+  studioLambdaRolloutStanding,
+  withoutRemovedEnvironment,
+  withoutUndesiredFence,
   type StudioLambdaConfig,
 } from "../rules/nlp-lambda-config.rules.ts";
-import { type NlpLambdaArnResolver } from "./nlp-lambda.channel.ts";
+import { type NlpLambdaArnResolver, type NlpLambdaResolution } from "./nlp-lambda.channel.ts";
 
 const LOG_GROUP_ROOT = "/aws/lambda/";
 const LOG_RETENTION_DAYS = 365;
@@ -51,21 +58,34 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     },
   ) {}
 
-  async resolve(input: { projectId: string }): Promise<string> {
-    const functionName = `${NLP_LAMBDA_NAME_PREFIX}${input.projectId}`;
+  async resolve(input: { projectId: string }): Promise<NlpLambdaResolution> {
+    const functionName = nlpLambdaFunctionName({ projectId: input.projectId });
     const existing = await this.tryReadConfiguration(functionName);
-    const current = existing
+    const synced = existing
       ? await this.sync({ functionName, existing, projectId: input.projectId })
-      : await this.createFunction({ functionName, projectId: input.projectId });
+      : {
+          current: await this.createFunction({ functionName, projectId: input.projectId }),
+          ...this.ownImage(),
+          unprotected: false,
+        };
 
     await this.pollUntilReady(functionName);
 
-    const arn = current.FunctionArn;
+    const arn = synced.current.FunctionArn;
     if (!arn) {
       throw new Error(`AWS reported no ARN for the studio Lambda ${functionName}.`);
     }
 
-    return arn;
+    return {
+      arn,
+      imageUri: synced.imageUri,
+      imageOrder: synced.imageOrder,
+      ...(synced.unprotected ? { unprotected: true } : {}),
+    };
+  }
+
+  private ownImage(): { imageUri: string; imageOrder: number | undefined } {
+    return { imageUri: this.options.config.imageUri, imageOrder: this.options.config.imageOrder };
   }
 
   private async tryReadConfiguration(functionName: string): Promise<FunctionConfiguration | null> {
@@ -107,7 +127,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
             SecurityGroupIds: [...config.securityGroupIds],
           },
           Environment: { Variables: buildStudioLambdaEnvironment(config) },
-          Tags: { Project: "langwatch", Type: "optimization-studio" },
+          Tags: { Project: "langwatch", Type: "optimization-studio", ...this.imageOrderTag() },
         }),
       );
     } catch (error) {
@@ -146,25 +166,94 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     }
   }
 
-  /** Brings an existing function's image, then its configuration, up to date. */
+  private imageOrderTag(): Record<string, string> {
+    const order = this.options.config.imageOrder;
+
+    return order === undefined ? {} : { [NLP_LAMBDA_IMAGE_ORDER_TAG]: String(order) };
+  }
+
+  /**
+   * Brings an existing function's image, then its configuration, up to date,
+   * unless a newer release already moved it (that pod owns both) or this pod
+   * cannot read or write the order that would protect the move.
+   */
   private async sync(input: {
     functionName: string;
     existing: FunctionConfiguration;
     projectId: string;
-  }): Promise<FunctionConfiguration> {
+  }): Promise<{
+    current: FunctionConfiguration;
+    imageUri: string;
+    imageOrder: number | undefined;
+    unprotected?: boolean;
+  }> {
     const { config } = this.options;
     const details = await this.options.lambda.send(
       new GetFunctionCommand({ FunctionName: input.functionName }),
     );
     let current = input.existing;
+    const recorded = recordedImageOrder(details.Tags);
+    const left = {
+      current,
+      imageUri: details.Code?.ImageUri ?? config.imageUri,
+      imageOrder: recorded.kind === "recorded" ? recorded.order : void 0,
+    };
+
+    const standing = studioLambdaRolloutStanding({
+      ours: config.imageOrder,
+      tags: details.Tags,
+      tagsUnreadable: details.TagsError !== undefined,
+    });
+    if (standing === "behind") {
+      this.options.logger?.info(
+        { projectId: input.projectId, imageOrder: config.imageOrder },
+        "a newer release owns the studio Lambda; leaving it as it is",
+      );
+
+      return left;
+    }
+
+    // Filed under this pod's own image so its cache serves it until the short retry window ends.
+    const unprotected = { current, ...this.ownImage(), unprotected: true };
+    const leftUnmoved = async () => {
+      await this.dropRemovedEnvironment({
+        functionName: input.functionName,
+        projectId: input.projectId,
+        deployed: details.Configuration ?? input.existing,
+      });
+
+      return unprotected;
+    };
+    if (standing === "unknown") {
+      this.options.logger?.warn(
+        { projectId: input.projectId, tagsError: details.TagsError },
+        "could not read the studio Lambda's tags; leaving it as it is",
+      );
+
+      return leftUnmoved();
+    }
+
+    // Recorded before the image moves, so a pod still on the older release
+    // that reads the function mid-update already sees it is behind.
+    if (standing === "ahead") {
+      const tagged = await this.recordImageOrder({
+        functionArn: details.Configuration?.FunctionArn ?? input.existing.FunctionArn,
+        projectId: input.projectId,
+      });
+      if (!tagged) return leftUnmoved();
+    }
 
     const deployedImage = details.Code?.ImageUri;
+    let revisionId = (details.Configuration ?? input.existing).RevisionId;
     if (deployedImage && deployedImage !== config.imageUri) {
       const updated = await this.updateImage({
         functionName: input.functionName,
         projectId: input.projectId,
       });
-      if (updated) current = updated;
+      if (updated) {
+        current = updated;
+        revisionId = updated.RevisionId;
+      }
     }
 
     // Read before either update and still a correct baseline: an image update
@@ -173,9 +262,67 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       functionName: input.functionName,
       projectId: input.projectId,
       deployed: details.Configuration ?? input.existing,
+      revisionId,
     });
+    if (reconciled.kind === "blocked") return unprotected;
 
-    return reconciled ?? current;
+    return {
+      current: reconciled.kind === "updated" ? reconciled.configuration : current,
+      ...this.ownImage(),
+    };
+  }
+
+  /**
+   * Whatever release owns the function, none puts a removed variable back, so
+   * removing one is safe where the order is unknown. Every other variable is
+   * kept, and the write lands only on the revision that was read.
+   */
+  private async dropRemovedEnvironment(input: {
+    functionName: string;
+    projectId: string;
+    deployed: FunctionConfiguration;
+  }): Promise<void> {
+    const { kept, carriedRemoved } = withoutRemovedEnvironment(
+      input.deployed.Environment?.Variables,
+    );
+    if (!carriedRemoved) return;
+
+    try {
+      await this.options.lambda.send(
+        new UpdateFunctionConfigurationCommand({
+          FunctionName: input.functionName,
+          RevisionId: input.deployed.RevisionId,
+          Environment: { Variables: kept },
+        }),
+      );
+    } catch (error) {
+      this.options.logger?.warn(
+        { projectId: input.projectId, error },
+        "could not remove the engine hop's shared secret from the studio Lambda; leaving it as it is",
+      );
+    }
+  }
+
+  /** An image moved without its order would be reverted by the older release, so none moves. */
+  private async recordImageOrder(input: {
+    functionArn: string | undefined;
+    projectId: string;
+  }): Promise<boolean> {
+    if (!input.functionArn) return false;
+    try {
+      await this.options.lambda.send(
+        new TagResourceCommand({ Resource: input.functionArn, Tags: this.imageOrderTag() }),
+      );
+
+      return true;
+    } catch (error) {
+      this.options.logger?.warn(
+        { projectId: input.projectId, error },
+        "could not record the image order on the studio Lambda; leaving it as it is",
+      );
+
+      return false;
+    }
   }
 
   private async updateImage(input: {
@@ -209,34 +356,50 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     functionName: string;
     projectId: string;
     deployed: FunctionConfiguration;
-  }): Promise<FunctionConfiguration | null> {
+    revisionId: string | undefined;
+  }): Promise<
+    | { kind: "level" }
+    | { kind: "updated"; configuration: FunctionConfiguration }
+    | { kind: "blocked" }
+  > {
     const desired = buildStudioLambdaEnvironment(this.options.config);
-    const deployedEnv = input.deployed.Environment?.Variables ?? {};
+    const { kept: withoutRemoved, carriedRemoved } = withoutRemovedEnvironment(
+      input.deployed.Environment?.Variables,
+    );
+    const { kept: deployedEnv, carriedUndesired } = withoutUndesiredFence({
+      variables: withoutRemoved,
+      desired,
+    });
     const drifted =
+      carriedRemoved ||
+      carriedUndesired ||
       Object.entries(desired).some(([key, value]) => deployedEnv[key] !== value) ||
       input.deployed.MemorySize !== NLP_LAMBDA_MEMORY_SIZE_MB ||
       input.deployed.Timeout !== LAMBDA_INVOCATION_TIMEOUT_SECONDS;
-    if (!drifted) return null;
+    if (!drifted) return { kind: "level" };
 
     try {
-      return await this.options.lambda.send(
+      const configuration = await this.options.lambda.send(
         new UpdateFunctionConfigurationCommand({
           FunctionName: input.functionName,
-          // Merged rather than replaced: a variable set out of band is not
-          // this code's to clobber.
+          // Merged rather than replaced, on the revision that was read: a
+          // variable set out of band is not this code's to clobber.
+          RevisionId: input.revisionId,
           Environment: { Variables: { ...deployedEnv, ...desired } },
           MemorySize: NLP_LAMBDA_MEMORY_SIZE_MB,
           Timeout: LAMBDA_INVOCATION_TIMEOUT_SECONDS,
         }),
       );
+
+      return { kind: "updated", configuration };
     } catch (error) {
-      if (isUpdateInProgress(error)) {
+      if (isUpdateInProgress(error) || nameOf(error) === "PreconditionFailedException") {
         this.options.logger?.info(
           { projectId: input.projectId },
-          "another update is in flight; leaving the configuration",
+          "another update is in flight or landed since the read; leaving the configuration",
         );
 
-        return null;
+        return { kind: "blocked" };
       }
       throw error;
     }

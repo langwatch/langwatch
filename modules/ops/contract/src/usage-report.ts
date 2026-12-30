@@ -45,7 +45,7 @@ export interface UsageField {
 }
 
 /** The version of this dictionary. */
-export const USAGE_REPORT_SCHEMA_VERSION = 5;
+export const USAGE_REPORT_SCHEMA_VERSION = 7;
 
 /** Every field, in the order the docs page lists them. */
 export const USAGE_FIELDS: readonly UsageField[] = [
@@ -396,6 +396,40 @@ export const USAGE_FIELDS: readonly UsageField[] = [
     source: "instant_eval_judgments, counted per organization and added up",
   }),
   ...lifetimeAndWindows({
+    key: "instant_eval_judged_results",
+    why: "How many results Instant Evals judged, one per question per judged text (recalls add no row).",
+    source: "eval_results rows with Status judged, counted per organization and added up",
+  }),
+  {
+    key: "online_evaluation_runs_7d",
+    category: "optional",
+    window: "7d",
+    why: "How many online evaluations the install's evaluators answered or failed. Skipped runs are counted apart.",
+    source:
+      "evaluation_runs recorded as online, or of an online evaluation the project still has, counted per project",
+  },
+  {
+    key: "online_evaluation_errors_7d",
+    category: "optional",
+    window: "7d",
+    why: "How many of those runs failed, so an install whose judges stopped answering can be helped before somebody notices missing results.",
+    source: "evaluation_runs with Status error, counted per project",
+  },
+  {
+    key: "online_evaluations_skipped_7d",
+    category: "optional",
+    window: "7d",
+    why: "How many online evaluations were skipped rather than run, because a judge with no model to call can show as skipped and not as failed.",
+    source: "evaluation_runs with Status skipped, counted per project",
+  },
+  {
+    key: "online_evaluations_by_engine_7d",
+    category: "optional",
+    window: "7d",
+    why: "The same three counts per kind of evaluator (LLM judge, decision model, code and so on), which says whether one kind is failing or all of them. Under our own names for the kinds, never the name of an evaluation or a model.",
+    source: "evaluation_runs.Engine, or the kind the evaluator type runs on where none is recorded",
+  },
+  ...lifetimeAndWindows({
     key: "langy_turns",
     why: "How many questions Langy has answered, which says whether the assistant is used or only present.",
     source: "LangyConversationTurnProjection",
@@ -636,6 +670,29 @@ export type UsageReportOpsHealth = z.infer<typeof usageReportOpsHealthSchema>;
 /** A rung of the onboarding ladder: the day first reached, or null on one never reached. */
 const ladderDate = z.string().max(40).nullable().optional();
 
+/** One value's own text checked; the values inside it pushed onto `pending` for the caller. */
+function ownTextIsWellFormed(value: unknown, pending: unknown[]): boolean {
+  if (typeof value === "string") return value.isWellFormed();
+  if (Array.isArray(value)) pending.push(...value);
+  else if (typeof value === "object" && value !== null) {
+    for (const [key, entry] of Object.entries(value)) {
+      if (!key.isWellFormed()) return false;
+      pending.push(entry);
+    }
+  }
+  return true;
+}
+
+/** Whether every string in a value, record keys included, is well-formed UTF-16, at any depth. */
+function isWellFormedText(value: unknown): boolean {
+  // A work list, not recursion: an unknown field nested thousands deep must not overflow the stack.
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    if (!ownTextIsWellFormed(pending.pop(), pending)) return false;
+  }
+  return true;
+}
+
 // Every stat field is optional and an unknown one is stripped, not refused: a
 // sender at any version, older or newer than this receiver, has to land.
 const usageReportBodySchemaDefinition = z.object({
@@ -742,6 +799,16 @@ const usageReportBodySchemaDefinition = z.object({
   instant_eval_judgments: z.number().optional(),
   instant_eval_judgments_7d: z.number().optional(),
   instant_eval_judgments_28d: z.number().optional(),
+  instant_eval_judged_results: z.number().optional(),
+  instant_eval_judged_results_7d: z.number().optional(),
+  instant_eval_judged_results_28d: z.number().optional(),
+  online_evaluation_runs_7d: z.number().optional(),
+  online_evaluation_errors_7d: z.number().optional(),
+  online_evaluations_skipped_7d: z.number().optional(),
+  // Any engine name lands, so an install newer than this receiver is not refused.
+  online_evaluations_by_engine_7d: byOwnName(
+    z.object({ runs: count, errors: count, skipped: count }),
+  ).optional(),
   langy_turns: z.number().optional(),
   langy_turns_7d: z.number().optional(),
   langy_turns_28d: z.number().optional(),
@@ -767,7 +834,11 @@ const usageReportBodySchemaDefinition = z.object({
   ops_health: usageReportOpsHealthSchema.optional(),
 });
 export interface UsageReportBodySchema extends Named<typeof usageReportBodySchemaDefinition> {}
-export const usageReportBodySchema: UsageReportBodySchema = usageReportBodySchemaDefinition;
+// The report becomes an event: a lone surrogate anywhere in it would fail every write of it.
+export const usageReportBodySchema: UsageReportBodySchema = usageReportBodySchemaDefinition.refine(
+  isWellFormedText,
+  { message: "The report carries text that is not well-formed: half of a surrogate pair." },
+);
 
 export type UsageReportBody = z.infer<typeof usageReportBodySchema>;
 

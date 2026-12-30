@@ -3,10 +3,7 @@ import { Card } from "@langwatch/design-system/card";
 import { InlineCode } from "@langwatch/design-system/inline-code";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import type {
-  CliSessionCard,
-  PersonalIngestionKeyListing,
-} from "@langwatch/enterprise-governance-contract";
+import type { PersonalIngestionKeyListing } from "@langwatch/enterprise-governance-contract";
 import { docsUrl } from "@langwatch/handled-error/docs-url";
 import { Laptop } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -17,6 +14,7 @@ import {
   useShowErrorToast,
 } from "../../behavior/personal-workspace-feedback.ts";
 import { usePersonalContext } from "../../behavior/use-personal-context.ts";
+import { type CliLoginCard, hasMultiOrganizationLogin } from "../../model/cli-login-reach.ts";
 import { type GroupedIngestionKeys, groupKeysBySession } from "../../model/credential-grouping.ts";
 import { DeviceCard, IngestionKeyRow, OtherKeysCard } from "../blocks/credential-cards.tsx";
 import { InstallCliCard } from "../blocks/install-cli-card.tsx";
@@ -45,7 +43,7 @@ export function DevicesPanel() {
   });
 
   // Both lists gate the empty state: a key minted from the tile is still something to see.
-  const sessions = sessionsQuery.data ?? [];
+  const sessions: CliLoginCard[] = sessionsQuery.data ?? [];
   const grouped = groupKeysBySession({ sessions, keys: keysQuery.data ?? [] });
 
   const renderKeyRow = (key: PersonalIngestionKeyListing) => (
@@ -129,7 +127,7 @@ function CredentialCards({
   onConfirmRevoke,
   renderKeyRow,
 }: {
-  sessions: CliSessionCard[];
+  sessions: CliLoginCard[];
   grouped: GroupedIngestionKeys;
   pendingRevokeId: number | null;
   isRevokingDevice: boolean;
@@ -140,6 +138,11 @@ function CredentialCards({
 }) {
   return (
     <VStack align="stretch" gap={2}>
+      {hasMultiOrganizationLogin(sessions) && (
+        <Text fontSize="sm" color="fg.muted">
+          Everywhere you're signed in. Revoking a CLI login ends it in every organization at once.
+        </Text>
+      )}
       {sessions.map((session) => (
         <DeviceCard
           key={session.sessionStartedAtMs}

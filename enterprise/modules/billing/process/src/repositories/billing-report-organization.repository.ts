@@ -13,7 +13,12 @@ export type BillingReportOrganization = {
   subscriptions: { id: string }[];
   /** Which of the two contracts invoices this organization's hosted usage. */
   contract: UsageBillingContract;
+  /** Growth-seat subscriptions live or ended, newest start first (no start first); empty when connected. */
+  growthSeatPeriods: GrowthSeatPeriod[];
 };
+
+/** When one growth-seat subscription ran, in epoch ms; a null end is still running. */
+export type GrowthSeatPeriod = { startMs: number | null; endMs: number | null };
 
 /**
  * Why the lookup did or did not yield an organization: "no such organization"
@@ -33,4 +38,13 @@ export abstract class BillingReportOrganizationRepository {
   abstract getOrganizationForBilling(
     organizationId: string,
   ): Promise<BillingReportOrganizationLookup>;
+
+  /**
+   * When an admin first accepted the PII price, for traces and checks or for checks only, in epoch
+   * milliseconds: the meter counts PII spend from then on (ADR-201 decision 15). Traces stay
+   * unpriced on a checks acceptance alone. Null when none was given.
+   */
+  abstract findPiiRedactionModelAcceptedAtMs(input: {
+    organizationId: string;
+  }): Promise<number | null>;
 }

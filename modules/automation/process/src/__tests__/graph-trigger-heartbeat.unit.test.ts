@@ -1,5 +1,6 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { TriggerSummary } from "@langwatch/automation-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal } from "@langwatch/time";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -313,6 +314,60 @@ describe("decideGraphTriggerHeartbeat", () => {
       expect(result).toHaveLength(2);
       expect(chStub.callsByProject[PROJECT_A]).toBe(1);
       expect(chStub.callsByProject[PROJECT_B]).toBe(1);
+    });
+  });
+
+  describe("given ClickHouse refuses one project's read", () => {
+    class Overloaded extends HandledError {
+      constructor() {
+        super("clickhouse_overloaded", "Too many queries in flight", {
+          httpStatus: 503,
+          fault: "platform",
+          retryable: true,
+        });
+      }
+    }
+
+    class OverloadedProjectTriggers extends HeartbeatTriggerRepository {
+      override findActiveForProject(projectId: string): Promise<TriggerSummary[]> {
+        if (projectId === PROJECT_A) return Promise.reject(new Overloaded());
+        return super.findActiveForProject(projectId);
+      }
+    }
+
+    class RecordingLogger extends SilentAutomationLogger {
+      readonly warnings: unknown[] = [];
+      readonly errors: unknown[] = [];
+      override warn(fields?: Record<string, unknown>): void {
+        this.warnings.push(fields);
+      }
+      override error(fields?: Record<string, unknown>): void {
+        this.errors.push(fields);
+      }
+    }
+
+    /** @scenario "A graph alert heartbeat refused by ClickHouse warns and sweeps the project on the next tick" */
+    it("warns for that project, logs no error and still sweeps the others", async () => {
+      const noData = { threshold: 1, operator: "lt", timePeriod: 5 };
+      const logger = new RecordingLogger();
+      deps = {
+        triggers: new OverloadedProjectTriggers({
+          [PROJECT_B]: [makeTrigger(TRIGGER_NO_DATA, PROJECT_B, noData)],
+        }),
+        triggerSent: triggerSentStub,
+        analytics: makeRecencyStub({ [PROJECT_B]: null }).analytics,
+        logger,
+      };
+
+      const result = await decideGraphTriggerHeartbeat({
+        deps,
+        sources: makeSources({ graphProjects: [PROJECT_A, PROJECT_B] }),
+        now,
+      });
+
+      expect(result).toHaveLength(1);
+      expect(logger.errors).toEqual([]);
+      expect(logger.warnings).toEqual([expect.objectContaining({ projectId: PROJECT_A })]);
     });
   });
 });

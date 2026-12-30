@@ -18,11 +18,15 @@
     "./testing": {
       "types": "./dist/clickhouse-test-endpoints.d.ts",
       "default": "./src/clickhouse-test-endpoints.ts"
+    },
+    "./builder": {
+      "types": "./dist/builder/index.d.ts",
+      "default": "./src/builder/index.ts"
     }
   },
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
-    "test": "vitest run --exclude \"**/*.integration.test.ts\"",
+    "test": "vitest run --fsModuleCache --exclude \"**/*.integration.test.ts\"",
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
@@ -36,7 +40,9 @@
   },
   "devDependencies": {
     "@testcontainers/clickhouse": "catalog:",
+    "@types/js-yaml": "catalog:",
     "@types/node": "catalog:",
+    "js-yaml": "catalog:",
     "nanoid": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

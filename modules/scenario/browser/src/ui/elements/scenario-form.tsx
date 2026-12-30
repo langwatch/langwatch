@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { INVALID_JSON_DEFAULT_MESSAGE } from "@langwatch/design-system/json-value-text";
 import {
   Collapsible,
   Field,
@@ -31,8 +32,36 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 
+import { isUnparsedJsonDefault } from "../../model/scenarios/unparsed-json-default.ts";
 import { ScenarioCriteriaInput } from "./scenario-criteria-input.tsx";
 import { ScenarioSectionHeader } from "./scenario-section-header.tsx";
+
+/**
+ * A JSON default that does not parse is refused under its field first, so the save stops there
+ * rather than storing the text as a string.
+ */
+const parameterRowsSchema = z.preprocess<
+  unknown,
+  typeof scenarioParameterDefinitionsSchema,
+  z.input<typeof scenarioParameterDefinitionsSchema>
+>((rows, context) => {
+  if (!Array.isArray(rows)) return rows;
+  rows.forEach((row: unknown, index) => {
+    const isUnparsed =
+      typeof row === "object" &&
+      row !== null &&
+      "defaultValue" in row &&
+      isUnparsedJsonDefault(row.defaultValue);
+    if (isUnparsed) {
+      context.addIssue({
+        code: "custom",
+        path: [index, "defaultValue"],
+        message: INVALID_JSON_DEFAULT_MESSAGE,
+      });
+    }
+  });
+  return rows;
+}, scenarioParameterDefinitionsSchema);
 
 /** Parameters reuse the saved definition schema, so form and service agree. */
 export const scenarioFormSchema = z.object({
@@ -40,7 +69,7 @@ export const scenarioFormSchema = z.object({
   situation: z.string(),
   criteria: z.array(z.string()),
   labels: z.array(z.string()),
-  parameters: scenarioParameterDefinitionsSchema,
+  parameters: parameterRowsSchema,
   maxTurns: z.number().int().min(1).max(100).nullish(),
   minTurns: z.number().int().min(0).max(100).nullish(),
   // The simulated caller's voice. Editable on every scenario; only meaningful

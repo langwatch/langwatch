@@ -26,6 +26,7 @@ import {
 } from "../repositories/authz-grant-projection.repository.ts";
 import type { AuthzGrantRepository } from "../repositories/authz-grant.repository.ts";
 import { bindingIdentityKey } from "../repositories/eventing/eventing.authz-grant.mapper.ts";
+import { MemoryAuthzOrganizationPolicyRepository } from "../repositories/memory/memory.authz-organization-policy.repository.ts";
 import {
   grantFactToRow,
   grantRowToFact,
@@ -67,6 +68,7 @@ function authzFor(bindings: CollectedBinding[], { cached = false } = {}) {
   const epoch = new StubAuthzEpoch();
   epoch.findEpoch.mockResolvedValue(1);
   const authz = AuthzService.create({
+    policies: MemoryAuthzOrganizationPolicyRepository.create(),
     repository: reader,
     listing: new StubAuthzListingRepository(),
     bindings: new StubAuthzManagedGrantRepository(),
@@ -86,8 +88,10 @@ function grantsService() {
     deleteBinding: vi.fn().mockResolvedValue(undefined),
     findBinding: vi.fn().mockResolvedValue({ id: "rb_1", organizationId: ORG }),
     findCustomRole: vi.fn().mockResolvedValue(null),
-    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
-    findProjectLineage: vi.fn().mockResolvedValue({ organizationId: ORG, teamId: TEAM }),
+    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
+    findProjectLineage: vi
+      .fn()
+      .mockResolvedValue({ organizationId: ORG, teamId: TEAM, isPersonal: false }),
     replaceBinding: vi.fn().mockResolvedValue(undefined),
     offboardUser: vi.fn(),
     findDirectoryOrganizationGrantIds: vi.fn().mockResolvedValue([]),
@@ -98,6 +102,7 @@ function grantsService() {
   const epoch = new StubAuthzEpoch();
   const ledger = compatibilityLedger();
   const service = AuthzGrantsService.create({
+    policies: MemoryAuthzOrganizationPolicyRepository.create(),
     permissions: permissiveGrantGuards,
     repository,
     ledger,

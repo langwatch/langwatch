@@ -41,6 +41,10 @@ function Harness({ showVariablesTab = false }: { showVariablesTab?: boolean }) {
       fixedVariableIds={new Set()}
       hasAtLeastOneMapping
       onTest={async () => ({ success: true })}
+      runParameters={[]}
+      onRunParametersChange={() => void 0}
+      runParameterErrors={void 0}
+      runParametersFocusId="run-parameters"
       renderScenarioMappings={() => null}
       renderVariables={() => <p>variables editor</p>}
       explainTestError={() => ({ title: "Request failed" })}

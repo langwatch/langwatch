@@ -17,7 +17,7 @@ import {
   seedOptimizationWorkbench,
 } from "./seed-optimization-workbench";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 /** Every bootstrap scenario runs Langy against a simulator and a judge. */
 export async function runBootstrapScenario({

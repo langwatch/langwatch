@@ -12,6 +12,7 @@ const UNREPORTED: BillingCheckpoint = {
   pendingReportedTotal: null,
   consecutiveFailures: 0,
   lastCountedEventId: null,
+  pendingSinceMs: null,
 };
 
 /**
@@ -41,12 +42,14 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     meter: string;
     lastReportedTotal: number;
     pendingReportedTotal: number;
+    pendingSinceMs: number;
     countedEventId?: string;
   }): Promise<void> {
     const current = await this.findCheckpoint(params);
     this.write(params, {
       lastReportedTotal: current?.lastReportedTotal ?? params.lastReportedTotal,
       pendingReportedTotal: params.pendingReportedTotal,
+      pendingSinceMs: params.pendingSinceMs,
       consecutiveFailures: current?.consecutiveFailures ?? UNREPORTED.consecutiveFailures,
       lastCountedEventId: params.countedEventId,
     });
@@ -71,6 +74,7 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     this.write(params, {
       lastReportedTotal: params.lastReportedTotal,
       pendingReportedTotal: null,
+      pendingSinceMs: null,
       consecutiveFailures: 0,
     });
   }
@@ -85,6 +89,7 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     this.write(params, {
       lastReportedTotal: current?.lastReportedTotal ?? UNREPORTED.lastReportedTotal,
       pendingReportedTotal: null,
+      pendingSinceMs: null,
       consecutiveFailures: params.consecutiveFailures,
     });
   }
@@ -94,12 +99,16 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     billingMonth: string;
     meter: string;
     lastReportedTotal: number;
-    pendingReportedTotal: number;
+    /** Null when the failure came before any total was chosen, as a failed price read does. */
+    pendingReportedTotal: number | null;
     consecutiveFailures: number;
   }): Promise<void> {
+    const current = await this.findCheckpoint(params);
     this.write(params, {
       lastReportedTotal: params.lastReportedTotal,
       pendingReportedTotal: params.pendingReportedTotal,
+      pendingSinceMs:
+        params.pendingReportedTotal === null ? null : (current?.pendingSinceMs ?? null),
       consecutiveFailures: params.consecutiveFailures,
     });
   }

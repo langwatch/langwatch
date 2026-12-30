@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 
 	"github.com/tidwall/gjson"
@@ -26,6 +27,11 @@ type codexStreamIterator struct {
 	usage   domain.Usage
 	err     error
 	done    bool
+	// finished marks that the answer's final event arrived (stream_end.go).
+	finished bool
+	// searches counts finished web_search_call items; listed is how many the
+	// completed response lists, the same items when it lists any.
+	searches, listed int
 }
 
 func (it *codexStreamIterator) Next(ctx context.Context) bool {
@@ -46,15 +52,19 @@ func (it *codexStreamIterator) Next(ctx context.Context) bool {
 		frame.Write(line)
 		if err != nil {
 			// The final frame may end at EOF without a trailing blank line.
-			if err != io.EOF {
-				it.err = err
+			tail := frame.Bytes()
+			if !it.finished && !sseEnds(tail) {
+				tail = cutTail(tail)
+			}
+			if len(tail) > 0 {
+				it.emit(tail)
+			}
+			it.err = err
+			if errors.Is(err, io.EOF) {
+				it.err = endedEarly(ctx, it.finished)
 			}
 			it.close()
-			if frame.Len() > 0 {
-				it.emit(frame.Bytes())
-				return true
-			}
-			return false
+			return len(tail) > 0
 		}
 		// A blank line terminates one SSE frame.
 		if len(bytes.TrimRight(line, "\r\n")) == 0 && frame.Len() > len(line) {
@@ -66,9 +76,32 @@ func (it *codexStreamIterator) Next(ctx context.Context) bool {
 
 func (it *codexStreamIterator) emit(frame []byte) {
 	it.current = frame
-	if usage, ok := parseCodexUsage(frame); ok {
+	it.finished = it.finished || sseEnds(frame)
+	payload, ok := codexFrameData(frame)
+	if !ok {
+		return
+	}
+	if usage, ok := codexPayloadUsage(payload); ok {
 		it.usage = usage
 	}
+	if isWebSearchDone(payload) {
+		it.searches++
+	}
+	if response := gjson.GetBytes(payload, "response"); response.Exists() {
+		it.listed = codexSearchSteps.countRaw(response.Get("output"))
+	}
+	it.usage.WebSearchRequests = max(it.searches, it.listed)
+}
+
+// codexSearchSteps is Codex's rule for its web_search_call items, OpenAI's.
+var codexSearchSteps = webSearchStepsOf(domain.ProviderOpenAICodex)
+
+// isWebSearchDone is a finished web_search_call item that counts as a search.
+// The backend's completed frame carries an empty output, so the items are
+// counted as they finish.
+func isWebSearchDone(payload []byte) bool {
+	return gjson.GetBytes(payload, "type").String() == "response.output_item.done" &&
+		codexSearchSteps.billedRaw(gjson.GetBytes(payload, "item"))
 }
 
 func (it *codexStreamIterator) close() {
@@ -118,18 +151,10 @@ func codexFrameData(frame []byte) ([]byte, bool) {
 	return nil, false
 }
 
-// parseCodexUsage reads token usage from a `response.completed` frame's data
-// payload. The codex backend reports usage the Responses-API way:
-// `response.usage.{input_tokens,output_tokens}`, with the prompt-cache hit
-// count nested in `input_tokens_details.cached_tokens`. Per the Responses
-// convention, input_tokens INCLUDES the cached prefix — matching the
-// domain.Usage contract (PromptTokens is the full prompt total; the trace
-// bridge derives the fresh remainder from the cache breakdown).
-func parseCodexUsage(frame []byte) (domain.Usage, bool) {
-	payload, ok := codexFrameData(frame)
-	if !ok {
-		return domain.Usage{}, false
-	}
+// codexPayloadUsage reads token usage from a `response.completed` frame's data
+// payload, the Responses way: input_tokens includes the cache hits and writes
+// nested in input_tokens_details, as domain.Usage's PromptTokens does.
+func codexPayloadUsage(payload []byte) (domain.Usage, bool) {
 	eventType := gjson.GetBytes(payload, "type").String()
 	if eventType != "response.completed" && eventType != "response.done" {
 		return domain.Usage{}, false
@@ -138,12 +163,5 @@ func parseCodexUsage(frame []byte) (domain.Usage, bool) {
 	if !usage.Exists() {
 		return domain.Usage{}, false
 	}
-	in := int(usage.Get("input_tokens").Int())
-	out := int(usage.Get("output_tokens").Int())
-	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      in + out,
-		CacheReadTokens:  int(usage.Get("input_tokens_details.cached_tokens").Int()),
-	}, true
+	return openAIUsage(usage), true
 }

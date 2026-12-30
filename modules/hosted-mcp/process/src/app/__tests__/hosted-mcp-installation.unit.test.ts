@@ -6,9 +6,11 @@ import { RawHttpHost } from "@langwatch/api";
  *
  * The hosted MCP feature, booted over the memory stores and its peers alone.
  */
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { HostedMcpApi } from "@langwatch/hosted-mcp-contract";
 import { createApp, ResourceScope } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
@@ -25,9 +27,11 @@ function process() {
     .withConfig({ "hosted-mcp": { publicBaseUrl: "https://app.langwatch.ai" } })
     .provide({
       project: createApiFixture<ProjectApi>(),
+      "api-key": createApiFixture<ApiKeyApi>(),
       auth: createApiFixture<AuthApi>(),
       authz: createApiFixture<AuthzApi>(),
       governance: createApiFixture<GovernanceRestApi>(),
+      "feature-flag": createApiFixture<FeatureFlagApi>(),
     });
 }
 
@@ -56,8 +60,10 @@ describe("hosted MCP app installation", () => {
       .withConfig({ "hosted-mcp": { publicBaseUrl: "https://app.langwatch.ai" } })
       .provide({
         project: createApiFixture<ProjectApi>(),
+        "api-key": createApiFixture<ApiKeyApi>(),
         auth: createApiFixture<AuthApi>(),
         governance: createApiFixture<GovernanceRestApi>(),
+        "feature-flag": createApiFixture<FeatureFlagApi>(),
       });
 
     // wrong-typed input: the types already refuse a missing peer; boot must too

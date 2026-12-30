@@ -65,6 +65,7 @@ from .schema import (
     AgentPayloadTooLarge,
     AgentReplyInvalid,
     AgentStateInvalid,
+    HookChangesInvalid,
     HookNotDeclared,
 )
 
@@ -744,7 +745,9 @@ class AgentClient:
             self._instance_token = None
             self._session_lost = False
             try:
-                agents: list[AgentRegistration] = [a.registration() for a in self.agents]
+                agents: list[AgentRegistration] = [
+                    a.registration() for a in self.agents
+                ]
                 frame = register_frame(
                     sdk=SDK_INFO,
                     instance=self._identity.to_frame(
@@ -987,6 +990,7 @@ class AgentClient:
                 output=answer.output,
                 session=answer.session,
                 state=answer.state,
+                changes=answer.changes,
             )
         except asyncio.TimeoutError:
             result = error_result_frame(
@@ -1003,6 +1007,15 @@ class AgentClient:
         except (AgentParameterInvalid, AgentPayloadTooLarge, HookNotDeclared) as error:
             result = error_result_frame(
                 call_id=call_id, code=error.code, message=str(error)
+            )
+        except HookChangesInvalid as error:
+            logger.warning("connect_agent: %s %s", agent.name, error)
+            # The state rides on the error, so teardown can still clean up.
+            result = error_result_frame(
+                call_id=call_id,
+                code=error.code,
+                message=f"{agent.name} {error}",
+                state=error.state,
             )
         except (AgentReplyInvalid, AgentStateInvalid) as error:
             logger.warning("connect_agent: %s %s", agent.name, error)

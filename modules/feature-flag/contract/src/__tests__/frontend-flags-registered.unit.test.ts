@@ -6,11 +6,16 @@ import type { FeatureFlagDefinition } from "../feature-flag.ts";
 import { FRONTEND_FEATURE_FLAGS } from "../frontend-feature-flags.ts";
 
 /**
- * Frontend-exposed flags that are SYSTEM on purpose: internal levers
- * (`envOverridable: false`, operator-store-only) that happen to gate a
- * product surface. See feature-flag.ts's own comments on each key.
+ * Frontend-exposed flags that are SYSTEM on purpose: internal levers, most of them
+ * operator-store-only, that happen to gate a product surface. See feature-flag.ts's own
+ * comments on each key.
  */
-const FRONTEND_SYSTEM_FLAGS = ["release_langy_enabled", "release_langy_ui_actions"];
+const FRONTEND_SYSTEM_FLAGS = [
+  "release_langy_enabled",
+  "release_langy_ui_actions",
+  "release_langy_team_enabled",
+  "ops_agent_access_enabled",
+];
 
 function definitionOf(key: string): FeatureFlagDefinition | "unregistered" {
   try {
@@ -43,5 +48,16 @@ describe("frontend feature flags", () => {
 
       expect([...systemScoped].toSorted()).toEqual([...FRONTEND_SYSTEM_FLAGS].toSorted());
     });
+  });
+});
+
+describe("the guided onboarding LangWatch Models card flag", () => {
+  it("is a frontend product flag, off by default, that names its dependency", () => {
+    const definition = FEATURE_FLAG_REGISTRY.getDefinition("release_onboarding_models_card");
+
+    expect(FRONTEND_FEATURE_FLAGS).toContain("release_onboarding_models_card");
+    expect(definition.scope).toBe("PRODUCT");
+    expect(definition.defaultValue).toBe(false);
+    expect(definition.description).toContain("release_ui_models_enabled");
   });
 });

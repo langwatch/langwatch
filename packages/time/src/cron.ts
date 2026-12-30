@@ -23,3 +23,23 @@ export function nextCronFireAt({
   }
   return fromDate(next);
 }
+
+/**
+ * The latest `count` instants at or before `atOrBeforeMs` (epoch milliseconds) that `cron`
+ * names in `timezone`, newest first.
+ */
+export function cronFireTimesAtOrBefore({
+  cron,
+  timezone,
+  atOrBeforeMs,
+  count,
+}: {
+  cron: string;
+  timezone: string;
+  atOrBeforeMs: number;
+  count: number;
+}): number[] {
+  // croner reads its reference to the second and returns runs strictly before it.
+  const reference = new Date(Math.floor(atOrBeforeMs / 1000) * 1000 + 1000);
+  return new Cron(cron, { timezone }).previousRuns(count, reference).map((run) => run.getTime());
+}

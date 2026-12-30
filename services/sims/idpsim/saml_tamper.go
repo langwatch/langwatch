@@ -244,7 +244,7 @@ func (s *Server) writeUnsolicited(w http.ResponseWriter, u unsolicited) {
 	md, _ := u.SP.GetServiceProvider(nil, u.SP.entityID)
 	spsso := &md.SPSSODescriptors[0]
 	req := &saml.IdpAuthnRequest{
-		IDP: &idp, HTTPRequest: u.HTTP, RelayState: u.RelayState, Now: saml.TimeNow(),
+		IDP: &idp, HTTPRequest: u.HTTP, RelayState: u.RelayState, Now: time.Now().UTC(),
 		ServiceProviderMetadata: md, SPSSODescriptor: spsso, ACSEndpoint: &spsso.AssertionConsumerServices[0],
 	}
 	mode, err := issueSAML(samlIssue{Tenant: u.Tenant, Req: req, User: u.User})

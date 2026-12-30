@@ -135,6 +135,16 @@ describe("the aggregate write guard's exemptions", () => {
     });
   });
 
+  describe("when PII redaction is turned on from an evaluator", () => {
+    /** @scenario "Turning on PII redaction from an evaluator is refused on the aggregate" */
+    it("declares dataPrivacy.turnOnPiiRedaction refused on the aggregate", () => {
+      const mutation = find("dataPrivacy.turnOnPiiRedaction");
+      expect(mutation).toBeDefined();
+      expect(mutation?.refusedOnAggregate).toBe(true);
+      expect(mutation && letThrough(mutation)).toBe(false);
+    });
+  });
+
   describe("when every mutation is listed", () => {
     it("lets through exactly these permissions", () => {
       const permissions = new Set(mutations.filter(letThrough).flatMap((m) => m.permissions));
@@ -169,6 +179,7 @@ const LET_THROUGH_MUTATIONS_NAMING_A_PROJECT: string[] = [
   "modelProvider.codexApplyCodingDefaults",
   "modelProvider.codexSignInPoll",
   "modelProvider.codexSignInStart",
+  "monitors.acceptPiiChecksPrice",
   "monitors.isNameAvailable",
   "pinnedTrace.pin",
   "pinnedTrace.unpin",
@@ -176,6 +187,8 @@ const LET_THROUGH_MUTATIONS_NAMING_A_PROJECT: string[] = [
   "presence.leave",
   "presence.update",
   "project.archiveById",
+  // The owner's own notice; an aggregate is never personal, so it closes nothing there.
+  "project.closeLegacyKeyNotice",
   "project.revokeProjectApiKey",
   "project.update",
   "project.updateAggregateRule",
@@ -201,6 +214,7 @@ const LET_THROUGH_PERMISSIONS: AuthzPermission[] = [
   "evaluations:view",
   "governance:view",
   "langy:view",
+  "members:view",
   "organization:manage",
   "organization:view",
   "project:delete",

@@ -7,6 +7,7 @@ import {
 } from "./classify.mjs";
 import { defineRule, renderMessage, renderTemplate } from "./define-rule.mjs";
 import { accessEscapeKindRule } from "./rules/access-escape-kind.rule.mjs";
+import { appFeatureLayoutRule } from "./rules/app-feature-layout.rule.mjs";
 import { authzMembersRequiredRule } from "./rules/authz-members-required.rule.mjs";
 import { bannedTestModelNamesRule } from "./rules/banned-test-model-names.rule.mjs";
 import { bannedVerbPrefixRule } from "./rules/banned-verb-prefix.rule.mjs";
@@ -34,8 +35,10 @@ import { featureSourceSubjectRule } from "./rules/feature-source-subject.rule.mj
 import { handledErrorOutsideContractRule } from "./rules/handled-error-outside-contract.rule.mjs";
 import { idGenerationOriginRule } from "./rules/id-generation-origin.rule.mjs";
 import { idempotencyKeyIsStableRule } from "./rules/idempotency-key-is-stable.rule.mjs";
+import { ingestionSourceStatusLiteralRule } from "./rules/ingestion-source-status-literal.rule.mjs";
 import { jsxFromHookRule } from "./rules/jsx-from-hook.rule.mjs";
 import { legacyMonolithPathRule } from "./rules/legacy-monolith-path.rule.mjs";
+import { loggedErrorIsTheObjectRule } from "./rules/logged-error-is-the-object.rule.mjs";
 import { moduleClassesRule } from "./rules/module-classes.rule.mjs";
 import { moduleLayersRule } from "./rules/module-layers.rule.mjs";
 import { namespaceClassRule } from "./rules/namespace-class.rule.mjs";
@@ -50,6 +53,7 @@ import { noLoggerSpyRule } from "./rules/no-logger-spy.rule.mjs";
 import { noPortVocabularyRule } from "./rules/no-port-vocabulary.rule.mjs";
 import { noPrototypeStubRule } from "./rules/no-prototype-stub.rule.mjs";
 import { noRawFontSizeRule } from "./rules/no-raw-font-size.rule.mjs";
+import { noRedisKeyspaceScanRule } from "./rules/no-redis-keyspace-scan.rule.mjs";
 import { noReduxRule } from "./rules/no-redux.rule.mjs";
 import { noRuntimeReflectionRule } from "./rules/no-runtime-reflection.rule.mjs";
 import { noTautologicalAssertionRule } from "./rules/no-tautological-assertion.rule.mjs";
@@ -63,6 +67,7 @@ import { refusalIsAHandledErrorRule } from "./rules/refusal-is-a-handled-error.r
 import { requestDeliveryFromAnIntentRule } from "./rules/request-delivery-from-an-intent.rule.mjs";
 import { requireFetchTimeoutRule } from "./rules/require-fetch-timeout.rule.mjs";
 import { restRouteRule } from "./rules/rest-route.rule.mjs";
+import { s3ClientRegionRule } from "./rules/s3-client-region.rule.mjs";
 import { schemaOutsideContractRule } from "./rules/schema-outside-contract.rule.mjs";
 import { serviceDoesNotOpenAChannelRule } from "./rules/service-does-not-open-a-channel.rule.mjs";
 import { serviceLoadsItsOwnConfigRule } from "./rules/service-loads-its-own-config.rule.mjs";
@@ -70,9 +75,11 @@ import { sharedSetupIsAHookRule } from "./rules/shared-setup-is-a-hook.rule.mjs"
 import { signatureMirrorRule } from "./rules/signature-mirror.rule.mjs";
 import { skipTenantCheckReasonRule } from "./rules/skip-tenant-check-reason.rule.mjs";
 import { sliceReaderIsAHookRule } from "./rules/slice-reader-is-a-hook.rule.mjs";
+import { spanBraidHonourOwnerRule } from "./rules/span-braid-honour-owner.rule.mjs";
 import { standInCastRule } from "./rules/stand-in-cast.rule.mjs";
 import { storeContainmentRule } from "./rules/store-containment.rule.mjs";
 import { suppressionStatesWhyRuleFor } from "./rules/suppression-states-why.rule.mjs";
+import { tableDataIsStableRule } from "./rules/table-data-is-stable.rule.mjs";
 import { temporalOnlyRule } from "./rules/temporal-only.rule.mjs";
 import { testDescriptionIsAnActionRule } from "./rules/test-description-is-an-action.rule.mjs";
 import { transportDeclaresRule } from "./rules/transport-declares.rule.mjs";
@@ -95,15 +102,18 @@ const HOUSE_RULES = [
   signatureMirrorRule,
   transportDeclaresRule,
   clickhouseNoVersionOrderLimitRule,
+  noRedisKeyspaceScanRule,
   clickhouseTenantIdRule,
   skipTenantCheckReasonRule,
   noFormWatchInChildRule,
   noRawFontSizeRule,
   noTautologicalAssertionRule,
   requireFetchTimeoutRule,
+  s3ClientRegionRule,
   bannedVerbPrefixRule,
   moduleClassesRule,
   moduleLayersRule,
+  appFeatureLayoutRule,
   passThroughClassRule,
   restRouteRule,
   storeContainmentRule,
@@ -128,6 +138,7 @@ const HOUSE_RULES = [
   namespaceClassRule,
   noAliasReexportRule,
   noBootHookOutsideGuardRule,
+  ingestionSourceStatusLiteralRule,
   noHandRolledPlanGateRule,
   noHonoHttpExceptionRule,
   sliceReaderIsAHookRule,
@@ -136,6 +147,7 @@ const HOUSE_RULES = [
   noAmbientContextRule,
   requestDeliveryFromAnIntentRule,
   noInlineDynamicImportRule,
+  loggedErrorIsTheObjectRule,
   noLoggerSpyRule,
   noPortVocabularyRule,
   noPrototypeStubRule,
@@ -149,6 +161,7 @@ const HOUSE_RULES = [
   serviceDoesNotOpenAChannelRule,
   serviceLoadsItsOwnConfigRule,
   sharedSetupIsAHookRule,
+  spanBraidHonourOwnerRule,
   standInCastRule,
   temporalOnlyRule,
   testDescriptionIsAnActionRule,
@@ -164,6 +177,7 @@ const HOUSE_RULES = [
   effectDerivesStateRule,
   noReduxRule,
   queryDataInStateRule,
+  tableDataIsStableRule,
 ];
 
 /** Judges disables of the house rules above, so it is built from them rather than listed. */
@@ -179,20 +193,24 @@ export {
   effectDerivesStateRule,
   noReduxRule,
   queryDataInStateRule,
+  tableDataIsStableRule,
   enterpriseLicenseHeaderRule,
   eventingRolePurityRule,
   signatureMirrorRule,
   transportDeclaresRule,
   clickhouseNoVersionOrderLimitRule,
+  noRedisKeyspaceScanRule,
   clickhouseTenantIdRule,
   skipTenantCheckReasonRule,
   noFormWatchInChildRule,
   noTautologicalAssertionRule,
   requireFetchTimeoutRule,
+  s3ClientRegionRule,
   resetUnresolvedImportCache,
   bannedVerbPrefixRule,
   moduleClassesRule,
   moduleLayersRule,
+  appFeatureLayoutRule,
   passThroughClassRule,
   restRouteRule,
   storeContainmentRule,
@@ -228,6 +246,7 @@ export {
   namespaceClassRule,
   noAliasReexportRule,
   noBootHookOutsideGuardRule,
+  ingestionSourceStatusLiteralRule,
   noHandRolledPlanGateRule,
   noHonoHttpExceptionRule,
   sliceReaderIsAHookRule,
@@ -236,6 +255,7 @@ export {
   noAmbientContextRule,
   requestDeliveryFromAnIntentRule,
   noInlineDynamicImportRule,
+  loggedErrorIsTheObjectRule,
   noLoggerSpyRule,
   noPortVocabularyRule,
   noPrototypeStubRule,
@@ -249,6 +269,7 @@ export {
   serviceDoesNotOpenAChannelRule,
   serviceLoadsItsOwnConfigRule,
   sharedSetupIsAHookRule,
+  spanBraidHonourOwnerRule,
   standInCastRule,
   temporalOnlyRule,
   testDescriptionIsAnActionRule,

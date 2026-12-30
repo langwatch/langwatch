@@ -18,6 +18,9 @@ describe("routeOf", () => {
     expect(
       routeOf({ pathname: "/t/1/social/github/login/oauth/authorize", search: "?client_id=c" }),
     ).toEqual({ page: "sign-in", tenantId: 1, query: "client_id=c&social=github" });
+    expect(
+      routeOf({ pathname: "/t/1/social/claude/oauth/authorize", search: "?client_id=c" }),
+    ).toEqual({ page: "sign-in", tenantId: 1, query: "client_id=c&social=claude" });
   });
 
   it("reads a SAML request's SSO page as the picker, marking it SAML", () => {

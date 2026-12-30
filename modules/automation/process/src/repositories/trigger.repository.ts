@@ -1,6 +1,8 @@
 import type {
   CreateTriggerCommand,
   Trigger,
+  TriggerMatchPlan,
+  TriggerQueryMigration,
   TriggerSummary,
   UpdateTriggerCommand,
   AutomationUsageCount,
@@ -30,11 +32,28 @@ export type TriggerJsonText = {
  */
 export type TriggerJsonTextOutcome = "unwrapped" | "changed" | "unparseable";
 
+/** The condition a migration decision was read with; the write lands only while it holds. */
+export type TriggerQueryMigrationExpected = {
+  filterQuery: string | null;
+  filters: Record<string, unknown>;
+  query: string | null;
+};
+
+/** What a migration decision writes: the statement and plan (null clears them), the decision. */
+export type TriggerQueryMigrationWrite = {
+  query: string | null;
+  matchPlan: TriggerMatchPlan | null;
+  queryMigration: TriggerQueryMigration;
+};
+
 /** The deployment's cipher; the live repository seals and opens `actionParams` secrets with it. */
 export abstract class TriggerSecretCipher {
   abstract encrypt(value: string): string;
   abstract decrypt(value: string): string;
 }
+
+/** The stored query a caller checked before its write, null for none. */
+export type CheckedTriggerQuery = Readonly<{ query: string | null }>;
 
 export abstract class TriggerRepository {
   abstract findActiveForProject(projectId: string): Promise<TriggerSummary[]>;
@@ -61,6 +80,17 @@ export abstract class TriggerRepository {
     traceIds: string[];
     projectId: string;
   }): Promise<Set<string>>;
+  /** When each of these traces last fired, for fires older than the reuse window only. */
+  abstract findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>>;
+  /** Deletes the project's sent-alert records of traces deleted forever (ADR-217); repeat-safe. */
+  abstract eraseSendsOfTraces(input: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number>;
   abstract updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void>;
   abstract findByIdOrThrow(input: { triggerId: string; projectId: string }): Promise<Trigger>;
   abstract findById(input: { triggerId: string; projectId: string }): Promise<Trigger | null>;
@@ -73,6 +103,8 @@ export abstract class TriggerRepository {
     projectId: string;
     customGraphIds: string[];
   }): Promise<Trigger[]>;
+  /** The project's undeleted triggers that follow up on this online evaluation. */
+  abstract findByMonitorId(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
   /** Every undeleted Slack automation of these projects, oldest first. */
   abstract findSlackTriggers(input: { projectIds: readonly string[] }): Promise<Trigger[]>;
   /** Active, undeleted Slack automations across every project, by id, after `after`. */
@@ -96,8 +128,27 @@ export abstract class TriggerRepository {
     column: TriggerJsonColumn;
     text: string;
   }): Promise<TriggerJsonTextOutcome>;
+  /**
+   * Every project's undeleted, non-report triggers after `after`, by id, leaving out those whose
+   * statement an author wrote (a query with no migration decision).
+   */
+  abstract findQueryMigrationPage(input: { after?: string; limit: number }): Promise<Trigger[]>;
+  /**
+   * Writes a migration decision only while the condition and statement still equal `expected`;
+   * false when another writer changed the row since it was read. Leaves `updatedAt` alone.
+   */
+  abstract recordQueryMigration(input: {
+    triggerId: string;
+    projectId: string;
+    expected: TriggerQueryMigrationExpected;
+    write: TriggerQueryMigrationWrite;
+  }): Promise<boolean>;
   abstract create(input: CreateTriggerCommand): Promise<Trigger>;
-  abstract update(input: UpdateTriggerCommand): Promise<Trigger>;
+  /**
+   * One write over the row as it is stored: a new query drops the pause record of the refused one,
+   * and with `checked`, a row that holds another query is refused as `trigger_query_changed`.
+   */
+  abstract update(input: UpdateTriggerCommand, checked?: CheckedTriggerQuery): Promise<Trigger>;
   /** A secret stored in `actionParams` in the clear; called only where it is sent or re-written. */
   abstract openSecret(input: { sealed: string }): string;
   /** A secret in its stored form, as earlier releases wrote it; called only where one is saved. */

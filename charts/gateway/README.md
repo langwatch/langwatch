@@ -9,7 +9,7 @@ plane). Image: `docker.io/langwatch/ai-gateway`, tag tracking the
 release — see [release process](https://github.com/langwatch/langwatch/blob/main/RELEASING.md)).
 
 For the full self-hosting story (DNS + TLS, env vars, scaling, health
-probes, troubleshooting), read the [AI Gateway self-hosting docs](https://docs.langwatch.ai/ai-gateway/self-hosting/helm).
+probes, troubleshooting), read the [AI Gateway self-hosting docs](https://langwatch.ai/docs/ai-gateway/self-hosting/helm).
 
 ## Pre-install: create the runtime secrets Kubernetes Secret
 
@@ -45,12 +45,16 @@ JWT pre-rotation has expired (default ~15 min).
 ## Install
 
 The gateway sub-chart is shipped as a dependency of the umbrella
-`langwatch` chart, not as a standalone published OCI artifact. Installing
-the umbrella chart installs the gateway too (`gateway.chartManaged`
-defaults to `true`):
+`langwatch` chart, not as a standalone published chart. Released
+`langwatch` charts are published to the project's GitHub Pages Helm
+repository. Installing the umbrella chart installs the gateway too
+(`gateway.chartManaged` defaults to `true`):
 
 ```bash
-helm install langwatch oci://ghcr.io/langwatch/charts/langwatch \
+helm repo add langwatch https://langwatch.github.io/langwatch
+helm repo update
+
+helm install langwatch langwatch/langwatch \
   -n langwatch -f values.prod.yaml
 ```
 
@@ -94,7 +98,7 @@ have no effect in v1 (e.g. `cache.lruSize`,
 `bifrost.poolSize`, `admin.addr`, `guardrails.*`). They are
 intentionally kept in the values surface so operator runbooks built
 today survive v1.1 without re-pinning. See
-[Scaling — Future tunables](https://docs.langwatch.ai/ai-gateway/self-hosting/scaling#future-tunables-forward-compat-in-valuesyaml).
+[Scaling — Future tunables](https://langwatch.ai/docs/ai-gateway/self-hosting/scaling#future-tunables-forward-compat-in-valuesyaml).
 
 ## Probes
 
@@ -108,7 +112,7 @@ listener (port `5563`, named `http`):
 | `startupProbe`   | `/startupz` | Auth-cache bootstrap completed; gives ~60 s of boot room |
 
 Response shape and tuning are documented in
-[Health Checks](https://docs.langwatch.ai/ai-gateway/self-hosting/health-checks).
+[Health Checks](https://langwatch.ai/docs/ai-gateway/self-hosting/health-checks).
 
 ## Status-page endpoint
 
@@ -133,15 +137,15 @@ SSE chunks reach clients promptly, and a 32m body size to match
 the render rather than being dropped.
 
 For Envoy Gateway, other Gateway API implementations, or this chart
-installed on its own, route `/v1` and `/health` to the Service yourself and
+installed on its own, route `/v1`, `/a2a` and `/health` to the Service yourself and
 follow
-[Routing and ingress controllers](https://docs.langwatch.ai/self-hosting/deployment/routing).
+[Routing and ingress controllers](https://langwatch.ai/docs/self-hosting/deployment/routing).
 
 ## Scaling
 
 Custom-metric autoscaling on `lw_gateway_rps` requires
 prometheus-adapter; without it the HPA falls back to the CPU target.
-See [Scaling](https://docs.langwatch.ai/ai-gateway/self-hosting/scaling).
+See [Scaling](https://langwatch.ai/docs/ai-gateway/self-hosting/scaling).
 
 ## Network policy
 

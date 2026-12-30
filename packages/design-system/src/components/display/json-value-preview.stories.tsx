@@ -9,7 +9,7 @@ const meta = {
   tags: ["autodocs"],
   parameters: {
     usage: {
-      use: "A compact live JSON value, with changed fields highlighted against the preceding snapshot. Ops uses this for polled state and pinned JSON values.",
+      use: "A compact live JSON value, with changed fields highlighted against the preceding snapshot. Ops uses this for polled state and pinned JSON values. Set foldable to let readers fold objects and arrays, as the scenario run hook bands do.",
       avoid:
         "Code files and unified diffs: use CodePreview for syntax highlighting, copying, line numbers, and removed lines. This component highlights current fields, not removed fields.",
     },
@@ -23,6 +23,15 @@ export const ChangedSnapshot: Story = {
   args: {
     previousData: { process: "Webhook delivery", pending: 12, healthy: true, checkpoint: null },
     data: { process: "Webhook delivery", pending: 8, healthy: true, checkpoint: { revision: 42 } },
+  },
+};
+export const Foldable: Story = {
+  args: {
+    foldable: true,
+    data: {
+      project: { id: "project_1", name: "Langy test", teamId: "team_1" },
+      traces: ["trace_1", "trace_2", "trace_3"],
+    },
   },
 };
 export const Empty: Story = { args: { data: {} } };

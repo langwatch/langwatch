@@ -2,6 +2,8 @@ package llmsim
 
 import (
 	"errors"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -12,6 +14,24 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 )
 
+// readOnlyBodyTransport hides WriterTo on the request body. The SDK closes that body
+// once response headers arrive, and its WriteTo then returns io.EOF as an error
+// where Read returns it as a clean end. Go's transport still drains the body
+// after sending it, so a server that answers at once makes it tear the
+// connection down mid-stream (langwatch/tasks#1016).
+type readOnlyBodyTransport struct{ http.RoundTripper }
+
+// RoundTrip sends a clone of req whose body shows only Read and Close; req is
+// left as the SDK built it.
+func (t readOnlyBodyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		body := req.Body
+		req = req.Clone(req.Context())
+		req.Body = struct{ io.ReadCloser }{body}
+	}
+	return t.RoundTripper.RoundTrip(req)
+}
+
 // bedrockClient is the real AWS SDK pointed at llmsim, signing with throwaway keys.
 func bedrockClient(t *testing.T) *bedrockruntime.Client {
 	t.Helper()
@@ -19,6 +39,7 @@ func bedrockClient(t *testing.T) *bedrockruntime.Client {
 	return bedrockruntime.New(bedrockruntime.Options{
 		Region:       "us-east-1",
 		BaseEndpoint: aws.String(srv.URL),
+		HTTPClient:   &http.Client{Transport: readOnlyBodyTransport{http.DefaultTransport}},
 		Credentials:  credentials.NewStaticCredentialsProvider("AKIDLLMSIM", "not-a-secret", ""),
 	})
 }
@@ -137,5 +158,31 @@ func TestBedrockErrorsNameTheException(t *testing.T) {
 	var invalid *types.ValidationException
 	if !errors.As(err, &invalid) {
 		t.Fatalf("an error-400 model should be a ValidationException, got %v", err)
+	}
+}
+
+func TestRetiredModelAnswersBedrocksEndOfLife404(t *testing.T) {
+	srv := newTestServer(t)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPut, srv.URL+"/_sim/api/settings",
+		strings.NewReader(`{"retiredModels":["anthropic.claude-3-sonnet-20240229-v1:0"]}`))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT settings: %v", err)
+	}
+	_ = resp.Body.Close()
+	client := bedrockruntime.New(bedrockruntime.Options{
+		Region:       "us-east-1",
+		BaseEndpoint: aws.String(srv.URL),
+		HTTPClient:   &http.Client{Transport: readOnlyBodyTransport{http.DefaultTransport}},
+		Credentials:  credentials.NewStaticCredentialsProvider("AKIDLLMSIM", "not-a-secret", ""),
+	})
+
+	_, err = client.Converse(t.Context(), converseInput("anthropic.claude-3-sonnet-20240229-v1:0"))
+	var notFound *types.ResourceNotFoundException
+	if !errors.As(err, &notFound) || !strings.Contains(notFound.ErrorMessage(), "reached the end of its life") {
+		t.Fatalf("a retired model should answer Bedrock's end-of-life 404, got %v", err)
+	}
+	if _, err := client.Converse(t.Context(), converseInput("anthropic.claude-opus-4-6-v1")); err != nil {
+		t.Fatalf("a model not on the list should still answer: %v", err)
 	}
 }

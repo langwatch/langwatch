@@ -6,23 +6,35 @@
  * @see modules/insight/specs/insight-daily-run.feature
  */
 
+import {
+  CURATED_BOARD_DEFINITIONS,
+  curatedBoardPointerId,
+  templateWidgetId,
+} from "@langwatch/analytics-catalogue";
 import type { InsightEntry } from "@langwatch/insight-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  boardCheckInsightId,
   dailyRunConversationTitle,
   dailyRunReplay,
   dailyRunWindows,
   dailyScheduleId,
   decideRunFindings,
+  insightIdsFiledByRun,
   matchableInsightsOfBoard,
   openInsightsOfBoard,
   pointerName,
+  runFindingPointer,
   runInsightId,
+  toKnownFiledCount,
+  withFiledCount,
 } from "../insight-daily-run.rules.ts";
 
 const DAY_MS = 86_400_000;
 const SLOT = Date.UTC(2026, 9, 10, 9, 37);
+/** The board and slot of the run under test, with insight actions on. */
+const RUN = { boardId: "dashboard-1", slot: SLOT, actionsEnabled: true };
 
 const entry = (overrides: Partial<InsightEntry> = {}): InsightEntry => ({
   id: "insight-1",
@@ -34,16 +46,21 @@ const entry = (overrides: Partial<InsightEntry> = {}): InsightEntry => ({
   lwql: null,
   replay: null,
   source: null,
+  turnSource: null,
   board: { id: "dashboard-1", name: "Costs", widget: null },
   filedVia: "run",
+  audience: "person",
   ownerUserId: "user-1",
   filedByUserId: null,
   findingKey: null,
+  actions: [],
+  draft: null,
   filedAt: SLOT - DAY_MS,
   renewedAt: null,
   seenAt: null,
   archivedAt: null,
   keptAt: null,
+  postponedUntil: null,
   ...overrides,
 });
 
@@ -89,6 +106,67 @@ describe("the ids a run derives", () => {
     expect(runInsightId({ ...at, position: 1 })).not.toBe(id);
     expect(runInsightId({ ...at, runId: "run-2" })).not.toBe(id);
   });
+
+  it("names a board check's card by its key, and never as a finding of the run", () => {
+    const at = { scheduleId: "schedule-1", runId: "run-1" };
+    const id = boardCheckInsightId({ ...at, key: "0" });
+
+    expect(boardCheckInsightId({ ...at, key: "0" })).toBe(id);
+    expect(boardCheckInsightId({ ...at, key: "1" })).not.toBe(id);
+    expect(boardCheckInsightId({ ...at, runId: "run-2", key: "0" })).not.toBe(id);
+    expect(runInsightId({ ...at, position: 0 })).not.toBe(id);
+  });
+});
+
+describe("insightIdsFiledByRun", () => {
+  /** @scenario "A retry counts the cards an earlier attempt filed" */
+  it("names the run's findings and its board check's cards, and no other insight", () => {
+    const run = { scheduleId: "schedule-1", runId: "run-1" };
+    const key = "board-check:no-traffic";
+    const finding = entry({ id: runInsightId({ ...run, position: 0 }) });
+    const lastFinding = entry({ id: runInsightId({ ...run, position: 9 }), findingKey: "cost" });
+    const card = entry({ id: boardCheckInsightId({ ...run, key }), findingKey: key });
+    const others = [
+      entry({ id: runInsightId({ ...run, runId: "run-2", position: 0 }), renewedAt: SLOT }),
+      entry({ id: boardCheckInsightId({ ...run, runId: "run-2", key }), findingKey: key }),
+      entry(),
+    ];
+
+    expect(insightIdsFiledByRun({ entries: [finding, ...others, lastFinding, card], run })).toEqual(
+      [finding.id, lastFinding.id, card.id],
+    );
+  });
+});
+
+describe("withFiledCount", () => {
+  /** @scenario "The board check's cards are counted however the run ends" */
+  it("turns a quiet end that filed something into filed, and only counts on any other", () => {
+    const filed = { filedCount: 2 };
+
+    expect(withFiledCount({ end: { outcome: "nothing", reason: "no_new_traces" }, filed })).toEqual(
+      { outcome: "filed", reason: null, filedCount: 2 },
+    );
+    expect(withFiledCount({ end: { outcome: "failed", reason: "timeout" }, filed })).toEqual({
+      outcome: "failed",
+      reason: "timeout",
+      filedCount: 2,
+    });
+    expect(
+      withFiledCount({
+        end: { outcome: "nothing", reason: "no_new_traces" },
+        filed: { filedCount: 0 },
+      }),
+    ).toEqual({ outcome: "nothing", reason: "no_new_traces", filedCount: 0 });
+  });
+});
+
+describe("toKnownFiledCount", () => {
+  /** @scenario "An outcome stored before a count could be unknown keeps its count" */
+  it("keeps a count that says nothing of being unknown, zero included", () => {
+    expect(toKnownFiledCount({ filedCount: 2 })).toBe(2);
+    expect(toKnownFiledCount({ filedCount: 0 })).toBe(0);
+    expect(toKnownFiledCount({ filedCount: 2, isFiledCountUnknown: true })).toBeNull();
+  });
 });
 
 describe("dailyRunConversationTitle", () => {
@@ -120,7 +198,7 @@ describe("openInsightsOfBoard", () => {
         entry({ id: "no-board", board: null }),
       ];
 
-      const open = openInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT });
+      const open = openInsightsOfBoard({ entries, ...RUN });
 
       expect(open.map(({ id }) => id)).toEqual(["open"]);
     });
@@ -131,7 +209,7 @@ describe("openInsightsOfBoard", () => {
         entry({ id: "kept", filedAt: SLOT - 30 * DAY_MS, keptAt: SLOT - DAY_MS }),
       ];
 
-      const open = openInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT });
+      const open = openInsightsOfBoard({ entries, ...RUN });
 
       expect(open.map(({ id }) => id)).toEqual(["kept"]);
     });
@@ -139,7 +217,7 @@ describe("openInsightsOfBoard", () => {
     it("leaves out what this very run filed, so a retry lists the same insights", () => {
       const entries = [entry({ id: "filed-by-this-run", filedAt: SLOT }), entry({ id: "before" })];
 
-      const open = openInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT });
+      const open = openInsightsOfBoard({ entries, ...RUN });
 
       expect(open.map(({ id }) => id)).toEqual(["before"]);
     });
@@ -150,7 +228,7 @@ describe("openInsightsOfBoard", () => {
         entry({ id: "newer", filedAt: SLOT - DAY_MS }),
       ];
 
-      const open = openInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT });
+      const open = openInsightsOfBoard({ entries, ...RUN });
 
       expect(open.map(({ id }) => id)).toEqual(["newer", "older"]);
     });
@@ -175,7 +253,7 @@ describe("dailyRunReplay", () => {
 
 describe("matchableInsightsOfBoard", () => {
   const boardInsights = (entries: InsightEntry[]) =>
-    matchableInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT }).map(({ id }) => id);
+    matchableInsightsOfBoard({ entries, ...RUN }).map(({ id }) => id);
 
   it("holds the board's open and done insights, newest first, and none this run filed", () => {
     const entries = [
@@ -194,9 +272,21 @@ describe("matchableInsightsOfBoard", () => {
 
     expect(boardInsights([due])).toEqual(["due"]);
     expect(boardInsights([renewedByThisRun])).toEqual(["due"]);
-    expect(
-      openInsightsOfBoard({ entries: [renewedByThisRun], boardId: "dashboard-1", slot: SLOT }),
-    ).toHaveLength(1);
+    expect(openInsightsOfBoard({ entries: [renewedByThisRun], ...RUN })).toHaveLength(1);
+  });
+
+  describe("given two expired insights the person postponed, one still away and one back", () => {
+    const expired = { filedAt: SLOT - 30 * DAY_MS };
+    const entries = [
+      entry({ ...expired, id: "away", postponedUntil: SLOT + DAY_MS }),
+      entry({ ...expired, id: "back", postponedUntil: SLOT - DAY_MS }),
+    ];
+
+    it("holds both with insight actions on, and neither with them off", () => {
+      expect(boardInsights(entries)).toEqual(["away", "back"]);
+      expect(matchableInsightsOfBoard({ entries, ...RUN, actionsEnabled: false })).toEqual([]);
+      expect(openInsightsOfBoard({ entries, ...RUN, actionsEnabled: false })).toEqual([]);
+    });
   });
 });
 
@@ -212,7 +302,7 @@ describe("decideRunFindings", () => {
   const decide = ({ findings, entries }: { findings: Words[]; entries: InsightEntry[] }) =>
     decideRunFindings({
       findings,
-      insights: matchableInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT }),
+      insights: matchableInsightsOfBoard({ entries, ...RUN }),
     }).map((act) => (act.kind === "renew" ? `renew ${act.insight.id}` : `file ${act.position}`));
 
   describe("given an open insight of the board", () => {
@@ -327,6 +417,82 @@ describe("decideRunFindings", () => {
         "file 4",
         "file 5",
       ]);
+    });
+  });
+});
+
+describe("runFindingPointer", () => {
+  const widgets = CURATED_BOARD_DEFINITIONS.flatMap(({ templateId, widgets }) =>
+    widgets.map(({ key }) => ({ templateId, key })),
+  );
+
+  describe("given each widget of each From LangWatch board", () => {
+    /** @scenario "A From LangWatch board is read from the catalogue" */
+    it.each(widgets)("keeps $templateId/$key as curated/<templateId> and the widget's key", (w) => {
+      const pointer = runFindingPointer({
+        board: { kind: "template", id: w.templateId },
+        name: "Board",
+        widget: { id: templateWidgetId(w), name: "Widget" },
+      });
+
+      expect(pointer).toEqual({
+        id: curatedBoardPointerId(w.templateId),
+        name: "Board",
+        widget: { id: w.key, name: "Widget" },
+      });
+    });
+  });
+
+  describe("given a widget id the board does not have", () => {
+    it("files the finding on the board with no widget", () => {
+      const pointer = runFindingPointer({
+        board: { kind: "template", id: "release" },
+        name: "Board",
+        widget: { id: "template:release:nope", name: "Widget" },
+      });
+
+      expect(pointer.widget).toBeNull();
+    });
+  });
+
+  describe("given a widget of another template", () => {
+    it("files the finding on the board with no widget", () => {
+      const other = widgets.find(({ templateId }) => templateId !== "release");
+      if (!other) throw new Error("No widget on another template");
+
+      const pointer = runFindingPointer({
+        board: { kind: "template", id: "release" },
+        name: "Board",
+        widget: { id: templateWidgetId(other), name: "Widget" },
+      });
+
+      expect(pointer.widget).toBeNull();
+    });
+  });
+
+  describe("given a stored board", () => {
+    it("keeps the board id and the widget as they came", () => {
+      const widget = { id: "widget-1", name: "Widget" };
+
+      expect(
+        runFindingPointer({
+          board: { kind: "dashboard", id: "board-1" },
+          name: "Board",
+          widget,
+        }),
+      ).toEqual({ id: "board-1", name: "Board", widget });
+    });
+  });
+
+  describe("given a From LangWatch board and no widget", () => {
+    it("files the finding on the board with no widget", () => {
+      expect(
+        runFindingPointer({
+          board: { kind: "template", id: "release" },
+          name: "Board",
+          widget: null,
+        }),
+      ).toEqual({ id: "curated/release", name: "Board", widget: null });
     });
   });
 });

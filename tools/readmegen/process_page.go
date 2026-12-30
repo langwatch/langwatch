@@ -170,6 +170,9 @@ func addressLine(route *RestRoute, family *RestFamily) string {
 			hidden = append(hidden, paths...)
 		}
 	}
+	if len(shown) == 0 {
+		return "Answers only, undocumented, at " + strings.Join(hidden, ", ") + "."
+	}
 	line := "Answers at " + strings.Join(shown, ", ")
 	if len(hidden) > 0 {
 		line += "; also, undocumented, " + strings.Join(hidden, ", ")
@@ -201,7 +204,11 @@ func gateText(gate Gate) string {
 	}
 	switch gate.Kind {
 	case "permission":
-		return "Permission " + code(gate.Detail) + "."
+		out := "Permission " + code(gate.Detail)
+		for _, also := range gate.WhenPresent {
+			out += ", and " + code(also.Permission) + " when " + code(also.Field) + " is sent"
+		}
+		return out + "."
 	case "platform permission":
 		return "Platform permission " + code(gate.Detail) + "."
 	case "none":

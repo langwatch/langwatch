@@ -29,6 +29,7 @@ import {
   type StoreClients,
 } from "./members.ts";
 import { buildObjectStorage } from "./object-storage-member.ts";
+import { prismaOrganizationMoveRecords } from "./organization-move-records.ts";
 import { redisCache, redisIdempotency, redisRateLimiter } from "./redis-members.ts";
 import { buildClickHouseAdmin, buildDatabaseTarget } from "./store-targets.ts";
 import {
@@ -153,24 +154,47 @@ function prismaMember({
 
 function clickhouseConfigured(config: ProcessConfig): boolean {
   const clickhouse = config.clickhouse;
+  return (
+    Boolean(clickhouse?.url?.trim()) ||
+    (clickhouse?.privateRoutes?.length ?? 0) > 0 ||
+    Boolean(clickhouse?.readerUrl?.trim()) ||
+    (clickhouse?.readerPrivateRoutes?.length ?? 0) > 0
+  );
+}
+
+/** The system credential, shared or on an organisation's route: it may send skip-check reads. */
+function holdsSystemCredential(config: ProcessConfig): boolean {
+  const clickhouse = config.clickhouse;
   return Boolean(clickhouse?.url?.trim()) || (clickhouse?.privateRoutes?.length ?? 0) > 0;
 }
 
 function clickhouseMember({
   config,
+  read,
   tenantDirectory,
 }: {
   config: ProcessConfig;
+  read: ReadMember;
   tenantDirectory: () => TenantDirectory;
 }): BuiltMember<StoreClients["clickhouse"]> {
   const clickhouse = config.clickhouse;
   if (!clickhouse || !clickhouseConfigured(config)) {
     throw new MemberNotConfiguredError(
       "clickhouse",
-      "set CLICKHOUSE_URL or a CLICKHOUSE_URL__<label>__<orgId> route",
+      "set CLICKHOUSE_URL, CLICKHOUSE_READER_URL or a CLICKHOUSE_URL__<label>__<orgId> route",
     );
   }
-  return buildClickHouse({ config: clickhouse, directory: tenantDirectory() });
+  // Read only where an organization can move: every other process keeps its one lookup path.
+  const moveRecords =
+    (clickhouse.stagedRoutes?.length ?? 0) > 0
+      ? prismaOrganizationMoveRecords(read("prisma"))
+      : undefined;
+  return buildClickHouse({
+    config: clickhouse,
+    directory: tenantDirectory(),
+    role: config.role,
+    moveRecords,
+  });
 }
 
 function objectStorageMember({
@@ -222,9 +246,12 @@ function eventingMember({
   // Read BEFORE the runtime is built, so the reverse close drains the
   // queue before the clients it dispatches and appends through go away.
   const prisma = read("prisma");
+  const { privateRoutes = [], stagedRoutes = [] } = config.clickhouse ?? {};
   const privateTenants = privateTenantListing({
     prisma,
-    organizationIds: (config.clickhouse?.privateRoutes ?? []).map((r) => r.organizationId),
+    canBePrivate: privateRoutes.length + stagedRoutes.length > 0,
+    // Asked per listing: an organization that moves joins or leaves while this process runs.
+    organizationIds: () => [...read("clickhouse").privateRoutes().keys()],
   });
   // Main offloaded every role's oversized payloads through its storage registry.
   const storage =
@@ -240,6 +267,9 @@ function eventingMember({
         : { ...eventing, groupQueue: { ...eventing.groupQueue, storage } },
     processName: config.processName,
     prisma,
+    ...(config.database?.url.trim()
+      ? { probeDatabase: { config: config.database, logger: read("logger") } }
+      : {}),
     ...(privateTenants === undefined ? {} : { privateTenants }),
     ...(eventing.participation === undefined ? {} : { participation: eventing.participation }),
     ...(eventing.groupQueue === undefined ? {} : { redis: read("redis") }),
@@ -248,21 +278,28 @@ function eventingMember({
       : eventLogMembers({
           clickhouse: read("clickhouse"),
           organizationOf: (tenantId: string) => tenantDirectory().organizationForTenant(tenantId),
+          indexed: eventing.store.kind !== "producer-only" || holdsSystemCredential(config),
         })),
   });
 }
 
-/** The event log a role reads, and its aggregate index's readiness from the index's marker row. */
+/**
+ * The event log a role reads, and for a draining role its aggregate index's readiness from the
+ * marker row. An api on the reader alone checks none: the check skips the tenant check, which it
+ * never sends (ADR-272 Decided 3). An api holding the system credential keeps main's bound.
+ */
 function eventLogMembers({
   clickhouse,
   organizationOf,
+  indexed,
 }: {
   clickhouse: ClickHouseQueryClient;
   organizationOf: (tenantId: string) => Promise<string | null>;
+  indexed: boolean;
 }) {
   return {
     eventLog: { clickhouse, organizationOf },
-    eventLogIndexReadiness: eventLogIdIndexReadiness({ clickhouse }),
+    ...(indexed ? { eventLogIndexReadiness: eventLogIdIndexReadiness({ clickhouse }) } : {}),
   };
 }
 
@@ -275,7 +312,7 @@ function refusingEventReadSeat(): EventReadSeat {
         "give this role's eventing the event log (set CLICKHOUSE_URL)",
       ),
     );
-  return { getEvent: refuse, findAggregateEvents: refuse };
+  return { getEvent: refuse, findAggregateEvents: refuse, findEventsOfAggregates: refuse };
 }
 
 /** Eventing's seat where this role's eventing reads the event log; a refusing one otherwise. */
@@ -390,7 +427,7 @@ export function buildProcessStores(options: BuildProcessStoresOptions): ProcessS
       prismaOperatorReads = built.operatorReads;
       return built;
     },
-    clickhouse: () => clickhouseMember({ config, tenantDirectory }),
+    clickhouse: () => clickhouseMember({ config, read, tenantDirectory }),
     // "Not configured" is an answer here, not a refusal: LangWatchQL is optional (ADR-159).
     clickhouseAdmin: () => buildClickHouseAdmin(config.clickhouse),
     databaseTarget: () => buildDatabaseTarget(config.database),

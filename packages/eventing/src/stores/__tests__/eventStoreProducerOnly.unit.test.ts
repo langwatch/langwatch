@@ -151,6 +151,19 @@ describe("EventStoreProducerOnly", () => {
             beforeEventId: "event-1",
           }),
         ],
+        [
+          "probeEventsBefore",
+          store.probeEventsBefore({
+            aggregateId: "aggregate-1",
+            context: readContext,
+            aggregateType: "trace",
+            event: {} as Event,
+          }),
+        ],
+        [
+          "findFirstKeyHolders",
+          store.findFirstKeyHolders({ context: readContext, aggregateType: "trace", events: [] }),
+        ],
       ];
 
       for (const [operation, read] of reads) {

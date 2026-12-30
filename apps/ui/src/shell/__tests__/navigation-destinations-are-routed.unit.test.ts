@@ -9,16 +9,16 @@ import { matchRoutes } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { browserModules } from "../../browser-modules.generated.ts";
-import { uiRouteDescriptors, uiRouteTable } from "../ui-route-table";
+import { uiRouteDescriptors, uiMountedRouteTable } from "../ui-route-table";
 
-const { adminMenu, gatewayNavItems, governanceNavItems, projectNavItems } =
+const { adminMenu, gatewayNavItems, governanceNavItems, modelsNavItems, projectNavItems } =
   await navigationWeb.installation.capabilities.chrome.load();
 
 const CATCH_ALL = "*";
 const PLACEHOLDER = "[project]";
 
 const patterns = [
-  ...uiRouteDescriptors(uiRouteTable).map((descriptor) => descriptor.path),
+  ...uiRouteDescriptors(uiMountedRouteTable).map((descriptor) => descriptor.path),
   ...installedModuleScreens(browserModules).routes.project.map((route) => route.path),
 ].filter((path): path is string => typeof path === "string");
 
@@ -43,9 +43,11 @@ const writtenLinks = [
     hosting: "cloud",
     hasOpsAccess: true,
     isPlatformAdmin: true,
+    hasAgentAccess: true,
   }).flatMap((group) => group.items.map((item) => item.href)),
   ...gatewayNavItems.map((item) => item.href),
   ...governanceNavItems.map((item) => item.href),
+  ...modelsNavItems.filter((item) => item.isExternal !== true).map((item) => item.href),
 ];
 
 /** The destinations declared as data, with the project placeholder filled in. */

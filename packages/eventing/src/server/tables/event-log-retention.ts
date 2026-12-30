@@ -13,6 +13,13 @@ const EVENT_LOG_ID_INDEX_TABLE = EVENT_TABLES[1].table;
 const MUTATION_CATEGORY_MARKER_PREFIX = "langwatch:event-log-retention-category:";
 const MAX_RETENTION_DAYS = 65_535;
 
+/**
+ * The rows a raise to `{retentionDays:UInt16}` rewrites: finite ones kept for less, or every finite
+ * one when the new retention is forever (0). A row already kept forever is never touched.
+ */
+export const RETENTION_RAISE_ONLY_ROW_FILTER =
+  "_retention_days != 0 AND ({retentionDays:UInt16} = 0 OR _retention_days < {retentionDays:UInt16})";
+
 /** The one statement the operation runs, in the routed ClickHouse member's own vocabulary. */
 export interface EventLogRetentionClient {
   command(request: {
@@ -79,14 +86,39 @@ export class EventLogRetention {
    * index rows where the target holds the index; answers the tables the rewrite covers. An empty
    * category runs nothing.
    */
-  async retainCategory({
+  retainCategory(input: {
+    tenantId: string;
+    category: string;
+    retentionDays: number;
+  }): Promise<string[]> {
+    return this.rewriteCategory({
+      ...input,
+      rowFilter: "_retention_days != {retentionDays:UInt16}",
+    });
+  }
+
+  /**
+   * As {@link retainCategory}, but only lengthens: a row kept forever (0) or already kept at
+   * least `retentionDays` keeps its retention, and `0` raises every finite row to forever.
+   */
+  raiseCategory(input: {
+    tenantId: string;
+    category: string;
+    retentionDays: number;
+  }): Promise<string[]> {
+    return this.rewriteCategory({ ...input, rowFilter: RETENTION_RAISE_ONLY_ROW_FILTER });
+  }
+
+  private async rewriteCategory({
     tenantId,
     category,
     retentionDays,
+    rowFilter,
   }: {
     tenantId: string;
     category: string;
     retentionDays: number;
+    rowFilter: string;
   }): Promise<string[]> {
     this.assertCategory(category);
     assertRetentionDays(retentionDays);
@@ -102,7 +134,7 @@ export class EventLogRetention {
         `ALTER TABLE ${EVENT_LOG_TABLE} ` +
         "UPDATE _retention_days = {retentionDays:UInt16} " +
         "WHERE TenantId = {tenantId:String} " +
-        "AND _retention_days != {retentionDays:UInt16}" +
+        `AND ${rowFilter}` +
         ` AND (${predicate})` +
         ` AND length(${sqlString(markerOf(category))}) > 0`,
       params: { tenantId, retentionDays },
@@ -214,10 +246,13 @@ export class EventLogRetention {
    * every aggregate holding a never-expiring event type: its rows were re-stamped to 0 after the
    * view wrote their finite retention, and a TTL merge would otherwise drop the aggregate's range.
    */
-  private async keepIndefiniteIndexRows({
+  async keepIndefiniteIndexRows({
     organizationId,
+    mark,
   }: {
-    organizationId: string | undefined;
+    organizationId?: string | undefined;
+    /** Runs it in the background, for a caller that finds it in system.mutations by this text. */
+    mark?: string;
   }): Promise<void> {
     const finite = this.aggregateTypesWhere((candidate) =>
       this.classification.categories.includes(candidate),
@@ -243,9 +278,13 @@ export class EventLogRetention {
         `UPDATE _retention_days = ${ID_INDEX_KEPT_FOREVER_DAYS} ` +
         `WHERE _retention_days < ${ID_INDEX_KEPT_FOREVER_DAYS}` +
         ` AND (${kept.join(" OR ")})` +
-        ` AND length(${sqlString(markerOf(this.classification.indefiniteClass))}) > 0`,
+        ` AND length(${sqlString(markerOf(this.classification.indefiniteClass))}) > 0` +
+        (mark === undefined ? "" : ` AND length(${sqlString(mark)}) > 0`),
       // A replicated table refuses a mutation's subquery unless allowed; a raise is safe to repeat.
-      settings: { allow_nondeterministic_mutations: 1 },
+      settings: {
+        allow_nondeterministic_mutations: 1,
+        ...(mark === undefined ? {} : { mutations_sync: 0 }),
+      },
       // Keeping never-expiring rows forever is one rewrite per ClickHouse target, across every
       // tenant on it.
       SKIP_TENANT_CHECK: true,
@@ -271,6 +310,31 @@ export class EventLogRetention {
       SKIP_TENANT_CHECK: true,
     });
     return rows.length > 0;
+  }
+
+  /** A SQL expression naming each event log row's class: a category, or the indefinite class. */
+  retentionClassSql(): string {
+    return this.classSql({ kept: this.indefiniteEventTypeTerms() });
+  }
+
+  /** The same for a row of the id index, which holds no event type. */
+  idIndexRetentionClassSql(): string {
+    return this.classSql({ kept: [] });
+  }
+
+  private classSql({ kept }: { kept: readonly string[] }): string {
+    const { categories, indefiniteClass } = this.classification;
+    const branches = [
+      ...(kept.length === 0 ? [] : [`(${kept.join(" OR ")}), ${sqlString(indefiniteClass)}`]),
+      ...categories.flatMap((category) => {
+        const own = this.aggregateTypesWhere((candidate) => candidate === category);
+        return own.length === 0
+          ? []
+          : [`AggregateType IN (${sqlList(own)}), ${sqlString(category)}`];
+      }),
+    ];
+    if (branches.length === 0) return sqlString(indefiniteClass);
+    return `multiIf(${branches.join(", ")}, ${sqlString(indefiniteClass)})`;
   }
 
   private assertCategory(category: string): void {

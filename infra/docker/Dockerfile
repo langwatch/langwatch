@@ -3,7 +3,7 @@
 # stdlib only). Built here so the builder carries the binary and no Go
 # toolchain, and so this layer caches until those two directories change.
 # `go mod download` is skipped on purpose: the binary imports no module.
-FROM golang:1.27.3-alpine AS devscripts
+FROM golang:1.27.5-alpine AS devscripts
 WORKDIR /src
 COPY go.work go.work.sum ./
 COPY cmd/go.* cmd/
@@ -25,8 +25,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # services/scenariorunner, the Go drop-in for the Node scenario child. Its own
 # binary, never a cmd/service subcommand: that refuses to boot with
 # LANGWATCH_API_KEY set, and a run's key arrives in exactly that variable.
-# Cross-compiled on the build host, like Dockerfile.go_service.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS scenariorunner
+# Cross-compiled on the build host, like Dockerfile.go-services.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS scenariorunner
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
@@ -67,7 +67,7 @@ RUN find . ! -type d ! -name package.json -delete && find . -depth -type d -empt
 # so a lockfile change downloads only what is new.
 FROM node:24.22.1-alpine AS node-toolchain
 RUN apk --no-cache add curl python3 make gcc g++ openssl bash
-RUN npm install -g pnpm@12.6.0 && npm cache clean --force
+RUN npm install -g pnpm@12.10.1 && npm cache clean --force
 ENV pnpm_config_store_dir=/root/.local/share/pnpm/store
 
 # ── Stage 1c: production dependencies ──────────────────────────────
@@ -151,10 +151,9 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 
 # Source, after the install. The app imports the SDK and mcp/typescript as
 # workspace copies and builds them; the SDK's prebuild (copy-types.sh) reads
-# packages/, the langevals catalogue, feature-map.json and skills/.
+# packages/, modules/, feature-map.json and skills/.
 COPY mcp/typescript ./mcp/typescript
 COPY sdks/typescript ./sdks/typescript
-COPY services/langevals/ts-integration/evaluators.generated.ts ./services/langevals/ts-integration/evaluators.generated.ts
 COPY packages ./packages
 COPY modules ./modules
 COPY enterprise ./enterprise
@@ -213,7 +212,6 @@ RUN if echo "$LANGWATCH_BUILD_COMMIT" | grep -Eq '^[0-9a-f]{7,40}$'; then \
 # build's `!` filters skip the projects the first build already built.
 RUN pnpm run ensure:ai-gateway-secrets && pnpm run generate:modules \
  && pnpm --filter @langwatch/prisma-client run prisma:generate \
- && pnpm --filter @langwatch/evaluator-contract run generate:evaluators \
  && pnpm --filter @langwatch/langy-browser run generate:langy-skills \
  && pnpm --filter @langwatch/langy-browser run generate:feature-map \
  && pnpm --filter @langwatch/langy-process run generate:setup-skill-bodies \
@@ -238,13 +236,13 @@ COPY --from=builder /app/apps/ui/dist/client/assets /assets
 # ── Stage 3: runtime ───────────────────────────────────────────────
 FROM node:24.22.1-alpine
 RUN apk --no-cache add curl openssl bash
-RUN npm install -g pnpm@12.6.0 && npm cache clean --force
+RUN npm install -g pnpm@12.10.1 && npm cache clean --force
 
 COPY --from=builder /usr/local/bin/goose /usr/local/bin/goose
 # The scenario SDK opens a voice worker's quick tunnel with a bare `cloudflared` spawn, so the
 # binary is on the image's PATH; the worker never writes its own environment (Alex, 2026-09-28).
 # Pinned to a release and its multi-arch index digest; bump both together.
-COPY --from=cloudflare/cloudflared:2026.9.3@sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+COPY --from=cloudflare/cloudflared:2026.10.5@sha256:1b1d34d0a9c0bfca9de72db8460d328db3f19edd2b96169114e3e893a97bbe53 /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 
 WORKDIR /app
 
@@ -282,7 +280,6 @@ COPY --from=builder /app/apps/backend ./apps/backend
 # The browser half is its built bundle only: the api serves files from apps/ui/dist/client
 # (packages/process/src/transport/config-owner.ts) and imports nothing from @langwatch/ui.
 COPY --from=builder /app/apps/ui/dist/client ./apps/ui/dist/client
-COPY --from=builder /app/services/langevals/ts-integration/evaluators.generated.ts ./services/langevals/ts-integration/evaluators.generated.ts
 COPY --from=builder /app/feature-map.json ./feature-map.json
 # The two halves of /app meet only here, so this is where a dangling link would first exist. The
 # script is mounted, not copied, so the image carries nothing new.

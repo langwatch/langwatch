@@ -3,8 +3,26 @@ import { z } from "zod";
 
 import packageJson from "../package.json" with { type: "json" };
 import { requireApiKey } from "./config.ts";
-import { fetchDocumentation } from "./documentation-fetch.ts";
+import {
+  DOCS_ENDPOINT_FETCH_LIMITS,
+  type DocumentationKind,
+  fetchDocumentation,
+  SharedDocumentationFetcher,
+} from "./documentation-fetch.ts";
 import { createDatasetSchema, datasetColumnDefinitionSchema } from "./schemas/create-dataset.ts";
+import {
+  MONITOR_DAILY_CAP_DESCRIPTION,
+  MONITOR_EVALUATOR_LABEL_DESCRIPTION,
+  MONITOR_PRECONDITIONS_DESCRIPTION,
+  MONITOR_QUERY_DESCRIPTION,
+  MONITOR_UPDATE_END_RULE_DESCRIPTION,
+  MONITOR_UPDATE_SCHEDULE_DESCRIPTION,
+  monitorEndRuleInputSchema,
+  monitorLevelSchema,
+  monitorPreconditionsInputSchema,
+  monitorScheduleInputSchema,
+} from "./schemas/monitors.ts";
+import { runExperimentSchema } from "./schemas/run-experiment.ts";
 import {
   runParametersSchema,
   runPlanScopeSchema,
@@ -24,10 +42,18 @@ import {
   SLACK_DELIVERY_NOTE,
   templatesSchema,
   TRIGGER_FILTER_QUERY_DESCRIPTION,
+  TRIGGER_MONITOR_ID_DESCRIPTION,
+  TRIGGER_QUERY_DESCRIPTION,
   TRIGGER_FILTERS_DESCRIPTION,
   triggerActionSchema,
   validateActionParamsForAction,
+  valueAlertSchema,
 } from "./schemas/triggers.ts";
+import {
+  runQueryProjectsInput,
+  widgetProjectsInput,
+  widgetSourcesInput,
+} from "./schemas/widget-sources.ts";
 import { handleExperimentResults } from "./tools/get-experiment-results.ts";
 import { handleExperimentListRuns } from "./tools/list-experiment-runs.ts";
 import { handleExperimentList } from "./tools/list-experiments.ts";
@@ -35,26 +61,125 @@ import { handleRunExperiment, handleExperimentStatus } from "./tools/run-experim
 import { handleTestAgent } from "./tools/test-agent.ts";
 import { handleUpdateTestSuite } from "./tools/update-test-suite.ts";
 
+const PROMPT_INPUT_TYPES = [
+  "str",
+  "float",
+  "bool",
+  "image",
+  "file",
+  "list",
+  "list[str]",
+  "list[float]",
+  "list[int]",
+  "list[bool]",
+  "dict",
+  "chat_messages",
+] as const;
+const PROMPT_OUTPUT_TYPES = ["str", "float", "bool", "json_schema"] as const;
+
 const modelSchema = z
   .string()
   .describe(
-    'Model in "provider/model-name" format, e.g., "openai/gpt-4o", "anthropic/claude-sonnet-4-5-20250929"',
+    'Model in "provider/model-name" format, e.g., "openai/gpt-6-luna", "anthropic/claude-sonnet-5-5"',
   );
 
 /**
- * Creates a new McpServer instance with all LangWatch tools registered.
+ * Who a server's tools run as: any API key on a local server, a project's own key on the hosted
+ * server, or a person signed in there with OAuth, whose access token is capped at one project
+ * (dev/docs/ARCHITECTURE.md, the hosted MCP sign-in ruling).
+ */
+export type McpCaller = "apiKey" | "projectKey" | "person";
+
+/** Tools whose routes take only an organization API key. */
+const ORGANIZATION_KEY_TOOLS = [
+  "platform_list_projects",
+  "platform_get_project",
+  "platform_create_project",
+  "platform_update_project",
+  "platform_archive_project",
+  "platform_list_api_keys",
+  "platform_create_api_key",
+  "platform_revoke_api_key",
+] as const;
+
+/**
+ * The tools each caller is never offered, because every call of them fails for it: a project key
+ * cannot call the gateway and stands for no person; a person is never offered the credits.
+ */
+export const TOOLS_REFUSED_TO: Readonly<Record<McpCaller, ReadonlySet<string>>> = {
+  apiKey: new Set(),
+  projectKey: new Set([
+    ...ORGANIZATION_KEY_TOOLS,
+    "platform_list_models",
+    "platform_list_insights",
+    "platform_get_insight",
+  ]),
+  person: new Set([...ORGANIZATION_KEY_TOOLS, "platform_get_credits"]),
+};
+
+/**
+ * Creates a new McpServer instance with the LangWatch tools its caller can use.
  *
  * This is used both for stdio mode (single server) and HTTP mode (per-session servers).
  */
-export function createMcpServer(): McpServer {
-  const server = new McpServer({
+export function createMcpServer({ caller = "apiKey" }: { caller?: McpCaller } = {}): McpServer {
+  const server = newLangWatchServer();
+
+  const refused = TOOLS_REFUSED_TO[caller];
+  registerTools(refused.size === 0 ? server : withoutTools(server, refused));
+
+  return server;
+}
+
+/** The server as the registrars see it, with the named tools never registered. */
+function withoutTools(server: McpServer, names: ReadonlySet<string>): McpServer {
+  return new Proxy(server, {
+    get(target, property) {
+      if (property === "tool") {
+        return (name: string, ...rest: unknown[]) =>
+          names.has(name)
+            ? undefined
+            : (target.tool as (...args: unknown[]) => unknown).call(target, name, ...rest);
+      }
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+let docsEndpointFetcher: SharedDocumentationFetcher | undefined;
+
+/**
+ * A server with only the documentation tools, for callers that present no credential: the
+ * hosted docs endpoint. Nothing it registers reads the config, an API key or a project.
+ */
+export function createDocsMcpServer(): McpServer {
+  const server = newLangWatchServer();
+
+  // One fetcher for every docs server in the process, so its bound and cache hold across callers.
+  const fetcher = (docsEndpointFetcher ??= new SharedDocumentationFetcher({
+    limits: DOCS_ENDPOINT_FETCH_LIMITS,
+  }));
+  registerDocsTools(server, (input) => fetcher.fetch(input));
+
+  return server;
+}
+
+/** Reads one documentation page; `signal` aborts when the client's request goes away. */
+type DocumentationReader = (input: {
+  kind: DocumentationKind;
+  url: string | undefined;
+  signal: AbortSignal;
+}) => Promise<string>;
+
+const fetchDocumentationDirectly: DocumentationReader = ({ kind, url, signal }) =>
+  fetchDocumentation(kind, url, fetch, signal);
+
+function newLangWatchServer(): McpServer {
+  return new McpServer({
     name: "LangWatch",
     version: packageJson.version,
   });
-
-  registerTools(server);
-
-  return server;
 }
 
 /**
@@ -81,7 +206,8 @@ function withToolLogging<T extends unknown[], R>(
 }
 
 function registerTools(server: McpServer): void {
-  registerDocsTools(server);
+  registerDocsTools(server, fetchDocumentationDirectly);
+  registerReportIssueTool(server);
   registerObservabilityTools(server);
   registerPromptTools(server);
   registerScenarioTools(server);
@@ -91,9 +217,11 @@ function registerTools(server: McpServer): void {
   registerEvaluatorTools(server);
   registerModelProviderTools(server);
   registerAgentTools(server);
+  registerAnalyticsReportTools(server);
   registerDashboardTools(server);
   registerWorkflowTools(server);
   registerAnnotationTools(server);
+  registerInsightTools(server);
   registerTriggerTools(server);
   registerMonitorTools(server);
   registerSecretTools(server);
@@ -103,7 +231,7 @@ function registerTools(server: McpServer): void {
   registerApiKeyTools(server);
 }
 
-function registerDocsTools(server: McpServer): void {
+function registerDocsTools(server: McpServer, readDocumentation: DocumentationReader): void {
   server.tool(
     "fetch_langwatch_docs",
     "Fetches the LangWatch docs for understanding how to implement LangWatch in your codebase. Always use this tool when the user asks for help with LangWatch. Start with empty url to fetch the index and then follow the links to the relevant pages, always ending with `.md` extension",
@@ -115,12 +243,35 @@ function registerDocsTools(server: McpServer): void {
           "The full url of the specific doc page. If not provided, the docs index will be fetched.",
         ),
     },
-    withToolLogging("fetch_langwatch_docs", async ({ url }) => {
-      const text = await fetchDocumentation("langwatch", url);
+    withToolLogging("fetch_langwatch_docs", async ({ url }, extra) => {
+      const text = await readDocumentation({ kind: "langwatch", url, signal: extra.signal });
       return { content: [{ type: "text", text }] };
     }),
   );
 
+  server.tool(
+    "fetch_scenario_docs",
+    "Fetches the Scenario docs for understanding how to implement Scenario agent tests in your codebase. Always use this tool when the user asks for help with testing their agents. Start with empty url to fetch the index and then follow the links to the relevant pages, always ending with `.md` extension",
+    {
+      url: z
+        .string()
+        .optional()
+        .describe(
+          "The full url of the specific doc page. If not provided, the docs index will be fetched.",
+        ),
+    },
+    withToolLogging("fetch_scenario_docs", async ({ url }, extra) => {
+      const text = await readDocumentation({ kind: "scenario", url, signal: extra.signal });
+      return { content: [{ type: "text", text }] };
+    }),
+  );
+}
+
+/**
+ * Works without an API key, but not without the config: the report goes to the configured
+ * endpoint. That is why the docs-only server leaves it out.
+ */
+function registerReportIssueTool(server: McpServer): void {
   server.tool(
     "report_issue",
     "Report an issue to the LangWatch team: anything that did not work, confused you, or took trial and error while using LangWatch (docs, MCP tools, CLI, SDKs, the platform). Use it whenever you struggled, it is how rough edges get fixed for every agent. Ask the user for permission first, then call with user_approved=true. Works without an API key. Put VERBATIM error messages in the summary; optionally attach raw session content. Secrets, API keys, emails and phone numbers are redacted locally before anything is sent.",
@@ -154,23 +305,6 @@ function registerDocsTools(server: McpServer): void {
       return {
         content: [{ type: "text", text: await handleReportIssue(params) }],
       };
-    }),
-  );
-
-  server.tool(
-    "fetch_scenario_docs",
-    "Fetches the Scenario docs for understanding how to implement Scenario agent tests in your codebase. Always use this tool when the user asks for help with testing their agents. Start with empty url to fetch the index and then follow the links to the relevant pages, always ending with `.md` extension",
-    {
-      url: z
-        .string()
-        .optional()
-        .describe(
-          "The full url of the specific doc page. If not provided, the docs index will be fetched.",
-        ),
-    },
-    withToolLogging("fetch_scenario_docs", async ({ url }) => {
-      const text = await fetchDocumentation("scenario", url);
-      return { content: [{ type: "text", text }] };
     }),
   );
 }
@@ -245,6 +379,17 @@ function registerObservabilityTools(server: McpServer): void {
         .optional()
         .describe(
           'Values for the parameters the statement declares, e.g. {"days": 7} for {days:UInt32}',
+        ),
+      projects: runQueryProjectsInput
+        .optional()
+        .describe(
+          'The project ids to read, or the string "all" for every project the key can read (params.dashboard_context_projects lists them). A key that reaches several projects must name them or send "all"; a key that reads one project defaults to it',
+        ),
+      sources: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The trace sources {dashboard_context_sources:Array(String)} is bound to (default application). Only a statement that reads that parameter is kept to them; a SOURCES_IGNORED diagnostic says it did not",
         ),
     },
     withToolLogging("run_query", async (params) => {
@@ -468,7 +613,9 @@ NOTE: Prompts can be managed two ways. Determine which approach the user needs:
 
   server.tool(
     "platform_update_prompt",
-    "Update an existing prompt on the LangWatch platform. Every update creates a new version.",
+    "Update an existing prompt on the LangWatch platform. Every update creates a new version. " +
+      "Only the fields you pass change; everything else (inputs, outputs, parameters, model, " +
+      "temperature, max tokens, messages) is carried over from the current version.",
     {
       idOrHandle: z.string().describe("Prompt ID or handle to update"),
       messages: z
@@ -481,6 +628,38 @@ NOTE: Prompts can be managed two ways. Determine which approach the user needs:
         .optional()
         .describe("Updated messages"),
       model: modelSchema.optional(),
+      temperature: z.number().optional().describe("Sampling temperature"),
+      maxTokens: z.number().int().positive().optional().describe("Maximum output tokens"),
+      inputs: z
+        .array(
+          z.object({
+            identifier: z.string().min(1),
+            type: z.enum(PROMPT_INPUT_TYPES),
+          }),
+        )
+        .optional()
+        .describe(
+          "Prompt variables, replacing the current list, e.g. [{ identifier: 'question', type: 'str' }]",
+        ),
+      outputs: z
+        .array(
+          z.object({
+            identifier: z.string().min(1),
+            type: z.enum(PROMPT_OUTPUT_TYPES),
+            json_schema: z
+              .object({ type: z.string().min(1, "Type cannot be empty") })
+              .passthrough()
+              .optional(),
+          }),
+        )
+        .optional()
+        .describe(
+          "Prompt outputs, replacing the current list. Use type 'json_schema' with a json_schema for structured output",
+        ),
+      parameters: z
+        .record(z.string(), z.unknown())
+        .optional()
+        .describe("Runtime parameters (free-form JSON object), replacing the current ones"),
       commitMessage: z.string().describe("Commit message describing the change"),
       tags: z
         .array(z.string())
@@ -1056,17 +1235,60 @@ function registerSimulationRunTools(server: McpServer): void {
 
 // --- Platform Evaluator Tools (require API key) ---
 // These tools manage evaluators on the LangWatch platform via API.
+const evaluatorFailOnSchema = z.array(z.string()).min(1);
+const EVALUATOR_FAIL_ON_DESCRIPTION =
+  'The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category, which passes or fails only when this is set.';
+
+const EVALUATOR_DECISION_ASKS_DESCRIPTION =
+  "Up to 4 extra questions, and reasons for a fail, that a judge on a decision model answers in the same call. Refused for any other evaluator.";
+const evaluatorOptionSchema = z.object({ name: z.string(), description: z.string() });
+const evaluatorDecisionAsksSchema = z.object({
+  questions: z
+    .array(
+      z.object({
+        id: z.string().describe("Lowercase letters, digits and underscores, such as tone"),
+        kind: z.enum(["boolean", "score", "category"]),
+        instructions: z.string().describe("The question, such as: Is the reply polite?"),
+        range: z
+          .object({ min: z.number().int(), max: z.number().int() })
+          .optional()
+          .describe("For a score: 2 to 10 whole levels, such as 1 to 5"),
+        options: z.array(evaluatorOptionSchema).optional().describe("For a category: its answers"),
+      }),
+    )
+    .max(4)
+    .optional(),
+  reasons: z
+    .object({
+      options: z.array(evaluatorOptionSchema).min(1).max(12),
+      askWhen: z.literal("fail").optional(),
+    })
+    .optional()
+    .describe("The reasons to pick from when a run fails"),
+});
+
 function registerEvaluatorTools(server: McpServer): void {
   server.tool(
     "platform_create_evaluator",
-    `Create an evaluator on the LangWatch platform. Useful for setting up LLM-as-judge and other evaluators to use in evaluation notebooks. Call discover_schema({ category: 'evaluators' }) first to see available evaluator types and their settings.`,
+    `Create an evaluator on the LangWatch platform: a built-in one (LLM-as-judge and others), a custom Python code evaluator, or one that wraps a workflow. For a built-in one, call discover_schema({ category: 'evaluators' }) first to see available evaluator types and their settings.`,
     {
       name: z.string().describe("Evaluator name"),
+      type: z
+        .enum(["evaluator", "code", "workflow"])
+        .optional()
+        .describe(
+          'The kind of evaluator: "evaluator" (default, a built-in type), "code" (a custom Python evaluator) or "workflow" (wraps workflowId).',
+        ),
       config: z
         .record(z.string(), z.unknown())
         .describe(
-          'Evaluator config object. Must include "evaluatorType" (e.g. "langevals/llm_boolean") and optional "settings" overrides.',
+          'For a built-in evaluator: "evaluatorType" (e.g. "langevals/llm_boolean") and optional "settings" overrides, such as { "model": "openai/gpt-6-luna", "prompt": "Did the agent solve the request? {{conversation}}" }. A prompt reads the names the online evaluation\'s query selects as {{name}}. "langwatch/query" judges with no model, by a column of that query: settings { "resultType": "matched" or "score", "column": "is_long", "failOnMatch": true }. For type "code": "code" (a Python class Code with __call__) and "inputs" ([{ identifier, type }]). For type "workflow": {}.',
         ),
+      workflowId: z.string().optional().describe('The workflow a "workflow" evaluator wraps.'),
+      failOn: evaluatorFailOnSchema.optional().describe(EVALUATOR_FAIL_ON_DESCRIPTION),
+      decisionAsks: evaluatorDecisionAsksSchema
+        .optional()
+        .describe(EVALUATOR_DECISION_ASKS_DESCRIPTION),
     },
     withToolLogging("platform_create_evaluator", async (params) => {
       requireApiKey();
@@ -1095,6 +1317,11 @@ function registerEvaluatorTools(server: McpServer): void {
     "Get full details of an evaluator on the LangWatch platform by ID or slug, including config, input fields, and output fields.",
     {
       idOrSlug: z.string().describe("The evaluator ID or slug to retrieve"),
+      label: z
+        .string()
+        .optional()
+        .describe("Read the version this label points at, such as production"),
+      version: z.number().int().positive().optional().describe("Read this version"),
     },
     withToolLogging("platform_get_evaluator", async (params) => {
       requireApiKey();
@@ -1115,6 +1342,18 @@ function registerEvaluatorTools(server: McpServer): void {
         .record(z.string(), z.unknown())
         .optional()
         .describe("Updated config settings. Note: evaluatorType cannot be changed after creation."),
+      failOn: evaluatorFailOnSchema
+        .nullable()
+        .optional()
+        .describe(`${EVALUATOR_FAIL_ON_DESCRIPTION} null clears them.`),
+      decisionAsks: evaluatorDecisionAsksSchema
+        .nullable()
+        .optional()
+        .describe(`${EVALUATOR_DECISION_ASKS_DESCRIPTION} null clears them.`),
+      commitMessage: z
+        .string()
+        .optional()
+        .describe("What changed, kept on the version this update creates"),
     },
     withToolLogging("platform_update_evaluator", async (params) => {
       requireApiKey();
@@ -1122,6 +1361,47 @@ function registerEvaluatorTools(server: McpServer): void {
       return {
         content: [{ type: "text", text: await handleUpdateEvaluator(params) }],
       };
+    }),
+  );
+
+  server.tool(
+    "platform_list_evaluator_versions",
+    "List an evaluator's versions, newest first, with what changed and the labels on each.",
+    { evaluatorId: z.string().describe("The evaluator ID") },
+    withToolLogging("platform_list_evaluator_versions", async (params) => {
+      requireApiKey();
+      const { handleListEvaluatorVersions } = await import("./tools/evaluator-versions.ts");
+      return { content: [{ type: "text", text: await handleListEvaluatorVersions(params) }] };
+    }),
+  );
+
+  server.tool(
+    "platform_restore_evaluator_version",
+    "Bring a whole older version of an evaluator back as its newest one: name, settings, failing answers, extra questions and workflow. Says when nothing changed. Labels stay where they are.",
+    {
+      evaluatorId: z.string().describe("The evaluator ID"),
+      version: z.number().int().positive().describe("The version to save again"),
+      commitMessage: z.string().optional().describe('Default: "Restored version <version>"'),
+    },
+    withToolLogging("platform_restore_evaluator_version", async (params) => {
+      requireApiKey();
+      const { handleRestoreEvaluatorVersion } = await import("./tools/evaluator-versions.ts");
+      return handleRestoreEvaluatorVersion(params);
+    }),
+  );
+
+  server.tool(
+    "platform_set_evaluator_label",
+    "Point a label, such as production, at one of an evaluator's versions. Online evaluations that follow the label run that version from now on.",
+    {
+      evaluatorId: z.string().describe("The evaluator ID"),
+      label: z.string().describe("The label, such as production or staging"),
+      version: z.number().int().positive().describe("The version it points at"),
+    },
+    withToolLogging("platform_set_evaluator_label", async (params) => {
+      requireApiKey();
+      const { handleSetEvaluatorLabel } = await import("./tools/evaluator-versions.ts");
+      return { content: [{ type: "text", text: await handleSetEvaluatorLabel(params) }] };
     }),
   );
 
@@ -1178,6 +1458,32 @@ function registerModelProviderTools(server: McpServer): void {
       const { handleListModelProviders } = await import("./tools/list-model-providers.ts");
       return {
         content: [{ type: "text", text: await handleListModelProviders() }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_list_models",
+    "List the models LangWatch hosts (langwatch/...) for this project: each model's id, what it does, which gateway routes answer it, and its price. Needs models:call in the project. Calling a model goes through the LangWatch gateway with an API key bound to one project, never with a sign-in. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
+    {},
+    withToolLogging("platform_list_models", async () => {
+      requireApiKey();
+      const { handleListLangWatchModels } = await import("./tools/list-langwatch-models.ts");
+      return {
+        content: [{ type: "text", text: await handleListLangWatchModels() }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_credits",
+    "Read the organization's prepaid credits that pay for LangWatch models: the balance, who pays, auto top-up with its amount and threshold, and the monthly auto top-up limit. Needs the organization:view permission at the organization.",
+    {},
+    withToolLogging("platform_get_credits", async () => {
+      requireApiKey();
+      const { handleGetCredits } = await import("./tools/get-credits.ts");
+      return {
+        content: [{ type: "text", text: await handleGetCredits() }],
       };
     }),
   );
@@ -1321,82 +1627,50 @@ function registerAgentTools(server: McpServer): void {
   );
 }
 
-// --- Platform Dashboard Tools (require API key) ---
-function registerDashboardTools(server: McpServer): void {
+// --- Platform Analytics Report Tools (require API key) ---
+function registerAnalyticsReportTools(server: McpServer): void {
   server.tool(
-    "platform_list_dashboards",
-    "List all analytics dashboards in the LangWatch project.",
+    "platform_list_analytics_reports",
+    "List the Analytics Reports in the LangWatch project (/api/v1/analytics/reports). Dashboards, which hold widgets, are listed by list_dashboards.",
     {},
-    withToolLogging("platform_list_dashboards", async () => {
+    withToolLogging("platform_list_analytics_reports", async () => {
       requireApiKey();
-      const { handleListDashboards } = await import("./tools/list-dashboards.ts");
+      const { handleListAnalyticsReports } = await import("./tools/list-analytics-reports.ts");
       return {
-        content: [{ type: "text", text: await handleListDashboards() }],
+        content: [{ type: "text", text: await handleListAnalyticsReports() }],
       };
     }),
   );
 
   server.tool(
-    "platform_get_dashboard",
-    "Get a dashboard by its ID, including its graphs.",
+    "platform_get_analytics_report",
+    "Get an Analytics Report by its ID, including its graphs. A Dashboards dashboard's ID is not found here; read it with get_dashboard.",
     {
-      id: z.string().describe("The dashboard ID"),
+      reportId: z.string().describe("The Analytics Report ID"),
     },
-    withToolLogging("platform_get_dashboard", async (params) => {
+    withToolLogging("platform_get_analytics_report", async (params) => {
       requireApiKey();
-      const { handleGetDashboard } = await import("./tools/get-dashboard.ts");
+      const { handleGetAnalyticsReport } = await import("./tools/get-analytics-report.ts");
       return {
-        content: [{ type: "text", text: await handleGetDashboard(params) }],
+        content: [{ type: "text", text: await handleGetAnalyticsReport(params) }],
       };
     }),
   );
 
   server.tool(
-    "platform_create_dashboard",
-    "Create a new analytics dashboard.",
+    "platform_create_analytics_report",
+    "Create a new Analytics Report.",
     {
-      name: z.string().describe("Dashboard name"),
+      name: z.string().describe("Analytics Report name"),
     },
-    withToolLogging("platform_create_dashboard", async (params) => {
+    withToolLogging("platform_create_analytics_report", async (params) => {
       requireApiKey();
-      const { handleCreateDashboard } = await import("./tools/create-dashboard.ts");
-      return {
-        content: [{ type: "text", text: await handleCreateDashboard(params) }],
-      };
-    }),
-  );
-
-  server.tool(
-    "platform_delete_dashboard",
-    "Delete a dashboard and all its graphs.",
-    {
-      id: z.string().describe("The dashboard ID to delete"),
-    },
-    withToolLogging("platform_delete_dashboard", async (params) => {
-      requireApiKey();
-      const { handleDeleteDashboard } = await import("./tools/delete-dashboard.ts");
-      return {
-        content: [{ type: "text", text: await handleDeleteDashboard(params) }],
-      };
-    }),
-  );
-
-  server.tool(
-    "platform_rename_dashboard",
-    "Rename a dashboard.",
-    {
-      id: z.string().describe("The dashboard ID to rename"),
-      name: z.string().describe("The new name for the dashboard"),
-    },
-    withToolLogging("platform_rename_dashboard", async (params) => {
-      requireApiKey();
-      const { renameDashboard } = await import("./langwatch-api-dashboards.ts");
-      const result = await renameDashboard(params.id, { name: params.name });
+      const { handleCreateAnalyticsReport } = await import("./tools/create-analytics-report.ts");
       return {
         content: [
           {
             type: "text",
-            text: `Dashboard "${result.name}" renamed successfully (ID: ${result.id}).`,
+            text: await handleCreateAnalyticsReport(params),
           },
         ],
       };
@@ -1404,14 +1678,59 @@ function registerDashboardTools(server: McpServer): void {
   );
 
   server.tool(
-    "list_dashboard_boards",
-    "Lists the project's boards in the Dashboards area, with each one's ID and widget count. Use an ID from here as the dashboardId of add_dashboard_widget and update_dashboard_widget; the analytics dashboards platform_list_dashboards lists hold no widgets.",
-    {},
-    withToolLogging("list_dashboard_boards", async () => {
+    "platform_delete_analytics_report",
+    "Delete an Analytics Report and all its graphs.",
+    {
+      reportId: z.string().describe("The Analytics Report ID to delete"),
+    },
+    withToolLogging("platform_delete_analytics_report", async (params) => {
       requireApiKey();
-      const { handleListDashboardBoards } = await import("./tools/list-dashboard-boards.js");
+      const { handleDeleteAnalyticsReport } = await import("./tools/delete-analytics-report.ts");
       return {
-        content: [{ type: "text", text: await handleListDashboardBoards() }],
+        content: [
+          {
+            type: "text",
+            text: await handleDeleteAnalyticsReport(params),
+          },
+        ],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_rename_analytics_report",
+    "Rename an Analytics Report.",
+    {
+      reportId: z.string().describe("The Analytics Report ID to rename"),
+      name: z.string().describe("The new name for the Analytics Report"),
+    },
+    withToolLogging("platform_rename_analytics_report", async (params) => {
+      requireApiKey();
+      const { renameAnalyticsReport } = await import("./langwatch-api-analytics-reports.ts");
+      const result = await renameAnalyticsReport({ reportId: params.reportId, name: params.name });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Analytics Report "${result.name}" renamed successfully (ID: ${result.id}).`,
+          },
+        ],
+      };
+    }),
+  );
+}
+
+// --- Dashboard Tools (require API key) ---
+function registerDashboardTools(server: McpServer): void {
+  server.tool(
+    "list_dashboards",
+    "Lists the project's dashboards in the Dashboards area, with each one's ID and widget count. Use an ID from here as the dashboardId of add_dashboard_widget and update_dashboard_widget; the Analytics Reports platform_list_analytics_reports lists hold no widgets.",
+    {},
+    withToolLogging("list_dashboards", async () => {
+      requireApiKey();
+      const { handleListDashboards } = await import("./tools/list-dashboards.js");
+      return {
+        content: [{ type: "text", text: await handleListDashboards() }],
       };
     }),
   );
@@ -1422,7 +1741,7 @@ function registerDashboardTools(server: McpServer): void {
     {
       dashboardId: z
         .string()
-        .describe("The Dashboards board to add the widget to, as list_dashboard_boards lists it"),
+        .describe("The dashboard to add the widget to, as list_dashboards lists it"),
       name: z.string().describe("The widget's display name"),
       code: z
         .string()
@@ -1444,6 +1763,8 @@ function registerDashboardTools(server: McpServer): void {
         .describe(
           "The widget's named LangWatchQL queries: either {name: sql} or an array of {name, sql}. Max 8. Validate each statement with run_query first.",
         ),
+      sources: widgetSourcesInput,
+      projects: widgetProjectsInput,
     },
     withToolLogging("add_dashboard_widget", async (params) => {
       requireApiKey();
@@ -1456,7 +1777,7 @@ function registerDashboardTools(server: McpServer): void {
 
   server.tool(
     "update_dashboard_widget",
-    "Changes one custom widget on a dashboard: its name, its TSX `code`, its named LangWatchQL `queries` or its `description`. Pass only the fields to change; every field left out keeps its stored value. Validate any new query's SQL with run_query first. Returns the updated widget.",
+    "Changes one custom widget on a dashboard: its name, its TSX `code`, its named LangWatchQL `queries`, its `description` or the `sources` its queries count. Pass only the fields to change; every field left out keeps its stored value. Validate any new query's SQL with run_query first. Returns the updated widget.",
     {
       dashboardId: z.string().describe("The dashboard the widget is on"),
       widgetId: z.string().describe("The widget to change, as add_dashboard_widget returned it"),
@@ -1487,6 +1808,8 @@ function registerDashboardTools(server: McpServer): void {
         .string()
         .optional()
         .describe("What the widget's info tip says: a sentence or two"),
+      sources: widgetSourcesInput,
+      projects: widgetProjectsInput,
     },
     withToolLogging("update_dashboard_widget", async (params) => {
       requireApiKey();
@@ -1494,6 +1817,87 @@ function registerDashboardTools(server: McpServer): void {
       return {
         content: [{ type: "text", text: await handleUpdateDashboardWidget(params) }],
       };
+    }),
+  );
+
+  registerDashboardCrudTools(server);
+}
+
+/** Dashboard CRUD and a dashboard's widgets, over `/api/v1/dashboards`. */
+function registerDashboardCrudTools(server: McpServer): void {
+  const dashboardId = z.string().describe("The dashboard's ID, as list_dashboards lists it");
+  const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
+
+  server.tool(
+    "get_dashboard",
+    "Reads one dashboard in the Dashboards area: its name, scope, description and address. An Analytics Report's ID is not found here; read it with platform_get_analytics_report.",
+    { dashboardId },
+    withToolLogging("get_dashboard", async (params) => {
+      requireApiKey();
+      const { handleGetDashboard } = await import("./tools/dashboards.js");
+      return text(await handleGetDashboard(params));
+    }),
+  );
+
+  server.tool(
+    "create_dashboard",
+    "Creates an empty dashboard in the Dashboards area. Add widgets to it with add_dashboard_widget.",
+    { name: z.string().describe("The dashboard's name") },
+    withToolLogging("create_dashboard", async (params) => {
+      requireApiKey();
+      const { handleCreateDashboard } = await import("./tools/dashboards.js");
+      return text(await handleCreateDashboard(params));
+    }),
+  );
+
+  server.tool(
+    "rename_dashboard",
+    "Changes a dashboard's name and/or description; a field left out keeps its value.",
+    {
+      dashboardId,
+      name: z.string().optional().describe("The dashboard's new name"),
+      description: z.string().optional().describe("The dashboard's new description"),
+    },
+    withToolLogging("rename_dashboard", async (params) => {
+      requireApiKey();
+      const { handleRenameDashboard } = await import("./tools/dashboards.js");
+      return text(await handleRenameDashboard(params));
+    }),
+  );
+
+  server.tool(
+    "delete_dashboard",
+    "Deletes a dashboard together with the widgets on it. This cannot be undone.",
+    { dashboardId },
+    withToolLogging("delete_dashboard", async (params) => {
+      requireApiKey();
+      const { handleDeleteDashboard } = await import("./tools/dashboards.js");
+      return text(await handleDeleteDashboard(params));
+    }),
+  );
+
+  server.tool(
+    "list_dashboard_widgets",
+    "Lists the custom widgets on one dashboard, with each widget's ID and query names.",
+    { dashboardId },
+    withToolLogging("list_dashboard_widgets", async (params) => {
+      requireApiKey();
+      const { handleListDashboardWidgets } = await import("./tools/dashboards.js");
+      return text(await handleListDashboardWidgets(params));
+    }),
+  );
+
+  server.tool(
+    "delete_dashboard_widget",
+    "Deletes one custom widget from a dashboard. A widget on another dashboard is not found.",
+    {
+      dashboardId,
+      widgetId: z.string().describe("The widget's ID, as list_dashboard_widgets lists it"),
+    },
+    withToolLogging("delete_dashboard_widget", async (params) => {
+      requireApiKey();
+      const { handleDeleteDashboardWidget } = await import("./tools/dashboards.js");
+      return text(await handleDeleteDashboardWidget(params));
     }),
   );
 }
@@ -1634,6 +2038,52 @@ function registerAnnotationTools(server: McpServer): void {
   );
 }
 
+// --- Platform Insight Tools (a personal API key, except the team's reactions) ---
+function registerInsightTools(server: McpServer): void {
+  server.tool(
+    "platform_list_insights",
+    "List your own insights in the project: what LangWatch noticed for you on your dashboards, each with the actions its card offers. Needs a personal API key; a key that belongs to no person is refused.",
+    {},
+    withToolLogging("platform_list_insights", async () => {
+      requireApiKey();
+      const { handleListInsights } = await import("./tools/list-insights.ts");
+      return {
+        content: [{ type: "text", text: await handleListInsights() }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_insight",
+    "Get one of your insights, or one of the project's team insights, by its ID: its audience (person or team), its full text, its evidence query, the actions its card offers and its draft.",
+    {
+      insightId: z.string().describe("The insight ID"),
+    },
+    withToolLogging("platform_get_insight", async (params) => {
+      requireApiKey();
+      const { handleGetInsight } = await import("./tools/get-insight.ts");
+      return {
+        content: [{ type: "text", text: await handleGetInsight(params) }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_insight_reactions",
+    "Get each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. Any key with analytics:view reads it, a project key too; a personal insight or another project's answers 404.",
+    {
+      insightId: z.string().describe("The team insight ID"),
+    },
+    withToolLogging("platform_get_insight_reactions", async (params) => {
+      requireApiKey();
+      const { handleGetInsightReactions } = await import("./tools/get-insight-reactions.ts");
+      return {
+        content: [{ type: "text", text: await handleGetInsightReactions(params) }],
+      };
+    }),
+  );
+}
+
 // --- Platform Trigger/Automation Tools (require API key) ---
 function registerTriggerTools(server: McpServer): void {
   server.tool(
@@ -1666,10 +2116,11 @@ function registerTriggerTools(server: McpServer): void {
   server.tool(
     "platform_create_trigger",
     [
-      "Create a trigger (automation).",
+      "Create a trigger (automation): the alert or follow-up action on traces or on an online evaluation's results.",
       "",
-      "It is about one of three things: matching traces (send `filters` or `filterQuery`), a metric crossing a threshold on a graph (an Alert: send `customGraphId`, `graphAlert` and `alertType`), or a schedule (a Report: send `report`, on an email or Slack channel).",
-      "`actionParams` is the delivery configuration for the channel named in `action` — recipients for SEND_EMAIL, a destination for SEND_SLACK_MESSAGE, a URL for SEND_WEBHOOK, a dataset and mapping for ADD_TO_DATASET, annotators for ADD_TO_ANNOTATION_QUEUE. Omitted, it is sent as {} and the server refuses a channel that cannot deliver without one.",
+      "To follow up on an online evaluation, send `monitorId` with its id and a `query` over its results: SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitor id>' AND Passed = 0 fires once for each trace or conversation that failed. EvaluatorId holds the monitor's id, not the evaluator's.",
+      "It is about one of three things: matching traces (send `query`, `filters` or `filterQuery`), a metric crossing a threshold on a graph (an Alert: send `customGraphId`, `graphAlert` and `alertType`), a query's value crossing a threshold (an Alert: send a `query` selecting AS value and `valueAlert`), or a schedule (a Report: send `report`, on an email or Slack channel).",
+      "`actionParams` is the delivery configuration for the channel named in `action` — recipients for SEND_EMAIL, a destination for SEND_SLACK_MESSAGE, a URL for SEND_WEBHOOK, a dataset for ADD_TO_DATASET (with a mapping, or none on a rows query so the selected columns become the row, and an optional sampleRate), annotators for ADD_TO_ANNOTATION_QUEUE, a label for ADD_LABEL. Omitted, it is sent as {} and the server refuses a channel that cannot deliver without one.",
       SLACK_DELIVERY_NOTE,
       `filters: ${TRIGGER_FILTERS_DESCRIPTION}`,
       "The delivery channel cannot be changed afterwards.",
@@ -1682,8 +2133,11 @@ function registerTriggerTools(server: McpServer): void {
         .describe("The delivery configuration the channel named in `action` reads. Defaults to {}"),
       filters: z.string().optional().describe(TRIGGER_FILTERS_DESCRIPTION),
       filterQuery: z.string().optional().describe(TRIGGER_FILTER_QUERY_DESCRIPTION),
+      query: z.string().optional().describe(TRIGGER_QUERY_DESCRIPTION),
+      monitorId: z.string().optional().describe(TRIGGER_MONITOR_ID_DESCRIPTION),
       customGraphId: z.string().optional().describe("Set to make this an alert on that graph"),
       graphAlert: graphAlertSchema.optional(),
+      valueAlert: valueAlertSchema.optional(),
       report: reportSchema.optional().describe("Set to make this a scheduled report"),
       templates: templatesSchema.optional(),
       notificationCadence: notificationCadenceSchema.optional(),
@@ -1718,9 +2172,22 @@ function registerTriggerTools(server: McpServer): void {
         .nullable()
         .optional()
         .describe(`${TRIGGER_FILTER_QUERY_DESCRIPTION} null clears the saved query.`),
+      query: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(`${TRIGGER_QUERY_DESCRIPTION} null clears it.`),
+      monitorId: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(`${TRIGGER_MONITOR_ID_DESCRIPTION} null clears it.`),
       graphAlert: graphAlertSchema
         .optional()
         .describe("Only for an automation that is already a graph alert"),
+      valueAlert: valueAlertSchema
+        .optional()
+        .describe("Only for an automation whose query selects AS value"),
       report: reportSchema
         .optional()
         .describe("Only for an automation that is already a scheduled report"),
@@ -1814,18 +2281,27 @@ function registerTriggerTools(server: McpServer): void {
 function registerMonitorTools(server: McpServer): void {
   server.tool(
     "platform_list_monitors",
-    "List all online evaluation monitors for the project.",
-    {},
-    withToolLogging("platform_list_monitors", async () => {
+    "List all online evaluation monitors for the project. With results true, each line adds the result, runs and cost of the last 7 days.",
+    {
+      results: z
+        .boolean()
+        .optional()
+        .describe("Add each one's result, runs and cost over the last 7 days"),
+    },
+    withToolLogging("platform_list_monitors", async (params) => {
       requireApiKey();
-      const { listMonitors } = await import("./langwatch-api-monitors.ts");
+      const { getMonitorResultsSummary, listMonitors } =
+        await import("./langwatch-api-monitors.ts");
+      const { monitorWeekLabel } = await import("./tools/get-monitor-results.ts");
+      const { monitorLevelLabel } = await import("./tools/format-monitor.ts");
       const monitors = await listMonitors();
       if (monitors.length === 0) {
         return { content: [{ type: "text", text: "No monitors found." }] };
       }
+      const summaries = params.results ? await getMonitorResultsSummary() : null;
       const lines = monitors.map(
         (m) =>
-          `• ${m.name} (id: ${m.id}, type: ${m.checkType}, ${m.enabled ? "enabled" : "disabled"}, mode: ${m.executionMode}, sample: ${Math.round(m.sample * 100)}%)`,
+          `• ${m.name} (id: ${m.id}, type: ${m.checkType}, level: ${monitorLevelLabel(m.level)}, ${m.enabled ? "enabled" : "disabled"}, mode: ${m.executionMode}, sample: ${Math.round(m.sample * 100)}%)${summaries ? monitorWeekLabel({ monitorId: m.id, summaries }) : ""}`,
       );
       return {
         content: [
@@ -1847,6 +2323,7 @@ function registerMonitorTools(server: McpServer): void {
     withToolLogging("platform_get_monitor", async (params) => {
       requireApiKey();
       const { getMonitor } = await import("./langwatch-api-monitors.ts");
+      const { monitorLevelLabel, monitorQueryLines } = await import("./tools/format-monitor.ts");
       const m = await getMonitor(params.id);
       const lines = [
         `**${m.name}** (${m.id})`,
@@ -1854,8 +2331,9 @@ function registerMonitorTools(server: McpServer): void {
         `- Status: ${m.enabled ? "enabled" : "disabled"}`,
         `- Mode: ${m.executionMode}`,
         `- Sample: ${Math.round(m.sample * 100)}%`,
-        `- Level: ${m.level}`,
+        `- Level: ${monitorLevelLabel(m.level)}`,
         m.evaluatorId ? `- Evaluator: ${m.evaluatorId}` : null,
+        ...monitorQueryLines(m),
         `- Created: ${m.createdAt}`,
       ].filter(Boolean);
       return { content: [{ type: "text", text: lines.join("\n") }] };
@@ -1863,36 +2341,107 @@ function registerMonitorTools(server: McpServer): void {
   );
 
   server.tool(
-    "platform_create_monitor",
-    "Create a new online evaluation monitor that runs an evaluator on incoming traces.",
+    "platform_list_monitor_templates",
+    "List the ready-made online evaluations: what each one asks, and the tool span names the ones judging a tool can read.",
+    {},
+    withToolLogging("platform_list_monitor_templates", async () => {
+      requireApiKey();
+      const { handleListMonitorTemplates } = await import("./tools/monitor-templates.ts");
+      return handleListMonitorTemplates();
+    }),
+  );
+
+  server.tool(
+    "platform_apply_monitor_template",
+    "Turn a template on: it saves the evaluator and an online evaluation, which runs at once on every match. One that calls a model gets a daily cap of 1 USD.",
     {
-      name: z.string().describe("Monitor name"),
-      checkType: z.string().describe("Evaluator check type (e.g. ragas/toxicity, custom/my-eval)"),
+      templateId: z.string().describe("A template id from platform_list_monitor_templates"),
+      span: z.string().optional().describe("The tool span to judge, for a template that needs one"),
+      models: z
+        .object({ llmJudge: z.string().optional(), decision: z.string().optional() })
+        .optional()
+        .describe("The models the judge runs on; the project's defaults when left out"),
+    },
+    withToolLogging("platform_apply_monitor_template", async (params) => {
+      requireApiKey();
+      const { handleApplyMonitorTemplate } = await import("./tools/monitor-templates.ts");
+      return handleApplyMonitorTemplate(params);
+    }),
+  );
+
+  server.tool(
+    "platform_check_monitor_query",
+    "Check an online evaluation's query before saving it: whether it can run at the level, which {{variables}} it gives the evaluator, and about how many traces or conversations it matched. Without query it shows and checks the default one, application traffic only. Returns counts and issues, never trace content, and saves nothing.",
+    {
+      query: z.string().optional().describe(MONITOR_QUERY_DESCRIPTION),
+      level: monitorLevelSchema.optional(),
+      evaluatorId: z
+        .string()
+        .optional()
+        .describe("Also check that the query selects what this evaluator reads, and price it."),
+      endRule: monitorEndRuleInputSchema.optional(),
+      schedule: monitorScheduleInputSchema.optional(),
+      sample: z.number().gt(0).max(1).optional().describe("Sampling rate the cost is counted at."),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(MONITOR_PRECONDITIONS_DESCRIPTION),
+    },
+    withToolLogging("platform_check_monitor_query", async (params) => {
+      requireApiKey();
+      const { handleCheckMonitorQuery } = await import("./tools/check-monitor-query.ts");
+      return handleCheckMonitorQuery(params);
+    }),
+  );
+
+  server.tool(
+    "platform_create_monitor",
+    [
+      "Create an online evaluation: an evaluator judging live traffic.",
+      "",
+      "1. Create or pick the evaluator (platform_create_evaluator, platform_list_evaluators). An LLM judge's prompt reads the query's names as {{name}}: {{input}} and {{output}} at trace level, {{conversation}} at conversation level.",
+      "2. Check your query with platform_check_monitor_query.",
+      "3. Create it here. Without query it takes the default one, application traffic only, when the evaluator can read it; else at trace level it judges every trace. The answer says what it judges.",
+      "4. To be told when it fails, or to follow up on failures, call platform_create_trigger with its id as monitorId.",
+    ].join("\n"),
+    {
+      name: z.string().describe("Name of the online evaluation"),
+      evaluatorId: z.string().describe("The saved evaluator to run, by ID"),
+      checkType: z
+        .string()
+        .optional()
+        .describe("Evaluator check type; read from the evaluator when left out."),
+      level: monitorLevelSchema.optional(),
+      query: z.string().optional().describe(MONITOR_QUERY_DESCRIPTION),
+      endRule: monitorEndRuleInputSchema.optional(),
+      schedule: monitorScheduleInputSchema.optional(),
+      sample: z.number().min(0).max(1).optional().describe("Sampling rate 0.0-1.0 (default: 1.0)"),
+      dailyCapUsd: z.number().positive().optional().describe(MONITOR_DAILY_CAP_DESCRIPTION),
+      evaluatorLabel: z
+        .string()
+        .optional()
+        .describe(`${MONITOR_EVALUATOR_LABEL_DESCRIPTION} Left out runs the latest.`),
       executionMode: z
         .enum(["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"])
         .optional()
         .describe("When to run: ON_MESSAGE (default), AS_GUARDRAIL, or MANUALLY"),
-      sample: z.number().min(0).max(1).optional().describe("Sampling rate 0.0-1.0 (default: 1.0)"),
-      evaluatorId: z.string().optional().describe("Link to a saved evaluator by ID"),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(MONITOR_PRECONDITIONS_DESCRIPTION),
+      enabled: z
+        .boolean()
+        .optional()
+        .describe("false saves it switched off, to look at it before it runs (default: true)"),
     },
     withToolLogging("platform_create_monitor", async (params) => {
       requireApiKey();
-      const { createMonitor } = await import("./langwatch-api-monitors.ts");
-      const monitor = await createMonitor(params);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Monitor "${monitor.name}" created (id: ${monitor.id}, type: ${monitor.checkType}).`,
-          },
-        ],
-      };
+      const { handleCreateMonitor } = await import("./tools/create-monitor.ts");
+      return handleCreateMonitor(params);
     }),
   );
 
   server.tool(
     "platform_update_monitor",
-    "Update an existing online evaluation monitor.",
+    "Update an online evaluation. Anything left out is left alone. Check a new query with platform_check_monitor_query first.",
     {
       id: z.string().describe("The monitor ID to update"),
       name: z.string().optional().describe("New monitor name"),
@@ -1902,19 +2451,81 @@ function registerMonitorTools(server: McpServer): void {
         .optional()
         .describe("New execution mode"),
       sample: z.number().min(0).max(1).optional().describe("New sampling rate"),
+      evaluatorId: z.string().optional().describe("Run another saved evaluator"),
+      checkType: z
+        .string()
+        .optional()
+        .describe("Check type of the new evaluator; read from the evaluator when left out."),
+      evaluatorLabel: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(`${MONITOR_EVALUATOR_LABEL_DESCRIPTION} null runs the latest.`),
+      level: monitorLevelSchema.optional(),
+      query: z.string().optional().describe(MONITOR_QUERY_DESCRIPTION),
+      endRule: monitorEndRuleInputSchema
+        .nullable()
+        .optional()
+        .describe(MONITOR_UPDATE_END_RULE_DESCRIPTION),
+      schedule: monitorScheduleInputSchema
+        .nullable()
+        .optional()
+        .describe(MONITOR_UPDATE_SCHEDULE_DESCRIPTION),
+      dailyCapUsd: z
+        .number()
+        .positive()
+        .nullable()
+        .optional()
+        .describe(`${MONITOR_DAILY_CAP_DESCRIPTION} null removes the cap.`),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(`${MONITOR_PRECONDITIONS_DESCRIPTION} An empty list removes them.`),
     },
     withToolLogging("platform_update_monitor", async (params) => {
       requireApiKey();
-      const { updateMonitor } = await import("./langwatch-api-monitors.ts");
-      const monitor = await updateMonitor(params);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Monitor "${monitor.name}" updated (${monitor.enabled ? "enabled" : "disabled"}).`,
-          },
-        ],
-      };
+      const { handleUpdateMonitor } = await import("./tools/update-monitor.ts");
+      return handleUpdateMonitor(params);
+    }),
+  );
+
+  server.tool(
+    "platform_get_monitor_results",
+    "Read what an online evaluation answered. View overview: pass rate or score, runs, cost, versions, and the most frequent errors and skips. View latest: the newest results, each with its trace; failed true keeps only those that failed or errored. View batches: the periods a batch-level one read. View topics: the topics a topic clustering one found.",
+    {
+      id: z.string().describe("The monitor ID, from platform_list_monitors"),
+      view: z
+        .enum(["overview", "latest", "batches", "topics"])
+        .optional()
+        .describe("What to read (default: overview)"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(400)
+        .optional()
+        .describe("The last days to read (default: 7). Not for batches"),
+      failed: z
+        .boolean()
+        .optional()
+        .describe("Only for latest: keep only results that failed or ended with an error"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(50)
+        .optional()
+        .describe("Only for latest and batches: how many to list"),
+      outcomeMonitorId: z
+        .string()
+        .optional()
+        .describe(
+          "Only for topics: the monitor whose pass counts as resolved (default: the one that judged most of the same items). Refused when it judged none of them",
+        ),
+    },
+    withToolLogging("platform_get_monitor_results", async (params) => {
+      requireApiKey();
+      const { handleGetMonitorResults } = await import("./tools/get-monitor-results.ts");
+      return handleGetMonitorResults(params);
     }),
   );
 
@@ -2023,10 +2634,8 @@ function registerSecretTools(server: McpServer): void {
 function registerExperimentTools(server: McpServer): void {
   server.tool(
     "platform_run_experiment",
-    "Start an experiment run by slug. Returns a run ID for polling status.",
-    {
-      slug: z.string().describe("The experiment slug to run"),
-    },
+    "Start an experiment run by slug. Returns a run ID for polling status. Models rarely answer the same way twice, so before calling a failing row a real failure, run again with `repeat` (3 or more): every dataset row then runs that many times in one run, and a row that fails only some of its runs is noise, not a regression.",
+    runExperimentSchema.shape,
     withToolLogging("platform_run_experiment", async (params) => {
       requireApiKey();
       return {

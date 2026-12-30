@@ -39,6 +39,17 @@ manager:
   port: 8080
   maxWorkers: 20
   workerIdleMs: 600000 # 10 min — idle workers are reaped
+  # Workers older than this are retired between turns (never mid-turn) and the
+  # next turn spawns a fresh one with a fresh session key. The manager cuts it
+  # down so age + maxTurnMs + readinessTimeoutMs + 5 min fits the 6h key: with
+  # the 4h maxTurnMs below, the 5h here becomes about 1h55m.
+  workerMaxAgeMs: 18000000 # 5h, cut down as above
+  # Longest one turn may run end to end, at most 4h (the control plane's
+  # admission window).
+  maxTurnMs: 14400000 # 4h
+  # A turn that produces nothing but heartbeats this long, with no tool call
+  # open, is stopped.
+  turnIdleMs: 1200000 # 20 min
   # How long to wait for a freshly-spawned worker to report ready before
   # aborting the spawn. Under gVisor (runsc), process/syscall startup is
   # materially slower than runc: a cold worker boot on the dev gVisor node
@@ -54,6 +65,8 @@ service:
   type: ClusterIP
   port: 80
   targetPort: 8080
+  ## @param service.annotations [object, default: {}] Annotations on the Service, e.g. service.kubernetes.io/topology-mode.
+  annotations: {}
 
 # Auth secret shared with the control plane: the app sends it as a Bearer
 # token, the agent verifies it, so BOTH pods must read the same value.
@@ -66,9 +79,14 @@ service:
 # langwatch-app:
 #   kubectl create secret generic langwatch-langyagent-auth \
 #     --from-literal=LANGY_INTERNAL_SECRET=$(openssl rand -hex 32)
+#
+# internalSecretPreviousKey: key in the same Secret holding the previous value
+# while the secret rotates. The agent accepts both; empty accepts only the
+# current one.
 secrets:
   existingSecretName: langwatch-langyagent-auth
   internalSecretKey: LANGY_INTERNAL_SECRET
+  internalSecretPreviousKey: ""
 
 # Mirror lane (ADR-061) — a secondary exporter for the turn's gen_ai trace
 # data: the manager ALSO posts a copy of each Langy turn's traces into a
@@ -120,7 +138,7 @@ workspaceVolume:
   # emptyDir spec (e.g. medium: Memory).
   sizeLimit: 2Gi
 
-## @param scratchSizeLimit [string, default: 1Gi] Size cap for the writable /tmp emptyDir required under readOnlyRootFilesystem.
+## @param scratchSizeLimit [string, default: 1Gi] Size cap for the writable /tmp emptyDir required under readOnlyRootFilesystem. Empty renders an uncapped emptyDir, which removes the only bound on a path the agent's workers write to: a worker can then fill the node's ephemeral storage and get neighbouring pods evicted. Leave it set unless the node's own ephemeral-storage limits cover this.
 scratchSizeLimit: 1Gi
 
 ## SecurityContext.
@@ -202,7 +220,7 @@ containerSecurityContext:
 #   runtimeClassName: "gvisor"          # or your Kata class on AKS
 #   acceptUnsandboxedRuntime: false
 # The full recipe, including the installer DaemonSet for EKS:
-#   https://docs.langwatch.ai/self-hosting/langy/setup#hardening-a-sandboxed-runtime
+#   https://langwatch.ai/docs/self-hosting/langy/setup#hardening-a-sandboxed-runtime
 #
 # Blanking the class while acceptUnsandboxedRuntime is false is refused at
 # render time (see deployment.yaml), so a cluster that HAS hardened cannot
@@ -362,6 +380,29 @@ egress:
 
 nameOverride: ""
 fullnameOverride: ""
+
+# ── Taking over objects created by another tool ─────────────────────────────
+# These values let an install hand an existing langyagent Deployment, Service
+# and ConfigMap over to this chart without deleting and recreating them. Leave
+# them at their defaults on a fresh install. Helm refuses an object it does not
+# own: run the install with --take-ownership (Helm 3.17 or later), or first
+# annotate each object meta.helm.sh/release-name and
+# meta.helm.sh/release-namespace and label it app.kubernetes.io/managed-by=Helm.
+
+## @param selectorLabels [object, default: {}] Replaces the default selector labels (app.kubernetes.io/name + instance) on the Deployment selector, the Service selector, the NetworkPolicy, the CiliumNetworkPolicy and the PDB. A Deployment's selector cannot be changed after creation, so set this only to keep an existing Deployment's selector when this chart takes it over.
+selectorLabels: {}
+
+## @param podLabels [object, default: {}] Extra labels on the pod template. The selector labels win on a shared key.
+podLabels: {}
+
+## @param extraEnvs [array, default: []] Extra container environment entries, appended after the chart's own (same shape as a container's env list, so valueFrom works).
+extraEnvs: []
+
+## @param extraConfig [object, default: {}] Extra keys for the agent ConfigMap. A key the chart already writes is refused at render time; set it through its own value.
+extraConfig: {}
+
+## @param progressDeadlineSeconds [int, default: unset] Deployment progressDeadlineSeconds. Unset keeps the Kubernetes default (600).
+progressDeadlineSeconds: null
 
 # Node placement for the agent pod. Rendered by deployment.yaml only when set;
 # empty (the default) keeps existing behaviour — the scheduler places the pod on

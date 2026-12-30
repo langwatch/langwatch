@@ -1,6 +1,7 @@
 import {
   canUserSeeLangyConversationUpdate,
   isLangyConversationUpdateVisibleToUser,
+  isTeamLangyConversationUpdate,
 } from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +9,7 @@ import { describe, expect, it } from "vitest";
 function makePayload(fields: {
   ownerUserId?: unknown;
   isShared?: unknown;
+  visibility?: unknown;
   conversationId?: string;
 }): string {
   return JSON.stringify({
@@ -19,6 +21,7 @@ function makePayload(fields: {
     isRunning: true,
     ownerUserId: fields.ownerUserId,
     isShared: fields.isShared,
+    visibility: fields.visibility,
   });
 }
 
@@ -34,6 +37,7 @@ describe("langy conversation update visibility gate", () => {
           isLangyConversationUpdateVisibleToUser({
             eventPayload: payload,
             userId: "user-owner",
+            isTeamMember: false,
           }),
         ).toBe(true);
       });
@@ -50,6 +54,7 @@ describe("langy conversation update visibility gate", () => {
           isLangyConversationUpdateVisibleToUser({
             eventPayload: payload,
             userId: "user-intruder",
+            isTeamMember: false,
           }),
         ).toBe(false);
       });
@@ -68,9 +73,54 @@ describe("langy conversation update visibility gate", () => {
           isLangyConversationUpdateVisibleToUser({
             eventPayload: payload,
             userId: "user-recipient",
+            isTeamMember: false,
           }),
         ).toBe(true);
       });
+    });
+  });
+
+  describe("given a team conversation (ADR-232)", () => {
+    const team = makePayload({ ownerUserId: "user-owner", isShared: false, visibility: "team" });
+
+    it("is recognised as a team update, so the caller asks membership", () => {
+      expect(isTeamLangyConversationUpdate(team)).toBe(true);
+      expect(isTeamLangyConversationUpdate(makePayload({ ownerUserId: "user-owner" }))).toBe(false);
+      expect(isTeamLangyConversationUpdate("not-json{")).toBe(false);
+    });
+
+    it("reaches a team member who did not start it", () => {
+      expect(
+        isLangyConversationUpdateVisibleToUser({
+          eventPayload: team,
+          userId: "user-teammate",
+          isTeamMember: true,
+        }),
+      ).toBe(true);
+    });
+
+    it("reaches nobody off the team, its starter included once they left", () => {
+      for (const userId of ["user-outsider", "user-owner"]) {
+        expect(
+          isLangyConversationUpdateVisibleToUser({
+            eventPayload: team,
+            userId,
+            isTeamMember: false,
+          }),
+        ).toBe(false);
+      }
+    });
+
+    it("is not widened by a shared flag", () => {
+      expect(
+        canUserSeeLangyConversationUpdate({
+          ownerUserId: "user-owner",
+          isShared: true,
+          visibility: "team",
+          userId: "user-outsider",
+          isTeamMember: false,
+        }),
+      ).toBe(false);
     });
   });
 
@@ -81,6 +131,7 @@ describe("langy conversation update visibility gate", () => {
           isLangyConversationUpdateVisibleToUser({
             eventPayload: "not-json{",
             userId: "user-1",
+            isTeamMember: false,
           }),
         ).toBe(false);
       });
@@ -92,6 +143,7 @@ describe("langy conversation update visibility gate", () => {
           isLangyConversationUpdateVisibleToUser({
             eventPayload: { ownerUserId: "user-1" },
             userId: "user-1",
+            isTeamMember: false,
           }),
         ).toBe(false);
       });
@@ -107,6 +159,7 @@ describe("langy conversation update visibility gate", () => {
           isLangyConversationUpdateVisibleToUser({
             eventPayload: payload,
             userId: "user-1",
+            isTeamMember: false,
           }),
         ).toBe(false);
       });
@@ -121,6 +174,7 @@ describe("langy conversation update visibility gate", () => {
             ownerUserId: "u1",
             isShared: false,
             userId: "u1",
+            isTeamMember: false,
           }),
         ).toBe(true);
       });
@@ -133,6 +187,7 @@ describe("langy conversation update visibility gate", () => {
             ownerUserId: "u1",
             isShared: false,
             userId: "u2",
+            isTeamMember: false,
           }),
         ).toBe(false);
       });

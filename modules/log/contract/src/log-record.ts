@@ -6,10 +6,11 @@ export const logCorrelationSourceSchema = z.enum([
   "wire",
   "claude_synthesized",
   "codex_synthesized",
+  "grok_synthesized",
 ]);
 export type LogCorrelationSource = z.infer<typeof logCorrelationSourceSchema>;
 
-export const logProviderKindSchema = z.enum(["generic", "claude_code", "codex"]);
+export const logProviderKindSchema = z.enum(["generic", "claude_code", "codex", "grok"]);
 export type LogProviderKind = z.infer<typeof logProviderKindSchema>;
 
 const canonicalLogRecordSchemaDefinition = z.object({
@@ -57,6 +58,8 @@ const canonicalLogRecordSchemaDefinition = z.object({
   canonicalSizeBytes: z.number().int().nonnegative(),
   occurredAt: z.number().int().nonnegative(),
   acceptedAt: z.number().int().nonnegative(),
+  /** Whether a later record of its request reports the same evaluation again; absent for no. */
+  isReportedAgainInRequest: z.boolean().optional(),
 });
 export interface CanonicalLogRecordSchema extends Named<
   typeof canonicalLogRecordSchemaDefinition

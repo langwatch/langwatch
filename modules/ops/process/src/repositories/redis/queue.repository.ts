@@ -1,13 +1,17 @@
+import { EVENT_SOURCING_QUEUE_KEY_NAME } from "@langwatch/eventing";
 import {
+  backfillTenantClaims,
   CachedLuaScript,
   DISCARD_FROM_DLQ_LUA,
   DLQ_INDEX_PRUNE_LUA,
   DLQ_TTL_SECONDS,
   dlqGroupKeys,
   dlqIndexKey,
+  dueOfLimitedScore,
   GROUP_QUEUE_REGISTRY_KEY,
   isEnvelope,
   isNoScriptResult,
+  limitedEntryOf,
   MOVE_TO_DLQ_LUA,
   PARK_HELPER_LUA,
   pendingDriftKey,
@@ -16,6 +20,7 @@ import {
   readJobRoutingMeta,
   REPLAY_FROM_DLQ_LUA,
   splitEnvelope,
+  tenantOfParkedEntry,
   TTL_HELPER_LUA,
 } from "@langwatch/group-queue/operational";
 import { generate } from "@langwatch/ksuid";
@@ -27,6 +32,7 @@ import type {
   ParkedGroupInfo,
   ParkedTenant,
   QueueInfo,
+  TenantQueueCount,
 } from "@langwatch/ops-contract";
 import { nowInstant } from "@langwatch/time";
 import type IORedis from "ioredis";
@@ -268,6 +274,12 @@ const PENDING_DRIFT_TTL_MS = 180_000;
  */
 const PENDING_RECONCILE_SWEEP_BACKSTOP_MS = 60 * 60 * 1000;
 
+/**
+ * How long the keyspace sweep waits after one that adopted. Under churn nearly
+ * every sweep adopts, so sweeping again at once walks the keyspace back to back.
+ */
+const PENDING_RECONCILE_SWEEP_RETRY_MS = 5 * 60 * 1000;
+
 /** Suffix of the key holding when the next keyspace sweep is due. */
 const SWEEP_DUE_KEY_SUFFIX = "stats:pending-recon-sweep-due";
 
@@ -282,6 +294,26 @@ function stripHashTag(name: string): string {
     return name.slice(1, -1);
   }
   return name;
+}
+
+/** The tenant segment of a group key, as the dispatcher's Lua reads it: before the first '/'. */
+function groupTenantOf(groupId: string): string {
+  const slash = groupId.indexOf("/");
+  return slash > 0 ? groupId.slice(0, slash) : groupId;
+}
+
+/** The two sets a tenant's waiting groups are parked in: its limited groups have their own. */
+function parkedKeysOf({ prefix, tenantId }: { prefix: string; tenantId: string }): string[] {
+  return [`${prefix}parked:${tenantId}`, `${prefix}parked:${limitedEntryOf(tenantId)}`];
+}
+
+/** The [member, score, member, score, ...] reply of WITHSCORES as records. */
+function scoredMembersOf(reply: string[]): { id: string; score: number }[] {
+  const members: { id: string; score: number }[] = [];
+  for (let i = 0; i < reply.length; i += 2) {
+    members.push({ id: reply[i]!, score: Number(reply[i + 1]) });
+  }
+  return members;
 }
 
 /** Read the retry count from the group's canonical attempt key. */
@@ -303,7 +335,8 @@ function sampleReadyScores(pages: string[][]): Map<string, number> {
   for (const members of pages) {
     for (let i = 0; i < members.length; i += 2) {
       const groupId = members[i]!;
-      if (!readyScores.has(groupId)) readyScores.set(groupId, parseFloat(members[i + 1]!));
+      if (!readyScores.has(groupId))
+        readyScores.set(groupId, dueOfLimitedScore(parseFloat(members[i + 1]!)));
     }
   }
   return readyScores;
@@ -475,6 +508,23 @@ export class QueueRedisRepository extends QueueRepository {
   }
 
   /** Each queue's total-pending counter, floored by its ready groups, as the drain audit reads. */
+  async fillTenantClaims({
+    cursor,
+    maxScanCalls,
+  }: {
+    cursor: string;
+    maxScanCalls: number;
+  }): Promise<{ cursor: string; listed: number }> {
+    // Replay refuses a Cluster, the index's only reader, so a Cluster has nothing to fill.
+    if (isClusterClient(this.redis)) return { cursor: "0", listed: 0 };
+    return backfillTenantClaims({
+      redis: this.redis,
+      queueName: EVENT_SOURCING_QUEUE_KEY_NAME,
+      cursor,
+      maxScanCalls,
+    });
+  }
+
   async countWaitingJobs(): Promise<number> {
     const queueNames = await this.discoverQueueNames();
     const counts = await Promise.all(
@@ -489,6 +539,142 @@ export class QueueRedisRepository extends QueueRepository {
       }),
     );
     return counts.reduce((sum, count) => sum + count, 0);
+  }
+
+  async countTenantGroups(params: {
+    queueNames: string[];
+    tenantIds: string[];
+    scanBudget: number;
+    jobReadBudget: number;
+  }): Promise<TenantQueueCount[]> {
+    const tenants = new Set(params.tenantIds);
+    const counts = await Promise.all(
+      params.queueNames.map((queueName) =>
+        this.countTenantGroupsInQueue({ ...params, queueName, tenants }),
+      ),
+    );
+    return counts.filter(
+      (count) =>
+        count.pendingGroups + count.blockedGroups + count.activeGroups + count.parkedGroups > 0 ||
+        count.dlqGroups + count.pendingJobs > 0,
+    );
+  }
+
+  private async countTenantGroupsInQueue({
+    queueName,
+    tenants,
+    scanBudget,
+    jobReadBudget,
+  }: {
+    queueName: string;
+    tenants: Set<string>;
+    scanBudget: number;
+    jobReadBudget: number;
+  }): Promise<TenantQueueCount> {
+    const prefix = `${queueName}:gq:`;
+    const isTenantGroup = (groupId: string) => tenants.has(groupTenantOf(groupId));
+    const nowMs = nowInstant().epochMilliseconds;
+
+    const running = this.redis.pipeline();
+    for (const tenantId of tenants) {
+      running.zcount(`${prefix}tenant_active_z:${tenantId}`, `(${nowMs}`, "+inf");
+    }
+    const activeGroups = ((await running.exec()) ?? []).reduce(
+      (sum, [, count]) => sum + (Number(count) || 0),
+      0,
+    );
+    const { parkedGroups, parkedGroupIds } = await this.readParkedGroups({
+      parkedKeys: [...tenants].flatMap((tenantId) => parkedKeysOf({ prefix, tenantId })),
+      idBudget: jobReadBudget,
+    });
+
+    const [readyGroupIds, blockedGroupIds, dlqGroupIds] = await Promise.all([
+      this.scanMembers({ key: `${prefix}ready`, sorted: true, scanBudget, isTenantGroup }),
+      this.scanMembers({ key: `${prefix}blocked`, sorted: false, scanBudget, isTenantGroup }),
+      this.scanMembers({ key: dlqIndexKey(prefix), sorted: false, scanBudget, isTenantGroup }),
+    ]);
+
+    const waiting = [...readyGroupIds, ...parkedGroupIds].slice(0, jobReadBudget);
+    const jobs = this.redis.pipeline();
+    for (const groupId of waiting) {
+      jobs.zcard(`${prefix}group:${groupId}:jobs`);
+      jobs.zrange(`${prefix}group:${groupId}:jobs`, 0, 0, "WITHSCORES");
+    }
+    const jobReplies = waiting.length === 0 ? [] : ((await jobs.exec()) ?? []);
+    let pendingJobs = 0;
+    let oldestPendingAt: number | null = null;
+    for (let index = 0; index < jobReplies.length; index += 2) {
+      pendingJobs += Number(jobReplies[index]?.[1]) || 0;
+      const head = (jobReplies[index + 1]?.[1] as string[] | undefined) ?? [];
+      const score = head.length >= 2 ? parseFloat(head[1]!) : Number.NaN;
+      if (Number.isFinite(score)) {
+        oldestPendingAt = oldestPendingAt === null ? score : Math.min(oldestPendingAt, score);
+      }
+    }
+
+    return {
+      queueName: stripHashTag(queueName),
+      pendingGroups: readyGroupIds.length,
+      blockedGroups: blockedGroupIds.length,
+      activeGroups,
+      parkedGroups,
+      dlqGroups: dlqGroupIds.length,
+      pendingJobs,
+      oldestPendingAt,
+    };
+  }
+
+  /** How many groups the parked sets hold, and the oldest `idBudget` ids of each. */
+  private async readParkedGroups({
+    parkedKeys,
+    idBudget,
+  }: {
+    parkedKeys: string[];
+    idBudget: number;
+  }): Promise<{ parkedGroups: number; parkedGroupIds: string[] }> {
+    const pipeline = this.redis.pipeline();
+    for (const parkedKey of parkedKeys) {
+      pipeline.zcard(parkedKey);
+      pipeline.zrange(parkedKey, 0, idBudget - 1);
+    }
+    const replies = (await pipeline.exec()) ?? [];
+    let parkedGroups = 0;
+    const parkedGroupIds: string[] = [];
+    for (let index = 0; index < replies.length; index += 2) {
+      parkedGroups += Number(replies[index]?.[1]) || 0;
+      parkedGroupIds.push(...((replies[index + 1]?.[1] as string[] | undefined) ?? []));
+    }
+    return { parkedGroups, parkedGroupIds };
+  }
+
+  /** The tenant's members of one set, reading at most `scanBudget` members of it. */
+  private async scanMembers({
+    key,
+    sorted,
+    scanBudget,
+    isTenantGroup,
+  }: {
+    key: string;
+    sorted: boolean;
+    scanBudget: number;
+    isTenantGroup: (groupId: string) => boolean;
+  }): Promise<string[]> {
+    const matched = new Set<string>();
+    let cursor = "0";
+    let scanned = 0;
+    do {
+      const [next, members] = sorted
+        ? await this.redis.zscan(key, cursor, "COUNT", SSCAN_BATCH)
+        : await this.redis.sscan(key, cursor, "COUNT", SSCAN_BATCH);
+      cursor = next;
+      const step = sorted ? 2 : 1;
+      for (let index = 0; index < members.length; index += step) {
+        const groupId = members[index]!;
+        scanned++;
+        if (isTenantGroup(groupId)) matched.add(groupId);
+      }
+    } while (cursor !== "0" && scanned < scanBudget);
+    return [...matched];
   }
 
   async scanQueues(params: { queueNames: string[]; topN?: number }): Promise<QueueInfo[]> {
@@ -852,25 +1038,29 @@ export class QueueRedisRepository extends QueueRepository {
    */
   private async parkedTenantsForQueue(queueName: string): Promise<ParkedTenant[]> {
     const prefix = `${queueName}:gq:`;
-    const tenantIds = await this.redis.smembers(`${prefix}parked-tenants`);
-    if (tenantIds.length === 0) return [];
+    const entries = await this.redis.smembers(`${prefix}parked-tenants`);
+    if (entries.length === 0) return [];
 
     const pipeline = this.redis.pipeline();
-    for (const tenantId of tenantIds) {
-      pipeline.zcard(`${prefix}parked:${tenantId}`);
-      pipeline.zrange(`${prefix}parked:${tenantId}`, 0, 0);
+    for (const entry of entries) {
+      pipeline.zcard(`${prefix}parked:${entry}`);
+      pipeline.zrange(`${prefix}parked:${entry}`, 0, 0);
+      // Jobs that go first stand at the head with a score below zero, and may have waited less.
+      pipeline.zrangebyscore(`${prefix}parked:${entry}`, 0, "+inf", "LIMIT", 0, 1);
     }
     const results = await pipeline.exec();
 
     const depths = new Map<string, number>();
     const headGroups: { tenantId: string; groupId: string }[] = [];
-    for (let i = 0; i < tenantIds.length; i++) {
-      const tenantId = tenantIds[i]!;
-      const depth = Number(results?.[i * 2]?.[1] ?? 0) || 0;
+    for (let i = 0; i < entries.length; i++) {
+      const tenantId = tenantOfParkedEntry(entries[i]!);
+      const depth = Number(results?.[i * 3]?.[1] ?? 0) || 0;
       if (depth === 0) continue;
-      depths.set(tenantId, depth);
-      const head = (results?.[i * 2 + 1]?.[1] as string[]) ?? [];
-      if (head[0]) headGroups.push({ tenantId, groupId: head[0] });
+      depths.set(tenantId, (depths.get(tenantId) ?? 0) + depth);
+      const heads = [results?.[i * 3 + 1]?.[1], results?.[i * 3 + 2]?.[1]] as (string[] | null)[];
+      for (const groupId of new Set(heads.flatMap((head) => head ?? []))) {
+        headGroups.push({ tenantId, groupId });
+      }
     }
 
     const ageMs = await this.oldestJobPerTenant({ prefix, headGroups });
@@ -883,7 +1073,7 @@ export class QueueRedisRepository extends QueueRepository {
     }));
   }
 
-  /** Age from each tenant's head parked group's oldest job. Closest answer to
+  /** Age from each tenant's head parked groups' oldest job. Closest answer to
    * "how long has this tenant been waiting" without walking every parked group. */
   private async oldestJobPerTenant({
     prefix,
@@ -905,7 +1095,9 @@ export class QueueRedisRepository extends QueueRepository {
       const arr = (results?.[i]?.[1] as string[]) ?? [];
       if (arr.length < 2) continue;
       const ts = parseFloat(arr[1]!);
-      if (Number.isFinite(ts)) ageMs.set(headGroups[i]!.tenantId, ts);
+      if (!Number.isFinite(ts)) continue;
+      const { tenantId } = headGroups[i]!;
+      ageMs.set(tenantId, Math.min(ts, ageMs.get(tenantId) ?? ts));
     }
     return ageMs;
   }
@@ -917,29 +1109,46 @@ export class QueueRedisRepository extends QueueRepository {
     pageSize: number;
   }): Promise<{ groups: ParkedGroupInfo[]; total: number }> {
     const prefix = `${params.queueName}:gq:`;
-    const parkedKey = `${prefix}parked:${params.tenantId}`;
+    const parkedKeys = parkedKeysOf({ prefix, tenantId: params.tenantId });
 
-    const total = await this.redis.zcard(parkedKey);
+    const depths = await Promise.all(parkedKeys.map((key) => this.redis.zcard(key)));
+    const total = depths.reduce((sum, depth) => sum + depth, 0);
     if (total === 0) return { groups: [], total: 0 };
 
-    const start = (params.page - 1) * params.pageSize;
-    const members = await this.redis.zrange(
-      parkedKey,
-      start,
-      start + params.pageSize - 1,
-      "WITHSCORES",
-    );
-
-    const scores = new Map<string, number>();
-    for (let i = 0; i < members.length; i += 2) {
-      scores.set(members[i]!, parseFloat(members[i + 1]!));
-    }
+    const scores = await this.readParkedPage({
+      parkedKeys: parkedKeys.filter((_, index) => depths[index]! > 0),
+      start: (params.page - 1) * params.pageSize,
+      size: params.pageSize,
+    });
     if (scores.size === 0) return { groups: [], total };
 
     return {
       groups: await this.hydrateParkedGroups({ prefix, scores }),
       total,
     };
+  }
+
+  /** One page of the sets' groups, in the order they leave, each with its due time. */
+  private async readParkedPage({
+    parkedKeys,
+    start,
+    size,
+  }: {
+    parkedKeys: string[];
+    start: number;
+    size: number;
+  }): Promise<Map<string, number>> {
+    // Two sets are merged from their heads, as the page's groups are among the first of each.
+    const from = parkedKeys.length > 1 ? 0 : start;
+    const heads = await Promise.all(
+      parkedKeys.map((key) => this.redis.zrange(key, from, start + size - 1, "WITHSCORES")),
+    );
+    const waiting = heads.flatMap(scoredMembersOf).toSorted((a, b) => a.score - b.score);
+    return new Map(
+      waiting
+        .slice(start - from, start - from + size)
+        .map(({ id, score }) => [id, dueOfLimitedScore(score)]),
+    );
   }
 
   /** Fill in job counts, oldest wait and pipeline name for one page of groups. */
@@ -2178,9 +2387,8 @@ export class QueueRedisRepository extends QueueRepository {
    */
   private async recordSweepOutcome(params: { prefix: string; adopted: number }): Promise<void> {
     const nextDueAt =
-      params.adopted > 0
-        ? nowInstant().epochMilliseconds
-        : nowInstant().epochMilliseconds + PENDING_RECONCILE_SWEEP_BACKSTOP_MS;
+      nowInstant().epochMilliseconds +
+      (params.adopted > 0 ? PENDING_RECONCILE_SWEEP_RETRY_MS : PENDING_RECONCILE_SWEEP_BACKSTOP_MS);
     await this.redis.set(`${params.prefix}${SWEEP_DUE_KEY_SUFFIX}`, String(nextDueAt));
   }
 

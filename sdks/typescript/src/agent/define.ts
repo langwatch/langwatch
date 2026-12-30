@@ -80,10 +80,13 @@ export type ScenarioRun = CallRun;
 
 type HookAnswer = ScenarioState | undefined | void;
 
-/** Makes the test data before the first turn and returns it as the state. */
+/**
+ * Makes the test data before the first turn and returns it as the state, or returns
+ * `{ changes, state? }`: what it changed, as sentences the judge reads, and the handoff state.
+ */
 export type SetupHook<P> = (run: ScenarioRun, params: P) => HookAnswer | Promise<HookAnswer>;
 
-/** Removes the test data after the last turn; what it returns is shown on the run. */
+/** Removes the test data after the last turn; what it returns, or its `{ changes }`, is shown. */
 export type TeardownHook<P> = (
   run: ScenarioRun,
   state: ScenarioState | null,

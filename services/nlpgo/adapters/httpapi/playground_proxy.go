@@ -19,6 +19,7 @@ import (
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/gatewayproxy"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
@@ -68,121 +69,160 @@ type playgroundProxyStream interface {
 
 // playgroundProxyDispatch builds the http.HandlerFunc that runs an
 // inbound /go/proxy/v1/* request through the dispatcher.
-func playgroundProxyDispatch(proxy PlaygroundProxy) http.HandlerFunc {
+func playgroundProxyDispatch(proxy PlaygroundProxy, catalog litellm.OutputTokensLookup) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-
-		cred, err := gatewayproxy.ParseCredentialFromHeaders(r.Header)
-		if err != nil {
-			writeHandlerError(ctx, w, herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
-				"reason": "missing_provider",
-			}, err))
+		req, isStream, refused := buildPlaygroundProxyRequest(r, catalog)
+		if refused != nil {
+			writeHandlerError(ctx, w, *refused)
 			return
 		}
-
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			writeHandlerError(ctx, w, herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
-				"reason": "read_body",
-			}, err))
-			return
-		}
-
-		// model + stream are pulled from the body so we don't force the
-		// caller to duplicate that information in headers.
-		model, isStream, err := peekBodyMetadata(body)
-		if err != nil {
-			writeHandlerError(ctx, w, herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
-				"reason": "invalid_json_body",
-			}, err))
-			return
-		}
-		bareModel := gatewayproxy.BareModel(model)
-
-		// Rewrite body.model to the BARE id before dispatch. The TS
-		// callsites (Vercel AI SDK in modelProviders/utils.ts, the
-		// playground tRPC route, model.factory.ts) ship the body with
-		// `"model": "openai/gpt-5.2"` because the langwatch-internal
-		// "<provider>/<model>" form is what those callers think in. Bifrost
-		// raw-forwards OpenAI-shape bodies to OpenAI to preserve the
-		// prompt-prefix auto-cache (bifrost_parser.go:50-58), and OpenAI
-		// 400s on a model field with the langwatch prefix
-		// (`{"error":"invalid model ID"}`). The bare id matches what the
-		// internal-only llmexecutor.translatedModelOrInferred path already
-		// puts on the wire for runSignature, which is why runSignature
-		// works and /go/proxy/v1 didn't until this edit.
-		if model != "" && bareModel != model {
-			body, err = rewriteBodyModel(body, bareModel)
-			if err != nil {
-				writeHandlerError(ctx, w, herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
-					"reason": "rewrite_body_model",
-				}, err))
-				return
-			}
-		}
-
-		// OpenAI's reasoning-class models (gpt-5*, o1/o3/o4) reject
-		// `max_tokens` ("Unsupported parameter: 'max_tokens' is not
-		// supported with this model. Use 'max_completion_tokens'
-		// instead.") and pin temperature to 1.0. The internal
-		// runSignature path already runs the same migration via
-		// litellm.ApplyReasoningOverrides; the playground proxy was
-		// raw-forwarding bodies authored by Vercel AI SDK / playground
-		// callers that emit `max_tokens`. Mirror the executor here so
-		// /go/proxy/v1/chat/completions doesn't 400 on Studio Monaco
-		// code-completion / playground / model.factory.ts traffic.
-		if litellm.IsReasoningModel(bareModel) {
-			body, err = applyReasoningOverridesToBody(body, bareModel)
-			if err != nil {
-				writeHandlerError(ctx, w, herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
-					"reason": "apply_reasoning_overrides",
-				}, err))
-				return
-			}
-		}
-
-		reqType, httpPath := classifyPath(r.URL.Path)
-
-		req := playgroundProxyRequest{
-			Type:       reqType,
-			Model:      bareModel,
-			Body:       body,
-			Credential: cred,
-			HTTPPath:   httpPath,
-		}
-
-		// /v1beta/* (Gemini-native generateContent / streamGenerateContent
-		// and friends, called by gemini-cli + the Google GenAI SDK) flows
-		// through the dispatcher's passthrough mode rather than the typed
-		// RequestType branches. Capture the inbound HTTP shape (method,
-		// query, forwarded headers) so the dispatcher can reconstruct the
-		// upstream call. Auth headers (x-litellm-* — already parsed into
-		// Credential above; Authorization/X-Auth-Token — never expected
-		// from a /v1beta caller in our deployment shape) are stripped so
-		// they aren't double-applied or leaked to the upstream provider.
-		if reqType == domain.RequestTypePassthrough {
-			req.HTTPMethod = r.Method
-			req.HTTPRawQuery = r.URL.RawQuery
-			req.HTTPHeaders = filterPassthroughHeaders(r.Header)
-			// Gemini-native streaming endpoints encode the stream/sync
-			// distinction in the URL action suffix (e.g.
-			// `:streamGenerateContent` vs `:generateContent`), NOT in the
-			// OpenAI-style `"stream": true` body flag. peekBodyMetadata
-			// only saw the latter, so streamGenerateContent calls
-			// (gemini-cli + Google GenAI SDK) used to fall through to
-			// handleSync and discard the SSE deltas. Promote isStream
-			// when the path resolves to a stream-typed action.
-			if isPassthroughStreamPath(req.HTTPPath) {
-				isStream = true
-			}
-		}
-
 		if isStream {
 			handleStream(ctx, w, proxy, req)
 			return
 		}
 		handleSync(ctx, w, proxy, req)
 	}
+}
+
+// buildPlaygroundProxyRequest reads an inbound /go/proxy/v1/* request into
+// the dispatcher's shape, and whether it streams, or the 400 that refuses it.
+func buildPlaygroundProxyRequest(r *http.Request, catalog litellm.OutputTokensLookup) (playgroundProxyRequest, bool, *herr.E) {
+	ctx := r.Context()
+
+	cred, err := gatewayproxy.ParseCredentialFromHeaders(r.Header)
+	if err != nil {
+		e := herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
+			"reason": "missing_provider",
+		}, err)
+		return playgroundProxyRequest{}, false, &e
+	}
+
+	// The organization's private endpoint bindings (ADR-203) describe the
+	// caller, so they ride on the credential the dispatcher receives.
+	privateEndpoints, refused := privateEndpointsFromHeader(r, "")
+	if refused != nil {
+		return playgroundProxyRequest{}, false, refused
+	}
+	cred.PrivateEndpoints = domain.NewPrivateEndpointSet(privateEndpoints)
+
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		e := herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
+			"reason": "read_body",
+		}, err)
+		return playgroundProxyRequest{}, false, &e
+	}
+
+	prepared, refused := preparePlaygroundBody(ctx, raw, catalog)
+	if refused != nil {
+		return playgroundProxyRequest{}, false, refused
+	}
+
+	reqType, httpPath := classifyPath(r.URL.Path)
+
+	req := playgroundProxyRequest{
+		Type:       reqType,
+		Model:      prepared.bareModel,
+		Body:       prepared.body,
+		Credential: cred,
+		HTTPPath:   httpPath,
+	}
+	isStream := prepared.isStream
+
+	// /v1beta/* (Gemini-native generateContent / streamGenerateContent
+	// and friends, called by gemini-cli + the Google GenAI SDK) flows
+	// through the dispatcher's passthrough mode rather than the typed
+	// RequestType branches. Capture the inbound HTTP shape (method,
+	// query, forwarded headers) so the dispatcher can reconstruct the
+	// upstream call. Auth headers (x-litellm-* — already parsed into
+	// Credential above; Authorization/X-Auth-Token — never expected
+	// from a /v1beta caller in our deployment shape) are stripped so
+	// they aren't double-applied or leaked to the upstream provider.
+	if reqType == domain.RequestTypePassthrough {
+		req.HTTPMethod = r.Method
+		req.HTTPRawQuery = r.URL.RawQuery
+		req.HTTPHeaders = filterPassthroughHeaders(r.Header)
+		// Gemini-native streaming endpoints encode the stream/sync
+		// distinction in the URL action suffix (e.g.
+		// `:streamGenerateContent` vs `:generateContent`), NOT in the
+		// OpenAI-style `"stream": true` body flag. peekBodyMetadata
+		// only saw the latter, so streamGenerateContent calls
+		// (gemini-cli + Google GenAI SDK) used to fall through to
+		// handleSync and discard the SSE deltas. Promote isStream
+		// when the path resolves to a stream-typed action.
+		if isPassthroughStreamPath(req.HTTPPath) {
+			isStream = true
+		}
+	}
+	return req, isStream, nil
+}
+
+// playgroundBody is an inbound request body readied for dispatch.
+type playgroundBody struct {
+	body      []byte
+	bareModel string
+	isStream  bool
+}
+
+// preparePlaygroundBody reads the model and stream flag from the body (so
+// the caller doesn't duplicate them in headers), sends the bare model id and
+// applies the reasoning overrides, or returns the 400 that refuses it.
+func preparePlaygroundBody(ctx context.Context, body []byte, catalog litellm.OutputTokensLookup) (playgroundBody, *herr.E) {
+	model, isStream, err := peekBodyMetadata(body)
+	if err != nil {
+		e := herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
+			"reason": "invalid_json_body",
+		}, err)
+		return playgroundBody{}, &e
+	}
+	bareModel := gatewayproxy.BareModel(model)
+
+	// Rewrite body.model to the BARE id before dispatch. The TS
+	// callsites (Vercel AI SDK in modelProviders/utils.ts, the
+	// playground tRPC route, model.factory.ts) ship the body with
+	// `"model": "openai/gpt-5.2"` because the langwatch-internal
+	// "<provider>/<model>" form is what those callers think in. Bifrost
+	// raw-forwards OpenAI-shape bodies to OpenAI to preserve the
+	// prompt-prefix auto-cache (bifrost_parser.go:50-58), and OpenAI
+	// 400s on a model field with the langwatch prefix
+	// (`{"error":"invalid model ID"}`). The bare id matches what the
+	// internal-only llmexecutor.translatedModelOrInferred path already
+	// puts on the wire for runSignature, which is why runSignature
+	// works and /go/proxy/v1 didn't until this edit.
+	if model != "" && bareModel != model {
+		body, err = rewriteBodyModel(body, bareModel)
+		if err != nil {
+			e := herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
+				"reason": "rewrite_body_model",
+			}, err)
+			return playgroundBody{}, &e
+		}
+	}
+
+	// OpenAI's reasoning-class models (gpt-5*, o1/o3/o4) reject
+	// `max_tokens` ("Unsupported parameter: 'max_tokens' is not
+	// supported with this model. Use 'max_completion_tokens'
+	// instead.") and pin temperature to 1.0. The internal
+	// runSignature path already runs the same migration via
+	// litellm.ApplyReasoningOverrides; the playground proxy was
+	// raw-forwarding bodies authored by Vercel AI SDK / playground
+	// callers that emit `max_tokens`. Mirror the executor here so
+	// /go/proxy/v1/chat/completions doesn't 400 on Studio Monaco
+	// code-completion / playground / model.factory.ts traffic. The
+	// model catalog decides the limit's name for every model it
+	// marks, so it is asked by the provider-prefixed id.
+	overrideID := reasoningOverridesModelID(model, bareModel, catalog)
+	if litellm.NeedsReasoningOverrides(overrideID, catalog) {
+		body, err = applyReasoningOverridesToBody(body, overrideID, catalog)
+		if err != nil {
+			e := herr.New(ctx, nlpgodomain.ErrBadRequest, herr.M{
+				"reason": "apply_reasoning_overrides",
+			}, err)
+			return playgroundBody{}, &e
+		}
+	}
+	return playgroundBody{body: body, bareModel: bareModel, isStream: isStream}, nil
 }
 
 // isPassthroughStreamPath reports whether a /v1beta-family relative
@@ -228,21 +268,70 @@ func rewriteBodyModel(body []byte, newModel string) ([]byte, error) {
 	return json.Marshal(raw)
 }
 
+// reasoningOverridesModelID is the id the reasoning overrides are decided on:
+// the provider-prefixed id when the catalog carries it, else the bare id, whose
+// basename the name rule reads (`custom/openai/gpt-5` is `openai/gpt-5` bare).
+func reasoningOverridesModelID(model, bareModel string, catalog litellm.OutputTokensLookup) string {
+	if catalog != nil {
+		if _, known := catalog.OutputTokensParameter(model); known {
+			return model
+		}
+	}
+	return bareModel
+}
+
 // applyReasoningOverridesToBody migrates max_tokens → max_completion_tokens
 // and pins temperature to 1.0 for OpenAI reasoning-class models, mirroring
 // the in-process llmexecutor path. The actual rewrite logic lives in
 // litellm.ApplyReasoningOverrides (translator.go) — this is the
 // raw-bytes-in / raw-bytes-out wrapper for the playground proxy.
-func applyReasoningOverridesToBody(body []byte, modelID string) ([]byte, error) {
+//
+// Only the top-level fields the overrides change are re-encoded; every other
+// field keeps its value and nested key order. Decoding the whole body into map[string]any sorted
+// every nested key, so a tool schema's `reasoning` property went after
+// `label` and judges answered before justifying.
+func applyReasoningOverridesToBody(body []byte, modelID string, catalog litellm.OutputTokensLookup) ([]byte, error) {
 	if len(body) == 0 {
 		return body, nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, err
 	}
 	var generic map[string]any
 	if err := json.Unmarshal(body, &generic); err != nil {
 		return nil, err
 	}
-	litellm.ApplyReasoningOverrides(modelID, generic)
-	return json.Marshal(generic)
+	if !litellm.ApplyReasoningOverrides(modelID, generic, catalog) {
+		return body, nil
+	}
+	for key := range raw {
+		if _, kept := generic[key]; !kept {
+			delete(raw, key)
+		}
+	}
+	for key, value := range generic {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		if original, ok := raw[key]; ok && jsonEqual(original, encoded) {
+			continue
+		}
+		raw[key] = encoded
+	}
+	return json.Marshal(raw)
+}
+
+// jsonEqual reports whether two encoded JSON values decode to the same value.
+func jsonEqual(a, b []byte) bool {
+	var left, right any
+	if json.Unmarshal(a, &left) != nil || json.Unmarshal(b, &right) != nil {
+		return false
+	}
+	leftCanon, errLeft := json.Marshal(left)
+	rightCanon, errRight := json.Marshal(right)
+	return errLeft == nil && errRight == nil && bytes.Equal(leftCanon, rightCanon)
 }
 
 // peekBodyMetadata reads the body once to extract the OpenAI-shape
@@ -316,10 +405,63 @@ func dispatchFailure(ctx context.Context, err error, reason string) herr.E {
 	return herr.New(ctx, nlpgodomain.ErrGatewayUnavailable, herr.M{"reason": reason}, err)
 }
 
+// wroteProviderRefusal answers a failed dispatch the provider itself refused
+// (a rejected key, an unknown model, a rate limit) with its status and words,
+// and reports whether it did: as gateway_unavailable the caller would retry
+// it and never learn the cause.
+func wroteProviderRefusal(ctx context.Context, w http.ResponseWriter, err error) bool {
+	var upstream *domain.UpstreamError
+	if !errors.As(err, &upstream) || upstream.StatusCode < http.StatusBadRequest {
+		return false
+	}
+	clog.Get(ctx).Info("provider_refused", append(upstream.LogRefusal().LogFields(),
+		zap.String("fault", "provider"), zap.Int("status", upstream.StatusCode))...)
+	for name, value := range upstream.Headers {
+		w.Header().Set(name, value)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(upstream.StatusCode)
+	_, _ = w.Write(upstreamErrorBody(upstream))
+	return true
+}
+
+// upstreamErrorBody is the provider's own error body, or its message in the
+// envelope both OpenAI and Anthropic clients read.
+func upstreamErrorBody(upstream *domain.UpstreamError) []byte {
+	if len(upstream.Body) > 0 && json.Valid(upstream.Body) {
+		return upstream.Body
+	}
+	detail := map[string]string{"type": "provider_error", "message": upstream.Message}
+	if upstream.ErrorType != "" {
+		detail["type"] = upstream.ErrorType
+	}
+	if upstream.ErrorCode != "" {
+		detail["code"] = upstream.ErrorCode
+	}
+	body, err := json.Marshal(map[string]any{"type": "error", "error": detail})
+	if err != nil {
+		return []byte(`{"type":"error","error":{"type":"provider_error"}}`)
+	}
+	return body
+}
+
 func handleSync(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProxy, req playgroundProxyRequest) {
 	resp, err := proxy.Dispatch(ctx, req)
 	if err != nil {
-		writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_error"))
+		if !wroteProviderRefusal(ctx, w, err) {
+			writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_error"))
+		}
+		return
+	}
+	// A typed route answers in its own OpenAI or Anthropic shape, never with a
+	// redirect: a caller's SDK follows one and would carry the headers it sent
+	// here (the engine credential among them) to wherever the upstream points.
+	// Passthrough keeps the provider's answer verbatim.
+	typed := req.Type != domain.RequestTypePassthrough
+	if typed && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		writeHandlerError(ctx, w, herr.New(ctx, nlpgodomain.ErrGatewayUnavailable,
+			herr.M{"reason": "upstream_redirect", "upstream_status": resp.StatusCode},
+			fmt.Errorf("upstream answered with a redirect (%d)", resp.StatusCode)))
 		return
 	}
 	// Forward the upstream content-type so the playground sees JSON as JSON.
@@ -328,6 +470,10 @@ func handleSync(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProx
 		switch strings.ToLower(k) {
 		case "content-length", "transfer-encoding", "connection":
 			continue
+		case "location":
+			if typed {
+				continue
+			}
 		}
 		for _, v := range vv {
 			w.Header().Add(k, v)
@@ -347,7 +493,9 @@ func handleSync(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProx
 func handleStream(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProxy, req playgroundProxyRequest) {
 	iter, err := proxy.DispatchStream(ctx, req)
 	if err != nil {
-		writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_stream_error"))
+		if !wroteProviderRefusal(ctx, w, err) {
+			writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_stream_error"))
+		}
 		return
 	}
 	defer func() { _ = iter.Close() }()
@@ -380,7 +528,7 @@ func handleStream(ctx context.Context, w http.ResponseWriter, proxy PlaygroundPr
 		// parser will surface as a banner. We don't set an HTTP status
 		// because headers are already on the wire.
 		clog.Get(ctx).Warn("playground_stream_failed",
-			zap.String("fault", "provider"), zap.String("message", err.Error()))
+			zap.String("fault", "provider"), zap.String("cause", logsafe.Cause(err)))
 		errFrame := fmt.Sprintf("event: error\ndata: %s\n\n", jsonEscape(err.Error()))
 		_, _ = w.Write([]byte(errFrame))
 		if flusher != nil {
@@ -558,6 +706,10 @@ func (a *shimAdapter) DispatchStream(ctx context.Context, req playgroundProxyReq
 //     reaches here, and this list is a denylist over everything else, so
 //     leaving it out would hand our own internal secret to whichever
 //     provider or customer-configured endpoint the call fans out to.
+//   - X-LangWatch-Private-Endpoints and X-LangWatch-Project-Id — the
+//     organization's signed private endpoint bindings and the project they
+//     are checked against, already parsed onto the credential. They name
+//     addresses inside our network and must never reach a provider.
 //   - Hop-by-hop headers per RFC 7230 §6.1.
 //   - Host (the upstream provider sets its own).
 //   - Content-Length (the dispatcher recomputes this for the outbound
@@ -588,6 +740,12 @@ func filterPassthroughHeaders(in http.Header) map[string]string {
 			continue
 		}
 		if strings.EqualFold(lk, InternalSecretHeader) {
+			continue
+		}
+		// The bindings name staff-owned addresses and are consumed above;
+		// they never go to a provider.
+		if strings.EqualFold(lk, domain.PrivateEndpointsHeader) ||
+			strings.EqualFold(lk, domain.PrivateEndpointsProjectHeader) {
 			continue
 		}
 		switch lk {

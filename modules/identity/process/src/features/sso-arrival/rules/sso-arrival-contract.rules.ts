@@ -4,7 +4,7 @@
  * not own, named by the one question this service asks of it.
  */
 
-import type { OrganizationAdmission } from "@langwatch/organization-contract";
+import type { OrganizationAdmission, OrganizationUserRole } from "@langwatch/organization-contract";
 
 /** The organization they land in. */
 export interface JoinedOrganization {
@@ -19,6 +19,9 @@ export interface JoinedOrganization {
  */
 export interface SsoArrivalMemberships {
   isMember(args: { organizationId: string; userId: string }): Promise<boolean>;
+  /** The role an existing member's row holds, which decides the grant their unfinished
+   *  admission is worth: an EXTERNAL row is a Lite Member seat. */
+  getMemberSeat(args: { organizationId: string; userId: string }): Promise<OrganizationUserRole>;
   /** Admits them on the seat the licence leaves free: a MEMBER or Lite (EXTERNAL) row carries
    *  the grant intent an unfinished admission resumes from; a DEVELOPER none, and a `pending`
    *  one waits for a seat with none. `"already-present"` is a retry, not a failure. */
@@ -35,9 +38,17 @@ export interface SsoArrivalMemberships {
     userId: string;
     organizationId: string;
     email: string;
-  }): Promise<Readonly<{ applied: true; inviteId: string }> | Readonly<{ applied: false }>>;
+  }): Promise<
+    | Readonly<{ applied: true; inviteId: string; role: OrganizationUserRole }>
+    | Readonly<{ applied: false }>
+  >;
   /** The organization a membership lands in, as the announcement names it. */
   findOrganization(args: { organizationId: string }): Promise<JoinedOrganization | null>;
+}
+
+/** Identity's own durable fact that a join landed; organization's card reacts to it (ADR-179). */
+export interface SsoArrivalJoinFacts {
+  recordJoined(args: { userId: string; organizationId: string }): Promise<void>;
 }
 
 /** `raised: false` is the cool-down swallowing it, which is not a failure. */
@@ -58,17 +69,6 @@ export interface SsoArrivalJoinRequests {
     organizationId: string;
     domain: string;
     connectionId: string;
-  }): Promise<void>;
-}
-
-/** Tells our own team somebody signed up through a domain rule; never fatal to the sign-in. */
-export interface SsoArrivalSignupAnnouncement {
-  announceJoin(args: {
-    userId: string;
-    userName: string;
-    userEmail: string;
-    organizationId: string;
-    organizationName: string;
   }): Promise<void>;
 }
 

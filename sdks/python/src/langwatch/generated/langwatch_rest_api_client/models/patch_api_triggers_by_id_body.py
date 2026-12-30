@@ -17,10 +17,12 @@ if TYPE_CHECKING:
     from ..models.patch_api_triggers_by_id_body_action_params_type_2 import PatchApiTriggersByIdBodyActionParamsType2
     from ..models.patch_api_triggers_by_id_body_action_params_type_3 import PatchApiTriggersByIdBodyActionParamsType3
     from ..models.patch_api_triggers_by_id_body_action_params_type_4 import PatchApiTriggersByIdBodyActionParamsType4
+    from ..models.patch_api_triggers_by_id_body_action_params_type_5 import PatchApiTriggersByIdBodyActionParamsType5
     from ..models.patch_api_triggers_by_id_body_filters import PatchApiTriggersByIdBodyFilters
     from ..models.patch_api_triggers_by_id_body_graph_alert import PatchApiTriggersByIdBodyGraphAlert
     from ..models.patch_api_triggers_by_id_body_report import PatchApiTriggersByIdBodyReport
     from ..models.patch_api_triggers_by_id_body_templates import PatchApiTriggersByIdBodyTemplates
+    from ..models.patch_api_triggers_by_id_body_value_alert import PatchApiTriggersByIdBodyValueAlert
 
 
 T = TypeVar("T", bound="PatchApiTriggersByIdBody")
@@ -37,23 +39,28 @@ class PatchApiTriggersByIdBody:
         filters (PatchApiTriggersByIdBodyFilters | Unset):
         filter_query (None | str | Unset): The trace query this automation is about, in the syntax the traces view uses.
             When set it supersedes `filters`.
+        query (None | str | Unset):
+        monitor_id (None | str | Unset):
         action (PatchApiTriggersByIdBodyAction | Unset):
         custom_graph_id (None | str | Unset): The graph this alert watches, which an update cannot change. Accepted so
             that writing the read response back works; a different graph is refused. Create an alert on the other graph and
             delete this one.
         action_params (PatchApiTriggersByIdBodyActionParamsType0 | PatchApiTriggersByIdBodyActionParamsType1 |
             PatchApiTriggersByIdBodyActionParamsType2 | PatchApiTriggersByIdBodyActionParamsType3 |
-            PatchApiTriggersByIdBodyActionParamsType4 | Unset): Replaces the delivery configuration as a whole rather than
-            merging into it: send the fields this automation should have from now on, and anything left out is removed. The
-            one exception is a credential the read hid: send back the `[redacted]` placeholder and the stored credential is
-            kept (a Slack automation not yet on a connection has its stored secret moved into one), so reading an
-            automation, changing one field and writing the whole object back is safe. Only this channel's fields are
-            accepted; anything else is refused rather than dropped, and the rule this automation fires by belongs in
-            `graphAlert` or `report`.
+            PatchApiTriggersByIdBodyActionParamsType4 | PatchApiTriggersByIdBodyActionParamsType5 | Unset): Replaces the
+            delivery configuration as a whole rather than merging into it: send the fields this automation should have from
+            now on, and anything left out is removed. The one exception is a credential the read hid: send back the
+            `[redacted]` placeholder and the stored credential is kept (a Slack automation not yet on a connection has its
+            stored secret moved into one), so reading an automation, changing one field and writing the whole object back is
+            safe. Only this channel's fields are accepted; anything else is refused rather than dropped, and the rule this
+            automation fires by belongs in `graphAlert` or `report`.
         graph_alert (PatchApiTriggersByIdBodyGraphAlert | Unset): The rule this alert fires by. Only for an automation
             that is one.
         report (PatchApiTriggersByIdBodyReport | Unset): What this report renders and when. Only for one that is a
             report.
+        value_alert (PatchApiTriggersByIdBodyValueAlert | Unset): The rule an alert on a query's value fires by:
+            operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an
+            incident resolves. Only with a `query` that selects `AS value`.
         templates (PatchApiTriggersByIdBodyTemplates | Unset): The Liquid templates this automation's message is
             rendered from. Absent fields render the LangWatch default for the channel.
         notification_cadence (PatchApiTriggersByIdBodyNotificationCadence | Unset): How often a notification automation
@@ -68,6 +75,8 @@ class PatchApiTriggersByIdBody:
     alert_type: None | PatchApiTriggersByIdBodyAlertTypeType0 | Unset = UNSET
     filters: PatchApiTriggersByIdBodyFilters | Unset = UNSET
     filter_query: None | str | Unset = UNSET
+    query: None | str | Unset = UNSET
+    monitor_id: None | str | Unset = UNSET
     action: PatchApiTriggersByIdBodyAction | Unset = UNSET
     custom_graph_id: None | str | Unset = UNSET
     action_params: (
@@ -76,10 +85,12 @@ class PatchApiTriggersByIdBody:
         | PatchApiTriggersByIdBodyActionParamsType2
         | PatchApiTriggersByIdBodyActionParamsType3
         | PatchApiTriggersByIdBodyActionParamsType4
+        | PatchApiTriggersByIdBodyActionParamsType5
         | Unset
     ) = UNSET
     graph_alert: PatchApiTriggersByIdBodyGraphAlert | Unset = UNSET
     report: PatchApiTriggersByIdBodyReport | Unset = UNSET
+    value_alert: PatchApiTriggersByIdBodyValueAlert | Unset = UNSET
     templates: PatchApiTriggersByIdBodyTemplates | Unset = UNSET
     notification_cadence: PatchApiTriggersByIdBodyNotificationCadence | Unset = UNSET
     trace_debounce_ms: int | Unset = UNSET
@@ -97,6 +108,9 @@ class PatchApiTriggersByIdBody:
         )
         from ..models.patch_api_triggers_by_id_body_action_params_type_3 import (
             PatchApiTriggersByIdBodyActionParamsType3,
+        )
+        from ..models.patch_api_triggers_by_id_body_action_params_type_4 import (
+            PatchApiTriggersByIdBodyActionParamsType4,
         )
 
         name = self.name
@@ -127,6 +141,18 @@ class PatchApiTriggersByIdBody:
         else:
             filter_query = self.filter_query
 
+        query: None | str | Unset
+        if isinstance(self.query, Unset):
+            query = UNSET
+        else:
+            query = self.query
+
+        monitor_id: None | str | Unset
+        if isinstance(self.monitor_id, Unset):
+            monitor_id = UNSET
+        else:
+            monitor_id = self.monitor_id
+
         action: str | Unset = UNSET
         if not isinstance(self.action, Unset):
             action = self.action.value
@@ -148,6 +174,8 @@ class PatchApiTriggersByIdBody:
             action_params = self.action_params.to_dict()
         elif isinstance(self.action_params, PatchApiTriggersByIdBodyActionParamsType3):
             action_params = self.action_params.to_dict()
+        elif isinstance(self.action_params, PatchApiTriggersByIdBodyActionParamsType4):
+            action_params = self.action_params.to_dict()
         else:
             action_params = self.action_params.to_dict()
 
@@ -158,6 +186,10 @@ class PatchApiTriggersByIdBody:
         report: dict[str, Any] | Unset = UNSET
         if not isinstance(self.report, Unset):
             report = self.report.to_dict()
+
+        value_alert: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.value_alert, Unset):
+            value_alert = self.value_alert.to_dict()
 
         templates: dict[str, Any] | Unset = UNSET
         if not isinstance(self.templates, Unset):
@@ -184,6 +216,10 @@ class PatchApiTriggersByIdBody:
             field_dict["filters"] = filters
         if filter_query is not UNSET:
             field_dict["filterQuery"] = filter_query
+        if query is not UNSET:
+            field_dict["query"] = query
+        if monitor_id is not UNSET:
+            field_dict["monitorId"] = monitor_id
         if action is not UNSET:
             field_dict["action"] = action
         if custom_graph_id is not UNSET:
@@ -194,6 +230,8 @@ class PatchApiTriggersByIdBody:
             field_dict["graphAlert"] = graph_alert
         if report is not UNSET:
             field_dict["report"] = report
+        if value_alert is not UNSET:
+            field_dict["valueAlert"] = value_alert
         if templates is not UNSET:
             field_dict["templates"] = templates
         if notification_cadence is not UNSET:
@@ -220,10 +258,14 @@ class PatchApiTriggersByIdBody:
         from ..models.patch_api_triggers_by_id_body_action_params_type_4 import (
             PatchApiTriggersByIdBodyActionParamsType4,
         )
+        from ..models.patch_api_triggers_by_id_body_action_params_type_5 import (
+            PatchApiTriggersByIdBodyActionParamsType5,
+        )
         from ..models.patch_api_triggers_by_id_body_filters import PatchApiTriggersByIdBodyFilters
         from ..models.patch_api_triggers_by_id_body_graph_alert import PatchApiTriggersByIdBodyGraphAlert
         from ..models.patch_api_triggers_by_id_body_report import PatchApiTriggersByIdBodyReport
         from ..models.patch_api_triggers_by_id_body_templates import PatchApiTriggersByIdBodyTemplates
+        from ..models.patch_api_triggers_by_id_body_value_alert import PatchApiTriggersByIdBodyValueAlert
 
         d = dict(src_dict)
         name = d.pop("name", UNSET)
@@ -272,6 +314,24 @@ class PatchApiTriggersByIdBody:
 
         filter_query = _parse_filter_query(d.pop("filterQuery", UNSET))
 
+        def _parse_query(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        query = _parse_query(d.pop("query", UNSET))
+
+        def _parse_monitor_id(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        monitor_id = _parse_monitor_id(d.pop("monitorId", UNSET))
+
         _action = d.pop("action", UNSET)
         action: PatchApiTriggersByIdBodyAction | Unset
         if isinstance(_action, Unset):
@@ -296,6 +356,7 @@ class PatchApiTriggersByIdBody:
             | PatchApiTriggersByIdBodyActionParamsType2
             | PatchApiTriggersByIdBodyActionParamsType3
             | PatchApiTriggersByIdBodyActionParamsType4
+            | PatchApiTriggersByIdBodyActionParamsType5
             | Unset
         ):
             if isinstance(data, Unset):
@@ -332,11 +393,19 @@ class PatchApiTriggersByIdBody:
                 return action_params_type_3
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                action_params_type_4 = PatchApiTriggersByIdBodyActionParamsType4.from_dict(data)
+
+                return action_params_type_4
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
             if not isinstance(data, dict):
                 raise TypeError()
-            action_params_type_4 = PatchApiTriggersByIdBodyActionParamsType4.from_dict(data)
+            action_params_type_5 = PatchApiTriggersByIdBodyActionParamsType5.from_dict(data)
 
-            return action_params_type_4
+            return action_params_type_5
 
         action_params = _parse_action_params(d.pop("actionParams", UNSET))
 
@@ -353,6 +422,13 @@ class PatchApiTriggersByIdBody:
             report = UNSET
         else:
             report = PatchApiTriggersByIdBodyReport.from_dict(_report)
+
+        _value_alert = d.pop("valueAlert", UNSET)
+        value_alert: PatchApiTriggersByIdBodyValueAlert | Unset
+        if isinstance(_value_alert, Unset):
+            value_alert = UNSET
+        else:
+            value_alert = PatchApiTriggersByIdBodyValueAlert.from_dict(_value_alert)
 
         _templates = d.pop("templates", UNSET)
         templates: PatchApiTriggersByIdBodyTemplates | Unset
@@ -377,11 +453,14 @@ class PatchApiTriggersByIdBody:
             alert_type=alert_type,
             filters=filters,
             filter_query=filter_query,
+            query=query,
+            monitor_id=monitor_id,
             action=action,
             custom_graph_id=custom_graph_id,
             action_params=action_params,
             graph_alert=graph_alert,
             report=report,
+            value_alert=value_alert,
             templates=templates,
             notification_cadence=notification_cadence,
             trace_debounce_ms=trace_debounce_ms,

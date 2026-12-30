@@ -3,10 +3,9 @@
  * both evaluation's evaluate doors and experiment's dataset door read.
  */
 import {
-  AVAILABLE_EVALUATORS,
   CODE_EVALUATOR_CHECK_PREFIX,
   coerceEvaluatorScalar,
-  type EvaluatorTypes,
+  findEvaluatorDefinitions,
 } from "@langwatch/evaluator-contract";
 import { extractChunkTextualContent, rAGChunkSchema } from "@langwatch/trace-contract";
 import { z } from "zod";
@@ -59,15 +58,18 @@ const parseContexts = (contexts: unknown): string[] | undefined => {
   });
 };
 
+/** Workflow, custom and code evaluators read data as sent; built-ins read the canonical fields. */
+export const passesEvaluatorDataThrough = (checkType: string): boolean =>
+  checkType.startsWith("custom/") ||
+  checkType === "workflow" ||
+  checkType.startsWith(CODE_EVALUATOR_CHECK_PREFIX);
+
 /** A built-in evaluator reads the six canonical fields; a custom or code one its params as sent. */
 export const getEvaluatorDataForParams = (
   checkType: string,
   params: Record<string, unknown>,
 ): EvaluationDispatchData => {
-  const declaresOwnInputs =
-    checkType.startsWith("custom/") || checkType.startsWith(CODE_EVALUATOR_CHECK_PREFIX);
-
-  if (declaresOwnInputs) return { type: "custom", data: params };
+  if (passesEvaluatorDataThrough(checkType)) return { type: "custom", data: params };
 
   const data_ = defaultEvaluatorInputSchema.parse({
     ...params,
@@ -80,7 +82,7 @@ export const getEvaluatorDataForParams = (
   // evaluator's declared required + optional fields so a stray mapping output
   // on a non-pairwise evaluator can't ride through and trip a strict pydantic
   // model on the langevals side.
-  const evaluatorContract = AVAILABLE_EVALUATORS[checkType as EvaluatorTypes];
+  const [evaluatorContract] = findEvaluatorDefinitions(checkType);
   const allowedExtras = new Set([
     ...(evaluatorContract?.requiredFields ?? []),
     ...(evaluatorContract?.optionalFields ?? []),
@@ -93,21 +95,26 @@ export const getEvaluatorDataForParams = (
     extras[key] = value;
   }
 
+  const data = {
+    ...extras,
+    input: data_.input ? data_.input : undefined,
+    output: data_.output ? data_.output : undefined,
+    contexts: JSON.stringify(data_.contexts),
+    expected_output: data_.expected_output ? data_.expected_output : undefined,
+    expected_contexts: JSON.stringify(data_.expected_contexts),
+    conversation: JSON.stringify(
+      data_.conversation?.map((message) => ({
+        input: message.input ?? undefined,
+        output: message.output ?? undefined,
+      })) ?? [],
+    ),
+  };
+  // The other fields sent, which only an LLM judge's prompt may name.
+  const others = Object.entries(params).filter(([name]) => !Object.hasOwn(data, name));
+
   return {
     type: "default",
-    data: {
-      ...extras,
-      input: data_.input ? data_.input : undefined,
-      output: data_.output ? data_.output : undefined,
-      contexts: JSON.stringify(data_.contexts),
-      expected_output: data_.expected_output ? data_.expected_output : undefined,
-      expected_contexts: JSON.stringify(data_.expected_contexts),
-      conversation: JSON.stringify(
-        data_.conversation?.map((message) => ({
-          input: message.input ?? undefined,
-          output: message.output ?? undefined,
-        })) ?? [],
-      ),
-    },
+    data,
+    ...(others.length > 0 ? { placeholders: Object.fromEntries(others) } : {}),
   };
 };

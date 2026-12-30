@@ -22,6 +22,9 @@ export type {
   DeleteRecordsResponse,
   UploadResponse,
   DatasetRecordResponse,
+  UpsertRecordsOptions,
+  UpsertRecordsResult,
+  DatasetValidationCode,
 } from "./services/datasets";
 export {
   DatasetError,
@@ -31,10 +34,13 @@ export {
   DatasetPlanLimitError,
 } from "./services/datasets";
 export type {
+  ExperimentConcurrencyOptions,
   ExperimentRunResult,
   RunExperimentOptions,
   RunWithResultsOptions,
   ExperimentRowResult,
+  ExperimentResultFeedback,
+  ExperimentFeedbackStatus,
   ExperimentRunWithResults,
 } from "./services/experiments";
 export {
@@ -72,6 +78,21 @@ export {
   DashboardsApiService,
   DashboardsApiError,
 } from "./services/dashboards/dashboards-api.service";
+export type {
+  Dashboard,
+  DashboardListItem,
+  DashboardWidget,
+  CreateDashboardWidgetInput,
+  UpdateDashboardWidgetInput,
+} from "./services/dashboards/dashboards-api.service";
+export {
+  AnalyticsReportsApiService,
+  AnalyticsReportsApiError,
+} from "./services/analytics-reports/analytics-reports-api.service";
+export type {
+  AnalyticsReportSummary,
+  AnalyticsReportDetail,
+} from "./services/analytics-reports/analytics-reports-api.service";
 export {
   ModelProvidersApiService,
   ModelProvidersApiError,
@@ -97,6 +118,18 @@ export {
   SpendEventsApiError,
 } from "./services/spend-events/spend-events-api.service";
 export { WebhooksApiService, WebhooksApiError } from "./services/webhooks/webhooks-api.service";
+export {
+  ModelsApiService,
+  ModelsApiError,
+  type DecideParams,
+  type DecisionQuestion,
+  type DecisionResult,
+  type LangWatchModel,
+  type ModelPricing,
+  type PiiDetectResult,
+  type PiiEntity,
+  type PiiRedactResult,
+} from "./services/models/models-api.service";
 export { TeamsApiService, TeamsApiError } from "./services/teams/teams-api.service";
 export type {
   Team,
@@ -119,6 +152,7 @@ import { resolveEndpoint } from "@/internal/endpoint";
 import { createLangWatchApiClient, type LangwatchApiClient } from "../internal/api/client";
 import { type Logger, NoOpLogger } from "../logger";
 import { AgentsApiService } from "./services/agents/agents-api.service";
+import { AnalyticsReportsApiService } from "./services/analytics-reports/analytics-reports-api.service";
 import { AnalyticsApiService } from "./services/analytics/analytics-api.service";
 import { AnnotationsApiService } from "./services/annotations/annotations-api.service";
 import { DashboardsApiService } from "./services/dashboards/dashboards-api.service";
@@ -130,6 +164,7 @@ import { GatewayBudgetsApiService } from "./services/gateway-budgets/gateway-bud
 import { GraphsApiService } from "./services/graphs";
 import { InstantEvalsApiService } from "./services/instant-evals";
 import { ModelProvidersApiService } from "./services/model-providers/model-providers-api.service";
+import { ModelsApiService } from "./services/models/models-api.service";
 import { MonitorsApiService } from "./services/monitors";
 import { ProjectsApiService } from "./services/projects/projects-api.service";
 import { LocalPromptsService } from "./services/prompts/local-prompts.service";
@@ -189,7 +224,10 @@ export class LangWatch {
   readonly workflows: WorkflowsApiService;
   readonly agents: AgentsApiService;
   readonly annotations: AnnotationsApiService;
+  /** The project's dashboards and the widgets on them, over /api/v1/dashboards. */
   readonly dashboards: DashboardsApiService;
+  /** The Analytics Reports, over /api/v1/analytics/reports; the platform deprecates them. */
+  readonly analyticsReports: AnalyticsReportsApiService;
   readonly modelProviders: ModelProvidersApiService;
   readonly analytics: AnalyticsApiService;
   /** The raw LangWatchQL door: a governed SELECT or schema discovery outside a saved chart. */
@@ -203,6 +241,8 @@ export class LangWatch {
   readonly gatewayBudgets: GatewayBudgetsApiService;
   readonly spendEvents: SpendEventsApiService;
   readonly webhooks: WebhooksApiService;
+  /** LangWatch's own models on the AI gateway: the list with prices, Decisions and PII. */
+  readonly models: ModelsApiService;
 
   #teams?: TeamsApiService;
   #projects?: ProjectsApiService;
@@ -254,6 +294,7 @@ export class LangWatch {
     this.agents = new AgentsApiService(this.config);
     this.annotations = new AnnotationsApiService(this.config);
     this.dashboards = new DashboardsApiService(this.config);
+    this.analyticsReports = new AnalyticsReportsApiService(this.config);
     this.modelProviders = new ModelProvidersApiService(this.config);
     this.analytics = new AnalyticsApiService(this.config);
     this.query = new QueryApiService(this.config);
@@ -270,6 +311,7 @@ export class LangWatch {
     this.gatewayBudgets = new GatewayBudgetsApiService({ apiKey, endpoint });
     this.spendEvents = new SpendEventsApiService({ apiKey, endpoint });
     this.webhooks = new WebhooksApiService({ apiKey, endpoint });
+    this.models = new ModelsApiService({ apiKey, endpoint });
   }
 
   get apiClient(): LangwatchApiClient {

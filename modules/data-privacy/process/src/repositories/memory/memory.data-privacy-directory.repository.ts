@@ -6,25 +6,22 @@ import type {
   DataPrivacyProjectLineage,
 } from "../../app/data-privacy.app.ts";
 
+type MemoryDirectoryRows = {
+  lineage?: DataPrivacyProjectLineage;
+  directory?: DataPrivacyOrganizationDirectory;
+  /** The organization every scope answers when `scopeOrganizations` does not name it. */
+  scopeOrganizationId?: string | null;
+  /** The organization a named scope id lives in; an id mapped to null does not exist. */
+  scopeOrganizations?: Readonly<Record<string, string | null>>;
+};
+
 /** The directory's memory twin: one organization's lineage, seeded by whoever creates it. */
 export class MemoryDataPrivacyDirectoryRepository implements DataPrivacyDirectoryReader {
-  static create(
-    rows: {
-      lineage?: DataPrivacyProjectLineage;
-      directory?: DataPrivacyOrganizationDirectory;
-      scopeOrganizationId?: string | null;
-    } = {},
-  ): MemoryDataPrivacyDirectoryRepository {
+  static create(rows: MemoryDirectoryRows = {}): MemoryDataPrivacyDirectoryRepository {
     return new MemoryDataPrivacyDirectoryRepository(rows);
   }
 
-  private constructor(
-    private readonly rows: {
-      lineage?: DataPrivacyProjectLineage;
-      directory?: DataPrivacyOrganizationDirectory;
-      scopeOrganizationId?: string | null;
-    },
-  ) {}
+  private constructor(private readonly rows: MemoryDirectoryRows) {}
 
   async findProjectLineage(): Promise<DataPrivacyProjectLineage | null> {
     return this.rows.lineage ?? null;
@@ -35,7 +32,10 @@ export class MemoryDataPrivacyDirectoryRepository implements DataPrivacyDirector
   }
 
   async findScopeOrganizationId(input: { scope: DataPrivacyScope }): Promise<string | null> {
-    void input;
+    const named = this.rows.scopeOrganizations;
+    if (named && Object.hasOwn(named, input.scope.scopeId)) {
+      return named[input.scope.scopeId] ?? null;
+    }
     return this.rows.scopeOrganizationId ?? null;
   }
 }

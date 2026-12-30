@@ -11,10 +11,37 @@ export const codingAgentSchema = z.enum([
   "codex",
   "gemini_cli",
   "copilot",
+  "grok",
+  "pi",
   "unknown",
 ]);
 
 export type CodingAgent = z.infer<typeof codingAgentSchema>;
+
+/**
+ * The terminals a session can name to peers. `terminal.type` is a client string, so a peer only
+ * ever sees one of these; `other` is an honest answer, and the set caps any list built from it.
+ */
+export const codingTerminalSchema = z.enum([
+  "vscode",
+  "cursor",
+  "windsurf",
+  "zed",
+  "jetbrains",
+  "iterm",
+  "apple_terminal",
+  "ghostty",
+  "kitty",
+  "alacritty",
+  "wezterm",
+  "warp",
+  "tmux",
+  "windows_terminal",
+  "xterm",
+  "other",
+]);
+
+export type CodingTerminal = z.infer<typeof codingTerminalSchema>;
 
 /**
  * The canonical event kinds. Every agent's event name maps onto one of these, or
@@ -117,6 +144,12 @@ export interface CodingAgentDefinition {
   namePrefixes: readonly string[];
 
   /**
+   * The exact scopes this agent sends its records under, lowercase. Unlike `matches` it never
+   * mistakes a library's own logger, such as `anthropic._base_client`, for the agent.
+   */
+  scopeNames?: readonly string[];
+
+  /**
    * Vendor-specific event-name aliases (post-strip, dot-flattened) beyond the
    * standard vocabulary the engine owns.
    */
@@ -165,6 +198,15 @@ export interface CodingAgentDefinition {
   logsOnly?: boolean;
 
   /**
+   * The log event's `input_tokens` already includes `cache_read_tokens`. The log-facts rule
+   * restates it as fresh input, since the fold sums the buckets as disjoint (Claude's shape).
+   */
+  logInputIncludesCacheRead?: boolean;
+
+  /** The log attribute carrying cost in micro-dollars; restated as `cost_usd` before the fold. */
+  logCostUsdMicrosAttribute?: string;
+
+  /**
    * For agents naming spans `{gen_ai.operation.name} {target}`: the operation behind each session
    * role. A span joins when its name's first word is declared here and its scope detects this
    * agent.
@@ -200,6 +242,11 @@ export const claudeCodeAgent: CodingAgentDefinition = {
   id: "claude_code",
   matches: (signal) => signalSays(signal, "claude_code") || signal.scope.includes("anthropic"),
   namePrefixes: ["claude_code."],
+  scopeNames: [
+    "com.anthropic.claude_code",
+    "com.anthropic.claude_code.events",
+    "com.anthropic.claude_code.tracing",
+  ],
 };
 
 // Claude Cowork (Claude desktop in VM) shares Claude Code's event vocabulary
@@ -223,6 +270,7 @@ export const copilotAgent: CodingAgentDefinition = {
   matches: (signal) => signalSays(signal, "copilot"),
   // Longest first: `github.copilot.` must strip before bare `copilot.`.
   namePrefixes: ["github.copilot.", "copilot."],
+  scopeNames: ["github.copilot", "copilot-chat"],
 
   eventAliases: {
     session_compaction_complete: "compaction",

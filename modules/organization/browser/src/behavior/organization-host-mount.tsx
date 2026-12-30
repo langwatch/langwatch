@@ -48,8 +48,10 @@ class CapabilityOrganizationHost extends OrganizationHostApi {
       activeProject: OrganizationProjectReading | undefined;
       isEnterprise: boolean;
       isPlanLoading: boolean;
+      isLiteMember: boolean;
       /** Whether this deployment can send the invitation rather than only mint a link. */
       hasEmailProvider: boolean;
+      turnstileSiteKey: string | null;
       flags: UiFlags;
       openOverlay: <Props>(drawer: UiDrawerToken<Props>, props?: Partial<Props>) => void;
       closeOverlay: () => void;
@@ -60,6 +62,8 @@ class CapabilityOrganizationHost extends OrganizationHostApi {
         options?: { replace?: boolean },
       ) => void;
       navigate: (to: string) => void;
+      /** Whoever owns sign-out ends the session and takes the reader off this page. */
+      signOut: () => Promise<void>;
       failed: (failure: OrganizationFailureNotice) => void;
       overviewCards: readonly AuthenticationOverviewCard[];
       directorySummary: DirectorySummaryBand | undefined;
@@ -101,8 +105,16 @@ class CapabilityOrganizationHost extends OrganizationHostApi {
     return this.deps.isPlanLoading;
   }
 
+  isLiteMember(): boolean {
+    return this.deps.isLiteMember;
+  }
+
   hasEmailProvider(): boolean {
     return this.deps.hasEmailProvider;
+  }
+
+  turnstileSiteKey(): string | null {
+    return this.deps.turnstileSiteKey;
   }
 
   isFeatureEnabled(flag: ReleaseFlagToken): boolean {
@@ -152,7 +164,7 @@ class CapabilityOrganizationHost extends OrganizationHostApi {
   }
 
   signOut(): void {
-    if (typeof window !== "undefined") window.location.assign("/api/auth/logout");
+    void this.deps.signOut();
   }
 
   authenticationOverviewCards(): readonly AuthenticationOverviewCard[] {
@@ -206,7 +218,9 @@ export default function OrganizationHostMount({ children }: { children?: ReactNo
         activeProject: graph.activeProject?.project,
         isEnterprise: facts.isEnterprise,
         isPlanLoading: facts.isPlanLoading,
+        isLiteMember: facts.isLiteMember,
         hasEmailProvider: deployment.hasEmailProvider,
+        turnstileSiteKey: deployment.turnstileSiteKey ?? null,
         flags,
         openOverlay: (drawer, props) => openDrawer(drawer, props),
         closeOverlay: () => closeDrawer(),
@@ -214,6 +228,7 @@ export default function OrganizationHostMount({ children }: { children?: ReactNo
         route: { params: reading.params, query: reading.query },
         setQuery: (next, options) => route.setQuery(next, options),
         navigate: (to) => navigation.navigate(to),
+        signOut: () => session.signOut(),
         failed: (failure) => feedback.failed(failure),
         overviewCards,
         directorySummary,
@@ -228,7 +243,9 @@ export default function OrganizationHostMount({ children }: { children?: ReactNo
       flags,
       facts.isEnterprise,
       facts.isPlanLoading,
+      facts.isLiteMember,
       deployment.hasEmailProvider,
+      deployment.turnstileSiteKey,
       openDrawer,
       closeDrawer,
       feedback,

@@ -2,6 +2,7 @@ import {
   AnnotationNotFoundError,
   annotationSchema,
   projectionAnnotationSchema,
+  storedAnnotationCorrectionSchema,
   type Annotation,
   type AnnotationByIdInput,
   type CreateAnnotationInput,
@@ -13,9 +14,9 @@ import {
 } from "@langwatch/annotation-contract";
 import { PrismaRepository, type PrismaModelClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
-import type { Annotation as AnnotationRow, Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma, type Annotation as AnnotationRow } from "@langwatch/prisma-client/generated";
 
-import type { AnnotationRepository } from "../annotation.repository.ts";
+import type { AnnotationRepository, EraseTracesInput } from "../annotation.repository.ts";
 
 const annotationSelect = {
   id: true,
@@ -30,6 +31,7 @@ const annotationSelect = {
   anchorKind: true,
   anchorId: true,
   anchorPath: true,
+  correction: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -56,6 +58,7 @@ function parseRow(row: AnnotationRow): Annotation {
   return annotationSchema.parse({
     ...row,
     scoreOptions: row.scoreOptions ?? {},
+    correction: storedAnnotationCorrectionSchema.parse(row.correction),
   });
 }
 
@@ -91,6 +94,7 @@ export class PrismaAnnotationRepository
         anchorKind: input.anchorKind ?? null,
         anchorId: input.anchorId ?? null,
         anchorPath: input.anchorPath ?? null,
+        ...(input.correction ? { correction: input.correction } : {}),
       },
       select: annotationSelect,
     });
@@ -112,6 +116,7 @@ export class PrismaAnnotationRepository
           ...(input.email === void 0 ? {} : { email: input.email }),
           ...(input.scoreOptions === void 0 ? {} : { scoreOptions: input.scoreOptions }),
           ...(input.expectedOutput === void 0 ? {} : { expectedOutput: input.expectedOutput }),
+          ...(input.correction === void 0 ? {} : { correction: input.correction ?? Prisma.DbNull }),
         },
         select: annotationSelect,
       });
@@ -122,6 +127,14 @@ export class PrismaAnnotationRepository
 
       throw error;
     }
+  }
+
+  async eraseTraces({ projectId, traceIds }: EraseTracesInput): Promise<number> {
+    if (traceIds.length === 0) return 0;
+    const result = await this.prisma.annotation.deleteMany({
+      where: { projectId, traceId: { in: [...traceIds] } },
+    });
+    return result.count;
   }
 
   async delete(input: DeleteAnnotationInput): Promise<Annotation> {
@@ -159,8 +172,13 @@ export class PrismaAnnotationRepository
         ...(input.startDate || input.endDate
           ? { createdAt: { gte: input.startDate, lte: input.endDate } }
           : {}),
+        // Under AND, so its anchor is asked beside the one above and does not replace it.
+        ...(input.isCorrection
+          ? { AND: [{ anchorKind: "evaluation", correction: { not: Prisma.AnyNull } }] }
+          : {}),
       },
       ...(input.order === void 0 ? {} : { orderBy: { createdAt: input.order } }),
+      ...(input.limit === void 0 ? {} : { take: input.limit }),
       select: annotationSelect,
     });
 

@@ -190,6 +190,22 @@ describe("ExperimentRunPlanService.buildPlan", () => {
     });
   });
 
+  describe("given a run over rows 2 and then 0", () => {
+    /** @scenario "A run's plan numbers its target cells row by row in the order the rows were asked for" */
+    it("numbers both targets of row 2 before those of row 0", () => {
+      const plan = planOf(
+        requestWith({ scope: { type: "rows", rowIndices: [2, 0] }, evaluators: [exactMatch] }),
+      );
+
+      expect(plan.cells.map((cell) => [cell.ordinal, cell.rowIndex, cell.targetId])).toEqual([
+        [0, 2, "target_a"],
+        [1, 2, "target_b"],
+        [2, 0, "target_a"],
+        [3, 0, "target_b"],
+      ]);
+    });
+  });
+
   describe("given a run started by a Langy session or by a key that names no person", () => {
     /** @scenario "A run's plan credits whoever started it and names its slug and link" */
     it.each([
@@ -404,6 +420,35 @@ describe("ExperimentRunPlanService.buildPlan", () => {
         },
       ]);
       expect(plan.rows).toEqual([{ rowIndex: 2, entry: datasetRows[2] }]);
+    });
+  });
+
+  describe("given a run naming one column of a workbench with comparisons", () => {
+    const comparedWorkbench = {
+      targets: [promptTarget, workflowTarget, { ...promptTarget, id: "target_c" }, columnJudge()],
+      evaluators: [judge()],
+    };
+    const cellsNaming = (targetId: string) =>
+      planOf(
+        requestWith({
+          ...comparedWorkbench,
+          scope: { type: "target-rows", targetIds: [targetId], rowIndices: [0] },
+        }),
+      ).cells.map((cell) => [cell.phase, cell.targetId]);
+
+    /** @scenario "Running one candidate keeps the comparison's other columns" */
+    it("runs the comparisons that column is in, with the other column they read", () => {
+      expect(cellsNaming("target_b")).toEqual([
+        [1, "target_a"],
+        [1, "target_b"],
+        [2, "target_a"],
+        [2, "column_judge"],
+      ]);
+    });
+
+    /** @scenario "Running a column no comparison judges leaves the verdicts alone" */
+    it("judges no comparison the column is not in", () => {
+      expect(cellsNaming("target_c")).toEqual([[1, "target_c"]]);
     });
   });
 

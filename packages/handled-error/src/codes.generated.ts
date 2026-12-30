@@ -185,6 +185,22 @@ export const goErrorCodes = {
    */
   credentials_required: { service: "langyagent", httpStatus: 428 },
   /**
+   * ErrCreditsExhausted — means nobody pays for a LangWatch models call and
+   * the organization's prepaid credits are spent, expired or stopped
+   * (ADR-252).
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  credits_exhausted: { service: "aigateway", httpStatus: 402 },
+  /**
+   * ErrCreditsRequired — means nobody pays for a LangWatch models call and the
+   * organization never bought prepaid credits (ADR-252). 402 like
+   * budget_exceeded, and the customer's to fix by buying credits.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  credits_required: { service: "aigateway", httpStatus: 402 },
+  /**
    * ErrEndUserRequired — A per-end-user budget template is active on this key
    * and the request carried no end-user id: fail closed, a cap evadable by
    * omitting a field is not a cap.
@@ -215,8 +231,8 @@ export const goErrorCodes = {
   guardrail_upstream_unavailable: { service: "aigateway", httpStatus: 503 },
   /**
    * ErrHostedServiceUnavailable — means the gateway could not get an answer
-   * from the control plane for a hosted-service call. Nothing was judged and
-   * nothing was charged, so the caller can retry.
+   * from the control plane for a hosted-service call. A LangWatch models call
+   * that timed out may still have been charged; its message says so.
    *
    * @source services/aigateway/domain/errors.go
    */
@@ -268,6 +284,13 @@ export const goErrorCodes = {
    */
   invalid_dataset: { service: "nlpgo", httpStatus: 400 },
   /**
+   * ErrInvalidImages — signals a turn whose attached images break the limits
+   * in turnimage.go (count, media type, base64 payload, size).
+   *
+   * @source services/langyagent/domain/errors.go
+   */
+  invalid_images: { service: "langyagent", httpStatus: 422 },
+  /**
    * ErrInvalidWorkflow — signals a malformed workflow JSON (cycles, unknown
    * node ids on edges, column-length mismatches in a dataset).
    *
@@ -278,6 +301,11 @@ export const goErrorCodes = {
    * ErrJSONPathNoMatch — signals an HTTP block's output_path matched no
    * element of the upstream response.
    *
+   * Also produced as a workflow NodeError type, so this one entry is the copy
+   * for both the HTTP failure and the node error event. Its node sites are
+   * among the @source files below.
+   *
+   * @source services/nlpgo/app/engine/engine.go
    * @source services/nlpgo/domain/errors.go
    */
   jsonpath_no_match: { service: "nlpgo", httpStatus: 422 },
@@ -288,6 +316,14 @@ export const goErrorCodes = {
    * @source services/langyagent/adapters/otelrelay/llmproxy.go
    */
   llm_provider_key_rejected: { service: "langyagent" },
+  /**
+   * ErrProviderModelRetired — marks a model the provider retired (Bedrock's
+   * 404 "reached the end of its life"): another model fixes it, a retry never
+   * does.
+   *
+   * @source services/langyagent/adapters/otelrelay/llmproxy.go
+   */
+  llm_provider_model_retired: { service: "langyagent" },
   /**
    * ErrProviderOutOfCredit — marks a provider account with no credit or quota
    * left.
@@ -379,6 +415,14 @@ export const goErrorCodes = {
    */
   not_found: { service: "nlpgo", httpStatus: 404 },
   /**
+   * ErrOperationUnsupported — means the named model is not answered on this
+   * route, or a LangWatch models call asked for what it does not support yet:
+   * streaming System One, or an Idempotency-Key.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  operation_unsupported: { service: "aigateway", httpStatus: 400 },
+  /**
    * CodePayloadTooLarge
    *
    * Also declared by aigateway (ErrPayloadTooLarge).
@@ -388,11 +432,24 @@ export const goErrorCodes = {
    */
   payload_too_large: { service: "rpc", httpStatus: 413 },
   /**
+   * ErrPermissionDenied — means the key lacks the permission the call needs.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  permission_denied: { service: "aigateway", httpStatus: 403 },
+  /**
    * ErrPolicyViolation
    *
    * @source services/aigateway/domain/errors.go
    */
   policy_violation: { service: "aigateway", httpStatus: 403 },
+  /**
+   * ErrProjectRequired — means a LangWatch key reaches more than one project,
+   * so no single project's models key can answer for it.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  project_required: { service: "aigateway", httpStatus: 400 },
   /**
    * ErrProviderConfigInvalid — means the provider slot is configured in a way
    * that cannot serve THIS request: no key declares the requested model, a
@@ -655,6 +712,10 @@ export const nodeErrorCodes = {
   /**
    * @source services/nlpgo/app/engine/engine.go
    */
+  code_runner_busy: { service: "nlpgo" },
+  /**
+   * @source services/nlpgo/app/engine/engine.go
+   */
   code_runner_error: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
@@ -662,7 +723,6 @@ export const nodeErrorCodes = {
   code_runner_unavailable: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
-   * @source services/nlpgo/app/engine/evaluation.go
    * @source services/nlpgo/app/engine/stream.go
    */
   context_canceled: { service: "nlpgo" },
@@ -690,6 +750,10 @@ export const nodeErrorCodes = {
    * @source services/nlpgo/app/engine/evaluation.go
    */
   engine_error: { service: "nlpgo" },
+  /**
+   * @source services/nlpgo/app/engine/evaluation.go
+   */
+  evaluation_results_not_saved: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
    */

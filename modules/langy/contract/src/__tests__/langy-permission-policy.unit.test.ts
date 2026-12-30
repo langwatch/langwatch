@@ -10,6 +10,7 @@ import { assert, describe, expect, it } from "vitest";
 import {
   classifyForLangy,
   LANGY_AUTH_SCOPE_FAMILY_NAMES,
+  LANGY_TEAM_KEY_PERMISSIONS,
   langyCandidatePermissions,
   langyUnattendedPermissions,
   splitPermission,
@@ -271,5 +272,51 @@ describe("langyUnattendedPermissions", () => {
       expect(everyView.length).toBeGreaterThan(langyUnattendedPermissions().length);
       expect(everyView).toContain("auditLog:view");
     });
+  });
+});
+
+describe("A2A targets", () => {
+  /** They hold sealed upstream credentials, so Langy reads them and never registers one. */
+  it("grants gatewayA2aTargets:view and refuses gatewayA2aTargets:manage", () => {
+    expect(classifyForLangy("gatewayA2aTargets:view").disposition).toBe("granted");
+    expect(classifyForLangy("gatewayA2aTargets:manage").disposition).toBe("excluded");
+    expect(langyCandidatePermissions()).not.toContain("gatewayA2aTargets:manage");
+  });
+});
+
+describe("braiding", () => {
+  /** ADR-201 §2: braiding is a person's decision, so an agent never braids. */
+  it("refuses braids:manage and never mints it on Langy's key", () => {
+    expect(classifyForLangy("braids:manage").disposition).toBe("excluded");
+    expect(langyCandidatePermissions()).not.toContain("braids:manage");
+    expect(langyUnattendedPermissions()).not.toContain("braids:manage");
+  });
+});
+
+describe("looking inside other people's personal projects", () => {
+  /** ADR-272: the right belongs to a person by name, so the assistant holds it for nobody. */
+  it.each(["personalProjects:view", "personalProjects:manage"])(
+    "refuses %s by a decision on record",
+    (permission) => {
+      const verdict = classifyForLangy(permission);
+
+      assert(verdict.disposition === "excluded");
+      expect(verdict.reason).toContain("ADR-272");
+    },
+  );
+
+  it("never puts personalProjects:view on a chat, unattended or team key", () => {
+    expect(langyCandidatePermissions()).not.toContain("personalProjects:view");
+    expect(langyUnattendedPermissions()).not.toContain("personalProjects:view");
+    expect(LANGY_TEAM_KEY_PERMISSIONS).not.toContain("personalProjects:view");
+  });
+});
+
+describe("given the team key's permission set (ADR-232 decision 6)", () => {
+  it("is never empty, since membership is holding every permission in it", () => {
+    expect(LANGY_TEAM_KEY_PERMISSIONS.length).toBeGreaterThan(0);
+    for (const permission of LANGY_TEAM_KEY_PERMISSIONS) {
+      expect(langyCandidatePermissions()).toContain(permission);
+    }
   });
 });

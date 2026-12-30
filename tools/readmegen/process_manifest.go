@@ -32,6 +32,14 @@ type Gate struct {
 	Kind     string `json:"kind"`
 	Detail   string `json:"detail"`
 	Resolved bool   `json:"resolved"`
+	// WhenPresent lists the permissions asked only when a field is sent.
+	WhenPresent []FieldPermission `json:"whenPresent,omitempty"`
+}
+
+// FieldPermission is a `.withPermissionWhenPresent({ field, permission })` declaration.
+type FieldPermission struct {
+	Field      string `json:"field"`
+	Permission string `json:"permission"`
 }
 
 // Entitlement is a `.withEntitlement(entitlement, { feature })` declaration.
@@ -60,16 +68,18 @@ type RestRoute struct {
 
 // RestFamily is one `defineRestRouter(...)` chain.
 type RestFamily struct {
-	Name       string      `json:"name"`
-	Namespace  Scalar      `json:"namespace"`
-	Version    Scalar      `json:"version"`
-	Addressing string      `json:"addressing"`
-	V1Twin     bool        `json:"v1Twin"`
-	Generation string      `json:"generation"`
-	Credential string      `json:"credential"`
-	Deprecated bool        `json:"deprecated"`
-	Routes     []RestRoute `json:"routes"`
-	At         Location    `json:"at"`
+	Name      string `json:"name"`
+	Namespace Scalar `json:"namespace"`
+	Version   Scalar `json:"version"`
+	// SupersededAt is set by `.withSupersededAt`: the family keeps only its own dates.
+	SupersededAt *Scalar     `json:"supersededAt"`
+	Addressing   string      `json:"addressing"`
+	V1Twin       bool        `json:"v1Twin"`
+	Generation   string      `json:"generation"`
+	Credential   string      `json:"credential"`
+	Deprecated   bool        `json:"deprecated"`
+	Routes       []RestRoute `json:"routes"`
+	At           Location    `json:"at"`
 }
 
 // TrpcProcedure is one contract procedure joined with its router half by name.

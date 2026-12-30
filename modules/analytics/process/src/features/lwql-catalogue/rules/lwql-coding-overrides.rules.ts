@@ -4,6 +4,7 @@
  */
 
 import type { UngatedViewDefinition } from "../../../rules/lwql-gate.rules.ts";
+import { LWQL_HISTORY_DEBT_ISSUE } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 import { LWQL_SOURCE_ALIAS } from "./lwql-source-alias.rules.ts";
 
@@ -15,7 +16,11 @@ export const CODING_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     joinKeys: ["TraceId", "SessionId"],
     // `ReplacingMergeTree(UpdatedAt)` (migration 00051): a re-contribution of the
     // same trace writes a newer version, collapsed on `UpdatedAt`.
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      // Keyed (the default): every span or log of the trace writes a version with its own time, in
+      // any order (coding-agent-trace-sessions.projection.ts, both map handlers).
+      versionColumn: "UpdatedAt",
+    },
   },
   stored_objects: {
     description: "Stored file objects: what was captured, its size and hash.",
@@ -23,12 +28,43 @@ export const CODING_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "created_at",
     tenantColumn: "project_id",
     // `ReplacingMergeTree(inserted_at)` (migration 00023).
-    dedup: { versionColumn: "inserted_at" },
+    dedup: {
+      versionColumn: "inserted_at",
+      // Stable: a re-publish copies created_at unchanged (object-storage-migration.service.ts, the
+      // finalize loop).
+      floorKind: "stable",
+    },
     descriptions: {
       TenantId: "Project the object belongs to.",
     },
   },
 };
+
+/**
+ * The request bodies `coding_tool_results` joins. A twin reads every body of each trace with a
+ * tool call from its floor, however early, as the view joins them: a time cut on the bodies
+ * would drop a long trace's older ones. log_records is ordered by trace, so the set prunes it.
+ */
+function requestBodiesSql({
+  table,
+  source,
+  floor,
+}: {
+  table: string;
+  source: string;
+  floor?: string;
+}): string {
+  const traces =
+    floor === undefined
+      ? ""
+      : `\n    AND (TenantId, CorrelationTraceId) IN (\n` +
+        `      SELECT TenantId, TraceId FROM ${source}\n` +
+        `      WHERE StartTime >= ${floor} AND SpanName = 'claude_code.tool'\n    )`;
+  return (
+    `  SELECT TenantId, CorrelationTraceId, EventName, ProviderSessionId, AttributesJson, ` +
+    `TimeUnixMs\n  FROM ${table}\n  WHERE EventName = 'api_request_body'${traces}`
+  );
+}
 
 /**
  * A tool call's printed output: `stored_spans` (one row per `claude_code.tool` span) LEFT-joined to
@@ -61,6 +97,7 @@ export const CODING_TOOL_RESULTS: UngatedViewDefinition = {
       primary: ["TenantId", "TraceId"],
       joined: ["TenantId", "CorrelationTraceId", "EventName"],
     },
+    select: requestBodiesSql,
     sourceColumns: [
       "TenantId",
       "CorrelationTraceId",
@@ -76,6 +113,16 @@ export const CODING_TOOL_RESULTS: UngatedViewDefinition = {
     // `ReplacingMergeTree(StartTime)`, so `StartTime` — not a bookkeeping
     // `UpdatedAt` — is what the engine itself collapses on.
     versionColumn: "StartTime",
+    // FINAL keeps the caller's bound on the span read; the twin bounds the joined bodies.
+    floorColumn: "StartTime",
+    historyExemption: {
+      kind: "debt",
+      reason:
+        "the twin joins every request body of the window's traces, which may have been written " +
+        "across many days before it, so its reads and memory grow with that history",
+      issue: LWQL_HISTORY_DEBT_ISSUE,
+      waives: "rowsReadAndMemory",
+    },
   },
   columns: [
     {

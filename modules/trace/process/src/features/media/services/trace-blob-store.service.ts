@@ -1,12 +1,19 @@
 import type { Logger } from "@langwatch/observability";
 
 import type { TraceLegacySpool } from "../../../channels/trace-legacy-spool.channel.ts";
-import type { TracePayloadReaderRepository } from "../../../repositories/trace-payload-reader.repository.ts";
+import type {
+  OffloadRecallOutcome,
+  TracePayloadReaderRepository,
+} from "../../../repositories/trace-payload-reader.repository.ts";
 import type {
   TraceSpoolDestinationKind,
   TraceSpoolObjectAddress,
   TraceSpoolObjectsRepository,
 } from "../../../repositories/trace-spool-objects.repository.ts";
+import {
+  type OffloadedFieldReference,
+  offloadedFieldKey,
+} from "../../../rules/trace-offload-recall.rules.ts";
 import { TraceStreamBufferService } from "../../../services/trace-stream-buffer.service.ts";
 import {
   assertLegacySpoolKeyBelongsTo,
@@ -16,11 +23,18 @@ import {
 } from "../../ingestion/rules/trace-spool-location.rules.ts";
 
 /**
- * Cap on a spool object read. The spool holds one over-threshold command and the attribute cap
- * already bounds a span well below this, so the cap exists to stop a corrupt object OOMing the
- * worker rather than to enforce a product limit.
+ * Floor of the spool read cap. The cap exists to stop a corrupt object OOMing the worker rather
+ * than to enforce a product limit, so it never sits below what the intake accepts.
  */
 export const MAX_SPOOL_BYTES = 50 * 1024 * 1024;
+
+/**
+ * The read cap for one spooled command: twice the largest accepted export, since one span of it
+ * re-encoded as a JSON command (base64 bytes, escaped strings) can outgrow the wire bytes.
+ */
+export function spoolReadCapBytes({ maxBodyBytes }: { maxBodyBytes: number }): number {
+  return Math.max(MAX_SPOOL_BYTES, 2 * maxBodyBytes);
+}
 
 /**
  * Destination-agnostic storage for the trace spool, injected so `TraceBlobStoreService`
@@ -38,7 +52,7 @@ export interface SpoolStorage {
 }
 
 /**
- * Thrown by `TraceBlobStoreService.getFromEventLog` when the requested row is not found or
+ * Thrown by an offloaded-field read when the requested row is not found or
  * the TenantId predicate returns no rows (including cross-tenant attempts).
  * ADR-022: TenantId in the WHERE clause structurally blocks cross-tenant reads.
  */
@@ -54,7 +68,7 @@ export class BlobNotFoundError extends Error {
 }
 
 /**
- * Thrown by `TraceBlobStoreService.getFromEventLog` when the requested `field` is not
+ * Thrown by an offloaded-field read when the requested `field` is not
  * present in the EventPayload. Indicates a corrupted event or a stale ref.
  */
 export class BlobFieldNotFoundError extends Error {
@@ -76,6 +90,17 @@ export class SpoolDestinationUnsupportedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SpoolDestinationUnsupportedError";
+  }
+}
+
+/**
+ * Raised when a command would spool past the read cap. The edge refuses that span rather than
+ * writing an object the worker cannot read back, or sending it inline instead.
+ */
+export class SpoolTooLargeError extends Error {
+  constructor({ byteLength, maxSpoolBytes }: { byteLength: number; maxSpoolBytes: number }) {
+    super(`spooled command of ${byteLength} bytes exceeds the ${maxSpoolBytes} byte read cap`);
+    this.name = "SpoolTooLargeError";
   }
 }
 
@@ -131,35 +156,40 @@ export class TraceBlobStoreService {
     payloads?: TracePayloadReaderRepository;
     spoolStorage?: SpoolStorage;
     logger?: Logger;
+    maxSpoolBytes?: number;
   }): TraceBlobStoreService {
     return new TraceBlobStoreService(options);
   }
 
   /**
-   * `legacySpool` reads back v1 spool refs only, new writes going through the object store.
-   * `payloads` reads an offloaded field back out of its trace event; without it those reads
-   * throw. `spoolStorage` backs spool writes, and `logger` surfaces a refused delete.
+   * `legacySpool` reads v1 spool refs only; `payloads` reads an offloaded field back (without
+   * it those reads throw); `spoolStorage` backs spool writes; `logger` surfaces a refused
+   * delete; `maxSpoolBytes` bounds a spool read ({@link spoolReadCapBytes}).
    */
   private readonly legacySpool: TraceLegacySpool;
   private readonly payloads?: TracePayloadReaderRepository;
   private readonly spoolStorage?: SpoolStorage;
   private readonly logger?: Logger;
+  private readonly maxSpoolBytes: number;
 
   private constructor({
     legacySpool,
     payloads,
     spoolStorage,
     logger,
+    maxSpoolBytes = MAX_SPOOL_BYTES,
   }: {
     legacySpool: TraceLegacySpool;
     payloads?: TracePayloadReaderRepository;
     spoolStorage?: SpoolStorage;
     logger?: Logger;
+    maxSpoolBytes?: number;
   }) {
     this.legacySpool = legacySpool;
     this.payloads = payloads;
     this.spoolStorage = spoolStorage;
     this.logger = logger;
+    this.maxSpoolBytes = maxSpoolBytes;
   }
 
   /**
@@ -198,29 +228,30 @@ export class TraceBlobStoreService {
   }
 
   /**
-   * Fetches an offloaded field from the trace event that recorded it (ADR-022 read path), through
-   * trace's payload reader, tenant first. Arrow property (not a prototype method) so a test mock
-   * can assert on it unbound-safely.
+   * Recalls offloaded fields from the trace events that recorded them (ADR-022 read path), tenant
+   * first: one read per event, bounded, within a per-trace budget.
    */
-  getFromEventLog = async ({
-    eventId,
-    field,
+  async recallFromEventLog({
     tenantId,
-    aggregateId,
+    references,
+    concurrency,
   }: {
-    eventId: string;
-    field: string;
     tenantId: string;
-    aggregateId: string;
-  }): Promise<string> => {
+    references: readonly OffloadedFieldReference[];
+    concurrency?: number;
+  }): Promise<Map<string, OffloadRecallOutcome>> {
     if (!this.payloads) {
-      throw new Error(
+      // Every field keeps its preview, each answering why, as a failed read would.
+      const error = new Error(
         "No trace payload reader configured: cannot read an offloaded field (ADR-022)",
+      );
+      return new Map(
+        references.map((reference) => [offloadedFieldKey(reference), { ok: false, error }]),
       );
     }
 
-    return this.payloads.read({ tenantId, traceId: aggregateId, eventId, field });
-  };
+    return this.payloads.recall({ tenantId, references, ...(concurrency ? { concurrency } : {}) });
+  }
 
   /**
    * Location is re-derived from projectId/traceId/spanId (queue-authenticated), never spoolRef,
@@ -253,7 +284,7 @@ export class TraceBlobStoreService {
 
     return TraceStreamBufferService.create().streamToBuffer(
       await objects.read(at),
-      MAX_SPOOL_BYTES,
+      this.maxSpoolBytes,
     );
   }
 
@@ -265,16 +296,16 @@ export class TraceBlobStoreService {
     const body = await this.legacySpool.openRead({ projectId, key: spoolRef });
 
     // Read through the same bounded helper the v2 path uses. `transformToByteArray()`
-    // buffers the whole object first, so it would have skipped MAX_SPOOL_BYTES
-    // entirely — and a v1 reference points at an object written before this
+    // buffers the whole object first, so it would have skipped the cap
+    // entirely, and a v1 reference points at an object written before this
     // deploy, which is exactly the input the cap exists to distrust.
-    return TraceStreamBufferService.create().streamToBuffer(body, MAX_SPOOL_BYTES);
+    return TraceStreamBufferService.create().streamToBuffer(body, this.maxSpoolBytes);
   }
 
   /**
    * Writes the transient spool object for an over-threshold command and returns the reference the
-   * command carries. It lands at whichever backend the project's storage destination names and is
-   * deleted after the event_log INSERT; that prefix must carry a three-day lifecycle rule.
+   * command carries, at the project's storage destination; deleted after the event_log INSERT,
+   * under a three-day lifecycle rule. A body over the read cap is {@link SpoolTooLargeError}.
    */
   async putSpool({
     projectId,
@@ -287,6 +318,12 @@ export class TraceBlobStoreService {
     spanId: string;
     body: Buffer;
   }): Promise<string> {
+    if (body.byteLength > this.maxSpoolBytes) {
+      throw new SpoolTooLargeError({
+        byteLength: body.byteLength,
+        maxSpoolBytes: this.maxSpoolBytes,
+      });
+    }
     const { at, objects } = await this.locateSpool({
       projectId,
       traceId,

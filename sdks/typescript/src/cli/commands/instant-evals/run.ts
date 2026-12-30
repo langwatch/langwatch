@@ -77,7 +77,9 @@ export const runInstantEvalCommand = async (
   }
 
   const estimate = await priceIfLarge({ service, body, machine });
-  const run = await createRun({ service, body, machine });
+  // A maximum this command printed is the most the run may cost, whatever the data does since.
+  const confirmed = estimate?.isPriceMaximum ? { confirmedMaxPriceUsd: estimate.priceUsd } : {};
+  const run = await createRun({ service, body: { ...body, ...confirmed }, machine });
 
   if (options.detach) {
     await reportDetached({ run, estimate, options });

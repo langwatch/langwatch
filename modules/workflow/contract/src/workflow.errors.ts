@@ -1,5 +1,5 @@
 import { formatDatasetByteLimit } from "@langwatch/dataset-contract";
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, remediation } from "@langwatch/handled-error";
 
 export class WorkflowNotFoundError extends HandledError {
   declare readonly code: "workflow_not_found";
@@ -24,6 +24,20 @@ export class WorkflowVersionNotFoundError extends Error {
   constructor(readonly versionId: string) {
     super(`Workflow version ${versionId} not found.`);
     this.name = "WorkflowVersionNotFoundError";
+  }
+}
+
+/** A commit asked for a version number this workflow already holds. */
+export class WorkflowVersionTakenError extends HandledError {
+  declare readonly code: "workflow_version_taken";
+
+  constructor(input: { workflowId: string; version: string }) {
+    super(
+      "workflow_version_taken",
+      `Workflow ${input.workflowId} already has a version ${input.version}. Commit with a version number it does not hold yet.`,
+      { httpStatus: 409, fault: "customer", meta: { ...input } },
+    );
+    this.name = "WorkflowVersionTakenError";
   }
 }
 
@@ -55,17 +69,80 @@ export class WorkflowVersionRequiredError extends HandledError {
   }
 }
 
-/** The execution engine rejected an otherwise valid Workflow dispatch. */
+/**
+ * The execution engine rejected an otherwise valid Workflow dispatch. `meta` names what the
+ * engine answered, read by the evaluator failure log lines.
+ */
 export class WorkflowExecutionFailedError extends HandledError {
   declare readonly code: "workflow_execution_failed";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
+  constructor(
+    options: {
+      reasons?: readonly Error[];
+      meta?: {
+        upstreamStatus?: number;
+        errorType?: string;
+        /** Of a run refused for its size, which a code evaluator names to its author. */
+        bytes?: number;
+        limitBytes?: number;
+      };
+    } = {},
+  ) {
     super("workflow_execution_failed", "The workflow failed to run.", {
       httpStatus: 502,
       fault: "platform",
       ...options,
     });
     this.name = "WorkflowExecutionFailedError";
+  }
+}
+
+/** This process was started with no execution engine, so nothing it is asked to run can run. */
+export class WorkflowEngineNotConfiguredError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "WorkflowEngineNotConfiguredError";
+  }
+}
+
+/** Whether a run threw because this server has no engine: it names none, or an unknown host. */
+export function isWorkflowEngineMissing(error: unknown): boolean {
+  if (error instanceof WorkflowEngineNotConfiguredError) return true;
+  if (!(error instanceof Error) || error.message !== "fetch failed") return false;
+  const { cause } = error;
+  return cause instanceof Error && "code" in cause && cause.code === "ENOTFOUND";
+}
+
+/** The execution engine did not answer a synchronous dispatch before its deadline. */
+export class WorkflowExecutionTimedOutError extends HandledError {
+  declare readonly code: "workflow_execution_timed_out";
+
+  constructor(options: { timeoutMs: number; reasons?: readonly Error[] }) {
+    super("workflow_execution_timed_out", "The workflow did not finish in time.", {
+      httpStatus: 504,
+      fault: "platform",
+      meta: { timeoutMs: options.timeoutMs },
+      ...(options.reasons ? { reasons: options.reasons } : {}),
+    });
+    this.name = "WorkflowExecutionTimedOutError";
+  }
+}
+
+/**
+ * The workflow ran, but what it returned is larger than the engine can answer with in one
+ * synchronous call (Lambda caps a response at 6 MB). The run's own output is the cause, so it is
+ * the sender's to shrink, not an engine fault.
+ */
+export class WorkflowResultTooLargeError extends HandledError {
+  declare readonly code: "workflow_result_too_large";
+
+  constructor() {
+    super(
+      "workflow_result_too_large",
+      "The workflow's result is too large to return. Make it return less data, for example fewer rows or shorter text.",
+      { httpStatus: 422, fault: "customer", ...remediation("workflow_result_too_large") },
+    );
+    this.name = "WorkflowResultTooLargeError";
   }
 }
 

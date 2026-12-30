@@ -1,5 +1,9 @@
 import { ApiKeyPermissionDeniedError } from "@langwatch/api-key-contract";
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  canonicalErrorResponse,
+  createRestRuntime,
+  recordProjectCredential,
+} from "@langwatch/api/rest";
 import type {
   LangyApi,
   LangyStartConversationTurnInput,
@@ -15,17 +19,48 @@ import { langyTurnsRest } from "../langy-turns.rest.ts";
 
 const PROJECT_ID = "project-1";
 const USER_ID = "user-1";
+const PROJECT = {
+  id: PROJECT_ID,
+  name: "Demo",
+  slug: "demo",
+  teamId: "team-1",
+  organizationId: "org-1",
+  isPersonal: false,
+  ownerUserId: null,
+  kind: "application",
+};
 const ACCEPTED = { conversationId: "conv-1", turnId: "turn-1" };
 
 function buildApi(options: {
   dark?: boolean;
   /** The key lacks `langy:create`, so the door refuses before the app is asked anything. */
   lacksPermission?: boolean;
+  /** The caller holds a person's access token, which is no API key. */
+  isAccessToken?: boolean;
   settle?: (input: LangyTurnSettlementWaitInput) => Promise<LangyTurnSettlementWait>;
 }) {
   const started: LangyStartConversationTurnInput[] = [];
   const authenticate = (input: { request: Request; permission: string }) => {
     if (options.lacksPermission) throw new ApiKeyPermissionDeniedError(input.permission);
+    recordProjectCredential(
+      input.request,
+      options.isAccessToken
+        ? {
+            type: "cliAccessToken",
+            userId: USER_ID,
+            organizationId: PROJECT.organizationId,
+            project: PROJECT,
+          }
+        : {
+            type: "apiKey",
+            apiKeyId: "starting-key",
+            userId: USER_ID,
+            organizationId: PROJECT.organizationId,
+            ingestSourceType: null,
+            ingestionTemplateId: null,
+            project: PROJECT,
+          },
+    );
 
     return {
       actor: { type: "user" as const, id: USER_ID },
@@ -67,16 +102,47 @@ function buildApi(options: {
   const post = (body: unknown, headers: Record<string, string> = {}) =>
     postRaw(JSON.stringify(body), headers);
 
+  const postMessage = (body: unknown) =>
+    hono.request("http://api.test/api/langy/conversations/conv-1/messages", {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { "content-type": "application/json" },
+    });
+
   const postUnmounted = () =>
     hono.request("http://api.test/api/langy/not-a-real-route", { method: "POST" });
 
-  return { post, postRaw, postUnmounted, started, callerAsked: () => callerAsked };
+  return { post, postRaw, postMessage, postUnmounted, started, callerAsked: () => callerAsked };
 }
 
 const TURN = {
   idempotencyKey: "idem-1",
   messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
 };
+
+describe("given a caller starting or continuing a Langy conversation", () => {
+  /** @scenario "A turn's session key names the API key that started the turn" */
+  it("starts each turn under the API key it came in on", async () => {
+    const api = buildApi({});
+
+    await api.post(TURN);
+    await api.postMessage(TURN);
+
+    expect(api.started.map((turn) => turn.startedByApiKeyId)).toEqual([
+      "starting-key",
+      "starting-key",
+    ]);
+  });
+
+  it("names no API key for a person's access token", async () => {
+    const api = buildApi({ isAccessToken: true });
+
+    await api.post(TURN);
+
+    expect(api.started).toHaveLength(1);
+    expect(api.started[0]).not.toHaveProperty("startedByApiKeyId");
+  });
+});
 
 describe("given a project key starting a Langy turn", () => {
   describe("when the caller prefers to wait and the turn completes", () => {
@@ -105,6 +171,86 @@ describe("given a project key starting a Langy turn", () => {
         status: "completed",
         error: null,
         reply: { role: "assistant", text: "hi there" },
+      });
+    });
+  });
+
+  describe("when the waited turn completes on a card with no prose", () => {
+    /** @scenario "A turn that ends on a card says what the card is waiting for" */
+    it("answers the reply with the line naming the card", async () => {
+      const api = buildApi({
+        settle: async () => ({
+          kind: "settled",
+          settlement: {
+            succeeded: true,
+            outcome: "completed",
+            text: "",
+            messageId: "message-1",
+            parts: [{ type: "tool-code_access" }],
+            error: null,
+          },
+        }),
+      });
+
+      const response = await api.post(TURN, { prefer: "wait=30" });
+
+      expect(await response.json()).toMatchObject({
+        status: "completed",
+        reply: {
+          role: "assistant",
+          text: "I'm waiting for you to say how I should reach your code, on the card above.",
+        },
+      });
+    });
+  });
+
+  describe("when the waited turn completes having spoken only through the say tool", () => {
+    /** @scenario "A turn whose lines were all said with the say tool is not an empty turn" */
+    it("answers the reply with the said line, not a fallback", async () => {
+      const api = buildApi({
+        settle: async () => ({
+          kind: "settled",
+          settlement: {
+            succeeded: true,
+            outcome: "completed",
+            text: "",
+            messageId: "message-1",
+            parts: [{ type: "tool-say", input: { text: "Two spans failed." } }],
+            error: null,
+          },
+        }),
+      });
+
+      const response = await api.post(TURN, { prefer: "wait=30" });
+
+      expect(await response.json()).toMatchObject({
+        status: "completed",
+        reply: { role: "assistant", text: "Two spans failed." },
+      });
+    });
+  });
+
+  describe("when the waited turn ends without finishing on a card", () => {
+    /** @scenario "A stream that ends without the turn finishing says nothing" */
+    it("says nothing when the stream stopped before the turn completed", async () => {
+      const api = buildApi({
+        settle: async () => ({
+          kind: "settled",
+          settlement: {
+            succeeded: true,
+            outcome: "stopped",
+            text: "",
+            messageId: "message-1",
+            parts: [{ type: "tool-code_access" }],
+            error: null,
+          },
+        }),
+      });
+
+      const response = await api.post(TURN, { prefer: "wait=30" });
+
+      expect(await response.json()).toMatchObject({
+        reply: { text: "" },
       });
     });
   });

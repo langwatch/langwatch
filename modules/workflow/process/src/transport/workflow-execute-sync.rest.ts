@@ -17,6 +17,8 @@ export const workflowExecuteSyncRest = defineRestRouter(WorkflowApi)
   .withAddressing("literal", { v1Twin: false })
 
   .post("/api/scenario/execute-sync", "postApiScenarioExecuteSync")
+  .spends()
+  .runsCode()
   .keepsRecords()
   .withoutAudit("run, not a change")
   .withInput(executeSyncRelayEventSchema)

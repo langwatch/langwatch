@@ -74,7 +74,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => ({
               provider: "openai",
               enabled: true,
               scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-              models: ["gpt-5-mini", "gpt-5"],
+              models: ["gpt-6-luna", "gpt-6-sol"],
             },
             {
               id: "mp-anthropic",
@@ -82,7 +82,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => ({
               provider: "anthropic",
               enabled: true,
               scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
-              models: ["claude-sonnet-4-5"],
+              models: ["claude-sonnet-5-5"],
             },
           ],
           isLoading: false,
@@ -391,12 +391,12 @@ describe("given the new-virtual-key drawer", () => {
       renderDrawer();
 
       await userEvent.click(screen.getByTestId("vk-provider-mp-openai-models-toggle"));
-      await userEvent.click(screen.getByTestId("vk-model-openai/gpt-5-mini"));
+      await userEvent.click(screen.getByTestId("vk-model-openai/gpt-6-luna"));
       await userEvent.type(screen.getByPlaceholderText("e.g. codex-prod"), "k");
       await submit();
 
       await waitFor(() => expect(createMutateAsync).toHaveBeenCalled());
-      expect(lastCreateInput().config.modelsAllowed).toEqual(["openai/gpt-5-mini"]);
+      expect(lastCreateInput().config.modelsAllowed).toEqual(["openai/gpt-6-luna"]);
     });
 
     it("leaves models_allowed absent when nothing is checked", async () => {

@@ -60,6 +60,74 @@ func (a *App) HandleEmbeddings(ctx context.Context, bundle *domain.Bundle, body 
 	return a.pipeline.Sync(ctx, bundle, &domain.Request{Type: domain.RequestTypeEmbeddings, Model: model, BodyReader: body})
 }
 
+// HandleDecisions dispatches POST /v1/decisions (OpenAI Decisions API). The
+// route pins OpenAI credentials through its surface, and the body reaches the
+// provider as the caller sent it apart from the resolved model.
+//
+//nolint:revive // argument-limit: the same four values every Handle method beside it takes.
+func (a *App) HandleDecisions(ctx context.Context, bundle *domain.Bundle, body []byte, model string) (*CompletionResult, error) {
+	return a.pipeline.Sync(ctx, bundle, &domain.Request{
+		Type:    domain.RequestTypeDecisions,
+		Model:   model,
+		Body:    body,
+		Surface: domain.DecisionsSurface(),
+	})
+}
+
+// HandleGeminiDecisions dispatches POST /v1beta/decisions (Google's Decisions
+// API). It runs the same pipeline as HandleDecisions, on a surface that pins
+// Gemini credentials.
+//
+//nolint:revive // argument-limit: the same four values every Handle method beside it takes.
+func (a *App) HandleGeminiDecisions(ctx context.Context, bundle *domain.Bundle, body []byte, model string) (*CompletionResult, error) {
+	return a.pipeline.Sync(ctx, bundle, &domain.Request{
+		Type:    domain.RequestTypeDecisions,
+		Model:   model,
+		Body:    body,
+		Surface: domain.GeminiDecisionsSurface(),
+	})
+}
+
+// HandleSystemOne dispatches POST /v1/systemone (the System One wire of
+// TypeSafe's Jev and Microsoft's decision models on Azure). The route pins
+// those two providers through its surface, and the body reaches the provider as the caller sent it apart from the resolved model.
+//
+//nolint:revive // argument-limit: the same four values every Handle method beside it takes.
+func (a *App) HandleSystemOne(ctx context.Context, bundle *domain.Bundle, body []byte, model string) (*CompletionResult, error) {
+	return a.pipeline.Sync(ctx, bundle, &domain.Request{
+		Type:    domain.RequestTypeSystemOne,
+		Model:   model,
+		Body:    body,
+		Surface: domain.SystemOneSurface(),
+	})
+}
+
+// HandleForwardedSystemOne relays a System One call for one of LangWatch's
+// own models to LangWatch through the install's langwatch provider slot.
+//
+//nolint:revive // argument-limit: the same four values every Handle method beside it takes.
+func (a *App) HandleForwardedSystemOne(ctx context.Context, bundle *domain.Bundle, body []byte, model string) (*CompletionResult, error) {
+	return a.pipeline.Sync(ctx, bundle, &domain.Request{
+		Type:    domain.RequestTypeSystemOne,
+		Model:   model,
+		Body:    body,
+		Surface: domain.LangWatchForwardSurface("/v1/systemone"),
+	})
+}
+
+// HandleForwardedDecisions relays a Decisions call for one of LangWatch's own
+// models to LangWatch through the install's langwatch provider slot.
+//
+//nolint:revive // argument-limit: the same four values every Handle method beside it takes.
+func (a *App) HandleForwardedDecisions(ctx context.Context, bundle *domain.Bundle, body []byte, model string) (*CompletionResult, error) {
+	return a.pipeline.Sync(ctx, bundle, &domain.Request{
+		Type:    domain.RequestTypeDecisions,
+		Model:   model,
+		Body:    body,
+		Surface: domain.LangWatchForwardSurface("/v1/decisions"),
+	})
+}
+
 // HandleSpeechStream dispatches POST /v1/audio/speech (OpenAI-wire TTS). The
 // iterator yields the provider's body as it arrives: audio bytes, or the
 // provider's SSE when the caller asked for stream_format "sse".

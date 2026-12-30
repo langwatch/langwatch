@@ -1,0 +1,18 @@
+# Starts review-check.yml's verdict on each approval, request for changes or dismissal.
+# A comment review changes no verdict, so its job is skipped and takes no machine.
+# Spec: specs/ci/review-gate.feature
+name: review gate
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  review-event:
+    if: github.event.review.state != 'commented'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "A review changed; review-check.yml decides the review check."

@@ -18,6 +18,10 @@ const argv = await yargs(hideBin(process.argv))
     type: "string",
     description: "LangWatch project ID",
   })
+  .option("gatewayUrl", {
+    type: "string",
+    description: "LangWatch gateway URL, for LangWatch models (default: derived from the endpoint)",
+  })
   .option("http", {
     type: "boolean",
     description: "Start HTTP/SSE server instead of stdio",
@@ -46,6 +50,7 @@ initConfig({
   apiKey: argv.apiKey,
   endpoint: argv.endpoint,
   projectId: argv.projectId,
+  gatewayUrl: argv.gatewayUrl,
 });
 
 if (argv.http) {

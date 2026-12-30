@@ -10,6 +10,8 @@ import { redisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import type { LangyUiActionRepository } from "../../../../repositories/langy-ui-action.repository.ts";
+import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
 import {
   RedisLangyUiActionRepository,
   type UiActionBlockingRedis,
@@ -127,6 +129,7 @@ function makeService({
     kind: string;
     payload: unknown;
     experimentSlug?: string;
+    canReadDatasets: boolean;
   }) => Promise<unknown>;
 }) {
   const dispatcher = LangyUiActionService.create({
@@ -145,8 +148,8 @@ function makeService({
     actions: new FakeUiActionCatalog(),
     ...(backendRunner
       ? {
-          backendRunner: ({ kind, payload, experimentSlug }) =>
-            backendRunner({ kind, payload, experimentSlug }),
+          backendRunner: ({ kind, payload, experimentSlug, canReadDatasets }) =>
+            backendRunner({ kind, payload, experimentSlug, canReadDatasets }),
         }
       : {}),
   });
@@ -164,6 +167,7 @@ const DISPATCH = {
   projectId: "project-1",
   userId: "user-1",
   conversationId: "conv-1",
+  canReadDatasets: false,
 };
 
 describe("LangyUiActionService", () => {
@@ -485,6 +489,7 @@ describe("LangyUiActionService", () => {
           conversationId: "conv-1",
           turnId: "turn-1",
           kind: "workbench.duplicateTarget",
+          userId: "user-1",
         }),
       );
     }
@@ -501,12 +506,57 @@ describe("LangyUiActionService", () => {
           conversationId: "conv-1",
           actionId: "a1",
         };
+        // Both tabs are the turn's own user's: only the first claim wins.
         expect(await service.claim({ ...args, userId: "user-1" })).toEqual({
           isClaimed: true,
         });
-        expect(await service.claim({ ...args, userId: "user-2" })).toEqual({
+        expect(await service.claim({ ...args, userId: "user-1" })).toEqual({
           isClaimed: false,
         });
+      });
+    });
+
+    describe("when a tab claims again because the answer was lost", () => {
+      let uiActions: LangyUiActionRepository;
+      let claim: (attemptId?: string) => ReturnType<LangyUiActionPageService["claim"]>;
+
+      beforeEach(async () => {
+        uiActions = MemoryLangyRepositories.create().uiActions;
+        await uiActions.publishPending({
+          actionId: "a1",
+          pending: {
+            projectId: "project-1",
+            conversationId: "conv-1",
+            turnId: "turn-1",
+            kind: "workbench.duplicateTarget",
+            userId: "user-1",
+          },
+          ttlSeconds: 60,
+        });
+        const page = LangyUiActionPageService.create({ uiActions });
+        claim = (attemptId) =>
+          page.claim({
+            projectId: "project-1",
+            conversationId: "conv-1",
+            userId: "user-1",
+            actionId: "a1",
+            attemptId,
+          });
+      });
+
+      /** @scenario "Asking again wins nothing from another tab" */
+      it("confirms the attempt that won, for its own user alone", async () => {
+        expect(await claim("tab-1")).toEqual({ isClaimed: true });
+        expect(await claim("tab-1")).toEqual({ isClaimed: true });
+        expect(await claim("tab-2")).toEqual({ isClaimed: false });
+        expect(await claim()).toEqual({ isClaimed: false });
+      });
+
+      /** @scenario "Asking again after the backend took the action is refused" */
+      it("refuses an attempt once the claim is the backend's", async () => {
+        await uiActions.claim({ actionId: "a1", claimant: "langy:backend", ttlSeconds: 60 });
+
+        expect(await claim("tab-1")).toEqual({ isClaimed: false });
       });
     });
 
@@ -551,6 +601,84 @@ describe("LangyUiActionService", () => {
     });
   });
 
+  describe("given an action published for user-1's turn", () => {
+    function seedPendingFor(store: FakeStore, pinned: Record<string, string>) {
+      store.kv.set(
+        uiActionKeys.pending("a1"),
+        JSON.stringify({
+          projectId: "project-1",
+          conversationId: "conv-1",
+          turnId: "turn-1",
+          kind: "workbench.duplicateTarget",
+          ...pinned,
+        }),
+      );
+    }
+
+    describe("when a teammate's session claims it", () => {
+      /** @scenario Only the turn's own user may claim its action */
+      it("refuses the teammate and still lets the turn's user claim", async () => {
+        const { redis, store } = makeRedis();
+        seedPendingFor(store, { userId: "user-1" });
+        const service = makeService({ redis });
+        const args = { projectId: "project-1", conversationId: "conv-1", actionId: "a1" };
+
+        expect(await service.claim({ ...args, userId: "user-2" })).toEqual({ isClaimed: false });
+        expect(store.kv.has(uiActionKeys.claim("a1"))).toBe(false);
+        expect(await service.claim({ ...args, userId: "user-1" })).toEqual({ isClaimed: true });
+      });
+    });
+
+    describe("when a teammate's session holds the claim and completes it", () => {
+      /** @scenario Only the turn's own user may complete its action */
+      it("drops the teammate's completion and keeps the action pending", async () => {
+        const { redis, store } = makeRedis();
+        seedPendingFor(store, { userId: "user-1" });
+        // A claim taken before claims were limited to the turn's user.
+        store.kv.set(uiActionKeys.claim("a1"), "user-2");
+        const service = makeService({ redis });
+
+        const fromTeammate = await service.complete({
+          projectId: "project-1",
+          userId: "user-2",
+          conversationId: "conv-1",
+          actionId: "a1",
+          completion: { ok: true },
+        });
+
+        expect(fromTeammate).toEqual({ isAccepted: false });
+        expect(store.lists.get(uiActionKeys.result("a1"))).toBeUndefined();
+        expect(store.kv.has(uiActionKeys.pending("a1"))).toBe(true);
+      });
+    });
+  });
+
+  describe("given an action recorded without its turn's user", () => {
+    /** @scenario An action recorded without its turn's user is refused */
+    it("refuses every claim and every completion", async () => {
+      const { redis, store } = makeRedis();
+      store.kv.set(
+        uiActionKeys.pending("a1"),
+        JSON.stringify({
+          projectId: "project-1",
+          conversationId: "conv-1",
+          turnId: "turn-1",
+          kind: "workbench.duplicateTarget",
+        }),
+      );
+      const service = makeService({ redis });
+      const args = { projectId: "project-1", conversationId: "conv-1", actionId: "a1" };
+
+      expect(await service.claim({ ...args, userId: "user-1" })).toEqual({ isClaimed: false });
+
+      store.kv.set(uiActionKeys.claim("a1"), "user-1");
+      expect(
+        await service.complete({ ...args, userId: "user-1", completion: { ok: true } }),
+      ).toEqual({ isAccepted: false });
+      expect(store.lists.get(uiActionKeys.result("a1"))).toBeUndefined();
+    });
+  });
+
   describe("given user-1's session claimed the action", () => {
     function seedClaimed(store: FakeStore) {
       store.kv.set(
@@ -560,6 +688,7 @@ describe("LangyUiActionService", () => {
           conversationId: "conv-1",
           turnId: "turn-1",
           kind: "workbench.duplicateTarget",
+          userId: "user-1",
         }),
       );
       store.kv.set(uiActionKeys.claim("a1"), "user-1");
@@ -681,6 +810,28 @@ describe("LangyUiActionService", () => {
   });
 
   describe("when the published action goes unclaimed", () => {
+    it.each([true, false])(
+      "tells the backend whether the key may see dataset rows: %s",
+      async (canReadDatasets) => {
+        const { redis } = makeRedis(["wait-empty"]);
+        const allowed: boolean[] = [];
+        const service = makeService({
+          redis,
+          backendRunner: async (args) => void allowed.push(args.canReadDatasets),
+        });
+
+        await service.dispatch({
+          ...DISPATCH,
+          canReadDatasets,
+          kind: "workbench.duplicateTarget",
+          payload: { targetId: "t1" },
+          experimentSlug: "my-exp",
+        });
+
+        expect(allowed).toEqual([canReadDatasets]);
+      },
+    );
+
     /** @scenario An action no page picks up is still carried out, once */
     it("deletes the pending record first, then executes on the backend", async () => {
       const { redis, store } = makeRedis(["wait-empty"]);

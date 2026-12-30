@@ -17,6 +17,8 @@ import {
   TestMetricSeries,
   createTestProjects,
   TestSessions,
+  cumulativeMetricsFixture,
+  storedTracesFixture,
   TestTraceSessions,
   branchSession,
   pullRequest,
@@ -198,6 +200,8 @@ function serviceWith({
   const service = CodingAgentFeatureService.create({
     sessions: sessionRepository,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
+    storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: events,
     github,
@@ -292,6 +296,8 @@ function personalServiceWith({
   const service = CodingAgentFeatureService.create({
     sessions: sessionRepository,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
+    storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: events,
     github,
@@ -667,6 +673,117 @@ describe("PullRequestUsageService", () => {
     });
   });
 
+  describe("given a session whose subagent drove a branch in another repository", () => {
+    const branchRepository = (repositoryName: string, branch: string) => ({
+      repositoryHost: "github.com",
+      repositoryOwner: "acme",
+      repositoryName,
+      branch,
+    });
+    const gadgetsPullRequest = pullRequestRow({
+      prNumber: 4,
+      repositoryFullName: "acme/gadgets",
+      headBranch: "feat/sub",
+      htmlUrl: "https://github.com/acme/gadgets/pull/4",
+    });
+    function subagentSession({ stampedOn = "gadgets" }: { stampedOn?: string } = {}) {
+      return personalServiceWith({
+        pullRequests: [gadgetsPullRequest],
+        findAllByBranches: findAllByBranchesLike([gadgetsPullRequest]),
+        personalSessions: [
+          personalSessionRow({
+            sessionId: "mine",
+            gitBranch: "main",
+            gitBranches: ["main", "feat/sub"],
+            gitBranchRepositories: [
+              branchRepository("widgets", "main"),
+              branchRepository("gadgets", "feat/sub"),
+            ],
+          }),
+        ],
+        organizationSessions: [
+          sessionRow({ sessionId: "mine", gitBranch: "main", gitBranches: ["main", "feat/sub"] }),
+        ],
+        modelTotals: [
+          stampedOn === "gadgets"
+            ? stampedTotalsRow({ sessionId: "mine", repositoryName: "gadgets", branch: "feat/sub" })
+            : stampedTotalsRow({ sessionId: "mine", repositoryName: "widgets", branch: "main" }),
+        ],
+      });
+    }
+
+    /** @scenario "The pull requests page lists a subagent's pull request in another repository" */
+    it("lists the pull request in the repository the branch was declared in", async () => {
+      const { service } = subagentSession();
+
+      const usage = await service.getForPersonalProject(PERSONAL_QUERY);
+
+      expect(usage.rows.map((row) => `${row.repositoryFullName}#${row.prNumber}`)).toEqual([
+        "acme/gadgets#4",
+      ]);
+      expect(usage.rows[0]?.totalTokens).toBe(180);
+    });
+
+    /** @scenario "The pull requests page lists a subagent's pull request in another repository" */
+    it("does not also count the session as unlinked work in its own repository", async () => {
+      const { service } = subagentSession();
+
+      const usage = await service.getForPersonalProject(PERSONAL_QUERY);
+
+      expect(usage.unlinked).toEqual([]);
+    });
+
+    /** @scenario "The pull requests page lists a subagent's pull request in another repository" */
+    it("keeps the session as unlinked work when the other pull request takes none of it", async () => {
+      const { service } = subagentSession({ stampedOn: "widgets" });
+
+      const usage = await service.getForPersonalProject(PERSONAL_QUERY);
+
+      expect(usage.rows.map((row) => [row.prNumber, row.totalTokens])).toEqual([[4, 0]]);
+      expect(usage.unlinked.map((row) => [row.repositoryFullName, row.headBranch])).toEqual([
+        ["acme/widgets", "main"],
+      ]);
+    });
+
+    /** @scenario "The pull requests page lists a subagent's pull request in another repository" */
+    it("does not let another project's session with the same id hide this one's unlinked work", async () => {
+      const { service } = personalServiceWith({
+        pullRequests: [gadgetsPullRequest],
+        findAllByBranches: findAllByBranchesLike([gadgetsPullRequest]),
+        personalSessions: [
+          personalSessionRow({
+            sessionId: "mine",
+            gitBranch: "main",
+            gitBranches: ["main", "feat/sub"],
+            gitBranchRepositories: [
+              branchRepository("widgets", "main"),
+              branchRepository("gadgets", "feat/sub"),
+            ],
+          }),
+        ],
+        organizationSessions: [
+          sessionRow({ sessionId: "mine", gitBranch: "main", gitBranches: ["main", "feat/sub"] }),
+          sessionRow({ tenantId: "project-2", sessionId: "mine", gitBranch: "feat/sub" }),
+        ],
+        modelTotals: [
+          stampedTotalsRow({ sessionId: "mine", repositoryName: "widgets", branch: "main" }),
+          stampedTotalsRow({
+            tenantId: "project-2",
+            sessionId: "mine",
+            repositoryName: "gadgets",
+            branch: "feat/sub",
+          }),
+        ],
+      });
+
+      const usage = await service.getForPersonalProject({ ...PERSONAL_QUERY, ...BOTH_PROJECTS });
+
+      expect(usage.unlinked.map((row) => [row.repositoryFullName, row.headBranch])).toEqual([
+        ["acme/widgets", "main"],
+      ]);
+    });
+  });
+
   describe("given a personal session that drove two branches", () => {
     /** @scenario "The personal page discovers pull requests from every branch a session drove" */
     it("lists a row for each branch's pull request, not only the last one", async () => {
@@ -1029,6 +1146,46 @@ describe("PullRequestUsageService", () => {
       expect(usage.totals.billedCostUsd).toBeCloseTo(2);
       expect(usage.totals.nonBilledCostUsd).toBeCloseTo(3);
       expect(usage.totals.costUsd).toBeCloseTo(5);
+    });
+
+    /** @scenario "The billable lookup for a Grok session asks with the catalogue slug" */
+    it("asks the billable question of Grok's catalogue slug and applies the answer to its cost", async () => {
+      const askedSources: string[] = [];
+      const { service } = serviceWith({
+        pullRequests: [pullRequestRow()],
+        sessions: [sessionRow({ agent: "grok", costUsd: 2 })],
+        isSourceNonBillable: async ({ sourceType }) => {
+          askedSources.push(sourceType);
+          return sourceType === "grok";
+        },
+      });
+
+      const usage = await service.getPullRequestUsage(QUERY);
+
+      // The ingest key's source type is "grok_cli"; the catalogue, and so the lookup, says "grok".
+      expect(askedSources).toEqual(["grok"]);
+      expect(usage.totals.nonBilledCostUsd).toBeCloseTo(2);
+      expect(usage.totals.billedCostUsd).toBe(0);
+    });
+
+    /** @scenario "A pi session's billable lookup resolves through the catalogue slug, not the key's source type" */
+    it("asks the billable question of pi's catalogue slug and applies the answer to its cost", async () => {
+      const askedSources: string[] = [];
+      const { service } = serviceWith({
+        pullRequests: [pullRequestRow()],
+        sessions: [sessionRow({ agent: "pi", costUsd: 2 })],
+        isSourceNonBillable: async ({ sourceType }) => {
+          askedSources.push(sourceType);
+          return sourceType === "pi";
+        },
+      });
+
+      const usage = await service.getPullRequestUsage(QUERY);
+
+      // The ingest key's source type is "pi_cli"; the catalogue, and so the lookup, says "pi".
+      expect(askedSources).toEqual(["pi"]);
+      expect(usage.totals.nonBilledCostUsd).toBeCloseTo(2);
+      expect(usage.totals.billedCostUsd).toBe(0);
     });
 
     /** @scenario "A viewer who may not price a project sees neither half of its cost" */

@@ -12,6 +12,7 @@ import type {
   UpgradeStepPage,
   UpgradeTargetSummary,
 } from "@langwatch/upgrade/reader";
+import type { PreRosterHistory } from "@langwatch/upgrade/serving-roster";
 
 /**
  * The upgrade ledger as the checkup and the Upgrades page read it: the runner's own tables,
@@ -36,4 +37,6 @@ export interface UpgradeLedgerRepository {
   reopenFailedStep(input: { id: string }): Promise<boolean>;
   /** The processes that heartbeat within `staleAfterMs`, with the credential keys each holds. */
   findLiveRoster(input: { staleAfterMs: number }): Promise<ServingRosterEntry[]>;
+  /** What tells whether a release older than the roster may still be serving (ADR-173). */
+  findPreRosterHistory(): Promise<PreRosterHistory>;
 }

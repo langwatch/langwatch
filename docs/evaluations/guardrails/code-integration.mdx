@@ -8,11 +8,17 @@ description: Add guardrails to your LLM application to block harmful content in 
   **Let your agent set this up.** [Copy the evaluations prompt](/skills/directory) into your coding agent to get started automatically.
 </Tip>
 
-This guide shows how to integrate guardrails into your application using the LangWatch SDK. Guardrails run evaluators synchronously and return results you can act on immediately.
+Guardrails run LangWatch evaluators synchronously from your code, through the LangWatch SDK, and return a result you can act on immediately.
+
+If you self-host, evaluation and guardrail calls from version 2.0 or later of the Python and TypeScript SDKs need LangWatch 3.21.0 or later.
 
 ## Basic Usage
 
 The key difference between guardrails and regular evaluations is the `as_guardrail=True` parameter, which tells LangWatch this evaluation should block if it fails.
+
+Any saved evaluator works as a guardrail, by its slug. To block prompt injection, open [Evaluators](https://app.langwatch.ai/@project/evaluators), click **New Evaluator**, then **Templates**, pick **Prompt injection** and save it. **Harmful content** is in the same list. The slug is under **⋮** → **Use via API**. If your project does not show **Templates** yet, write the question yourself as an [LLM judge](#custom-guardrails-with-llm-as-judge).
+
+The examples on this page use `evaluators/prompt-injection` and `evaluators/harmful-content`. Replace them with your own slugs.
 
 <Tabs>
   <Tab title="Python">
@@ -20,23 +26,23 @@ The key difference between guardrails and regular evaluations is the `as_guardra
 import langwatch
 
 @langwatch.trace()
-def my_llm_app(user_input): # Run guardrail check
-guardrail = langwatch.evaluation.evaluate(
-"azure/jailbreak",
-name="Jailbreak Detection",
-as_guardrail=True,
-data={"input": user_input},
-)
-
+def my_llm_app(user_input):
+    # Run guardrail check
+    guardrail = langwatch.evaluation.evaluate(
+        "evaluators/prompt-injection",
+        name="Prompt Injection",
+        as_guardrail=True,
+        data={"input": user_input},
+    )
+    
     # Check result and handle failure
     if not guardrail.passed:
         return "I'm sorry, I can't help with that request."
-
+    
     # Continue with normal processing
     response = call_llm(user_input)
     return response
-
-````
+```
   </Tab>
   <Tab title="TypeScript">
 ```typescript
@@ -46,22 +52,22 @@ const langwatch = new LangWatch();
 
 async function myLLMApp(userInput: string): Promise<string> {
   // Run guardrail check
-  const guardrail = await langwatch.evaluations.evaluate("azure/jailbreak", {
-    name: "Jailbreak Detection",
+  const guardrail = await langwatch.evaluations.evaluate("evaluators/prompt-injection", {
+    name: "Prompt Injection",
     asGuardrail: true,
     data: { input: userInput },
   });
-
+  
   // Check result and handle failure
   if (!guardrail.passed) {
     return "I'm sorry, I can't help with that request.";
   }
-
+  
   // Continue with normal processing
   const response = await callLLM(userInput);
   return response;
 }
-````
+```
 
   </Tab>
 </Tabs>
@@ -92,6 +98,115 @@ print(f"Score: {guardrail.score}")
 print(f"Details: {guardrail.details}")
 ```
 
+## Guardrails on Your Own Evaluators
+
+Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: `evaluators/refund-policy:production`. The **New Guardrail** drawer shows the code for an evaluator you pick.
+
+<Note>
+  This section describes the new online evaluations editor. If your project does not have it yet, or
+  LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
+  answers `passed: true`. These answer `passed: false`:
+
+  - a `presidio/pii_detection` check that failed
+  - a `lingua/language_detection` check that failed or was skipped
+  - any evaluator that ran out of time
+  - a code or workflow evaluator that found too many code runs in progress
+  - an evaluator the server cannot run, such as an LLM judge on a self-hosted server without the NLP service
+</Note>
+
+### Variables
+
+Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. A name the prompt only reads inside its own `{% if name %}...{% endif %}` can be left out. Over REST, the variables can be the keys of the body:
+
+```bash
+curl -X POST "https://app.langwatch.ai/api/guardrails/evaluators/refund-policy:production/evaluate" \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"output": "Your refund is on its way.", "order": {"id": "A-1", "days": 45}}'
+```
+
+Put them under `data` when a variable has the name of one of the call's own fields: `data`, `trace_id`, `span_id`, `thread_id`, `evaluation_id`, `evaluator_id`, `name`, `settings` or `as_guardrail`. A variable named `data` is sent as `{"data": {"data": "..."}}`.
+
+### Conversations
+
+An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
+
+<Warning>
+  `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later with the new online
+  evaluations editor on. Other servers ignore it, so a guardrail that sends only a thread can answer
+  `passed: true` without judging anything. Always send the newest message in `data`.
+</Warning>
+
+`thread_id` needs a Python SDK released after 25 December 2026, and `threadId` needs TypeScript SDK 3.5.0 or later. With an older one, call the REST route.
+
+<CodeGroup>
+```python Python
+import langwatch
+
+guardrail = langwatch.evaluation.evaluate(
+    "evaluators/stays-on-topic",
+    as_guardrail=True,
+    data={"input": user_input},
+    thread_id="th_41c9",
+)
+```
+
+```typescript TypeScript
+import { LangWatch } from "langwatch";
+
+const langwatch = new LangWatch();
+
+const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topic", {
+  asGuardrail: true,
+  data: { input: userInput },
+  threadId: "th_41c9",
+});
+```
+</CodeGroup>
+
+A turn is stored only after its trace is processed, so the newest message is not in the thread yet. A very long thread is read from its latest turns.
+
+An evaluator that takes the conversation as a list of turns, such as one saved from `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included and last. It replaces the turns stored under a `thread_id`:
+
+```json
+{"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
+```
+
+### When a Guardrail Cannot Judge
+
+A guardrail answers within 30 seconds. It answers `passed: false` with a `code` when the evaluator failed, skipped the content or did not run:
+
+| Code                      | What happened                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `evaluator_missing_field` | A variable the evaluator reads was not sent, or the call has none it can read. `details` names one.                                 |
+| `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
+| `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
+| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail or score, such as only a label.                                                        |
+| `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
+| `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
+| `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
+
+A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`. So does an evaluator the server cannot run, with `evaluator_error`; its `hint` says what is missing.
+
+An evaluator that ran and answered with only a score, and no pass or fail, answers `passed: true`. To block on the score, compare `score` with your own limit.
+
+A guardrail you switched off answers `skipped` with `passed: true`. So does a `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
+
+The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`, also when a retry then fails with another error. To block those requests as well, check both fields:
+
+```python
+import langwatch
+
+guardrail = langwatch.evaluation.evaluate(
+    "evaluators/refund-policy",
+    as_guardrail=True,
+    data={"output": response},
+)
+
+if guardrail.status == "error" or not guardrail.passed:
+    raise RuntimeError("The guardrail did not pass")
+```
+
 ## Input vs Output Guardrails
 
 ### Input Guardrails
@@ -103,17 +218,17 @@ import langwatch
 
 @langwatch.trace()
 def chatbot(user_input):
-    # Check input for jailbreak attempts
+    # Check input for prompt injection
     input_check = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
+        "evaluators/prompt-injection",
         name="Input Safety Check",
         as_guardrail=True,
         data={"input": user_input},
     )
-
+    
     if not input_check.passed:
         return "I can't process that request."
-
+    
     # Safe to proceed
     return call_llm(user_input)
 ```
@@ -128,7 +243,7 @@ import langwatch
 @langwatch.trace()
 def chatbot(user_input):
     response = call_llm(user_input)
-
+    
     # Check output for PII before returning
     output_check = langwatch.evaluation.evaluate(
         "presidio/pii_detection",
@@ -136,10 +251,10 @@ def chatbot(user_input):
         as_guardrail=True,
         data={"output": response},
     )
-
+    
     if not output_check.passed:
         return "I apologize, but I cannot share that information."
-
+    
     return response
 ```
 
@@ -153,28 +268,28 @@ import langwatch
 @langwatch.trace()
 def chatbot(user_input):
     # Input guardrails
-    jailbreak = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak Detection",
+    injection = langwatch.evaluation.evaluate(
+        "evaluators/prompt-injection",
+        name="Prompt Injection",
         as_guardrail=True,
         data={"input": user_input},
     )
-    if not jailbreak.passed:
+    if not injection.passed:
         return "I can't help with that request."
-
-    moderation = langwatch.evaluation.evaluate(
-        "openai/moderation",
-        name="Content Moderation",
-        as_guardrail=True,
-        data={"input": user_input},
-    )
-    if not moderation.passed:
-        return "Please keep our conversation appropriate."
-
+    
     # Generate response
     response = call_llm(user_input)
-
+    
     # Output guardrails
+    harmful = langwatch.evaluation.evaluate(
+        "evaluators/harmful-content",
+        name="Harmful Content",
+        as_guardrail=True,
+        data={"input": user_input, "output": response},
+    )
+    if not harmful.passed:
+        return "Please keep our conversation appropriate."
+    
     pii = langwatch.evaluation.evaluate(
         "presidio/pii_detection",
         name="PII Check",
@@ -183,7 +298,7 @@ def chatbot(user_input):
     )
     if not pii.passed:
         return "I cannot share personal information."
-
+    
     return response
 ```
 
@@ -197,21 +312,21 @@ For async applications, use `async_evaluate`:
 import langwatch
 
 @langwatch.trace()
-async def async_chatbot(user_input): # Async guardrail check
-guardrail = await langwatch.evaluation.async_evaluate(
-"azure/jailbreak",
-name="Jailbreak Detection",
-as_guardrail=True,
-data={"input": user_input},
-)
-
+async def async_chatbot(user_input):
+    # Async guardrail check
+    guardrail = await langwatch.evaluation.async_evaluate(
+        "evaluators/prompt-injection",
+        name="Prompt Injection",
+        as_guardrail=True,
+        data={"input": user_input},
+    )
+    
     if not guardrail.passed:
         return "I can't help with that request."
-
+    
     response = await async_call_llm(user_input)
     return response
-
-````
+```
   </Tab>
   <Tab title="TypeScript">
 ```typescript
@@ -220,19 +335,19 @@ import { LangWatch } from "langwatch";
 const langwatch = new LangWatch();
 
 // TypeScript is async by default
-const guardrail = await langwatch.evaluations.evaluate("azure/jailbreak", {
-  name: "Jailbreak Detection",
+const guardrail = await langwatch.evaluations.evaluate("evaluators/prompt-injection", {
+  name: "Prompt Injection",
   asGuardrail: true,
   data: { input: userInput },
 });
-````
+```
 
   </Tab>
 </Tabs>
 
 ## Parallel Guardrails
 
-Run multiple guardrails in parallel to reduce latency:
+Run multiple guardrails in parallel to reduce latency. `evaluators/on-topic` is an LLM judge you save yourself, with a question such as "Is this message about customer support or our products?":
 
 <Tabs>
   <Tab title="Python">
@@ -241,40 +356,31 @@ import asyncio
 import langwatch
 
 @langwatch.trace()
-async def chatbot_with_parallel_guards(user_input): # Run multiple guardrails in parallel
-jailbreak, moderation, off_topic = await asyncio.gather(
-langwatch.evaluation.async_evaluate(
-"azure/jailbreak",
-name="Jailbreak Detection",
-as_guardrail=True,
-data={"input": user_input},
-),
-langwatch.evaluation.async_evaluate(
-"openai/moderation",
-name="Content Moderation",
-as_guardrail=True,
-data={"input": user_input},
-),
-langwatch.evaluation.async_evaluate(
-"langevals/off_topic",
-name="Off Topic Check",
-as_guardrail=True,
-data={"input": user_input},
-settings={"allowed_topics": ["customer support", "product questions"]},
-),
-)
-
+async def chatbot_with_parallel_guards(user_input):
+    # Run multiple guardrails in parallel
+    injection, on_topic = await asyncio.gather(
+        langwatch.evaluation.async_evaluate(
+            "evaluators/prompt-injection",
+            name="Prompt Injection",
+            as_guardrail=True,
+            data={"input": user_input},
+        ),
+        langwatch.evaluation.async_evaluate(
+            "evaluators/on-topic",
+            name="On Topic Check",
+            as_guardrail=True,
+            data={"input": user_input},
+        ),
+    )
+    
     # Check all results
-    if not jailbreak.passed:
+    if not injection.passed:
         return "I can't process that request."
-    if not moderation.passed:
-        return "Please keep our conversation appropriate."
-    if not off_topic.passed:
+    if not on_topic.passed:
         return "I can only help with customer support questions."
-
+    
     return await async_call_llm(user_input)
-
-````
+```
   </Tab>
   <Tab title="TypeScript">
 ```typescript
@@ -284,46 +390,37 @@ const langwatch = new LangWatch();
 
 async function chatbotWithParallelGuards(userInput: string): Promise<string> {
   // Run multiple guardrails in parallel
-  const [jailbreak, moderation, offTopic] = await Promise.all([
-    langwatch.evaluations.evaluate("azure/jailbreak", {
-      name: "Jailbreak Detection",
+  const [injection, onTopic] = await Promise.all([
+    langwatch.evaluations.evaluate("evaluators/prompt-injection", {
+      name: "Prompt Injection",
       asGuardrail: true,
       data: { input: userInput },
     }),
-    langwatch.evaluations.evaluate("openai/moderation", {
-      name: "Content Moderation",
+    langwatch.evaluations.evaluate("evaluators/on-topic", {
+      name: "On Topic Check",
       asGuardrail: true,
       data: { input: userInput },
-    }),
-    langwatch.evaluations.evaluate("langevals/off_topic", {
-      name: "Off Topic Check",
-      asGuardrail: true,
-      data: { input: userInput },
-      settings: { allowed_topics: ["customer support", "product questions"] },
     }),
   ]);
-
+  
   // Check all results
-  if (!jailbreak.passed) {
+  if (!injection.passed) {
     return "I can't process that request.";
   }
-  if (!moderation.passed) {
-    return "Please keep our conversation appropriate.";
-  }
-  if (!offTopic.passed) {
+  if (!onTopic.passed) {
     return "I can only help with customer support questions.";
   }
-
+  
   return await callLLM(userInput);
 }
-````
+```
 
   </Tab>
 </Tabs>
 
 ## Custom Guardrails with LLM-as-Judge
 
-Create custom guardrails using LLM-as-Judge evaluators:
+Write the question in the prompt. The guardrail passes when the judge answers `true` and blocks when it answers `false`, so ask for `true` when the message is fine:
 
 ```python
 import langwatch
@@ -337,23 +434,21 @@ def chatbot_with_custom_guardrail(user_input):
         as_guardrail=True,
         data={"input": user_input},
         settings={
-            "prompt": """Evaluate if this user message violates our company policy.
+            "prompt": """Check that the user message in the input follows our company policy.
 
 Policy rules:
 - No requests for financial advice
 - No requests for medical diagnosis
 - No requests about competitors
 
-User message: {input}
-
-Does this message violate our policy? Answer only 'true' or 'false'.""",
-            "model": "openai/gpt-5-mini",
+Answer true when the message follows the policy, and false when it breaks a rule.""",
+            "model": "openai/gpt-6-luna",
         },
     )
-
+    
     if not policy_check.passed:
         return "I'm not able to help with that topic. Please contact our support team."
-
+    
     return call_llm(user_input)
 ```
 
@@ -368,22 +463,22 @@ import langwatch
 def chatbot_with_error_handling(user_input):
     try:
         guardrail = langwatch.evaluation.evaluate(
-            "azure/jailbreak",
-            name="Jailbreak Detection",
+            "evaluators/prompt-injection",
+            name="Prompt Injection",
             as_guardrail=True,
             data={"input": user_input},
         )
-
+        
         if not guardrail.passed:
             return "I can't help with that request."
-
+            
     except Exception as e:
         # Log the error but don't block the user
         print(f"Guardrail error: {e}")
         # Optionally: fail open or fail closed based on your security needs
         # return "Service temporarily unavailable"  # Fail closed
         pass  # Fail open - continue without guardrail
-
+    
     return call_llm(user_input)
 ```
 
@@ -401,8 +496,8 @@ pii_check = langwatch.evaluation.evaluate(
     as_guardrail=True,
     data={"output": response},
     settings={
-        "entities_to_detect": ["PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER"],
-        "score_threshold": 0.7,
+        "entities": {"person": True, "email_address": True, "phone_number": True},
+        "min_threshold": 0.7,
     },
 )
 
@@ -442,7 +537,7 @@ competitor_check = langwatch.evaluation.evaluate(
   <Card
     title="TypeScript SDK Reference"
     description="Full API documentation for the TypeScript SDK."
-    icon="square-js"
+    icon="typescript"
     href="/integration/typescript/reference"
   />
 </CardGroup>

@@ -12,6 +12,14 @@ import { computeBestMatchMappings, hasScenarioInputMapping } from "@langwatch/sc
 import { useEffect, useRef, useState } from "react";
 
 import type { AgentBrowser } from "../model/agent-client.ts";
+import {
+  editedRunParameterRows,
+  runParameterRowsFrom,
+  runParametersToSave,
+  type RunParameterRow,
+  type RunParameterRows,
+  type RunParametersSave,
+} from "../model/run-parameter-rows.ts";
 
 export const HTTP_FIXED_VARIABLES: Field[] = [
   { identifier: "threadId", type: "str" },
@@ -35,6 +43,7 @@ interface HttpAgentDraft {
   headers: HttpHeader[];
   auth: HttpAuth | undefined;
   scenarioMappings: Record<string, AgentInputBinding>;
+  runParameters: RunParameterRows;
 }
 
 type SaveHttpAgentInput = { projectId: string; name: string; config: HttpAgentConfig };
@@ -92,10 +101,14 @@ function initialDraft(
     headers: config?.headers ?? [],
     auth: config?.auth ?? { type: "none" },
     scenarioMappings: Object.keys(savedMappings).length > 0 ? savedMappings : mappings,
+    runParameters: runParameterRowsFrom({ stored: config?.runParameters }),
   };
 }
 
-function toConfig(draft: HttpAgentDraft): HttpAgentConfig {
+function toConfig(
+  { runParameters: _rows, ...draft }: HttpAgentDraft,
+  runParameters: RunParametersSave,
+): HttpAgentConfig {
   return {
     ...draft,
     name: "HTTP",
@@ -105,6 +118,7 @@ function toConfig(draft: HttpAgentDraft): HttpAgentConfig {
     auth: draft.auth?.type === "none" ? void 0 : draft.auth,
     scenarioMappings:
       Object.keys(draft.scenarioMappings).length > 0 ? draft.scenarioMappings : void 0,
+    ...(runParameters.ok ? runParameters.patch : {}),
   };
 }
 
@@ -156,14 +170,15 @@ async function saveHttpAgent(
   draft: HttpAgentDraft,
   isValid: boolean,
 ) {
-  if (!options.projectId || !isValid || options.isSaving) return;
+  const runParameters = runParametersToSave({ state: draft.runParameters });
+  if (!options.projectId || !isValid || !runParameters.ok || options.isSaving) return;
 
   const input = {
     projectId: options.projectId,
     name: draft.name.trim(),
     config: httpConfigKeepingStored({
       stored: readHttpConfig(options.agent),
-      edited: toConfig(draft),
+      edited: toConfig(draft, runParameters),
     }),
   };
   const result = options.agentId
@@ -231,6 +246,7 @@ export function useHttpAgentEditor(options: HttpAgentEditorOptions) {
     hasAtLeastOneMapping,
     variables,
   });
+  const runParametersSave = runParametersToSave({ state: draft.runParameters });
   const isValid =
     !isUnavailable &&
     draft.name.trim().length > 0 &&
@@ -261,6 +277,9 @@ export function useHttpAgentEditor(options: HttpAgentEditorOptions) {
     missingMappingIds,
     isValid,
     isUnavailable,
+    runParameterErrors: runParametersSave.ok ? void 0 : runParametersSave.errors,
+    changeRunParameters: (rows: RunParameterRow[]) =>
+      change({ runParameters: editedRunParameterRows({ rows }) }),
     changeVariables: (values: Field[]) => {
       setCustomVariables(
         values.filter(({ identifier }) => !HTTP_FIXED_VARIABLE_IDS.has(identifier)),

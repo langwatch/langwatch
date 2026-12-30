@@ -1,3 +1,4 @@
+import type { StoredContentCount, StoredContentQuery } from "@langwatch/data-privacy-contract";
 import { moduleApi } from "@langwatch/module";
 import type { OtlpDoorRefusal, OtlpDoorRequest } from "@langwatch/otlp";
 import type { OtlpIngestCredential } from "@langwatch/otlp/door";
@@ -45,6 +46,26 @@ export type MetricCollectionInput = {
   piiRedactionLevel: MetricPiiRedactionLevel;
 };
 
+/** Which cumulative series to read, and the period (both ends included) to measure them over. */
+export type CumulativeMetricIncreasesInput = {
+  tenantId: string;
+  /** A series is read when one of its attributes carries one of these values. */
+  attributeValues: readonly string[];
+  /** How far back a series' last value before the period is looked for. */
+  sinceMs: number;
+  fromMs: number;
+  toMs: number;
+};
+
+/** What one cumulative series added inside a period, with the attributes that identify it. */
+export type CumulativeMetricIncrease = {
+  seriesId: string;
+  metricName: string;
+  resourceAttributesJson: string;
+  pointAttributesJson: string;
+  increase: number;
+};
+
 export interface MetricApi {
   prepareMetricDataPoints(input: {
     tenantId: string;
@@ -62,6 +83,15 @@ export interface MetricApi {
   collectOtlpMetrics(input: MetricCollectionInput): Promise<MetricRequestCollectionResult>;
   /** Sends prepared points onto the `metric_processing` pipeline for durable storage. */
   recordCanonicalMetricDataPoints(points: readonly CanonicalMetricDataPoint[]): Promise<void>;
+  /** A cumulative point repeats its running total, so a period's usage is how much it grew. */
+  findCumulativeIncreases(
+    input: CumulativeMetricIncreasesInput,
+  ): Promise<CumulativeMetricIncrease[]>;
+  /**
+   * One project's stored metric points that hold a field of a dropped category, for staff
+   * (ADR-202). Reads field names, never a value.
+   */
+  countStoredMetricContent(input: StoredContentQuery): Promise<StoredContentCount>;
 }
 
 export const MetricApi = moduleApi<MetricApi>()("metric");

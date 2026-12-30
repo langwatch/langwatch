@@ -14,6 +14,7 @@ import {
   mergeRunAttachments,
   readEvaluatorAttachments,
   readSuiteFieldDefinitions,
+  shadowedPlanAttachments,
 } from "../suite-evaluators.ts";
 import {
   SuiteEvaluatorMappingInvalidError,
@@ -219,6 +220,44 @@ describe("the attachments a run carries", () => {
         ],
       });
       expect(merged.map((entry) => entry.id)).toEqual(["suite_copy", "plan_only"]);
+    });
+  });
+});
+
+describe("the plan attachments a suite shadows", () => {
+  const suiteCopy = attachment({ id: "suite_copy" });
+
+  describe("when the plan copy holds the same mappings in another key order", () => {
+    /** @scenario "A plan copy of a suite evaluator mapped the same way is not reported" */
+    it("reports nothing", () => {
+      const reordered = attachment({
+        id: "plan_copy",
+        mappings: {
+          expected_output: { path: ["fields", "golden_sql"], sourceId: "scenario", type: "source" },
+          output: { path: ["last_agent_message"], sourceId: "conversation", type: "source" },
+        },
+      });
+
+      expect(
+        shadowedPlanAttachments({ suiteAttachments: [suiteCopy], planAttachments: [reordered] }),
+      ).toEqual([]);
+    });
+  });
+
+  describe("when only one mapping's path differs", () => {
+    /** @scenario "A plan copy of a suite evaluator mapped differently is reported as shadowed" */
+    it("reports the plan copy", () => {
+      const differs = attachment({
+        id: "plan_copy",
+        mappings: {
+          ...suiteCopy.mappings,
+          output: { type: "source", sourceId: "conversation", path: ["first_user_message"] },
+        },
+      });
+
+      expect(
+        shadowedPlanAttachments({ suiteAttachments: [suiteCopy], planAttachments: [differs] }),
+      ).toEqual([differs]);
     });
   });
 });

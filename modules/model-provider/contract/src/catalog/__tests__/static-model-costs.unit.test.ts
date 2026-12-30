@@ -35,7 +35,23 @@ describe("static model cost ordering", () => {
     const { getStaticModelCostRates } = await import("../static-model-costs.ts");
     const rates = getStaticModelCostRates();
 
-    expect(rates.map((rate) => rate.model)).toEqual(["x/abc-def", "verylongvendor/abc"]);
+    const catalogued = rates.filter(
+      (rate) => !["typesafe/", "gemini/", "azure/"].some((vendor) => rate.model.startsWith(vendor)),
+    );
+    expect(catalogued.map((rate) => rate.model)).toEqual(["x/abc-def", "verylongvendor/abc"]);
     expect(rates.find((rate) => new RegExp(rate.regex).test("abc-def"))?.model).toBe("x/abc-def");
+  });
+});
+
+describe("static model cost web search rate", () => {
+  /** @scenario "the catalog carries the per-query web search rate to the cost rule" */
+  it("carries the catalog's per-query web search rate onto the cost rule", async () => {
+    vi.resetModules();
+    const { getStaticModelCostRates } = await import("../static-model-costs.ts");
+    const { llmModels } = await import("../model-catalog.ts");
+    const inCatalog = llmModels.models["openai/gpt-5-mini"]?.pricing.webSearchCostPerQuery;
+    const rule = getStaticModelCostRates().find((rate) => rate.model === "openai/gpt-5-mini");
+    expect(inCatalog).toBeGreaterThan(0);
+    expect(rule?.webSearchCostPerQuery).toBe(inCatalog);
   });
 });

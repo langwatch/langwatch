@@ -8,6 +8,27 @@ import { MissingValue } from "../ui/elements/cells/missing-value.tsx";
 /** How many pull requests a row names before the rest go behind a hover. */
 const MAX_LISTED_PULL_REQUESTS = 4;
 
+const keyOf = (pullRequest: SessionPullRequest) =>
+  `${pullRequest.repositoryHost}/${pullRequest.repositoryFullName}#${pullRequest.number}`;
+
+/** A pull request's names, shortest first: "#7", "acme/widgets#7", "github.com/acme/widgets#7". */
+const namesOf = (pullRequest: SessionPullRequest) => [
+  `#${pullRequest.number}`,
+  `${pullRequest.repositoryFullName}#${pullRequest.number}`,
+  keyOf(pullRequest),
+];
+
+/** Each pull request by the shortest name no other pull request in the row shares. */
+function labelsOf(pullRequests: readonly SessionPullRequest[]) {
+  const counts = new Map<string, number>();
+  for (const name of pullRequests.flatMap(namesOf)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return (pullRequest: SessionPullRequest) => {
+    const names = namesOf(pullRequest);
+    const text = names.find((name) => counts.get(name) === 1) ?? names.at(-1)!;
+    return { text, aria: `Open pull request ${text}` };
+  };
+}
+
 // Session's shipped PRs; past MAX_LISTED, rest behind hover; number opens
 // detail drawer showing cost across all sessions on the PR.
 export const PullRequestsCell: React.FC<{
@@ -20,6 +41,7 @@ export const PullRequestsCell: React.FC<{
 
   const listed = pullRequests.slice(0, MAX_LISTED_PULL_REQUESTS);
   const rest = pullRequests.slice(MAX_LISTED_PULL_REQUESTS);
+  const labelOf = labelsOf(pullRequests);
 
   return (
     <HStack gap={2} whiteSpace="nowrap">
@@ -27,10 +49,10 @@ export const PullRequestsCell: React.FC<{
         // The row opens the replay; this opens the pull request instead, so
         // it stops the click from reaching the row underneath it.
         <chakra.button
-          key={pullRequest.number}
+          key={keyOf(pullRequest)}
           type="button"
           data-testid="coding-agent-session-pull-request"
-          aria-label={`Open pull request #${pullRequest.number}`}
+          aria-label={labelOf(pullRequest).aria}
           onClick={(event) => {
             event.stopPropagation();
             onOpenDetail(pullRequest);
@@ -48,7 +70,7 @@ export const PullRequestsCell: React.FC<{
           textUnderlineOffset="3px"
           _hover={{ color: "fg" }}
         >
-          #{pullRequest.number}
+          {labelOf(pullRequest).text}
         </chakra.button>
       ))}
       {rest.length > 0 ? (
@@ -56,8 +78,8 @@ export const PullRequestsCell: React.FC<{
           content={
             <VStack align="start" gap={0.5}>
               {rest.map((pullRequest) => (
-                <Text key={pullRequest.number}>
-                  #{pullRequest.number} {pullRequest.title}
+                <Text key={keyOf(pullRequest)}>
+                  {labelOf(pullRequest).text} {pullRequest.title}
                 </Text>
               ))}
             </VStack>

@@ -22,14 +22,19 @@ vi.mock("@langwatch/observability", () => ({
   createWarnThrottle: () => ({ claim: () => 0, reset: () => {} }),
 }));
 
+import type { BillingUsageLimitOrganization } from "@langwatch/enterprise-billing-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 
 import { HttpHubspotFormChannel } from "../channels/http/http.billing.channels.ts";
 import { MemoryUsageLimitEmailChannel } from "../channels/memory/memory.billing.channels.ts";
 import { SlackBillingAlertChannel } from "../channels/slack/slack.billing-alert.channel.ts";
 import { UsageLimitEmailChannel, type UsageLimitEmailData } from "../index.ts";
+import { BillingAlertCooldownService } from "../services/billing-alert-cooldown.service.ts";
 import { BillingErrorReporter } from "../services/billing-error-reporter.service.ts";
 import { NotificationService } from "../services/billing-usage-notice.service.ts";
+import type { SaaSPlanProviderService } from "../services/plan-provider.service.ts";
+import { ResourceLimitAlertService } from "../services/resource-limit-alert.service.ts";
 
 /**
  * The live Slack and HubSpot channels over the suite's mocks; usage-limit mail
@@ -108,6 +113,125 @@ describe("NotificationService", () => {
   describe("create()", () => {
     it("returns a NotificationService instance", () => {
       expect(service).toBeInstanceOf(NotificationService);
+    });
+  });
+
+  describe("sendSlackPiiChecksMaximum()", () => {
+    const noticed = {
+      organizationId: "organization_acme",
+      alert: "warning" as const,
+      at: "2026-12-18T09:05Z",
+      month: "2026-12",
+      usedNanoUsd: 80_130_000_000,
+      maximumNanoUsd: 100_000_000_000,
+      guardrails: true,
+    };
+
+    /** @scenario "One warning at 80 percent and one message at the maximum" */
+    it("posts the use, the maximum and what a guardrail does then to the plan-limit channel", async () => {
+      const withChannel = createService({
+        config: { ...config, slackPlanLimitChannel: "https://hooks.slack.test/plan-limit" },
+        errorReporter,
+        usageLimitEmail,
+      });
+
+      await expect(withChannel.sendSlackPiiChecksMaximum(noticed)).resolves.toBe(true);
+
+      expect(mockSlackSend).toHaveBeenCalledTimes(1);
+      for (const told of [
+        "organization_acme",
+        "$80.13",
+        "$100.00",
+        "at the maximum, texts pass unchecked",
+        "privacy.set_pii_check_terms",
+      ]) {
+        expect(sentJson()).toContain(told);
+      }
+    });
+
+    /** @scenario "A notice that could not be sent is tried again" */
+    it("answers false when no channel is configured", async () => {
+      await expect(service.sendSlackPiiChecksMaximum(noticed)).resolves.toBe(false);
+      expect(mockSlackSend).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("sendSlackPiiFinancingCap()", () => {
+    const passedCap = {
+      organizationId: "organization_acme",
+      alert: "cap" as const,
+      at: "2026-12-25T16:30Z",
+      month: "2026-12",
+      spentNanoUsd: 30_420_000_000,
+      capNanoUsd: 30_000_000_000,
+    };
+    const withPlanLimitChannel = () =>
+      createService({
+        config: { ...config, slackPlanLimitChannel: "https://hooks.slack.test/plan-limit" },
+        errorReporter,
+        usageLimitEmail,
+      });
+
+    /** @scenario "The cap notice tells operators who to contact" */
+    it("posts the organization, the time, the cost and what to do to the plan-limit channel", async () => {
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(passedCap)).resolves.toBe(true);
+
+      expect(mockSlackSend).toHaveBeenCalledTimes(1);
+      for (const told of [
+        "organization_acme",
+        "2026-12-25T16:30Z",
+        "$30.42",
+        "$30.00",
+        "release_pii_financing_cap_lifted",
+        "langwatch.privacy.pii_incomplete",
+      ]) {
+        expect(sentJson()).toContain(told);
+      }
+    });
+
+    /** @scenario "The early notice says the check still runs and how to keep it running" */
+    it("says before the cap that the check still runs, and which flag keeps it running", async () => {
+      const early = { ...passedCap, alert: "warning" as const, spentNanoUsd: 20_100_000_000 };
+
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(early)).resolves.toBe(true);
+
+      for (const told of ["$20.10", "nears its cap", "release_pii_financing_cap_lifted"]) {
+        expect(sentJson()).toContain(told);
+      }
+      expect(sentJson()).not.toContain("Stopped at");
+    });
+
+    /** @scenario "The cap notice tells operators who to contact" */
+    it("answers that nothing was sent without that channel, or when Slack refuses", async () => {
+      await expect(service.sendSlackPiiFinancingCap(passedCap)).resolves.toBe(false);
+      expect(mockSlackSend).not.toHaveBeenCalled();
+
+      mockSlackSend.mockRejectedValueOnce(new Error("slack refused"));
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(passedCap)).resolves.toBe(false);
+    });
+  });
+
+  describe("sendSlackPiiNotChargeable()", () => {
+    const refused = { organizationId: "organization_acme", planName: "Launch" };
+
+    /** @scenario "The not chargeable notice says who to contact and on which plan" */
+    it("posts the organization and its plan to the plan-limit channel", async () => {
+      const withChannel = createService({
+        config: { ...config, slackPlanLimitChannel: "https://hooks.slack.test/plan-limit" },
+        errorReporter,
+        usageLimitEmail,
+      });
+
+      await expect(withChannel.sendSlackPiiNotChargeable(refused)).resolves.toBe(true);
+
+      expect(sentJson()).toContain("organization_acme");
+      expect(sentJson()).toContain("Launch");
+    });
+
+    /** @scenario "The not chargeable notice says who to contact and on which plan" */
+    it("answers that nothing was sent without that channel", async () => {
+      await expect(service.sendSlackPiiNotChargeable(refused)).resolves.toBe(false);
+      expect(mockSlackSend).not.toHaveBeenCalled();
     });
   });
 
@@ -192,7 +316,7 @@ describe("NotificationService", () => {
         await service.sendSlackPlanLimitAlert({ ...context, limitType });
 
         expect(sentTexts()).toEqual([expected]);
-        expect(sentJson()).toContain("https://app.langwatch.ai/admin#/organizations/org_1");
+        expect(sentJson()).toContain("https://app.langwatch.ai/ops/organizations?q=org_1");
       });
 
       /** @scenario "Plan limit alert still sends when the organization has no admin email" */
@@ -399,6 +523,49 @@ describe("NotificationService", () => {
         ).resolves.toBeUndefined();
         expect(errorReporter.capture).toHaveBeenCalledWith(error);
       });
+    });
+  });
+
+  describe("sendSlackSeatRequest()", () => {
+    const request = {
+      organizationId: "org_acme",
+      organizationName: "Acme",
+      plan: "ENTERPRISE",
+      seats: 5,
+      requestedSeats: 6,
+    };
+
+    it("answers true once the notice went out", async () => {
+      config.slackSubscriptionsChannel = "https://hooks.slack.com/subs";
+
+      await expect(service.sendSlackSeatRequest(request)).resolves.toBe(true);
+      expect(mockSlackSend).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers sales unsent through the alert service, then sent on the retry", async () => {
+      config.slackSubscriptionsChannel = "https://hooks.slack.com/subs";
+      const alerts = ResourceLimitAlertService.create({
+        isSaas: true,
+        cooldown: BillingAlertCooldownService.create({ ttlMs: 60_000 }),
+        organizations: createApiFixture<BillingUsageLimitOrganization>({}),
+        plans: createApiFixture<SaaSPlanProviderService>({}),
+        notices: service,
+        errors: errorReporter,
+      });
+      mockSlackSend.mockRejectedValueOnce(new Error("webhook error"));
+
+      await expect(alerts.notifySalesOfSeatRequest(request)).resolves.toEqual({ sent: false });
+      await expect(alerts.notifySalesOfSeatRequest(request)).resolves.toEqual({ sent: true });
+      expect(mockSlackSend).toHaveBeenCalledTimes(2);
+    });
+
+    it("answers false when Slack refused it or no channel is set, so a later ask retries", async () => {
+      config.slackSubscriptionsChannel = "https://hooks.slack.com/subs";
+      mockSlackSend.mockRejectedValueOnce(new Error("webhook error"));
+      await expect(service.sendSlackSeatRequest(request)).resolves.toBe(false);
+
+      config.slackSubscriptionsChannel = undefined;
+      await expect(service.sendSlackSeatRequest(request)).resolves.toBe(false);
     });
   });
 

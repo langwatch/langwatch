@@ -44,7 +44,7 @@ function localControlRest(mount: LangyControlMount) {
       langyControlDocs(mount, {
         description:
           "List the open requests Langy made for a folder of mine, on every project I can read. Only the " +
-          "person Langy asked ever sees a request, and each one expires fifteen minutes after " +
+          "person Langy asked ever sees a request, and each one expires thirty minutes after " +
           "it was made.",
       }),
     )
@@ -53,6 +53,7 @@ function localControlRest(mount: LangyControlMount) {
     .post(`/api/langy/control${mount}/requests/:requestId/approve`, "approveLangyControlRequest")
     .keepsRecords()
     .withAudit("langy.approveLocalControlRequest")
+    .withCredential("project", { key: true })
     .withPermission("langy:create")
     .withParams(langyControlIdParamsSchema)
     .withInput(approveControlRequestBodySchema)
@@ -65,8 +66,12 @@ function localControlRest(mount: LangyControlMount) {
           "again. A request is single use: a second approval is refused.",
       }),
     )
-    .handle(({ app, input, actor }) =>
-      app.approveLocalControlRequest({ actor, requestId: input.requestId }),
+    .handle(({ app, input, actor, key }) =>
+      app.approveLocalControlRequest({
+        actor,
+        requestId: input.requestId,
+        ...(key.apiKeyId ? { requestingApiKeyId: key.apiKeyId } : {}),
+      }),
     )
 
     .post(`/api/langy/control${mount}/requests/:requestId/cancel`, "cancelLangyControlRequest")

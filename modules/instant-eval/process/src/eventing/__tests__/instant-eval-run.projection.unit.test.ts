@@ -6,9 +6,12 @@
 import {
   instantEvalCancelRequestedEventSchema,
   instantEvalFinishedEventSchema,
+  instantEvalLatePageBilledEventSchema,
+  instantEvalPageFailedEventSchema,
   instantEvalPageJudgedEventSchema,
   instantEvalPlannedEventSchema,
   instantEvalRequestedEventSchema,
+  instantEvalSpendBesideBilledEventSchema,
   type InstantEvalProcessingEvent,
 } from "@langwatch/instant-eval-contract";
 import { describe, expect, it } from "vitest";
@@ -79,6 +82,13 @@ const cancelRequested = (): InstantEvalProcessingEvent =>
     data: { runId: RUN_ID, requestedByUserId: null },
   });
 
+const pageFailed = (): InstantEvalProcessingEvent =>
+  instantEvalPageFailedEventSchema.parse({
+    ...envelope("lw.obs.instant_eval.page_failed", AT),
+    version: "2026-11-24",
+    data: { runId: RUN_ID, page: 2, errorCode: "instant_eval_classifier_unavailable" },
+  });
+
 const finished = (data: Record<string, unknown>, occurredAt = AT): InstantEvalProcessingEvent =>
   instantEvalFinishedEventSchema.parse({
     ...envelope("lw.obs.instant_eval.finished", occurredAt),
@@ -91,6 +101,28 @@ const finished = (data: Record<string, unknown>, occurredAt = AT): InstantEvalPr
       priceUsd: 0,
       ...data,
     },
+  });
+
+const latePageBilled = (data: Record<string, unknown>): InstantEvalProcessingEvent =>
+  instantEvalLatePageBilledEventSchema.parse({
+    ...envelope("lw.obs.instant_eval.late_page_billed", AT),
+    version: "2026-10-30",
+    data: {
+      runId: RUN_ID,
+      page: 3,
+      inputTokens: 0,
+      requests: 4,
+      costNanoUsd: 5000,
+      routedInputTokens: 0,
+      ...data,
+    },
+  });
+
+const besideBilled = (besideId = "beside-1"): InstantEvalProcessingEvent =>
+  instantEvalSpendBesideBilledEventSchema.parse({
+    ...envelope("lw.obs.instant_eval.spend_beside_billed", AT),
+    version: "2026-12-26",
+    data: { runId: RUN_ID, besideId, costUsd: 0.00001, priceUsd: 0.000013 },
   });
 
 function fold(events: readonly InstantEvalProcessingEvent[]): InstantEvalRunProjectionState {
@@ -176,6 +208,14 @@ describe("given a run's event stream", () => {
     });
   });
 
+  describe("when a page has failed on its last attempt", () => {
+    it("leaves the status, error, cost and price to the finish it leads to", () => {
+      const running = fold([planned(1_000), page({ page: 1, rows: 500, hasNextPage: true })]);
+
+      expect(applyInstantEvalRunEvent(running, pageFailed())).toEqual(running);
+    });
+  });
+
   describe("when the run has finished", () => {
     /** @scenario "The cost and the price stay on the run's row" */
     it("reports the outcome, the spend and when it ended", () => {
@@ -233,5 +273,145 @@ describe("given a run's event stream", () => {
 
       expect(fold(events)).toEqual(fold(events));
     });
+  });
+});
+
+describe("given a routed run", () => {
+  /** @scenario "A routed judgement is priced from the summed cost of every call" */
+  it("carries the routed cost so far on the running row, for the page budget check", () => {
+    const state = fold([
+      requested(),
+      planned(1000),
+      page({ costNanoUsd: 1_500 }),
+      page({ costNanoUsd: 2_500 }),
+    ]);
+    expect(state.costUsd).toBe(0.000004);
+  });
+
+  /** @scenario "A page event without a routed cost still reads and prices from tokens" */
+  it("leaves an unrouted running row's cost at zero until it finishes", () => {
+    expect(fold([requested(), planned(1000), page({})]).costUsd).toBe(0);
+  });
+
+  /** @scenario "A page event without a routed cost still reads and prices from tokens" */
+  it("reads a replayed pre-router page with no routed cost as zero, never NaN", () => {
+    const { costNanoUsd: _dropped, ...preRouter } = page({ inputTokens: 500 }).data as Record<
+      string,
+      unknown
+    >;
+    // wrong-typed input: replay folds unparsed JSON, and a pre-router page has no routed cost.
+    const replayed = { ...page({}), data: preRouter } as unknown as InstantEvalProcessingEvent;
+
+    expect(fold([requested(), planned(1000), replayed]).costUsd).toBe(0);
+  });
+});
+
+describe("given a routed run that finished while a page was still judging", () => {
+  const finishedRun = finished({ outcome: "cancelled", costUsd: 0.000004, priceUsd: 0.0000052 });
+  const late = page({ page: 3, rows: 4, costNanoUsd: 5000 });
+  const bill = latePageBilled({ costUsd: 0.000005, priceUsd: 0.0000065 });
+
+  /** @scenario "A routed page that reports after its run finished is billed on its own" */
+  it("adds the late page's billed cost and price to the finished row, and nothing else does", () => {
+    const state = fold([requested(), planned(1000), finishedRun, late, bill]);
+
+    expect(state).toMatchObject({ status: "CANCELLED", costUsd: 0.000009, priceUsd: 0.0000117 });
+  });
+
+  /** @scenario "A routed page that reports after its run finished is billed on its own" */
+  it("keeps the row equal to the bill when the late page lands before the finish", () => {
+    const state = fold([requested(), planned(1000), late, finishedRun, bill]);
+
+    expect(state).toMatchObject({ costUsd: 0.000009, priceUsd: 0.0000117 });
+  });
+
+  /** @scenario "A routed page that reports after its run finished is billed on its own" */
+  it("leaves the finished row alone for a late page that was never billed", () => {
+    const state = fold([requested(), planned(1000), finishedRun, late]);
+
+    expect(state).toMatchObject({ costUsd: 0.000004, priceUsd: 0.0000052 });
+  });
+
+  /** @scenario "A held late page is billed even when its run's finish never lands" */
+  it("counts a held page billed without its finish once, on top of the running total", () => {
+    const earlier = page({ page: 2, rows: 4, costNanoUsd: 4000 });
+    const state = fold([requested(), planned(1000), earlier, late, bill]);
+
+    expect(state).toMatchObject({ status: "RUNNING", costUsd: 0.000009, priceUsd: 0.0000065 });
+  });
+
+  /** @scenario "A held late page is billed even when its run's finish never lands" */
+  it("keeps a held page billed without its finish when that finish lands after all", () => {
+    const earlier = page({ page: 2, rows: 4, costNanoUsd: 4000 });
+    const delayedFinish = finished({
+      outcome: "finished",
+      costNanoUsd: 4000,
+      costUsd: 0.000004,
+      priceUsd: 0.0000052,
+    });
+    const state = fold([requested(), planned(1000), earlier, late, bill, delayedFinish]);
+
+    expect(state).toMatchObject({ status: "FINISHED", costUsd: 0.000009, priceUsd: 0.0000117 });
+  });
+});
+
+describe("given a run with spend billed beside it", () => {
+  const judged = page({ rows: 4, costNanoUsd: 4_000 });
+  const finishedRun = finished({
+    outcome: "finished",
+    costNanoUsd: 4_000,
+    costUsd: 0.000004,
+    priceUsd: 0.0000052,
+  });
+  const failedRun = finished({
+    outcome: "failed",
+    errorCode: "instant_eval_classifier_unavailable",
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it("says what it was charged when its only page was billed and then failed", () => {
+    const state = fold([requested(), planned(10), besideBilled(), pageFailed(), failedRun]);
+
+    expect(state).toMatchObject({ status: "FAILED", costUsd: 0.00001, priceUsd: 0.000013 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it("says so on the running row too, before any finish", () => {
+    const state = fold([requested(), planned(10), judged, besideBilled()]);
+
+    expect(state).toMatchObject({ status: "RUNNING", costUsd: 0.000014, priceUsd: 0.000013 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it.each([
+    ["before the finish", [besideBilled(), finishedRun]],
+    ["after the finish", [finishedRun, besideBilled()]],
+  ])("adds it to the rows judged when it lands %s", (_when, ending) => {
+    const state = fold([requested(), planned(10), judged, ...ending]);
+
+    expect(state).toMatchObject({ status: "FINISHED", costUsd: 0.000014, priceUsd: 0.0000182 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it.each([
+    ["before the late page", ["beside", "late"]],
+    ["after the late page", ["late", "beside"]],
+  ])("counts a late page's cost once when it lands %s, both before the finish", (_when, order) => {
+    const late = page({ page: 3, rows: 4, costNanoUsd: 5000 });
+    const bill = latePageBilled({ costUsd: 0.000005, priceUsd: 0.0000065 });
+    const early = order.map((which) => (which === "late" ? late : besideBilled()));
+    const state = fold([requested(), planned(10), judged, ...early, finishedRun, bill]);
+
+    expect(state).toMatchObject({ costUsd: 0.000019, priceUsd: 0.0000247 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it("adds up with a second one and with a late page's bill", () => {
+    const late = page({ page: 3, rows: 4, costNanoUsd: 5000 });
+    const bill = latePageBilled({ costUsd: 0.000005, priceUsd: 0.0000065 });
+    const events = [judged, besideBilled(), finishedRun, late, bill, besideBilled("beside-2")];
+    const state = fold([requested(), planned(10), ...events]);
+
+    expect(state).toMatchObject({ costUsd: 0.000029, priceUsd: 0.0000377 });
   });
 });

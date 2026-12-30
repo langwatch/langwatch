@@ -7,6 +7,7 @@
 import {
   VoiceAgentNotFoundError,
   type CallRecord,
+  type RunReporter,
   type SimulationMessage,
   type SimulationService,
 } from "@langwatch/scenario-contract";
@@ -104,6 +105,7 @@ function createVoiceCallRunWriter(
     record,
     scenario,
     turnTraceIds,
+    reporter,
   }: {
     projectId: string;
     scenarioRunId: string;
@@ -115,6 +117,7 @@ function createVoiceCallRunWriter(
      *  from {@link recordVoiceCallTraces}. Set on the message and the run's
      *  trace list so the drawer probes the exchange's trace. */
     turnTraceIds: readonly string[];
+    reporter?: RunReporter;
   }): Promise<void> {
     // The row id is trusted only as far as the token that carried it; the row
     // itself must exist in this project before a run is written under it.
@@ -150,6 +153,7 @@ function createVoiceCallRunWriter(
       // exchange's trace), mirroring the SDK; the fold dedupes it.
       traceIds: [...turnTraceIds],
       occurredAt: record.endedAt,
+      ...(reporter ? { reportedBy: reporter } : {}),
     });
 
     // No results envelope: the verdict is not decided here. The run is

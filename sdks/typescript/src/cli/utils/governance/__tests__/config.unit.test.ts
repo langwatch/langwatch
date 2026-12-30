@@ -14,6 +14,7 @@ import {
   clearConfig,
   isLoggedIn,
   isCanonicalVkSecret,
+  configWriteProblem,
 } from "../config";
 
 const tmpFile = (): string => {
@@ -267,6 +268,20 @@ describe("governance config persistence", () => {
       expect(cfg.cli_api_key).toBe("sk-lw-lookup01_secret01");
       expect(cfg.cli_api_key_scope).toBeUndefined();
     });
+
+    it("drops an organization's project index holding entries lookups cannot read", () => {
+      write({
+        organizations: [
+          { id: "org_acme", projects: [null, { id: "proj_a", slug: "a", name: "A" }] },
+          { id: "org_globex", projects: [{ id: "proj_g", slug: "g", name: "G" }] },
+        ],
+      });
+
+      const cfg = loadConfig();
+
+      expect(cfg.organizations?.[0]?.projects).toBeUndefined();
+      expect(cfg.organizations?.[1]?.projects).toEqual([{ id: "proj_g", slug: "g", name: "G" }]);
+    });
   });
 
   it("env var override changes the path", () => {
@@ -315,5 +330,45 @@ describe("governance config persistence", () => {
     expect(fs.existsSync(p)).toBe(false);
     // Second call must not throw
     expect(() => clearConfig()).not.toThrow();
+  });
+});
+
+describe("configWriteProblem", () => {
+  let prev: string | undefined;
+  let root: string;
+
+  beforeEach(() => {
+    prev = process.env.LANGWATCH_CLI_CONFIG;
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "lw-cfg-probe-"));
+  });
+
+  afterEach(() => {
+    if (prev === undefined) delete process.env.LANGWATCH_CLI_CONFIG;
+    else process.env.LANGWATCH_CLI_CONFIG = prev;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  describe("when the config folder is missing", () => {
+    /** @scenario "The check writes and removes a probe beside the config" */
+    it.skipIf(process.platform === "win32")(
+      "creates it owner-only and leaves no probe behind",
+      () => {
+        const dir = path.join(root, "missing");
+        process.env.LANGWATCH_CLI_CONFIG = path.join(dir, "config.json");
+
+        expect(configWriteProblem()).toBeUndefined();
+        expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+        expect(fs.readdirSync(dir)).toEqual([]);
+      },
+    );
+  });
+
+  describe("when a file sits where the config folder belongs", () => {
+    it("names the reason the config cannot be saved", () => {
+      fs.writeFileSync(path.join(root, "blocked"), "");
+      process.env.LANGWATCH_CLI_CONFIG = path.join(root, "blocked", "config.json");
+
+      expect(configWriteProblem()).toMatch(/^E(EXIST|NOTDIR): /);
+    });
   });
 });

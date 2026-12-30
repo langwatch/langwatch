@@ -13,6 +13,7 @@ import (
 var LeanCheckoutWorkflows = []string{
 	".github/workflows/langwatch-app-ci.yml",
 	".github/workflows/e2e-ci.yml",
+	FormatWorkflow,
 	// migration-order earns its place by having been broken by the media: it
 	// runs under timeout-minutes: 5 and 9 of its last 34 runs were killed by
 	// that timeout mid-clone, at 297-298s in checkout against a 22.8s average
@@ -100,8 +101,8 @@ func LeanCheckout(repoRoot string) ([]string, error) {
 			continue
 		}
 
-		for _, step := range steps {
-			problems = append(problems, leanCheckoutStep(step)...)
+		for i := range steps {
+			problems = append(problems, leanCheckoutStep(steps[i])...)
 		}
 	}
 

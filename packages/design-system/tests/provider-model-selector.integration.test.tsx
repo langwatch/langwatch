@@ -110,11 +110,68 @@ describe("<ProviderModelSelector/>", () => {
     });
   });
 
+  describe("given options from several providers", () => {
+    const OPENAI: ModelPickerOption = { label: "gpt-6-luna", value: "openai/gpt-6-luna" };
+    const AZURE: ModelPickerOption = { label: "gpt-6-luna", value: "azure/gpt-6-luna" };
+
+    it("lists them as one flat list in the order given, with no provider heading", () => {
+      renderSelector({ options: [AZURE, CUSTOM, OPENAI] });
+
+      expect(listbox().querySelector('[data-part="item-group-label"]')).toBeNull();
+      const values = within(listbox())
+        .getAllByRole("option", { hidden: true })
+        .map((option) => option.getAttribute("data-value"));
+      expect(values).toEqual([AZURE.value, CUSTOM.value, OPENAI.value]);
+    });
+  });
+
+  describe("given a disabled option with a description", () => {
+    const LOCKED: ModelPickerOption = {
+      label: "Inception Mercury Decide",
+      value: "inception/decisions:mercury-decide",
+      subtitle: "Add an Inception key in Model Providers to use it.",
+      disabled: true,
+    };
+
+    it("shows its description and cannot be picked", async () => {
+      const onChange = vi.fn();
+      renderSelector({ options: [MINI, LOCKED], onChange });
+
+      const row = within(listbox()).getByText(LOCKED.label).closest('[role="option"]');
+      expect(row?.getAttribute("aria-disabled")).toBe("true");
+      expect(within(listbox()).queryByText(LOCKED.subtitle ?? "")).not.toBeNull();
+
+      await userEvent.setup().click(trigger());
+      await userEvent.setup().click(within(listbox()).getByText(LOCKED.label));
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given a saved model that is not among the options", () => {
     it("labels it through labelFor", () => {
       renderSelector({ options: [MINI], model: "gone/old-model", labelFor: () => "Old model" });
 
       expect(within(trigger()).queryByText("Old model")).not.toBeNull();
+    });
+  });
+
+  describe("given a placeholder and nothing picked", () => {
+    it("shows the placeholder in the trigger", () => {
+      renderSelector({ options: [MINI], placeholder: "Choose a model" });
+
+      expect(within(trigger()).queryByText("Choose a model")).not.toBeNull();
+    });
+  });
+
+  describe("given a footer", () => {
+    it("pins it inside the dropdown, under the rows", async () => {
+      renderSelector({ options: [MINI], footer: <a href="/settings">Configure</a> });
+
+      await userEvent.setup().click(trigger());
+
+      const footer = screen.getByTestId("provider-model-selector-footer");
+      expect(within(footer).getByRole("link", { name: "Configure" })).toBeTruthy();
+      expect(listbox().contains(footer)).toBe(true);
     });
   });
 
@@ -138,6 +195,54 @@ describe("<ProviderModelSelector/>", () => {
 
     it("exports a sentinel the parent can compare against", () => {
       expect(INHERIT_SENTINEL.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("given a search typed above a Not configured entry", () => {
+    const inheritOption = { label: "Not configured" };
+
+    /** @scenario Enter after a search picks the first match, not the entry that clears the field */
+    it("picks the first match on Enter, not the entry that clears the field", async () => {
+      const onChange = vi.fn();
+      renderSelector({ options: [CUSTOM, MINI], inheritOption, onChange });
+      const user = userEvent.setup();
+
+      await user.click(trigger());
+      await user.type(screen.getByPlaceholderText("Search models"), "mini");
+      await user.keyboard("{Enter}");
+
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith(MINI.value);
+    });
+
+    /** @scenario Enter after a search that only matches a "Coming soon" model picks nothing */
+    it("picks nothing on Enter when the only match cannot be picked yet", async () => {
+      const onChange = vi.fn();
+      const SOON: ModelPickerOption = {
+        label: "LangWatch Judge",
+        value: "langwatch/judge",
+        subtitle: "Coming soon",
+        disabled: true,
+      };
+      renderSelector({ options: [MINI, SOON], inheritOption, onChange });
+      const user = userEvent.setup();
+
+      await user.click(trigger());
+      await user.type(screen.getByPlaceholderText("Search models"), "judge");
+      await user.keyboard("{Enter}");
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    /** @scenario Enter after a search picks the first match, not the entry that clears the field */
+    it("leaves the Not configured entry highlighted while nothing has been typed", async () => {
+      renderSelector({ options: [CUSTOM, MINI], inheritOption });
+
+      await userEvent.setup().click(trigger());
+
+      expect(
+        screen.getByTestId("provider-model-selector-inherit").hasAttribute("data-highlighted"),
+      ).toBe(true);
     });
   });
 });

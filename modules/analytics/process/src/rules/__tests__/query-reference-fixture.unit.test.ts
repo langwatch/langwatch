@@ -30,6 +30,7 @@ const EVERYTHING: LangWatchQLProtections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
   canSeeCosts: true,
+  contentCategories: { tools: { canSee: true } },
 };
 
 const DATABASE = "analytics";
@@ -40,7 +41,6 @@ describe("the MCP server's committed reference fixture", () => {
     const reference = buildQueryReference({
       protections: EVERYTHING,
       lwqlEnabled: true,
-      database: DATABASE,
       schema: LangWatchQLSchemaService.create().describe({
         database: DATABASE,
         protections: EVERYTHING,

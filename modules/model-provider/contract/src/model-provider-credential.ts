@@ -6,14 +6,18 @@ export const PUBLIC_CREDENTIAL_FIELDS: ReadonlySet<string> = new Set([
   "AZURE_API_GATEWAY_BASE_URL",
   "AZURE_API_GATEWAY_VERSION",
   "AZURE_CONTENT_SAFETY_ENDPOINT",
+  "AZURE_DECISION_1_DEPLOYMENT",
   "AZURE_OPENAI_API_VERSION",
+  "AZURE_OPENAI_DECISIONS_DEPLOYMENT",
   "AZURE_OPENAI_ENDPOINT",
   "CUSTOM_BASE_URL",
+  "ELEVENLABS_BASE_URL",
   "GEMINI_LOCATION",
   "GEMINI_PROJECT",
   "GOOGLE_AGENT_PLATFORM_LOCATION",
   "GOOGLE_AGENT_PLATFORM_PROJECT",
   "MANAGED",
+  "MISTRAL_BASE_URL",
   "OPENAI_BASE_URL",
   "TWILIO_ACCOUNT_SID",
   "TWILIO_FROM_NUMBER",
@@ -23,6 +27,16 @@ export const PUBLIC_CREDENTIAL_FIELDS: ReadonlySet<string> = new Set([
 
 export function isSecretCredentialField(key: string): boolean {
   return !PUBLIC_CREDENTIAL_FIELDS.has(key);
+}
+
+/** The format of a Google Cloud location: us-central1, global, eu. */
+export function isGoogleLocation(value: string): boolean {
+  return /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value);
+}
+
+/** The format of a Google Cloud project id, domain-scoped ones included, or a project number. */
+export function isGoogleProject(value: string): boolean {
+  return /^[a-z0-9](?:[a-z0-9.:-]*[a-z0-9])?$/i.test(value);
 }
 
 /**
@@ -53,4 +67,38 @@ export function getSchemaShape(schema: unknown, depth = 0): Record<string, unkno
   const innerType: unknown = "innerType" in schema ? schema.innerType : undefined;
   if (typeof innerType === "function") return getSchemaShape(innerType.call(schema), depth + 1);
   return {};
+}
+
+/** The header an Azure API gateway reads its key from, as the settings drawer saves it. */
+const API_KEY_HEADER = "api-key";
+
+type SavedHeader = { key: string; value: string };
+
+function savedHeaders(extraHeaders: unknown): SavedHeader[] {
+  if (!Array.isArray(extraHeaders)) return [];
+  return (extraHeaders as unknown[]).filter(
+    (header): header is SavedHeader =>
+      typeof header === "object" &&
+      header !== null &&
+      typeof (header as { key?: unknown }).key === "string" &&
+      typeof (header as { value?: unknown }).value === "string",
+  );
+}
+
+const isApiKeyHeader = ({ key }: SavedHeader) => key.trim().toLowerCase() === API_KEY_HEADER;
+
+/** The headers a row sends: one `api-key` header in any letter case, the last one saved. */
+export function headersToSend(extraHeaders: unknown): Record<string, string> {
+  const headers = savedHeaders(extraHeaders);
+  const apiKey = headers.findLast(isApiKeyHeader);
+  return Object.fromEntries(
+    headers
+      .filter((header) => !isApiKeyHeader(header) || header === apiKey)
+      .map(({ key, value }) => [key, value]),
+  );
+}
+
+/** The value of the `api-key` header a row sends, trimmed; empty when it sends none. */
+export function apiKeyHeaderValue(extraHeaders: unknown): string {
+  return savedHeaders(extraHeaders).findLast(isApiKeyHeader)?.value.trim() ?? "";
 }

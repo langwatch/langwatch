@@ -24,17 +24,20 @@ const (
 	// or timed out. A spike here can also mean a misconfiguration on our
 	// side (e.g. a too-low gateway timeout), so it warrants a look.
 	faultProvider fault = "provider"
+	// faultCapacity: this service had no room for the run, which can be sent
+	// again. A steady rate means it needs more CPU or replicas.
+	faultCapacity fault = "capacity"
 	// faultPlatform: our bug (engine error, executor not wired).
 	faultPlatform fault = "platform"
 )
 
 // level maps fault attribution to log severity: customer→info,
-// provider→warn, platform→error.
+// provider and capacity→warn, platform→error.
 func (f fault) level() zapcore.Level {
 	switch f {
 	case faultCustomer:
 		return zapcore.InfoLevel
-	case faultProvider:
+	case faultProvider, faultCapacity:
 		return zapcore.WarnLevel
 	default:
 		return zapcore.ErrorLevel
@@ -54,8 +57,10 @@ func classifyNodeFault(ne *NodeError) fault {
 	switch ne.Type {
 	case "invalid_dataset", "invalid_workflow", "unsupported_node_kind",
 		"code_runner_error", "code_block_timeout", "ssrf_blocked",
-		"http_error", "upstream_http_error", "context_canceled":
+		"http_error", "upstream_http_error", "jsonpath_no_match", "context_canceled":
 		return faultCustomer
+	case "code_runner_busy":
+		return faultCapacity
 	case "llm_error", "evaluator_error", "agent_workflow_error", "custom_workflow_error":
 		// LLM-dependent blocks without a status failed on the way to or at
 		// the provider (transport error, timeout, malformed response).
@@ -70,7 +75,8 @@ func classifyNodeFault(ne *NodeError) fault {
 // the stable message CloudWatch metric filters key on. The ctx logger
 // already carries project_id, trace_id and origin (workflow, evaluation,
 // playground, scenario) from the request boundary, so failures are
-// attributable per customer and per surface.
+// attributable per customer and per surface. The node error keeps the whole
+// text for the author; the line holds none of it: see pkg/logsafe.
 func logNodeFailure(ctx context.Context, node *dsl.Node, ne *NodeError) {
 	f := classifyNodeFault(ne)
 	fields := []zap.Field{
@@ -78,10 +84,14 @@ func logNodeFailure(ctx context.Context, node *dsl.Node, ne *NodeError) {
 		zap.String("node_id", ne.NodeID),
 		zap.String("node_type", string(node.Type)),
 		zap.String("error_type", ne.Type),
-		zap.String("message", ne.Message),
+		zap.Int("message_length", len(ne.Message)),
+	}
+	if ne.cause != "" {
+		fields = append(fields, zap.String("cause", ne.cause))
 	}
 	if ne.Status > 0 {
 		fields = append(fields, zap.Int("upstream_status", ne.Status))
 	}
+	fields = append(fields, ne.refusal.LogFields()...)
 	clog.Get(ctx).Log(f.level(), "workflow_node_failed", fields...)
 }

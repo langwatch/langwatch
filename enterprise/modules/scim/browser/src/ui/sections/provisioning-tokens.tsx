@@ -1,5 +1,4 @@
-import { Link } from "@langwatch/browser-host/link";
-import { UpgradeRequired } from "@langwatch/design-system/access-state";
+import { EnterpriseLock } from "@langwatch/browser-host/enterprise-lock";
 import { Banner } from "@langwatch/design-system/banner";
 import { Dialog } from "@langwatch/design-system/dialog";
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
@@ -39,7 +38,7 @@ const HELD_REASON = {
   choose: "Choose which connection this token provisions for.",
   none: "Finish setting up a single sign-on connection first.",
 } as const;
-const SCIM_DOCS_URL = "https://docs.langwatch.ai/platform/scim";
+const SCIM_DOCS_URL = "https://langwatch.ai/docs/platform/scim";
 
 export function ProvisioningTokens({
   organizationId,
@@ -49,6 +48,7 @@ export function ProvisioningTokens({
   mayManage: boolean;
 }) {
   const tokens = useScimTokens({ organizationId });
+  const mayActivateLicense = useScimHost().hasPermission("organization:manage");
   const { list, connections, labelFor, setTokenToRevoke, onGenerateOpen } = tokens;
 
   return (
@@ -74,14 +74,11 @@ export function ProvisioningTokens({
 
       {(list.isError || connections.isError) &&
         isEnterpriseGateError(list.error ?? connections.error) && (
-          <UpgradeRequired
+          <EnterpriseLock
             feature="Directory sync"
+            description="Sync people and groups from your identity provider, so joiners and leavers are handled for you."
+            canManage={mayActivateLicense}
             data-testid="scim-enterprise-gate"
-            actions={
-              <Button asChild colorPalette="orange" size="sm">
-                <Link href="/settings/plans">Compare plans</Link>
-              </Button>
-            }
           />
         )}
       {(list.isError || connections.isError) &&

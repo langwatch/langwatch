@@ -92,7 +92,7 @@ func TestCodexStream_ProxiesSSEAndParsesUsage(t *testing.T) {
 			"event: response.output_text.delta\n"+
 				`data: {"type":"response.output_text.delta","delta":"hi"}`+"\n\n"+
 				"event: response.completed\n"+
-				`data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":5,"input_tokens_details":{"cached_tokens":8}}}}`+"\n\n")
+				`data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":5,"input_tokens_details":{"cached_tokens":8,"cache_write_tokens":3}}}}`+"\n\n")
 	}))
 	defer backend.Close()
 
@@ -127,6 +127,9 @@ func TestCodexStream_ProxiesSSEAndParsesUsage(t *testing.T) {
 	// The Responses-style cached prefix count must survive: input_tokens is
 	// the full prompt total, the cached share rides separately so the trace
 	// can report fresh vs cached and the cost can price the cache read.
+	if usage.CacheCreationTokens != 3 {
+		t.Errorf("cache writes not captured: %+v", usage)
+	}
 	if usage.CacheReadTokens != 8 {
 		t.Errorf("cached tokens not parsed: %+v", usage)
 	}

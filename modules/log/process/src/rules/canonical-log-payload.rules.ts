@@ -98,8 +98,11 @@ export function canonicalPayloadParts(args: {
   const attributes = canonicalAttributes(log.attributes);
   const flatAttributes = normalizeOtlpAttributeMap(log.attributes);
   const flatResourceAttributes = normalizeOtlpAttributeMap(resource.attributes);
+  // An exporter that writes every proto3 default sends an empty name beside the attribute.
   const eventName =
-    typeof log.eventName === "string" ? log.eventName : (flatAttributes["event.name"] ?? "");
+    typeof log.eventName === "string" && log.eventName !== ""
+      ? log.eventName
+      : (flatAttributes["event.name"] ?? "");
   const wireTraceId = normalizeId(log.traceId);
   const wireSpanId = normalizeId(log.spanId);
   const correlation = synthesizeCorrelation({
@@ -173,4 +176,28 @@ export function canonicalPayloadParts(args: {
     severityNumber,
     canonicalBody,
   };
+}
+
+/**
+ * The key a log record is redacted under, which the PII redaction model's priced request id is
+ * derived from: the time it is stored under (ADR-201). A record whose time cannot be read is
+ * rejected when it is built.
+ */
+export function logRedactionRecordKey({
+  log,
+  acceptedAt,
+}: {
+  log: UnknownRecord;
+  acceptedAt: number;
+}): string {
+  try {
+    const timestamp = effectiveTimestamp({
+      timeUnixNano: optionalTimestamp(log.timeUnixNano, "timeUnixNano"),
+      observedTimeUnixNano: optionalTimestamp(log.observedTimeUnixNano, "observedTimeUnixNano"),
+      acceptedAt,
+    });
+    return `log:${timestamp}`;
+  } catch {
+    return "log:unreadable-time";
+  }
 }

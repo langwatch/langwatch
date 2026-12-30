@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({}) } },
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     annotation: { getPendingItemsCount: { useQuery: () => ({ data: { count: 0 } }) } },
   },
 }));

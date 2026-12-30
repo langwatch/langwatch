@@ -1,3 +1,4 @@
+import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import {
   type AppendStore,
   type FoldProjectionStore,
@@ -21,6 +22,8 @@ const EXPERIMENT_RUN_FOLD_CACHE_KEY_PREFIX = "experiment_runs";
 
 type ClickHouseExperimentRunProcessingAdapterOptions = {
   resolveClient: ExperimentEventingClickHouseResolver;
+  /** The routed client a GDPR erase deletes the run row through (ADR-217). */
+  erasureClient?: ClickHouseQueryClient;
   /** The fallback for rows whose tenant declares no retention override. */
   defaultRetentionDays: () => number;
   /**
@@ -53,6 +56,7 @@ export class RedisExperimentRunProcessingRepository {
         repository: ClickHouseExperimentRunStateRepository.create({
           clickhouse: this.clickHouse(),
           defaultRetentionDays: this.options.defaultRetentionDays,
+          erasureClient: this.options.erasureClient,
         }),
       }),
       this.options.redis,

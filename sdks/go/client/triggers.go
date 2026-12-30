@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
 	"github.com/langwatch/langwatch/sdks/go/client/internal/openapi"
 )
@@ -40,6 +42,15 @@ type Trigger struct {
 	Filters map[string]any `json:"filters"`
 	// FilterQuery is the trace query, when set; it supersedes Filters.
 	FilterQuery *string `json:"filterQuery"`
+	// Query is the LangWatchQL statement the trigger matches by, when set.
+	Query *string `json:"query"`
+	// MonitorID is the online evaluation the trigger follows up on, when set.
+	MonitorID *string `json:"monitorId"`
+	// ValueAlert is the rule an alert on a query's value fires by; nil for anything else.
+	ValueAlert map[string]any `json:"valueAlert"`
+	// PausedWithEvaluation is true while the online evaluation it follows up on is
+	// paused; the trigger sends nothing then, even when Active is true.
+	PausedWithEvaluation bool `json:"pausedWithEvaluation"`
 	// Message is an optional custom message.
 	Message *string `json:"message"`
 	// PlatformURL deep-links to the trigger in the LangWatch UI.
@@ -62,13 +73,17 @@ type GraphAlert struct {
 // Action and ActionParams are required. Slack delivers through a connection:
 // set "slackIntegrationId" (plus "slackChannelId" for a bot connection) in
 // ActionParams. Set CustomGraphID, GraphAlert and AlertType for a graph alert,
-// or Report for a scheduled report.
+// or Report for a scheduled report. Set Query to match by a LangWatchQL
+// statement, which an "ADD_LABEL" trigger requires.
 type CreateTriggerParams struct {
 	Name          string         `json:"name"`
 	Action        string         `json:"action"`
 	ActionParams  map[string]any `json:"actionParams"`
 	Filters       map[string]any `json:"filters,omitempty"`
 	FilterQuery   string         `json:"filterQuery,omitempty"`
+	Query         string         `json:"query,omitempty"`
+	MonitorID     string         `json:"monitorId,omitempty"`
+	ValueAlert    map[string]any `json:"valueAlert,omitempty"`
 	Message       string         `json:"message,omitempty"`
 	AlertType     string         `json:"alertType,omitempty"`
 	CustomGraphID string         `json:"customGraphId,omitempty"`
@@ -84,12 +99,18 @@ type CreateTriggerParams struct {
 // the fields set are sent; the rest keep their stored values. Credentials in
 // ActionParams read back as "[redacted]": send that placeholder to keep them.
 type UpdateTriggerParams struct {
-	Name                *string        `json:"name,omitempty"`
-	Active              *bool          `json:"active,omitempty"`
-	Action              string         `json:"action,omitempty"`
-	ActionParams        map[string]any `json:"actionParams,omitempty"`
-	Filters             map[string]any `json:"filters,omitempty"`
-	FilterQuery         *string        `json:"filterQuery,omitempty"`
+	Name         *string        `json:"name,omitempty"`
+	Active       *bool          `json:"active,omitempty"`
+	Action       string         `json:"action,omitempty"`
+	ActionParams map[string]any `json:"actionParams,omitempty"`
+	Filters      map[string]any `json:"filters,omitempty"`
+	FilterQuery  *string        `json:"filterQuery,omitempty"`
+	Query        *string        `json:"query,omitempty"`
+	MonitorID    *string        `json:"monitorId,omitempty"`
+	// ClearMonitorID sends "monitorId": null, which unlinks the follow-up and keeps
+	// the query. It cannot be set together with MonitorID.
+	ClearMonitorID      bool           `json:"-"`
+	ValueAlert          map[string]any `json:"valueAlert,omitempty"`
 	Message             *string        `json:"message,omitempty"`
 	AlertType           *string        `json:"alertType,omitempty"`
 	GraphAlert          *GraphAlert    `json:"graphAlert,omitempty"`
@@ -97,6 +118,21 @@ type UpdateTriggerParams struct {
 	Templates           map[string]any `json:"templates,omitempty"`
 	NotificationCadence string         `json:"notificationCadence,omitempty"`
 	TraceDebounceMs     *int           `json:"traceDebounceMs,omitempty"`
+}
+
+// MarshalJSON writes the set fields, and "monitorId": null when ClearMonitorID is set.
+func (p UpdateTriggerParams) MarshalJSON() ([]byte, error) {
+	type fields UpdateTriggerParams
+	if !p.ClearMonitorID {
+		return json.Marshal(fields(p))
+	}
+	if p.MonitorID != nil {
+		return nil, errors.New("langwatch: UpdateTriggerParams sets both MonitorID and ClearMonitorID")
+	}
+	return json.Marshal(struct {
+		fields
+		MonitorID *string `json:"monitorId"`
+	}{fields: fields(p)})
 }
 
 // List returns every trigger in the project.

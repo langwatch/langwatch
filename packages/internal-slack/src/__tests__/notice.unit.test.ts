@@ -2,7 +2,16 @@ import type { KnownBlock } from "@slack/types";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { NOTICE_TONES, bold, code, composeMessage, defineNotice, moment } from "../notice.ts";
+import {
+  NOTICE_COLOURS,
+  NOTICE_TONES,
+  bold,
+  code,
+  composeMessage,
+  defineNotice,
+  moment,
+  toWebhookBody,
+} from "../notice.ts";
 
 const origin = { environment: "app.langwatch.ai", sentAt: 1_790_000_000_000 };
 
@@ -226,5 +235,30 @@ describe("given a card whose title runs past the card's limit", () => {
     expect(card.title?.text).toMatch(/^👋 (&amp;)+…$/);
     expect(card.title?.text.length).toBeLessThanOrEqual(150);
     expect(card.subtitle?.text).toBe("…");
+  });
+});
+
+describe("toWebhookBody()", () => {
+  const layout = { tone: "warning", title: "Under review", fields: [] } as const;
+
+  it("posts an uncoloured notice as its blocks", () => {
+    const message = composeMessage({ noticeId: "example", layout, origin });
+
+    expect(toWebhookBody(message)).toEqual({ text: message.text, blocks: message.blocks });
+  });
+
+  /** @scenario "Words are printed once" */
+  it("posts a coloured notice as one attachment with no top-level text beside its bar", () => {
+    const message = composeMessage({
+      noticeId: "example",
+      layout: { ...layout, colour: "amber" },
+      origin,
+    });
+
+    expect(message.colour).toBe(NOTICE_COLOURS.amber);
+    expect(toWebhookBody(message)).toEqual({
+      text: "",
+      attachments: [{ color: "#ECB22E", blocks: message.blocks, fallback: message.text }],
+    });
   });
 });

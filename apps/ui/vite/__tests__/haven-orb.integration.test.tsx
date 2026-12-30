@@ -264,12 +264,13 @@ describe("haven dev orb", () => {
   });
 
   describe("given Langy's launcher", () => {
-    const launcher = ({ left, top }: { left: number; top: number }) => {
+    const launcher = ({ left, top, width = 46 }: { left: number; top: number; width?: number }) => {
       document.body.innerHTML = `<button data-langy-orb></button>`;
       const element = document.querySelector<HTMLElement>("[data-langy-orb]");
       if (!element) throw new Error("the fixture has no launcher");
       for (const [key, value] of Object.entries({
-        offsetWidth: 46,
+        offsetWidth: width,
+        offsetHeight: 46,
         offsetLeft: left,
         offsetTop: top,
       }))
@@ -289,6 +290,18 @@ describe("haven dev orb", () => {
     it("mirrors to the right of the rim while the launcher dodges to the left", () => {
       launcher({ left: 20, top: window.innerHeight - 66 });
       expect(readDock({ host: window })).toMatchObject({ left: 43 + 26, mirrored: true });
+    });
+
+    /** @scenario "the orb docks to Langy's launcher" */
+    it("rides the pill's round end that faces the page", () => {
+      launcher({ left: window.innerWidth - 150, top: window.innerHeight - 66, width: 130 });
+      expect(readDock({ host: window })).toMatchObject({
+        left: window.innerWidth - 127 - 26,
+        top: window.innerHeight - 43 - 26,
+        mirrored: false,
+      });
+      launcher({ left: 20, top: window.innerHeight - 66, width: 130 });
+      expect(readDock({ host: window })).toMatchObject({ left: 127 + 26, mirrored: true });
     });
   });
 

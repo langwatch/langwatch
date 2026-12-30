@@ -21,7 +21,13 @@ import {
 type Scope = { source: ts.SourceFile; reading: Reading };
 
 export type SchemaRef = { role: string; name: string; inline: boolean; at: At };
-export type Gate = { kind: string; detail: string; resolved: boolean };
+export type FieldPermission = { field: string; permission: string };
+export type Gate = {
+  kind: string;
+  detail: string;
+  resolved: boolean;
+  whenPresent?: FieldPermission[];
+};
 export type Entitlement = { entitlement: string; feature: string };
 
 export type RestRoute = {
@@ -44,6 +50,8 @@ export type RestFamily = {
   name: string;
   namespace: Scalar;
   version: Scalar;
+  /** Set by `.withSupersededAt`: the family answers only its own dates, no latest or bare path. */
+  supersededAt: Scalar | null;
   addressing: string;
   v1Twin: boolean;
   generation: string;
@@ -276,8 +284,9 @@ function gateOf({ link, ...scope }: Scope & { link: Link }): Gate {
     ? foldList({ expression: value, ...scope })
     : [scalar({ expression: value, ...scope })];
   const resolved = permissions.every((item) => item.resolved);
+  // A named array is asked whole (AND); "any of" is the object form, `kind: "permission-any"`.
   const detail = resolved
-    ? permissions.map((item) => item.value).join(" or ")
+    ? permissions.map((item) => item.value).join(" and ")
     : textOf({ node: value, source: scope.source });
   const target = second ? propertyString({ expression: second, name: "at", ...scope }) : "";
 
@@ -344,6 +353,8 @@ function familyLink({ family, link, ...scope }: Scope & { family: RestFamily; li
   const [first, options] = link.args;
   if (link.name === "withNamespace") family.namespace = scalar({ expression: first, ...scope });
   if (link.name === "withVersion") family.version = scalar({ expression: first, ...scope });
+  if (link.name === "withSupersededAt")
+    family.supersededAt = scalar({ expression: first, ...scope });
   if (link.name === "withCredential") family.credential = stringOf({ expression: first, ...scope });
   if (link.name === "withDeprecated") family.deprecated = true;
   if (link.name !== "withAddressing") return;
@@ -360,6 +371,17 @@ function routeLink({ route, link, ...scope }: Scope & { route: RestRoute; link: 
   if (role && first) route.schemas.push(schemaRef({ role, expression: first, ...scope }));
   if (link.name === "withPermission" || link.name === "withAccess")
     route.gate = gateOf({ link, ...scope });
+  if (link.name === "withPermissionWhenPresent" && first)
+    route.gate = {
+      ...route.gate,
+      whenPresent: [
+        ...(route.gate.whenPresent ?? []),
+        {
+          field: propertyString({ expression: first, name: "field", ...scope }),
+          permission: propertyString({ expression: first, name: "permission", ...scope }),
+        },
+      ],
+    };
   if (link.name === "withEntitlement") route.entitlement = entitlementOf({ link, ...scope });
   if (link.name === "withDocs") docsInto({ route, link, ...scope });
   if (link.name === "withVersion") route.version = stringOf({ expression: first, ...scope });
@@ -378,6 +400,7 @@ function readRest({ root, ...scope }: Scope & { root: ts.CallExpression }): Rest
     name: holderName(root),
     namespace: empty,
     version: empty,
+    supersededAt: null,
     addressing: "dated",
     v1Twin: true,
     generation: "v1",

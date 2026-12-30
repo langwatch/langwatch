@@ -65,6 +65,45 @@ Feature: The client address comes only from hops the operator declared
       When the API process reads its configuration
       Then it refuses to start with a configuration error naming the entry
 
+  Rule: Cloudflare's country is read under the same trust as its address
+
+    A page that shows a person where a request came from names the country
+    only when the address beside it is Cloudflare's own. A caller reaching
+    the origin directly cannot pick the country it is shown with.
+
+    @unit
+    Scenario: A trusted Cloudflare peer names the caller's country
+      Given the trusted proxy addresses are the Cloudflare ranges
+      And TRUST_CLOUDFLARE_CLIENT_IP is on
+      When a request arrives from a Cloudflare edge address carrying CF-Connecting-IP and CF-IPCountry "NL"
+      Then the resolved country is "NL"
+
+    @unit
+    Scenario: A forged CF-IPCountry from outside the trusted set is ignored
+      Given the trusted proxy addresses are the Cloudflare ranges
+      And TRUST_CLOUDFLARE_CLIENT_IP is on
+      When a request arrives from an address outside the trusted set carrying CF-Connecting-IP and CF-IPCountry
+      Then no country is resolved
+
+    @unit
+    Scenario: CF-IPCountry without a believed CF-Connecting-IP is ignored
+      Given the trusted proxy addresses are the Cloudflare ranges
+      When a trusted peer sends CF-IPCountry with the flag off, or with no usable CF-Connecting-IP
+      Then no country is resolved
+
+    @unit
+    Scenario: A CF-IPCountry that is not a two-character code is ignored
+      Given the trusted proxy addresses are the Cloudflare ranges
+      And TRUST_CLOUDFLARE_CLIENT_IP is on
+      When a Cloudflare edge sends CF-IPCountry holding a word or markup
+      Then no country is resolved
+
+    @unit
+    Scenario: A rebuilt request keeps the caller's resolved country
+      Given a request whose caller's country was resolved
+      When the request is rebuilt with a buffered body or a rewritten path
+      Then the rebuilt request carries the same country
+
   Rule: with no trusted set, the socket is the client and no header is read
 
     @unit
@@ -78,6 +117,51 @@ Feature: The client address comes only from hops the operator declared
       Given the request's socket address is a configured trusted proxy
       When the request carries X-Real-IP and True-Client-IP but no X-Forwarded-For
       Then the resolved client address is the socket address
+
+  Rule: a process's own thread on the public port is never the peer
+
+    A process may answer its liveness probe from a thread that owns the public
+    port and passes every other request to the main listener over loopback. The
+    peer every rule here reads is whoever dialled that thread. The npx launcher's
+    boot door is another process, so behind it the peer is still loopback.
+
+    @unit
+    Scenario: The address survives the thread that owns the public port
+      Given the liveness thread owns the public port
+      When a trusted proxy sends a request carrying CF-Connecting-IP
+      Then the resolved client address is the address CF-Connecting-IP names
+
+    @unit
+    Scenario: The thread's own address lends no trust to the caller behind it
+      Given the liveness thread owns the public port
+      And the trusted proxy addresses include loopback
+      When a request arrives from an address outside the trusted set carrying CF-Connecting-IP
+      Then the resolved client address is the socket address of that caller
+
+    @unit
+    Scenario: A caller cannot name its own peer to the listener behind the thread
+      Given the liveness thread owns the public port
+      When a caller sends the header the thread hands the peer over in
+      Then the header is dropped
+      And the resolved client address is the socket address of that caller
+
+    @unit
+    Scenario: An upgraded connection keeps its caller's address too
+      Given the liveness thread owns the public port
+      When a caller upgrades to a WebSocket
+      Then the upgrade router reads the caller's address, not the thread's
+
+    @unit
+    Scenario: A request the thread accepts is not refused for the room the address takes
+      Given the liveness thread owns the public port
+      When a caller's headers come close to the size limit
+      Then the main listener serves the request
+
+    @unit
+    Scenario: The secret the thread proves itself with stays out of the log
+      Given a request carrying the header the thread hands the peer over in
+      When the main listener cannot parse it and logs its first lines
+      Then the header is named without its value
 
   Rule: the trusted set accepts IPv6 ranges
 

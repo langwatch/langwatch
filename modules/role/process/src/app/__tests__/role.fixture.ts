@@ -17,6 +17,7 @@ export function testPlan(overrides: Partial<Plan> = {}): Plan {
     free: false,
     maxMembers: 1,
     maxMembersLite: 1,
+    maxMembersDeveloper: 0,
     maxMessagesPerMonth: 1,
     canPublish: true,
     prices: { USD: 0, EUR: 0 },
@@ -74,7 +75,7 @@ export function createRoleTestApp(
       // A caller holds every permission unless a test says otherwise (the escalation rule).
       permissions: createApiFixture<AuthzApi>(
         {
-          findPermissionsBeyondCaller: async () => [],
+          findPermissionsBeyondGiver: async () => [],
           getScope: async ({ teamId }) => testTeamScope({ id: teamId }),
           ...input.permissions,
         },

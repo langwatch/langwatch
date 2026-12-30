@@ -29,6 +29,7 @@ import {
   RUN_NOTE_EXPR,
   TABLE_NAME,
 } from "./simulation-clickhouse.repository.ts";
+import { withoutRemovedRunsSql } from "./simulation-removed-traces.mapper.ts";
 import { mapStatus } from "./simulation-run.mapper.ts";
 
 /** How many scenarios that ran from code the filter lists at most. */
@@ -434,9 +435,9 @@ export class ResultAtomsClickHouseRepository extends ResultAtomsRepository {
   }
 
   /**
-   * The scope every atom read runs over (latest version per run in window,
-   * archived excluded) — written once so the overview and atom list can't
-   * scan different row sets.
+   * The scope every atom read runs over (latest version per run in window, archived runs and
+   * runs of removed traces excluded), written once so the overview and atom list can't scan
+   * different row sets.
    */
   static atomScopeSql(filters: AtomFilterSql): string {
     const dedupFilters = `TenantId = {tenantId:String} ${filters.stableClause} ${filters.dedupWindowClause}`;
@@ -445,6 +446,7 @@ export class ResultAtomsClickHouseRepository extends ResultAtomsRepository {
      ${filters.stableClause}
      ${filters.volatileClause}
      AND ArchivedAt IS NULL
+     ${withoutRemovedRunsSql()}
      AND (TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, UpdatedAt) IN (
        SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
        FROM ${TABLE_NAME}

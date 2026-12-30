@@ -118,4 +118,55 @@ describe("the spend-event reads across tenants", () => {
       "proj-b",
     ]);
   });
+
+  describe("when an organization has 234 projects", () => {
+    const tenantIds = Array.from({ length: 234 }, (_, index) => `proj-${index}`);
+
+    /** Answers each project's one row after a moment, and counts the statements running at once. */
+    function countingRepository() {
+      const load = { running: 0, peak: 0 };
+      const repository = ClickHouseGatewaySpendEventsRepository.create(async (tenantId) => ({
+        async query() {
+          load.running += 1;
+          load.peak = Math.max(load.peak, load.running);
+          await new Promise((resolve) => setImmediate(resolve));
+          load.running -= 1;
+          const atMs = Number(tenantId.replace("proj-", ""));
+          const rows = [spendRow({ tenant: tenantId, id: `req-${tenantId}`, atMs })];
+          return { json: async <T>() => rows as T[] };
+        },
+        insert: async () => undefined,
+      }));
+      return { repository, load };
+    }
+
+    /** @scenario "Spend events of many projects are read a few projects at a time" */
+    it("pages four projects at once at most, and merges all of them", async () => {
+      const { repository, load } = countingRepository();
+
+      const page = await repository.readSpendEventsAcrossTenants({
+        tenantIds,
+        statuses: ["confirmed"],
+        limit: 500,
+      });
+
+      expect(page.rows).toHaveLength(234);
+      expect(page.rows[0]?.tenantId).toBe("proj-233");
+      expect(load.peak).toBe(4);
+    });
+
+    /** @scenario "Spend events of many projects are read a few projects at a time" */
+    it("looks one event up in four projects at once at most", async () => {
+      const { repository, load } = countingRepository();
+
+      const found = await repository.findSpendEventAcrossTenants({
+        tenantIds,
+        gatewayRequestId: "req-proj-0",
+        statuses: ["confirmed"],
+      });
+
+      expect(found?.tenantId).toBe("proj-0");
+      expect(load.peak).toBe(4);
+    });
+  });
 });

@@ -37,7 +37,7 @@ const countOf = (text: string, needle: string) => text.split(needle).length - 1;
 
 describe("coding-agent lookups by id with the id index", () => {
   describe("given a session looked up by its id alone", () => {
-    it("bounds the outer scan and the dedup subquery to the index range, a day each side", async () => {
+    it("bounds the outer scan, the dedup and the session start to the index range, a day each side", async () => {
       const endpoint = await endpointWith({ n: 2 });
       endpoint.queryRows.push([]);
       const repository = CodingAgentSessionClickHouseRepository.create({
@@ -51,7 +51,7 @@ describe("coding-agent lookups by id with the id index", () => {
 
       const [read] = sourceReads(endpoint);
       expect(read?.body).toContain("StartedAt >= fromUnixTimestamp64Milli");
-      expect(countOf(read?.body ?? "", "StartedAt >=")).toBe(2);
+      expect(countOf(read?.body ?? "", "StartedAt >=")).toBe(3);
       expect(paramOf(read!, "idBound_fromMs")).toBe(String(FROM_MS - DAY_MS));
       expect(paramOf(read!, "idBound_toMs")).toBe(String(TO_MS + DAY_MS));
     });
@@ -95,7 +95,7 @@ describe("coding-agent lookups by id with the id index", () => {
   });
 
   describe("given a session looked up with the caller's own time", () => {
-    it("keeps the caller's window on the outer scan and leaves the dedup unbounded", async () => {
+    it("keeps the caller's window on the outer scan and the dedup unbounded while the index is not ready", async () => {
       const endpoint = await TestClickHouseEndpoint.create();
       endpoints.push(endpoint);
       endpoint.queryRows.push([]);

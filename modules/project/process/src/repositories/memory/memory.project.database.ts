@@ -2,6 +2,8 @@ import type { OnboardingVariant } from "@langwatch/onboarding-contract";
 import type { Project, Team } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { LegacyApiKeyRefusal } from "../project.repository.ts";
+
 /**
  * The organization columns the project reads reach through a team: the two
  * effective toggles and the admin the first-trace milestone is told about.
@@ -27,6 +29,10 @@ export class MemoryProjectDatabase {
   readonly #projects = new Map<string, Project>();
   readonly #teams = new Map<string, Team>();
   readonly #organizations = new Map<string, MemoryOrganizationRow>();
+  readonly #legacyKeyUses = new Map<string, Instant>();
+  readonly #legacyKeyRefusals = new Map<string, LegacyApiKeyRefusal>();
+  /** `Project.apiKeyHash`: not part of the project value, as on Postgres. */
+  readonly #legacyKeyHashes = new Map<string, string>();
 
   private constructor() {}
 
@@ -82,5 +88,32 @@ export class MemoryProjectDatabase {
   /** Whether a project's team sits in the named organization. */
   isInOrganization(project: Project, organizationId: string): boolean {
     return this.#teams.get(project.teamId)?.organizationId === organizationId;
+  }
+
+  /** When the project's legacy key last authenticated (`Project.legacyApiKeyLastUsedAt`). */
+  findLegacyKeyUse(projectId: string): Instant | undefined {
+    return this.#legacyKeyUses.get(projectId);
+  }
+
+  findLegacyKeyHash(projectId: string): string | undefined {
+    return this.#legacyKeyHashes.get(projectId);
+  }
+
+  putLegacyKeyHash(projectId: string, hash: string | null): void {
+    if (hash === null) this.#legacyKeyHashes.delete(projectId);
+    else this.#legacyKeyHashes.set(projectId, hash);
+  }
+
+  putLegacyKeyUse(projectId: string, at: Instant): void {
+    this.#legacyKeyUses.set(projectId, at);
+  }
+
+  /** `Project.legacyApiKeyRefusedAt` and `legacyApiKeyNoticeClosedAt`, both unset by default. */
+  findLegacyKeyRefusal(projectId: string): LegacyApiKeyRefusal {
+    return this.#legacyKeyRefusals.get(projectId) ?? { refusedAt: null, noticeClosedAt: null };
+  }
+
+  putLegacyKeyRefusal(projectId: string, refusal: LegacyApiKeyRefusal): void {
+    this.#legacyKeyRefusals.set(projectId, refusal);
   }
 }

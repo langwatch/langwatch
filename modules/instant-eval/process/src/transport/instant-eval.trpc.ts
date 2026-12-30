@@ -56,6 +56,7 @@ export const instantEvalTrpcTransport: TrpcRouterDeclaration<
   .handle(({ app, input, actor }) => app.estimateExplorerRun({ request: input, userId: actor.id }))
 
   .procedure("start")
+  .spends()
   .withPermission("analytics:manage")
   .handle(({ app, input, actor }) => app.startExplorerRun({ request: input, userId: actor.id }))
 
@@ -81,6 +82,13 @@ export const instantEvalTrpcTransport: TrpcRouterDeclaration<
     app.instantEvals().getOptInAccess({ projectId: input.projectId, userId: actor.id }),
   )
 
+  .procedure("freeAllowance")
+  // Project members already read the figure from the estimate.
+  .withPermission("organization:view")
+  .handle(({ app, input }) =>
+    app.instantEvals().getFreeAllowance({ organizationId: input.organizationId }),
+  )
+
   .procedure("enable")
   // Main's row names the organization whose consent this is, not the project.
   .withAudit({ target: "organization", via: "projectId" })
@@ -90,6 +98,7 @@ export const instantEvalTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("classifySearch")
+  .spends()
   .withPermission("analytics:view")
   .handle(({ app, input, actor }) => app.classifySearch({ ...input, actor }))
   .build();

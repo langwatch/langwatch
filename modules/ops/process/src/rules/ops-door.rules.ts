@@ -1,3 +1,4 @@
+import { callerAddressBucket } from "@langwatch/api/rest";
 import type { OpsDoorAnswer, OpsDoorStatus, OpsExplainAnswer } from "@langwatch/ops-contract";
 
 const DOOR_STATUSES: readonly OpsDoorStatus[] = [
@@ -6,10 +7,10 @@ const DOOR_STATUSES: readonly OpsDoorStatus[] = [
 
 /**
  * Rate-limit bucket for the caller: the address the door resolved, never a forwarding header.
- * An unresolved caller shares the one unknown bucket.
+ * An IPv6 caller counts by its /64; an unresolved caller shares the one unknown bucket.
  */
 export function toCallerKey(callerAddress: string | null): string {
-  return `ip:${callerAddress ?? "unknown"}`;
+  return `ip:${callerAddressBucket(callerAddress)}`;
 }
 
 /** A handled error's status as a door writes it; one outside the door's codes answers 500. */

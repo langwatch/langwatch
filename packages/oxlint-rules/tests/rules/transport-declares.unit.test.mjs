@@ -315,6 +315,35 @@ describe("given a route that declares its permission target", () => {
   });
 });
 
+describe("given a procedure that asks a permission at two projects", () => {
+  const head = [
+    'import { defineTrpcRouter } from "@langwatch/api/trpc";',
+    "export const router = defineTrpcRouter(contract)",
+  ];
+  const twoProjects = [
+    '  .procedure("preview")',
+    '  .withPermission("traces:view", { via: "projectId" })',
+    '  .withPermission("traces:view", { via: "projectId", field: "readerProjectId" })',
+    "  .handle(({ app, authorizations }) => app.preview({ authorizations }))",
+  ];
+
+  it("accepts authorizations, each project's proof by field", () => {
+    expect(report([...head, ...twoProjects, ";"].join("\n"))).toEqual([]);
+  });
+
+  it("reports authorizations on a later procedure that asks at one project", () => {
+    const code = [
+      ...head,
+      ...twoProjects,
+      '  .procedure("keys")',
+      '  .withPermission("traces:view")',
+      "  .handle(({ app, authorizations }) => app.keys({ authorizations }));",
+    ].join("\n");
+
+    expect(found(code)).toEqual([["rawContextField", 9]]);
+  });
+});
+
 describe("given a door credential that declares a session", () => {
   it("accepts session from a router-level or a route-level withCredential", () => {
     expect(
@@ -376,6 +405,47 @@ describe("given a public route whose handler resolves its own key", () => {
         "  .handle(async ({ app, recordKey }) => app.ownWidget(recordKey))",
       ),
     ).toEqual([["rawContextField", "recordKey", 8, 24]]);
+  });
+});
+
+describe("given a route whose handler asks the permission a body field needs", () => {
+  it('accepts askFieldPermission from askedBy "handler" and reports it otherwise', () => {
+    expect(
+      located(
+        '  .post("/widgets/read", "readWidget")',
+        '  .withPermissionWhenPresent({ field: "id", permission: "widget:view", askedBy: "handler" })',
+        '  .handle(async ({ app, askFieldPermission }) => app.readWidget(() => askFieldPermission("id")))',
+        '  .post("/widgets/own", "ownWidget")',
+        '  .withPermissionWhenPresent({ field: "id", permission: "widget:view" })',
+        "  .handle(async ({ app, askFieldPermission }) => app.ownWidget(askFieldPermission))",
+      ),
+    ).toEqual([["rawContextField", "askFieldPermission", 8, 24]]);
+  });
+
+  /** @scenario "A route that leaves a field's permission to a handler that never asks it is reported" */
+  it("reports a field the handler never asks for, and accepts an ask under another name", () => {
+    const left = (field) =>
+      `  .withPermissionWhenPresent({ field: "${field}", permission: "widget:view", askedBy: "handler" })`;
+
+    expect(
+      located(
+        '  .post("/widgets/none", "readWidget")',
+        left("id"),
+        "  .handle(async ({ app }) => app.readWidget())",
+        '  .post("/widgets/other", "otherWidget")',
+        left("id"),
+        '  .handle(async ({ app, askFieldPermission }) => app.otherWidget(() => askFieldPermission("name")))',
+        '  .post("/widgets/renamed", "renamedWidget")',
+        left("id"),
+        '  .handle(async ({ app, askFieldPermission: ask }) => app.renamedWidget(() => ask("id")))',
+        '  .post("/widgets/context", "contextWidget")',
+        left("id"),
+        '  .handle(async (context) => context.app.contextWidget(() => context.askFieldPermission("id")))',
+      ).map(([messageId, field]) => [messageId, field]),
+    ).toEqual([
+      ["fieldPermissionNotAsked", "id"],
+      ["fieldPermissionNotAsked", "id"],
+    ]);
   });
 });
 

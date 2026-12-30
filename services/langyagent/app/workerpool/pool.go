@@ -37,8 +37,12 @@ const revokeTimeout = 5 * time.Second
 
 // Options configure a Pool. Constructed from the service Config in deps.go.
 type Options struct {
-	MaxWorkers       int
-	WorkerIdle       time.Duration
+	MaxWorkers int
+	WorkerIdle time.Duration
+	// WorkerMaxAge retires a worker between turns once it is this old, so the
+	// session key injected at spawn is never used past its lifetime. Zero
+	// disables it (tests and partial wiring).
+	WorkerMaxAge     time.Duration
 	ReadinessTimeout time.Duration
 	ReaperInterval   time.Duration
 	SessionsRoot     string
@@ -125,6 +129,7 @@ type CredentialRevoker interface {
 type Pool struct {
 	maxWorkers       int
 	workerIdle       time.Duration
+	workerMaxAge     time.Duration
 	readinessTimeout time.Duration
 	reaperInterval   time.Duration
 	sessionsRoot     string
@@ -154,8 +159,13 @@ type Pool struct {
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
 
-	mu            sync.Mutex
-	workers       map[string]*Worker
+	mu      sync.Mutex
+	workers map[string]*Worker
+	// parked holds retired workers whose teardown waits for their final to land.
+	// They are out of workers but still run, so they count toward maxWorkers and
+	// Shutdown tears them down.
+	parked        map[*Worker]struct{}
+	revokes       sync.WaitGroup
 	spawnLocks    map[string]chan struct{}
 	pendingSpawns int32
 	// uidToConv tracks every UID currently held by an active worker.
@@ -219,6 +229,7 @@ func New(ctx context.Context, opts Options) (*Pool, error) {
 	return &Pool{
 		maxWorkers:       opts.MaxWorkers,
 		workerIdle:       opts.WorkerIdle,
+		workerMaxAge:     opts.WorkerMaxAge,
 		readinessTimeout: opts.ReadinessTimeout,
 		reaperInterval:   opts.ReaperInterval,
 		sessionsRoot:     opts.SessionsRoot,
@@ -235,6 +246,7 @@ func New(ctx context.Context, opts Options) (*Pool, error) {
 		baseCtx:          baseCtx,
 		baseCancel:       baseCancel,
 		workers:          make(map[string]*Worker),
+		parked:           make(map[*Worker]struct{}),
 		spawnLocks:       make(map[string]chan struct{}),
 		uidToConv:        make(map[uint32]string),
 		stopCh:           make(chan struct{}),
@@ -287,8 +299,26 @@ func (p *Pool) Shutdown() {
 	for _, id := range ids {
 		p.kill(id, "shutdown")
 	}
+	for _, w := range p.parkedWorkers() {
+		p.teardownParked(w, "shutdown")
+	}
+	p.waitForRevokes(revokeTimeout)
 	p.sessionsRootLock.Release()
 	p.baseCancel()
+}
+
+// waitForRevokes holds Shutdown until the session-key revokes it started have
+// answered, up to limit, since canceling the pool context fails them.
+func (p *Pool) waitForRevokes(limit time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		p.revokes.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit):
+	}
 }
 
 // ShutdownHandoff is the ADR-048 pre-drain SIGTERM step. For each live worker it
@@ -395,11 +425,14 @@ func (p *Pool) countInFlight(workers []*Worker) int {
 // The control plane does not have to get this right, because Acquire refuses a
 // keyless spawn with ErrCredentialsRequired and the caller mints and retries. A
 // stale `true` costs one round trip; it can never boot a broken worker.
+//
+// An over-age worker answers false: its key is near expiry, so the control
+// plane mints a fresh one and Acquire replaces the worker between turns.
 func (p *Pool) HasLiveWorker(conversationID string, sig domain.CredentialSignature) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	w, ok := p.workers[conversationID]
-	return ok && w.credSig == sig
+	return ok && w.credSig.MatchesProbe(sig) && !w.overAge(p.workerMaxAge)
 }
 
 // revokeKeyOf asks the control plane to revoke a dead worker's session key.
@@ -415,11 +448,21 @@ func (p *Pool) HasLiveWorker(conversationID string, sig domain.CredentialSignatu
 // this way: a manager that is SIGKILLed (OOM, eviction, force-delete) runs no
 // cleanup at all, so revocation can never be the guarantee — only the fast path.
 func (p *Pool) revokeKeyOf(w *Worker, reason string) {
-	if p.revoker == nil || w == nil || w.apiKeyID == "" {
+	if w == nil {
 		return
 	}
-	apiKeyID, projectID, endpoint, conversationID := w.apiKeyID, w.projectID, w.langwatchEndpoint, w.conversationID
+	p.revokeKey(w.apiKeyID, w.projectID, w.langwatchEndpoint, w.conversationID, reason)
+}
+
+// revokeKey is revokeKeyOf for a key that is not yet on a worker, such as the
+// one a warm minted and then left unused.
+func (p *Pool) revokeKey(apiKeyID, projectID, endpoint, conversationID, reason string) {
+	if p.revoker == nil || apiKeyID == "" {
+		return
+	}
+	p.revokes.Add(1)
 	go func() {
+		defer p.revokes.Done()
 		defer clog.HandlePanic(p.baseCtx, false)
 		ctx, cancel := context.WithTimeout(p.baseCtx, revokeTimeout)
 		defer cancel()
@@ -456,12 +499,16 @@ func (p *Pool) capabilitiesFor(creds domain.Credentials) []app.Capability {
 // changed, GitHub token added/removed) the existing worker is killed and a
 // fresh one is spawned with the new capability set.
 //
+// An over-age worker (WorkerMaxAge) is replaced the same way when the turn
+// carries a fresh session key, no turn is in flight on it, and turnID is not one
+// it already ran; see acquire.
+//
 // A turn's spawn at capacity evicts the least-recently-active IDLE worker
 // instead of failing: pre-warm fills the pool with workers that may never see
 // a message, and a real turn must never queue behind one of those (a two-slot
 // local pool wedged exactly that way). Warm spawns go through AcquireWarm.
-func (p *Pool) Acquire(ctx context.Context, conversationID string, creds domain.Credentials) (app.Worker, error) {
-	return p.acquire(ctx, conversationID, creds, true)
+func (p *Pool) Acquire(ctx context.Context, conversationID, turnID string, creds domain.Credentials) (app.Worker, error) {
+	return p.acquire(ctx, conversationID, turnID, creds, true)
 }
 
 // AcquireWarm is Acquire for a pre-warm, with two softenings that keep a
@@ -475,17 +522,47 @@ func (p *Pool) Acquire(ctx context.Context, conversationID string, creds domain.
 // replacing it (see acquire): a warm must never kill a worker, least of all
 // one running a turn.
 func (p *Pool) AcquireWarm(ctx context.Context, conversationID string, creds domain.Credentials) (app.Worker, error) {
-	return p.acquire(ctx, conversationID, creds, false)
+	return p.acquire(ctx, conversationID, "", creds, false)
 }
 
-func (p *Pool) acquire(ctx context.Context, conversationID string, creds domain.Credentials, forTurn bool) (app.Worker, error) {
-	wantedSig := domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys(p.capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier)
+// revokeUnusedWarmKey revokes the key a warm carried when it reuses a live worker instead of spawning: that key is never run.
+func (p *Pool) revokeUnusedWarmKey(w *Worker, creds domain.Credentials, conversationID string) {
+	if creds.LangwatchAPIKeyID != "" && creds.LangwatchAPIKeyID != w.apiKeyID {
+		p.revokeKey(creds.LangwatchAPIKeyID, creds.ProjectID, creds.LangwatchEndpoint, conversationID, "warm reused an existing worker")
+	}
+}
+
+// signatureFor is the signature a worker for these credentials must carry to be
+// reused, including the virtual key it calls the gateway with.
+func (p *Pool) signatureFor(creds domain.Credentials) domain.CredentialSignature {
+	return domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys(p.capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier).
+		WithLLMVirtualKeyHash(domain.LLMVirtualKeyHash(creds.LLMVirtualKey)).
+		WithLangwatchKeyRole(creds.LangwatchKeyRole).
+		WithStartedByAPIKeyID(creds.StartedByAPIKeyID)
+}
+
+func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds domain.Credentials, forTurn bool) (app.Worker, error) {
+	wantedSig := p.signatureFor(creds)
 
 	p.mu.Lock()
 	if w, ok := p.workers[conversationID]; ok {
 		if w.credSig == wantedSig {
+			// Only a keyed turn this worker never ran replaces it when over age. A
+			// keyless one is a probe race; a re-dispatch of a turn it ran (keyed
+			// or not) must reach it so ClaimTurn answers ClaimAlreadyHandled. A
+			// replacement would start with no memory of that turn and run it twice.
+			if !forTurn || !creds.Spawnable() || !w.retireIfOverAge(p.workerMaxAge, turnID) {
+				if !forTurn {
+					p.revokeUnusedWarmKey(w, creds, conversationID)
+				}
+				p.mu.Unlock()
+				return w, nil
+			}
+			delete(p.workers, conversationID)
+			p.parked[w] = struct{}{}
 			p.mu.Unlock()
-			return w, nil
+			p.retireAfterDelivery(w, "max worker age reached")
+			return p.acquire(ctx, conversationID, turnID, creds, forTurn)
 		}
 		// A warm is a speculative hint, so a signature mismatch returns the
 		// live worker untouched: killing here would tear down a worker that
@@ -494,8 +571,16 @@ func (p *Pool) acquire(ctx context.Context, conversationID string, creds domain.
 		// next real turn carries the authoritative credentials and does the
 		// replacement below.
 		if !forTurn {
+			p.revokeUnusedWarmKey(w, creds, conversationID)
 			p.mu.Unlock()
 			return w, nil
+		}
+		// A keyless turn cannot spawn the replacement, so killing the live
+		// worker would strand the conversation: refuse and let the control plane
+		// retry with a key, as the spawn path below does.
+		if !creds.Spawnable() {
+			p.mu.Unlock()
+			return nil, credentialsRequiredError(ctx)
 		}
 		// Capability mismatch on a turn: kill the existing worker, then fall
 		// through to the regular spawn path. We release the lock around kill
@@ -519,7 +604,9 @@ func (p *Pool) acquire(ctx context.Context, conversationID string, creds domain.
 				"message": "the assistant worker could not be started, please try again",
 			})
 		}
-		return w, nil
+		// The spawn we waited on may carry older credentials (a revoked virtual
+		// key). Re-enter so a match is reused and a mismatch is replaced.
+		return p.acquire(ctx, conversationID, turnID, creds, forTurn)
 	}
 
 	// A SPAWN is now committed: no live worker matched, and no other spawn is in
@@ -539,12 +626,7 @@ func (p *Pool) acquire(ctx context.Context, conversationID string, creds domain.
 	// consume a worker slot it was never going to fill.
 	if !creds.Spawnable() {
 		p.mu.Unlock()
-		// The control plane, not the end user, is the audience: it catches this
-		// code, mints a key, and retries transparently. So the diagnostic rides as
-		// a reason (logged, per the herr contract) rather than in meta.message,
-		// which herr.WriteHTTP would promote into the user-facing envelope.
-		return nil, herr.New(ctx, domain.ErrCredentialsRequired, nil,
-			errors.New("a worker must be spawned for this conversation, but no session key was supplied"))
+		return nil, credentialsRequiredError(ctx)
 	}
 
 	// Atomic capacity reservation. Increment BEFORE releasing the registry lock
@@ -552,7 +634,7 @@ func (p *Pool) acquire(ctx context.Context, conversationID string, creds domain.
 	// len(workers)==0 and all pass the cap check. At capacity, a turn's spawn
 	// evicts idle workers (the reaper's own pick order) until a slot opens; the
 	// loop re-checks because a concurrent spawner can take the freed slot first.
-	for len(p.workers)+int(atomic.LoadInt32(&p.pendingSpawns)) >= p.maxWorkers {
+	for len(p.workers)+len(p.parked)+int(atomic.LoadInt32(&p.pendingSpawns)) >= p.maxWorkers {
 		reason := "evicted: capacity needed for a turn's worker"
 		if !forTurn {
 			reason = "evicted: capacity needed for a newer warm worker"
@@ -613,13 +695,63 @@ func (p *Pool) idleVictimLocked() (conversationID string, found bool) {
 func (p *Pool) Status() (active, capacity int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.workers), p.maxWorkers
+	return len(p.workers) + len(p.parked), p.maxWorkers
+}
+
+// retireAfterDelivery tears down a parked worker once its final has landed, or
+// at once when it is delivering none. The next turn gets a fresh worker now.
+func (p *Pool) retireAfterDelivery(w *Worker, reason string) {
+	if !w.deferUntilDelivered(func() { p.teardownParked(w, reason) }) {
+		p.teardownParked(w, reason)
+	}
+}
+
+// teardownParked tears down a parked worker once: the landed final and
+// Shutdown may both ask.
+func (p *Pool) teardownParked(w *Worker, reason string) {
+	p.mu.Lock()
+	_, ok := p.parked[w]
+	delete(p.parked, w)
+	p.mu.Unlock()
+	if ok {
+		p.teardown(w, reason)
+	}
+}
+
+func (p *Pool) parkedWorkers() []*Worker {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	workers := make([]*Worker, 0, len(p.parked))
+	for w := range p.parked {
+		workers = append(workers, w)
+	}
+	return workers
 }
 
 // KillSessionVanished is called when the agent reports the internal session id no
 // longer exists — recycle so the next turn spawns fresh.
 func (p *Pool) KillSessionVanished(conversationID string) {
 	p.kill(conversationID, "agent session vanished")
+}
+
+// KillWedgedTurn recycles the worker that ran the turn the watchdog stopped.
+// The registry entry is removed only when it is still that worker, so a
+// replacement for the conversation (even one redriven with the same turn id)
+// is left alone.
+func (p *Pool) KillWedgedTurn(conversationID string, worker app.Worker) {
+	w, ok := worker.(*Worker)
+	if !ok || w == nil {
+		return
+	}
+	p.mu.Lock()
+	owned := p.workers[conversationID] == w
+	if owned {
+		delete(p.workers, conversationID)
+	}
+	p.mu.Unlock()
+	if owned {
+		p.teardown(w, "turn watchdog stopped the turn")
+	}
 }
 
 // CancelTurn asks the conversation's live worker to abort the named in-flight
@@ -637,6 +769,14 @@ func (p *Pool) CancelTurn(conversationID, turnID string) {
 		return
 	}
 	w.AbortTurn(p.baseCtx, turnID)
+}
+
+// HoldsTurn reports whether the conversation's worker has turnID in flight.
+func (p *Pool) HoldsTurn(conversationID, turnID string) bool {
+	p.mu.Lock()
+	w := p.workers[conversationID]
+	p.mu.Unlock()
+	return w != nil && w.holds(turnID)
 }
 
 // reserveUIDLocked finds a free UID for conversationID. Must be called with
@@ -938,6 +1078,7 @@ func (p *Pool) spawnInner(ctx context.Context, conversationID string, creds doma
 		apiKeyID:          creds.LangwatchAPIKeyID,
 		projectID:         creds.ProjectID,
 		langwatchEndpoint: creds.LangwatchEndpoint,
+		spawnedAt:         time.Now(),
 		lastSeen:          time.Now(),
 	}, nil
 }
@@ -1059,12 +1200,20 @@ func (p *Pool) kill(conversationID, reason string) {
 	if !ok {
 		return
 	}
+	p.teardown(w, reason)
+}
+
+// teardown is kill for a worker the caller has already removed from the
+// registry. Removing it under the same lock as the retire decision is what
+// keeps a replacement for the conversation from being torn down instead.
+func (p *Pool) teardown(w *Worker, reason string) {
+	conversationID := w.conversationID
 	p.telemetry.WorkerKilled(p.baseCtx, reason)
 	closeAgentOf(w)
-	// The key's lifetime is the worker's. kill() is the funnel for EVERY
-	// deliberate death — capability change, idle reap, shutdown — so revoking here
-	// covers all three at once. Self-exit and crash are the other path, handled in
-	// the exit goroutine below.
+	// The key's lifetime is the worker's. teardown is the funnel for EVERY
+	// deliberate death (capability change, idle reap, max-age retirement,
+	// shutdown), so revoking here covers them all. Self-exit and crash are the
+	// other path, handled in the exit goroutine below.
 	p.revokeKeyOf(w, reason)
 	// Same lifetime rule for the telemetry-relay registration: the routing token
 	// and the relay's retained credentials die with the worker. Idempotent, so
@@ -1102,19 +1251,30 @@ func (p *Pool) kill(conversationID, reason string) {
 	go w.egress.Close()
 }
 
-// reapIdle scans the registry and kills workers idle longer than WorkerIdle.
+// reapIdle retires workers idle longer than WorkerIdle, and quiet workers older
+// than WorkerMaxAge, never one with a turn in flight. Retire and registry
+// delete share one critical section, so no turn can claim a worker in between.
 func (p *Pool) reapIdle() {
-	cutoff := p.workerIdle
+	type retiree struct {
+		w      *Worker
+		reason string
+	}
 	p.mu.Lock()
-	candidates := make([]string, 0)
+	retirees := make([]retiree, 0)
 	for id, w := range p.workers {
-		if w.shouldReap(cutoff) {
-			candidates = append(candidates, id)
+		if !w.retireIfStale(p.workerIdle, p.workerMaxAge) {
+			continue
 		}
+		reason := "idle timeout"
+		if w.overAge(p.workerMaxAge) {
+			reason = "max worker age reached"
+		}
+		delete(p.workers, id)
+		retirees = append(retirees, retiree{w: w, reason: reason})
 	}
 	p.mu.Unlock()
-	for _, id := range candidates {
-		p.kill(id, "idle timeout")
+	for _, r := range retirees {
+		p.teardown(r.w, r.reason)
 	}
 	p.sweepSessionStashes()
 }
@@ -1189,4 +1349,13 @@ func (p *Pool) sweepSessionStashes() {
 			)
 		}
 	}
+}
+
+// credentialsRequiredError answers a turn that needs a worker spawned but carries no session key.
+// The control plane, not the end user, is the audience: it catches this code, mints a key, and
+// retries transparently. So the diagnostic rides as a reason (logged, per the herr contract)
+// rather than in meta.message, which herr.WriteHTTP would promote into the user-facing envelope.
+func credentialsRequiredError(ctx context.Context) error {
+	return herr.New(ctx, domain.ErrCredentialsRequired, nil,
+		errors.New("a worker must be spawned for this conversation, but no session key was supplied"))
 }

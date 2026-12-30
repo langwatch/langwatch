@@ -526,3 +526,18 @@ describe("mapAttributesToMetadata — otel_log_record_count sibling", () => {
     });
   });
 });
+
+describe("mapAttributesToMetadata — fold bookkeeping", () => {
+  describe("when the REST origin fallback marker is folded", () => {
+    it("keeps the marker out of the trace's metadata", () => {
+      const metadata = TraceLegacySummaryMappingService.mapAttributesToMetadata(
+        { "langwatch.reserved.origin_fallback": "rest_collector", "metadata.plan": "pro" },
+        null,
+        null,
+      );
+
+      expect(metadata).not.toHaveProperty(["langwatch.reserved.origin_fallback"]);
+      expect(metadata).toHaveProperty("plan", "pro");
+    });
+  });
+});

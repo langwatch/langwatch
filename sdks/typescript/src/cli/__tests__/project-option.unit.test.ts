@@ -36,14 +36,25 @@ const declaresProject = (cmd: Command): boolean =>
 describe("given the command tree the CLI runs", () => {
   /** @scenario "a command that resolves project credentials accepts --project" */
   it("declares --project on every command that runs inside a project", () => {
-    const missing = leafCommands(tree())
+    const program = tree();
+    const missing = leafCommands(program)
       .map(commandPath)
       .filter(
         (path) => !(path in COMMANDS_WITHOUT_PROJECT) && !(path in COMMANDS_WITH_OWN_PROJECT_FLAG),
       )
-      .filter((path) => !declaresProject(leafAt(tree(), path)));
+      .filter((path) => !declaresProject(leafAt(program, path)));
 
     expect(missing).toEqual([]);
+  });
+
+  it("declares --org beside --project, and on the organization commands", () => {
+    const program = tree();
+    const declaresOrg = (path: string) =>
+      leafAt(program, path).options.some((option) => option.long === "--org");
+
+    expect(declaresOrg("trace search")).toBe(true);
+    expect(declaresOrg("members list")).toBe(true);
+    expect(declaresOrg("claude")).toBe(false);
   });
 
   /** @scenario "the whole instant-eval family takes the flag" */
@@ -71,13 +82,14 @@ describe("given the command tree the CLI runs", () => {
   });
 
   /** @scenario "a management command keeps the credential where the resource lives" */
-  it("leaves the gateway-budgets management commands without the flag", () => {
+  it("leaves the gateway-budgets and models credits commands without the flag", () => {
     const program = tree();
     for (const path of [
       "gateway-budgets archive",
       "gateway-budgets list",
       "gateway-budgets reset",
       "gateway-budgets update",
+      "models credits",
     ]) {
       expect(declaresProject(leafAt(program, path)), path).toBe(false);
       expect(isProjectScoped(leafAt(program, path)), path).toBe(false);

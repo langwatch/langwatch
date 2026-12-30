@@ -44,7 +44,7 @@ const promptUpdateData = ({
 
 type WorkbenchProposalDeps = {
   addEvaluator: EvaluationsV3Store["addEvaluator"];
-  executeEvaluation: (scope: { type: "full" }) => Promise<void>;
+  executeEvaluation: (scope: { type: "full" }) => Promise<unknown>;
 };
 
 /** Langy's evaluator proposals, applied from this page. */

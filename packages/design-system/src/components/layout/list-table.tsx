@@ -62,6 +62,16 @@ const HEADER = {
   color: "fg.muted",
   whiteSpace: "nowrap",
 } as const;
+/** `headerCase="sentence"`: the words as written, 13px medium, for a list read as a page. */
+const SENTENCE_HEADER = {
+  paddingY: "0",
+  bg: "transparent",
+  textTransform: "none",
+  letterSpacing: "normal",
+  textStyle: "label",
+  color: "fg.muted",
+  whiteSpace: "nowrap",
+} as const;
 const HEADER_HEIGHT = { default: "40px", compact: "32px" } as const;
 /** `headerLayout="content"`: the header grows with wrapped content, top-aligned, 10px inset. */
 const CONTENT_HEADER = {
@@ -89,7 +99,13 @@ const STICKY_HEADER = {
 /** Leading select and expand columns stick left, the action column right; headers sit above all. */
 const PINNED = {
   "& [data-pin]": { position: "sticky", zIndex: 1 },
-  "& [data-pin=end]": { right: 0, width: "1%", whiteSpace: "nowrap", textAlign: "end" },
+  "& [data-pin=end]": {
+    right: 0,
+    width: "1%",
+    whiteSpace: "nowrap",
+    textAlign: "end",
+  },
+  "& td[data-pin=end]": { boxShadow: "inset 1px 0 0 var(--chakra-colors-border-muted)" },
   "& [data-pin=start]": { left: 0 },
   "& [data-pin=start] ~ [data-pin=start]": { left: "48px" },
   "& td[data-pin]": {
@@ -113,6 +129,8 @@ interface ListTableBaseProps {
   columnRules?: boolean;
   /** `content`: header cells grow with wrapped content. Default `single-line`, a fixed height. */
   headerLayout?: "single-line" | "content";
+  /** `sentence` keeps the column names as written. Default `caps`, small uppercase. */
+  headerCase?: "caps" | "sentence";
   /** `fixed` makes the `width` set on column headers authoritative. */
   tableLayout?: "auto" | "fixed";
   /** The width below which a wide table stops shrinking and scrolls (with `scroll="x"`). */
@@ -146,7 +164,10 @@ export type ListTableProps = ListTableBaseProps & ListTableScroll;
 
 /** @deprecated Open Table.Root and container props; pass `ListTableProps`. */
 export type LegacyListTableProps = Omit<ComponentProps<typeof Table.Root>, "variant"> &
-  Omit<ListTableBaseProps, "children" | "tableLayout" | "minWidth" | "headerLayout"> & {
+  Omit<
+    ListTableBaseProps,
+    "children" | "tableLayout" | "minWidth" | "headerLayout" | "headerCase"
+  > & {
     /** @deprecated Use `scroll`. */
     containerProps?: BoxProps;
     /** @deprecated Use `scroll="external"`, which alone can stick the header. */
@@ -173,6 +194,7 @@ function ListTableRoot({
   stickyHeader = false,
   rowHeight,
   headerLayout = "single-line",
+  headerCase = "caps",
   loading = false,
   loadingLabel = "Loading rows",
   scroll,
@@ -180,6 +202,7 @@ function ListTableRoot({
   ...props
 }: LegacyListTableProps & {
   headerLayout?: "single-line" | "content";
+  headerCase?: "caps" | "sentence";
   scroll?: "x" | "external";
   scrollLabel?: string;
   rowHeight?: number;
@@ -198,7 +221,7 @@ function ListTableRoot({
       aria-busy={loading || undefined}
       css={{
         "& thead th": {
-          ...HEADER,
+          ...(headerCase === "sentence" ? SENTENCE_HEADER : HEADER),
           height: HEADER_HEIGHT[density],
           ...(headerLayout === "content" ? CONTENT_HEADER : {}),
           ...(stickyHeader ? STICKY_HEADER : {}),

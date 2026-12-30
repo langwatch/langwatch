@@ -13,6 +13,7 @@ export interface GroupQueuePolicyEnvInputs {
   globalConcurrency?: string;
   tenantConcurrencyCap?: string;
   globalConcurrencyBudget?: string;
+  tenantBacklogBound?: string;
   settleWindowMs?: string;
   zstdWritesEnabled?: string;
   msgpackWritesEnabled?: string;
@@ -30,6 +31,7 @@ export function resolveGroupQueuePolicyFromEnv(
     globalConcurrency: positiveSafeIntegerOrUndefined(inputs.globalConcurrency),
     tenantConcurrencyCap: nonNegativeSafeIntegerOrUndefined(inputs.tenantConcurrencyCap),
     globalConcurrencyBudget: nonNegativeSafeIntegerOrUndefined(inputs.globalConcurrencyBudget),
+    tenantBacklogBound: nonNegativeSafeIntegerOrUndefined(inputs.tenantBacklogBound),
     settleWindowMs: nonNegativeSafeIntegerOrUndefined(inputs.settleWindowMs),
     compression: inputs.zstdWritesEnabled === "true" ? "zstd" : "gzip",
     payloadCodec: inputs.msgpackWritesEnabled === "true" ? "msgpack" : "json",

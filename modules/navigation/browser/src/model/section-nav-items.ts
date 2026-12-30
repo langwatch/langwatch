@@ -1,11 +1,16 @@
 import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import {
+  LANGWATCH_MODELS_API_KEYS_PATH,
+  LANGWATCH_MODELS_DOCS_URL,
+} from "@langwatch/gateway-contract";
+import {
+  BookOpen,
   Bot,
   Brain,
   Coins,
   Eye,
   Gauge,
-  Inbox,
+  House,
   KeyRound,
   LineChart,
   type LucideIcon,
@@ -17,7 +22,10 @@ import {
   Users,
   Webhook,
   Zap,
+  SquareTerminal,
 } from "lucide-react";
+
+import { LANGWATCH_MODELS_PATH } from "./products.ts";
 
 /**
  * The Gateway and Governance section navigations as data: both the legacy
@@ -43,6 +51,10 @@ export interface SectionNavItemData {
   group?: string;
   /** Extra words the command bar matches this page on. */
   keywords?: readonly string[];
+  /** A page outside the app: opens in a new tab and has no command bar entry. */
+  isExternal?: true;
+  /** Left out of a self-hosted install, where there is nothing for the entry to lead to. */
+  cloudOnly?: true;
   /** The `data-tour` target the guided tour spotlights on this entry. */
   tourId?: string;
 }
@@ -114,10 +126,50 @@ export const gatewayNavItems: readonly SectionNavItemData[] = [
   },
 ];
 
-export const governanceNavItems: readonly SectionNavItemData[] = [
+export const modelsNavItems: readonly SectionNavItemData[] = [
   {
     label: "Overview",
-    keywords: ["governance", "summary"],
+    keywords: ["models", "langwatch models", "quickstart"],
+    href: LANGWATCH_MODELS_PATH,
+    icon: House,
+  },
+  {
+    label: "Playground",
+    keywords: ["playground", "try a model", "run a model"],
+    href: `${LANGWATCH_MODELS_PATH}/playground`,
+    includePath: `${LANGWATCH_MODELS_PATH}/playground`,
+    icon: SquareTerminal,
+    cloudOnly: true,
+  },
+  {
+    label: "Usage",
+    keywords: ["models usage", "calls", "spend"],
+    href: `${LANGWATCH_MODELS_PATH}/usage`,
+    includePath: `${LANGWATCH_MODELS_PATH}/usage`,
+    icon: LineChart,
+    cloudOnly: true,
+  },
+  {
+    label: "API keys",
+    keywords: ["keys", "api key", "models:call"],
+    href: LANGWATCH_MODELS_API_KEYS_PATH,
+    includePath: LANGWATCH_MODELS_API_KEYS_PATH,
+    icon: KeyRound,
+    cloudOnly: true,
+  },
+  {
+    label: "Docs",
+    keywords: ["documentation", "decisions"],
+    href: LANGWATCH_MODELS_DOCS_URL,
+    icon: BookOpen,
+    isExternal: true,
+  },
+];
+
+export const governanceNavItems: readonly SectionNavItemData[] = [
+  {
+    label: "Home",
+    keywords: ["governance", "overview", "summary"],
     href: "/governance",
     icon: Eye,
   },
@@ -153,28 +205,9 @@ export const governanceNavItems: readonly SectionNavItemData[] = [
     includePath: "/governance/people",
     icon: Users,
   },
-  // The Platform group: placeholder screens for the brief, explore and
-  // rule registry that the cost work leads into. They ride the billed-cost
-  // flag so the audience previewing Costs previews these too.
-  // Spec: specs/governance/governance-platform-placeholders.feature
-  {
-    label: "Insights",
-    keywords: ["brief"],
-    href: "/governance/insights",
-    includePath: "/governance/insights",
-    icon: Inbox,
-    featureFlag: "release_ui_governance_billed_cost_enabled",
-    group: "Platform",
-  },
-  {
-    label: "Analytics",
-    keywords: ["explore"],
-    href: "/governance/analytics",
-    includePath: "/governance/analytics",
-    icon: LineChart,
-    featureFlag: "release_ui_governance_billed_cost_enabled",
-    group: "Platform",
-  },
+  // Insights and Dashboards are drawn under Home by the sidebar, as in every product: the
+  // placeholder Insights and Analytics pages stay reachable by address only.
+  // Spec: modules/navigation/specs/product-sidebars.feature
   {
     label: "Signals & Alerts",
     keywords: ["alerts", "signals", "rules", "anomaly"],

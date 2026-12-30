@@ -40,6 +40,7 @@ import {
 import {
   bindTrpcMiddlewareContext,
   browserSessionContext,
+  browserSessionWindowContext,
   callerAddressContext,
   createTrpcErrorFormatter,
   createTrpcRuntime,
@@ -72,6 +73,9 @@ export type TrpcSession = Readonly<{
   user: TrpcSessionUser;
   /** The browser session's own id, where the deployment tracks one. */
   sessionId?: string;
+  /** When that session began and when it ends, as ISO instants, where auth reports them. */
+  startedAt?: string;
+  expiresAt?: string;
 }>;
 
 /** The one context every procedure on this root is resolved against. */
@@ -101,7 +105,8 @@ export type TrpcNamespace = unknown;
 /** This transport's own refusal copy: the answers the declared check gives. */
 const DENIALS: TrpcAuthorizationDenial = {
   membershipDisabled: () => new MembershipDisabledError(),
-  liteMemberRestricted: (resource: string) => new LiteMemberRestrictedError(resource),
+  liteMemberRestricted: (resource: string, permission?: string) =>
+    new LiteMemberRestrictedError(resource, permission),
   developerSeatRestricted: (resource: string) => new DeveloperSeatRestrictedError(resource),
 };
 
@@ -184,7 +189,10 @@ export class TrpcHost implements FeatureTrpcHost<TrpcNamespace> {
       },
       audit: { record: (entry) => this.#record(entry) },
       errorReporting: {
-        capture: (failure: unknown) => this.#logger.error({ error: failure }, "tRPC call failed"),
+        // The "trpc call" record already carries the failure at error level
+        // (path, status, duration, error). A second "tRPC call failed" line for the
+        // same call only doubled the volume, so reporting adds nothing here.
+        capture: () => void 0,
         asError: (failure: unknown): Error =>
           failure instanceof Error ? failure : new Error(String(failure)),
       },
@@ -338,6 +346,15 @@ export class TrpcHost implements FeatureTrpcHost<TrpcNamespace> {
         browserSessionContext,
         (ctx: TrpcRequestContext) => ctx.session?.sessionId ?? null,
       ),
+      bindTrpcMiddlewareContext(browserSessionWindowContext, (ctx: TrpcRequestContext) =>
+        ctx.session?.sessionId
+          ? {
+              id: ctx.session.sessionId,
+              startedAt: ctx.session.startedAt ?? null,
+              expiresAt: ctx.session.expiresAt ?? null,
+            }
+          : null,
+      ),
       bindTrpcMiddlewareContext(
         callerAddressContext,
         (ctx: TrpcRequestContext) => ctx.clientIp() ?? null,
@@ -379,7 +396,10 @@ export class TrpcHost implements FeatureTrpcHost<TrpcNamespace> {
           };
         },
       },
-      authorization: { forRequest: (ctx) => this.#decisionsFor(ctx) },
+      authorization: {
+        forRequest: (ctx, options) =>
+          options?.recheck ? decidingAgain(this.#options.authz) : this.#decisionsFor(ctx),
+      },
       denials: DENIALS,
       ...(options.entitlements ? { entitlements: options.entitlements } : {}),
       ...(options.throttle ? { throttle: throttleOf(options.throttle) } : {}),
@@ -390,7 +410,8 @@ export class TrpcHost implements FeatureTrpcHost<TrpcNamespace> {
         ...this.#organizationOf(options.audit),
       },
       errors: {
-        report: (failure) => this.#logger.error({ error: failure }, "tRPC call failed"),
+        // Same as the legacy host: the "trpc call" record carries the failure.
+        report: () => void 0,
         asError: (failure) => (failure instanceof Error ? failure : new Error(String(failure))),
         translate: () => void 0,
       },
@@ -461,6 +482,8 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
   const platform = new Map<string, Promise<PlatformDecision>>();
   const organizations = new Map<string, Promise<string | null>>();
   const secondFactors = new Map<string, Promise<void>>();
+  const emailConfirmations = new Map<string, Promise<void>>();
+  const reviews = new Map<string, Promise<void>>();
   const kinds = new Map<string, Promise<string | null>>();
 
   return {
@@ -485,8 +508,33 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
         () => authz.assertSecondFactor(input),
       ),
     projectKindOf: (projectId) => askOnce(kinds, projectId, () => authz.projectKindOf(projectId)),
+    // A batch asks about one person (or one key's project or organization) once (ADR-220).
+    assertEmailConfirmed: (input) =>
+      askOnce(
+        emailConfirmations,
+        JSON.stringify([input.userId, input.projectId, input.organizationId]),
+        () => authz.assertEmailConfirmed(input),
+      ),
+    // A batch asks about one person, or one organization's members, once per way a failed read
+    // answers (a credential mint holds) and per gate (the runner's), refusal included.
+    assertReviewSettled: (input) =>
+      askOnce(
+        reviews,
+        `${"userId" in input ? `user:${input.userId}` : `organization:${input.organizationId}`}` +
+          `:${input.failClosed ? "closed" : "open"}:${input.runsCode ? "runner" : "any"}`,
+        () => authz.assertReviewSettled(input),
+      ),
     // Each proof names its route, so one is minted per procedure, never shared.
     authorization: (input) => authz.authorization(input),
+  };
+}
+
+/** An open stream's turn: asked afresh, and marked so that staying on a page is no new look. */
+function decidingAgain(authz: Authorize): Authorize {
+  return {
+    ...decidingOnce(authz),
+    getDecision: (input) => authz.getDecision({ ...input, recheck: true }),
+    getProjectAnyDecision: (input) => authz.getProjectAnyDecision({ ...input, recheck: true }),
   };
 }
 
@@ -525,6 +573,8 @@ function sessionOf(caller: SessionCaller | null): TrpcSession | null {
         : {}),
     },
     ...(caller.sessionId ? { sessionId: caller.sessionId } : {}),
+    ...(caller.sessionStartedAt ? { startedAt: caller.sessionStartedAt } : {}),
+    ...(caller.sessionExpiresAt ? { expiresAt: caller.sessionExpiresAt } : {}),
   };
 }
 

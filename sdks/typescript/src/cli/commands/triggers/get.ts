@@ -38,9 +38,9 @@ function printTrigger({ trigger }: { trigger: TriggerRecord }): void {
   if (alert) console.log(`    ${chalk.gray("Fires when:")} ${alert}`);
   const report = summariseReport({ report: trigger.report });
   if (report) console.log(`    ${chalk.gray("Report:")}  ${report}`);
-  if (trigger.filterQuery) {
-    console.log(`    ${chalk.gray("Query:")}   ${trigger.filterQuery}`);
-  }
+  const query = trigger.query ?? trigger.filterQuery;
+  if (query) console.log(`    ${chalk.gray("Query:")}   ${query}`);
+  if (trigger.monitorId) console.log(`    ${chalk.gray("Follows:")} ${trigger.monitorId}`);
 
   if (Object.keys(trigger.filters).length > 0) {
     console.log();

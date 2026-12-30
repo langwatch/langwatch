@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import { errorFacts, holdsForeignText } from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -20,9 +21,9 @@ const params: LangevalsEvaluateParams = {
   env: {},
 };
 
-function httpService(): LangevalsEvaluatorService {
+function httpService({ maxRetries = 0 }: { maxRetries?: number } = {}): LangevalsEvaluatorService {
   return LangevalsEvaluatorService.create({
-    config: { endpoint: ENDPOINT, maxRetries: 0, timeoutMs: 10 },
+    config: { endpoint: ENDPOINT, maxRetries, timeoutMs: 10 },
     langevals: HttpLangevalsChannel.create({
       config: {
         stagingThresholdBytes: undefined,
@@ -35,8 +36,8 @@ function httpService(): LangevalsEvaluatorService {
   });
 }
 
-async function evaluationFailure(): Promise<EvaluatorExecutionError> {
-  const thrown = await httpService()
+async function evaluationFailure({ maxRetries = 0 }: { maxRetries?: number } = {}) {
+  const thrown = await httpService({ maxRetries })
     .evaluate(params)
     .catch((error: unknown) => error);
   if (!(thrown instanceof EvaluatorExecutionError)) {
@@ -52,11 +53,16 @@ function answerWith(body: unknown) {
   );
 }
 
+function answerStatus(status: number, body: string) {
+  const fetchMock = vi.fn(() => Promise.resolve(new Response(body, { status })));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
 function failFetchWith(error: Error) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(error)),
-  );
+  const fetchMock = vi.fn(() => Promise.reject(error));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
 }
 
 afterEach(() => {
@@ -64,6 +70,51 @@ afterEach(() => {
 });
 
 describe("LangevalsEvaluatorService", () => {
+  describe("given the model call goes through nlpgo's proxy", () => {
+    /** @scenario "The engine credential reaches langevals in a header, never in the body" */
+    it("posts the engine headers as headers and keeps them out of the body", async () => {
+      const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(Response.json([{ status: "processed", passed: true, score: 1 }])),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      await httpService().evaluate({
+        ...params,
+        headers: { "X-LangWatch-NLP-Secret": "engine-secret" },
+        idempotencyKey: "key-1",
+      });
+
+      const init = fetchMock.mock.calls[0]![1];
+      expect(init.headers).toMatchObject({
+        "X-LangWatch-NLP-Secret": "engine-secret",
+        "Idempotency-Key": "key-1",
+      });
+      expect(init.body).toBeInstanceOf(Uint8Array);
+      expect(new TextDecoder().decode(init.body as Uint8Array)).not.toContain("engine-secret");
+    });
+  });
+
+  describe("given a trace whose output is a JSON object", () => {
+    /** @scenario "Structured trace output reaches a text evaluator as text" */
+    it("sends the output to langevals as its JSON text", async () => {
+      const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(Response.json([{ status: "processed", passed: true, score: 1 }])),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      await httpService().evaluate({
+        ...params,
+        data: { input: "hi", output: { answer: "refund sent", items: [1, 2] } },
+      });
+
+      const sent = JSON.parse(
+        new TextDecoder().decode(fetchMock.mock.calls[0]![1].body as Uint8Array),
+      );
+      expect(typeof sent.data[0].output).toBe("string");
+      expect(JSON.parse(sent.data[0].output)).toEqual({ answer: "refund sent", items: [1, 2] });
+    });
+  });
+
   describe("given the evaluator service does not answer before the timeout", () => {
     describe("when the failure reaches the caller", () => {
       /** @scenario "An evaluator timeout names the evaluator, not the address dialled" */
@@ -137,6 +188,89 @@ describe("LangevalsEvaluatorService", () => {
           retryable: true,
         });
         expect(broken).toMatchObject({ httpStatus: 502, retryable: false });
+      });
+    });
+  });
+
+  describe("given the evaluator service answers with the text it was sent", () => {
+    describe("when the failure is logged", () => {
+      /** @scenario "An error that quotes another service's answer is logged without it" */
+      it("states the failure by its code and status, and the caller still reads the answer", async () => {
+        answerStatus(500, JSON.stringify({ detail: "cannot judge zq7marka" }));
+
+        const error = await evaluationFailure();
+
+        expect(error.message).toContain("zq7marka");
+        expect(holdsForeignText(error)).toBe(true);
+        expect(JSON.stringify(errorFacts(error))).not.toContain("zq7marka");
+        expect(errorFacts(error)).toMatchObject({
+          code: "evaluator_execution_error",
+          meta: { httpStatus: 500 },
+        });
+      });
+    });
+  });
+
+  describe("given the evaluator service timed out", () => {
+    describe("when the gateway in front of it answers 504", () => {
+      /** @scenario "An evaluator service that timed out is recorded as an error and not called again" */
+      it("calls it once and fails not retryable, saying the evaluator timed out", async () => {
+        const fetchMock = answerStatus(504, "Endpoint request timed out");
+
+        const error = await evaluationFailure({ maxRetries: 3 });
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(error).toMatchObject({
+          code: "evaluator_execution_error",
+          retryable: false,
+          meta: { evaluatorType: "langevals/llm_boolean", httpStatus: 504 },
+        });
+        expect(error.message).toMatch(/^Evaluator timed out: 504/);
+      });
+    });
+
+    describe("when our own call to it times out", () => {
+      /** @scenario "An evaluator service that timed out is recorded as an error and not called again" */
+      it("calls it once and fails not retryable, saying the evaluator timed out", async () => {
+        const fetchMock = failFetchWith(
+          Object.assign(new Error("The operation was aborted"), { name: "AbortError" }),
+        );
+
+        const error = await evaluationFailure({ maxRetries: 3 });
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(error).toMatchObject({ code: "evaluator_execution_error", retryable: false });
+        expect(error.message).toBe("Evaluator timed out after 10ms");
+      });
+    });
+  });
+
+  describe("given the evaluator service is briefly unavailable", () => {
+    describe("when it answers 503 because its queue is full", () => {
+      /** @scenario "An evaluator service that is briefly unavailable is called again a bounded number of times" */
+      it("calls it again up to the retry bound, then fails retryable for the queue", async () => {
+        const fetchMock = answerStatus(503, "Evaluation queue is full");
+
+        const error = await evaluationFailure({ maxRetries: 1 });
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(error).toMatchObject({ httpStatus: 503, retryable: true });
+      });
+    });
+
+    describe("when it answers 502 and then the result", () => {
+      /** @scenario "An evaluator service that is briefly unavailable is called again a bounded number of times" */
+      it("calls it again and answers the result", async () => {
+        const fetchMock = vi
+          .fn()
+          .mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
+          .mockResolvedValueOnce(Response.json([{ status: "processed", score: 1, passed: true }]));
+        vi.stubGlobal("fetch", fetchMock);
+
+        const result = await httpService({ maxRetries: 1 }).evaluate(params);
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(result).toMatchObject({ status: "processed", passed: true });
       });
     });
   });

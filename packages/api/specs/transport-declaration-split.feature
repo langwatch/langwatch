@@ -81,12 +81,38 @@ Feature: Transport declaration split
     And the feature's server and contract value-import no runtime
 
   @unit
-  Scenario: A procedure whose answer breaks its output schema refuses rather than answering
+  Scenario: A procedure whose answer breaks its output schema is logged and still answered
     Given a procedure or a REST route whose handler answers a shape its output schema refuses
     When the caller asks for it
-    Then the failure is logged with the procedure name, the issue path and request metadata
+    Then the failure is logged as an error with the procedure name, the issue path and request metadata
     And the log carries no response contents
-    And the caller receives an internal error and never the handler's answer
+    And the caller receives the handler's answer rather than an internal error
+    And the answer carries no key the output schema does not name
+    And no value of a type the output schema does not allow for its field
+
+  @unit
+  Scenario: A refused answer's log names the failing field without the caller's keys
+    Given a procedure whose output schema is a union of objects with an open record inside
+    When its answer is refused at a field inside one union arm
+    Then the logged issue path is read from the root of the answer, through the union arm
+    And it keeps array and tuple indices and the keys the schema declares
+    And every other key or number on the path, and anything below an open value, is logged as a placeholder
+
+  @unit
+  Scenario: A procedure that declares no output and answers a value is logged and answers nothing
+    Given a procedure that declares no output
+    When its handler answers a value
+    Then the value is logged as an error with the procedure name and the value's kind
+    And the log carries no response contents
+    And the caller receives nothing
+
+  @unit
+  Scenario: A subscription that declares no output is refused
+    Given a subscription that declares no output
+    When its handler streams values
+    Then the stream is logged as an error with the procedure name
+    And the log carries no response contents
+    And the caller receives an internal error and never a streamed value
 
   @unit @typecheck
   Scenario: The browser derives its client from the contract
@@ -140,6 +166,13 @@ Feature: Transport declaration split
     Then the route is served
     And a body over the cap is refused as the declared refusal, with the status that refusal carries
     And neither answer is a server fault
+
+  @integration
+  Scenario: A body cap can be the module's deployment setting
+    Given a route whose body cap is read from its module's app
+    When the app answers a cap of 1 KiB and a caller sends 2 KiB
+    Then the body is refused as too large
+    And after the app answers 4 KiB the same body is served
 
   @integration
   Scenario: A route's declared tags reach the published document
@@ -248,6 +281,15 @@ Feature: Transport declaration split
     Then the door admits the caller
     And a secret presented with no scheme, or under another scheme, is refused as unverified
     And a configured secret with whitespace around it is compared trimmed
+
+  @unit
+  Scenario: The deployment-secret door admits the previous secret while it rotates
+    Given a family behind a deployment secret with a previous secret configured beside it
+    When a caller presents the current or the previous secret
+    Then the door admits the caller
+    And any other secret is refused as unverified
+    And with no previous secret, or a blank one, the retired secret is refused
+    And a previous secret shorter than 32 characters, such as "unset", is ignored
 
   @unit
   Scenario: A family behind a deployment secret publishes the secret's own scheme
@@ -458,6 +500,15 @@ Feature: Transport declaration split
     Then the door is told the admitted kinds, and the caller is refused 403 key_type_not_allowed before the body is read and before the handler
     And a door that ignored the list is backed by the runtime, which refuses the same key after the door
     And a list that is empty or repeats a kind, or a list on any door but the project door, is refused where it is written
+
+  @integration
+  Scenario: A route tells the project door the legacy key scopes it names
+    Given a route behind the project door names legacy key scope flags as an option of the permission it asks, withPermission(permission, { legacyKey })
+    When a caller presents a key
+    Then the door is told the route's permission and the scope flags it names
+    And a door that lists its known scope flags refuses, at mount, a route naming another
+    And a route that asks no permission, or whose input chooses it, has nowhere to name a flag, so the mistake fails the typecheck
+    And a route naming scope flags behind another door, or one that asks its plan before its permission, is refused at mount
 
   @integration
   Scenario: A permission behind the CLI token door is asked of the token's person at its organization

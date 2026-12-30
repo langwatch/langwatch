@@ -17,9 +17,6 @@ import warnings
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-import litellm
-from litellm._logging import verbose_logger
-
 PRICING_DIR_ENV = "LANGWATCH_MODEL_PRICING_DIR"
 CATALOG_FILES = ("model-catalog.json", "model-catalog.overlay.json")
 
@@ -34,6 +31,16 @@ _CHECKOUT_DIR = (
 
 # Our catalog field -> LiteLLM cost map field.
 _PRICE_FIELDS = {
+    "inputCostPerToken": "input_cost_per_token",
+    "outputCostPerToken": "output_cost_per_token",
+    "inputCacheReadPerToken": "cache_read_input_token_cost",
+    "inputCacheWritePerToken": "cache_creation_input_token_cost",
+}
+
+# A long-context tier's rate -> LiteLLM's `<field>_above_<N>_tokens` key, which LiteLLM
+# applies to every token once the prompt passes N (the app's own rule, computeCost in
+# modules/model-provider/contract/src/model-cost.ts).
+_TIER_FIELDS = {
     "inputCostPerToken": "input_cost_per_token",
     "outputCostPerToken": "output_cost_per_token",
     "inputCacheReadPerToken": "cache_read_input_token_cost",
@@ -75,12 +82,32 @@ def to_litellm_cost_map(
             continue
         entry: Dict[str, Any] = {"litellm_provider": provider, "mode": mode}
         for ours, theirs in _PRICE_FIELDS.items():
-            if isinstance(pricing.get(ours), (int, float)):
+            if _is_rate(pricing.get(ours)):
                 entry[theirs] = pricing[ours]
+        entry.update(_tier_keys(pricing.get("tiers")))
         if "input_cost_per_token" not in entry:
             continue
         cost_map[model_id] = entry
     return cost_map
+
+
+def _is_rate(value: Any) -> bool:
+    """A price LiteLLM may use. The catalog marks a router, which is priced by the
+    model it picks, with -1 per token; registered, that bills a routed call below zero."""
+    return isinstance(value, (int, float)) and value >= 0
+
+
+def _tier_keys(tiers: Any) -> Dict[str, float]:
+    """LiteLLM's above-threshold keys for the catalog's long-context tiers."""
+    keys: Dict[str, float] = {}
+    for tier in tiers if isinstance(tiers, list) else []:
+        threshold = tier.get("promptTokensAbove") if isinstance(tier, dict) else None
+        if not isinstance(threshold, int) or threshold <= 0:
+            continue
+        for ours, theirs in _TIER_FIELDS.items():
+            if _is_rate(tier.get(ours)):
+                keys[f"{theirs}_above_{threshold}_tokens"] = tier[ours]
+    return keys
 
 
 def register_langwatch_model_pricing() -> int:
@@ -94,6 +121,9 @@ def register_langwatch_model_pricing() -> int:
         return 0
     cost_map = to_litellm_cost_map(load_catalog(directory))
     if cost_map:
+        import litellm
+        from litellm._logging import verbose_logger
+
         # register_model probes each provider name and warns once per model
         # it does not already know; for a whole catalog that is hundreds of
         # startup lines saying the same thing.

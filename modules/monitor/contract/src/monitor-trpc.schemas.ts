@@ -6,10 +6,12 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { monitorLevelInputSchema, monitorQueryWriteSchema } from "./monitor-query.ts";
 import {
+  monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorSettingsSchema,
-  structuredMonitorPreconditionsSchema,
+  writtenMonitorPreconditionsSchema,
 } from "./monitor.ts";
 
 /** One project. Every project-scoped procedure on the surface takes it. */
@@ -30,6 +32,23 @@ export interface MonitorApiMonitorInputSchema extends Named<
 > {}
 export const monitorApiMonitorInputSchema: MonitorApiMonitorInputSchema =
   monitorApiMonitorInputSchemaDefinition;
+
+/** What the page says about the price of PII checks, and about a monthly maximum reached. */
+const monitorPiiCheckTermsSchemaDefinition = z.object({
+  kind: z.enum(["not_accepted", "charged", "kept_free", "licensed"]),
+  /** The most the organization's checks may use in a UTC month; null when self-hosted or hidden. */
+  monthlyMaximumNanoUsd: z.number().nullable(),
+  /** This UTC month's use; null when self-hosted, unread or hidden. */
+  usedNanoUsd: z.number().nullable(),
+  /** Epoch milliseconds; null while checks run. */
+  pausedUntil: z.number().nullable(),
+});
+export interface MonitorPiiCheckTermsSchema extends Named<
+  typeof monitorPiiCheckTermsSchemaDefinition
+> {}
+export const monitorPiiCheckTermsSchema: MonitorPiiCheckTermsSchema =
+  monitorPiiCheckTermsSchemaDefinition;
+export type MonitorPiiCheckTerms = z.infer<typeof monitorPiiCheckTermsSchema>;
 
 const monitorApiToggleInputSchemaDefinition = z.object({
   id: z.string(),
@@ -82,14 +101,18 @@ const monitorApiCreateInputSchemaDefinition = z.object({
   projectId: z.string(),
   name: z.string(),
   checkType: z.string(),
-  preconditions: structuredMonitorPreconditionsSchema,
+  preconditions: writtenMonitorPreconditionsSchema,
   settings: monitorSettingsSchema,
   mappings: monitorApiMappingsSchema.optional(),
   sample: z.number().min(0).max(1),
   executionMode: monitorExecutionModeSchema,
   evaluatorId: z.string().min(1).optional(),
-  level: z.enum(["trace", "thread"]).optional(), // Trace or thread
+  level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(), // Idle timeout (seconds)
+  evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+  /** Saved switched off, by a member who may not accept the PII price; on when left out. */
+  enabled: z.literal(false).optional(),
+  ...monitorQueryWriteSchema.shape,
 });
 export interface MonitorApiCreateInputSchema extends Named<
   typeof monitorApiCreateInputSchemaDefinition
@@ -103,21 +126,44 @@ const monitorApiUpdateInputSchemaDefinition = z.object({
   projectId: z.string(),
   name: z.string(),
   checkType: z.string(),
-  preconditions: structuredMonitorPreconditionsSchema,
+  preconditions: writtenMonitorPreconditionsSchema,
   settings: monitorSettingsSchema,
-  mappings: monitorApiMappingsSchema,
+  /** Null is an evaluation with no mapping stored: its evaluator reads its defaults. */
+  mappings: monitorApiMappingsSchema.nullable(),
   sample: z.number().min(0).max(1),
   enabled: z.boolean().optional(),
   executionMode: monitorExecutionModeSchema,
   evaluatorId: z.string().min(1).nullable().optional(),
-  level: z.enum(["trace", "thread"]).optional(), // Trace or thread
+  level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(), // Idle timeout (seconds)
+  evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+  ...monitorQueryWriteSchema.shape,
 });
 export interface MonitorApiUpdateInputSchema extends Named<
   typeof monitorApiUpdateInputSchemaDefinition
 > {}
 export const monitorApiUpdateInputSchema: MonitorApiUpdateInputSchema =
   monitorApiUpdateInputSchemaDefinition;
+
+/** Changing only what an online evaluation judges, on the monitor as the page read it. */
+const monitorApiPatchInputSchemaDefinition = z.object({
+  id: z.string().min(1),
+  projectId: z.string().min(1),
+  /** The updatedAt the page read: a monitor written since refuses. */
+  revision: z.iso.datetime({ offset: true }).pipe(z.coerce.date()),
+  changes: z
+    .object({
+      level: monitorLevelInputSchema.optional(),
+      sample: z.number().min(0).max(1).optional(),
+      ...monitorQueryWriteSchema.shape,
+    })
+    .strict(),
+});
+export interface MonitorApiPatchInputSchema extends Named<
+  typeof monitorApiPatchInputSchemaDefinition
+> {}
+export const monitorApiPatchInputSchema: MonitorApiPatchInputSchema =
+  monitorApiPatchInputSchemaDefinition;
 
 export type MonitorApiProjectInput = z.infer<typeof monitorApiProjectInputSchema>;
 export type MonitorApiMonitorInput = z.infer<typeof monitorApiMonitorInputSchema>;

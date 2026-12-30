@@ -2,7 +2,10 @@
  * What the post-login offer shows, decided from the two answers the server
  * gives: the offer itself and the requests this person is already waiting on.
  */
-import type { JoinLookupDecision, JoinOffer } from "@langwatch/identity-contract";
+import type { JoinLookupDecision, JoinOffer, JoinRequestMine } from "@langwatch/identity-contract";
+
+/** A request the person is waiting on, as `identity.joinRequests.mine` names it. */
+type WaitedOn = Pick<JoinRequestMine[number], "organizationId" | "organizationName">;
 
 /** An invitation already waiting on one of the person's proven addresses (ADR-171 v6). */
 export type JoinOfferInvitation = Readonly<{
@@ -15,7 +18,10 @@ export type JoinOfferInvitation = Readonly<{
 export type JoinOfferView =
   | Readonly<{ kind: "invitation"; invitation: JoinOfferInvitation }>
   | Readonly<{ kind: "admitting"; organizationName: string }>
-  | Readonly<{ kind: "waiting"; organizationName: string | null }>
+  /** Every organization waited on that has a name to give; empty says "the administrators". */
+  | Readonly<{ kind: "waiting"; organizationNames: readonly string[] }>
+  /** Onboarding only: the domain's single sign-on owner decides who joins (#10158). */
+  | Readonly<{ kind: "company"; organizationName: string }>
   | Readonly<{ kind: "offer"; organizations: readonly JoinOffer[] }>
   | Readonly<{ kind: "nothing" }>;
 
@@ -26,7 +32,6 @@ export type JoinOfferView =
  */
 export function joinOfferView({
   decision,
-  lookup,
   waitingOn,
   currentOrganizationId,
   invitation = null,
@@ -34,9 +39,8 @@ export function joinOfferView({
   admitting = false,
 }: {
   decision: JoinLookupDecision | undefined;
-  /** Sign-up's lookup, which a decline does not close: it still names what is waited on. */
-  lookup?: JoinLookupDecision;
-  waitingOn: readonly { organizationId: string }[];
+  /** The person's own requests; `mine` names each, so the wait never depends on the offer. */
+  waitingOn: readonly WaitedOn[];
   currentOrganizationId: string | null;
   /** Only the welcome screen is handed one; it leads even over an open request. */
   invitation?: JoinOfferInvitation | null;
@@ -48,16 +52,21 @@ export function joinOfferView({
   // Accepting withdraws an open request, while waiting on it would land the joiner seat.
   if (invitation) return { kind: "invitation", invitation };
 
-  const waiting = waitingOn.find(
+  const waiting = waitingOn.filter(
     (request) => currentOrganizationId === null || request.organizationId === currentOrganizationId,
   );
-  if (waiting) {
+  if (waiting.length > 0) {
     return {
       kind: "waiting",
-      organizationName:
-        organizationNameFor({ decision, organizationId: waiting.organizationId }) ??
-        organizationNameFor({ decision: lookup, organizationId: waiting.organizationId }),
+      organizationNames: waiting.map((request) => request.organizationName),
     };
+  }
+
+  // Never on an organization's own pages: a member of a workspace beside the company is working.
+  if (decision?.outcome === "sso") {
+    return currentOrganizationId === null && !askHeldDown
+      ? { kind: "company", organizationName: decision.organization.name }
+      : { kind: "nothing" };
   }
 
   // An automatic match is not an offer to weigh: the arrival admits them.
@@ -79,23 +88,4 @@ export function joinOfferView({
   }
 
   return { kind: "offer", organizations: decision.organizations };
-}
-
-/** The name, when the offer still carries it; no name reads better than a wrong one. */
-function organizationNameFor({
-  decision,
-  organizationId,
-}: {
-  decision: JoinLookupDecision | undefined;
-  organizationId: string;
-}): string | null {
-  if (decision?.outcome === "auto") {
-    return decision.organization.organizationId === organizationId
-      ? decision.organization.name
-      : null;
-  }
-  if (decision?.outcome !== "ask") return null;
-  return (
-    decision.organizations.find((offer) => offer.organizationId === organizationId)?.name ?? null
-  );
 }

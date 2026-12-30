@@ -1,3 +1,4 @@
+import { usersOverMemory } from "@langwatch/user-process/testing";
 /**
  * Two things a password reset has to do beyond changing the password: end every
  * session that was opened with the old one, and refuse to be a guessing gallery.
@@ -15,7 +16,11 @@ describe("the deployment's password reset", () => {
      *  @scenario Resetting a password still ends every session */
     it("ends every browser session the user had", async () => {
       const revokeAllBrowserSessions = vi.fn().mockResolvedValue(undefined);
-      const auth = betterAuthTransportFor({}, { auth: { revokeAllBrowserSessions } as never });
+      const auth = betterAuthTransportFor(
+        {},
+        // The user module holds no such account, so the reset adopts nothing.
+        { auth: { revokeAllBrowserSessions } as never, users: usersOverMemory().users },
+      );
 
       const onPasswordReset = auth.options.emailAndPassword?.onPasswordReset;
       expect(typeof onPasswordReset).toBe("function");

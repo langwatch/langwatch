@@ -34,11 +34,117 @@ Feature: A dashboard widget frame shows what its queries report
       Then the setup view shows no "Ask Langy to help" button
 
     @integration
-    Scenario: A widget whose query fails names itself and offers Retry
+    Scenario: A widget whose query fails says so and offers Retry
       Given a widget named "Cost per trace"
       When its query fails for good before it ever answered
-      Then the card says "Couldn't load Cost per trace" with the reason
+      Then the card says "Couldn't load" with the reason, and its title names the widget
       And Retry starts the widget over, so its queries run again
+
+    # Limit cards say "Nothing is broken.", what happened, then the step. Readers who cannot
+    # change the query get "Pick a shorter time range." on time and data read, and "A shorter
+    # time range may help." on memory (floored views only; analytics ADR-006). Editors get
+    # the step that fits the limit.
+
+    @integration
+    Scenario: A built-in widget that fails on a limit says nothing is broken
+      Given a From LangWatch widget named "Cost per trace" on a read-only board
+      When its query fails with "query_memory_exceeded", "query_timeout" or "query_scan_limit_exceeded"
+      Then the card says "Couldn't load"
+      And it says "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help." on memory
+      And it says "Nothing is broken. This widget took longer than LangWatch allows. Pick a shorter time range." on time
+      And it says "Nothing is broken. This widget had to read more data than LangWatch allows. Pick a shorter time range." on data read
+      And it offers Retry and no edit action
+
+    @integration
+    Scenario: A widget with no audience gets the built-in limit words
+      Given a widget frame drawn with no reader audience
+      When its query fails on the time, memory or data-read limit
+      Then the card says the same words a built-in widget says
+      And it offers Retry and no edit action
+
+    @integration
+    Scenario: An editable widget that fails on memory says its query used too much
+      Given a stored widget on a board the reader can edit, with Langy
+      When its query fails with "query_memory_exceeded"
+      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. Pick a shorter time range, add a filter, or read fewer columns."
+      And it offers "Edit with Langy", "Edit code" and Retry
+
+    @integration
+    Scenario: An editable widget that fails on time says its query ran too long
+      Given a stored widget on a board the reader can edit
+      When its query fails with "query_timeout"
+      Then the card says "Nothing is broken. This widget took longer than LangWatch allows. Pick a shorter time range or add a filter."
+
+    @integration
+    Scenario: An editable widget that reads too much data says so
+      Given a stored widget on a board the reader can edit
+      When its query fails with "query_scan_limit_exceeded"
+      Then the failure counts as a limit failure
+      And the card says "Nothing is broken. This widget had to read more data than LangWatch allows. Pick a shorter time range or add a filter."
+      And it offers "Edit code" and Retry
+
+    @unit @integration
+    Scenario: The widget editor sees the server's hint; a reader keeps the reader text
+      Given a stored widget whose query fails on a limit, and the refusal carries a hint naming the view and the cause
+      When a reader who can edit the board sees the card, or the editor preview prints it
+      Then it gives the reason, then the server's hint in place of the generic editor step
+      And a reader who cannot edit sees "A shorter time range may help." on memory, never the hint
+
+    @unit @integration
+    Scenario: A saved widget with no time window shows its editor the view and the rewrite
+      Given release_lwql_require_time_bound is on and a stored widget reads traces with no lower bound
+      When its query is refused with a TIME_RANGE_REQUIRED violation
+      Then a reader who can edit, and the editor preview, see the violation's hint naming the view and both rewrites
+      And a reader who cannot edit sees the registry's words, not the rewrite
+
+    @integration
+    Scenario: A reader who cannot edit is told to ask someone who can
+      Given a stored widget on a board the reader cannot edit
+      When its query fails with "query_memory_exceeded"
+      Then the card says "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help."
+      And it says "Ask someone who can edit this dashboard to change the query."
+      And it offers no edit action
+
+    @unit @integration
+    Scenario: A card proposes no time range when the server says none helps
+      Given a built-in widget, or a stored widget on a board the reader cannot edit
+      When its query fails on a limit and the refusal's meta holds ignoresTimeRange
+      Then the card says nothing is broken and what happened, with no time range step
+      And it does so when the refusal also lists a read that a time range would shorten
+      And an editor whose refusal carries no hint gets no time range step either
+
+    @integration
+    Scenario: A failed limit card carries short words beside the full words
+      Given a stored widget that fails on a limit
+      When the card shows the failure
+      Then it holds "Hit the memory limit.", "Took too long." or "Read too much data." hidden from screen readers
+      And a reader who cannot edit also has "Ask someone to edit it." in the same way
+      And the full message and note stay in the title and are what a screen reader reads
+
+    @e2e @unimplemented
+    Scenario: The smallest cards show only the short words
+      Given a stored widget that fails on a limit, on a card of three rows
+      When the card is as narrow as 240px and as short as 157px
+      Then the card shows the short words and not the full ones
+
+    @e2e @unimplemented
+    Scenario: Cards of other sizes show the whole message within their room
+      Given a stored widget that fails on a limit, with a message of five lines
+      When the card is at least 341px wide and 158px to 177px high
+      Then the card shows four lines of the message when there is no note
+      And a card at least 278px high shows the message in full
+
+    @integration
+    Scenario: Edit actions wait while the board is being written
+      Given a stored widget that failed on a limit, on a board the reader can edit
+      When the board is being written
+      Then "Edit with Langy" and "Edit code" are disabled and Retry is not
+
+    @integration
+    Scenario: A failure that is not a limit keeps its existing message
+      Given a built-in widget and a stored widget
+      When a query fails with another code, such as "lwql_unknown_identifier"
+      Then each card shows that error's own message and no limit wording
 
     @integration
     Scenario: A failure the frame will retry does not fail the card yet
@@ -51,6 +157,142 @@ Feature: A dashboard widget frame shows what its queries report
       Given a widget whose query answered once
       When a later run of it fails
       Then the card still shows the widget's own face
+
+    @integration
+    Scenario: A failed refresh of the same period keeps the chart on the card
+      Given a widget whose query answered for the last 7 days
+      When the board refreshes on its schedule, the window ends later, and the run fails
+      Then the card still shows the widget's own face
+      # A refresh is the same selection with only its end moved
+
+    @integration
+    Scenario: A query that fails after the period changes shows the failed state
+      Given a widget whose query answered for the last 7 days
+      When the reader chooses the last 30 days and the query fails
+      Then the card says it couldn't load the widget
+
+    @integration
+    Scenario: Changing to another period of the same length starts the widget over
+      Given a widget whose query answered for the last hour
+      When the reader chooses Live and the query fails
+      Then the card says it couldn't load the widget
+      And the rows of the last hour are not shown under the Live label
+
+    @integration
+    Scenario: Saving new code with the same queries starts the widget over
+      Given a widget that failed on a limit
+      When its code is saved with the same queries
+      Then the card no longer shows the failed state
+
+    @integration
+    Scenario: A failed card goes back to loading while a new period runs
+      Given a widget that failed to load
+      When the reader chooses another period
+      Then the card shows its loading skeleton in place of the failed state
+
+  Rule: A widget says it is loading until its data arrives
+
+    A board opens with every widget's queries in flight. A card that stays blank reads as
+    broken, so the frame covers it with a skeleton until the first answer, and says so when
+    that takes long.
+
+    @integration
+    Scenario: A widget shows a loading skeleton while its first query runs
+      Given a widget on a board
+      When none of its queries has answered yet
+      Then the card shows a loading skeleton in place of the chart
+      And the skeleton is gone once a query answers
+
+    @integration
+    Scenario: A widget that loads for long says it is still loading
+      Given a widget on a board
+      When none of its queries has answered after 5 seconds
+      Then the skeleton says "Slow query, still running…"
+
+    @integration
+    Scenario: A refresh keeps the chart, with no skeleton
+      Given a widget whose query answered once
+      When the board refreshes and the query runs again
+      Then the card shows no loading skeleton
+
+    @integration
+    Scenario: A widget with nothing to wait for shows no skeleton
+      Given a widget with no queries, whose code reported an error, or whose code has loaded and has no query open or waiting to retry
+      Then the card shows no loading skeleton
+
+    @integration
+    Scenario: A widget whose code is still loading keeps its skeleton
+      Given a widget on a board whose code has not loaded yet
+      When the frame is up with no query open
+      Then the card still shows the loading skeleton
+
+    @integration
+    Scenario: A widget waiting to retry a busy query keeps its skeleton
+      Given a widget on a board whose first query was refused as busy
+      When the frame waits to retry it with no query open
+      Then the card still shows the loading skeleton
+
+    @integration
+    Scenario: A member's Retry after a code error brings the skeleton back
+      Given a widget whose code reported an error and which shows no skeleton
+      When the member presses Retry
+      Then the card shows the loading skeleton while the next load is pending
+
+    @integration
+    Scenario: A query that starts after the frame was idle brings the skeleton back
+      Given a widget whose frame had nothing to wait for and whose queries never answered
+      When a query starts
+      Then the card shows the loading skeleton again
+
+    @integration
+    Scenario: The loading skeleton covers a running frame, never its restart notice
+      Given a widget whose frame is given a loading skeleton to draw over itself
+      When the frame is running
+      Then the skeleton is drawn over the chart frame
+      And when the frame stops responding and is restarting, the restart notice shows and the skeleton does not
+
+  Rule: An empty widget says how to get its data
+
+    An empty card says what is not there and what sends it: the SDK call, the setting or the
+    integration. A quiet period in a project that sends data is not a setup step, so it
+    offers none.
+
+    @integration
+    Scenario: A widget in a project that never sent a trace says how to send one
+      Given a widget on a board in a project that has never received a trace
+      When its query answers with completeness state "no_traffic" over traces
+      Then the card says "No traces in this period" and "Send traces with the LangWatch SDK to fill this widget."
+      And "Set up tracing" opens the traces page
+
+    @integration
+    Scenario: A quiet period offers no setup
+      Given a widget on a board in a project that has received traces
+      When its query answers with completeness state "no_traffic" over traces
+      Then the card says "No traces in this period" and offers no "Set up tracing"
+
+    @unit
+    Scenario: An empty widget names what sends its data
+      Given a field or a unit a widget's query found none of
+      When the guidance is written
+      Then UserId reads "Send user_id in the trace metadata with the LangWatch SDK."
+      And TotalCost names the model, the token counts and a model price in Settings
+      And evaluations read "Evaluations come from the evaluators you run on your traces."
+      And a trace field with no words of its own reads "Send <field> on your traces with the LangWatch SDK."
+      And a field of another unit with no words of its own gets no line, never the unit's no-traffic line
+
+    @integration
+    Scenario: The setup view says how to send the field it needs
+      Given a widget on a board
+      When its query answers with completeness state "missing" for the field UserId
+      Then the card names the field and says "Send user_id in the trace metadata with the LangWatch SDK."
+
+    @integration
+    Scenario: The frame tells its card when the widget shows no data
+      Given a widget on a board
+      When it shows no traffic, the setup view, or every query returned no rows
+      Then the frame tells its card the widget is empty
+      And a widget with rows, or still loading, is not empty
+      And a frame that leaves its card, such as for the outside Data from view, is not empty
 
   Rule: Partial data keeps a clean face and goes in the (i)
 
@@ -156,3 +398,73 @@ Feature: A dashboard widget frame shows what its queries report
       When the reader looks at the card
       Then the card keeps its title and shows the no access state
       And it offers no Ask Langy
+
+  Rule: A board says once when several widgets failed on a limit
+
+    @integration
+    Scenario: Two widgets that failed on a limit are told once above the board
+      Given a board of three widgets
+      When two of them end on a time, memory or data-read limit failure
+      Then a warning says "2 of 3 widgets hit a limit"
+      And it says "LangWatch limits how much time, memory and data a widget may use. Nothing is broken."
+      And it offers no retry for all and no shorter period
+
+    @integration
+    Scenario: One widget that failed on a limit leaves the board without the line
+      Given a board of three widgets
+      When one of them ends on a time, memory or data-read limit failure
+      Then no warning shows above the board
+
+    @integration
+    Scenario: Every widget failing on a limit says all hit a limit
+      Given a board of three widgets
+      When all three end on a time, memory or data-read limit failure
+      Then a warning says "All 3 widgets hit a limit"
+      And it says "LangWatch limits how much time, memory and data a widget may use. Nothing is broken."
+
+    @integration
+    Scenario: The warning goes when a widget recovers
+      Given a board whose two widgets failed on a limit
+      When one of them is retried and loads
+      Then the warning goes
+
+    @integration
+    Scenario: A widget that ended on a limit stops counting when its card leaves
+      Given a board widget that ended on a memory or time limit failure
+      When its card is replaced, such as by the empty sources view
+      Then the board no longer counts that widget
+
+    @integration
+    Scenario: Failures that are not limits are not counted
+      Given a board of three widgets
+      When two of them fail for another reason, or one fails on a limit and one for another reason
+      Then no warning shows above the board
+
+  Rule: A widget bigger than its card shows that there is more
+
+    @unit
+    Scenario: The frame scrolls a widget taller or wider than its card
+      Given a widget whose content is taller or wider than its card
+      When the board draws it
+      Then the frame scrolls inside the card instead of cutting the content off
+
+    @unit
+    Scenario: The frame's scrollbar stays visible
+      Given a widget that scrolls inside its card
+      When the reader's system hides scrollbars until they scroll, as macOS does
+      Then the frame still draws a visible scrollbar
+
+    @unit
+    Scenario: A shadow marks each edge with more content behind it
+      Given a widget that scrolls inside its card
+      When there is content past an edge of the card
+      Then that edge shows a shadow, and an edge with nothing past it shows none
+
+  Rule: Ask Langy shows the widget at its own size
+
+    @unit
+    Scenario: A short widget stays short beside Langy
+      Given a widget whose card is short, such as a row of numbers
+      When the member asks Langy about it
+      Then the widget in the Ask Langy dialog keeps its card's shape, so it stays short and wide
+        and trails no empty gap

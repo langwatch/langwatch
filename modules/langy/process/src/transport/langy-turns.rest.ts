@@ -13,8 +13,11 @@ import {
   langyRestConversationParamsSchema,
   langyRestTurnBodySchema,
   type LangyKeyCaller,
+  type LangyTurnSettlement,
 } from "@langwatch/langy-contract";
 import type { z } from "zod";
+
+import { langySilentTurnReplyFromParts } from "../rules/langy-empty-turn.rules.ts";
 
 /**
  * A turn is text plus small structured parts, never an upload.
@@ -37,6 +40,16 @@ const HONO_NOT_FOUND = {
 
 /** What a turn route publishes: its JSON answers, and the dark surface's bare 404. */
 const TURN_PRODUCES = ["application/json", "text/plain; charset=UTF-8"] as const;
+
+/**
+ * A completed turn with no reply text answers with its said lines or the card it waits on. Stays
+ * here, not in the settlement, so the canary still reads a silent model as `empty_reply`.
+ */
+function replyText(settlement: Extract<LangyTurnSettlement, { succeeded: true }>): string {
+  return settlement.outcome === "completed" && settlement.text.trim() === ""
+    ? langySilentTurnReplyFromParts(settlement.parts)
+    : settlement.text;
+}
 
 function parseRequestedWaitSeconds(request: Request): number | null {
   const prefer = request.headers.get("prefer");
@@ -62,7 +75,7 @@ const startTurnBodySchema = langyRestTurnBodySchema.refine((body) => !body.adopt
  */
 async function startTurn(input: {
   app: LangyApi;
-  key: LangyKeyCaller;
+  key: LangyKeyCaller & { apiKeyId: string | null };
   request: Request;
   response: RestProtocolProducer<typeof TURN_PRODUCES>;
   body: z.output<typeof langyRestTurnBodySchema>;
@@ -71,7 +84,8 @@ async function startTurn(input: {
   const { app, request, response, body, conversationId } = input;
   // The door already resolved this key and enforced `langy:create` as its
   // ceiling; reading its answer back here asks the key store nothing twice.
-  const caller = await app.getRestCaller({ ...input.key, surface: "turns" });
+  const { apiKeyId, ...key } = input.key;
+  const caller = await app.getRestCaller({ ...key, surface: "turns" });
   if (caller.dark) return response.write(HONO_NOT_FOUND);
 
   const session = await app.getRestActor({ userId: caller.userId });
@@ -86,6 +100,7 @@ async function startTurn(input: {
     ...(body.modelOverride ? { modelOverride: body.modelOverride } : {}),
     isRetry: false,
     turnContext: {},
+    ...(apiKeyId ? { startedByApiKeyId: apiKeyId } : {}),
   });
 
   // `Prefer: wait=<seconds>` holds the connection until the turn settles and
@@ -120,7 +135,7 @@ async function startTurn(input: {
           status: settlement.outcome,
           error: settlement.error,
           reply: settlement.succeeded
-            ? { role: "assistant" as const, text: settlement.text }
+            ? { role: "assistant" as const, text: replyText(settlement) }
             : null,
         }),
         // RFC 7240 §3: echo the applied value - it is how a caller asking
@@ -151,17 +166,19 @@ export const langyTurnsRest = defineRestRouter(LangyApi)
   .withAddressing("literal", { v1Twin: true })
 
   .post("/api/langy/conversations", "startLangyConversationTurn")
+  .spends()
   .keepsRecords()
   .withoutAudit("run, not a change")
+  .withCredential("project", { key: true })
   .withPermission("langy:create")
   .withInput(startTurnBodySchema)
   .withResponse("protocol", { produces: TURN_PRODUCES, because: TURN_ANSWER })
   .withBodyLimit({ maxBytes: MAX_TURN_BODY_BYTES, onExceeded: () => new PayloadTooLargeError() })
   .withDocs({ description: `Start a Langy conversation with one turn. ${TURN_ANSWER}` })
-  .handle(async ({ app, input, request, response, actor, scope }) =>
+  .handle(async ({ app, input, request, response, actor, scope, key }) =>
     startTurn({
       app,
-      key: { actor, projectId: scope.id },
+      key: { actor, projectId: scope.id, apiKeyId: key.apiKeyId },
       request,
       response,
       body: input,
@@ -170,18 +187,20 @@ export const langyTurnsRest = defineRestRouter(LangyApi)
   )
 
   .post("/api/langy/conversations/:conversationId/messages", "continueLangyConversationTurn")
+  .spends()
   .keepsRecords()
   .withoutAudit("run, not a change")
+  .withCredential("project", { key: true })
   .withPermission("langy:create")
   .withParams(langyRestConversationParamsSchema)
   .withInput(langyRestTurnBodySchema)
   .withResponse("protocol", { produces: TURN_PRODUCES, because: TURN_ANSWER })
   .withBodyLimit({ maxBytes: MAX_TURN_BODY_BYTES, onExceeded: () => new PayloadTooLargeError() })
   .withDocs({ description: `Continue one Langy conversation with a turn. ${TURN_ANSWER}` })
-  .handle(async ({ app, input, request, response, actor, scope }) =>
+  .handle(async ({ app, input, request, response, actor, scope, key }) =>
     startTurn({
       app,
-      key: { actor, projectId: scope.id },
+      key: { actor, projectId: scope.id, apiKeyId: key.apiKeyId },
       request,
       response,
       body: input,

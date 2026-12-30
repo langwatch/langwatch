@@ -25,7 +25,7 @@ import dspy
 from agent import ReActAdapter
 from scenarios import trainset
 
-JUDGE_MODEL = "openai/gpt-5-mini"
+JUDGE_MODEL = "openai/gpt-6-luna"
 SET_ID = "dspy-optimization"
 MAX_TURNS = 12
 MAX_FEEDBACK_CHARS = 1500

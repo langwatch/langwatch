@@ -13,6 +13,8 @@ import type {
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { SeatHold } from "../seat-hold.repository.ts";
+
 /** One organization row, the fields the organization repository owns. */
 export interface MemoryOrganizationRow {
   /** Absent reads as a customer's organization. */
@@ -52,8 +54,14 @@ export interface MemoryOrganizationRow {
   joinDomains?: string[];
   /** The seat a joiner without an invitation lands on (ADR-171); absent reads as MEMBER. */
   joinerRole?: "MEMBER" | "DEVELOPER";
+  /** The seat a SCIM create or first single sign-on lands on; absent reads as FULL. */
+  directorySeat?: "FULL" | "LITE";
   /** The CLI/device session ceiling in days; absent reads as unbounded. */
   maxSessionDurationDays?: number;
+  /** Whether the docs playground may connect (ADR-185); absent reads as on. */
+  docsPlaygroundSessionsEnabled?: boolean;
+  /** When the docs playground was last turned off; absent reads as never. */
+  docsPlaygroundSessionsDisabledAt?: Instant;
   /** The sign-in security columns (GAC-09, GAC-10); absent reads as no rule. */
   lockoutAfterFailedAttempts?: number;
   lockoutMinutes?: number;
@@ -64,6 +72,11 @@ export interface MemoryOrganizationRow {
   /** The organization's own Instant Evals consent; absent reads as not given. */
   instantEvalsEnabledAt?: Instant | null;
   instantEvalsEnabledByUserId?: string | null;
+  /** An admin's acceptance of the PII Redaction Model's price; absent reads as not given. */
+  piiRedactionModelAcceptedAt?: Instant | null;
+  piiRedactionModelAcceptedByUserId?: string | null;
+  piiChecksPriceAcceptedAt?: Instant | null;
+  piiChecksPriceAcceptedByUserId?: string | null;
   /** The private route labels the organization was first seen with; absent reads as none. */
   privateClickHouseLabel?: string | null;
   privateS3Label?: string | null;
@@ -96,6 +109,18 @@ export interface MemoryOrganizationUserRow {
   /** The grant intent an unfinished automatic admission is resumed from. */
   pendingSsoGrantId?: string | null;
   departmentId?: string | null;
+  /** When the current full seat was taken; absent or null reads as `createdAt`. */
+  fullSeatSince?: Instant | null;
+  /** Set when admission left the person waiting for a seat. */
+  seatPendingSince?: Instant | null;
+  /** The person waits for a Lite Member seat only, never a full one. */
+  seatPendingLite?: boolean;
+  /** A Billing-only member (ADR-205). */
+  billingOnly?: boolean;
+  /** Moved by one on every role write; absent reads as 0. */
+  roleVersion?: number;
+  /** The paid role change the newest role write applied; null or absent for a direct write. */
+  lastRoleChangeId?: string | null;
 }
 
 /** One person, the fields the membership repository joins against. */
@@ -123,8 +148,19 @@ export interface MemoryOrganizationInviteRow {
   subscriptionId: string | null;
   acceptedByUserId: string | null;
   acceptedViaIdentifierId: string | null;
+  /** The Billing grant and no seat (ADR-205). */
+  billingOnly?: boolean;
   createdAt: Instant;
   updatedAt: Instant;
+}
+
+/** One member removed or disabled, and when. */
+export interface MemoryMemberDepartureRow {
+  organizationId: string;
+  userId: string;
+  occurredAt: Instant;
+  /** Whether the person held a full seat when they left, as the live fact records it. */
+  heldFullSeat: boolean;
 }
 
 /** One team-scoped membership row (the `TeamUser` join table). */
@@ -213,7 +249,7 @@ export function organizationOfRow(row: MemoryOrganizationRow): Organization {
     usageSpendingMaxLimit: null,
     maxSessionDurationDays: 30,
     mfaRequired: false,
-    signupData: null,
+    signupData: (row.signupData ?? null) as Organization["signupData"],
     signedDPA: false,
     elasticsearchNodeUrl: null,
     elasticsearchApiKey: null,
@@ -252,6 +288,8 @@ export class MemoryOrganizationDatabase {
   readonly licensingLicenseKeys = new Map<string, string>();
   readonly teams = new Map<string, MemoryTeamRow>();
   readonly organizationUsers: MemoryOrganizationUserRow[] = [];
+  /** Members removed or disabled, the twin of the member facts the lifecycle stream records. */
+  readonly memberDepartures: MemoryMemberDepartureRow[] = [];
   readonly projects = new Map<string, MemoryProjectRow>();
   readonly groups = new Map<string, MemoryGroupRow>();
   readonly users = new Map<string, MemoryUserRow>();
@@ -259,6 +297,8 @@ export class MemoryOrganizationDatabase {
   readonly customRoles = new Map<string, MemoryCustomRoleRow>();
   readonly auditLogs: MemoryAuditLogRow[] = [];
   readonly invites = new Map<string, MemoryOrganizationInviteRow>();
+  /** Full seats still counted after a removal, one per organization and person. */
+  readonly seatHolds: SeatHold[] = [];
 
   static create(): MemoryOrganizationDatabase {
     return new MemoryOrganizationDatabase();

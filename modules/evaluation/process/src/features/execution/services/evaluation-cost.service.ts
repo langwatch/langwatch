@@ -34,6 +34,7 @@ export class EvaluationCostService {
     idempotencyKey: string;
     amount: number;
     currency: string;
+    capDay?: string;
   }): Promise<string> {
     const id = costIdOf(input.idempotencyKey);
 
@@ -47,6 +48,7 @@ export class EvaluationCostService {
         traceId: input.traceId,
         amount: input.amount,
         currency: input.currency,
+        capDay: input.capDay,
       });
 
       return id;

@@ -16,6 +16,7 @@ const LANGY = "langy.chat";
 const CODEX_MODEL = "openai_codex/gpt-5.6-terra";
 const TOPIC_CLUSTERING = "analytics.topic_clustering_llm";
 const TRACE_SEARCH = "traces.ai_search";
+const SCENARIO_JUDGE = "scenarios.judge";
 
 const feature = (key: string, role: string) => ({
   key,
@@ -54,7 +55,7 @@ function resolverWith(options: {
       defaultFeatures: () => [
         feature(LANGY, "LANGY"),
         feature(PLAYGROUND, "DEFAULT"),
-        feature("scenarios.judge", "DEFAULT"),
+        feature(SCENARIO_JUDGE, "JUDGE"),
         feature(TOPIC_CLUSTERING, "FAST"),
         feature(TRACE_SEARCH, "FAST"),
       ],
@@ -297,26 +298,236 @@ describe("ModelProviderResolutionService.resolve", () => {
   });
 
   describe("given Langy has no model of its own", () => {
-    it("borrows the one the playground uses", async () => {
-      // Langy is the one feature with a second chance: rather than refusing a
-      // conversation, it falls back to the general default.
+    /** @scenario "An unset Langy column resolves to the Default model" */
+    it("borrows the Default model", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5.5" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({
+        model: "openai/gpt-5.5",
+        source: "role_default",
+        scope: "organization",
+        feature: { key: LANGY },
+      });
+    });
+
+    it("steps over a Default model a Langy turn cannot call", async () => {
+      // gpt-5-pro takes only high reasoning effort; a Langy turn sends medium.
       const resolver = resolverWith({
         configs: [
           config({
             scopeType: "PROJECT",
             scopeId: "project-1",
-            config: { [PLAYGROUND]: "fallback-model" },
+            config: { DEFAULT: "openai/gpt-5-pro" },
+          }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5.5" },
           }),
         ],
       });
 
-      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "fallback-model" });
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "openai/gpt-5.5" });
     });
 
+    /** @scenario "An unset Langy with no Default model keeps the New prompt model" */
+    it("keeps the New prompt model override when no Default is set", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { [PLAYGROUND]: "prompt-model" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "prompt-model" });
+    });
+
+    /** @scenario "A Default at any scope wins over the New prompt model override for Langy" */
+    it("prefers a Default at any scope over the New prompt model override", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { [PLAYGROUND]: "prompt-model" },
+          }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "org-default" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "org-default" });
+    });
+
+    /** @scenario "Langy is refused when its only Default is a model Langy cannot run" */
+    it("refuses as restricted when the only Default is one a Langy turn cannot call", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5-pro" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).rejects.toMatchObject({
+        code: "model_restricted_for_feature",
+        meta: expect.objectContaining({ restrictedModels: ["openai/gpt-5-pro"] }),
+      });
+    });
+
+    it("reports a borrowed New prompt model as a role default, not Langy's override", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { [PLAYGROUND]: "prompt-model" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({
+        model: "prompt-model",
+        source: "role_default",
+      });
+    });
+
+    /** @scenario "Langy's alternate model is one Langy can run" */
+    it("never offers an alternate Langy cannot call", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({ scopeType: "PROJECT", scopeId: "project-1", config: { LANGY: "langy-model" } }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5-pro" },
+          }),
+        ],
+      });
+
+      await expect(
+        resolver.findAlternate({
+          projectId: "project-1",
+          featureKey: LANGY,
+          skipFromScope: "project",
+        }),
+      ).rejects.toMatchObject({ code: "model_not_configured" });
+    });
+
+    /** @scenario "Langy refuses when neither Langy nor Default has a model" */
     it("still refuses when neither has one", async () => {
       const resolver = resolverWith({ configs: [] });
 
-      await expect(resolve(resolver, LANGY)).rejects.toBeInstanceOf(ModelNotConfiguredError);
+      await expect(resolve(resolver, LANGY)).rejects.toMatchObject({
+        code: "model_not_configured",
+      });
+    });
+  });
+
+  describe("given the scenario judge, which reads the Judge column", () => {
+    /** @scenario "A Judge pick resolves as the scenario judge model" */
+    it("takes a Judge pick at a wider scope over the project's Default", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { JUDGE: "org-judge" },
+          }),
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { DEFAULT: "project-default" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, SCENARIO_JUDGE)).resolves.toMatchObject({
+        model: "org-judge",
+        source: "role_default",
+        scope: "organization",
+      });
+    });
+
+    /** @scenario "An unset Judge column resolves to the Default model" */
+    it("reads the Default column when Judge is unset at every scope", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "org-default" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, SCENARIO_JUDGE)).resolves.toMatchObject({
+        model: "org-default",
+        scope: "organization",
+      });
+    });
+
+    /** @scenario "A saved scenario judge override keeps winning" */
+    it("keeps a pinned scenario judge override over the Default", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { DEFAULT: "project-default", [SCENARIO_JUDGE]: "pinned-judge" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, SCENARIO_JUDGE)).resolves.toMatchObject({
+        model: "pinned-judge",
+        source: "feature_override",
+      });
+    });
+
+    it("refuses as not configured when neither Judge nor Default is set", async () => {
+      const resolver = resolverWith({ configs: [] });
+
+      await expect(resolve(resolver, SCENARIO_JUDGE)).rejects.toBeInstanceOf(
+        ModelNotConfiguredError,
+      );
+    });
+
+    it("offers the Default as the alternate when the project's Judge fails", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "PROJECT",
+            scopeId: "project-1",
+            config: { JUDGE: "project-judge" },
+          }),
+          config({ scopeType: "TEAM", scopeId: "team-1", config: { DEFAULT: "team-default" } }),
+        ],
+      });
+
+      await expect(
+        resolver.findAlternate({
+          projectId: "project-1",
+          featureKey: SCENARIO_JUDGE,
+          skipFromScope: "project",
+        }),
+      ).resolves.toMatchObject({ model: "team-default", scope: "team" });
     });
   });
 

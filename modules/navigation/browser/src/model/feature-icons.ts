@@ -149,7 +149,7 @@ export const featureIcons: Record<FeatureKey, FeatureConfig> = {
   agents: {
     icon: Bot,
     color: "cyan.fg",
-    label: "Agents",
+    label: "Connected agents",
   },
   evaluators: {
     icon: Percent,

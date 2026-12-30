@@ -39,8 +39,30 @@ function statusOf(error: object): number | undefined {
  */
 const DRIVER_TIMEOUT_MESSAGE = /^timeout error\.?$/i;
 
-function isDriverTimeout(error: Error): boolean {
+/** The vendor client's socket timeout: the connection sat idle for its whole request timeout. */
+export function isDriverTimeout(error: Error): boolean {
   return error.name === "TimeoutError" || DRIVER_TIMEOUT_MESSAGE.test(error.message.trim());
+}
+
+/** ClickHouse's TIMEOUT_EXCEEDED (159): the server stopped the statement at its time cap. */
+export function isServerTimeout(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const code = String(Reflect.get(error, "code"));
+  const message = String(Reflect.get(error, "message") ?? "");
+  return (
+    code === "159" ||
+    Reflect.get(error, "type") === "TIMEOUT_EXCEEDED" ||
+    message.includes("TIMEOUT_EXCEEDED") ||
+    message.startsWith("Code: 159.")
+  );
+}
+
+/**
+ * ClickHouse's TOO_MANY_SIMULTANEOUS_QUERIES (202), by its code: the message names the limit that
+ * was reached and has no fixed wording. The server refuses the statement before it runs.
+ */
+export function isServerOverload(error: unknown): boolean {
+  return error instanceof Error && "code" in error && String(error.code) === "202";
 }
 
 /**
@@ -54,7 +76,7 @@ export function isTransientClickHouseError({
 }: TransientClassificationInput): boolean {
   if (!(error instanceof Error)) return false;
 
-  if (isDriverTimeout(error)) return true;
+  if (isDriverTimeout(error) || isServerOverload(error)) return true;
 
   for (const fragment of transientMessageFragments) {
     if (error.message.includes(fragment)) return true;

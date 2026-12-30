@@ -23,12 +23,12 @@ import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { analyticsTestSecrets } from "../../app/__tests__/analytics-secrets.fixture.ts";
 import { AnalyticsModule } from "../../app/analytics.app.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
 import { authzGranting } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import { analyticsLwqlTrpcTransport } from "../analytics-lwql.trpc.ts";
 
-type Setup = Parameters<typeof AnalyticsModule.create>[0];
 type TestContext = { actor: { id: string } };
 
 const PROJECT_ID = "project-1";
@@ -95,13 +95,15 @@ async function callerWithRole(role: BuiltinRoleKey) {
         postgresHost: void 0,
         accessModelMode: void 0,
         sqlSingleNode: void 0,
+        clickhouseCluster: void 0,
+        installMethod: void 0,
         aggregateMaxMembers: void 0,
       },
       tenantAnalyticsConcurrency: 4,
       publicBaseUrl: "https://app.langwatch.test",
     },
     resources: { own: () => void 0, ownService: () => void 0 },
-    secrets: createApiFixture<Setup["secrets"]>(),
+    secrets: analyticsTestSecrets(),
   });
   const trpc = TrpcRootDefinition.forContext<TestContext>().create();
 
@@ -129,7 +131,7 @@ async function refusalOf({ role, sql }: { role: BuiltinRoleKey; sql: string }) {
 }
 
 describe("given analytics.lwql.query and a member whose role withholds cost", () => {
-  describe.each(["viewer", "lite-member"] as const)("when a %s sums TotalCost", (role) => {
+  describe.each(["viewer"] as const)("when a %s sums TotalCost", (role) => {
     /** @scenario "A member without cost access is refused a cost query as a matter of access" */
     it("answers lwql_not_permitted, classified as an access refusal naming cost:view", async () => {
       const refusal = await refusalOf({ role, sql: COST_SQL });
@@ -148,11 +150,14 @@ describe("given analytics.lwql.query and a member whose role withholds cost", ()
     });
   });
 
-  describe("when a member, who holds cost:view, sums TotalCost", () => {
-    it("is not refused by the policy, so the refusal follows the reader and not the query", async () => {
-      const refusal = await refusalOf({ role: "member", sql: COST_SQL });
+  describe.each(["member", "lite-member"] as const)(
+    "when a %s, who holds cost:view, sums TotalCost",
+    (role) => {
+      it("is not refused by the policy, so the refusal follows the reader and not the query", async () => {
+        const refusal = await refusalOf({ role, sql: COST_SQL });
 
-      expect(refusal.code).toBe("lwql_unavailable");
-    });
-  });
+        expect(refusal.code).toBe("lwql_unavailable");
+      });
+    },
+  );
 });

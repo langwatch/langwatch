@@ -39,3 +39,68 @@ Feature: Webhook delivers gateway's spend and governance facts from its own side
     When an organization whose plan lacks billing events posts a replay
     Then it is refused with 403 naming the enterprise feature
     And a request with no credential is refused with 401
+
+  @unit
+  Scenario: A spend outcome for an organization with no listening endpoint is not queued
+    Given an organization with no ACTIVE endpoint subscribed to completed gateway requests
+    When a confirmed spend outcome naming that organization reaches webhook
+    Then no spend delivery is requested
+    And the plan is not read
+
+  @unit
+  Scenario: A spend outcome is queued when an endpoint of its organization listens to it
+    Given an organization with an ACTIVE endpoint subscribed to completed gateway requests
+    And its plan has webhook endpoints enabled
+    When a confirmed spend outcome naming that organization reaches webhook
+    Then one spend delivery is requested with the outcome unchanged
+
+  @unit
+  Scenario: A spend outcome is not queued when the organization's plan has no webhooks
+    Given an organization with an ACTIVE endpoint subscribed to completed gateway requests
+    And its plan has webhook endpoints disabled
+    When a confirmed spend outcome naming that organization reaches webhook
+    Then no spend delivery is requested
+
+  @unit
+  Scenario: A disabled endpoint does not count as listening
+    Given an organization whose only endpoint subscribed to completed gateway requests is disabled
+    When a confirmed spend outcome naming that organization reaches webhook
+    Then no spend delivery is requested
+
+  @unit
+  Scenario: A settled outcome is skipped when the organization listens only to completed requests
+    Given an organization whose only ACTIVE endpoint subscribes to completed gateway requests
+    When a settled spend outcome naming that organization reaches webhook
+    Then no spend delivery is requested
+
+  @unit
+  Scenario: A spend outcome that names no organization is always queued
+    Given an organization with no ACTIVE endpoint
+    When a spend outcome that names no organization reaches webhook
+    Then one spend delivery is requested
+
+  @unit
+  Scenario: An admission its outcomes depend on is always queued
+    Given an organization with no ACTIVE endpoint
+    When an admission whose outcomes do not carry attribution reaches webhook
+    Then one spend delivery is requested
+    And the delivery process keeps its attribution for outcomes that name no organization
+
+  @unit
+  Scenario: An admission whose outcomes carry attribution is skipped when nothing listens
+    Given an organization with no ACTIVE endpoint subscribed to gateway requests
+    When an admission whose outcomes carry attribution reaches webhook
+    Then no spend delivery is requested
+    And the delivery process, given that admission with nothing stashed, keeps no state and emits no delivery
+
+  @unit
+  Scenario: An outcome that names its organization is never stashed
+    Given a delivery process that has not seen the request's admission
+    When it folds an outcome that names its organization
+    Then it emits the delivery at once and keeps no stashed outcome for an admission to release
+
+  @unit
+  Scenario: A failed endpoint read fails the request so the subscriber retries
+    Given the endpoint read for the organization fails
+    When a confirmed spend outcome naming that organization reaches webhook
+    Then the request throws and no spend delivery is requested

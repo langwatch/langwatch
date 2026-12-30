@@ -14,7 +14,11 @@ import {
   type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
-import { SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
+import {
+  admitEventsOfKeptTraces,
+  type ErasedTraceLookup,
+  SPAN_RECEIVED_EVENT_TYPE,
+} from "@langwatch/trace-contract";
 
 import type { ExperimentModule } from "../app/experiment.app.ts";
 import type {
@@ -22,6 +26,10 @@ import type {
   ExperimentRunProgressState,
 } from "../repositories/experiment-run-fold.repository.ts";
 import { EXPERIMENT_RUN_RESULT_COALESCE_MAX_BATCH } from "../rules/experiment-run-event-types.rules.ts";
+import {
+  createExperimentRunActivitySubscriber,
+  type ExperimentRunActivityRecorder,
+} from "./experiment-run-activity.subscriber.ts";
 import {
   ExecuteExperimentCellCommand,
   type ExecuteExperimentCellCommandData,
@@ -84,7 +92,8 @@ import {
 
 export const experimentRunProcessingEventing = defineEventingModule({
   pipeline: "experiment_run_processing",
-  build: ({ app }: EventingSetup<never, ExperimentModule>) => app.eventingPipeline(),
+  build: ({ app, eventStore }: EventingSetup<never, ExperimentModule>) =>
+    app.eventingPipeline({ eventStore }),
   connect: ({ app, commands }) => app.connectCommands(commands),
 });
 
@@ -102,12 +111,16 @@ interface ClickhouseExperimentRunProcessingRepository {
   runExecution: ExperimentRunExecutionEffects;
   /** The progress fold's reaction: each event's frames, live on the run's channel. */
   runFrames: ExperimentRunProgressSubscriber;
+  /** Counts a run as active from its start to its completion, for later runs' concurrency. */
+  runActivity: ExperimentRunActivityRecorder;
   /** Trace's settled experiment trace, read back and folded into its run's cost. */
   traceMetricsSync: (input: {
     tenantId: string;
     traceId: string;
     occurredAt?: number;
   }) => Promise<void>;
+  /** Which traces were deleted forever: no result of one is stored or folded (ADR-217 §9). */
+  erasedTraces: ErasedTraceLookup;
   /** Each tenant's retention, stamped on the run rows in place of the default (§9). */
   retention?: RetentionPolicyResolver;
 }
@@ -159,6 +172,7 @@ export function buildExperimentRunProcessingPipeline(
       cellFinishedEventSchema,
       abortRequestedEventSchema,
     ])
+    .withEventAdmission(admitEventsOfKeptTraces(deps.erasedTraces))
     .withClickHouseFoldProjection(
       ExperimentRunStateFoldProjection.create({
         store: deps.experimentRunStateFoldStore,
@@ -179,6 +193,10 @@ export function buildExperimentRunProcessingPipeline(
       "workflowEvaluationRequested",
       createWorkflowEvaluationRequestedSubscriber(deps.workflowEvaluations),
     )
+    .withEventSubscriber(
+      "experimentRunActivity",
+      createExperimentRunActivitySubscriber(deps.runActivity),
+    )
     .withProcessManager(
       EXPERIMENT_RUN_EXECUTION_PROCESS_NAME,
       experimentRunExecutionProcess(deps.runExecution),
@@ -195,6 +213,8 @@ export function buildExperimentRunProcessingPipeline(
           ttlMs: EXPERIMENT_TRACE_METRICS_SETTLE_MS,
         },
         enqueue: { filter: carriesExperimentRunMarker },
+        // Recomputes the trace's cost once per run and trace: order is not load-bearing (§9).
+        onExhausted: "dead-letter",
       },
       handle: (_data, context) =>
         deps.traceMetricsSync({

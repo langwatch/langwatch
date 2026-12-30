@@ -1,6 +1,6 @@
 /**
- * An own decision model over HTTP: one POST per text with the organization's key, to the fixed
- * endpoint the catalogue names (ADR-182 decisions 8 and 9). The provider's own error text is
+ * An own decision model over HTTP: one POST per text with the organization's key, to the
+ * endpoint the catalogue builds (ADR-182 decisions 5, 8 and 9). The provider's own error text is
  * never read into a result or a log; only the status is.
  */
 
@@ -9,24 +9,40 @@ import {
   instantEvalSkipped,
   instantEvalTextBudget,
   readClassifierVerdicts,
+  type InstantEvalDecisionWire,
   type InstantEvalJudgement,
   type InstantEvalSkipReason,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
-import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text.rules.ts";
+import {
+  instantEvalTextFittingFieldOf,
+  prepareInstantEvalText,
+} from "../../rules/instant-eval-classifier-text.rules.ts";
 import {
   decisionFailureOf,
   decisionRequestBodyOf,
+  isGatewayBudgetRefusal,
+  isKeyRefusal,
+  isProviderKeyInvalidBody,
+  operatorKeyRefusalLogOf,
   parseDecisionResponse,
+  readDecisionUsage,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
+import { instantEvalUsageFromSizeOf } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
+import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import type {
+  InstantEvalDecisionModelAnswer,
   InstantEvalDecisionModelChannel,
   InstantEvalDecisionModelRequest,
 } from "../instant-eval-decision-model.channel.ts";
+import { abortableSleep } from "../instant-eval-late-answer.channel.ts";
 
-const logger = createLogger("langwatch:instant-evals:decision-model");
+const defaultLogger: Logger = createLogger("langwatch:instant-evals:decision-model");
+
+type DecisionModelLogger = Pick<Logger, "warn" | "error">;
 
 const MAX_ATTEMPTS = 3;
 const MAX_WAIT_MS = 10_000;
@@ -38,54 +54,74 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   private constructor(
     private readonly dispatcher: Dispatcher | undefined,
     private readonly sleep: Sleep,
+    private readonly settings: { maxAttempts: number; logger: DecisionModelLogger },
   ) {}
 
-  /** `dispatcher` is a suite's stand-in for the socket; undici's global pool otherwise. */
+  /**
+   * `dispatcher` is a suite's stand-in for the socket; undici's global pool otherwise.
+   * `maxAttempts` is 1 for a caller that paces every send itself, as the router's hosted leg does.
+   */
   static create({
     dispatcher,
     sleep = abortableSleep,
-  }: { dispatcher?: Dispatcher; sleep?: Sleep } = {}): HttpInstantEvalDecisionModelChannel {
-    return new HttpInstantEvalDecisionModelChannel(dispatcher, sleep);
+    maxAttempts = MAX_ATTEMPTS,
+    logger = defaultLogger,
+  }: {
+    dispatcher?: Dispatcher;
+    sleep?: Sleep;
+    maxAttempts?: number;
+    logger?: DecisionModelLogger;
+  } = {}): HttpInstantEvalDecisionModelChannel {
+    return new HttpInstantEvalDecisionModelChannel(dispatcher, sleep, { maxAttempts, logger });
   }
 
   async classify(
-    { text, questions, decisionModel }: InstantEvalDecisionModelRequest,
+    request: InstantEvalDecisionModelRequest,
     signal?: AbortSignal,
-  ): Promise<InstantEvalJudgement> {
+  ): Promise<InstantEvalDecisionModelAnswer> {
+    const { text, questions, media, decisionModel, isBilledToLangWatch, onSent } = request;
     const limits = INSTANT_EVAL_CLASSIFIER_LIMITS;
     const budgetTokens = instantEvalTextBudget({ questions, limits });
     if (budgetTokens === 0) return instantEvalSkipped("classifier_input_too_large");
     const prepared = prepareInstantEvalText({ text, budgetTokens, limits });
+    this.logFitting({ model: decisionModel.model, fitting: prepared.fitting });
     const body = JSON.stringify(
       decisionRequestBodyOf({
         wire: decisionModel.wire,
         providerModel: decisionModel.providerModel,
         text: prepared.text,
         questions,
+        media,
+        isCacheExplicit: isBilledToLangWatch,
       }),
     );
 
     let lastReason: InstantEvalSkipReason = "classifier_provider_unavailable";
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    let isUnreachable = false;
+    let retryAfterMs = 0;
+    // The AI gateway applies its key's limits and fallback itself; a retry here only spends them.
+    const maxAttempts = decisionModel.meteredBy === "gateway" ? 1 : this.settings.maxAttempts;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      onSent?.();
       const sent = await this.send({
         endpoint: decisionModel.endpoint,
-        apiKey: decisionModel.apiKey,
+        model: decisionModel.model,
+        authorization: authorizationHeaderOf(decisionModel),
+        traceHeaders: gatewayTraceHeadersOf(decisionModel),
         body,
+        isOwnModel: !isBilledToLangWatch,
+        isGatewayMetered: decisionModel.meteredBy === "gateway",
+        isOperatorGatewayKey: isOperatorGatewayKeyOf({ decisionModel, isBilledToLangWatch }),
         signal,
       });
       if (sent.kind === "answered") {
-        const response = parseDecisionResponse({ wire: decisionModel.wire, body: sent.body });
-        if (!response)
-          return this.skip({
-            reason: "classifier_provider_unavailable",
-            model: decisionModel.model,
-          });
-        // The provider bills the organization, so nothing here is billed by LangWatch (ADR-182).
-        return {
-          verdicts: readClassifierVerdicts({ questions, response }),
-          inputTokens: 0,
+        return this.readAnswer({
+          request: { questions, decisionModel, isBilledToLangWatch },
+          body,
+          answer: sent.body,
           isTextTruncated: prepared.isTruncated,
-        };
+          fitting: prepared.fitting,
+        });
       }
       if (sent.kind === "failed" && sent.failure.kind === "final") {
         return this.skip({
@@ -94,22 +130,71 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
           status: sent.status,
         });
       }
+      isUnreachable = sent.kind === "unreachable";
       lastReason = sent.kind === "failed" ? sent.failure.reason : "classifier_provider_unavailable";
-      if (attempt < MAX_ATTEMPTS)
+      retryAfterMs = instantEvalRetryAfterMsOf({ header: sent.retryAfter });
+      if (attempt < maxAttempts)
         await this.sleep(waitMs({ attempt, retryAfter: sent.retryAfter }), signal);
     }
-    return this.skip({ reason: lastReason, model: decisionModel.model });
+    const skipped = this.skip({ reason: lastReason, model: decisionModel.model });
+    if (!isBilledToLangWatch) return skipped;
+    if (isUnreachable) return { ...skipped, isUsageUnread: true };
+    return { ...skipped, isRetryable: true, ...(retryAfterMs ? { retryAfterMs } : {}) };
+  }
+
+  /** The verdicts of a 200, or a skip where it holds none; its tokens are billed either way. */
+  private readAnswer({
+    request: { questions, decisionModel, isBilledToLangWatch },
+    body,
+    answer,
+    isTextTruncated,
+    fitting,
+  }: {
+    request: Pick<
+      InstantEvalDecisionModelRequest,
+      "questions" | "decisionModel" | "isBilledToLangWatch"
+    >;
+    body: string;
+    answer: unknown;
+    isTextTruncated: boolean;
+    fitting: InstantEvalTextFitting | undefined;
+  }): InstantEvalDecisionModelAnswer {
+    const response = parseDecisionResponse({ wire: decisionModel.wire, body: answer });
+    const billed = isBilledToLangWatch
+      ? this.billedTokensOf({ decisionModel, body, answer })
+      : { inputTokens: 0 };
+    if (!response) {
+      const { model } = decisionModel;
+      return { ...this.skip({ reason: "classifier_provider_unavailable", model }), ...billed };
+    }
+    return {
+      verdicts: readClassifierVerdicts({ questions, response }),
+      ...billed,
+      ...ownKeyUsageOf({ isBilledToLangWatch, response }),
+      isTextTruncated,
+      ...instantEvalTextFittingFieldOf([fitting]),
+    };
   }
 
   private async send({
     endpoint,
-    apiKey,
+    model,
+    authorization,
+    traceHeaders,
     body,
+    isOwnModel,
+    isGatewayMetered,
+    isOperatorGatewayKey,
     signal,
   }: {
     endpoint: string;
-    apiKey: string;
+    model: string;
+    authorization: Readonly<Record<string, string>>;
+    traceHeaders: Readonly<Record<string, string>>;
     body: string;
+    isOwnModel: boolean;
+    isGatewayMetered: boolean;
+    isOperatorGatewayKey: boolean;
     signal: AbortSignal | undefined;
   }): Promise<
     | Readonly<{ kind: "answered"; body: unknown }>
@@ -124,26 +209,107 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     try {
       const response = await undiciFetch(endpoint, {
         method: "POST",
-        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+        // A redirect would carry the key to another host; undici keeps `api-key` cross-origin.
+        redirect: "error",
+        headers: { ...authorization, ...traceHeaders, "content-type": "application/json" },
         body,
         signal: requestSignal(signal),
         ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
       });
       if (response.status === 200) {
-        const parsed: unknown = await response.json().catch(() => undefined);
+        const parsed: unknown = await response.json().catch((error: unknown) => {
+          // A body cut off by the caller's signal is its stop or a leg's timeout, not an answer.
+          if (signal?.aborted) throw error;
+          return undefined;
+        });
         return { kind: "answered", body: parsed };
       }
+      const isBudgetExceeded =
+        isGatewayMetered &&
+        response.status === 402 &&
+        isGatewayBudgetRefusal(await response.json().catch(() => undefined));
+      const isKeyInvalidBody =
+        isOwnModel &&
+        !isGatewayMetered &&
+        response.status === 400 &&
+        isProviderKeyInvalidBody(await response.json().catch(() => undefined));
       await response.body?.cancel().catch(() => undefined);
+      if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
+        this.settings.logger.error(
+          { status: response.status },
+          operatorKeyRefusalLogOf({ isBudgetExceeded }),
+        );
+      }
       return {
         kind: "failed",
         status: response.status,
-        failure: decisionFailureOf({ status: response.status }),
+        // A dead key a provider answers with a 400 (Gemini) is read as the 401 it means.
+        failure: decisionFailureOf({
+          status: isKeyInvalidBody ? 401 : response.status,
+          isOwnModel,
+          isGatewayMetered,
+          isBudgetExceeded,
+          isOperatorGatewayKey,
+        }),
         retryAfter: response.headers.get("retry-after"),
       };
     } catch (error) {
       if (signal?.aborted) throw error;
+      if (!isOwnModel) this.logUnreadUsage(model);
       return { kind: "unreachable", retryAfter: null };
     }
+  }
+
+  private logFitting({
+    model,
+    fitting,
+  }: {
+    model: string;
+    fitting: InstantEvalTextFitting | undefined;
+  }): void {
+    if (!fitting) return;
+    this.settings.logger.warn(
+      { model, ...fitting },
+      "Instant Evals shortened the text to fit the judge",
+    );
+  }
+
+  /**
+   * What a send on LangWatch's key billed: every token the provider reports, input and output
+   * alike. An answer that reports none is counted from its bytes, since it was charged, and logged.
+   */
+  private billedTokensOf({
+    decisionModel: { wire, model },
+    body,
+    answer,
+  }: {
+    decisionModel: Readonly<{ wire: InstantEvalDecisionWire; model: string }>;
+    body: string;
+    answer: unknown;
+  }): Pick<InstantEvalDecisionModelAnswer, "inputTokens" | "outputTokens" | "isUsageUnread"> {
+    // A body cut off mid-read names nothing to count.
+    if (answer === undefined) {
+      this.logUnreadUsage(model);
+      return { inputTokens: 0, isUsageUnread: true };
+    }
+    const { inputTokens, outputTokens } = readDecisionUsage({ wire, body: answer });
+    if (inputTokens > 0 || outputTokens) {
+      return { inputTokens, ...(outputTokens === undefined ? {} : { outputTokens }) };
+    }
+    const usage = instantEvalUsageFromSizeOf({ sent: body, answer });
+    this.settings.logger.error(
+      usage,
+      "Instant Evals decision answer reported no usage; it is billed from its size",
+    );
+    return usage;
+  }
+
+  /** A send that may have been charged and names no usage: LangWatch's cost, so it is an error. */
+  private logUnreadUsage(model: string): void {
+    this.settings.logger.error(
+      { model },
+      "Instant Evals decision send never reported its usage; any charge for it is unbilled",
+    );
   }
 
   private skip({
@@ -155,36 +321,58 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     model: string;
     status?: number;
   }): InstantEvalJudgement {
-    logger.warn({ model, reason, status }, "Own decision model call did not answer");
+    this.settings.logger.warn({ model, reason, status }, "Own decision model call did not answer");
     return instantEvalSkipped(reason);
   }
 }
 
-function waitMs({ attempt, retryAfter }: { attempt: number; retryAfter: string | null }): number {
-  const seconds = retryAfter === null ? Number.NaN : Number.parseFloat(retryAfter);
-  const fallback = 1_000 * 2 ** (attempt - 1);
-  return Math.min(
-    Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : fallback,
-    MAX_WAIT_MS,
-  );
+/** LangWatch's own gateway key: the gateway meters the call and LangWatch, not a customer, pays. */
+function isOperatorGatewayKeyOf({
+  decisionModel,
+  isBilledToLangWatch,
+}: Pick<InstantEvalDecisionModelRequest, "decisionModel" | "isBilledToLangWatch">): boolean {
+  return decisionModel.meteredBy === "gateway" && Boolean(isBilledToLangWatch);
 }
 
-function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+/** Azure takes its key in `api-key`, Gemini in `x-goog-api-key`; the rest take a bearer token. */
+function authorizationHeaderOf({
+  authHeader,
+  apiKey,
+}: InstantEvalDecisionModelRequest["decisionModel"]): Readonly<Record<string, string>> {
+  if (authHeader === "api_key") return { "api-key": apiKey };
+  if (authHeader === "goog_api_key") return { "x-goog-api-key": apiKey };
+  return { authorization: `Bearer ${apiKey}` };
+}
+
+/** Only our own AI gateway is told the caller's trace; a customer's provider never is. */
+function gatewayTraceHeadersOf({
+  meteredBy,
+  gatewayTrace,
+}: InstantEvalDecisionModelRequest["decisionModel"]): Readonly<Record<string, string>> {
+  if (meteredBy !== "gateway" || !gatewayTrace) return {};
+  return {
+    traceparent: gatewayTrace.traceparent,
+    "x-langwatch-metadata": JSON.stringify(gatewayTrace.metadata),
+  };
+}
+
+/** The provider's tokens on the organization's own key, for the ledger; never on LangWatch's. */
+function ownKeyUsageOf({
+  isBilledToLangWatch,
+  response,
+}: {
+  isBilledToLangWatch: boolean | undefined;
+  response: { usage?: { input_tokens?: number; output_tokens?: number } | undefined };
+}): Pick<InstantEvalDecisionModelAnswer, "providerUsage"> {
+  if (isBilledToLangWatch || !response.usage) return {};
+  const { input_tokens: inputTokens = 0, output_tokens: outputTokens = 0 } = response.usage;
+  if (inputTokens === 0 && outputTokens === 0) return {};
+  return { providerUsage: { inputTokens, outputTokens } };
+}
+
+function waitMs({ attempt, retryAfter }: { attempt: number; retryAfter: string | null }): number {
+  const otherwiseMs = 1_000 * 2 ** (attempt - 1);
+  return Math.min(instantEvalRetryAfterMsOf({ header: retryAfter, otherwiseMs }), MAX_WAIT_MS);
 }
 
 function requestSignal(signal?: AbortSignal): AbortSignal {

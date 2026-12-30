@@ -1,4 +1,9 @@
-import { isSoleLangwatchInvocation, parseLangwatchCommand } from "@langwatch/langy-contract";
+import {
+  findLangwatchInvocations,
+  isSoleLangwatchInvocation,
+  parseAllLangwatchCommands,
+  parseLangwatchCommand,
+} from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
 describe("parseLangwatchCommand", () => {
@@ -240,6 +245,40 @@ describe("parseLangwatchCommand", () => {
 
     it("still returns null when the globals name no resource at all", () => {
       expect(parseLangwatchCommand("lw --output json")).toBeNull();
+    });
+  });
+});
+
+describe("parseAllLangwatchCommands", () => {
+  describe("given globals in root position, before the resource", () => {
+    it("skips them for every invocation, as the single parse does", () => {
+      expect(
+        parseAllLangwatchCommands("lw --output json scenario create a && lw -o json monitor list"),
+      ).toMatchObject([
+        { resource: "scenario", verb: "create" },
+        { resource: "monitor", verb: "list" },
+      ]);
+    });
+  });
+});
+
+describe("findLangwatchInvocations", () => {
+  describe("given commands chained in one shell call", () => {
+    it("reads each one's words, a statement that names no verb included", () => {
+      expect(
+        findLangwatchInvocations(
+          'cd /tmp && lw -o json dashboard widget get d1 w1; langwatch query "SELECT 1; -- (a)" --limit 5 | jq .',
+        ),
+      ).toEqual([
+        ["dashboard", "widget", "get", "d1", "w1"],
+        ["query", "SELECT 1; -- (a)", "--limit", "5"],
+      ]);
+    });
+  });
+
+  describe("given a command that only mentions the program", () => {
+    it("finds none", () => {
+      expect(findLangwatchInvocations('echo langwatch query "SELECT 1"')).toEqual([]);
     });
   });
 });

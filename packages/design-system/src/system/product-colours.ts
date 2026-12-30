@@ -23,6 +23,7 @@ export const PRODUCT_COLOURS = {
   "llm-ops": "accent",
   dashboards: "accent",
   gateway: "accent",
+  models: "accent",
   governance: "accent",
 } satisfies ProductColourMap;
 

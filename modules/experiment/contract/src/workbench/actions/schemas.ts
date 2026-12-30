@@ -1,4 +1,8 @@
-import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
+import {
+  findEvaluatorDefinitions,
+  isRetiredEvaluatorType,
+  refusedEvaluatorTypeMessage,
+} from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import type { Field } from "@langwatch/workflow-contract";
 import { fieldSchema } from "@langwatch/workflow-contract";
@@ -183,7 +187,7 @@ const updateTargetModelPayloadSchemaDefinition = z
       .string()
       .min(1)
       .describe(
-        'The model this column runs, written as provider/model, for example "openai/gpt-5-mini".',
+        'The model this column runs, written as provider/model, for example "openai/gpt-6-luna".',
       ),
   })
   .describe(
@@ -277,7 +281,7 @@ const DB_EVALUATOR_TYPE_PREFIXES = ["custom/", "code/"];
 const WORKFLOW_EVALUATOR_TYPE = "workflow";
 
 const isKnownEvaluatorType = (evaluatorType: string): boolean =>
-  Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType) ||
+  findEvaluatorDefinitions(evaluatorType).length > 0 ||
   evaluatorType === WORKFLOW_EVALUATOR_TYPE ||
   DB_EVALUATOR_TYPE_PREFIXES.some(
     (prefix) => evaluatorType.startsWith(prefix) && evaluatorType.length > prefix.length,
@@ -318,8 +322,17 @@ const addEvaluatorPayloadSchemaDefinition = z
   })
   // Validates that the evaluator type exists and that only the comparison
   // judge carries a comparison config, giving reasons the caller can act on.
+  // A saved evaluator of a retired type still runs, so it can still be added.
   .superRefine((payload, ctx) => {
-    if (!isKnownEvaluatorType(payload.evaluatorType)) {
+    if (isRetiredEvaluatorType(payload.evaluatorType)) {
+      if (!payload.dbEvaluatorId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["evaluatorType"],
+          message: refusedEvaluatorTypeMessage(payload.evaluatorType),
+        });
+      }
+    } else if (!isKnownEvaluatorType(payload.evaluatorType)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["evaluatorType"],

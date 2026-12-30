@@ -18,6 +18,8 @@ import {
   useAgentCodeEditor,
   type AgentCodeEditorOptions,
 } from "../../behavior/use-agent-code-editor.ts";
+import { AGENT_EDITOR_WIDTH_KEY } from "../../model/get-agent-editor-drawer.ts";
+import { RunParametersEditor } from "../blocks/run-parameters-editor.tsx";
 
 type MappingChange = (identifier: string, mapping: AgentInputBinding | undefined) => void;
 
@@ -55,6 +57,8 @@ export interface AgentCodeEditorDrawerProps extends AgentCodeEditorOptions {
     onOutputFieldChange(field: string | undefined): void;
   }): ReactNode;
   renderTestPanel(input: { agentId: string; projectId: string }): ReactNode;
+  /** The experiment target's deploy label picker, shown above the name in the workbench. */
+  deployLabel?: ReactNode;
 }
 
 export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
@@ -67,6 +71,7 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
   const [attempted, setAttempted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const mappingRef = useRef<HTMLDivElement>(null);
+  const runParametersRef = useRef<HTMLDivElement>(null);
   const isSaving = props.isSaving;
   const nameMissing = name.trim().length === 0;
   const mappingMissing = !isScenarioMappingValid({ mappings: scenarioMappings });
@@ -83,6 +88,10 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
       mappingRef.current?.focus();
       return;
     }
+    if (form.runParameterErrors) {
+      runParametersRef.current?.focus();
+      return;
+    }
     void form.save();
   };
 
@@ -94,6 +103,8 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
         onBack={props.onGoBack}
         backButtonTestId="back-button"
         size="lg"
+        resizable
+        widthKey={AGENT_EDITOR_WIDTH_KEY}
         title={agentId ? "Edit Code Agent" : "New Code Agent"}
         loading={Boolean(agentId && props.isLoading && !props.errorMessage)}
         error={props.errorMessage ? { title: props.errorMessage } : void 0}
@@ -109,6 +120,7 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
         }}
       >
         <VStack gap={4} align="stretch">
+          {props.deployLabel}
           <Field.Root required invalid={attempted && nameMissing}>
             <Field.Label>Agent Name</Field.Label>
             <Input
@@ -177,6 +189,14 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
                 Map the scenario input or messages to one of this agent&apos;s inputs.
               </Text>
             )}
+          </Box>
+
+          <Box ref={runParametersRef} tabIndex={-1} outline="none">
+            <RunParametersEditor
+              rows={form.draft.runParameters.rows}
+              onChange={form.changeRunParameters}
+              errors={attempted ? form.runParameterErrors : void 0}
+            />
           </Box>
 
           {agentId && props.projectId ? (

@@ -59,6 +59,16 @@ describe("given a command refused as unauthorized while running as the login", (
     expect(hintFor(LOGIN_KEY)).toContain("whatever your role is");
   });
 
+  /** @scenario "a body-less 403 still lists the permissions the login was minted with" */
+  it("lists them for a refusal read as forbidden, as a body-less 403 now is", () => {
+    loginWith(["project:view", "trace:view"]);
+
+    const hint = hintFor(LOGIN_KEY, "forbidden");
+
+    expect(hint).toContain("project:view");
+    expect(hint).toContain("whatever your role is");
+  });
+
   it("sorts the slugs, so the same login always reads the same way", () => {
     loginWith(["trace:view", "project:view"]);
 

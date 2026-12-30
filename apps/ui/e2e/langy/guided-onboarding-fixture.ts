@@ -16,6 +16,7 @@ import {
 } from "@langwatch/config/public-app-config";
 import { gatewayWebConfigSchema } from "@langwatch/gateway-contract";
 import {
+  bareModelIdOf,
   pickRecommendedChatModel,
   getProviderModelOptions,
 } from "@langwatch/model-provider-contract";
@@ -385,7 +386,7 @@ const AZURE_API_VERSION = process.env.AZURE_API_VERSION ?? "2024-10-21";
 const LANGY_MODEL = process.env.LANGY_MODEL ?? "";
 
 /** The model the harness's judge and simulator use when the provider is OpenAI. */
-const HARNESS_OPENAI_MODEL = "gpt-5-mini";
+const HARNESS_OPENAI_MODEL = "gpt-6-luna";
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -424,7 +425,8 @@ const GUIDED_MODEL_PILLS_MAX = 4;
 function guidedChatModels(provider: GuidedProvider): string[] {
   const backend = provider.registryKey === "openai_codex" ? "openai" : provider.registryKey;
   const catalog = getProviderModelOptions(backend, "chat").map((option) => option.value);
-  const recommended = pickRecommendedChatModel(backend)?.slice(backend.length + 1);
+  const pick = pickRecommendedChatModel(backend);
+  const recommended = pick === null ? undefined : bareModelIdOf(pick);
   const ordered = recommended
     ? [recommended, ...catalog.filter((m) => m !== recommended)]
     : catalog;
@@ -717,20 +719,21 @@ function copyProviderRow({
 // The kickoff
 // ---------------------------------------------------------------------------
 
-/** The first name the takeover greets: the signed-in user's. */
-async function firstNameOfTestUser(): Promise<string> {
+/** The first name the takeover greets: the signed-in user's, or none when it has no real name. */
+async function firstNameOfTestUser(): Promise<string | undefined> {
   const cookie = await getSessionCookie();
   try {
     const session = await fetch(`${APP_BASE}/api/auth/get-session`, {
       headers: { Cookie: cookie, Origin: APP_BASE },
       signal: AbortSignal.timeout(15_000),
     }).then((res) => res.json() as Promise<{ user?: { name?: string } }>);
-    const first = (session.user?.name ?? "").trim().split(/\s+/)[0];
-    if (first) return first;
+    const name = (session.user?.name ?? "").trim();
+    // Mirrors firstNameOf: a name holding an email anywhere is no name at all.
+    if (name && !name.includes("@")) return name.split(/\s+/)[0];
   } catch (error) {
-    console.debug(`[fixture] session read failed, falling back to the address: ${String(error)}`);
+    console.debug(`[fixture] session read failed, sending no first name: ${String(error)}`);
   }
-  return CONFIG.ADMIN_EMAIL.split("@")[0] ?? "there";
+  return undefined;
 }
 
 /** Which guided state the kickoff is composed from (README.md "guided-onboarding-fixture.ts"). */

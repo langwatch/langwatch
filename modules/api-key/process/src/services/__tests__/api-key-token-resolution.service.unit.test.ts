@@ -4,7 +4,11 @@
  * back as "no", and the hashed secret has to stay on the server side of the boundary.
  */
 
-import { LANGY_SESSION_API_KEY_NAME, WORKFLOW_RUN_API_KEY_NAME } from "@langwatch/api-key-contract";
+import {
+  LANGY_SESSION_API_KEY_NAME,
+  LANGY_TEAM_API_KEY_NAME,
+  WORKFLOW_RUN_API_KEY_NAME,
+} from "@langwatch/api-key-contract";
 import { fromDate, type Instant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -55,6 +59,7 @@ function serviceWith(fakes: Fakes = {}) {
   const service = ApiKeyTokenResolutionService.create({
     // The key's grants live on authz's grants head, not on its row.
     authz: {
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings: async () =>
         Array.isArray(row?.grants)
           ? row.grants.map((binding: Record<string, unknown>) => ({
@@ -73,9 +78,17 @@ function serviceWith(fakes: Fakes = {}) {
         if (fakes.upgradeFails) throw new Error("write failed");
       },
       findLivenessById: async () =>
-        fakes.parentLiveness === undefined
-          ? { revokedAt: null, expiresAt: null }
-          : fakes.parentLiveness,
+        fakes.parentLiveness === null
+          ? null
+          : {
+              revokedAt: null,
+              expiresAt: null,
+              createdAt: fromDate(new Date()),
+              name: "CLI login",
+              isSystemManaged: false,
+              parentApiKeyId: null,
+              ...fakes.parentLiveness,
+            },
     },
     tokens: {
       findTokenParts: (token: string) =>
@@ -343,6 +356,38 @@ describe("ApiKeyTokenResolutionService", () => {
         await expect(service.findResolvedToken({ token: CURRENT_TOKEN })).resolves.toMatchObject({
           isLangySessionKey: false,
         });
+      });
+    });
+
+    describe("given a team conversation's key", () => {
+      const teamKey = { name: LANGY_TEAM_API_KEY_NAME, isSystemManaged: true, userId: null };
+
+      /** @scenario "A team conversation's key is known by its own row" */
+      it("marks it from its own row, at the project and the organization door", async () => {
+        const { service } = serviceWith({ row: storedKey(teamKey) });
+
+        await expect(service.findResolvedToken({ token: CURRENT_TOKEN })).resolves.toMatchObject({
+          isLangyTeamKey: true,
+          isLangySessionKey: false,
+          isUnattendedRunKey: true,
+        });
+        await expect(
+          service.resolveOrganizationToken({ token: CURRENT_TOKEN }),
+        ).resolves.toMatchObject({ ok: true, resolved: { isLangyTeamKey: true } });
+      });
+
+      /** @scenario "A team conversation's key is known by its own row" */
+      it.each([
+        ["a customer's key under that name", { ...teamKey, isSystemManaged: false }],
+        ["a key a person owns", { ...teamKey, userId: "user-1" }],
+        ["a workflow run's key", { ...teamKey, name: WORKFLOW_RUN_API_KEY_NAME }],
+      ])("leaves %s unmarked", async (_, row) => {
+        const { service } = serviceWith({ row: storedKey(row) });
+
+        const resolved = await service.findResolvedToken({ token: CURRENT_TOKEN });
+
+        expect(resolved).not.toBeNull();
+        expect(resolved).not.toHaveProperty("isLangyTeamKey");
       });
     });
 

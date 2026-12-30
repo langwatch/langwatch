@@ -13,8 +13,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Social sign-in: each tenant also plays Google, GitHub, GitLab and Microsoft
-// under /t/<n>/social/<provider>, in each provider's own path layout and
+// Social sign-in: each tenant also plays Google, GitHub, GitLab, Microsoft and
+// Claude under /t/<n>/social/<provider>, in each provider's own path layout and
 // response shapes, signing in as the tenant's users. GitLab and Microsoft
 // paths are what Better Auth builds from its `issuer` and `authority` options.
 
@@ -35,6 +35,8 @@ func (t *Tenant) socialAuthorizePath(provider string) (string, bool) {
 		return base + "/oauth/authorize", true
 	case "microsoft":
 		return base + "/" + t.AzureTenantID() + "/oauth2/v2.0/authorize", true
+	case "claude":
+		return base + "/oauth/authorize", true
 	}
 	return "", false
 }
@@ -63,6 +65,8 @@ func (s *Server) routeSocial(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+microsoft+"/oauth2/v2.0/authorize", s.socialAuthorize("microsoft"))
 	mux.HandleFunc("POST "+microsoft+"/oauth2/v2.0/token", s.socialToken("microsoft"))
 	mux.HandleFunc("GET "+microsoft+"/discovery/v2.0/keys", s.handleJWKS)
+
+	s.routeClaude(mux)
 }
 
 func (s *Server) socialAuthorize(provider string) http.HandlerFunc {

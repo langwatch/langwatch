@@ -1,7 +1,42 @@
 /** Model roles per platform surface; keys stable forever (never rename). */
 
-export const MODEL_ROLES = ["DEFAULT", "FAST", "LANGY", "EMBEDDINGS", "INSTANT_EVALS"] as const;
+export const MODEL_ROLES = [
+  "DEFAULT",
+  "FAST",
+  "LANGY",
+  "EMBEDDINGS",
+  "INSTANT_EVALS",
+  "JUDGE",
+] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
+
+/**
+ * The role an unset role answers with once its own scope chain is empty; the resolver and the
+ * Default models table both read it. JUDGE reads DEFAULT until LangWatch hosts a judge model.
+ */
+export const UNSET_ROLE_FALLBACK: Partial<Record<ModelRole, ModelRole>> = {
+  LANGY: "DEFAULT",
+  JUDGE: "DEFAULT",
+};
+
+/** Keys an unset role reads after its fallback role; Langy read the New prompt model first. */
+const UNSET_ROLE_LEGACY_KEYS: Partial<Record<ModelRole, readonly string[]>> = {
+  LANGY: ["prompt.create_default"],
+};
+
+/**
+ * Every key an unset role borrows from, in order, each walked across all scopes before the next.
+ * The resolver, the defaults snapshot, the table and the drawer all read this one chain.
+ */
+export function unsetRoleFallbackKeys(role: ModelRole): readonly string[] {
+  const fallback = UNSET_ROLE_FALLBACK[role];
+  return fallback ? [fallback, ...(UNSET_ROLE_LEGACY_KEYS[role] ?? [])] : [];
+}
+
+/** Where the inherited values carry a key a role borrows, kept to models that role can run. */
+export function borrowedInheritKey(role: ModelRole, key: string): string {
+  return `${role}<${key}`;
+}
 
 export function isModelRole(value: string): value is ModelRole {
   return MODEL_ROLES.some((role) => role === value);
@@ -50,12 +85,6 @@ const REGISTRY: FeatureDescriptor[] = [
     role: "DEFAULT",
     displayName: "Scenario user simulator",
     description: "Model that role-plays the user in scenario simulations.",
-  },
-  {
-    key: "scenarios.judge",
-    role: "DEFAULT",
-    displayName: "Scenario judge",
-    description: "Model that judges whether a scenario met its success criteria.",
   },
   {
     // DEFAULT-role (never codex-eligible) so a project whose FAST/coding
@@ -121,6 +150,18 @@ const REGISTRY: FeatureDescriptor[] = [
     description: "Names the clusters surfaced in Analytics → Topics.",
   },
   {
+    key: "evaluator.propose",
+    role: "FAST",
+    displayName: "Describe an evaluation",
+    description: "Turns a plain description into an online evaluation to check in the editor.",
+  },
+  {
+    key: "monitor.rewrite_query",
+    role: "FAST",
+    displayName: "Edit with Langy",
+    description: "Changes which traces or conversations an online evaluation judges, as asked.",
+  },
+  {
     key: "langy.conversation_title",
     role: "FAST",
     displayName: "Langy chat titles",
@@ -144,6 +185,14 @@ const REGISTRY: FeatureDescriptor[] = [
     role: "INSTANT_EVALS",
     displayName: "Instant Evals",
     description: "The decision model Instant Evals and their judged columns run on.",
+  },
+
+  // JUDGE — the model scenario runs judge with; unset, it reads DEFAULT (UNSET_ROLE_FALLBACK).
+  {
+    key: "scenarios.judge",
+    role: "JUDGE",
+    displayName: "Scenario judge",
+    description: "Model that judges whether a scenario met its success criteria.",
   },
 ];
 

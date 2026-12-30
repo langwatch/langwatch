@@ -6,21 +6,18 @@
  */
 
 import { buildIntentAccessor } from "@langwatch/eventing";
-import type {
-  InsightRunOutcome,
-  InsightRunSettledEventData,
-  InsightScheduleConfiguredEventData,
+import {
+  INSIGHT_DAILY_RUN_EXPIRY_MS,
+  type InsightRunOutcome,
+  type InsightRunSettledEventData,
+  type InsightScheduleConfiguredEventData,
 } from "@langwatch/insight-contract";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
 import { dailyScheduleMinute } from "../../rules/insight-daily-schedule.rules.ts";
-import {
-  INSIGHT_DAILY_RUN_LEASE_MS,
-  INSIGHT_DAILY_RUN_MAX_ATTEMPTS,
-  runBoardIntentSchema,
-} from "../insight-daily-run.intent.ts";
+import { runBoardIntentSchema } from "../insight-daily-run.intent.ts";
 import {
   INITIAL_INSIGHT_DAILY_RUN_STATE,
   type InsightDailyRunState,
@@ -108,9 +105,9 @@ describe("given a schedule whose last 3 scheduled runs were skipped", () => {
     it("hands a run that replaces one that never settled no skipped day", () => {
       const lostSlot = FIRST_SLOT + 3 * DAY;
       const lost = insightScheduleWake(skippedFor(3), context({ at: lostSlot })).state;
-      const afterEveryLease = INSIGHT_DAILY_RUN_LEASE_MS * INSIGHT_DAILY_RUN_MAX_ATTEMPTS + DAY;
+      const afterExpiry = INSIGHT_DAILY_RUN_EXPIRY_MS + DAY;
 
-      const next = insightScheduleWake(lost, context({ at: lostSlot + afterEveryLease }));
+      const next = insightScheduleWake(lost, context({ at: lostSlot + afterExpiry }));
 
       expect(next.intents?.[0]?.payload).toMatchObject({
         supersedes: { runId: `slot:${lostSlot}`, slot: lostSlot },

@@ -13,11 +13,15 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./code-evaluator-run": {
+      "types": "./dist/code-evaluator-run.d.ts",
+      "default": "./src/code-evaluator-run.ts"
     }
   },
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
-    "test": "vitest run"
+    "test": "vitest run --fsModuleCache"
   },
   "dependencies": {
     "@langwatch/agent-contract": "workspace:*",

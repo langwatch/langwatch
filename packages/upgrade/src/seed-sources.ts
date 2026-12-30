@@ -38,17 +38,21 @@ export async function readPrismaMigrations({
  */
 export async function readGooseVersions({
   clickhouse,
+  signal,
 }: {
   clickhouse: UpgradeClickHouse;
+  signal?: AbortSignal;
 }): Promise<GooseVersionRow[]> {
   const present = await clickhouse.queryRows<{ present: number }>(
     `SELECT count() AS present FROM system.tables
       WHERE database = currentDatabase() AND name = 'goose_db_version'`,
+    { signal },
   );
   if (Number(present[0]?.present ?? 0) === 0) return [];
   return clickhouse.queryRows<GooseVersionRow>(
     `SELECT version_id, argMax(is_applied, tstamp) AS is_applied
        FROM goose_db_version GROUP BY version_id ORDER BY version_id`,
+    { signal },
   );
 }
 

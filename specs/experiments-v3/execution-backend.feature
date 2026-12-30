@@ -325,7 +325,7 @@ Feature: Evaluation execution - Backend
 
   @unimplemented
   Scenario: Build workflow for evaluator target
-    Given an evaluator target "target-eval-1" with evaluatorType "langevals/sentiment"
+    Given an evaluator target "target-eval-1" with evaluatorType "langevals/llm_boolean"
     And dataset entry with output "This is wonderful!"
     When I build the workflow
     Then the workflow contains an evaluator node with id "target-eval-1"
@@ -460,6 +460,13 @@ Feature: Evaluation execution - Backend
     When the result is mapped
     Then the cell shows the time between the two timestamps
     And a cell missing either timestamp shows no duration
+
+  @unit
+  Scenario: A fractional duration is stored as whole milliseconds
+    Given a result whose duration has a fraction of a millisecond
+    When the result is stored
+    Then its duration is rounded to the nearest whole millisecond
+    And a negative duration is stored as zero
 
   @unit
   Scenario: A coded engine failure reaches the cell on the handled channel

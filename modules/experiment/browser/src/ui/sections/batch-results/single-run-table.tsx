@@ -2,34 +2,46 @@
  * SingleRunTable - Table component for displaying a single evaluation run
  */
 
+import { ColumnHeader } from "@langwatch/design-system/column-header";
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
-import { Box, HStack, Text } from "@langwatch/design-system/primitives";
-import {
-  createColumnHelper,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
+import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Swords } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
+import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
+import { useResultFeedbackHandle } from "../../../behavior/result-feedback-context.ts";
+import { filterableColumnsOf } from "../../../model/batch-evaluation-results.filter-columns.ts";
 import {
   DEFAULT_ROW_HEIGHT,
   ESTIMATED_ROW_HEIGHT_PX,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
+import { viewRunRows } from "../../../model/batch-evaluation-results.row-selection.ts";
+import {
+  type ResultColumn,
+  evaluatorsOfTarget,
+} from "../../../model/batch-evaluation-results.row-view.ts";
+import {
+  passRateText,
+  repetitionLabel,
+  repetitionOf,
+  runRepeatExplanation,
+  type RowPassRate,
+} from "../../../model/batch-evaluation-results.run-repeat.ts";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import {
   type BatchTargetAggregate,
   computeAllBatchAggregates,
 } from "../batch-evaluation-results.aggregates.ts";
-import type {
-  BatchComparisonColumn,
-  BatchDatasetColumn,
-  BatchEvaluationData,
-  BatchResultRow,
-  BatchTargetColumn,
+import {
+  type BatchComparisonColumn,
+  type BatchDatasetColumn,
+  type BatchEvaluationData,
+  type BatchResultRow,
+  type BatchTargetColumn,
+  rowsInRun,
 } from "../batch-evaluation-results.types.ts";
 import { BatchTargetCell } from "./batch-target-cell.tsx";
 import { BatchTargetHeader } from "./batch-target-header.tsx";
@@ -40,9 +52,19 @@ import {
   cellPictureUrl,
   type RenderBatchEvaluatorResult,
   type RenderDatasetImage,
+  type RenderResultFeedback,
   type RenderTracePeek,
 } from "./presentation.tsx";
-import { calculateMinTableWidth, getTableStyles, inferColumnType } from "./table-utils.ts";
+import { ResultColumnControl } from "./result-column-control.tsx";
+import { ResultColumnSortLabel } from "./result-column-sort-label.tsx";
+import { EvaluatorQuickFilters } from "./result-evaluator-quick-filters.tsx";
+import { ResultRowViewBar } from "./result-row-view-bar.tsx";
+import {
+  calculateMinTableWidth,
+  getTableStyles,
+  inferColumnType,
+  renderColumnTemplate,
+} from "./table-utils.ts";
 
 type SingleRunTableProps = {
   /** Transformed batch evaluation data */
@@ -66,8 +88,11 @@ type SingleRunTableProps = {
   describeFailure?: DescribeBatchCellFailure;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
+  renderFeedback?: RenderResultFeedback;
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
+  /** Sort and filter state; absent draws the rows as the run holds them, with no controls. */
+  rowView?: ResultRowViewControls;
 };
 
 // Column helper for type-safe column definitions
@@ -88,8 +113,13 @@ type BuildColumnsOptions = {
   describeFailure?: DescribeBatchCellFailure;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
+  renderFeedback?: RenderResultFeedback;
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
+  /** How many times the run repeated every dataset row; absent ran each once. */
+  repeat?: number | undefined;
+  rowPassRates?: Map<string, RowPassRate> | undefined;
+  rowView?: ResultRowViewControls;
 };
 
 /** Infer a dataset column's type from its first non-null value. */
@@ -109,8 +139,79 @@ const inferDatasetColumnType = ({
   return "string";
 };
 
+/** A repeated run's dataset row pass rate, one line per target when it ran several. */
+const RowPassRateCell = ({
+  datasetRow,
+  targetColumns,
+  rowPassRates,
+}: {
+  datasetRow: number;
+  targetColumns: BatchTargetColumn[];
+  rowPassRates: Map<string, RowPassRate>;
+}) => (
+  <VStack align="start" gap={0} data-testid={`row-pass-rate-${datasetRow}`}>
+    {targetColumns.map((target) => (
+      <Text key={target.id} textStyle="caption" whiteSpace="nowrap" truncate maxWidth="full">
+        {targetColumns.length > 1 ? `${target.displayName ?? target.name}: ` : ""}
+        {passRateText(rowPassRates.get(`${datasetRow}:${target.id}`))}
+      </Text>
+    ))}
+  </VStack>
+);
+
 /**
- * Build columns for single run mode
+ * The row number column, and for a repeated run the pass rate column: such a run numbers each
+ * row by its dataset row and repetition.
+ */
+const rowNumberColumns = ({
+  targetColumns,
+  repeat,
+  rowPassRates,
+}: {
+  targetColumns: BatchTargetColumn[];
+  repeat?: number;
+  rowPassRates?: Map<string, RowPassRate>;
+}) => {
+  const rowNumber = columnHelper.display({
+    id: "rowNumber",
+    header: "",
+    size: repeat ? 56 : 32,
+    cell: ({ row }) => (
+      <Text
+        textStyle="caption"
+        color="fg.muted"
+        textAlign="right"
+        paddingRight={1}
+        whiteSpace="nowrap"
+        data-testid={repeat ? `run-row-repetition-${row.original.index}` : undefined}
+      >
+        {repeat ? repetitionLabel({ index: row.original.index, repeat }) : row.original.index + 1}
+      </Text>
+    ),
+  });
+  if (!repeat || !rowPassRates) return [rowNumber];
+  const passRate = columnHelper.display({
+    id: "rowPassRate",
+    header: () => (
+      <Text textStyle="caption" fontWeight="medium" title={runRepeatExplanation(repeat)}>
+        Pass rate
+      </Text>
+    ),
+    size: targetColumns.length > 1 ? 160 : 90,
+    cell: ({ row }) => (
+      <RowPassRateCell
+        datasetRow={repetitionOf({ index: row.original.index, repeat }).datasetRow}
+        targetColumns={targetColumns}
+        rowPassRates={rowPassRates}
+      />
+    ),
+  });
+  return [rowNumber, passRate];
+};
+
+/**
+ * Build columns for single run mode.
+ * A `header` or `cell` template is called, not mounted: no hooks in it.
  */
 const buildColumns = ({
   datasetColumns,
@@ -127,8 +228,12 @@ const buildColumns = ({
   describeFailure,
   renderEvaluatorResult,
   renderTracePeek,
+  renderFeedback,
   onOpenTrace,
   renderDatasetImage,
+  repeat,
+  rowPassRates,
+  rowView,
 }: BuildColumnsOptions) => {
   // Evaluator ids whose per-row chip is redundant with the dedicated Winner
   // column below — the generic `EvaluatorResultChip` renders the comparison
@@ -138,19 +243,7 @@ const buildColumns = ({
   const comparisonEvaluatorIds = new Set(comparisonColumns.map((p) => p.evaluatorId));
   const columns = [];
 
-  // Row number column
-  columns.push(
-    columnHelper.display({
-      id: "rowNumber",
-      header: "",
-      size: 32,
-      cell: ({ row }) => (
-        <Text textStyle="caption" color="fg.muted" textAlign="right" paddingRight={1}>
-          {row.index + 1}
-        </Text>
-      ),
-    }),
-  );
+  columns.push(...rowNumberColumns({ targetColumns, repeat, rowPassRates }));
 
   // Dataset columns with type icons (skip hidden columns)
   for (const col of datasetColumns) {
@@ -162,10 +255,28 @@ const buildColumns = ({
       columnHelper.accessor((row) => row.datasetEntry[col.name], {
         id: `dataset_${col.name}`,
         header: () => (
-          <HStack gap={1}>
+          <ColumnHeader
+            controls={
+              rowView && (
+                <ResultColumnControl
+                  label={col.name}
+                  column={{ kind: "dataset", column: col.name }}
+                  rowView={rowView}
+                />
+              )
+            }
+          >
             <ColumnTypeIcon type={columnType} />
-            <Text textStyle="label">{col.name}</Text>
-          </HStack>
+            <ResultColumnSortLabel
+              label={col.name}
+              column={{ kind: "dataset", column: col.name }}
+              rowView={rowView}
+            >
+              <Text textStyle="label" truncate>
+                {col.name}
+              </Text>
+            </ResultColumnSortLabel>
+          </ColumnHeader>
         ),
         size: 210,
         minSize: 150,
@@ -204,6 +315,16 @@ const buildColumns = ({
     if (!showTargetColumns && !comparisonMeta) continue;
     const aggregates = aggregatesMap.get(targetCol.id) ?? null;
     const targetColor = targetColors?.[targetCol.id];
+    const renderTargetEvaluatorResult: RenderBatchEvaluatorResult | undefined =
+      rowView && renderEvaluatorResult
+        ? ({ result }) =>
+            renderEvaluatorResult({
+              result,
+              actions: (
+                <EvaluatorQuickFilters rowView={rowView} targetId={targetCol.id} result={result} />
+              ),
+            })
+        : renderEvaluatorResult;
 
     columns.push(
       columnHelper.accessor((row) => row.targets[targetCol.id], {
@@ -213,6 +334,26 @@ const buildColumns = ({
             target={targetCol}
             aggregates={aggregates}
             colorIndicator={targetColor}
+            sortName={(name) => (
+              <ResultColumnSortLabel
+                label={targetCol.displayName ?? targetCol.name}
+                column={{ kind: "target", targetId: targetCol.id }}
+                rowView={rowView}
+              >
+                {name}
+              </ResultColumnSortLabel>
+            )}
+            controls={
+              rowView && (
+                <ResultColumnControl
+                  label={targetCol.displayName ?? targetCol.name}
+                  column={{ kind: "target", targetId: targetCol.id }}
+                  evaluators={evaluatorsOfTarget({ rows, targetId: targetCol.id })}
+                  rated={!!renderFeedback}
+                  rowView={rowView}
+                />
+              )
+            }
           />
         ),
         size: 300,
@@ -249,9 +390,11 @@ const buildColumns = ({
               showCostAndLatency={showCostAndLatency}
               rowHeight={rowHeight}
               describeFailure={describeFailure}
-              renderEvaluatorResult={renderEvaluatorResult}
+              renderEvaluatorResult={renderTargetEvaluatorResult}
               renderTracePeek={renderTracePeek}
               onOpenTrace={onOpenTrace}
+              rowIndex={row.original.index}
+              renderFeedback={renderFeedback}
             />
           );
         },
@@ -302,6 +445,51 @@ export const trailingComparisonColumns = (
   return comparisonColumns.filter((c) => !targetIds.has(c.evaluatorId));
 };
 
+/** Minimum table width over the columns this run draws. */
+const minTableWidthOf = ({
+  data,
+  hiddenColumns,
+  showTargetColumns,
+}: {
+  data: BatchEvaluationData;
+  hiddenColumns: Set<string>;
+  showTargetColumns: boolean;
+}): number => {
+  const datasetColCount = data.datasetColumns.filter((c) => !hiddenColumns.has(c.name)).length;
+  // A target column that hosts no comparison verdict collapses away with every field hidden.
+  const comparisonTargetIds = new Set((data.comparisonColumns ?? []).map((p) => p.evaluatorId));
+  const targetColCount = showTargetColumns
+    ? data.targetColumns.length
+    : data.targetColumns.filter((t) => comparisonTargetIds.has(t.id)).length;
+  // Only comparisons with a trailing column of their own add width.
+  const comparisonColCount = trailingComparisonColumns(
+    data.comparisonColumns ?? [],
+    data.targetColumns,
+  ).length;
+  return calculateMinTableWidth(datasetColCount, targetColCount, comparisonColCount);
+};
+
+/** A column's name as the filter chips show it. */
+const columnNameOf = ({
+  data,
+  column,
+}: {
+  data: BatchEvaluationData;
+  column: ResultColumn;
+}): string => {
+  if (column.kind === "row") return "Rows";
+  if (column.kind === "dataset") return column.column;
+  const target = data.targetColumns.find((t) => t.id === column.targetId);
+  const targetName = target?.displayName ?? target?.name ?? column.targetId;
+  if (column.kind === "target") return targetName;
+  if (column.kind === "rating") return `${targetName} rating`;
+  const evaluatorName =
+    data.evaluatorNames[`${column.targetId}:${column.evaluatorId}`] ??
+    data.evaluatorNames[column.evaluatorId] ??
+    column.evaluatorId;
+  return data.targetColumns.length > 1 ? `${targetName} ${evaluatorName}` : evaluatorName;
+};
+
 export function SingleRunTable({
   data,
   isLoading,
@@ -315,8 +503,10 @@ export function SingleRunTable({
   describeFailure,
   renderEvaluatorResult,
   renderTracePeek,
+  renderFeedback,
   onOpenTrace,
   renderDatasetImage,
+  rowView,
 }: SingleRunTableProps) {
   // Check if target colors should be shown (non-empty means X-axis is "target")
   const showTargetColors = Object.keys(targetColors).length > 0;
@@ -345,8 +535,12 @@ export function SingleRunTable({
       describeFailure,
       renderEvaluatorResult,
       renderTracePeek,
+      renderFeedback,
       onOpenTrace,
       renderDatasetImage,
+      repeat: data.repeat,
+      rowPassRates: data.rowPassRates,
+      rowView,
     });
   }, [
     data,
@@ -361,18 +555,34 @@ export function SingleRunTable({
     describeFailure,
     renderEvaluatorResult,
     renderTracePeek,
+    renderFeedback,
     onOpenTrace,
     renderDatasetImage,
+    rowView,
   ]);
 
   // Memoize getCoreRowModel to prevent React scheduling loops
   const coreRowModel = useMemo(() => getCoreRowModel(), []);
 
+  // Memoised by hand: the compiler skips a component that calls `useReactTable`, and the table
+  // renders for ever when its data is a new array on every render.
+  const runRows = useMemo(() => (data ? rowsInRun(data.rows) : []), [data]);
+  const view = rowView?.view;
+  const feedback = useResultFeedbackHandle()?.index;
+  const heldRows = useMemo(
+    () => viewRunRows({ rows: runRows, view, feedback }),
+    [runRows, view, feedback],
+  );
+
   // Create table instance
   const table = useReactTable({
-    data: data?.rows ?? [],
+    data: heldRows,
     columns,
     getCoreRowModel: coreRowModel,
+    // A row is its dataset index: a live run's rows land out of order and move the ones after.
+    getRowId: (row) => String(row.index),
+    // TanStack pages and expands nothing here, and each reset it makes is one more render.
+    autoResetAll: false,
   });
 
   // State for scroll container - using state triggers re-render when mounted
@@ -384,19 +594,23 @@ export function SingleRunTable({
   }, []);
 
   // Get row count from source data to avoid React scheduling loops
-  const rowCount = data?.rows?.length ?? 0;
-  // const rowCount = table.getRowModel().rows.length;
+  const rowCount = heldRows.length;
 
   // Stable callbacks for virtualizer
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
   const estimatedRowHeight = ESTIMATED_ROW_HEIGHT_PX[rowHeight];
   const estimateSize = useCallback(() => estimatedRowHeight, [estimatedRowHeight]);
+  const getItemKey = useCallback(
+    (position: number) => heldRows[position]?.index ?? position,
+    [heldRows],
+  );
 
   // Set up row virtualization with dynamic measurement
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement,
     estimateSize,
+    getItemKey,
     overscan: 10,
     enabled: !!scrollContainer,
     // Enable dynamic measurement - measures actual row heights as they render
@@ -420,25 +634,13 @@ export function SingleRunTable({
     );
   }
 
-  // Calculate minimum table width
-  const datasetColCount = data.datasetColumns.filter((c) => !hiddenColumns.has(c.name)).length;
-  // Target columns that don't host a comparison verdict collapse away when
-  // both output/evaluation sections are hidden — see the matching skip in
-  // buildColumns above.
-  const comparisonTargetIds = new Set((data.comparisonColumns ?? []).map((p) => p.evaluatorId));
-  const showTargetColumns = showOutputs || showEvaluations || showCostAndLatency;
-  const targetColCount = showTargetColumns
-    ? data.targetColumns.length
-    : data.targetColumns.filter((t) => comparisonTargetIds.has(t.id)).length;
-  // Only the comparisons that get their own trailing column add width; one
-  // rendered inside a target column is already paid for by that column.
-  const comparisonColCount = trailingComparisonColumns(
-    data.comparisonColumns ?? [],
-    data.targetColumns,
-  ).length;
-  const minTableWidth = calculateMinTableWidth(datasetColCount, targetColCount, comparisonColCount);
-
-  const tableStyles = getTableStyles(minTableWidth);
+  const tableStyles = getTableStyles(
+    minTableWidthOf({
+      data,
+      hiddenColumns,
+      showTargetColumns: showOutputs || showEvaluations || showCostAndLatency,
+    }),
+  );
   const virtualRows = rowVirtualizer.getVirtualItems();
   const totalSize = rowVirtualizer.getTotalSize();
 
@@ -446,17 +648,18 @@ export function SingleRunTable({
   const columnCount = table.getAllColumns().length;
 
   // Calculate padding to maintain scroll position (only when virtualizing)
-  const paddingTop = virtualRows.length > 0 ? (virtualRows[0]?.start ?? 0) : 0;
-  const paddingBottom =
-    virtualRows.length > 0 ? totalSize - (virtualRows[virtualRows.length - 1]?.end ?? 0) : 0;
+  const paddingTop = virtualRows[0]?.start ?? 0;
+  const paddingBottom = totalSize - (virtualRows[virtualRows.length - 1]?.end ?? totalSize);
 
-  return (
+  const tableBox = (
     <Box
       ref={scrollContainerRef}
       overflowX="auto"
       overflowY="auto"
       width="100%"
       height="100%"
+      flex={1}
+      minHeight={0}
       css={tableStyles}
     >
       <table>
@@ -467,20 +670,29 @@ export function SingleRunTable({
                 <th key={header.id} style={{ width: `${header.getSize()}px` }}>
                   {header.isPlaceholder
                     ? null
-                    : flexRender(header.column.columnDef.header, header.getContext())}
+                    : renderColumnTemplate(header.column.columnDef.header, header.getContext())}
                 </th>
               ))}
             </tr>
           ))}
         </thead>
         <tbody>
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={columnCount}>
+                <Text color="fg.muted" textAlign="center" padding={4}>
+                  No rows match these filters
+                </Text>
+              </td>
+            </tr>
+          )}
           {disableVirtualization ? (
             // Test mode: render all rows without virtualization
             rows.map((row) => (
               <tr key={row.id} data-index={row.index}>
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}
               </tr>
@@ -509,7 +721,7 @@ export function SingleRunTable({
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} style={{ width: cell.column.getSize() }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
                   </tr>
@@ -530,5 +742,29 @@ export function SingleRunTable({
         </tbody>
       </table>
     </Box>
+  );
+
+  if (!rowView) return tableBox;
+  return (
+    <VStack align="stretch" gap={0} width="100%" height="100%">
+      <ResultRowViewBar
+        rowView={rowView}
+        shownRows={heldRows.length}
+        totalRows={runRows.length}
+        columnName={(column) => columnNameOf({ data, column })}
+        columns={filterableColumnsOf({
+          datasetColumns: data.datasetColumns
+            .map((column) => column.name)
+            .filter((name) => !hiddenColumns.has(name)),
+          targets: data.targetColumns.map((target) => ({
+            id: target.id,
+            name: target.displayName ?? target.name,
+          })),
+          rows: runRows,
+          rated: !!renderFeedback,
+        })}
+      />
+      {tableBox}
+    </VStack>
   );
 }

@@ -6,9 +6,11 @@
  */
 import {
   CreateFunctionCommand,
+  TagResourceCommand,
   UpdateFunctionCodeCommand,
   UpdateFunctionConfigurationCommand,
 } from "@aws-sdk/client-lambda";
+import { NLP_INTERNAL_SECRET_ENV } from "@langwatch/process/nlp-internal-secret";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -31,6 +33,9 @@ const CONFIG: StudioLambdaConfig = {
   codeBlockTimeoutSeconds: 600,
   stagingThresholdBytes: 5_000_000,
   stagingTtlSeconds: 600,
+  blockLocalHttpCalls: false,
+  allowedProxyHosts: [],
+  deploymentEnvironment: undefined,
 };
 
 const READY = {
@@ -52,6 +57,9 @@ function resolver(options: {
   reads: readonly unknown[];
   /** What UpdateFunctionConfiguration rejects with, when AWS refuses it. */
   rejectUpdateWith?: Error;
+  /** What TagResource rejects with, when AWS refuses it. */
+  rejectTagWith?: Error;
+  config?: StudioLambdaConfig;
 }) {
   const sent: Sent[] = [];
   let read = 0;
@@ -60,6 +68,9 @@ function resolver(options: {
       sent.push({ name: command.constructor.name, input: command.input });
       if (command instanceof CreateFunctionCommand) return Promise.resolve(READY);
       if (command instanceof UpdateFunctionCodeCommand) return Promise.resolve(READY);
+      if (command instanceof TagResourceCommand) {
+        return options.rejectTagWith ? Promise.reject(options.rejectTagWith) : Promise.resolve({});
+      }
       if (command instanceof UpdateFunctionConfigurationCommand) {
         return options.rejectUpdateWith
           ? Promise.reject(options.rejectUpdateWith)
@@ -80,7 +91,7 @@ function resolver(options: {
     subject: AwsNlpLambdaArnResolverChannel.create({
       lambda,
       logs,
-      config: CONFIG,
+      config: options.config ?? CONFIG,
       wait: () => Promise.resolve(),
     }),
   };
@@ -96,7 +107,7 @@ describe("given a project whose studio engine needs a function", () => {
 
       const arn = await subject.resolve({ projectId: "project-1" });
 
-      expect(arn).toBe(ARN);
+      expect(arn.arn).toBe(ARN);
       const created = sent.find((call) => call.name === "CreateFunctionCommand");
       if (!created) throw new Error("expected CreateFunctionCommand");
       expect(created.input).toMatchObject({
@@ -114,6 +125,40 @@ describe("given a project whose studio engine needs a function", () => {
         AWS_LWA_INVOKE_MODE: "RESPONSE_STREAM",
         CACHE_BUCKET: "langwatch-nlp-cache",
       });
+    });
+  });
+
+  describe("when the deployment refuses local destinations", () => {
+    /** @scenario "A per-project studio function refuses local destinations as the shared engine does" */
+    it("creates it with the outbound address fence on", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        config: { ...CONFIG, blockLocalHttpCalls: true, allowedProxyHosts: ["llm.corp.test"] },
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      const created = sent.find((call) => call.name === "CreateFunctionCommand");
+      if (!created) throw new Error("expected CreateFunctionCommand");
+      expect(
+        (created.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toMatchObject({ BLOCK_LOCAL_HTTP_CALLS: "true", ALLOWED_PROXY_HOSTS: "llm.corp.test" });
+    });
+
+    /** @scenario "A per-project studio function refuses to start without the fence" */
+    it("creates a hosted one with the ENVIRONMENT the NLP service's boot check reads", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        config: { ...CONFIG, blockLocalHttpCalls: true, deploymentEnvironment: "production" },
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      const created = sent.find((call) => call.name === "CreateFunctionCommand");
+      if (!created) throw new Error("expected CreateFunctionCommand");
+      expect(
+        (created.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toMatchObject({ ENVIRONMENT: "production", BLOCK_LOCAL_HTTP_CALLS: "true" });
     });
   });
 
@@ -181,6 +226,149 @@ describe("given a project whose studio engine needs a function", () => {
       expect(variables.CACHE_BUCKET).toBe("langwatch-nlp-cache");
     });
 
+    it("drops a fence setting the deployment no longer names", async () => {
+      const fenced = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            BLOCK_LOCAL_HTTP_CALLS: "true",
+            ALLOWED_PROXY_HOSTS: "old.corp.test",
+            ENVIRONMENT: "production",
+            UNMANAGED: "keep-me",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: fenced },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: fenced },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
+    it("drops a verify key the deployment no longer names, so old envelopes stop verifying", async () => {
+      const keyed = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY: "retired-key",
+            UNMANAGED: "keep-me",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: keyed },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: keyed },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
+    it("drops the engine hop's shared secret a function carries out of band", async () => {
+      const carrying = deployed({
+        Environment: {
+          Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand", UNMANAGED: "keep-me" },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
+    /** @scenario "A function never carries the NLP service's test-only staged-payload origin" */
+    it("drops the NLP service's test-only staged-payload origin a function carries", async () => {
+      const carrying = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN: "http://127.0.0.1:9000",
+            UNMANAGED: "keep-me",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
+    it("writes the drift against the revision it read", async () => {
+      const carrying = deployed({
+        RevisionId: "rev-3",
+        Environment: { Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand" } },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)[0]!.input).toMatchObject({ RevisionId: "rev-3" });
+    });
+
+    it("leaves the function as it is when its revision moved since the read", async () => {
+      class Moved extends Error {
+        override readonly name = "PreconditionFailedException";
+      }
+      const carrying = deployed({
+        RevisionId: "rev-3",
+        Environment: { Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand" } },
+      });
+      const { subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+        ],
+        rejectUpdateWith: new Moved("the revision moved"),
+      });
+
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+        unprotected: true,
+      });
+    });
+
     /** @scenario "A Lambda still on the old 1024 MB default is raised to 2048" */
     it("raises a 1024 MB function to 2048", async () => {
       const small = deployed({ MemorySize: 1024 });
@@ -211,7 +399,7 @@ describe("given a project whose studio engine needs a function", () => {
 
       const arn = await subject.resolve({ projectId: "project-1" });
 
-      expect(arn).toBe(ARN);
+      expect(arn.arn).toBe(ARN);
       expect(updates(sent)).toHaveLength(0);
       expect(sent.some((call) => call.name === "CreateFunctionCommand")).toBe(false);
       expect(sent.some((call) => call.name === "UpdateFunctionCodeCommand")).toBe(false);
@@ -258,8 +446,27 @@ describe("given a project whose studio engine needs a function", () => {
 
       const arn = await subject.resolve({ projectId: "project-1" });
 
-      expect(arn).toBe(ARN);
+      expect(arn.arn).toBe(ARN);
       expect(updates(sent)).toHaveLength(1);
+    });
+
+    /** @scenario "A function AWS will not reconcile mid-update is resolved again soon" */
+    it("marks the resolution unprotected while the shared secret could not be dropped", async () => {
+      const carrying = deployed({
+        Environment: { Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand" } },
+      });
+      const { subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+        ],
+        rejectUpdateWith: new Error("An update is in progress for resource"),
+      });
+
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+        unprotected: true,
+      });
     });
 
     /** @scenario "AWS errors are matched by exception name, not message text" */
@@ -272,7 +479,9 @@ describe("given a project whose studio engine needs a function", () => {
         rejectUpdateWith: new Conflict("the message is not the point"),
       });
 
-      await expect(subject.resolve({ projectId: "project-1" })).resolves.toBe(ARN);
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+      });
     });
 
     /** @scenario "AWS errors are matched by exception name, not message text" */
@@ -282,7 +491,9 @@ describe("given a project whose studio engine needs a function", () => {
         rejectUpdateWith: new Error("An update is in progress"),
       });
 
-      await expect(subject.resolve({ projectId: "project-1" })).resolves.toBe(ARN);
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+      });
     });
 
     /** @scenario "AWS errors are matched by exception name, not message text" */
@@ -293,6 +504,259 @@ describe("given a project whose studio engine needs a function", () => {
       });
 
       await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow("Access denied");
+    });
+  });
+});
+
+describe("given pods of two releases serving the same project during a rollout", () => {
+  const ORDERED: StudioLambdaConfig = { ...CONFIG, imageOrder: 1_700_000_200 };
+  const desired = buildStudioLambdaEnvironment(ORDERED);
+  const onImage = (input: {
+    image: string;
+    tags?: Record<string, string>;
+    tagsError?: { ErrorCode: string; Message: string };
+    memory?: number;
+  }) => {
+    const configuration = {
+      ...READY,
+      MemorySize: input.memory ?? 2048,
+      Environment: { Variables: desired },
+    };
+
+    return [
+      { Configuration: configuration },
+      {
+        Code: { ImageUri: input.image },
+        Configuration: configuration,
+        Tags: input.tags,
+        TagsError: input.tagsError,
+      },
+      { Configuration: READY },
+    ];
+  };
+  const names = (sent: Sent[]) => sent.map((call) => call.name);
+  const writes = (sent: Sent[]) => names(sent).filter((name) => name !== "GetFunctionCommand");
+
+  describe("when the function was moved by a newer release", () => {
+    /** @scenario "A pod on an older release leaves a function a newer release moved" */
+    it("answers with the ARN and writes nothing to the function", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: onImage({
+          image: "registry/nlp:v10",
+          tags: { ImageOrder: "1700000300" },
+          memory: 1024,
+        }),
+      });
+
+      const resolution = await subject.resolve({ projectId: "project-1" });
+
+      expect(resolution).toEqual({
+        arn: ARN,
+        imageUri: "registry/nlp:v10",
+        imageOrder: 1700000300,
+      });
+      expect(writes(sent)).toEqual([]);
+    });
+  });
+
+  describe("when Lambda cannot return the function's tags", () => {
+    /** @scenario "A pod that cannot read the function's order leaves it alone" */
+    it("writes nothing and marks the resolution unprotected", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: onImage({
+          image: "registry/nlp:v10",
+          tagsError: { ErrorCode: "AccessDeniedException", Message: "lambda:ListTags" },
+        }),
+      });
+
+      const resolution = await subject.resolve({ projectId: "project-1" });
+
+      expect(resolution).toEqual({
+        arn: ARN,
+        imageUri: CONFIG.imageUri,
+        imageOrder: 1700000200,
+        unprotected: true,
+      });
+      expect(writes(sent)).toEqual([]);
+    });
+  });
+
+  describe("when Lambda cannot return the tags of a function carrying the shared secret", () => {
+    const carrying = (revision: string) => {
+      const configuration = {
+        ...READY,
+        RevisionId: revision,
+        Environment: {
+          Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand", UNMANAGED: "keep-me" },
+        },
+      };
+      return [
+        { Configuration: configuration },
+        {
+          Code: { ImageUri: "registry/nlp:v10" },
+          Configuration: configuration,
+          TagsError: { ErrorCode: "AccessDeniedException", Message: "lambda:ListTags" },
+        },
+      ];
+    };
+
+    /** @scenario "A function whose order cannot be read still loses the shared secret" */
+    it("drops only the secret, against the revision it read", async () => {
+      const { sent, subject } = resolver({ config: ORDERED, reads: carrying("rev-1") });
+
+      const resolution = await subject.resolve({ projectId: "project-1" });
+
+      expect(resolution).toMatchObject({ arn: ARN, unprotected: true });
+      expect(writes(sent)).toEqual(["UpdateFunctionConfigurationCommand"]);
+      expect(
+        sent.find((call) => call.name === "UpdateFunctionConfigurationCommand")!.input,
+      ).toEqual({
+        FunctionName: "langwatch_nlp-project-1",
+        RevisionId: "rev-1",
+        Environment: { Variables: { ...desired, UNMANAGED: "keep-me" } },
+      });
+    });
+
+    /** @scenario "A function whose order cannot be read still loses the shared secret" */
+    it("still answers when AWS refuses the removal", async () => {
+      class Moved extends Error {
+        override readonly name = "PreconditionFailedException";
+      }
+      const { subject } = resolver({
+        config: ORDERED,
+        reads: carrying("rev-1"),
+        rejectUpdateWith: new Moved("the revision moved"),
+      });
+
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+        unprotected: true,
+      });
+    });
+  });
+
+  describe("when Lambda refuses to record the pod's order", () => {
+    /** @scenario "A pod that cannot record its order does not move the image" */
+    it("leaves the image and configuration as they are", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: onImage({ image: "registry/nlp:v8", memory: 1024 }),
+        rejectTagWith: new Error("not authorized to perform lambda:TagResource"),
+      });
+
+      const resolution = await subject.resolve({ projectId: "project-1" });
+
+      expect(resolution).toMatchObject({ arn: ARN, imageUri: CONFIG.imageUri, unprotected: true });
+      expect(writes(sent)).toEqual(["TagResourceCommand"]);
+    });
+
+    /** @scenario "A pod that cannot record its order does not move the image" */
+    it("still removes the shared secret alone, against the revision it read", async () => {
+      const configuration = {
+        ...READY,
+        RevisionId: "rev-7",
+        Environment: {
+          Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand", UNMANAGED: "keep-me" },
+        },
+      };
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: [
+          { Configuration: configuration },
+          { Code: { ImageUri: "registry/nlp:v8" }, Configuration: configuration },
+        ],
+        rejectTagWith: new Error("not authorized to perform lambda:TagResource"),
+      });
+
+      const resolution = await subject.resolve({ projectId: "project-1" });
+
+      expect(resolution).toMatchObject({ arn: ARN, unprotected: true });
+      expect(writes(sent)).toEqual(["TagResourceCommand", "UpdateFunctionConfigurationCommand"]);
+      expect(
+        sent.find((call) => call.name === "UpdateFunctionConfigurationCommand")!.input,
+      ).toEqual({
+        FunctionName: "langwatch_nlp-project-1",
+        RevisionId: "rev-7",
+        Environment: { Variables: { ...desired, UNMANAGED: "keep-me" } },
+      });
+    });
+  });
+
+  describe("when the function runs an older release's image", () => {
+    /** @scenario "A pod on a newer release upgrades an older or untagged function" */
+    it("tags its own order before it moves the image", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: onImage({ image: "registry/nlp:v8", tags: { ImageOrder: "1700000100" } }),
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(writes(sent)).toEqual(["TagResourceCommand", "UpdateFunctionCodeCommand"]);
+      const tagged = sent.find((call) => call.name === "TagResourceCommand");
+      expect(tagged?.input).toEqual({ Resource: ARN, Tags: { ImageOrder: "1700000200" } });
+      const updated = sent.find((call) => call.name === "UpdateFunctionCodeCommand");
+      expect(updated?.input).toMatchObject({ ImageUri: CONFIG.imageUri });
+    });
+
+    /** @scenario "A pod on a newer release upgrades an older or untagged function" */
+    it("treats a function with no recorded order as older", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: onImage({ image: "registry/nlp:v8" }),
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(writes(sent)).toEqual(["TagResourceCommand", "UpdateFunctionCodeCommand"]);
+    });
+  });
+
+  describe("when the function carries this pod's own order on another image", () => {
+    /** @scenario "A pod on the same release converges the function as before" */
+    it("moves the image without retagging", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: onImage({ image: "registry/nlp:v8", tags: { ImageOrder: "1700000200" } }),
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(writes(sent)).toEqual(["UpdateFunctionCodeCommand"]);
+    });
+  });
+
+  describe("when the fleet names no image order", () => {
+    /** @scenario "A fleet that names no image order converges as before" */
+    it("moves the image whatever the function records, and tags nothing", async () => {
+      const { sent, subject } = resolver({
+        reads: onImage({ image: "registry/nlp:v10", tags: { ImageOrder: "1700000300" } }),
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(writes(sent)).toEqual(["UpdateFunctionCodeCommand"]);
+    });
+  });
+
+  describe("when the project has no function yet", () => {
+    /** @scenario "A newly created function records the pod's image order" */
+    it("creates it tagged with the pod's order", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: [new NotFound(), { Configuration: READY }],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      const created = sent.find((call) => call.name === "CreateFunctionCommand");
+      expect(created?.input.Tags).toEqual({
+        Project: "langwatch",
+        Type: "optimization-studio",
+        ImageOrder: "1700000200",
+      });
     });
   });
 });

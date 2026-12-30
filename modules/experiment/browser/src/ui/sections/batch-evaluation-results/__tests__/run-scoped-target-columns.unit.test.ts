@@ -138,3 +138,27 @@ describe("given a run whose Targets snapshot lists the whole board", () => {
     });
   });
 });
+
+describe("given a run that stored an entry for a target and one that stored none of its own", () => {
+  /** @scenario The results page offers thumbs only on a cell the run stored for that target */
+  it("marks a cell as the target's own result only when its entry names that target", () => {
+    const named = transformBatchEvaluationData(runWithRowsFor(["target-classifier"]));
+    const unnamed = transformBatchEvaluationData({
+      ...runWithRowsFor(["target-classifier"]),
+      dataset: [
+        {
+          index: 0,
+          entry: { input: "a question" },
+          predicted: { output: "an answer" },
+          cost: 0.001,
+          duration: 400,
+        },
+      ],
+    });
+
+    expect(named.rows[0]?.targets["target-classifier"]?.hasOwnResult).toBe(true);
+    expect(
+      Object.values(unnamed.rows[0]?.targets ?? {}).every((cell) => cell.hasOwnResult === false),
+    ).toBe(true);
+  });
+});

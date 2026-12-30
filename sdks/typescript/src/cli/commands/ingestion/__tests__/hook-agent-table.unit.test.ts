@@ -66,6 +66,7 @@ const CLAUDE_SETTINGS_BEFORE_THE_TABLE = `${JSON.stringify(
         hookEntry("langwatch ingest hook claude-code", "langwatch ingest guidance claude-code"),
       ],
       Stop: [hookEntry("langwatch ingest hook claude-code")],
+      SessionEnd: [hookEntry("langwatch ingest hook claude-code")],
     },
   },
   null,

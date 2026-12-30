@@ -5,10 +5,13 @@ import {
   evaluatorConfigSchema,
   evaluatorIdOrSlugInputSchema,
   evaluatorTypeSchema,
-  fieldType,
   getEvaluatorDefaultSettings,
   standardEvaluatorOutputFields,
   type Evaluator,
+  type EvaluatorModelCount,
+  type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorCreateInput,
   type EvaluatorField,
   type EvaluatorHistoryEntry,
@@ -18,23 +21,39 @@ import {
   type EvaluatorWithFields,
   type ResolvedEvaluatorExecution,
   EvaluatorNotFoundError,
-  EvaluatorCopySelectionError,
   EvaluatorInvalidTypeError,
-  EvaluatorIsNotCopyError,
-  EvaluatorSourceNotFoundError,
   EvaluatorWorkflowAlreadyAssignedError,
   type EvaluatorCopy,
   type SingleEvaluationResult,
   type NativeEvaluatorExecutionInput,
+  evaluatorWriteAuthorOf,
 } from "@langwatch/evaluator-contract";
+import { ValidationError } from "@langwatch/handled-error";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import {
+  assertNotRetired,
+  builtInEvaluatorWithFields,
+  codeEvaluatorWithFields,
+} from "../rules/evaluator-fields.rules.ts";
+import { savedPromptCheckOf } from "../rules/evaluator-prompt.rules.ts";
+import { readOf } from "../rules/evaluator-write-read.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
-import { EvaluatorCodeService } from "./evaluator-code.service.ts";
+import {
+  EvaluatorCopyService,
+  type EvaluatorCopyPush,
+  type EvaluatorCopySync,
+  type EvaluatorCopyRef,
+} from "./evaluator-copy.service.ts";
+import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
+import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
+import type { EvaluatorGuardrailCheckService } from "./evaluator-guardrail-check.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
-import { EvaluatorNativeService } from "./evaluator-native.service.ts";
+import { EvaluatorRunService } from "./evaluator-run.service.ts";
+import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
+import { EvaluatorWorkflowVersionService } from "./evaluator-workflow-version.service.ts";
 
 type EvaluatorServiceOptions = {
   repository: EvaluatorRepository;
@@ -44,86 +63,48 @@ type EvaluatorServiceOptions = {
   fallbackModels?: { defaultModel: string; embeddingsModel: string };
   codeExecution: EvaluatorCodeExecution;
   generateId: (kind: string) => string;
+  /** Resolves `slug:label` addresses for execution. */
+  versions: EvaluatorVersionService;
+  /** The engine a save records; absent, saves record none and readers derive it. */
+  engines?: Pick<EvaluatorEngineService, "forSave" | "forCopy">;
+  /** Refuses a save that would stop a gateway guardrail. */
+  guardrails: Pick<EvaluatorGuardrailCheckService, "assertKeepsRunning">;
 };
 
-function evaluatorResultFieldType(identifier: string): string {
-  if (identifier === "score") return "float";
-  if (identifier === "passed") return "bool";
-
-  return "str";
-}
-
-/** The evaluator runtime this module composes over its own repository. */
-function codeEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const config = codeEvaluatorConfigSchema.safeParse(evaluator.config);
-
-  return {
-    ...evaluator,
-    fields: config.success ? config.data.inputs : [],
-    outputFields: config.success ? config.data.outputs : [...standardEvaluatorOutputFields],
-  };
-}
-
-function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const evaluatorConfig = evaluatorConfigSchema.safeParse(evaluator.config);
-  const evaluatorType =
-    evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
-      ? evaluatorConfig.data.evaluatorType
-      : undefined;
-  const definition = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS]
-    : undefined;
-  const fields: EvaluatorField[] = definition
-    ? [
-        ...definition.requiredFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-        })),
-        ...definition.optionalFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-          optional: true,
-        })),
-      ]
-    : [];
-  const outputFields = definition
-    ? Object.keys(definition.result).map((identifier) => ({
-        identifier,
-        type: evaluatorResultFieldType(identifier),
-      }))
-    : [...standardEvaluatorOutputFields];
-
-  return {
-    ...evaluator,
-    fields,
-    outputFields: outputFields.length ? outputFields : [...standardEvaluatorOutputFields],
-  };
-}
+/** A create as the process writes it: a copy names the evaluator whose engine it carries. */
+export type EvaluatorServiceCreateInput = EvaluatorCreateInput & {
+  /** The source of a copy; its engine is carried as it is, failing answers and asks included. */
+  engineFrom?: Evaluator;
+};
 
 export class EvaluatorService {
-  private readonly code: EvaluatorCodeService;
-  private readonly native = EvaluatorNativeService.create();
+  private readonly copies: EvaluatorCopyService;
+  private readonly freshly = EvaluatorFreshWriteService.create();
+  private readonly runs: EvaluatorRunService;
   private readonly execution: EvaluatorExecutionService;
+  private readonly workflowVersions: EvaluatorWorkflowVersionService;
 
   static create(options: EvaluatorServiceOptions): EvaluatorService {
     return new EvaluatorService(options);
   }
 
   private constructor(private readonly options: EvaluatorServiceOptions) {
-    this.code = EvaluatorCodeService.create(options);
+    this.runs = EvaluatorRunService.create(options);
     this.execution = EvaluatorExecutionService.create(options);
+    this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
+    this.copies = EvaluatorCopyService.create(options);
   }
 
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
-    return this.native.execute(input);
+    return this.runs.executeNative(input);
   }
 
   augmentResult(input: EvaluatorResultAugmentationInput): SingleEvaluationResult {
-    return this.native.augment(input);
+    return this.runs.augment(input);
   }
 
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
-    return this.code.execute(input);
+    return this.runs.executeCode(input);
   }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator[]> {
@@ -150,14 +131,8 @@ export class EvaluatorService {
     return Promise.all(evaluators.map((evaluator) => this.enrichWithFields(evaluator)));
   }
 
-  async getByIdWithFields(input: { id: string; projectId: string }): Promise<EvaluatorWithFields> {
-    return this.enrichWithFields(await this.getById(input));
-  }
-
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
-    const parsed = evaluatorIdOrSlugInputSchema.parse(input);
-
-    return this.execution.resolve(parsed);
+    return this.execution.resolve(evaluatorIdOrSlugInputSchema.parse(input));
   }
 
   async findBySlug(input: { slug: string; projectId: string }): Promise<Evaluator[]> {
@@ -181,6 +156,20 @@ export class EvaluatorService {
     return evaluator ? [evaluator] : [];
   }
 
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return this.options.repository.countByModel(input);
+  }
+
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    return this.options.repository.findModelUses(input);
+  }
+
+  findPromptConditions(
+    input: EvaluatorPromptConditionsQuery,
+  ): Promise<EvaluatorPromptConditions[]> {
+    return this.options.repository.findPromptConditions(input);
+  }
+
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.options.repository.findAll(input);
   }
@@ -191,7 +180,7 @@ export class EvaluatorService {
     return Promise.all(evaluators.map((evaluator) => this.enrichWithFields(evaluator)));
   }
 
-  async create(input: EvaluatorCreateInput): Promise<Evaluator> {
+  async create(input: EvaluatorServiceCreateInput): Promise<Evaluator> {
     const parsed = evaluatorTypeSchema.safeParse(input.type);
     if (!parsed.success) {
       throw new EvaluatorInvalidTypeError(input.type);
@@ -201,6 +190,11 @@ export class EvaluatorService {
 
     if (parsed.data === "code") {
       codeEvaluatorConfigSchema.parse(config);
+    }
+    // A copy carries its source as it is, a check the upgrade has not moved yet included.
+    if (parsed.data === "evaluator" && !input.engineFrom) {
+      assertNotRetired(config);
+      assertPromptConditionsClosed({ config });
     }
 
     if (input.workflowId) {
@@ -217,7 +211,25 @@ export class EvaluatorService {
       }
     }
 
-    return this.options.repository.create({ ...input, type: parsed.data, config });
+    const { failOn, decisionAsks, examples, engineFrom, ...created } = input;
+    const engine = engineFrom
+      ? await this.options.engines?.forCopy({ projectId: input.projectId, source: engineFrom })
+      : await this.options.engines?.forSave({
+          evaluatorId: input.id,
+          projectId: input.projectId,
+          type: parsed.data,
+          config,
+          failOn,
+          decisionAsks,
+          examples,
+        });
+    return this.options.repository.create({
+      ...created,
+      type: parsed.data,
+      config,
+      ...engine,
+      author: evaluatorWriteAuthorOf(input.caller),
+    });
   }
 
   async createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator> {
@@ -237,7 +249,22 @@ export class EvaluatorService {
     return this.create({ ...input, config });
   }
 
-  async update(input: EvaluatorUpdateInput): Promise<Evaluator> {
+  update(input: EvaluatorUpdateInput): Promise<Evaluator> {
+    return this.freshly.run(() => this.#updateOnce(input));
+  }
+
+  /** Refuses what {@link update} would refuse, and writes nothing. */
+  async checkUpdate(input: EvaluatorUpdateInput): Promise<void> {
+    await this.#preparedUpdate(input);
+  }
+
+  async #updateOnce(input: EvaluatorUpdateInput): Promise<Evaluator> {
+    return this.options.repository.update(await this.#preparedUpdate(input));
+  }
+
+  async #preparedUpdate(
+    input: EvaluatorUpdateInput,
+  ): Promise<Parameters<EvaluatorRepository["update"]>[0]> {
     const existing = await this.getById({
       id: input.id,
       projectId: input.projectId,
@@ -251,6 +278,7 @@ export class EvaluatorService {
       if ((input.data.type ?? existing.type) === "code") {
         codeEvaluatorConfigSchema.parse(config);
       }
+      assertPromptConditionsClosed({ config, stored: existing });
     }
 
     if (input.data.workflowId) {
@@ -259,8 +287,46 @@ export class EvaluatorService {
         projectId: input.projectId,
       });
     }
+    const pin = this.workflowVersions.pinOnUpdate({ existing, data: input.data });
 
-    return this.options.repository.update(input);
+    const { failOn, decisionAsks, examples } = input;
+    const { type, config, workflowId } = input.data;
+    const isJudged = [type, config, failOn, decisionAsks, examples].some(
+      (field) => field !== undefined,
+    );
+    const engine = isJudged
+      ? await this.options.engines?.forSave({
+          evaluatorId: input.id,
+          projectId: input.projectId,
+          type: type ?? existing.type,
+          config: config ?? existing.config,
+          stored: existing.engine ?? null,
+          failOn,
+          decisionAsks,
+          examples,
+        })
+      : undefined;
+    await this.options.guardrails.assertKeepsRunning({
+      before: existing,
+      after: {
+        ...existing,
+        type: type ?? existing.type,
+        config: config ?? existing.config,
+        workflowId: workflowId === undefined ? existing.workflowId : workflowId,
+        ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
+        engine: engine?.engine ?? null,
+      },
+    });
+    return {
+      id: input.id,
+      projectId: input.projectId,
+      data: input.data,
+      commitMessage: input.commitMessage,
+      author: evaluatorWriteAuthorOf(input.caller),
+      ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
+      ...engine,
+      ...(engine?.engine === undefined ? {} : { onRead: readOf(existing) }),
+    };
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
@@ -269,11 +335,12 @@ export class EvaluatorService {
     return this.options.repository.archive(input);
   }
 
-  private async enrichWithFields(evaluator: Evaluator): Promise<EvaluatorWithFields> {
+  async enrichWithFields(evaluator: Evaluator): Promise<EvaluatorWithFields> {
     if (evaluator.type === "workflow" && evaluator.workflowId) {
-      const workflow = await this.options.workflows.getFields({
+      const workflow = await this.workflowVersions.fieldsAt({
         workflowId: evaluator.workflowId,
         projectId: evaluator.projectId,
+        versionId: evaluator.workflowVersionId ?? null,
       });
 
       return {
@@ -284,6 +351,8 @@ export class EvaluatorService {
           : [...standardEvaluatorOutputFields],
         ...(workflow.workflowName ? { workflowName: workflow.workflowName } : {}),
         ...(workflow.workflowIcon ? { workflowIcon: workflow.workflowIcon } : {}),
+        ...(workflow.version ? { workflowVersion: workflow.version } : {}),
+        publishedWorkflowVersion: workflow.published ?? null,
       };
     }
 
@@ -311,9 +380,10 @@ export class EvaluatorService {
       };
     }
 
-    const workflow = await this.options.workflows.getFields({
+    const workflow = await this.workflowVersions.fieldsAt({
       workflowId: evaluator.workflowId,
       projectId: input.projectId,
+      versionId: evaluator.workflowVersionId ?? null,
     });
 
     return {
@@ -329,91 +399,31 @@ export class EvaluatorService {
     };
   }
 
-  async getCopies(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorCopy[]> {
-    await this.getById({ id: input.evaluatorId, projectId: input.projectId });
-
-    return this.options.repository.findCopies({ evaluatorId: input.evaluatorId });
+  getCopies(input: EvaluatorCopyRef): Promise<EvaluatorCopy[]> {
+    return this.copies.getCopies(input);
   }
 
-  async pushToCopies(input: {
-    projectId: string;
-    evaluatorId: string;
-    copyIds?: string[];
-    allowedProjectIds?: string[];
-  }): Promise<{ pushedTo: number; selectedCopies: number }> {
-    const source = await this.getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
-    const copies = await this.options.repository.findCopies({
-      evaluatorId: input.evaluatorId,
-    });
-    const selected = input.copyIds
-      ? copies.filter((copy) => input.copyIds?.includes(copy.id))
-      : copies;
-    if (!selected.length) {
-      throw new EvaluatorCopySelectionError(input.evaluatorId);
-    }
-
-    const allowed = input.allowedProjectIds ? new Set(input.allowedProjectIds) : undefined;
-    const writable = allowed ? selected.filter((copy) => allowed.has(copy.projectId)) : selected;
-    const config = evaluatorConfigSchema.safeParse(source.config);
-    await Promise.all(
-      writable.map((copy) =>
-        this.options.repository.updateNameAndConfig({
-          id: copy.id,
-          projectId: copy.projectId,
-          name: source.name,
-          config: config.success ? config.data : {},
-        }),
-      ),
-    );
-
-    return { pushedTo: writable.length, selectedCopies: selected.length };
+  pushToCopies(input: EvaluatorCopyPush): Promise<{ pushedTo: number; selectedCopies: number }> {
+    return this.copies.pushToCopies(input);
   }
 
-  async syncFromSource(input: { projectId: string; evaluatorId: string }): Promise<{ ok: true }> {
-    const copy = await this.getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
-    const { source } = await this.getCopySource({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-    });
-    const config = evaluatorConfigSchema.safeParse(source.config);
-    await this.options.repository.updateNameAndConfig({
-      id: copy.id,
-      projectId: input.projectId,
-      name: source.name,
-      config: config.success ? config.data : {},
-    });
-
-    return { ok: true };
+  syncFromSource(input: EvaluatorCopySync): Promise<{ ok: true }> {
+    return this.copies.syncFromSource(input);
   }
 
-  async getCopySource(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ copy: Evaluator; source: Evaluator }> {
-    const copy = await this.getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
-    if (!copy.copiedFromEvaluatorId) {
-      throw new EvaluatorIsNotCopyError(copy.id);
-    }
-
-    const source = await this.options.repository.findByIdAcrossProjects(copy.copiedFromEvaluatorId);
-
-    if (!source) {
-      throw new EvaluatorSourceNotFoundError(copy.copiedFromEvaluatorId);
-    }
-
-    return { copy, source };
+  getCopySource(input: EvaluatorCopyRef): Promise<{ copy: Evaluator; source: Evaluator }> {
+    return this.copies.getCopySource(input);
   }
 
   getHistory(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorHistoryEntry[]> {
     return this.options.history.listForEvaluator(input);
   }
+}
+
+/** Refuses a save whose prompt opens a condition and never closes it. */
+function assertPromptConditionsClosed(save: Parameters<typeof savedPromptCheckOf>[0]): void {
+  const check = savedPromptCheckOf(save);
+  if (check.kind === "closed") return;
+  const { message } = check;
+  throw new ValidationError(message, { meta: { fieldErrors: { prompt: [message] } } });
 }

@@ -13,12 +13,13 @@ import {
   type ModelProviderListEntry,
 } from "./model-provider-list-entry.ts";
 import {
+  modelProviderHeaderWriteSchema,
   modelProviderScopeTypeSchema,
   modelProviderTestConnectionInputSchema,
   ROUTING_HANDLE_MAX_LENGTH,
   ROUTING_HANDLE_RULE,
+  type ModelDefaultEffective,
 } from "./model-provider.ts";
-import type { ModelDefaultEffective } from "./model-provider.ts";
 
 /**
  * The scope-assignment shape the clients send — deliberately not the
@@ -89,10 +90,8 @@ const modelProviderUpdateTrpcInputSchemaDefinition = z
     customKeys: z.object({}).passthrough().optional().nullable(),
     customModels: customModelUpdateInputSchema.optional().nullable(),
     customEmbeddingsModels: customModelUpdateInputSchema.optional().nullable(),
-    extraHeaders: z
-      .array(z.object({ key: z.string(), value: z.string() }))
-      .optional()
-      .nullable(),
+    clearedSecrets: z.array(z.string()).optional(),
+    extraHeaders: z.array(modelProviderHeaderWriteSchema).optional().nullable(),
     defaultModel: z.string().optional(),
     // The slug addressing THIS instance in a gateway model string
     // ("eu/claude-sonnet-5"). Omitted leaves the stored handle alone; an
@@ -159,6 +158,8 @@ const modelProviderValidateApiKeyTrpcInputSchemaDefinition = z
     ...modelProviderTenantAnchorFields,
     provider: z.string(),
     customKeys: z.record(z.string(), z.string()),
+    // The model about to run on the credential; Azure probes this deployment.
+    model: z.string().min(1).optional(),
     // The scopes the credential is being set up for. Required on the
     // no-project path, where they are what the probe is authorized
     // against — see the process's credential-probe policy.
@@ -309,6 +310,17 @@ export interface ModelDefaultInheritedValuesTrpcInputSchema extends Named<
 > {}
 export const modelDefaultInheritedValuesTrpcInputSchema: ModelDefaultInheritedValuesTrpcInputSchema =
   modelDefaultInheritedValuesTrpcInputSchemaDefinition;
+
+const decisionModelsForScopesTrpcInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  scopes: modelDefaultScopedConfigInputSchema,
+});
+export interface DecisionModelsForScopesTrpcInputSchema extends Named<
+  typeof decisionModelsForScopesTrpcInputSchemaDefinition
+> {}
+/** The scopes a Default models config is being written for, anchored on the page's project. */
+export const decisionModelsForScopesTrpcInputSchema: DecisionModelsForScopesTrpcInputSchema =
+  decisionModelsForScopesTrpcInputSchemaDefinition;
 
 /**
  * What the two reads the studio and the dock borrow answer, both this contract's own

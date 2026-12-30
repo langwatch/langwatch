@@ -25,6 +25,7 @@ env:
 
 jobs:
   changes:
+    timeout-minutes: 5
     # Skips the whole run for a pull_request_target label other than `approved-ci`.
     # That event exists only to let `approved-ci` run a fork's PR.
     if: (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
@@ -58,6 +59,8 @@ jobs:
           filters: |
             relevant:
               - 'sdks/typescript/**'
+              # The docs snippets run against the SDK build in this job.
+              - 'dev/tests/sdk-docs-snippets/**'
               # The single lockfile, workspace definition, root manifest and
               # hoist config live at the repo root since ADR-076; a dependency
               # or override change touches only these.
@@ -114,7 +117,7 @@ jobs:
 
       - uses: ./.github/actions/setup-pnpm-node
         with:
-          install: "langwatch... @langwatch/workspace"
+          install: "langwatch... @langwatch/docs-snippets-example... @langwatch/workspace"
 
       # The "Install TypeScript Native Preview" step that used to sit here is
       # gone. It ran `pnpm install -D -w @typescript/native-preview`, and `-w`
@@ -151,6 +154,12 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
+      # The docs' TypeScript snippets, run against the SDK just built: in-memory
+      # spans, no network, no key. A snippet the SDK no longer runs fails here.
+      # A workspace package, so it installs from the one lockfile above.
+      - name: Run the docs snippets
+        run: pnpm --filter @langwatch/docs-snippets-example start
+
       - name: Run tests
         # Fork and Dependabot PRs don't receive repository secrets, so a
         # secret-backed run can only fail on a missing key. Skip it there;
@@ -170,6 +179,12 @@ jobs:
           OPENAI_API_BASE: https://gateway.langwatch.ai/v1
           LANGWATCH_API_KEY: ${{ secrets.TYPESCRIPT_SDK_LANGWATCH_API_KEY }}
         run: pnpm test
+
+      # No secret: the live langchain files skip themselves here, so a fork runs this too.
+      # LANGWATCH_ENDPOINT has no server behind it, and one file asks npm for versions.
+      # cmd/packagesuites checks a CI job collects every integration file.
+      - name: Run integration tests
+        run: pnpm test:integration
 
   e2e:
     needs: changes
@@ -195,13 +210,13 @@ jobs:
       REDIS_URL: "redis://localhost:6379"
       NODE_ENV: "test"
       SKIP_ENV_VALIDATION: "true"
-      OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED: "1"
+      OPS_PII_STRICT_REDACTION_DISABLED: "1"
       LANGWATCH_LICENSE_PUBLIC_KEY: ${{ secrets.TEST_LICENSE_PUBLIC_KEY }}
       LANGWATCH_LOCAL_STORAGE_PATH: /tmp/langwatch-test-storage
 
     services:
       clickhouse:
-        image: clickhouse/clickhouse-server:25.10.2.65
+        image: clickhouse/clickhouse-server:26.8.36.3
         ports:
           - 8123:8123
         env:
@@ -251,7 +266,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
-          version: 12.6.0
+          version: 12.10.1
 
       # Single setup-node call covers all three pnpm lockfiles used by the
       # e2e job (typescript-sdk, langwatch app, mcp-server). Calling
@@ -375,6 +390,10 @@ jobs:
           # so blank it here.
           LANGWATCH_API_KEY: ""
           LANGWATCH_NLP_SERVICE: http://localhost:5561
+          # The suites call prompts, datasets and evaluations with the seeded
+          # legacy project key, which off the full-access flag may only ingest
+          # (modules/auth/specs/legacy-project-key-scope.feature).
+          LEGACY_PROJECT_KEY_FULL_ACCESS: "1"
         run: |
           # Capture every process's output: background-process stdout is lost
           # once this step ends, which has already hidden one real regression
@@ -437,6 +456,7 @@ jobs:
           tail -100 /tmp/langwatch-nlpgo.log || true
 
   sdk-javascript-complete:
+    timeout-minutes: 5
     needs: [changes, ci, e2e]
     if: always() && (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
     runs-on: ubuntu-latest

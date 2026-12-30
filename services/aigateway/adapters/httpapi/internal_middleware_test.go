@@ -32,7 +32,7 @@ func TestInternalAuthMiddleware_ValidSignaturePasses(t *testing.T) {
 	t.Parallel()
 
 	called := false
-	wrapped := InternalAuthMiddleware(testSecret)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	wrapped := InternalAuthMiddleware(testSecret, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		// The handler must still be able to read the body — verify
 		// that the middleware buffered it correctly.
@@ -51,7 +51,7 @@ func TestInternalAuthMiddleware_ValidSignaturePasses(t *testing.T) {
 
 func TestInternalAuthMiddleware_MissingHeadersFail(t *testing.T) {
 	t.Parallel()
-	wrapped := InternalAuthMiddleware(testSecret)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	wrapped := InternalAuthMiddleware(testSecret, "")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Fatal("handler must not run when signature header is missing")
 	}))
 	req := httptest.NewRequest(http.MethodPost, "/internal/transform", strings.NewReader("{}"))
@@ -62,7 +62,7 @@ func TestInternalAuthMiddleware_MissingHeadersFail(t *testing.T) {
 
 func TestInternalAuthMiddleware_BadSignatureFails(t *testing.T) {
 	t.Parallel()
-	wrapped := InternalAuthMiddleware(testSecret)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	wrapped := InternalAuthMiddleware(testSecret, "")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Fatal("handler must not run with bad signature")
 	}))
 	body := []byte(`{}`)
@@ -72,9 +72,56 @@ func TestInternalAuthMiddleware_BadSignatureFails(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
+const testPreviousSecret = "previous-secret-do-not-use-in-prod"
+
+// @scenario "the gateway accepts internal calls signed with the current or the previous internal secret"
+func TestInternalAuthMiddleware_AcceptsCurrentAndPreviousSecret(t *testing.T) {
+	t.Parallel()
+	for _, secret := range []string{testSecret, testPreviousSecret} {
+		wrapped := InternalAuthMiddleware(testSecret, testPreviousSecret)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		rec := executeSigned(t, wrapped, http.MethodPost, "/internal/transform", []byte(`{}`), signWith{secret: secret})
+		assert.Equal(t, http.StatusOK, rec.Code)
+	}
+}
+
+// @scenario "the gateway refuses internal calls signed with any other secret during a rotation"
+func TestInternalAuthMiddleware_RefusesOtherSecretDuringRotation(t *testing.T) {
+	t.Parallel()
+	wrapped := InternalAuthMiddleware(testSecret, testPreviousSecret)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Fatal("handler must not run with a signature under neither secret")
+	}))
+	rec := executeSigned(t, wrapped, http.MethodPost, "/internal/transform", []byte(`{}`), signWith{secret: "wrong-secret"})
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+// @scenario "without a previous internal secret the gateway accepts the current one only"
+func TestInternalAuthMiddleware_NoPreviousRefusesRetiredSecret(t *testing.T) {
+	t.Parallel()
+	wrapped := InternalAuthMiddleware(testSecret, "")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Fatal("handler must not run with the retired secret")
+	}))
+	rec := executeSigned(t, wrapped, http.MethodPost, "/internal/transform", []byte(`{}`), signWith{secret: testPreviousSecret})
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+// @scenario "the gateway ignores a previous internal secret shorter than the minimum length"
+func TestInternalAuthMiddleware_IgnoresPreviousSecretBelowTheFloor(t *testing.T) {
+	t.Parallel()
+	wrapped := InternalAuthMiddleware(testSecret, "unset")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	rec := executeSigned(t, wrapped, http.MethodPost, "/internal/transform", []byte(`{}`), signWith{secret: "unset"})
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+
+	rec = executeSigned(t, wrapped, http.MethodPost, "/internal/transform", []byte(`{}`), signWith{secret: testSecret})
+	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
 func TestInternalAuthMiddleware_StaleTimestampFails(t *testing.T) {
 	t.Parallel()
-	wrapped := InternalAuthMiddleware(testSecret)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	wrapped := InternalAuthMiddleware(testSecret, "")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Fatal("handler must not run with stale timestamp")
 	}))
 	body := []byte(`{}`)
@@ -88,7 +135,7 @@ func TestInternalAuthMiddleware_StaleTimestampFails(t *testing.T) {
 
 func TestInternalAuthMiddleware_EmptySecretFailsClosed(t *testing.T) {
 	t.Parallel()
-	wrapped := InternalAuthMiddleware("")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	wrapped := InternalAuthMiddleware("", "")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Fatal("handler must not run when secret is empty")
 	}))
 	body := []byte(`{}`)
@@ -106,7 +153,7 @@ func TestInternalAuthMiddleware_EmptySecretFailsClosed(t *testing.T) {
 
 func TestInternalAuthMiddleware_RefusesAnOversizedBody(t *testing.T) {
 	t.Parallel()
-	wrapped := InternalAuthMiddleware(testSecret)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	wrapped := InternalAuthMiddleware(testSecret, "")(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("handler must not run for a body over the ceiling")
 	}))
 	body := bytes.Repeat([]byte("a"), int(config.DefaultMaxRequestBodyBytes)+1)

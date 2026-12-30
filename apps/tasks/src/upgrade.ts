@@ -5,22 +5,12 @@ import { fileURLToPath } from "node:url";
 import type { UpcastStepInput, UpgradePostgres } from "@langwatch/upgrade";
 import { loadReleases, releaseVersionSchema } from "@langwatch/upgrade/manifest";
 import { formatStatus, preflightFrom, previewUpgradeTo } from "@langwatch/upgrade/reader";
-import {
-  formatPlan,
-  upcastStepsOf,
-  type UpgradeRunner,
-  withImageUpgradeRunner,
-} from "@langwatch/upgrade/runner";
+import { formatPlan, type UpgradeRunner, withImageUpgradeRunner } from "@langwatch/upgrade/runner";
 import { assertOldWritersGone, recordPreRosterRollback } from "@langwatch/upgrade/serving-roster";
-import {
-  isDeclaredMigrationStep,
-  type MigrationStep,
-  type TenantMigrationStep,
-} from "@langwatch/upgrade/step";
+import type { MigrationStep, TenantMigrationStep } from "@langwatch/upgrade/step";
 
 import type { TaskInput } from "./config.ts";
 import { lwqlProvision } from "./lwql-provision.ts";
-import { withTasksApp } from "./module-task.ts";
 
 /** Overrides for writers before the serving roster (Round 47 E2; ADR-173, amendment 2026-10-08). */
 const PRE_ROSTER_COMMANDS = ["old-writers-gone", "pre-roster-rollback"] as const;
@@ -79,29 +69,23 @@ export type DeclaredCodeSteps = <Result>(
   }) => Promise<Result>,
 ) => Promise<Result>;
 
-/** The tasks process's `.withMigrations` steps (round 14) and event upcasts (Alex, 2026-10-09). */
-export const installedCodeSteps: DeclaredCodeSteps = (use) =>
-  withTasksApp({
-    use: (app) =>
-      use({ steps: app.migrationSteps(isDeclaredMigrationStep), upcasts: upcastStepsOf({ app }) }),
-  });
-
 /**
  * `pnpm task upgrade [status | plan [--to <release>]] [--json]`
  * (specs/upgrade/upgrade-command.feature). Exit codes: 0 done, 1 failed, 3 lease not acquired.
- * The installed modules' code steps are booted first.
+ * Only `status` and `plan` boot the installed modules, through `codeSteps`.
  */
 export async function runUpgradeCommand({
   args,
   input,
   write = (text) => process.stdout.write(text),
-  codeSteps = installedCodeSteps,
+  codeSteps,
   runOnce = runWorkerUpgradeOnce,
 }: {
   args: readonly string[];
   input: TaskInput;
   write?: (text: string) => void;
-  codeSteps?: DeclaredCodeSteps;
+  /** Main's loader of the module tree, which this file never imports. */
+  codeSteps: DeclaredCodeSteps;
   /** The run itself: the worker, started to run the upgrade once (Alex, 2026-10-11, slice 2). */
   runOnce?: (input: TaskInput) => Promise<number>;
 }): Promise<number> {
@@ -258,6 +242,6 @@ export function formatPreview({
 
 /** The registry's `upgrade` task: runs the upgrade and leaves its exit code for the process. */
 export async function upgrade(input: TaskInput): Promise<void> {
-  const exitCode = await runUpgradeCommand({ args: [], input });
+  const exitCode = await runWorkerUpgradeOnce(input);
   if (exitCode !== 0) process.exitCode = exitCode;
 }

@@ -22,3 +22,221 @@
     flex-basis: 100%;
   }
 }
+
+/* The Slack viewer: Slack's layout in kit tokens; only an attachment's bar takes its colour from the message. */
+
+.slack-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.slack-pane[data-thread="open"] {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.slack-stream,
+.slack-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.slack-thread {
+  border-left: 1px solid var(--line);
+  padding-left: var(--space-4);
+}
+
+.slack-thread-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.slack-day {
+  align-self: center;
+  color: var(--ink-500);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.slack-message {
+  display: grid;
+  grid-template-columns: var(--control-md) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.slack-avatar {
+  display: grid;
+  place-items: center;
+  width: var(--control-md);
+  height: var(--control-md);
+  border-radius: var(--radius-sm);
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 700;
+}
+
+.slack-message-body,
+.slack-blocks,
+.slack-attachment-body,
+.slack-attachment-wrap,
+.slack-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slack-message-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.slack-time,
+.slack-edited,
+.slack-context,
+.slack-unsupported,
+.slack-image {
+  color: var(--ink-500);
+  font-size: var(--text-sm);
+}
+
+.slack-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.slack-header {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.slack-section {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.slack-section-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.slack-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+
+.slack-divider {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  width: 100%;
+}
+
+.slack-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+.slack-button {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-sm);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper-raised);
+  color: var(--ink-900);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.slack-button-primary {
+  border-color: var(--moss);
+  background: var(--moss);
+  color: var(--paper-raised);
+}
+
+.slack-button-danger {
+  border-color: var(--rust);
+  background: var(--rust);
+  color: var(--paper-raised);
+}
+
+.slack-attachment {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.slack-bar {
+  flex: 0 0 auto;
+  width: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--line-strong);
+}
+
+.slack-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+}
+
+.slack-quote {
+  display: inline-block;
+  border-left: var(--space-1) solid var(--line-strong);
+  padding-left: var(--space-2);
+}
+
+.slack-mrkdwn strong,
+.slack-message-head strong {
+  font-weight: 700;
+}
+
+.slack-mrkdwn code,
+.slack-pre {
+  border-radius: var(--radius-sm);
+  background: var(--paper-deep);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.slack-pre {
+  margin: 0;
+  padding: var(--space-2);
+  white-space: pre-wrap;
+}
+
+.slack-replies {
+  align-self: flex-start;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--brand-deep);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 719px) {
+  .slack-pane[data-thread="open"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .slack-thread {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: var(--space-4) 0 0;
+  }
+}

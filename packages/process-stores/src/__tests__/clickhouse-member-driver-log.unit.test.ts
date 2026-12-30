@@ -17,7 +17,7 @@ function recordingSink() {
 function driverLoggerFor({ logSink }: { logSink: ReturnType<typeof recordingSink>["sink"] }) {
   const options = vendorClickHouseClientOptions({
     config: { url: "http://127.0.0.1:8123" },
-    input: { url: "http://127.0.0.1:8123", maxOpenConnections: 4 },
+    input: { url: "http://127.0.0.1:8123", maxOpenConnections: 4, instance: "shared" },
     logSink,
   });
   const LoggerClass = options.log?.LoggerClass;

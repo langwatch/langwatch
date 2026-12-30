@@ -25,7 +25,9 @@ const relayCallBodySchemaDefinition = z.object({
     .describe(
       "The conversation id. Turns of one conversation share it; a new id starts a new one.",
     ),
-  params: paramsSchema.optional().describe("Run parameter values by name, as JSON scalars."),
+  params: paramsSchema
+    .optional()
+    .describe("Run parameter values by name: JSON scalars, objects or lists."),
   session: z
     .unknown()
     .optional()
@@ -69,6 +71,10 @@ const relayCallResponseSchemaDefinition = z.object({
   state: stateSchema.describe(
     "Setup's state, a turn's state update, or the object teardown returned.",
   ),
+  changes: z
+    .array(z.string())
+    .optional()
+    .describe("What a setup or teardown hook said it changed, one plain sentence per line."),
   instance: z.object({
     hostname: z.string(),
     label: z.string().nullable(),

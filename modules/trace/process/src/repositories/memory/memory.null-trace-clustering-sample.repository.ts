@@ -1,7 +1,9 @@
 import {
+  type TraceClusteringLabelWeekRow,
   type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
   type TraceClusteringSampleRow,
+  type TraceTopicAssignmentRow,
 } from "../../features/topic/repositories/trace-clustering-sample.repository.ts";
 
 /** The memory tier folds no summary projection, so clustering finds nothing to read. */
@@ -20,5 +22,17 @@ export class MemoryNullTraceClusteringSampleRepository extends TraceClusteringSa
 
   async findPageRows(): Promise<TraceClusteringSampleRow[]> {
     return [];
+  }
+
+  async countLabelsByWeek(): Promise<TraceClusteringLabelWeekRow[]> {
+    return [];
+  }
+
+  async findAssignedRows(): Promise<TraceTopicAssignmentRow[]> {
+    return [];
+  }
+
+  async hasConversations(): Promise<boolean> {
+    return false;
   }
 }

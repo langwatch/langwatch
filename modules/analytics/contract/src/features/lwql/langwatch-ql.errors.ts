@@ -4,6 +4,11 @@
  */
 import { HandledError, remediation } from "@langwatch/handled-error";
 
+import {
+  isLangWatchQLListParameter,
+  LWQL_TIME_ZONE_PARAMETER,
+} from "./analytics.lwql-time-window.ts";
+
 /**
  * Feature flag disabled for this project; distinct from unavailable (no
  * identity)—administrator can enable.
@@ -21,6 +26,26 @@ export class LangWatchQLNotEnabledError extends HandledError {
       },
     );
     this.name = "LangWatchQLNotEnabledError";
+  }
+}
+
+/**
+ * The organisation's data is on a server LangWatchQL is not provisioned on: its own ClickHouse,
+ * or an install with no access model yet. Refused before any SQL runs (ADR-200).
+ */
+export class LangWatchQLNotProvisionedError extends HandledError {
+  declare readonly code: "lwql_not_provisioned";
+
+  constructor() {
+    super(
+      "lwql_not_provisioned",
+      "LangWatchQL is not provisioned on the server that holds this organisation's data.",
+      {
+        httpStatus: 403,
+        ...remediation("lwql_not_provisioned"),
+      },
+    );
+    this.name = "LangWatchQLNotProvisionedError";
   }
 }
 
@@ -46,22 +71,29 @@ export class LangWatchQLResultTooLargeError extends HandledError {
 
 /**
  * Executor not provisioned or catalog missing; ACCESS_DENIED is separate
- * ({@link LangWatchQLProvisioningIncompleteError}).
+ * ({@link LangWatchQLProvisioningIncompleteError}). `message` narrows it to one organization's
+ * private ClickHouse, never a URL. `retryable` names the cause: a retry clears it, or setup must.
  */
 export class LangWatchQLUnavailableError extends HandledError {
   declare readonly code: "lwql_unavailable";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
-    super(
-      "lwql_unavailable",
-      "The LangWatchQL analytics SQL API is not available on this deployment.",
-      {
-        httpStatus: 503,
-        fault: "platform",
-        ...remediation("lwql_unavailable"),
-        ...options,
-      },
-    );
+  constructor({
+    message = "The LangWatchQL analytics SQL API is not available on this deployment.",
+    retryable = false,
+    ...options
+  }: {
+    message?: string;
+    /** True where a retry can clear the cause: a key map filling in, a server not answering. */
+    retryable?: boolean;
+    reasons?: readonly Error[];
+  } = {}) {
+    super("lwql_unavailable", message, {
+      httpStatus: 503,
+      fault: "platform",
+      retryable,
+      ...remediation("lwql_unavailable", { retryable }),
+      ...options,
+    });
     this.name = "LangWatchQLUnavailableError";
   }
 }
@@ -105,7 +137,7 @@ export class LangWatchQLUnknownIdentifierError extends HandledError {
 /**
  * ClickHouse refused the statement as written (an aggregate in WHERE, a type clash) for a
  * reason the static validator cannot see. The fault is the caller's SQL: a 400, never a 500.
- * The refusal echoes the query, so it rides in `reasons` for the logs only.
+ * The refusal echoes the query, so it rides in `reasons`, which logs state by facts.
  */
 export class LangWatchQLInvalidQueryError extends HandledError {
   declare readonly code: "lwql_invalid_query";
@@ -172,6 +204,53 @@ export class LangWatchQLParameterMissingError extends HandledError {
 }
 
 /**
+ * An organization, team or personal key ran a statement without naming a project. The message
+ * names the field and never a project id (owner, 2026-10-29).
+ */
+export class LangWatchQLProjectsRequiredError extends HandledError {
+  declare readonly code: "projects_required";
+
+  constructor() {
+    super(
+      "projects_required",
+      'Name the projects to query: send `projects`, a list of project ids, or "all"',
+      { httpStatus: 422, fault: "customer", ...remediation("projects_required") },
+    );
+    this.name = "LangWatchQLProjectsRequiredError";
+  }
+}
+
+/**
+ * A key ran a statement, or sent "all", and holds `analytics:view` on no project. Naming projects
+ * would not help it, so this is a code of its own: the CLI and the MCP tool show its message.
+ */
+export class LangWatchQLProjectsUnreadableError extends HandledError {
+  declare readonly code: "projects_unreadable";
+
+  constructor() {
+    super(
+      "projects_unreadable",
+      "This key reads no project. Ask an admin to grant it `analytics:view` on a project.",
+      { httpStatus: 422, fault: "customer", ...remediation("projects_unreadable") },
+    );
+    this.name = "LangWatchQLProjectsUnreadableError";
+  }
+}
+
+/**
+ * A named project the caller cannot read, one that does not exist, or one of another
+ * organization. One body for all three and no id in it, so a refusal never says which.
+ */
+export class LangWatchQLProjectNotFoundError extends HandledError {
+  declare readonly code: "project_not_found";
+
+  constructor() {
+    super("project_not_found", "Project not found", { httpStatus: 404, fault: "customer" });
+    this.name = "LangWatchQLProjectNotFoundError";
+  }
+}
+
+/**
  * A bound parameter's value the server could not read as the type its placeholder
  * declares, such as an ISO `…Z` string on `{start:DateTime64(3)}`. Without this it
  * reached the caller as an unknown 500 for a one-edit fix (WEB-18301).
@@ -221,6 +300,20 @@ function suppliedParameterSentence(supplied: readonly string[]): string {
   return `The request supplied values for ${names}, which the surface sets itself.`;
 }
 
+/** The request field that sets a list name, so the message can point at it. */
+const LIST_FIELD: Readonly<Record<string, string>> = {
+  dashboard_context_sources: "sources",
+  dashboard_context_projects: "projects",
+};
+
+/** Adds, for each list name supplied, the request field to send in its place. */
+function withListFields(sentence: string, supplied: readonly string[]): string {
+  const fields = supplied.flatMap((name) => LIST_FIELD[name] ?? []);
+  if (fields.length === 0) return sentence;
+
+  return `${sentence} Send ${fields.map((field) => `the \`${field}\` field`).join(" and ")} of the request instead.`;
+}
+
 /**
  * Request supplies a value for surface-owned parameter (period bounds or
  * granularity); refused to prevent silent discard.
@@ -232,21 +325,39 @@ export class LangWatchQLReservedParameterSuppliedError extends HandledError {
     /** The reserved names the request carried. Sorted. */
     supplied: readonly string[],
   ) {
-    super("lwql_reserved_parameter_supplied", suppliedParameterSentence(supplied), {
-      httpStatus: 400,
-      fault: "customer",
-      // Named consumer: the parameter editor, which lists the rows to remove,
-      // and an agent repairing a request it composed.
-      meta: { parameters: supplied },
-      ...remediation("lwql_reserved_parameter_supplied"),
-    });
+    super(
+      "lwql_reserved_parameter_supplied",
+      withListFields(suppliedParameterSentence(supplied), supplied),
+      {
+        httpStatus: 400,
+        fault: "customer",
+        // Named consumer: the parameter editor, which lists the rows to remove,
+        // and an agent repairing a request it composed.
+        meta: { parameters: supplied },
+        ...remediation("lwql_reserved_parameter_supplied"),
+      },
+    );
     this.name = "LangWatchQLReservedParameterSuppliedError";
   }
 }
 
+/** What a reserved name declared with the wrong type should have been, for each kind named. */
+function reservedTypeMessage(mistyped: readonly string[]): string {
+  const lists = mistyped.filter(isLangWatchQLListParameter);
+  const zone = mistyped.filter((name) => name === LWQL_TIME_ZONE_PARAMETER);
+  const windows = mistyped.length - lists.length - zone.length;
+  const faults = [
+    ...(lists.length > 0 ? [`${lists.join(", ")} with a type other than Array(String)`] : []),
+    ...(zone.length > 0 ? [`${LWQL_TIME_ZONE_PARAMETER} with a type other than String`] : []),
+    ...(windows > 0 ? ["a time-window parameter with a type that is not a date-time"] : []),
+  ];
+
+  return `The query declares ${faults.join(", and ")}.`;
+}
+
 /**
- * Time-window parameter declared as non-DateTime; caught at save via the
- * shared validator.
+ * A reserved parameter declared with the wrong type (a time-window name that is not a DateTime,
+ * a list name that is not Array(String)); caught at save via the shared validator.
  */
 export class LangWatchQLReservedParameterTypeError extends HandledError {
   declare readonly code: "lwql_reserved_parameter_type";
@@ -255,17 +366,13 @@ export class LangWatchQLReservedParameterTypeError extends HandledError {
     /** The reserved names declared with the wrong type. Sorted. */
     mistyped: readonly string[],
   ) {
-    super(
-      "lwql_reserved_parameter_type",
-      "The query declares a time-window parameter with a type that is not a date-time.",
-      {
-        httpStatus: 400,
-        fault: "customer",
-        // Named consumer: the editor, which says which declaration to rewrite.
-        meta: { parameters: mistyped },
-        ...remediation("lwql_reserved_parameter_type"),
-      },
-    );
+    super("lwql_reserved_parameter_type", reservedTypeMessage(mistyped), {
+      httpStatus: 400,
+      fault: "customer",
+      // Named consumer: the editor, which says which declaration to rewrite.
+      meta: { parameters: mistyped },
+      ...remediation("lwql_reserved_parameter_type"),
+    });
     this.name = "LangWatchQLReservedParameterTypeError";
   }
 }
@@ -459,7 +566,8 @@ export class LangWatchQLTooManyMembersError extends HandledError {
 
 /**
  * A view the read keeps to a window is read as a subquery, and ClickHouse takes no `FINAL` or
- * `SAMPLE` on one. The views already keep one row per key, so `FINAL` adds nothing there.
+ * `SAMPLE` on one; a PostgreSQL-resident view's engine table takes neither either. The views
+ * already keep one row per key, so `FINAL` adds nothing there.
  */
 export class LangWatchQLTableModifierError extends HandledError {
   declare readonly code: "lwql_table_modifier_unsupported";
@@ -471,6 +579,47 @@ export class LangWatchQLTableModifierError extends HandledError {
       meta: { modifiers: [...input.modifiers] },
     });
     this.name = "LangWatchQLTableModifierError";
+  }
+}
+
+/**
+ * A page given conversations restricts the statement's ConversationId, which this statement does
+ * not output. Refused before anything runs, a customer fault, 400.
+ */
+export class LangWatchQLPassColumnMissingError extends HandledError {
+  declare readonly code: "lwql_pass_column_missing";
+
+  constructor(input: { column: string }) {
+    super(
+      "lwql_pass_column_missing",
+      `The query must output the ${input.column} column for this read.`,
+      {
+        httpStatus: 400,
+        fault: "customer",
+        // Named consumer: the online evaluation editor, which points at the missing column.
+        meta: { column: input.column },
+        ...remediation("lwql_pass_column_missing"),
+      },
+    );
+    this.name = "LangWatchQLPassColumnMissingError";
+  }
+}
+
+/**
+ * A pushed organisation's own server has no PostgreSQL engine link, so a dataset that lives in
+ * PostgreSQL cannot be read there. Refused by name before any SQL runs (ADR-200). A customer
+ * fault, 422.
+ */
+export class LangWatchQLDatasetNotOnServerError extends HandledError {
+  declare readonly code: "lwql_dataset_not_on_server";
+
+  constructor(input: { dataset: string }) {
+    super(
+      "lwql_dataset_not_on_server",
+      `The dataset ${input.dataset} is not available on this organisation's own server.`,
+      { httpStatus: 422, fault: "customer", meta: { dataset: input.dataset } },
+    );
+    this.name = "LangWatchQLDatasetNotOnServerError";
   }
 }
 
@@ -507,5 +656,24 @@ export class LangWatchQLBusyError extends HandledError {
       ...options,
     });
     this.name = "LangWatchQLBusyError";
+  }
+}
+
+/**
+ * A table the statement reads from the application database could not be reached
+ * (POSTGRESQL_CONNECTION_FAILURE): a connection was not free in time, or the database refused
+ * one. Nothing is wrong with the query, so the caller's retry is the remedy.
+ */
+export class LangWatchQLSourceUnavailableError extends HandledError {
+  declare readonly code: "lwql_source_unavailable";
+
+  constructor(options: { reasons?: readonly Error[] } = {}) {
+    super("lwql_source_unavailable", "A table this query reads could not be reached right now.", {
+      httpStatus: 503,
+      retryable: true,
+      fault: "platform",
+      ...options,
+    });
+    this.name = "LangWatchQLSourceUnavailableError";
   }
 }

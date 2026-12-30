@@ -34,10 +34,36 @@ function claim({ nowMs, maxJobs }: { nowMs: number; maxJobs: number }) {
   });
 }
 
-/** ZSCORE calls Redis ran, scripts' own included: one per candidate a claim looks at. */
-async function zscoreCalls(): Promise<number> {
-  const stats = await redis.info("commandstats");
-  return Number(/cmdstat_zscore:calls=(\d+)/.exec(stats)?.[1] ?? 0);
+function zscoreCallsOf(stats: unknown): number {
+  return Number(/cmdstat_zscore:calls=(\d+)/.exec(String(stats))?.[1] ?? 0);
+}
+
+/**
+ * The ZSCORE calls one claim makes, one per candidate it looks at. Redis counts them for the
+ * whole server, so both readings share the claim's transaction, where no other client runs.
+ */
+async function looksOfOneClaim(input: { nowMs: number; maxJobs: number }) {
+  const readings: number[] = [];
+  const measuring = Object.assign(redis.duplicate(), {
+    evalsha: async (sha: string, numKeys: number, ...keysAndArgs: (string | number)[]) => {
+      const replies = await redis
+        .multi()
+        .info("commandstats")
+        .evalsha(sha, numKeys, ...keysAndArgs)
+        .info("commandstats")
+        .exec();
+      const [before, claimed, after] = replies ?? [];
+      if (claimed?.[0]) throw claimed[0];
+      readings.push(zscoreCallsOf(after?.[1]) - zscoreCallsOf(before?.[1]));
+      return claimed?.[1];
+    },
+  });
+  try {
+    scripts = new GroupStagingScripts(measuring, QUEUE_NAME);
+    return { claimed: await claim(input), looks: readings.at(-1) };
+  } finally {
+    measuring.disconnect();
+  }
 }
 
 async function deleteSuiteKeys(): Promise<void> {
@@ -175,15 +201,14 @@ describe("given a listed run's candidates", () => {
     for (const groupId of groupIds) {
       await stage({ groupId, jobId: `${groupId}:j`, dueMs: nowMs + 3_600_000 });
     }
+    // Loads the claim script: a transaction cannot fall back from EVALSHA to EVAL.
+    await claim({ nowMs, maxJobs: 1 });
     await scripts.registerPreflightTargets({ targetKey: LIST_KEY, groupIds });
 
-    const before = await zscoreCalls();
-    expect(await claim({ nowMs, maxJobs: 1 })).toEqual([]);
-    const looks = (await zscoreCalls()) - before;
+    const { claimed, looks } = await looksOfOneClaim({ nowMs, maxJobs: 1 });
 
-    // One look per group; the scan budget for one free slot is 1,500 looks. The margin is
-    // for another client of a shared test Redis, never for this claim.
-    expect(looks).toBeGreaterThanOrEqual(groupIds.length);
-    expect(looks).toBeLessThan(500);
+    expect(claimed).toEqual([]);
+    // The scan budget for one free slot is 1,500 looks.
+    expect(looks).toBe(groupIds.length);
   });
 });

@@ -5,7 +5,7 @@
 
 import { moduleApi } from "@langwatch/module";
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { authorizationPort } from "../../__tests__/api-double.ts";
@@ -51,6 +51,21 @@ async function* twoEvents(): AsyncGenerator<RestEvent> {
     yield { id: "2", data: "two\nlines" };
   } finally {
     ended.push("events");
+  }
+}
+
+/** Lets a test hold the quiet handler between its two events, as a long-running cell does. */
+let releaseQuiet: () => void = () => undefined;
+
+async function* quietBetweenEvents(): AsyncGenerator<RestEvent> {
+  try {
+    yield { data: "started" };
+    await new Promise<void>((resolve) => {
+      releaseQuiet = resolve;
+    });
+    yield { data: "finished" };
+  } finally {
+    ended.push("quiet");
   }
 }
 
@@ -122,6 +137,11 @@ const objects = defineRestRouter(ObjectApi)
   .withAccess(publicRoute({ reason: "the family's own door is tested elsewhere" }))
   .withResponse("sse", {})
   .handle(({ response }) => response.events(twoEvents()))
+
+  .get("/quiet", "watchQuietly")
+  .withAccess(publicRoute({ reason: "the family's own door is tested elsewhere" }))
+  .withResponse("sse", {})
+  .handle(({ response }) => response.events(quietBetweenEvents()))
 
   .get("/endless", "watchForever")
   .withAccess(publicRoute({ reason: "the family's own door is tested elsewhere" }))
@@ -316,6 +336,59 @@ describe("given a route that declares the event-stream kind", () => {
       await response.body?.cancel();
 
       expect(ended).toContain("endless");
+    });
+  });
+});
+
+describe("given an event stream whose handler goes quiet", () => {
+  beforeEach(() => {
+    ended.length = 0;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
+    const chunk = await reader.read();
+
+    return chunk.done ? "<end>" : new TextDecoder().decode(chunk.value);
+  }
+
+  /** @scenario "An event stream keeps a quiet connection open" */
+  it("writes a keep-alive comment every 25 seconds until the next event", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const response = await objectsApp().request("/api/v1/objects/quiet");
+    const reader = response.body!.getReader();
+
+    await expect(readChunk(reader)).resolves.toBe("data: started\n\n");
+    const pending = readChunk(reader);
+    await vi.advanceTimersByTimeAsync(25_000);
+    await expect(pending).resolves.toBe(": ping\n");
+    const second = readChunk(reader);
+    await vi.advanceTimersByTimeAsync(25_000);
+    await expect(second).resolves.toBe(": ping\n");
+
+    releaseQuiet();
+
+    await expect(readChunk(reader)).resolves.toBe("data: finished\n\n");
+    await expect(readChunk(reader)).resolves.toBe("<end>");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("when the caller hangs up while it is quiet", () => {
+    /** @scenario "An event stream keeps a quiet connection open" */
+    it("stops the keep-alive and ends the handler's own stream", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const response = await objectsApp().request("/api/v1/objects/quiet");
+      const reader = response.body!.getReader();
+      await readChunk(reader);
+      expect(vi.getTimerCount()).toBe(1);
+      expect(ended).toEqual([]);
+
+      const hangingUp = reader.cancel();
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+      releaseQuiet();
+      await hangingUp;
+
+      expect(ended).toContain("quiet");
     });
   });
 });

@@ -40,6 +40,8 @@ const experimentRunEvaluatorScoreSchema = z.object({
   score: z.number().optional(),
   label: z.string().optional(),
   passed: z.boolean().optional(),
+  /** The evaluator crashed on this cell, so it gave no verdict. */
+  errored: z.boolean().optional(),
 });
 
 /** What the fold needs to know of an evaluator when its verdict arrives. */
@@ -72,6 +74,8 @@ export const experimentRunProgressStateSchema = z.object({
   /** Cells finished, failed ones included. */
   progress: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
+  /** Cells the run keeps in flight, from its plan; absent for a run started without one. */
+  concurrency: z.number().int().positive().optional(),
   startedAt: z.number(),
   finishedAt: z.number().optional(),
   summary: executionSummarySchema.optional(),
@@ -108,6 +112,7 @@ export const experimentRunStartRecordSchema = experimentRunProgressStateSchema.p
   runId: true,
   experimentId: true,
   total: true,
+  concurrency: true,
   startedAt: true,
 });
 
@@ -123,11 +128,13 @@ export type ExperimentRunProgressState = z.infer<typeof experimentRunProgressSta
 export abstract class ExperimentRunFoldRepository {
   abstract readPlan(input: { runKey: string }): Promise<FoldStateRead<ExperimentRunPlanFoldState>>;
   abstract writePlan(input: { runKey: string; state: ExperimentRunPlanFoldState }): Promise<void>;
+  abstract deletePlan(input: { runKey: string }): Promise<void>;
   /** A run's progress by its id alone, as main's poller keyed it. */
   abstract readRunProgress(input: {
     runId: string;
   }): Promise<FoldStateRead<ExperimentRunProgressState>>;
   abstract writeProgress(input: { state: ExperimentRunProgressState }): Promise<void>;
+  abstract deleteProgress(input: { runId: string }): Promise<void>;
   /** Kept beside the progress fold, so a poll before the worker folds the run reads it running. */
   abstract recordRunStart(input: { start: ExperimentRunStartRecord }): Promise<void>;
   abstract findRunStart(input: { runId: string }): Promise<ExperimentRunStartRecord[]>;

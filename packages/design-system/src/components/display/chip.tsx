@@ -208,7 +208,9 @@ export const Chip = forwardRef<HTMLDivElement, ChipProps>(function Chip(
   if (tooltip) {
     return (
       <Tooltip content={tooltip} positioning={{ placement: "top" }}>
-        <Box display="inline-flex">{body}</Box>
+        <Box display="inline-flex" minWidth={0} maxWidth="full">
+          {body}
+        </Box>
       </Tooltip>
     );
   }

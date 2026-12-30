@@ -250,6 +250,69 @@ describe("EventRepositoryClickHouse read projections", () => {
   });
 });
 
+/**
+ * event_log is ORDER BY (TenantId, AggregateType, AggregateId, IdempotencyKey). A page ordered
+ * by EventTimestamp cannot seek, so every page of a long session read the whole session.
+ */
+describe("EventRepositoryClickHouse paged history read", () => {
+  const upTo = {
+    tenantId: "tenant",
+    aggregateType: "coding_agent_session",
+    aggregateId: "session-1",
+    upToTimestamp: 1700000000001,
+    upToEventId: "evt",
+  };
+
+  function pagedCall(client: EventingClickHouseClient): {
+    query: string;
+    query_params: Record<string, unknown>;
+  } {
+    return (client.query as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+  }
+
+  describe("given the first page", () => {
+    /** @scenario "A paged history read seeks through the event log's sort key" */
+    it("orders by the sort key's last column and keeps the upper bound as a filter", async () => {
+      const client = createMockClient({});
+
+      await repositoryFor(client).getEventRecordsUpToPaged({
+        ...upTo,
+        after: undefined,
+        limit: 10,
+      });
+
+      const { query } = pagedCall(client);
+      expect(query).toContain("ORDER BY IdempotencyKey ASC, EventTimestamp ASC, EventId ASC");
+      expect(query).not.toContain("ORDER BY EventTimestamp");
+      expect(query).toContain("EventTimestamp < {upToTimestamp:UInt64}");
+      expect(query).not.toContain("afterKey");
+    });
+  });
+
+  describe("given a later page", () => {
+    /** @scenario "A paged history read seeks through the event log's sort key" */
+    it("resumes from the cursor's key, with a conjunct the primary index can seek on", async () => {
+      const client = createMockClient({});
+
+      await repositoryFor(client).getEventRecordsUpToPaged({
+        ...upTo,
+        after: { idempotencyKey: "key-7", timestamp: 1700000000000, eventId: "evt-7" },
+        limit: 10,
+      });
+
+      const { query, query_params } = pagedCall(client);
+      expect(query).toContain("AND IdempotencyKey >= {afterKey:String}");
+      expect(query).toContain("IdempotencyKey > {afterKey:String}");
+      expect(query_params).toMatchObject({
+        afterKey: "key-7",
+        afterTimestamp: 1700000000000,
+        afterEventId: "evt-7",
+        limit: 10,
+      });
+    });
+  });
+});
+
 describe("EventRepositoryClickHouse full-scan declarations", () => {
   const history = { tenantId: "tenant", aggregateType: "user", aggregateId: "id" };
   const upTo = { ...history, upToTimestamp: 1700000000001, upToEventId: "evt" };
@@ -343,6 +406,39 @@ describe("EventRepositoryClickHouse over a ready event log index", () => {
 
       expect(indexBounds).toHaveBeenCalledTimes(1);
       expect(query).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe("EventRepositoryClickHouse appends", () => {
+  describe("when an event's text holds a lone surrogate", () => {
+    /** @scenario "An event carrying a lone surrogate is stored rather than failing its job" */
+    it("asks ClickHouse to keep a bad escape sequence instead of refusing the insert", async () => {
+      const client = createMockClient({});
+
+      await repositoryFor(client).insertEventRecords([
+        {
+          TenantId: "tenant-1",
+          AggregateType: "thing",
+          AggregateId: "install-\ud800",
+          EventId: "evt",
+          EventTimestamp: 1700000000000,
+          EventOccurredAt: 1700000000000,
+          EventType: "lw.test.thing_happened",
+          EventVersion: "2026-12-05",
+          EventPayload: {},
+          ProcessingTraceparent: "",
+          IdempotencyKey: "key",
+        },
+      ]);
+
+      expect(client.insert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clickhouse_settings: expect.objectContaining({
+            input_format_json_throw_on_bad_escape_sequence: 0,
+          }),
+        }),
+      );
     });
   });
 });

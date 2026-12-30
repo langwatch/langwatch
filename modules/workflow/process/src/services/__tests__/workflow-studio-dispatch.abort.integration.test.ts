@@ -86,6 +86,31 @@ describe("given a studio run streaming from a slow model", () => {
   });
 });
 
+describe("given a studio run whose stop was asked for while it was still being prepared", () => {
+  describe("when the prepared event is dispatched", () => {
+    /** @scenario "A run stopped before its event is sent never reaches the engine" */
+    it("opens no stream to the engine and delivers nothing", async () => {
+      const open = vi.fn<WorkflowStudioStream["open"]>();
+      const onEvent = vi.fn<(event: StudioServerEvent) => void>();
+
+      await WorkflowStudioDispatchService.create({
+        stream: { open },
+        modelProviders: createApiFixture<ModelProviderApi>({
+          getForProject: async () => ({}),
+        }),
+      }).postEvent({
+        projectId: "project-1",
+        event: blockedCell,
+        onEvent,
+        isAborted: async () => true,
+      });
+
+      expect(open).not.toHaveBeenCalled();
+      expect(onEvent).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe("given a studio run that finishes before any stop", () => {
   describe("when the engine's last frame arrives", () => {
     it("reads the stream to its end and cancels nothing", async () => {

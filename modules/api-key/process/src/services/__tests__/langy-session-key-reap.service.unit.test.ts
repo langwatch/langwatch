@@ -1,5 +1,5 @@
 /**
- * What the Langy session-key sweep may touch: the reserved name and the clock, once.
+ * What the Langy key sweep may touch: the two reserved names and the clock, once.
  * Spec: modules/api-key/specs/api-key.feature
  */
 import { Temporal } from "@langwatch/time";
@@ -21,13 +21,17 @@ function repositoryDouble(count = 0) {
 
 describe("the Langy session key sweep", () => {
   /** @scenario "The sweep retires elapsed Langy session keys" */
-  it("asks for the reserved Langy session name and the instant it read once, and counts the result", async () => {
+  /** @scenario "The sweep retires elapsed team conversation keys" */
+  it("asks for each reserved Langy name and the instant it read once, and counts the result", async () => {
     const { repository, revokeExpiredByName } = repositoryDouble(3);
     const now = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
 
     const count = await LangySessionKeyReapService.create({ repository, now: () => now }).reap();
 
-    expect(count).toBe(3);
-    expect(revokeExpiredByName).toHaveBeenCalledWith({ name: "Langy session", now });
+    expect(count).toBe(6);
+    expect(revokeExpiredByName.mock.calls.map(([asked]) => asked)).toEqual([
+      { name: "Langy session", now },
+      { name: "Langy team conversation", now, systemManagedOnly: true },
+    ]);
   });
 });

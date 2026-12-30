@@ -20,8 +20,15 @@ const TARGET_FILES = new Set([
   "errors.ts",
   "handler-arguments.ts",
   "json-text-field.ts",
+  // What a transport answers when a handler's value breaks its output schema.
+  "output-salvage.ts",
+  // How that failure's issue path is logged: declared keys only.
+  "output-issue-path.ts",
   "ports.ts",
+  // Alone in its file, so a contract that names it does not load the WebSocket host.
+  "protocol-connection.ts",
   "schema.ts",
+  "sse-keepalive.ts",
   "websocket.ts",
   // Raw HTTP and raw socket doors (record section 8).
   "raw-http.ts",
@@ -32,12 +39,15 @@ const TARGET_FILES = new Set([
   "access/declaration.ts",
   "access/declared-middleware.ts",
   "access/input-permission.ts",
+  // ADR-272: how long one answer lets an open stream or socket go on, and the socket's own check.
+  "access/open-socket-access.ts",
   // Transport hosting: HTTP mux, API hosts and browser bundle (record section 4).
   "hosting/index.ts",
   "hosting/api-door.ts",
   "hosting/session-reader.ts",
   "hosting/api-discovery.ts",
   "hosting/browser-bundle.ts",
+  "hosting/embedded-document.ts",
   "hosting/framed-document.ts",
   "hosting/http-mux.ts",
   "hosting/openapi-document.ts",
@@ -47,6 +57,10 @@ const TARGET_FILES = new Set([
   "policy/browser-origin.ts",
   "policy/index.ts",
   "policy/client-address.ts",
+  // Internal routes answer only the private network (ADR-224).
+  "policy/internal-network.ts",
+  // The raw request target: the connect host's routes, no dot segments (ADR-225).
+  "policy/request-target-scope.ts",
   "policy/content-security-policy.ts",
   "policy/defaults.ts",
   "policy/security-headers.ts",
@@ -56,7 +70,10 @@ const TARGET_FILES = new Set([
   "rest/bearer-identity.ts",
   "rest/browser-session.ts",
   "rest/byte-stream.ts",
+  // The address a front-door budget counts: IPv6 by its /64.
+  "rest/caller-address-bucket.ts",
   "rest/cli-token-identity.ts",
+  "rest/client-fault-telemetry.ts",
   "rest/confirmation.ts",
   "rest/credential-census.ts",
   "rest/credential.ts",
@@ -75,6 +92,7 @@ const TARGET_FILES = new Set([
   "rest/response-kind.ts",
   "rest/runtime.ts",
   "rest/security.ts",
+  "rest/staff-access.ts",
   "rest/repositories/prisma/prisma.idempotency-receipt.ts",
   "trpc/index.ts",
   "trpc/audit.ts",
@@ -82,6 +100,8 @@ const TARGET_FILES = new Set([
   "trpc/compose.ts",
   "trpc/host.ts",
   "trpc/infinite-input.ts",
+  // ADR-272: every subscription passes it, so an open stream ends once its reader is refused.
+  "trpc/open-stream-access.ts",
   "trpc/policy.ts",
   "trpc/runtime.ts",
   "trpc/sse.ts",

@@ -12,6 +12,7 @@ from langevals_core.base_evaluator import (
 )
 from langevals_core.image_support import build_content_parts
 from langevals_core.token_budget import fit_judge_content
+from langevals_langevals.dspy_judge import ask_judge, judge_lm
 from pydantic import Field
 import litellm
 from litellm.files.main import ModelResponse
@@ -94,11 +95,13 @@ class CustomLLMScoreEvaluator(
                 reasoning: str = dspy.OutputField()
                 final_score: float = dspy.OutputField()
 
-            judge = dspy.Predict(LLMJudge.with_instructions(self.settings.prompt))
-            judge.set_lm(lm=dspy.LM(model=self.settings.model))
             # dspy path always uses plain text
             dspy_content = content if isinstance(content, str) else content_text
-            arguments = judge(content=dspy_content)
+            arguments = ask_judge(
+                LLMJudge.with_instructions(self.settings.prompt),
+                judge_lm(self.settings.model),
+                content=dspy_content,
+            )
 
         else:
             response = litellm.completion(

@@ -11,7 +11,7 @@ keywords:
   - track claude code without spying
 ---
 
-Your sessions land in a project that only you own. An administrator reads them only through an audited path that shows a banner for the whole visit. And you can drop the conversation content at the organization level, before it is ever stored.
+Your sessions land in a project that only you own, and other members cannot look inside it. An organization can have overseer access, and this page says who can then look. An organization can also drop the conversation content before it is ever stored.
 
 ## Where your data lands
 
@@ -19,17 +19,30 @@ By default, your sessions land in your **personal project**: one project, one ow
 
 ## What a teammate can see
 
-None of your personal project is shared. Teammates see your sessions only in a team project the tool was deliberately pinned to, under that project's access rules.
+None of your personal project is shared, and other members cannot look inside it. Teammates see your sessions only in a team project the tool was deliberately pinned to, under that project's access rules.
 
 ## What an administrator can see
 
 Spend and usage always aggregate: the governance dashboard shows cost per user, per team and per department, because cost accounting is the point of the product. The aggregation holds numbers only; conversation content is not in it.
 
-Reading your actual sessions is possible for an organization administrator, and it is deliberately never silent:
+## Who else can look inside your personal project
 
-- The only path is the drill-in from the governance dashboard, which shows a persistent **"Viewing as admin"** banner for the whole time. The banner is enforced on the server, not painted by the browser.
-- Every such read writes an audit-log row. You can read the log yourself at **Settings → Audit log** and see every administrator read of your sessions.
-- There is no bypass flag and no service-token side door around the audit hook.
+Nobody else in your organization can look inside your personal project, administrators included, unless your organization has overseer access. It is off by default. Only LangWatch can turn it on, when an administrator asks for it.
+
+With overseer access on, someone else can look inside in these cases:
+
+- **They are an administrator.** The same goes for an API key that an administrator made for themselves.
+- **An administrator named them.** An administrator can give a [separate permission](/platform/rbac#naming-an-overseer) to one person at a time, by name. No built-in role includes it, Admin included. It lets that person look, and no more than that.
+
+They can look, and that is all. Only you can change, create, share or delete what is inside. Only you can change the project's own settings, such as its name and how long it keeps data. An administrator can set a budget, revoke your gateway keys and handle erasure requests. Rules set for the whole organization or a team still apply to your project.
+
+No other role or access opens your project. Access given to a project itself, or to its team, counts only where our records do not clearly name one owner for the project.
+
+Looks are recorded in your organization's [audit log](/platform/audit-log): who looked, when, and whose project it was. When LangWatch support looks while acting as a member, the record names both.
+
+An administrator who looks in the app also sees a banner saying that this is not their data.
+
+You can see the recorded looks yourself, under **Coding agents > Personal configuration**. The list goes back 90 days and holds the newest 50 looks.
 
 Permissions gate what any viewer sees even inside an allowed project: a viewer without content permission gets session rows with the generated titles blanked, and a viewer without the cost permission sees no cost at all rather than a zero.
 

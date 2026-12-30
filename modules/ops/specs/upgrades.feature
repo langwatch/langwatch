@@ -87,6 +87,20 @@ Feature: Ops shows an installation's release upgrades, read-only
     And only the parked user is listed as needing attention
     And the overview still reads "Up to date"
 
+  @unit
+  Scenario: A steady step's tenant held for queued work still needs attention
+    Given a step whose `migrated` is its steady state
+    And one organization settled in step and another held "pending"
+    When an operator opens the Organizations tab
+    Then only the held organization is counted as needing attention
+
+  @unit
+  Scenario: A listing of held tenants leaves out the settled ones
+    Given a step whose `migrated` is its steady state
+    And one organization settled in step and another held
+    When the tenant rows are listed for held tenants only
+    Then only the held organization is answered
+
   # Held until a person acts (the user proves the account, an operator lifts a pin): expected,
   # so counted apart rather than listed (2026-10-21).
   @integration
@@ -171,6 +185,15 @@ Feature: Ops shows an installation's release upgrades, read-only
     Given a held organization in one step and a finalized one in another
     When an operator filters the organization list to held organizations
     Then only the held organization is listed, with its step and state
+
+  @integration
+  Scenario: The organization list opens any organization's stored report, finished or held
+    Given a finalized organization and an organization held for a person, each with a stored report
+    And an organization with no report
+    When an operator opens the finalized organization's report in the Organizations tab
+    Then its report is shown beneath its row
+    And the held organization offers its report too
+    And the organization with no report says so
 
   @integration
   Scenario: The organization list names a failed read instead of showing an empty list
@@ -526,3 +549,10 @@ Feature: Ops shows an installation's release upgrades, read-only
   Scenario: The upgrade notice shows nothing while it loads
     Given the upgrade attention notice has not answered yet
     Then Home shows no card and no error
+
+  @unit
+  Scenario: The serving processes are read by role, image and release only
+    Given the roster holds a live api process and a live worker process
+    When ops reads the serving processes
+    Then each carries its role, image, release, start time and last heartbeat, oldest first
+    And no process id or host

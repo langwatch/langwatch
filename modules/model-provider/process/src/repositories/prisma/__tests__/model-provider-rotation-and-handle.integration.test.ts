@@ -118,11 +118,17 @@ describe.skipIf(!databaseUrl)("model provider rows against real Postgres", () =>
     /** @scenario "Two providers in one organization cannot share a handle" */
     it("refuses the second write with a routing-handle conflict", async () => {
       const repo = repository();
-      await repo.create(row({ id: `mp-eu-${suffix}`, routingHandle: "eu" }));
+      await repo.create(row({ id: `mp-eu-${suffix}`, routingHandle: "eu" }), {
+        userId: null,
+        apiKeyId: null,
+      });
 
       let refusal: unknown;
       try {
-        await repo.create(row({ id: `mp-eu2-${suffix}`, routingHandle: "eu" }));
+        await repo.create(row({ id: `mp-eu2-${suffix}`, routingHandle: "eu" }), {
+          userId: null,
+          apiKeyId: null,
+        });
       } catch (error) {
         refusal = error;
       }
@@ -146,6 +152,7 @@ describe.skipIf(!databaseUrl)("model provider rows against real Postgres", () =>
           organizationId: OTHER_ORG_ID,
           routingHandle: "eu",
         }),
+        { userId: null, apiKeyId: null },
       );
 
       const stored = await prisma.modelProvider.findUnique({
@@ -163,6 +170,7 @@ describe.skipIf(!databaseUrl)("model provider rows against real Postgres", () =>
       const repo = repository();
       const provider = await repo.create(
         row({ id: `mp-rename-${suffix}`, routingHandle: "before" }),
+        { userId: null, apiKeyId: null },
       );
 
       await repo.update(row({ id: provider.id, routingHandle: "after" }));
@@ -177,6 +185,7 @@ describe.skipIf(!databaseUrl)("model provider rows against real Postgres", () =>
       // longer resolves to this provider.
       const reuser = await repo.create(
         row({ id: `mp-rename-reuse-${suffix}`, routingHandle: "before" }),
+        { userId: null, apiKeyId: null },
       );
       const reused = await prisma.modelProvider.findUnique({
         where: { id: reuser.id },
@@ -191,7 +200,10 @@ describe.skipIf(!databaseUrl)("model provider rows against real Postgres", () =>
     it("appends MODEL_PROVIDER_UPDATED so the handle resolves immediately", async () => {
       await clearChangeEvents(ORG_ID);
 
-      const created = await repository().create(row({ id: `mp-create-evict-${suffix}` }));
+      const created = await repository().create(row({ id: `mp-create-evict-${suffix}` }), {
+        userId: null,
+        apiKeyId: null,
+      });
 
       expect(await changeEvents(ORG_ID)).toEqual([
         { kind: "MODEL_PROVIDER_UPDATED", modelProviderId: created.id },
@@ -203,7 +215,10 @@ describe.skipIf(!databaseUrl)("model provider rows against real Postgres", () =>
     /** @scenario "replacing a stored credential tells the gateway to drop its copy" */
     it("appends MODEL_PROVIDER_UPDATED", async () => {
       const repo = repository();
-      const created = await repo.create(row({ id: `mp-rotate-${suffix}` }));
+      const created = await repo.create(row({ id: `mp-rotate-${suffix}` }), {
+        userId: null,
+        apiKeyId: null,
+      });
       await clearChangeEvents(ORG_ID);
 
       await repo.update(row({ id: created.id, customKeys: { OPENAI_API_KEY: "fake-rotated" } }));
@@ -218,7 +233,10 @@ describe.skipIf(!databaseUrl)("model provider rows against real Postgres", () =>
     /** @scenario "disabling a provider tells the gateway to drop its copy" */
     it("appends MODEL_PROVIDER_UPDATED", async () => {
       const repo = repository();
-      const created = await repo.create(row({ id: `mp-disable-${suffix}` }));
+      const created = await repo.create(row({ id: `mp-disable-${suffix}` }), {
+        userId: null,
+        apiKeyId: null,
+      });
       await clearChangeEvents(ORG_ID);
 
       await repo.update(row({ id: created.id, enabled: false }));
@@ -238,7 +256,10 @@ describe.skipIf(!databaseUrl)("model provider rows against real Postgres", () =>
     /** @scenario "deleting a provider tells the gateway to drop its copy" */
     it("appends MODEL_PROVIDER_UPDATED", async () => {
       const repo = repository();
-      const created = await repo.create(row({ id: `mp-delete-${suffix}` }));
+      const created = await repo.create(row({ id: `mp-delete-${suffix}` }), {
+        userId: null,
+        apiKeyId: null,
+      });
       await clearChangeEvents(ORG_ID);
 
       await repo.delete({ id: created.id, organizationId: ORG_ID });

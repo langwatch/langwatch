@@ -17,8 +17,9 @@ Ensure you have the SDK installed:
 pip install langwatch
 ```
 
-The SDK supports Python 3.10 through 3.14. On an interpreter outside that
-range pip does not fail, it installs the newest release that accepts it, so
+The SDK supports Python 3.11 through 3.14. On an interpreter outside that
+range, pip installs the newest older release that accepts it (on Python 3.10
+that is the last 1.4.x release) and fails only when no release does, so
 check the installed version with `pip show langwatch` if `langwatch.setup` is
 missing.
 
@@ -262,11 +263,11 @@ a missing argument or an empty secret, still raises `TypeError` or
 
 Our Python SDK supports the following auto-instrumentors.
 
-- [OpenAI](https://docs.langwatch.ai/integration/python/guide#open-ai)
-- [Azure](https://docs.langwatch.ai/integration/python/guide#azure)
-- [LiteLLM](https://docs.langwatch.ai/integration/python/guide#lite-llm)
-- [DSPy](https://docs.langwatch.ai/integration/python/guide#ds-py)
-- [LangChain](https://docs.langwatch.ai/integration/python/guide#lang-chain)
+- [OpenAI](https://langwatch.ai/docs/integration/python/integrations/open-ai)
+- [Azure](https://langwatch.ai/docs/integration/python/integrations/open-ai-azure)
+- [LiteLLM](https://langwatch.ai/docs/integration/python/integrations/lite-llm)
+- [DSPy](https://langwatch.ai/docs/integration/python/integrations/dspy)
+- [LangChain](https://langwatch.ai/docs/integration/python/integrations/langchain)
 
 Though OpenTelemetry, we also support all the frameworks and providers that support them, such as:
 

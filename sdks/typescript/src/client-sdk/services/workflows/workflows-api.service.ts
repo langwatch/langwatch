@@ -34,6 +34,8 @@ interface WorkflowEvaluateRequest {
   version_id?: string;
   data?: Record<string, unknown>[];
   dataset_id?: string;
+  /** Version of the saved dataset to evaluate; its current content when absent. */
+  dataset_version?: number;
   parameters?: Record<string, string | number | boolean>;
   row_indices?: number[];
 }
@@ -54,6 +56,8 @@ export class WorkflowsApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "WorkflowsApiError";
@@ -78,14 +82,15 @@ export class WorkflowsApiService {
   }
 
   private handleApiError(operation: string, error: unknown, response?: Response): never {
+    const resolvedStatus = response?.status ?? extractStatusFromResponse(error);
     const message = formatApiErrorForOperation({
       operation: operation,
       error: error,
       options: {
-        status: response?.status ?? extractStatusFromResponse(error),
+        status: resolvedStatus,
       },
     });
-    throw new WorkflowsApiError(message, operation, error);
+    throw new WorkflowsApiError(message, operation, error, resolvedStatus);
   }
 
   private async postUndeclaredEndpoint<T>({
@@ -173,6 +178,7 @@ export class WorkflowsApiService {
     if (options.versionId !== undefined) body.version_id = options.versionId;
     if (options.data !== undefined) body.data = options.data;
     if (options.datasetId !== undefined) body.dataset_id = options.datasetId;
+    if (options.datasetVersion !== undefined) body.dataset_version = options.datasetVersion;
     if (options.parameters !== undefined) body.parameters = options.parameters;
     if (options.rowIndices !== undefined) body.row_indices = options.rowIndices;
 
@@ -207,12 +213,18 @@ export class WorkflowsApiService {
     const rawRunUrl = startResponse.run_url ?? summary.runUrl;
     const runUrl = rawRunUrl ? rebaseUrlToEndpoint(rawRunUrl, this.endpoint) : "";
 
+    const feedback = await this.experimentsApiService.readRunFeedback({
+      experiment: results.experimentId,
+      runId,
+    });
+
     return {
       runId,
       runUrl,
       status,
       summary,
-      rows: mapRunResultsToRows(results),
+      rows: mapRunResultsToRows(results, feedback.feedback),
+      feedbackStatus: feedback.status,
     };
   }
 }

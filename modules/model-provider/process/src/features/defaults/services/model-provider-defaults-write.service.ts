@@ -1,3 +1,4 @@
+import { HandledError } from "@langwatch/handled-error";
 import {
   ModelDefaultNotFoundError,
   ModelDefaultValidationError,
@@ -8,9 +9,11 @@ import {
   type ModelDefaultConfig,
   type ModelDefaultConfigWriteInput,
   type ModelDefaultDeleteInput,
+  type ModelDefaultScope,
 } from "@langwatch/model-provider-contract";
 
 import type { ModelDefaultRepository } from "../../../repositories/model-default.repository.ts";
+import { keptOnTakeover } from "../../../rules/model-default-takeover.rules.ts";
 import type { ModelProviderDecisionModelService } from "../../../services/model-provider-decision-model.service.ts";
 import type { ModelProviderScopeService } from "../../../services/model-provider-scope.service.ts";
 import type { ModelProviderWriteAuthorizationService } from "../../../services/model-provider-write-authorization.service.ts";
@@ -23,7 +26,7 @@ type ModelProviderDefaultsWriteOptions = {
   writeAuthorization: ModelProviderWriteAuthorizationService;
   ids: ModelProviderIdService;
   scopes: ModelProviderScopeService;
-  /** Refuses an own decision model for an organization without the flag (ADR-182 decision 4). */
+  /** Refuses an own decision model without the flag, or on a scope with no key for it (ADR-182). */
   decisionModels: Pick<ModelProviderDecisionModelService, "assertMayStore">;
 };
 
@@ -49,11 +52,16 @@ export class ModelProviderDefaultsWriteService {
     }
 
     const organizationId = await this.options.scopes.getOrganizationIdForScope(parsed.scope);
-    await this.options.decisionModels.assertMayStore({ organizationId, config });
+    await this.options.decisionModels.assertMayStore({
+      organizationId,
+      config,
+      scopes: [parsed.scope],
+    });
     await this.options.defaults.set({
       id: this.options.ids.generate({ type: "default" }),
       organizationId,
       ...parsed,
+      model: parsed.model === null ? null : config[parsed.key]!,
       authorId: parsed.authorId ?? null,
     });
   }
@@ -67,9 +75,14 @@ export class ModelProviderDefaultsWriteService {
       return this.deleteEmptyConfig(parsed.actorId, existing);
     }
 
+    // A new config takes its scopes over from their current one; keys it leaves unset stay.
+    const kept =
+      existing || !parsed.config || !parsed.scopes
+        ? {}
+        : await this.keptOnTakeover({ scopes: parsed.scopes, config: parsed.config });
     const { config, droppedRestricted } = this.options.catalog.sanitizeDefaultConfig({
-      config: parsed.config ?? existing?.config ?? {},
-      stored: existing?.config,
+      config: parsed.config ? { ...kept, ...parsed.config } : (existing?.config ?? {}),
+      stored: existing?.config ?? kept,
     });
     if (Object.keys(config).length === 0 && droppedRestricted) {
       throw new ModelDefaultValidationError(
@@ -104,7 +117,11 @@ export class ModelProviderDefaultsWriteService {
     await this.options.decisionModels.assertMayStore({
       organizationId,
       config,
-      ...(existing ? { stored: existing.config } : {}),
+      scopes,
+      // A key kept from the scope's previous config is let be, as an unchanged stored one is.
+      ...(existing
+        ? { stored: existing.config, storedScopes: existing.scopes }
+        : { stored: kept, storedScopes: scopes }),
     });
 
     return this.options.defaults.save({
@@ -131,6 +148,34 @@ export class ModelProviderDefaultsWriteService {
     }
 
     await this.options.defaults.delete(input.id);
+  }
+
+  /**
+   * Taking a scope over detaches it from its config, so without these a role the scope had
+   * (the provider's default model, say) would be dropped instead of kept.
+   */
+  private async keptOnTakeover({
+    scopes,
+    config,
+  }: {
+    scopes: ModelDefaultScope[];
+    config: Record<string, string>;
+  }): Promise<Record<string, string>> {
+    const held = await Promise.all(scopes.map((scope) => this.heldOn(scope)));
+    return keptOnTakeover({
+      held,
+      config,
+      allowed: (candidate) => this.options.catalog.isAllowedDefault(candidate),
+    });
+  }
+
+  private async heldOn(scope: ModelDefaultScope): Promise<Record<string, string> | null> {
+    try {
+      return (await this.options.defaults.getByScope(scope)).config;
+    } catch (error) {
+      if (HandledError.isHandled(error) && error.code === "model_default_not_found") return null;
+      throw error;
+    }
   }
 
   private assertExistingConfig(existing: ModelDefaultConfig | null): void {

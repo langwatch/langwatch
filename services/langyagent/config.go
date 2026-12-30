@@ -60,12 +60,23 @@ type Config struct {
 	// InternalSecret is the service-to-service bearer secret the control plane
 	// presents on /chat. Required — the manager fails fast without it.
 	InternalSecret string `env:"LANGY_INTERNAL_SECRET" validate:"required"`
+	// InternalSecretPrev is also accepted on the inbound routes while
+	// InternalSecret rotates. Outbound calls always sign with InternalSecret.
+	InternalSecretPrev string `env:"LANGY_INTERNAL_SECRET_PREVIOUS"`
 
 	MaxWorkers         int    `env:"LANGY_MAX_WORKERS"          validate:"gt=0"`
 	WorkerIdleMS       int64  `env:"LANGY_WORKER_IDLE_MS"       validate:"gt=0"`
+	WorkerMaxAgeMS     int64  `env:"LANGY_WORKER_MAX_AGE_MS"    validate:"gt=0"`
 	ReaperIntervalMS   int64  `env:"LANGY_REAPER_INTERVAL_MS"   validate:"gt=0"`
 	ReadinessTimeoutMS int64  `env:"LANGY_READINESS_TIMEOUT_MS" validate:"gt=0"`
 	SessionsRoot       string `env:"SESSIONS_ROOT"              validate:"required"`
+
+	// MaxTurnMS bounds one turn end to end, at most the 4h the control plane
+	// keeps a running turn admitted; TurnIdleMS stops a turn that produced
+	// nothing but heartbeats for that long with no tool call open
+	// (app/turnwatchdog.go). WorkerMaxAge() shrinks to fit a full turn.
+	MaxTurnMS  int64 `env:"LANGY_MAX_TURN_MS"  validate:"gt=0,lte=14400000"`
+	TurnIdleMS int64 `env:"LANGY_TURN_IDLE_MS" validate:"gt=0"`
 
 	// ShutdownHandoffDeadlineMS (ADR-048) is the wall-clock budget the manager
 	// gives each live worker to checkpoint on SIGTERM before the process-group
@@ -159,17 +170,20 @@ type Config struct {
 const (
 	defaultPort               = 8080
 	defaultMaxWorkers         = 20
-	defaultWorkerIdleMS       = 600_000 // 10 min
-	defaultReadinessTimeoutMS = 15_000  // 15s (the chart raises this to 60s for gVisor cold boot)
-	defaultReaperIntervalMS   = 30_000  // 30s
+	defaultWorkerIdleMS       = 600_000    // 10 min
+	defaultWorkerMaxAgeMS     = 18_000_000 // 5h: one hour inside the 6h Langy session key lifetime
+	defaultReadinessTimeoutMS = 15_000     // 15s (the chart raises this to 60s for gVisor cold boot)
+	defaultReaperIntervalMS   = 30_000     // 30s
+	defaultMaxTurnMS          = 14_400_000 // 4h: the control plane's admission window
+	defaultTurnIdleMS         = 1_200_000  // 20 min
 	defaultSessionsRoot       = "/workspace/sessions"
 	defaultWorkspaceRoot      = "/workspace"
 	defaultGracefulSeconds    = 10
-	// defaultMaxBodyBytes caps the /chat body at 1MB so a hostile
-	// manager-internal caller can't OOM the pod. Deliberately far below the
-	// shared config.DefaultMaxRequestBodyBytes (128 MiB) — /chat carries a short
-	// prompt + credentials, never large-context LLM payloads.
-	defaultMaxBodyBytes = 1_000_000
+	// defaultMaxBodyBytes caps a turn body at 32 MiB: room for the largest
+	// allowed images (domain.MaxTurnImages of domain.MaxTurnImageBytes, ~27 MiB
+	// as base64) plus prompt, history seed and credentials, while still bounding
+	// what a hostile manager-internal caller can make the pod buffer.
+	defaultMaxBodyBytes = 32 << 20
 	// ADR-048 shutdown-handoff budgets (ms). Defaults sum to 8s, comfortably
 	// under the 10s default graceful window; the operator sizes
 	// terminationGracePeriodSeconds above the graceful window.
@@ -187,8 +201,11 @@ func defaultConfig() Config {
 		},
 		MaxWorkers:                defaultMaxWorkers,
 		WorkerIdleMS:              defaultWorkerIdleMS,
+		WorkerMaxAgeMS:            defaultWorkerMaxAgeMS,
 		ReaperIntervalMS:          defaultReaperIntervalMS,
 		ReadinessTimeoutMS:        defaultReadinessTimeoutMS,
+		MaxTurnMS:                 defaultMaxTurnMS,
+		TurnIdleMS:                defaultTurnIdleMS,
 		SessionsRoot:              defaultSessionsRoot,
 		WorkspaceRoot:             defaultWorkspaceRoot,
 		PiWorkerBinaryPath:        "langy-worker",
@@ -266,6 +283,12 @@ func LoadConfig(ctx context.Context) (Config, error) {
 			cfg.ShutdownHandoffDeadlineMS, cfg.ShutdownDrainBudgetMS, gracefulMS,
 		)
 	}
+	if cfg.WorkerMaxAge() <= 0 {
+		return Config{}, fmt.Errorf(
+			"LANGY_MAX_TURN_MS (%d) + LANGY_READINESS_TIMEOUT_MS (%d) + 5 min leave no worker age inside the 6h session key; lower one of them",
+			cfg.MaxTurnMS, cfg.ReadinessTimeoutMS,
+		)
+	}
 	return cfg, nil
 }
 
@@ -301,6 +324,34 @@ func environmentPermitsUnsafeDev(env string) bool {
 // WorkerIdle is the idle duration after which a worker is reaped.
 func (c Config) WorkerIdle() time.Duration {
 	return time.Duration(c.WorkerIdleMS) * time.Millisecond
+}
+
+// sessionKeyLifetime mirrors the Langy session key lifetime the control plane
+// mints for each worker; mintToSpawnSlack covers the dispatch between the
+// mint and the spawn, before the readiness wait starts.
+const (
+	sessionKeyLifetime = 6 * time.Hour
+	mintToSpawnSlack   = 5 * time.Minute
+)
+
+// WorkerMaxAge is the age after which a worker is retired between turns,
+// shortened so a full-length turn started just before it still ends inside
+// the worker's session key, counting the key's time spent before readiness.
+func (c Config) WorkerMaxAge() time.Duration {
+	configured := time.Duration(c.WorkerMaxAgeMS) * time.Millisecond
+	beforeReady := mintToSpawnSlack + c.ReadinessTimeout()
+	return min(configured, sessionKeyLifetime-beforeReady-c.MaxTurn())
+}
+
+// MaxTurn bounds one turn end to end.
+func (c Config) MaxTurn() time.Duration {
+	return time.Duration(c.MaxTurnMS) * time.Millisecond
+}
+
+// TurnIdle is how long a turn may produce nothing but heartbeats with no tool
+// call open before it is stopped.
+func (c Config) TurnIdle() time.Duration {
+	return time.Duration(c.TurnIdleMS) * time.Millisecond
 }
 
 // ReadinessTimeout is how long a spawn waits for a worker to become ready.

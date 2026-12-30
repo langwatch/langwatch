@@ -375,6 +375,37 @@ describe("WorkflowService", () => {
 
       expect(created.version).toMatchObject({ version: "7", autoSaved: false });
     });
+
+    /** @scenario "Committing a version number the workflow already holds is refused as a conflict" */
+    it("refuses a commit whose graph number the workflow already holds", async () => {
+      const repository = new FakeWorkflowRepository();
+      const workflowService = service(repository);
+      const dsl = { version: "2", name: "Triage", nodes: [], edges: [] };
+      const created = await workflowService.create({
+        projectId: "project_1",
+        dsl,
+        commitMessage: "first",
+      });
+
+      await expect(
+        workflowService.saveVersion({
+          projectId: "project_1",
+          workflowId: created.workflow.id,
+          dsl,
+          commitMessage: "again",
+          autoSaved: false,
+        }),
+      ).rejects.toMatchObject({
+        code: "workflow_version_taken",
+        httpStatus: 409,
+        meta: { workflowId: created.workflow.id, version: "2" },
+      });
+      const versions = await repository.findVersions({
+        workflowId: created.workflow.id,
+        projectId: "project_1",
+      });
+      expect(versions.map((version) => version.version)).toEqual(["2"]);
+    });
   });
 
   /** @scenario "Saving a graph leaves a saved HTTP agent's credentials with the agent" */
@@ -498,6 +529,52 @@ describe("WorkflowService", () => {
       "score",
       "label",
     ]);
+  });
+
+  it("reads evaluator fields at a named version and names the published one", async () => {
+    const repository = new FakeWorkflowRepository();
+    const entryReading = (identifiers: string[]) => ({
+      name: "Triage",
+      version: "1",
+      nodes: [
+        {
+          id: "entry",
+          type: "entry",
+          position: { x: 0, y: 0 },
+          data: {
+            name: "Entry",
+            outputs: identifiers.map((identifier) => ({ identifier, type: "str" })),
+          },
+        },
+      ],
+      edges: [],
+    });
+    for (const [number, identifiers] of [
+      ["1", ["question"]],
+      ["2", ["question", "context"]],
+    ] as const) {
+      await repository.createVersion({
+        id: `version_${number}`,
+        workflowId: "workflow_1",
+        projectId: "project_1",
+        parentId: null,
+        version: number,
+        autoSaved: false,
+        commitMessage: number,
+        dsl: entryReading([...identifiers]),
+      });
+    }
+    await repository.publish({ id: "workflow_1", projectId: "project_1", versionId: "version_2" });
+
+    const fields = await service(repository).getFields({
+      workflowId: "workflow_1",
+      projectId: "project_1",
+      versionId: "version_1",
+    });
+
+    expect(fields.fields.map((field) => field.identifier)).toEqual(["question"]);
+    expect(fields.version).toEqual({ id: "version_1", version: "1" });
+    expect(fields.published).toEqual({ id: "version_2", version: "2" });
   });
 
   /** @scenario "Version history preserves the Studio response" */

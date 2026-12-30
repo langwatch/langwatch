@@ -12,6 +12,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  conversationDetail,
   langyTurnDependencies,
   type LangyTurnDepsOverrides,
   projectsOfKind,
@@ -51,12 +52,7 @@ function makeDeps(over: LangyTurnDepsOverrides = {}) {
     token: "sk-lw-warm",
     apiKeyId: "key-warm",
   }));
-  const checkPermit = vi.fn(async () => ({ allowed: true }));
-  const reservePermit = vi.fn(async () => ({
-    reserved: false,
-    allowed: true,
-    resetAt: 0,
-  }));
+  const checkPermit = vi.fn(async () => ({ allowed: true, resetAt: 0 }));
   const getOrProvision = vi.fn(async () =>
     workerCredentials({
       organizationId: "org-1",
@@ -81,8 +77,6 @@ function makeDeps(over: LangyTurnDepsOverrides = {}) {
     models: { resolve: vi.fn(async () => ({ modelId: "openai/gpt-5-mini" })) },
     worker: { probe, warm, dispatch, cancel },
     permits: {
-      reserve: reservePermit,
-      release: vi.fn(async () => {}),
       check: checkPermit,
     },
     perDayPrCap: 5,
@@ -102,7 +96,6 @@ function makeDeps(over: LangyTurnDepsOverrides = {}) {
       dispatch,
       mintSessionKey,
       checkPermit,
-      reservePermit,
       getOrProvision,
       getModelsAllowed,
     },
@@ -226,13 +219,11 @@ describe("LangyTurnWarmService.warmConversationWorker", () => {
         githubToken: "gh-token",
         githubLogin: "octo",
       });
-      mocks.checkPermit.mockResolvedValue({ allowed: false });
+      mocks.checkPermit.mockResolvedValue({ allowed: false, resetAt: 0 });
       const service = LangyTurnWarmService.create(deps);
 
       await service.warmConversationWorker(warmInput());
 
-      // Check-only: the permit view, never the reserving one.
-      expect(mocks.reservePermit).not.toHaveBeenCalled();
       const probeArgs = mocks.probe.mock.calls[0]![0];
       expect(probeArgs.hasGithubAuth).toBe(false);
       const warmArgs = mocks.warm.mock.calls[0]![0] as {
@@ -378,6 +369,52 @@ describe("LangyTurnWarmService.warmConversationWorker", () => {
       );
 
       expect(result.warmed).toBe(false);
+      expect(mocks.mintSessionKey).not.toHaveBeenCalled();
+      expect(mocks.warm).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a new private conversation", () => {
+    it("names the person's key role on the probe and on the worker's credentials", async () => {
+      const { deps, mocks } = makeDeps();
+      const service = LangyTurnWarmService.create(deps);
+
+      await service.warmConversationWorker(warmInput());
+
+      expect(mocks.probe).toHaveBeenCalledWith(
+        expect.objectContaining({ langwatchKeyRole: "person" }),
+      );
+      const warmArgs = mocks.warm.mock.calls[0]![0];
+      expect(langyWorkerCredentialsSchema.parse(warmArgs.credentials)).toMatchObject({
+        langwatchApiKey: "sk-lw-warm",
+        langwatchKeyRole: "person",
+      });
+    });
+  });
+
+  describe("given a team conversation a team member opens", () => {
+    /** @scenario "A team turn never runs on a worker started with a person's key" */
+    it("warms nothing, so no worker of the team conversation holds the person's key", async () => {
+      const { deps, mocks } = makeDeps({
+        conversations: {
+          ensureConversation: vi.fn(async () => ({
+            id: "conv-team",
+            isNew: false,
+            visibility: "team" as const,
+          })),
+          findByIdVisible: vi.fn(async () =>
+            conversationDetail({ id: "conv-team", visibility: "team" }),
+          ),
+        },
+      });
+      const service = LangyTurnWarmService.create(deps);
+
+      const result = await service.warmConversationWorker(
+        warmInput({ requestedConversationId: "conv-team" }),
+      );
+
+      expect(result).toEqual({ conversationId: "conv-team", warmed: false });
+      expect(mocks.probe).not.toHaveBeenCalled();
       expect(mocks.mintSessionKey).not.toHaveBeenCalled();
       expect(mocks.warm).not.toHaveBeenCalled();
     });

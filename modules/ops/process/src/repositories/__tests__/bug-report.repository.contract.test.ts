@@ -83,6 +83,63 @@ function contractCases(backend: { repository: () => BugReportRepository }): void
     });
   });
 
+  describe("when the screening facts of a range are read", () => {
+    it("answers each report's screening, caller hash, title shape and link, newest first", async () => {
+      const repository = backend.repository();
+      const tag = randomUUID().slice(0, 8);
+      const since = Date.now() - 1_000;
+      const created = await repository.create({
+        data: report({
+          screeningVerdict: "suspicious",
+          screeningReasons: ["repeated_shape", "no_linked_project"],
+          callerBucket: `${tag}-a`,
+          titleFingerprint: "shape-1",
+        }),
+      });
+      await apart();
+      await repository.create({
+        data: report({ linkedProjectId: "project_1", callerBucket: `${tag}-b` }),
+      });
+
+      const facts = await repository.findScreeningFacts({
+        since,
+        until: Date.now() + 1_000,
+        limit: 1_000,
+      });
+
+      expect(facts.filter((fact) => fact.callerBucket?.startsWith(tag))).toEqual([
+        {
+          screeningVerdict: null,
+          screeningReasons: [],
+          callerBucket: `${tag}-b`,
+          titleFingerprint: null,
+          linked: true,
+        },
+        {
+          screeningVerdict: "suspicious",
+          screeningReasons: ["repeated_shape", "no_linked_project"],
+          callerBucket: `${tag}-a`,
+          titleFingerprint: "shape-1",
+          linked: false,
+        },
+      ]);
+      await expect(repository.findById({ id: created.id })).resolves.toMatchObject({
+        screeningVerdict: "suspicious",
+        callerBucket: `${tag}-a`,
+      });
+    });
+
+    it("leaves out reports outside the range", async () => {
+      const repository = backend.repository();
+      const tag = randomUUID().slice(0, 8);
+      await repository.create({ data: report({ callerBucket: tag }) });
+
+      const facts = await repository.findScreeningFacts({ since: 0, until: 1, limit: 1_000 });
+
+      expect(facts.filter((fact) => fact.callerBucket === tag)).toEqual([]);
+    });
+  });
+
   describe("when a search term narrows the inbox", () => {
     it("matches the searched columns case-insensitively, count included", async () => {
       const repository = backend.repository();
@@ -138,6 +195,7 @@ describe.skipIf(!databaseUrl)("given the Postgres support inbox", () => {
       count: (input) => repository.count(input),
       findAll: (input) => repository.findAll(input),
       findById: (input) => repository.findById(input),
+      findScreeningFacts: (input) => repository.findScreeningFacts(input),
       create: async (input) => {
         const created = await repository.create({
           data: { ...input.data, cliVersion: namespace },

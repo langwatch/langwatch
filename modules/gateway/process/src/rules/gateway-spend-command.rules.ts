@@ -1,7 +1,11 @@
 /** The spend-command spine's record shapes that need nothing but the record. */
-import type {
-  GatewayInternalSpendCommandRecord,
-  GatewayPricedSpend,
+import {
+  type GatewayInternalSpendCommandRecord,
+  type GatewayPricedSpend,
+  type GatewayProviderUsage,
+  ONLINE_EVALUATION_SPEND_LABEL,
+  type OnlineEvaluationSpendReference,
+  type SpendUsage,
 } from "@langwatch/gateway-contract";
 
 import { EMPTY_SPEND_USAGE } from "./gateway-spend-projection.rules.ts";
@@ -10,6 +14,32 @@ export const asString = (value: unknown): string =>
   typeof value === "string" || typeof value === "number" || typeof value === "bigint"
     ? String(value)
     : "";
+
+/** Names stay well inside the row's 4 KB of metadata. */
+const ONLINE_EVALUATION_NAME_MAX_CHARS = 200;
+
+/** The row's label and metadata: an online evaluation's call says which one, beside the rest. */
+function onlineEvaluationEcho({
+  metadata,
+  onlineEvaluation,
+}: {
+  metadata: string;
+  onlineEvaluation: OnlineEvaluationSpendReference | undefined;
+}): { labels: string[]; metadata: string } {
+  if (!onlineEvaluation) return { labels: [], metadata };
+  const own = metadata ? (JSON.parse(metadata) as Record<string, unknown>) : {};
+  return {
+    labels: [ONLINE_EVALUATION_SPEND_LABEL],
+    metadata: JSON.stringify({
+      ...own,
+      online_evaluation_id: onlineEvaluation.id,
+      online_evaluation_name: onlineEvaluation.name.slice(0, ONLINE_EVALUATION_NAME_MAX_CHARS),
+      ...(onlineEvaluation.backfillId
+        ? { online_evaluation_backfill_id: onlineEvaluation.backfillId }
+        : {}),
+    }),
+  };
+}
 
 /**
  * The spine's confirmed-outcome shape for a self-priced outcome: no admission
@@ -23,7 +53,12 @@ export function pricedSpendCommandData(input: GatewayPricedSpend): Record<string
     tenantId: input.projectId,
     model: input.model,
     model_provider_id: "",
-    usage: { ...EMPTY_SPEND_USAGE, input_tokens: input.inputTokens },
+    usage: {
+      ...EMPTY_SPEND_USAGE,
+      input_tokens: input.inputTokens,
+      output_tokens: input.outputTokens ?? 0,
+      input_chars: input.inputChars ?? 0,
+    },
     rate_version: input.rateVersion,
     duration_ms: 0,
     organization_id: input.organizationId,
@@ -31,12 +66,56 @@ export function pricedSpendCommandData(input: GatewayPricedSpend): Record<string
     end_user_id: "",
     trace_id: "",
     request_type: input.requestType,
-    labels: [],
-    metadata: input.metadata ?? "",
+    ...onlineEvaluationEcho({
+      metadata: input.metadata ?? "",
+      onlineEvaluation: input.onlineEvaluation,
+    }),
     admitted_at: 0,
     cost_nano_usd: input.costNanoUsd,
-    principal_user_id: "",
+    principal_user_id: input.principalUserId ?? "",
     team_id: input.teamId,
+  };
+}
+
+/**
+ * The spine's confirmed-outcome shape for a call LangWatch made with stored provider
+ * credentials: no admission and no virtual key, the provider row it ran on, and the price the
+ * registry rated its quantities at. The organization is set, so the debit writer charges it.
+ */
+export function providerUsageCommandData({
+  input,
+  usage,
+  rated,
+  organizationId,
+  teamId,
+  modelProviderId,
+}: {
+  input: GatewayProviderUsage;
+  usage: SpendUsage;
+  rated: { costNanoUsd: number; rateVersion: string };
+  organizationId: string;
+  teamId: string;
+  modelProviderId: string;
+}): Record<string, unknown> {
+  return {
+    gateway_request_id: input.requestId,
+    occurred_at: input.occurredAt,
+    tenantId: input.projectId,
+    model: input.model,
+    model_provider_id: modelProviderId,
+    usage,
+    rate_version: rated.rateVersion,
+    duration_ms: Math.max(0, Math.round(input.durationMs ?? 0)),
+    organization_id: organizationId,
+    virtual_key_id: "",
+    end_user_id: "",
+    trace_id: "",
+    request_type: input.requestType,
+    ...onlineEvaluationEcho({ metadata: "", onlineEvaluation: input.onlineEvaluation }),
+    admitted_at: 0,
+    cost_nano_usd: rated.costNanoUsd,
+    principal_user_id: "",
+    team_id: teamId,
   };
 }
 

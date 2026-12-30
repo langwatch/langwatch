@@ -10,7 +10,7 @@ dependencies = [
   "fastapi>=0.111.1,<1",
   # Pinned to match the rest of the langevals workspace (>=1.79.0 across
   # langevals-core, ragas and langevals).
-  "litellm>=1.79.0",
+  "litellm>=1.112.2", # security: GHSA-mr5r-2ffj-28wp, fixed in 1.112.2
   "numpy>=1.26.4,<3",
   "scikit-learn>=1.5.2,<2",
   "scipy>=1.14.1,<2",

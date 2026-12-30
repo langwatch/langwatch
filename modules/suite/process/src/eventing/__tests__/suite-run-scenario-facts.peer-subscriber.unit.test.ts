@@ -13,10 +13,11 @@ const LANES = {
   started: "suite_run_processing.scenarioRunStarted",
   finished: "suite_run_processing.scenarioRunFinished",
   evaluated: "suite_run_processing.scenarioRunEvaluated",
+  hooksRecorded: "suite_run_processing.scenarioRunHooksRecorded",
 } as const;
 
 interface Sent {
-  kind: "started" | "completed" | "regraded";
+  kind: "started" | "completed" | "regraded" | "tornDown";
   data: Record<string, unknown>;
 }
 
@@ -29,10 +30,12 @@ function lanes(): { sent: Sent[]; lane: (name: keyof typeof LANES) => EventSubsc
     recordSuiteRunItemStarted: record("started"),
     completeSuiteRunItem: record("completed"),
     regradeSuiteRunItem: record("regraded"),
+    recordSuiteRunItemTeardown: record("tornDown"),
   });
   const pipeline = buildSuiteRunProcessingPipeline({
     suiteRunStateFoldStore: createApiFixture(),
     scenarioRunFacts: SuiteRunScenarioFactsService.create(runItems),
+    maxParallel: { queueRun: async () => {}, closeRun: async () => {} },
   });
   const registered = new Map<string, EventSubscriberDefinition>();
   const registry = createApiFixture<
@@ -202,6 +205,37 @@ describe("suite's peer subscribers on scenario's run facts", () => {
             verdict: "failure",
             idempotencyKey: "evt-regrade",
           }),
+        },
+      ]);
+    });
+  });
+
+  describe("when a run of a suite set reports its hooks", () => {
+    /** @scenario "A run holds its slot until its teardown reported" */
+    it("records a teardown that failed, and nothing for a run that declared none", async () => {
+      const { sent, lane } = lanes();
+      const ok = { status: "ok", durationMs: 10 };
+      const failed = { status: "failed", durationMs: 10, error: "order already gone" };
+
+      await lane("hooksRecorded").handle(
+        fact({
+          type: SIMULATION_RUN_EVENT_TYPES.HOOKS_RECORDED,
+          data: { ...identity, scenarioSetId: SUITE_SET, hooks: { setup: ok, teardown: failed } },
+        }),
+        context,
+      );
+      await lane("hooksRecorded").handle(
+        fact({
+          type: SIMULATION_RUN_EVENT_TYPES.HOOKS_RECORDED,
+          data: { ...identity, scenarioSetId: SUITE_SET, hooks: { setup: ok } },
+        }),
+        context,
+      );
+
+      expect(sent).toEqual([
+        {
+          kind: "tornDown",
+          data: { tenantId: "project-1", ...identity, occurredAt: 1_700_000_000_000 },
         },
       ]);
     });

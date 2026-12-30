@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import {
   browserSessionInventoryEntrySchema,
   browserSessionSchema,
@@ -5,6 +6,7 @@ import {
   verifiedBrowserSessionSchema,
   type BrowserSession,
   type BrowserSessionResolution,
+  type BrowserSessionsEnding,
   type BrowserSessionInventoryEntry,
   type SessionImpersonation,
   type SessionImpersonationState,
@@ -19,7 +21,7 @@ import {
   type SignedInWith,
 } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
-import { toDate, type Instant } from "@langwatch/time";
+import { Temporal, toDate, type Instant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { AuthSessionCacheRepository } from "../repositories/auth-session-cache.repository.ts";
@@ -52,6 +54,8 @@ interface BrowserSessionDeps {
   /** Re-asks the operator's platform grant on every impersonated read, so a revoked one lapses.
    *  shortcut: optional until auth.app.ts passes `dependencies.authz`; then make it required. */
   operators?: Pick<AuthzApi, "can">;
+  /** Ends the docs session keys a session minted before the session itself ends (ADR-185). */
+  docsKeys: Pick<ApiKeyApi, "revokeDocsSessionKeys">;
   now(): Instant;
 }
 
@@ -80,6 +84,10 @@ export class BrowserSessionService {
     return this.deps.sessions.countSignedInUsersAmong(input);
   }
 
+  findSessionUsersSince(input: { userIds: readonly string[]; since: number }): Promise<string[]> {
+    return this.deps.sessions.findSessionUsersSince(input);
+  }
+
   /** `fresh` re-reads the person: the browser's session poll follows the user's own save. */
   async resolveBrowserSession(input: {
     verified: VerifiedBrowserSession;
@@ -99,6 +107,8 @@ export class BrowserSessionService {
       userId: verified.user.id,
       fresh: input.fresh ?? false,
     });
+    // The one session check (ADR-210): a deactivated person holds no session, whatever row is left.
+    if (user?.deactivatedAt) return { kind: "anonymous" };
     // Name and photo come from the stored person: Better Auth's cached copy of
     // the user is written at sign-in and never told when the user module saves.
     const session = browserSessionSchema.parse({
@@ -114,6 +124,7 @@ export class BrowserSessionService {
         pendingSsoSetup: verified.user.pendingSsoSetup ?? false,
       },
       expires: verified.session.expiresAt.toISOString(),
+      startedAt: toDate(stored.createdAt).toISOString(),
       sessionId: verified.session.id,
     });
 
@@ -121,8 +132,9 @@ export class BrowserSessionService {
   }
 
   /**
-   * The stored person behind a session, remembered briefly: a page load asks once per request,
-   * and none of it decides access. Revocation stays with the session row, read every time.
+   * The stored person behind a session, remembered briefly: a page load asks once per request.
+   * Revocation stays with the session row, read every time; a deactivation that left a row
+   * behind is refused once this read sees it, within SESSION_PERSON_TTL_MS.
    */
   private person({ userId, fresh }: { userId: string; fresh: boolean }): Promise<SessionPerson> {
     const nowMs = this.deps.now().epochMilliseconds;
@@ -343,9 +355,13 @@ export class BrowserSessionService {
     const records = await this.deps.sessions.findForUser({ userId });
     if (!records.some((record) => record.id === sessionId)) return { ended: 0 };
 
+    const [docsKeys] = await Promise.allSettled([
+      this.#endDocsKeys({ userId, sessionIds: [sessionId] }),
+    ]);
     const tokens = await this.#cachedSessions.tokensToClear({ userId });
     const ended = await this.deps.sessions.deleteById({ id: sessionId });
     await this.#cachedSessions.clearCachedSessions({ userId, tokens });
+    if (docsKeys.status === "rejected") throw docsKeys.reason;
     logger.info({ ended, sessionId, userId }, "Ended one of a person's own browser sessions");
 
     return { ended };
@@ -366,22 +382,52 @@ export class BrowserSessionService {
     const minted = records.filter((record) => record.identifierId === identifierId);
     if (minted.length === 0) return { ended: 0 };
 
+    const [docsKeys] = await Promise.allSettled([
+      this.#endDocsKeys({ userId, sessionIds: minted.map((record) => record.id) }),
+    ]);
     const tokens = await this.#cachedSessions.tokensToClear({ userId });
     let ended = 0;
     for (const record of minted) {
       ended += await this.deps.sessions.deleteById({ id: record.id });
     }
     await this.#cachedSessions.clearCachedSessions({ userId, tokens });
+    if (docsKeys.status === "rejected") throw docsKeys.reason;
     logger.info({ ended, identifierId, userId }, "Ended the sessions one sign-in method minted");
 
     return { ended };
   }
 
-  /** Rows first, then the cache (Better Auth's own order), so no refresh re-caches a dead row. */
-  async revokeAllBrowserSessions({ userId }: { userId: string }): Promise<void> {
+  /**
+   * Rows first, then the cache (Better Auth's own order), so no refresh re-caches a dead row. A
+   * cached copy left behind is thrown, so a deactivation or a disabled membership runs it again.
+   */
+  async revokeAllBrowserSessions({
+    userId,
+    exceptSessionId,
+    createdUntil,
+  }: BrowserSessionsEnding): Promise<void> {
+    const records = await this.deps.sessions.findForUser({ userId });
+    const excepted = exceptSessionId
+      ? await this.deps.sessions.findById({ id: exceptSessionId })
+      : undefined;
+    // Kept only when it is this person's own session; any other id keeps nothing.
+    const kept = excepted?.userId === userId ? excepted : undefined;
+    const ending = records.filter(
+      ({ id, createdAt }) =>
+        id !== kept?.id && !(createdUntil && Temporal.Instant.compare(createdAt, createdUntil) > 0),
+    );
+    const sessionIds = ending.map(({ id }) => id);
+    const [docsKeys] = await Promise.allSettled([this.#endDocsKeys({ userId, sessionIds })]);
     const tokens = await this.#cachedSessions.tokensToClear({ userId });
-    const deleted = await this.deps.sessions.deleteAllForUser({ userId });
-    await this.#cachedSessions.clearCachedSessions({ userId, tokens });
+    const deleted = kept
+      ? await this.deps.sessions.deleteOthersForUser({ userId, keepSessionId: kept.id })
+      : await this.deps.sessions.deleteAllForUser({ userId, createdUntil });
+    const [cache] = await Promise.allSettled([
+      this.#cachedSessions.dropCachedSessions({ userId, tokens, keepToken: kept?.sessionToken }),
+    ]);
+    for (const outcome of [docsKeys, cache]) {
+      if (outcome.status === "rejected") throw outcome.reason;
+    }
     logger.info({ deleted, userId }, "Revoked all browser sessions for user");
   }
 
@@ -393,12 +439,15 @@ export class BrowserSessionService {
     }
 
     const userId = session.userId;
+    const [docsKeys] = await Promise.allSettled([
+      this.#endDocsKeys({ userId, sessionIds: [sessionId] }),
+    ]);
     const tokens = await this.#cachedSessions.tokensToClear({ userId });
     const [deletion] = await Promise.allSettled([this.deps.sessions.deleteById({ id: sessionId })]);
     const [cache] = await Promise.allSettled([
       this.#cachedSessions.dropCachedSessions({ userId, tokens }),
     ]);
-    for (const outcome of [deletion, cache]) {
+    for (const outcome of [docsKeys, deletion, cache]) {
       if (outcome.status === "rejected") throw outcome.reason;
     }
     logger.info({ sessionId, userId }, "Revoked browser session");
@@ -412,6 +461,13 @@ export class BrowserSessionService {
     keepSessionId: string;
   }): Promise<void> {
     const keep = await this.deps.sessions.findById({ id: keepSessionId });
+    const others = await this.deps.sessions.findForUser({ userId });
+    const [docsKeys] = await Promise.allSettled([
+      this.#endDocsKeys({
+        userId,
+        sessionIds: others.map((record) => record.id).filter((id) => id !== keepSessionId),
+      }),
+    ]);
     const tokens = await this.#cachedSessions.tokensToClear({ userId });
     const deleted = await this.deps.sessions.deleteOthersForUser({ userId, keepSessionId });
     await this.#cachedSessions.clearCachedSessions({
@@ -419,7 +475,21 @@ export class BrowserSessionService {
       tokens,
       keepToken: keep?.sessionToken,
     });
+    if (docsKeys.status === "rejected") throw docsKeys.reason;
     logger.info({ deleted, keepSessionId, userId }, "Revoked other browser sessions for user");
+  }
+
+  /* Before the rows go: a docs key outliving its session is the leak (ADR-185). A failure here is
+     thrown only after the rows are deleted, so a broken api-key never keeps a session alive. */
+  async #endDocsKeys({
+    userId,
+    sessionIds,
+  }: {
+    userId: string;
+    sessionIds: readonly string[];
+  }): Promise<void> {
+    if (sessionIds.length === 0) return;
+    await this.deps.docsKeys.revokeDocsSessionKeys({ userId, browserSessionIds: [...sessionIds] });
   }
 }
 

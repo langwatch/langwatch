@@ -28,7 +28,16 @@ import {
   CreateTeamDrawerToken,
   EditProjectDrawerToken,
 } from "@langwatch/organization-client";
-import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Users, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Pencil,
+  Plus,
+  RotateCcw,
+  UserRound,
+  Users,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { RouterOutputs } from "../../../behavior/organization-api.ts";
@@ -50,6 +59,7 @@ import {
 } from "../../../model/member-role-constraints.ts";
 import { useOrganizationHost } from "../../../model/organization-host.ts";
 import { OrganizationUserRole } from "../../../model/prisma-types.ts";
+import { personalWorkspacesLine } from "../../../model/shared-teams.ts";
 import { DepartmentPicker } from "../../../ui/sections/department-picker.tsx";
 import { MemberAvatar } from "../member-avatar.tsx";
 
@@ -1074,6 +1084,11 @@ export default function TeamsScreen() {
     { organizationId: organization?.id ?? "" },
     { enabled: !!organization },
   );
+  const counts = api.organization.getDirectoryCounts.useQuery(
+    { organizationId: organization?.id ?? "" },
+    { enabled: !!organization && host.hasOrganizationPermission("organization:manage") },
+  );
+  const personalLine = personalWorkspacesLine(counts.data?.personalWorkspaces ?? 0);
 
   const canManage = host.hasPermission("team:manage");
 
@@ -1147,6 +1162,23 @@ export default function TeamsScreen() {
             canManage={canManage}
           />
         ))}
+        {personalLine && (
+          <HStack
+            gap={2}
+            paddingX={4}
+            paddingY={3}
+            borderWidth="1px"
+            borderStyle="dashed"
+            borderColor="border"
+            borderRadius="lg"
+            data-testid="teams-personal-workspaces"
+          >
+            <UserRound size={16} />
+            <Text fontSize="sm" color="fg.muted">
+              {personalLine}
+            </Text>
+          </HStack>
+        )}
       </VStack>
     </VStack>
   );

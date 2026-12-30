@@ -4,8 +4,11 @@
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
+
+import type * as TypewriterModule from "../typewriter.tsx";
 
 const emitMock = vi.fn();
 const onSavedMock = vi.fn();
@@ -36,6 +39,16 @@ vi.mock("../../../../../behavior/lent-edit-model-provider-form.tsx", () => ({
   ),
 }));
 
+// The real typewriter at no delay: the marks still wait for typing to finish, never on the clock.
+vi.mock("../typewriter.tsx", async () => {
+  const actual = await vi.importActual<typeof TypewriterModule>("../typewriter.tsx");
+  return {
+    Typewriter: (props: ComponentProps<typeof actual.Typewriter>) => (
+      <actual.Typewriter {...props} speed={0} startDelay={0} />
+    ),
+  };
+});
+
 import { ProviderScreen } from "../provider-screen.tsx";
 
 function renderScreen(onSkip = vi.fn(), picksCount = 1) {
@@ -63,6 +76,15 @@ describe("ProviderScreen", () => {
   afterEach(() => {
     cleanup();
   });
+
+  /** @scenario "The chat-provider step offers only chat providers" */
+  it("offers only chat providers: no LangWatch mark or panel, and the skip link is there", async () => {
+    renderScreen();
+    const group = await screen.findByRole("group", { name: "AI provider" }, { timeout: 8000 });
+    expect(within(group).queryByRole("button", { name: /langwatch/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("langwatch-models-panel")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip Guided Tour" })).toBeInTheDocument();
+  }, 10000);
 
   it("types the line and announces the screen was viewed", async () => {
     renderScreen();

@@ -94,6 +94,12 @@ describe("the dataset tRPC declaration", () => {
         ["getLimits", "query", "datasets:view"],
         ["createAttachmentUpload", "mutation", "datasets:update"],
         ["retryNormalize", "mutation", "datasets:manage"],
+        ["versions", "query", "datasets:view"],
+        ["saveVersion", "mutation", "datasets:update"],
+        ["versionPage", "query", "datasets:view"],
+        ["compareVersion", "query", "datasets:view"],
+        ["restoreVersion", "mutation", "datasets:manage"],
+        ["runVersions", "query", "datasets:view"],
       ]);
     });
 
@@ -209,6 +215,23 @@ describe("the dataset tRPC declaration", () => {
         page: 1,
         limit: 50,
       });
+    });
+
+    /** @scenario The editor page read forwards column filters */
+    it("forwards column filters to the page read", async () => {
+      const findDatasetPage = vi.fn(async () => null);
+      const handlers = callable(
+        datasetRecordTrpcTransport,
+        completeDatasetApi({ findDatasetPage }),
+      );
+      const columnFilters = [{ column: "label", operator: "is" as const, value: "spam" }];
+
+      await handlers.listPaginated!({
+        ...invocation,
+        input: { projectId: "project-1", datasetId: "d", page: 1, limit: 50, columnFilters },
+      });
+
+      expect(findDatasetPage).toHaveBeenCalledWith(expect.objectContaining({ columnFilters }));
     });
 
     it("preserves a found page's rows, ordering, and count", async () => {

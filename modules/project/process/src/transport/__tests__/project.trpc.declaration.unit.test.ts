@@ -36,9 +36,13 @@ describe("the project tRPC declarations", () => {
       expect(Object.keys(projectTrpc.members).toSorted()).toEqual([
         "aggregateMemberCandidates",
         "archiveById",
+        "closeLegacyKeyNotice",
         "create",
         "getHasFirstMessage",
         "getLegacyKeyStatus",
+        "legacyKeyNotice",
+        "legacyKeys",
+        "personalPrivacy",
         "revokeProjectApiKey",
         "update",
         "updateAggregateRule",
@@ -66,11 +70,15 @@ describe("the project tRPC declarations", () => {
         create: "mutation",
         getHasFirstMessage: "query",
         getLegacyKeyStatus: "query",
+        legacyKeys: "query",
+        legacyKeyNotice: "query",
+        closeLegacyKeyNotice: "mutation",
         revokeProjectApiKey: "mutation",
         update: "mutation",
         archiveById: "mutation",
         updateAggregateRule: "mutation",
         aggregateMemberCandidates: "query",
+        personalPrivacy: "query",
       });
     });
 
@@ -95,6 +103,17 @@ describe("the project tRPC declarations", () => {
         },
         "project.getHasFirstMessage": { kind: "permission", permission: "project:view" },
         "project.getLegacyKeyStatus": { kind: "permission", permission: "project:manage" },
+        // Organisation-wide read, judged per project: rows the caller cannot
+        // manage are dropped.
+        "project.legacyKeys": {
+          kind: "service-authorized",
+          reason: expect.any(String),
+          permissions: ["project:manage"],
+          enforces: { organizationId: expect.any(String) },
+        },
+        // Anyone who views the project may ask; the service answers due to its owner alone.
+        "project.legacyKeyNotice": { kind: "permission", permission: "project:view" },
+        "project.closeLegacyKeyNotice": { kind: "permission", permission: "project:view" },
         "project.revokeProjectApiKey": { kind: "permission", permission: "project:manage" },
         "project.update": { kind: "permission", permission: "project:update" },
         "project.archiveById": { kind: "permission", permission: "project:delete" },
@@ -107,6 +126,7 @@ describe("the project tRPC declarations", () => {
           kind: "permission",
           permission: "organization:manage",
         },
+        "project.personalPrivacy": { kind: "permission", permission: "organization:view" },
       });
     });
   });

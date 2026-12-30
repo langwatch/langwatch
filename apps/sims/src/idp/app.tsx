@@ -15,7 +15,7 @@ export type Route =
 const TENANT_PATH = /^\/t\/(\d+)\/?$/u;
 const AUTHORIZE_PATH = /^\/t\/(\d+)\/oauth\/authorize\/?$/u;
 /** Social providers' endpoints answer JSON; the only page under them is the authorize picker. */
-const SOCIAL_PATH = /^\/t\/(\d+)\/social\/(google|github|gitlab|microsoft)\//u;
+const SOCIAL_PATH = /^\/t\/(\d+)\/social\/(google|github|gitlab|microsoft|claude)\//u;
 /** A SAML request with no login hint lands on the same picker; its links repeat the request. */
 const SAML_SSO_PATH = /^\/t\/(\d+)\/saml\/sso\/?$/u;
 

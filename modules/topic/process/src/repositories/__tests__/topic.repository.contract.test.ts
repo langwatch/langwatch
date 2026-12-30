@@ -4,9 +4,11 @@
  * reachable backend — the memory tier always, Postgres joining as a second
  * row when this package declares that datastore.
  */
-import { InMemoryProcessStore } from "@langwatch/eventing";
+import { createTenantId, InMemoryProcessStore, type StoredProjection } from "@langwatch/eventing";
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import type { ProjectedTopic, TopicModelData } from "../../eventing/topic-model.projection.ts";
 import { MemoryTopicRepositories } from "../memory/memory.topic.repositories.ts";
 import type { TopicRepositories } from "../topic.repositories.ts";
 
@@ -19,6 +21,35 @@ const backends: readonly { name: string; create: () => TopicRepositories }[] = [
 ];
 
 const PROJECT_ID = "project-1";
+
+/** A stored topic model: one topic and its subtopic, folded from a record at `occurredAt`. */
+function foldedModel(occurredAt: number): StoredProjection<TopicModelData> {
+  const topic = (id: string, parentId: string | null, firstRecordedAt: number): ProjectedTopic => ({
+    id,
+    name: `Topic ${id}`,
+    parentId,
+    embeddingsModel: "text-embedding-3-small",
+    centroid: [0.25, -0.5],
+    p95Distance: 0.4,
+    automaticallyGenerated: true,
+    firstRecordedAt,
+    recordedByEventId: "event-1",
+  });
+  return {
+    state: {
+      ProjectId: PROJECT_ID,
+      Topics: [topic("topic-1", null, occurredAt - 5_000), topic("sub-1", "topic-1", occurredAt)],
+      CreatedAt: occurredAt,
+      UpdatedAt: occurredAt,
+      LastEventOccurredAt: occurredAt,
+    },
+    cursor: { acceptedAt: occurredAt + 10, eventId: "event-1" },
+    occurredAt,
+    createdAt: occurredAt,
+    updatedAt: occurredAt,
+    version: "v1",
+  };
+}
 
 describe.each(backends)("given the $name topic backend", ({ create }) => {
   describe("when the clustering ledger is read back", () => {
@@ -74,6 +105,61 @@ describe.each(backends)("given the $name topic backend", ({ create }) => {
       await expect(
         repositories.clustering.findEligibleProjectsPage({ afterId: null, take: 10 }),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe("when the topic model store saves a folded record", () => {
+    it("answers the record's time as the cursor and its topics as the clustering rows", async () => {
+      const repositories = create();
+      const occurredAt = Date.UTC(2026, 8, 15, 9, 0);
+
+      await repositories.topicModel.store(foldedModel(occurredAt), {
+        aggregateId: PROJECT_ID,
+        tenantId: createTenantId(PROJECT_ID),
+      });
+
+      await expect(repositories.clustering.findTopicModelCursor(PROJECT_ID)).resolves.toEqual({
+        id: expect.any(String),
+        occurredAtMs: occurredAt,
+      });
+      await expect(repositories.clustering.findTopicIndexRows(PROJECT_ID)).resolves.toEqual([
+        {
+          id: "topic-1",
+          parentId: null,
+          createdAt: Temporal.Instant.fromEpochMilliseconds(occurredAt - 5_000),
+        },
+        {
+          id: "sub-1",
+          parentId: "topic-1",
+          createdAt: Temporal.Instant.fromEpochMilliseconds(occurredAt),
+        },
+      ]);
+      const row = (id: string, parentId: string | null) => ({
+        id,
+        name: `Topic ${id}`,
+        centroid: [0.25, -0.5],
+        p95Distance: 0.4,
+        parentId,
+      });
+      await expect(repositories.clustering.findModelTopics(PROJECT_ID)).resolves.toEqual([
+        row("topic-1", null),
+      ]);
+      await expect(repositories.clustering.findModelSubtopics(PROJECT_ID)).resolves.toEqual([
+        row("sub-1", "topic-1"),
+      ]);
+    });
+
+    it("moves the cursor to the latest record's time, even an older one", async () => {
+      const repositories = create();
+      const context = { aggregateId: PROJECT_ID, tenantId: createTenantId(PROJECT_ID) };
+
+      await repositories.topicModel.store(foldedModel(Date.UTC(2026, 11, 3)), context);
+      await repositories.topicModel.store(foldedModel(Date.UTC(2026, 8, 15)), context);
+
+      await expect(repositories.clustering.findTopicModelCursor(PROJECT_ID)).resolves.toEqual({
+        id: expect.any(String),
+        occurredAtMs: Date.UTC(2026, 8, 15),
+      });
     });
   });
 

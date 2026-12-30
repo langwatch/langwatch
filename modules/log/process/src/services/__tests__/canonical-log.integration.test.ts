@@ -18,6 +18,7 @@ import {
 } from "../canonical-log.service.ts";
 
 const noRedaction: LogRedaction = {
+  dropLogContent: async () => undefined,
   redactLog: async () => undefined,
 };
 
@@ -114,6 +115,49 @@ describe("canonical log preparation", () => {
     });
   });
 
+  /** @scenario "A log record that names the event in the older event.name attribute is read the same" */
+  it.each([{}, { eventName: "" }])(
+    "names the record from its event.name attribute when its own name is %j",
+    async (name) => {
+      const { accepted } = await prepare([
+        {
+          ...name,
+          attributes: [{ key: "event.name", value: { stringValue: "gen_ai.evaluation.result" } }],
+        },
+      ]);
+
+      expect(accepted[0]!.record.eventName).toBe("gen_ai.evaluation.result");
+    },
+  );
+
+  /** @scenario "A result reported again in its request says so" */
+  it("marks a result only when a later one names the same evaluation", async () => {
+    const result = (attributes: Record<string, string>) => ({
+      traceId: "a".repeat(32),
+      eventName: "gen_ai.evaluation.result",
+      attributes: Object.entries({ "gen_ai.evaluation.name": "tone", ...attributes }).map(
+        ([key, stringValue]) => ({ key, value: { stringValue } }),
+      ),
+    });
+    const first = result({ "langwatch.evaluation.id": "eval-1" });
+
+    const { accepted } = await prepare([
+      first,
+      result({ "langwatch.evaluation.id": "eval-2" }),
+      result({}),
+      { ...first, eventName: "another.event" },
+      first,
+      result({}),
+      { ...first, traceId: "" },
+      result({ "langwatch.evaluation.id": "eval-1", "gen_ai.evaluation.name": "" }),
+    ]);
+
+    expect(accepted.map(({ record }) => record.isReportedAgainInRequest ?? false)).toEqual([
+      true,
+      ...Array.from({ length: 7 }, () => false),
+    ]);
+  });
+
   /** @scenario "A protobuf log export is canonicalised like its JSON twin" */
   it("accepts a protobuf-decoded export, whose messages are class instances", async () => {
     const wire = request([
@@ -170,6 +214,7 @@ describe("canonical log preparation", () => {
         acceptedAt: 1_700_000_000_000,
       },
       {
+        dropLogContent: async () => undefined,
         redactLog: async (log) => {
           for (const key of Object.keys(log.attributes)) {
             log.attributes[key] = "[REDACTED]";
@@ -204,6 +249,7 @@ describe("canonical log preparation", () => {
         acceptedAt: 1_700_000_000_000,
       },
       {
+        dropLogContent: async () => undefined,
         redactLog: async (log) => {
           seen = log.attributeNames;
         },

@@ -48,6 +48,8 @@ const browserSessionSchemaDefinition = z
       impersonator: browserSessionActorSchema.optional(),
     }),
     expires: z.string().datetime(),
+    /** When the sign-in that minted this session happened; absent where none was read. */
+    startedAt: z.iso.datetime().optional(),
     sessionId: z.string().min(1),
   })
   .strict();
@@ -75,6 +77,9 @@ export type SessionImpersonation = Readonly<{
   reason: string | null;
   expiresAt: Instant;
 }>;
+
+/** How long an operator's borrowed access lasts from the moment it starts. */
+export const IMPERSONATION_WINDOW_MS = 60 * 60 * 1_000;
 
 /** Whether a session acts as its own user or carries a live impersonation. */
 export type SessionImpersonationState =

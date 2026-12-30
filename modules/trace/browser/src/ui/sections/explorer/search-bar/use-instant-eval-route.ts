@@ -12,13 +12,16 @@ import {
   type ExplorerInstantEvalOptInAccess,
   combineQueries,
   instantEvalChipText,
+  instantEvalChipsOf,
   instantEvalRunKey,
+  queryWithInstantEvalChipRetargeted,
   queryWithoutInstantEvalChips,
 } from "@langwatch/trace-contract";
 import { type RefObject, useCallback, useRef, useState } from "react";
 
 import { useFilterStore, useViewStore } from "../../../../behavior/explorer.store.ts";
 import { api } from "../../../../behavior/trace-api.ts";
+import { unmarkNewlyTyped } from "../../../../features/instant-eval/behavior/instant-eval-run.store.ts";
 import type { InstantEvalRoutePayload } from "../../../../model/instant-eval-route.ts";
 import { explainAnyError } from "../../errors/index.ts";
 import type { InstantEvalConfirmation } from "../instant-eval-confirm-dialog.tsx";
@@ -70,6 +73,10 @@ interface InstantEvalRouteState {
   /** Throws the organization's switch, then routes the held submit. */
   enableInstantEvals: () => void;
   isEnabling: boolean;
+  /** Saves a decision model as the project's Instant Evals default, then routes the held submit. */
+  pickDecisionModel: (model: string) => void;
+  /** The model being saved, or null. */
+  pickingDecisionModel: string | null;
   isEstimating: boolean;
   isStarting: boolean;
 }
@@ -78,6 +85,8 @@ interface InstantEvalRouteState {
 interface PendingRoute {
   payload: InstantEvalRoutePayload;
   key: string;
+  /** The maximum the estimate showed, which the run is held to; absent where it showed none. */
+  confirmedMaxPriceUsd?: number;
 }
 
 /**
@@ -118,8 +127,38 @@ function routeRunKey({
   });
 }
 
+/**
+ * The typed text, its chip re-spelled for the run's target when a lens switch
+ * since Enter would read it as another one; undefined when no chip reads so.
+ */
+function typedQueryForLens({
+  payload,
+  lensId,
+}: {
+  payload: InstantEvalRoutePayload;
+  lensId: string | undefined;
+}): string | undefined {
+  const { typedQuery, target } = payload;
+  if (typedQuery === undefined) return undefined;
+  const question = payload.question.instructions;
+  const wanted = question.replace(/\s+/g, " ").trim();
+  const readsAsTarget = (queryText: string) =>
+    instantEvalChipsOf({ queryText, lensId }).some(
+      (chip) => chip.target === target && chip.question.replace(/\s+/g, " ").trim() === wanted,
+    );
+  if (readsAsTarget(typedQuery)) return typedQuery;
+  const respelled = queryWithInstantEvalChipRetargeted({
+    queryText: typedQuery,
+    question,
+    target,
+    lensId,
+  });
+  return readsAsTarget(respelled) ? respelled : undefined;
+}
+
 /** The bar's query with the route's eval chip in it: what a refusal leaves for the reader. */
 function pendingChipQuery(payload: InstantEvalRoutePayload): string {
+  if (payload.typedQuery !== undefined) return payload.typedQuery;
   return combineQueries({
     base: payload.otherQuery,
     addition: instantEvalChipText({
@@ -128,6 +167,17 @@ function pendingChipQuery(payload: InstantEvalRoutePayload): string {
       lensId: useViewStore.getState().activeLensId,
     }),
   });
+}
+
+/** The maximum an estimate showed, as the start sends it; nothing for a typical price. */
+function confirmedMaximumOf({
+  isPriceMaximum,
+  priceUsd,
+}: Pick<ExplorerInstantEvalEstimate, "isPriceMaximum" | "priceUsd">): Pick<
+  PendingRoute,
+  "confirmedMaxPriceUsd"
+> {
+  return isPriceMaximum ? { confirmedMaxPriceUsd: priceUsd } : {};
 }
 
 /** What the dialog shows when the estimate is at or over the auto-run line. */
@@ -140,6 +190,7 @@ function confirmationOf({
     rows: number;
     isRowsCapped: boolean;
     priceUsd: number;
+    isPriceMaximum?: boolean;
     freeBudgetRemainingUsd?: number;
   };
 }): InstantEvalConfirmation {
@@ -149,6 +200,7 @@ function confirmationOf({
     rows: estimate.rows,
     isRowsCapped: estimate.isRowsCapped,
     priceUsd: estimate.priceUsd,
+    ...(estimate.isPriceMaximum ? { isPriceMaximum: true } : {}),
     ...(estimate.freeBudgetRemainingUsd === undefined
       ? {}
       : { freeBudgetRemainingUsd: estimate.freeBudgetRemainingUsd }),
@@ -189,7 +241,13 @@ function useInstantEvalOutcome(): {
     pendingRef.current = null;
     setConfirmation(null);
     setRefusal(null);
-    if (pending) applyQueryText(pending.payload.fallbackQuery);
+    if (!pending) return;
+    // Declined or closed, as Skip: a mark this submit made goes, one made earlier stays.
+    unmarkNewlyTyped({
+      projectId: useFilterStore.getState().projectId ?? "",
+      questions: pending.payload.newlyTypedQuestions,
+    });
+    applyQueryText(pending.payload.fallbackQuery);
   }, [applyQueryText]);
 
   const refuse = useCallback(
@@ -250,15 +308,17 @@ function useInstantEvalStarter({
     ({ payload, key, runId }: PendingRoute & { runId: string }) => {
       const lensId = useViewStore.getState().activeLensId;
       registerEvalRun({ key, runId });
+      // A chip typed by hand goes back as typed, so a `NOT` in front of it stays.
       applyQueryText(
-        combineQueries({
-          base: payload.otherQuery,
-          addition: instantEvalChipText({
-            question: payload.question.instructions,
-            target: payload.target,
-            lensId,
+        typedQueryForLens({ payload, lensId }) ??
+          combineQueries({
+            base: payload.otherQuery,
+            addition: instantEvalChipText({
+              question: payload.question.instructions,
+              target: payload.target,
+              lensId,
+            }),
           }),
-        }),
       );
       if (!payload.modelTrouble) return;
       // Against the text the store settled on: the strip shows while the bar holds it.
@@ -274,24 +334,65 @@ function useInstantEvalStarter({
   );
 
   const startRun = useCallback(
-    ({ payload, key, seq }: PendingRoute & { seq: number }) => {
-      start.mutate(runInput(payload), {
-        onSuccess: (run) => {
-          if (seq !== seqRef.current) return;
-          pendingRef.current = null;
-          setConfirmation(null);
-          applyChip({ payload, key, runId: run.id });
+    ({ payload, key, seq, confirmedMaxPriceUsd }: PendingRoute & { seq: number }) => {
+      const confirmed = confirmedMaxPriceUsd === undefined ? {} : { confirmedMaxPriceUsd };
+      start.mutate(
+        { ...runInput(payload), ...confirmed },
+        {
+          onSuccess: (run) => {
+            if (seq !== seqRef.current) return;
+            pendingRef.current = null;
+            setConfirmation(null);
+            applyChip({ payload, key, runId: run.id });
+          },
+          onError: (error) => {
+            if (seq !== seqRef.current) return;
+            refuse({ error });
+          },
         },
-        onError: (error) => {
-          if (seq !== seqRef.current) return;
-          refuse({ error });
-        },
-      });
+      );
     },
     [applyChip, pendingRef, refuse, seqRef, setConfirmation, start],
   );
 
   return { isStarting: start.isPending, applyChip, startRun };
+}
+
+/** A switch or a pick landed: drop the popover and route the held submit, unless dismissed. */
+function resumeHeld({
+  seq,
+  seqRef,
+  held,
+  heldRef,
+  setRefusal,
+  route,
+}: {
+  seq: number;
+  seqRef: RefObject<number>;
+  held: InstantEvalRoutePayload;
+  heldRef: RefObject<InstantEvalRoutePayload | null>;
+  setRefusal: (refusal: InstantEvalRefusal | null) => void;
+  route: (args: { payload: InstantEvalRoutePayload; seq: number }) => void;
+}): void {
+  if (seq !== seqRef.current) return;
+  heldRef.current = null;
+  setRefusal(null);
+  route({ payload: held, seq });
+}
+
+/** A refused switch or pick is a warning and the popover stays, unless dismissed since. */
+function warnIfCurrent({
+  seq,
+  seqRef,
+  error,
+}: {
+  seq: number;
+  seqRef: RefObject<number>;
+  error: unknown;
+}): void {
+  if (seq !== seqRef.current) return;
+  const { title, description } = explainAnyError(error);
+  toaster.create({ title, ...(description ? { description } : {}), type: "warning" });
 }
 
 /**
@@ -310,21 +411,44 @@ function useInstantEvalSwitch({
   route: (args: { payload: InstantEvalRoutePayload; seq: number }) => void;
   outcome: Pick<
     ReturnType<typeof useInstantEvalOutcome>,
-    "setRefusal" | "pendingRef" | "refusedRef"
+    "refusal" | "setRefusal" | "pendingRef" | "refusedRef"
   >;
 }): {
   enableInstantEvals: () => void;
+  pickDecisionModel: (model: string) => void;
+  pickingDecisionModel: string | null;
   dismissRefusal: () => void;
   skipRefusal: () => InstantEvalRoutePayload | null;
   isEnabling: boolean;
 } {
   const enable = api.instantEval.enable.useMutation();
+  const assign = api.modelProvider.setRoleAssignmentForScope.useMutation();
   const utils = api.useUtils();
-  const { setRefusal, pendingRef, refusedRef } = outcome;
+  const { refusal, setRefusal, pendingRef, refusedRef } = outcome;
 
+  const pickDecisionModel = useCallback(
+    (model: string) => {
+      const held = heldRef.current;
+      if (!held || refusal?.kind !== "unreleased") return;
+      const seq = ++seqRef.current;
+      assign.mutate(
+        { scopeType: "PROJECT", scopeId: held.projectId, role: "INSTANT_EVALS", model },
+        {
+          onSuccess: () => {
+            void utils.instantEval.access.invalidate();
+            resumeHeld({ seq, seqRef, held, heldRef, setRefusal, route });
+          },
+          onError: (error) => warnIfCurrent({ seq, seqRef, error }),
+        },
+      );
+    },
+    [assign, heldRef, refusal, route, seqRef, setRefusal, utils],
+  );
+
+  // The switch answers the opt-in popover only; the picker answers the unreleased one.
   const enableInstantEvals = useCallback(() => {
     const held = heldRef.current;
-    if (!held) return;
+    if (!held || refusal?.kind !== "opt_in") return;
     const seq = ++seqRef.current;
     enable.mutate(
       { projectId: held.projectId },
@@ -332,19 +456,21 @@ function useInstantEvalSwitch({
         onSuccess: (access) => {
           utils.instantEval.access.setData({ projectId: held.projectId }, access);
           void utils.instantEval.access.invalidate();
-          if (seq !== seqRef.current) return;
-          heldRef.current = null;
-          setRefusal(null);
-          route({ payload: held, seq });
+          resumeHeld({ seq, seqRef, held, heldRef, setRefusal, route });
         },
         onError: (error) => {
+          // The cached offer may be stale (the hosted switch went off since the page loaded).
+          void utils.instantEval.access.invalidate();
+          warnIfCurrent({ seq, seqRef, error });
           if (seq !== seqRef.current) return;
-          const { title, description } = explainAnyError(error);
-          toaster.create({ title, ...(description ? { description } : {}), type: "warning" });
+          // No switch is offered any more: the popover asks for an own decision model instead.
+          if (readHandledError(error)?.code === "instant_eval_opt_in_not_offered") {
+            setRefusal({ kind: "unreleased" });
+          }
         },
       },
     );
-  }, [enable, heldRef, route, seqRef, setRefusal, utils]);
+  }, [enable, heldRef, refusal, route, seqRef, setRefusal, utils]);
 
   const skipRefusal = useCallback(() => {
     seqRef.current += 1;
@@ -356,11 +482,23 @@ function useInstantEvalSwitch({
     return refused;
   }, [heldRef, pendingRef, refusedRef, seqRef, setRefusal]);
 
+  // Closed, as Skip or a decline: a mark this submit made goes, one made earlier stays.
   const dismissRefusal = useCallback(() => {
-    skipRefusal();
+    const refused = skipRefusal();
+    unmarkNewlyTyped({
+      projectId: useFilterStore.getState().projectId ?? "",
+      questions: refused?.newlyTypedQuestions,
+    });
   }, [skipRefusal]);
 
-  return { enableInstantEvals, dismissRefusal, skipRefusal, isEnabling: enable.isPending };
+  return {
+    enableInstantEvals,
+    pickDecisionModel,
+    pickingDecisionModel: assign.isPending ? (assign.variables?.model ?? null) : null,
+    dismissRefusal,
+    skipRefusal,
+    isEnabling: enable.isPending,
+  };
 }
 
 /** The refusal an organization without Instant Evals meets; a self-hosted install, its reason. */
@@ -375,7 +513,7 @@ function unreleasedRefusalOf(
 
 /**
  * Refused before any estimate goes out; with nothing pending, closing only closes. Only the switch
- * has a submit to run afterwards, so only it holds the payload.
+ * and the decision model picker have a submit to run afterwards, so only they hold the payload.
  */
 function refuseUnreleased({
   payload,
@@ -394,7 +532,8 @@ function refuseUnreleased({
   outcome.pendingRef.current = null;
   outcome.setConfirmation(null);
   const refusal = unreleasedRefusalOf(optInOffer);
-  heldRef.current = refusal.kind === "opt_in" ? payload : null;
+  const resumes = refusal.kind === "opt_in" || refusal.kind === "unreleased";
+  heldRef.current = resumes ? payload : null;
   outcome.holdRefused(payload);
   outcome.setRefusal(refusal);
 }
@@ -420,8 +559,12 @@ export function useInstantEvalRoute({
   }, [pendingRef, startRun]);
 
   const { refusedRef } = outcome;
+  // A later Enter drops this submit's marks; a resubmit marks them again.
   const abandonPendingRun = useCallback(() => {
     seqRef.current += 1;
+    const projectId = useFilterStore.getState().projectId ?? "";
+    unmarkNewlyTyped({ projectId, questions: pendingRef.current?.payload.newlyTypedQuestions });
+    unmarkNewlyTyped({ projectId, questions: refusedRef.current?.newlyTypedQuestions });
     pendingRef.current = null;
     refusedRef.current = null;
     setConfirmation(null);
@@ -437,13 +580,15 @@ export function useInstantEvalRoute({
       estimate: result,
     }: PendingRoute & { seq: number; estimate: ExplorerInstantEvalEstimate }) => {
       if (seq !== seqRef.current) return;
+      const pending: PendingRoute = { payload, key, ...confirmedMaximumOf(result) };
+      pendingRef.current = pending;
       if (result.priceUsd < INSTANT_EVAL_AUTO_RUN_USD) {
-        startRun({ payload, key, seq });
+        startRun({ ...pending, seq });
         return;
       }
       setConfirmation(confirmationOf({ payload, estimate: result }));
     },
-    [setConfirmation, startRun],
+    [pendingRef, setConfirmation, startRun],
   );
 
   const askForEstimate = useCallback(
@@ -501,7 +646,14 @@ export function useInstantEvalRoute({
     ],
   );
 
-  const { enableInstantEvals, dismissRefusal, skipRefusal, isEnabling } = useInstantEvalSwitch({
+  const {
+    enableInstantEvals,
+    pickDecisionModel,
+    pickingDecisionModel,
+    dismissRefusal,
+    skipRefusal,
+    isEnabling,
+  } = useInstantEvalSwitch({
     heldRef,
     seqRef,
     route,
@@ -519,6 +671,8 @@ export function useInstantEvalRoute({
     skipRefusal,
     enableInstantEvals,
     isEnabling,
+    pickDecisionModel,
+    pickingDecisionModel,
     isEstimating: estimate.isPending,
     isStarting,
   };

@@ -34,15 +34,12 @@ const GENERATOR_OUTPUTS: readonly { generator: string; globs: readonly string[] 
       "enterprise/modules/*/process/README.md",
     ],
   },
+  {
+    generator: "platform-api trace-vocabulary-is-current (UPDATE_TRACE_VOCABULARY=1)",
+    globs: ["modules/staff-access/process/src/features/traces/rules/*.generated.json"],
+  },
   { generator: "architecture-enforcer docs", globs: ["dev/docs/lint-rules.md"] },
   { generator: "cmd/herrgen", globs: ["packages/handled-error/src/codes.generated.ts"] },
-  {
-    generator: "langevals generate_evaluators_ts / evaluator generate:evaluators",
-    globs: [
-      "services/langevals/ts-integration/evaluators.generated.ts",
-      "modules/evaluator/contract/src/evaluators.generated.ts",
-    ],
-  },
   {
     generator: "analytics generate:vega-validator",
     globs: ["modules/analytics/contract/src/visualization/vega-lite-schema-validator.generated.*"],
@@ -82,7 +79,11 @@ const GENERATOR_OUTPUTS: readonly { generator: string; globs: readonly string[] 
   },
   {
     generator: "skills/_compiled/generate.sh",
-    globs: ["skills/_compiled/native/**", "services/langyagent/internal/assets/skills/**"],
+    globs: [
+      "skills/_compiled/native/**",
+      "skills/_compiled/cli/**",
+      "services/langyagent/internal/assets/skills/**",
+    ],
   },
 ];
 

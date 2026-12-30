@@ -1,4 +1,8 @@
-import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import {
+  DataPrivacyApi,
+  type StoredContentCount,
+  type StoredContentQuery,
+} from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import {
@@ -6,6 +10,8 @@ import {
   METRIC_DEFAULT_RETENTION_DAYS,
   metricConfig,
   type CanonicalMetricDataPoint,
+  type CumulativeMetricIncrease,
+  type CumulativeMetricIncreasesInput,
   type MetricApi as MetricApiContract,
   type MetricCollectionInput,
   type MetricRequestCollectionResult,
@@ -29,6 +35,7 @@ import { CanonicalMetricService } from "../services/canonical-metric.service.ts"
 import { MetricRequestCollectionService } from "../services/metric-request-collection.service.ts";
 import { MetricService } from "../services/metric.service.ts";
 import { OtlpMetricReceiverService } from "../services/otlp-metric-receiver.service.ts";
+import { StoredMetricContentService } from "../services/stored-metric-content.service.ts";
 
 type MetricDependencies = Readonly<{
   dataPrivacy: typeof DataPrivacyApi;
@@ -52,6 +59,7 @@ export class MetricModule implements MetricApiContract {
   readonly #pipeline: MetricProcessingPipeline;
   readonly #receiver: OtlpMetricReceiverService;
   readonly #collection: MetricRequestCollectionService;
+  readonly #storedContent: StoredMetricContentService;
   #commands: EventingCommands<MetricProcessingPipeline> | undefined;
 
   private constructor(parts: {
@@ -59,11 +67,13 @@ export class MetricModule implements MetricApiContract {
     pipeline: MetricProcessingPipeline;
     receiver: OtlpMetricReceiverService;
     collection: MetricRequestCollectionService;
+    storedContent: StoredMetricContentService;
   }) {
     this.#service = parts.service;
     this.#pipeline = parts.pipeline;
     this.#receiver = parts.receiver;
     this.#collection = parts.collection;
+    this.#storedContent = parts.storedContent;
   }
 
   static create({ dependencies, repositories, config }: MetricSetup): MetricModule {
@@ -77,7 +87,10 @@ export class MetricModule implements MetricApiContract {
           dependencies.retention.getResolvedForProject({ projectId: tenantId }),
       },
     });
-    const service = MetricService.create({ preparation });
+    const service = MetricService.create({
+      preparation,
+      cumulativeIncreases: repositories.cumulativeIncreases,
+    });
     const collection = MetricRequestCollectionService.create({
       traces: dependencies.traces,
       metrics: service,
@@ -88,6 +101,10 @@ export class MetricModule implements MetricApiContract {
       pipeline,
       receiver: OtlpMetricReceiverService.create({ traces: dependencies.traces, collection }),
       collection,
+      storedContent: StoredMetricContentService.create({
+        stored: repositories.storedContent,
+        rules: dependencies.dataPrivacy,
+      }),
     });
     return app;
   }
@@ -111,6 +128,16 @@ export class MetricModule implements MetricApiContract {
 
   collectOtlpMetrics(input: MetricCollectionInput): Promise<MetricRequestCollectionResult> {
     return this.#collection.handleOtlpMetricRequest(input);
+  }
+
+  findCumulativeIncreases(
+    input: CumulativeMetricIncreasesInput,
+  ): Promise<CumulativeMetricIncrease[]> {
+    return this.#service.findCumulativeIncreases(input);
+  }
+
+  countStoredMetricContent(input: StoredContentQuery): Promise<StoredContentCount> {
+    return this.#storedContent.countStoredMetricContent(input);
   }
 
   async recordCanonicalMetricDataPoints(

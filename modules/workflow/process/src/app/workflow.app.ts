@@ -13,9 +13,10 @@ import { AuthzApi } from "@langwatch/authz-contract";
  */
 import { DatasetApi } from "@langwatch/dataset-contract";
 import type { EventingCommands, StaticPipelineDefinition } from "@langwatch/eventing";
+import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
 import { NotFoundError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { ModelProviderApi, type PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import { SecretApi } from "@langwatch/secret-contract";
@@ -38,6 +39,7 @@ import {
   type LLMConfig,
   type PublishWorkflowCommand,
   type RunWorkflowCommand,
+  type FixedProgram,
   type StudioClientEvent,
   type ExecuteSyncRelayEvent,
   type StudioServerEvent,
@@ -61,6 +63,7 @@ import {
   type WorkflowReference,
   type WorkflowRelatedEntities,
   type WorkflowRunAnswer,
+  type WorkflowRunOptions,
   type WorkflowRunOrigin,
   type WorkflowRunPrincipal,
   type WorkflowSourceRow,
@@ -70,12 +73,15 @@ import {
   type WorkflowWithVersion,
   workflowConfig,
   type WorkflowServerConfig,
+  type WorkflowModelCount,
   type WorkflowUsageCount,
   LlmModelNotSetError,
   WorkflowModelProviderUnavailableError,
   WorkflowOptimizationRemovedError,
   WorkflowStudioEventInvalidError,
   workflowStudioRestEventSchema,
+  workflowProjectRunnersInputSchema,
+  type WorkflowProjectRunnersInput,
 } from "@langwatch/workflow-contract";
 
 import { LambdaWorkflowStudioStreamChannel } from "../channels/aws.lambda-workflow-studio-stream.channel.ts";
@@ -88,6 +94,7 @@ import {
   nlpLambdaFleetSecret,
   s3KeySaltSecret,
   type WorkflowChannels,
+  type WorkflowEvaluators,
 } from "../channels/workflow.channels.ts";
 import {
   buildWorkflowAgentArchiveCascadePipeline,
@@ -98,6 +105,10 @@ import {
   type WorkflowLifecyclePipeline,
 } from "../eventing/workflow-lifecycle.pipeline.ts";
 import { buildNlpLambdaCleanupPipeline } from "../eventing/workflow-nlp-lambda-cleanup.pipeline.ts";
+import {
+  buildWorkflowProviderSpendPipeline,
+  type WorkflowProviderSpendPipeline,
+} from "../eventing/workflow-provider-spend.pipeline.ts";
 import type { WorkflowLineageRepository } from "../repositories/workflow-lineage.repository.ts";
 import {
   workflowRepositories,
@@ -114,6 +125,7 @@ import {
 } from "../rules/workflow-studio-event.rules.ts";
 import { NlpLambdaCleanupService } from "../services/nlp-lambda-cleanup.service.ts";
 import { NlpLambdaRuntimeService } from "../services/nlp-lambda-runtime.service.ts";
+import { NlpRunnerConcurrencyService } from "../services/nlp-runner-concurrency.service.ts";
 import { StudioEventPreparerService } from "../services/studio-event-preparer.service.ts";
 import { WorkflowAgentCopyService } from "../services/workflow-agent-copy.service.ts";
 import { WorkflowAgentMappingService } from "../services/workflow-agent-mapping.service.ts";
@@ -122,14 +134,20 @@ import { WorkflowCommitMessageService } from "../services/workflow-commit-messag
 import { WorkflowCopyLineageService } from "../services/workflow-copy-lineage.service.ts";
 import { ContractWorkflowDslMigrationService } from "../services/workflow-dsl-migration.service.ts";
 import { WorkflowEngineAttachmentLimitService } from "../services/workflow-engine-attachment-limit.service.ts";
+import { WorkflowEnginePrivateEndpointsService } from "../services/workflow-engine-private-endpoints.service.ts";
+import { WorkflowEvaluationStopService } from "../services/workflow-evaluation-stop.service.ts";
 import { WorkflowExecuteSyncRelayService } from "../services/workflow-execute-sync-relay.service.ts";
+import { WorkflowFixedProgramService } from "../services/workflow-fixed-program.service.ts";
 import { WorkflowHttpSecretsService } from "../services/workflow-http-secrets.service.ts";
 import { WorkflowLinkedRowsService } from "../services/workflow-linked-rows.service.ts";
 import { WorkflowNlpExecutionService } from "../services/workflow-nlp-execution.service.ts";
 import { WorkflowPermissionService } from "../services/workflow-permission.service.ts";
 import { WorkflowProjectEnvironmentService } from "../services/workflow-project-environment.service.ts";
+import { WorkflowProviderSpendHandOffService } from "../services/workflow-provider-spend-hand-off.service.ts";
+import { WorkflowProviderSpendService } from "../services/workflow-provider-spend.service.ts";
 import { WorkflowPublicationService } from "../services/workflow-publication.service.ts";
 import { WorkflowSignalsService } from "../services/workflow-signals.service.ts";
+import { WorkflowStandaloneService } from "../services/workflow-standalone.service.ts";
 import { WorkflowStudioCopyService } from "../services/workflow-studio-copy.service.ts";
 import { WorkflowStudioDispatchService } from "../services/workflow-studio-dispatch.service.ts";
 import { ModelProviderWorkflowStudioDslService } from "../services/workflow-studio-dsl.service.ts";
@@ -194,6 +212,7 @@ export interface WorkflowLineageReads {
     projectId: string;
     workflowId: string;
     unarchive?: boolean;
+    by: WorkflowCaller;
   }): Promise<WorkflowCascadeArchive>;
 }
 
@@ -248,6 +267,12 @@ export interface WorkflowSignals {
 /** One deployed NLP Lambda function, reduced to what the cleanup policy reads. */
 export type NlpLambdaFunction = Readonly<{ name: string }>;
 
+/** A runner's reserved concurrency: none set, a number (0 stops it), or no function at all. */
+export type NlpLambdaReservedConcurrency =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{ kind: "unreserved" }>
+  | Readonly<{ kind: "reserved"; reserved: number }>;
+
 /**
  * The account's per-project NLP Lambda functions and their log groups. A
  * technical need rather than a store: the cutoffs are this module's decision,
@@ -268,6 +293,11 @@ export interface NlpLambdaFleet {
   /** Every log group under the studio's engine prefix, by function name. */
   listLogGroups(input: { namePrefix: string }): Promise<readonly string[]>;
   deleteLogGroup(input: { functionName: string }): Promise<void>;
+  getReservedConcurrency(input: { functionName: string }): Promise<NlpLambdaReservedConcurrency>;
+  /** Reserves 0, which stops every new invocation; false when the function is gone. */
+  setReservedConcurrency(input: { functionName: string; reserved: 0 }): Promise<boolean>;
+  /** Removes the reservation so the function runs again; false when the function is gone. */
+  clearReservedConcurrency(input: { functionName: string }): Promise<boolean>;
 }
 
 /**
@@ -289,6 +319,8 @@ interface WorkflowInfrastructure {
   executeSyncRelay: WorkflowExecuteSyncRelayService;
   /** Runs a peer's prepared event synchronously on the project's engine. */
   studioSync: WorkflowStudioSyncService;
+  /** LangWatch's own programs, off the project's function (ADR-287). */
+  fixedPrograms: WorkflowFixedProgramService;
   /** The ONE workflow graph service on this process. */
   workflows: WorkflowService;
   /** The dataset copies a Studio graph carries with it into another project. */
@@ -306,12 +338,19 @@ interface WorkflowInfrastructure {
   permissions: WorkflowPermissionProbe;
   lineage: WorkflowLineageReads;
   publications: WorkflowPublicationReads;
+  evaluators: WorkflowEvaluators;
   commitMessages: WorkflowCommitMessageWriter;
   codeCompletions: WorkflowCodeCompletions;
   studioRuns: WorkflowStudioRuns;
+  /** Studio evaluation stops, seen by the replica streaming the run wherever the Stop landed. */
+  evaluationStops: WorkflowEvaluationStopService;
   signals: WorkflowSignals;
   /** The workflow's own lifecycle pipeline, whose event nurturing reacts to (§9). */
   lifecycle: WorkflowLifecyclePipeline;
+  /** Retries a node's usage the ledger did not take on the run's own write (ADR-193). */
+  providerSpend: WorkflowProviderSpendPipeline;
+  /** The run's hand-off of that usage, bound to the pipeline's sender at registration. */
+  providerSpendHandOff: WorkflowProviderSpendHandOffService;
   /**
    * The account the studio's engines are deployed into, for the daily sweep.
    * Absent where the deployment fronts the engine with no Lambdas at all,
@@ -335,6 +374,8 @@ type WorkflowSetup = FeatureSetup<
 type WorkflowEngine = Readonly<{
   stream: WorkflowStudioStream;
   runtime: WorkflowNlpRuntime;
+  /** The deployment's shared engine beside a fleet, for LangWatch's own programs (ADR-287). */
+  sharedRuntime?: WorkflowNlpRuntime | undefined;
   fleet?: NlpLambdaFleet;
   /** A fleet is named, usable or not: main's `LANGWATCH_NLP_LAMBDA_CONFIG` presence test. */
   perProjectEngines: boolean;
@@ -350,6 +391,7 @@ function composeEngine(setup: WorkflowSetup): WorkflowEngine {
     cache: setup.repositories.nlpLambdaArns,
     resolver: engine.resolver,
     imageUri: engine.imageUri,
+    imageOrder: engine.imageOrder,
     configFingerprint: engine.configFingerprint,
     logger,
   });
@@ -357,7 +399,7 @@ function composeEngine(setup: WorkflowSetup): WorkflowEngine {
     arnFor: ({ projectId }) => arns.resolveArn(projectId),
   };
   const staging = setup.repositories.payloadStaging;
-  const { stagingThresholdBytes, stagingTtlSeconds, internalSecret, cacheKeySalt } = engine;
+  const { stagingThresholdBytes, stagingTtlSeconds, cacheKeySalt } = engine;
 
   return {
     stream: LambdaWorkflowStudioStreamChannel.create({
@@ -366,7 +408,6 @@ function composeEngine(setup: WorkflowSetup): WorkflowEngine {
       staging,
       stagingThresholdBytes,
       stagingTtlSeconds,
-      internalSecret,
       cacheKeySalt,
     }),
     runtime: HttpWorkflowNlpRuntimeAdapter.onProjectFunctions({
@@ -374,8 +415,8 @@ function composeEngine(setup: WorkflowSetup): WorkflowEngine {
       lambda: engine.invoke,
       staging,
       stagingConfig: { stagingThresholdBytes, stagingTtlSeconds },
-      internalSecret,
     }),
+    sharedRuntime: engine.sharedRuntime,
     fleet: engine.fleet,
     perProjectEngines: true,
   };
@@ -410,6 +451,9 @@ function publicationsOf(rows: WorkflowLineageRepository): WorkflowPublicationRea
     listPublishedComponents: (input) => rows.findPublishedComponents(input),
   };
 }
+
+/** The ksuid resource of one recorded change of a workflow's place in its project. */
+const WORKFLOW_CHANGE_KSUID_RESOURCE = "workflowchange";
 
 /** The module's own id generator - the same ksuid the worker's copy used. */
 class KsuidWorkflowId implements WorkflowId {
@@ -521,7 +565,17 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       dispatchKeyFloorMs: dispatchKeyFloorMs({ onLambda: engine.fleet !== undefined }),
     });
     const attachmentLimits = WorkflowEngineAttachmentLimitService.create({ datasets });
-    const nlpRuntime = attachmentLimits.limitedRuntime(engine.runtime);
+    const privateEndpoints = WorkflowEnginePrivateEndpointsService.create({
+      modelProviders: setup.dependencies.modelProviders,
+    });
+    const providerSpendHandOff = WorkflowProviderSpendHandOffService.create();
+    const spend = WorkflowProviderSpendService.create({
+      spend: setup.channels.spend,
+      handOff: providerSpendHandOff,
+    });
+    const nlpRuntime = spend.meteredRuntime(
+      privateEndpoints.boundRuntime(attachmentLimits.limitedRuntime(engine.runtime)),
+    );
     const ids = KsuidWorkflowId.create();
     const workflows = WorkflowService.create({
       repository: setup.repositories.workflows,
@@ -539,9 +593,13 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
 
     const modelProviders = setup.dependencies.modelProviders;
     const studioDispatch = WorkflowStudioDispatchService.create({
-      stream: attachmentLimits.limitedStream(engine.stream),
+      stream: privateEndpoints.boundStream(attachmentLimits.limitedStream(engine.stream)),
       modelProviders,
+      spend,
     });
+
+    const studioSync = WorkflowStudioSyncService.create({ runtime: nlpRuntime });
+    const { sharedRuntime } = engine;
 
     return new WorkflowModule({
       ...(engine.fleet ? { nlpLambdaFleet: engine.fleet } : {}),
@@ -551,6 +609,9 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       codeCompletions: WorkflowCodeCompletionService.create({ modelProviders }),
       studioDispatch,
       studioRuns: studioDispatch,
+      evaluationStops: WorkflowEvaluationStopService.create({
+        stops: setup.repositories.evaluationStops,
+      }),
       ...(setup.config.publicBaseUrl === undefined
         ? {}
         : { publicBaseUrl: setup.config.publicBaseUrl }),
@@ -571,13 +632,21 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
         }),
       }),
       publications: publicationsOf(setup.repositories.lineage),
+      evaluators: setup.channels.evaluators,
       signals: WorkflowSignalsService.create(),
-      studioSync: WorkflowStudioSyncService.create({ runtime: nlpRuntime }),
+      studioSync,
+      fixedPrograms: WorkflowFixedProgramService.create({
+        shared: sharedRuntime && WorkflowStudioSyncService.create({ runtime: sharedRuntime }),
+        project: studioSync,
+        generateId: (kind) => generate(kind).toString(),
+      }),
       executeSyncRelay: WorkflowExecuteSyncRelayService.create({
         runtime: nlpRuntime,
         turnCeilingMs: relayTurnCeilingMs({ configured: setup.config.relayTurnCeilingMs }),
       }),
       lifecycle: buildWorkflowLifecyclePipeline(),
+      providerSpend: buildWorkflowProviderSpendPipeline({ ledger: spend }),
+      providerSpendHandOff,
     });
   }
 
@@ -588,6 +657,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   #publication: WorkflowPublicationService;
   #copyLineage: WorkflowCopyLineageService;
   #agentCopies: WorkflowAgentCopyService;
+  #standalone: WorkflowStandaloneService;
 
   private constructor(infrastructure: WorkflowInfrastructure) {
     this.#infrastructure = infrastructure;
@@ -604,12 +674,18 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     });
     this.#publication = WorkflowPublicationService.create({
       publications: infrastructure.publications,
+      workflows: infrastructure.workflows,
+      evaluators: infrastructure.evaluators,
     });
     this.#copyLineage = WorkflowCopyLineageService.create({
       lineage: infrastructure.lineage,
       permissions: infrastructure.permissions,
       workflows: infrastructure.workflows,
       studioVersions: this.#studioVersions,
+    });
+    this.#standalone = WorkflowStandaloneService.create({
+      workflows: infrastructure.workflows,
+      agents: infrastructure.agents,
     });
     this.#agentCopies = WorkflowAgentCopyService.create({
       agents: infrastructure.agents,
@@ -631,6 +707,10 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   /** Every non-archived workflow in the project. */
   list(input: { projectId: string }): Promise<Workflow[]> {
     return this.#infrastructure.workflows.list(input);
+  }
+
+  hasStandaloneWorkflows(input: { projectId: string }): Promise<boolean> {
+    return this.#standalone.hasStandalone(input);
   }
 
   findEvaluatorWorkflows(input: {
@@ -695,6 +775,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     event: StudioClientEvent;
     projectId: string;
     principal?: WorkflowRunPrincipal | undefined;
+    waitForPendingGrant?: boolean;
   }): Promise<StudioClientEvent> {
     return this.#infrastructure.workflows.enrichStudioEvent(input);
   }
@@ -706,12 +787,28 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     origin: WorkflowRunOrigin;
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
+    timeoutMs?: number;
+    isBackground?: boolean;
+    signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
     return this.#infrastructure.studioSync.execute(input);
   }
 
+  /** A program LangWatch wrote, on the engine that is up for every project (ADR-287). */
+  executeFixedProgramSync(input: {
+    projectId: string;
+    program: FixedProgram;
+    signal?: AbortSignal;
+  }): Promise<WorkflowRunAnswer> {
+    return this.#infrastructure.fixedPrograms.execute(input);
+  }
+
   /** The evaluator-fields shape a peer's guard and run read off this workflow. */
-  getFields(input: { workflowId: string; projectId: string }): Promise<WorkflowEvaluatorFields> {
+  getFields(input: {
+    workflowId: string;
+    projectId: string;
+    versionId?: string | null;
+  }): Promise<WorkflowEvaluatorFields> {
     return this.#infrastructure.workflows.getFields(input);
   }
 
@@ -816,11 +913,36 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       );
   }
 
+  /**
+   * Records that a workflow's place in its project changed (copied in, brought back, flagged
+   * as an evaluator or not), so the project's standalone-workflow read refreshes; never
+   * failing or delaying the write.
+   */
+  #recordChanged(input: WorkflowReference): void {
+    void Promise.resolve()
+      .then(() => {
+        if (!this.#lifecycleCommands) {
+          throw new Error("workflow_lifecycle pipeline senders are not connected yet");
+        }
+        return this.#lifecycleCommands.recordWorkflowChanged.send({
+          tenantId: input.projectId,
+          occurredAt: nowInstant().epochMilliseconds,
+          ...input,
+          changeId: generate(WORKFLOW_CHANGE_KSUID_RESOURCE).toString(),
+        });
+      })
+      .catch((error: unknown) =>
+        this.#infrastructure.signals.failed(error, { projectId: input.projectId }),
+      );
+  }
+
   /** Records an archive, or the current version of a workflow brought back from one. */
   #recordArchiveChange(input: WorkflowReference & { unarchive?: boolean }): void {
     const { unarchive, ...reference } = input;
-    if (unarchive) this.#recordVersionSaved(reference);
-    else this.#recordArchived(reference);
+    if (unarchive) {
+      this.#recordVersionSaved(reference);
+      this.#recordChanged(reference);
+    } else this.#recordArchived(reference);
   }
 
   /** The workflow lifecycle pipeline this module registers, built once by {@link create}. */
@@ -831,6 +953,21 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   /** Binds the built lifecycle pipeline's own senders. */
   connectLifecycleCommands(commands: EventingCommands<WorkflowLifecyclePipeline>): void {
     this.#lifecycleCommands = commands;
+  }
+
+  /** The provider-spend retry pipeline this module registers, built once by {@link create}. */
+  providerSpendPipeline(): WorkflowProviderSpendPipeline {
+    return this.#infrastructure.providerSpend;
+  }
+
+  /** Binds the provider-spend pipeline's sender to the runs' hand-off. */
+  connectProviderSpendCommands(commands: EventingCommands<WorkflowProviderSpendPipeline>): void {
+    this.#infrastructure.providerSpendHandOff.connect(commands);
+  }
+
+  /** An operator's re-entry of one usage that never reached the ledger: the same hand-off. */
+  requestProviderUsageWrite(input: { entry: GatewayProviderUsage }): Promise<void> {
+    return this.#infrastructure.providerSpendHandOff.requestWrite(input);
   }
 
   /** Records a live workflow's current version with its fields, for the backfill; false if none. */
@@ -872,11 +1009,13 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** Copies a workflow once the caller may create workflows in its source project too. */
-  copyFromPermittedSource(
+  async copyFromPermittedSource(
     input: Omit<CopyWorkflowCommand, "authorId">,
     by: WorkflowCaller,
   ): Promise<{ workflow: WorkflowWithVersion; version: WorkflowVersion }> {
-    return this.#copyLineage.copyFromPermittedSource(input, by);
+    const copied = await this.#copyLineage.copyFromPermittedSource(input, by);
+    this.#recordChanged({ workflowId: copied.workflow.id, projectId: copied.workflow.projectId });
+    return copied;
   }
 
   /** Changes a workflow's own metadata: its name, its icon, its description. */
@@ -906,12 +1045,12 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
 
   /** Publishes one version, attributed to the caller who asked for it. */
   publish(input: Omit<PublishWorkflowCommand, "actorId">, by: WorkflowCaller): Promise<Workflow> {
-    return this.#infrastructure.workflows.publish({ ...input, actorId: by.id });
+    return this.#publication.publish({ ...input, actorId: by.id });
   }
 
   /** Withdraws the published version. */
   unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
-    return this.#infrastructure.workflows.unpublish(input);
+    return this.#publication.unpublish(input);
   }
 
   /** Archives one workflow, or restores it when `unarchive` is set. */
@@ -926,8 +1065,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** Runs a workflow synchronously, on its published version unless one is named. */
-  run(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
-    return this.#infrastructure.workflows.run(input);
+  run(input: RunWorkflowCommand, opts?: WorkflowRunOptions): Promise<WorkflowRunAnswer> {
+    return this.#infrastructure.workflows.run(input, opts);
   }
 
   async runSynchronous(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
@@ -1006,10 +1145,12 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
    * Copies a workflow into another project and answers the new row's id with
    * the graph rewritten to belong to it. The caller commits its first version.
    */
-  copyStudioWorkflow(
+  async copyStudioWorkflow(
     input: CopyStudioWorkflowCommand,
   ): Promise<{ workflowId: string; dsl: StudioWorkflow }> {
-    return this.#studioCopies.copyWithDatasets(input);
+    const copied = await this.#studioCopies.copyWithDatasets(input);
+    this.#recordChanged({ workflowId: copied.workflowId, projectId: input.targetProjectId });
+    return copied;
   }
 
   async completeCode(input: {
@@ -1027,14 +1168,16 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     }
   }
 
-  postStudioEvent(input: {
+  async postStudioEvent(input: {
     projectId: string;
     event: StudioClientEvent;
     onEvent: (event: StudioServerEvent) => void;
     isAborted?: () => Promise<boolean>;
     origin?: WorkflowRunOrigin;
   }): Promise<void> {
-    return this.#infrastructure.studioRuns.postEvent(input);
+    return this.#infrastructure.studioRuns.postEvent(
+      await this.#infrastructure.evaluationStops.armed(input),
+    );
   }
 
   relayExecuteSync(input: {
@@ -1101,7 +1244,11 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     principal: WorkflowRunPrincipal;
   }): Promise<StudioClientEvent> {
     try {
-      return await this.prepareStudioEvent(input);
+      // The studio resends a run whose key is still pending, so the server answers at once.
+      return await this.#infrastructure.workflows.prepareStudioEvent({
+        ...input,
+        waitForPendingGrant: false,
+      });
     } catch (error) {
       if (isCallerFixable(error)) throw error;
       logger.error({ error, projectId: input.projectId }, "error");
@@ -1258,12 +1405,11 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
    * evaluators it backs from the archived fact, and monitor deletes their
    * monitors from evaluator's, after a lag (plan §7).
    */
-  async cascadeArchive(input: {
-    projectId: string;
-    workflowId: string;
-    unarchive?: boolean;
-  }): Promise<WorkflowCascadeArchive> {
-    const archived = await this.#infrastructure.lineage.cascadeArchive(input);
+  async cascadeArchive(
+    input: { projectId: string; workflowId: string; unarchive?: boolean },
+    by: WorkflowCaller,
+  ): Promise<WorkflowCascadeArchive> {
+    const archived = await this.#infrastructure.lineage.cascadeArchive({ ...input, by });
     this.#recordArchiveChange(input);
     return archived;
   }
@@ -1291,13 +1437,14 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     return this.#infrastructure.publications.findVersion(input);
   }
 
-  setWorkflowFlags(input: {
+  async setWorkflowFlags(input: {
     workflowId: string;
     projectId: string;
     isComponent?: boolean;
     isEvaluator?: boolean;
   }): Promise<void> {
-    return this.#infrastructure.publications.setFlags(input);
+    await this.#infrastructure.publications.setFlags(input);
+    this.#recordChanged({ workflowId: input.workflowId, projectId: input.projectId });
   }
 
   listPublishedComponents(input: { projectId: string }): Promise<unknown> {
@@ -1314,6 +1461,28 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       sweep: () => this.#sweepQuietNlpLambdas(),
       deleteDispatchedBefore: deps.deleteDispatchedBefore,
     });
+  }
+
+  listRunningRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ projectIds: string[]; configured: boolean }> {
+    return this.#runners().running(workflowProjectRunnersInputSchema.parse(input));
+  }
+
+  stopProjectRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ stopped: number; configured: boolean }> {
+    return this.#runners().stop(workflowProjectRunnersInputSchema.parse(input));
+  }
+
+  resumeProjectRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ resumed: number; configured: boolean }> {
+    return this.#runners().resume(workflowProjectRunnersInputSchema.parse(input));
+  }
+
+  #runners(): NlpRunnerConcurrencyService {
+    return NlpRunnerConcurrencyService.create({ fleet: this.#infrastructure.nlpLambdaFleet });
   }
 
   /** A deployment with no Lambda account has no engines of its own to sweep. */
@@ -1340,6 +1509,14 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     return this.#infrastructure.workflowRows.countUsage(input);
   }
 
+  countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
+  }): Promise<WorkflowModelCount[]> {
+    return this.#infrastructure.workflowRows.countByModel(input);
+  }
+
   platformUrl(input: { projectSlug: string; path: string }): string {
     if (this.#infrastructure.publicBaseUrl === undefined) {
       throw new Error(
@@ -1362,6 +1539,13 @@ export type WorkflowExecutionInput = {
   causalityDepth?: number;
   principal?: WorkflowRunPrincipal | undefined;
   parentTrace?: { traceId: string; parentSpanId: string };
+  /** The caller's cancellation, which stops the engine call. */
+  signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  timeoutMs?: number | undefined;
+  /** False where the caller retries a pending run key itself, so the waits never stack. */
+  waitForPendingGrant?: boolean;
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 /** Where a workflow run executes: the module composes it over its own engine. */
@@ -1376,10 +1560,19 @@ export type WorkflowNlpDispatchInput = {
   origin: WorkflowRunOrigin;
   causalityDepth?: number;
   parentTrace?: { traceId: string; parentSpanId: string };
-  /** A deadline for the whole call; absent imposes none. */
+  /** A deadline for the whole call; absent, the longest the engine call can take. */
   timeoutMs?: number;
+  /** Nobody waits for the run, so its code starts after the runs somebody waits for. */
+  isBackground?: boolean;
   /** The caller's cancellation, which stops the engine call. */
   signal?: AbortSignal;
+  /**
+   * The organization's signed private endpoint headers (ADR-203), merged into the engine call.
+   * Only the private endpoints wrapper sets them; it replaces whatever a caller put here.
+   */
+  privateEndpointsHeaders?: PrivateEndpointsHeaders;
+  /** The online evaluation the run's spend rows name (ADR-275); never sent to the engine. */
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 export type WorkflowNlpDispatchResponse = {

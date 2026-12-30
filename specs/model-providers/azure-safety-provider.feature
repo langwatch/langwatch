@@ -1,7 +1,7 @@
 Feature: Azure Safety model provider
-  As a user who wants to run Azure Content Safety, Prompt Injection, or Jailbreak evaluators
-  I want to configure my own Azure Content Safety subscription
-  So that safety evaluations run against my Azure account and I'm billed directly by Microsoft
+  As a user with saved Azure Content Safety, Prompt Injection or Jailbreak evaluators
+  I want to keep my own Azure Content Safety keys on the project
+  So that those evaluators keep running, as a judge on my decision model (ADR-288)
 
   # Registry-level pieces are bound to `registry.azure-safety.unit.test.ts`.
   # Remaining @unimplemented scenarios describe the model provider drawer
@@ -67,15 +67,16 @@ Feature: Azure Safety model provider
     Then the "AZURE_CONTENT_SAFETY_KEY" field shows "HAS_KEY••••••••••••••••••••••••"
     And the actual subscription key value is not displayed
 
+  # The provider-wide rule is in provider-configuration.feature ("Stored secrets").
   @integration
-  Scenario: Preserve original subscription key when saving with masked placeholder
+  Scenario: Moving the Azure Safety endpoint asks for the subscription key again
     Given I have "azure_safety" provider configured with key "real-subscription-key"
-    When I open the model provider configuration drawer for "azure_safety"
-    And I see "HAS_KEY••••••••••••••••••••••••" in the subscription key field
-    And I change the endpoint to "https://new-account.cognitiveservices.azure.com/"
-    And I click "Save"
-    Then the original subscription key "real-subscription-key" is preserved
-    And the endpoint is updated to "https://new-account.cognitiveservices.azure.com/"
+    When a save changes the endpoint to "https://new-account.cognitiveservices.azure.com/"
+    And does not type the subscription key again
+    Then the save is refused with "model_provider_key_required_for_new_endpoint"
+    And the stored subscription key and endpoint are unchanged
+    When the save types the subscription key again
+    Then the endpoint is updated and the typed key is stored
 
   @integration @unimplemented
   Scenario: Disable Azure Safety provider

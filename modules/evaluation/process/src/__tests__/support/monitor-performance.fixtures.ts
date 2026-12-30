@@ -4,7 +4,10 @@
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { DEFAULT_CLICKHOUSE_SETTINGS } from "@langwatch/clickhouse-client";
-import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
+import {
+  migrateTestClickHouseOnce,
+  startTestClickHouseEndpoints,
+} from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
 import { generate } from "@langwatch/ksuid";
 
@@ -18,7 +21,6 @@ const HALF_DAY_MS = 12 * 60 * 60 * 1000;
  */
 const MIGRATED_ENDPOINT_SUITE = "analytics-migrated";
 
-const migratedUrls = new Set<string>();
 let migrated: { client: ClickHouseClient; url: string } | undefined;
 
 /**
@@ -36,22 +38,24 @@ export async function startMigratedClickHouse(): Promise<ClickHouseClient> {
   });
   if (!provisioned) throw new Error("No ClickHouse endpoint was provisioned for the schema suite");
 
-  if (!migratedUrls.has(provisioned.url)) {
-    const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-    delete process.env.CLICKHOUSE_CLUSTER;
-    try {
-      await ClickHouseMigrateTask.createFromConfig({
-        config: {
-          buildTime: false,
-          sharedUrl: provisioned.url,
-          privateEndpoints: [],
-        },
-      }).execute();
-    } finally {
-      if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-    }
-    migratedUrls.add(provisioned.url);
-  }
+  await migrateTestClickHouseOnce({
+    url: provisioned.url,
+    migrate: async () => {
+      const previousCluster = process.env.CLICKHOUSE_CLUSTER;
+      delete process.env.CLICKHOUSE_CLUSTER;
+      try {
+        await ClickHouseMigrateTask.createFromConfig({
+          config: {
+            buildTime: false,
+            sharedUrl: provisioned.url,
+            privateEndpoints: [],
+          },
+        }).execute();
+      } finally {
+        if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
+      }
+    },
+  });
 
   migrated = {
     url: provisioned.url,
@@ -90,9 +94,16 @@ export interface SeededEvaluation {
   evaluatorId: string;
   score: number | null;
   passed: number | null;
+  /** The category a classifying evaluator decided on, if it decided one. */
+  label?: string | null;
   status?: string;
   evaluationId?: string;
   updatedAtMs?: number;
+  /** Why the run happened (online, backfill, audit, evaluate); NULL predates the column. */
+  origin?: string | null;
+  isGuardrail?: boolean;
+  /** The conversation a thread-level run judged. */
+  conversationId?: string | null;
 }
 
 const traceSummaryRow = ({
@@ -147,9 +158,13 @@ const evaluationRunRow = ({
     evaluatorId,
     score,
     passed,
+    label = null,
     status = "processed",
     evaluationId = `eval-${generate("test").toString()}`,
     updatedAtMs = scheduledAtMs,
+    origin = null,
+    isGuardrail = false,
+    conversationId = null,
   },
 }: {
   tenantId: string;
@@ -165,7 +180,10 @@ const evaluationRunRow = ({
   Status: status,
   Score: score,
   Passed: passed,
-  Label: null,
+  Label: label,
+  Origin: origin,
+  IsGuardrail: isGuardrail ? 1 : 0,
+  ConversationId: conversationId,
   ScheduledAt: new Date(scheduledAtMs),
   UpdatedAt: new Date(updatedAtMs),
   LastProcessedEventId: `event-${generate("test").toString()}`,

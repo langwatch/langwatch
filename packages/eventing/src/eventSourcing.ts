@@ -1,12 +1,18 @@
+import { randomUUID } from "node:crypto";
+
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs } from "@langwatch/time";
 import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
 
 import { DisabledPipeline } from "./disabledPipeline.ts";
 import { createEventCatalogue } from "./domain/definitions.ts";
 import type { Event, Projection } from "./domain/types.ts";
-import type { EventingParticipation, ReadHintMap } from "./pipeline/feature-eventing.ts";
+import type {
+  EventingParticipation,
+  OwnAggregatesRebuild,
+  ReadHintMap,
+} from "./pipeline/feature-eventing.ts";
 import { peerOwnerOf } from "./pipeline/peerOwner.ts";
 import {
   type SealedPipelineDefinition,
@@ -18,6 +24,7 @@ import type {
   StaticPipelineDefinition,
 } from "./pipeline/staticBuilder.types.ts";
 import type { PipelineWithCommandHandlers, RegisteredPipeline } from "./pipeline/types.ts";
+import type { OutboxDatabasePressureOptions } from "./process-manager/outbox/databasePressureGate.ts";
 import type {
   DispatchableMessage,
   IntentHandler,
@@ -35,6 +42,7 @@ import type {
   ListedWork,
 } from "./queues/index.ts";
 import { EventSourcedQueueProcessorMemory } from "./queues/memory.ts";
+import type { LimitedGroup } from "./queues/queue.types.ts";
 import type { ReplayService } from "./replay/replayService.ts";
 import type { ExecutionTarget, RetentionPolicyResolver } from "./runtime.types.ts";
 import { EventSourcingPipeline } from "./runtimePipeline.ts";
@@ -46,9 +54,13 @@ import {
   ValidationError,
 } from "./services/errorHandling.ts";
 import {
+  COMMAND_HANDOFF_PROCESS_NAME,
+  HANDOFF_COMMAND_INTENT,
+} from "./services/handoff/commandHandoff.ts";
+import {
   HANDOFF_PROCESS_NAME,
   handoffLaneKindSchema,
-  handoffPayloadSchema,
+  handoffPipelineSchema,
 } from "./services/handoff/failedHandoff.ts";
 import { JOB_ROUTING_FIELD, type JobTenants, readJobRouting } from "./services/queues/jobLane.ts";
 import type { JobRegistryEntry } from "./services/queues/queueManager.ts";
@@ -94,6 +106,8 @@ export interface EventSourcingOptions {
    * Process manager mode: "run" (default, requires ProcessStore) or "producer-only".
    */
   processManagerMode?: "run" | "producer-only";
+  /** The gate over this process's outboxes; absent or `off` leaves them unbounded (ADR-279). */
+  outboxDatabasePressure?: OutboxDatabasePressureOptions;
   /**
    * Which half of a pipeline the process installing modules on this runtime
    * runs. Absent lets the role decide (api produces, worker consumes), which
@@ -136,6 +150,12 @@ type CommandsToProcessors<Commands extends RegisteredCommand> = {
 };
 
 /**
+ * How long a refold's jobs may stand still before the wait for them fails: longer than a job waits
+ * between two looks at a delete that still runs (2.5 minutes at most).
+ */
+const REFOLD_STANDSTILL_TIMEOUT_MS = 180_000;
+
+/**
  * Central event sourcing infrastructure: event store, global queue, projection registry.
  * Supports lazy initialization, graceful degradation, and dependency injection.
  */
@@ -173,6 +193,7 @@ export class EventSourcing {
   private readonly _warnWhenProjectionsRunInline: boolean;
   private readonly _processStore?: ProcessStore;
   private readonly _processManagerMode: "run" | "producer-only";
+  private readonly _outboxDatabasePressure?: OutboxDatabasePressureOptions;
   private readonly _participation?: EventingParticipation;
   private readonly _maintenance?: () => readonly StaticPipelineDefinition<never>[];
   private readonly _readHints?: EventSourcingOptions["readHints"];
@@ -185,6 +206,8 @@ export class EventSourcing {
   >();
   /** The process managers this producer registered and will not run. */
   private readonly _unrunProcessManagers = new Set<string>();
+  /** Each registered pipeline's refold of its own aggregates' fold rows, by pipeline name. */
+  private readonly refolds = new Map<string, (input: OwnAggregatesRebuild) => Promise<void>>();
 
   constructor(options: EventSourcingOptions = {}) {
     this._enabled = options.enabled ?? true;
@@ -199,6 +222,7 @@ export class EventSourcing {
     this._warnWhenProjectionsRunInline = options.warnWhenProjectionsRunInline ?? false;
     this._processStore = options.processStore;
     this._processManagerMode = options.processManagerMode ?? "run";
+    this._outboxDatabasePressure = options.outboxDatabasePressure;
     this._participation = options.participation;
     this._maintenance = options.maintenance;
     this._readHints = options.readHints;
@@ -258,6 +282,9 @@ export class EventSourcing {
         store: processStore,
         consumersEnabled: this._consumersEnabled,
         held: this._consumersHeld,
+        ...(this._outboxDatabasePressure === undefined
+          ? {}
+          : { databasePressure: this._outboxDatabasePressure }),
       });
     }
     return this._processRuntimeInstance;
@@ -293,6 +320,11 @@ export class EventSourcing {
   /** The one-event read this process composed beside its store; absent where it composed none. */
   get eventReadSeat(): EventReadSeat | undefined {
     return this._eventReadSeat;
+  }
+
+  /** Holds live folds back while a replay rebuilds their aggregate; absent where not composed. */
+  get replayMarkerChecker(): ReplayMarkerChecker | undefined {
+    return this._replayMarkerChecker;
   }
 
   get globalQueue(): EventSourcedQueueProcessor<Record<string, unknown>> | undefined {
@@ -615,12 +647,15 @@ export class EventSourcing {
       retentionPolicyResolver: definition.retentionPolicyResolver ?? this._retentionPolicyResolver,
       warnWhenProjectionsRunInline: this._warnWhenProjectionsRunInline,
       prepareEventForProjection: definition.prepareEventForProjection,
+      eventStoreGate: definition.eventStoreGate,
+      eventAdmission: definition.eventAdmission,
     });
 
     this.hostHandoffRedrive({
       pipelineName: definition.metadata.name,
       redeliver: (message) => pipeline.service.redeliverHandoff({ message }),
     });
+    this.refolds.set(definition.metadata.name, (input) => pipeline.service.refoldAggregates(input));
 
     // Get command dispatchers
     const commandProcessors = pipeline.service.getCommandQueues();
@@ -635,8 +670,8 @@ export class EventSourcing {
   }
 
   /**
-   * Routes each recorded hand-off row to its pipeline's re-drive. One outbox
-   * worker serves every pipeline, hosted when the first one registers.
+   * Routes each recorded hand-off row to its pipeline's re-drive. One outbox worker
+   * per hand-off outbox serves every pipeline, hosted when the first one registers.
    */
   private hostHandoffRedrive({
     pipelineName,
@@ -649,7 +684,7 @@ export class EventSourcing {
     this.handoffRedrives.set(pipelineName, redeliver);
     if (this.handoffRedrives.size > 1) return;
     const route: IntentHandler = async ({ message }) => {
-      const { pipeline } = handoffPayloadSchema.parse(message.payload);
+      const { pipeline } = handoffPipelineSchema.parse(message.payload);
       const redrive = this.handoffRedrives.get(pipeline);
       if (!redrive) {
         throw new DispatchError({
@@ -662,6 +697,36 @@ export class EventSourcing {
     this.processRuntime.hostOutbox({
       processName: HANDOFF_PROCESS_NAME,
       handlers: Object.fromEntries(handoffLaneKindSchema.options.map((kind) => [kind, route])),
+    });
+    this.processRuntime.hostOutbox({
+      processName: COMMAND_HANDOFF_PROCESS_NAME,
+      handlers: { [HANDOFF_COMMAND_INTENT]: route },
+    });
+  }
+
+  /**
+   * Refolds a pipeline's own aggregates on its fold lanes after an erasure took some of their
+   * events (ADR-217 §12), and returns once every refold job ran: each runs in its aggregate's
+   * group, ahead of other groups' backlog. A pipeline not registered here refuses by name.
+   */
+  async refoldAggregates({
+    pipeline,
+    ...rebuild
+  }: OwnAggregatesRebuild & { pipeline: string }): Promise<void> {
+    const refold = this.refolds.get(pipeline);
+    if (!refold) {
+      throw new ConfigurationError(
+        "EventSourcing.refoldAggregates",
+        `Pipeline "${pipeline}" is not registered in this process, so it cannot refold.`,
+        { pipeline },
+      );
+    }
+    if (rebuild.aggregateIds.length === 0) return;
+    await this.runListedWork({
+      name: `refold:${pipeline}:${randomUUID()}`,
+      timeoutMs: REFOLD_STANDSTILL_TIMEOUT_MS,
+      mustShrink: true,
+      work: () => refold(rebuild),
     });
   }
 
@@ -1058,6 +1123,9 @@ export class EventSourcing {
         this.lookupEntry(payload)
           ? (readJobRouting(payload)?.onExhausted ?? "block")
           : "dead-letter",
+      keepsPlace: (payload: Record<string, unknown>) =>
+        this.lookupEntry(payload)?.entry.keepsPlace === true,
+      limitedGroups: () => this.limitedGroups(),
       processBatch: async (payloads: Record<string, unknown>[], delivery?: JobDelivery) =>
         this.processGlobalQueueBatch(payloads, delivery, queueName),
     };
@@ -1068,12 +1136,24 @@ export class EventSourcing {
     if (!this._consumersHeld) this._globalQueue.start?.();
   }
 
+  /** The groups of every registered lane that declared `limitedSlots`. */
+  private limitedGroups(): LimitedGroup[] {
+    const byPrefix = new Map<string, LimitedGroup>();
+    for (const { limitedGroup } of this._globalJobRegistry.values()) {
+      // A group shared with slow work waits as slow work does.
+      if (limitedGroup && byPrefix.get(limitedGroup.prefix)?.goesFirst !== false) {
+        byPrefix.set(limitedGroup.prefix, limitedGroup);
+      }
+    }
+    return [...byPrefix.values()];
+  }
+
   private globalQueueGroupKey(payload: Record<string, unknown>): string {
     return readJobRouting(payload)?.groupKey ?? "__unknown__";
   }
 
   private globalQueueScore(payload: Record<string, unknown>): number {
-    return readJobRouting(payload)?.score ?? nowInstant().epochMilliseconds;
+    return readJobRouting(payload)?.score ?? nowEpochMs();
   }
 
   private globalQueueSpanAttributes(payload: Record<string, unknown>) {

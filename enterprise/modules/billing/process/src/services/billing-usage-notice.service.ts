@@ -1,5 +1,7 @@
 import type {
   LicensePurchaseNotificationPayload,
+  PiiChecksMaximumNotice,
+  PiiFinancingCapNotice,
   PlanLimitNotificationContext,
   ResourceLimitNotificationContext,
   SelfHostedSignalNotificationPayload,
@@ -7,10 +9,18 @@ import type {
   SubscriptionNotificationPayload,
 } from "@langwatch/enterprise-billing-contract";
 import {
+  type CREDITS_PAYMENT_EVENTS,
+  accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  creditsPaymentNotice,
+  duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
+  piiChecksMaximumNotice,
+  piiFinancingCapNotice,
+  piiNotChargeableNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
+  seatRequestedNotice,
   selfHostedSignalNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
@@ -29,6 +39,8 @@ import type { UsageLimitEmailChannel } from "../channels/usage-limit-email.chann
 import {
   type HubspotFormBody,
   hubspotFormUrl,
+  piiCapPropsOf,
+  piiChecksPropsOf,
   planLimitFormBody,
   signupFormBody,
 } from "../rules/billing-usage-notice-copy.rules.ts";
@@ -40,10 +52,6 @@ import {
 const logger = createLogger("ee:notification-service");
 
 const DEFAULT_APP_URL = "https://app.langwatch.ai";
-
-// ---------------------------------------------------------------------------
-// Exported types
-// ---------------------------------------------------------------------------
 
 export interface UsageLimitEmailData {
   organizationName: string;
@@ -57,10 +65,6 @@ export interface UsageLimitEmailData {
   logoUrl: string;
   severity: string;
 }
-
-// ---------------------------------------------------------------------------
-// Helpers (absorbed from billingNotificationRegistration.ts)
-// ---------------------------------------------------------------------------
 
 type NotificationServiceOptions = {
   config: {
@@ -81,9 +85,17 @@ type NotificationServiceOptions = {
   usageLimitEmail: UsageLimitEmailChannel;
 };
 
-// ---------------------------------------------------------------------------
-// NotificationService - Channel dispatch (HOW to send)
-// ---------------------------------------------------------------------------
+/** A prepaid credits payment event as ops hear of it (ADR-250). */
+export type CreditsPaymentAlert = Readonly<{
+  event: (typeof CREDITS_PAYMENT_EVENTS)[number];
+  organizationId: string;
+  /** What was bought, and what was charged when not dollars. */
+  amount: string;
+  /** The payment intent, or the checkout session when Stripe gave none. */
+  stripeId: string;
+  /** Stripe's decline code or dispute reason, when it gave one. */
+  reason?: string;
+}>;
 
 /**
  * Channel dispatch service: owns all delivery channels (email, Slack, Hubspot). Contains
@@ -104,15 +116,18 @@ export class NotificationService {
     this.usageLimitEmail = options.usageLimitEmail;
   }
 
-  /**
-   * Factory method for creating a NotificationService.
-   */
   static create(options: NotificationServiceOptions): NotificationService {
     return new NotificationService(options);
   }
 
   private getAdminLink(organizationId: string): string {
-    return `${this.config.baseHost ?? DEFAULT_APP_URL}/admin#/organizations/${organizationId}`;
+    const base = this.config.baseHost ?? DEFAULT_APP_URL;
+    return `${base}/ops/organizations?q=${encodeURIComponent(organizationId)}`;
+  }
+
+  private getOpsSubscriptionsLink(organizationId: string): string {
+    const base = this.config.baseHost ?? DEFAULT_APP_URL;
+    return `${base}/ops/cloud/subscriptions?q=${encodeURIComponent(organizationId)}`;
   }
 
   /** Where and when a notice was sent, for its footer. */
@@ -123,7 +138,7 @@ export class NotificationService {
     };
   }
 
-  /** The notice is built inside the try: a refused prop is reported like a failed send. */
+  /** Built inside the try, so a refused prop is reported like a failed send. True once sent. */
   private async sendSlackMessage({
     channelUrl,
     message,
@@ -134,30 +149,41 @@ export class NotificationService {
     message: (origin: NoticeOrigin) => BillingAlertMessage;
     missingConfigLog?: string;
     errorLog: string;
-  }): Promise<void> {
+  }): Promise<boolean> {
     if (!channelUrl) {
       if (missingConfigLog) {
         logger.warn(missingConfigLog);
       }
 
-      return;
+      return false;
     }
 
     try {
       await this.slack.send({ webhookUrl: channelUrl, message: message(this.origin()) });
+      return true;
     } catch (error) {
       logger.error({ error }, errorLog);
       this.errorReporter.capture(error instanceof Error ? error : new Error(String(error)));
+      return false;
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Email
-  // -------------------------------------------------------------------------
+  /** To the plan-limit channel; `about` names the notice in the logs. */
+  private sendPiiMessage({
+    about,
+    message,
+  }: {
+    about: string;
+    message: (origin: NoticeOrigin) => BillingAlertMessage;
+  }): Promise<boolean> {
+    return this.sendSlackMessage({
+      channelUrl: this.config.slackPlanLimitChannel,
+      message,
+      missingConfigLog: `SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the ${about} alert`,
+      errorLog: `Failed to send the Slack ${about} notification`,
+    });
+  }
 
-  /**
-   * Sends a usage-limit warning email to the specified recipient.
-   */
   async sendUsageLimitEmail({
     to,
     orgName,
@@ -180,13 +206,6 @@ export class NotificationService {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Slack
-  // -------------------------------------------------------------------------
-
-  /**
-   * Sends a Slack alert when a plan limit is reached.
-   */
   async sendSlackPlanLimitAlert(context: PlanLimitNotificationContext): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackPlanLimitChannel,
@@ -196,9 +215,6 @@ export class NotificationService {
     });
   }
 
-  /**
-   * Sends a Slack alert when a resource limit is reached.
-   */
   async sendSlackResourceLimitAlert(context: ResourceLimitNotificationContext): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackPlanLimitChannel,
@@ -236,9 +252,114 @@ export class NotificationService {
     });
   }
 
-  /**
-   * Sends a Slack notification for subscription events (prospective, confirmed or cancelled).
-   */
+  /** The account team hears an Enterprise charge failed; such an organization is never paused. */
+  async sendSlackAccountPaymentFailed(input: {
+    organizationId: string;
+    organizationName: string;
+    stripeInvoiceId: string;
+    amount: string;
+  }): Promise<void> {
+    await this.sendSlackMessage({
+      channelUrl: this.config.slackSubscriptionsChannel,
+      message: (origin) =>
+        accountPaymentFailedNotice.render({
+          props: { ...input, stripeTestMode: this.config.stripeTestMode ?? false },
+          origin,
+        }),
+      missingConfigLog:
+        "SLACK_CHANNEL_SUBSCRIPTIONS is not configured; skipping Enterprise payment failed alert",
+      errorLog: "Failed to send Slack Enterprise payment failed notification",
+    });
+  }
+
+  /** Ops hear of a prepaid credits payment event (ADR-250). */
+  async sendSlackCreditsPayment(input: CreditsPaymentAlert): Promise<void> {
+    await this.sendSlackMessage({
+      channelUrl: this.config.slackSubscriptionsChannel,
+      message: (origin) =>
+        creditsPaymentNotice.render({
+          props: { ...input, stripeTestMode: this.config.stripeTestMode ?? false },
+          origin,
+        }),
+      missingConfigLog:
+        "SLACK_CHANNEL_SUBSCRIPTIONS is not configured; skipping the credits payment alert",
+      errorLog: "Failed to send the Slack credits payment notification",
+    });
+  }
+
+  /** Ops hear an organization holds more than one active subscription; false when not sent. */
+  async sendSlackDuplicateActiveSubscriptions(input: {
+    organizationId: string;
+    organizationName: string;
+    adminName?: string;
+    adminEmail?: string;
+    planName: string;
+    subscriptionIds: string[];
+  }): Promise<boolean> {
+    const { organizationId, ...props } = input;
+    return this.sendSlackMessage({
+      channelUrl: this.config.slackPlanLimitChannel,
+      message: (origin) =>
+        duplicateActiveSubscriptionsNotice.render({
+          props: { ...props, adminUrl: this.getOpsSubscriptionsLink(organizationId) },
+          origin,
+        }),
+      errorLog: "Failed to send Slack duplicate subscription notification",
+    });
+  }
+
+  /** Operators hear that the PII model we pay for nears or passed its cap; false if unsent. */
+  sendSlackPiiFinancingCap(input: PiiFinancingCapNotice): Promise<boolean> {
+    const props = { ...piiCapPropsOf(input), adminUrl: this.getAdminLink(input.organizationId) };
+    return this.sendPiiMessage({
+      about: "PII financing cap",
+      message: (origin) => piiFinancingCapNotice.render({ props, origin }),
+    });
+  }
+
+  /** Operators hear that PII checks near their monthly maximum or paused; false if unsent. */
+  sendSlackPiiChecksMaximum(input: PiiChecksMaximumNotice): Promise<boolean> {
+    const props = { ...piiChecksPropsOf(input), adminUrl: this.getAdminLink(input.organizationId) };
+    return this.sendPiiMessage({
+      about: "PII checks maximum",
+      message: (origin) => piiChecksMaximumNotice.render({ props, origin }),
+    });
+  }
+
+  /** Operators hear an admin accepted the PII price on a plan that cannot bill it. */
+  sendSlackPiiNotChargeable(input: { organizationId: string; planName: string }): Promise<boolean> {
+    const props = { ...input, adminUrl: this.getAdminLink(input.organizationId) };
+    return this.sendPiiMessage({
+      about: "PII not chargeable",
+      message: (origin) => piiNotChargeableNotice.render({ props, origin }),
+    });
+  }
+
+  /** Sales hear that a person waits for a seat only they can sell. True once it went out. */
+  async sendSlackSeatRequest(payload: {
+    organizationId: string;
+    organizationName: string;
+    plan: string;
+    seats: number;
+    requestedSeats: number;
+  }): Promise<boolean> {
+    return this.sendSlackMessage({
+      channelUrl: this.config.slackSubscriptionsChannel,
+      message: (origin) =>
+        seatRequestedNotice.render({
+          props: {
+            organizationName: payload.organizationName,
+            plan: payload.plan,
+            seats: payload.seats,
+            requestedSeats: payload.requestedSeats,
+            adminUrl: this.getAdminLink(payload.organizationId),
+          },
+          origin,
+        }),
+      errorLog: "Failed to send Slack seat request notification",
+    });
+  }
+
   async sendSlackSubscriptionEvent(payload: SubscriptionNotificationPayload): Promise<void> {
     const adminUrl = this.getAdminLink(payload.organizationId);
 
@@ -289,9 +410,6 @@ export class NotificationService {
     });
   }
 
-  /**
-   * Sends a Slack notification for a license purchase.
-   */
   async sendSlackLicensePurchase(payload: LicensePurchaseNotificationPayload): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackSubscriptionsChannel,
@@ -314,10 +432,6 @@ export class NotificationService {
   private limitProps(context: PlanLimitNotificationContext | ResourceLimitNotificationContext) {
     return { ...context, adminUrl: this.getAdminLink(context.organizationId) };
   }
-
-  // -------------------------------------------------------------------------
-  // Hubspot
-  // -------------------------------------------------------------------------
 
   /**
    * Submits a HubSpot signup lead form when a new user registers.

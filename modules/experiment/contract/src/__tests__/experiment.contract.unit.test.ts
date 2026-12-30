@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  experimentsTrpc,
   experimentSchema,
   experimentRunWithItemsSchema,
   experimentDspyStepSchema,
@@ -81,5 +82,15 @@ describe("Experiment contract", () => {
         updatedAt: 1,
       }),
     ).toBe(true);
+  });
+});
+
+describe("the evaluations list read", () => {
+  /** @scenario The list follows runs that start or finish through read hints */
+  it("goes stale when a run starts or completes, not on every result", () => {
+    expect(experimentsTrpc.members.getAllForEvaluationsList.invalidatedBy).toEqual([
+      "lw.experiment_run.started",
+      "lw.experiment_run.completed",
+    ]);
   });
 });

@@ -61,6 +61,9 @@ function detail(id: string): LangyConversationDetail {
     lastModel: "gpt-5-mini",
     eventCursor: null,
     origin: "interactive",
+    visibility: "private",
+    access: "open",
+    ownerUserId: USER_ID,
   };
 }
 

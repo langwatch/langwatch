@@ -284,6 +284,16 @@ export interface ConnectServiceState {
   readonly isSwitchedOn: boolean;
 }
 
+/** Whether one hosted service is available to an organization, or the one reason it is not. */
+export const CONNECT_SERVICE_ACCESS = [
+  "available",
+  "not_in_license",
+  "switched_off",
+  "not_connected",
+] as const;
+export const connectServiceAccessSchema = z.enum(CONNECT_SERVICE_ACCESS);
+export type ConnectServiceAccess = z.infer<typeof connectServiceAccessSchema>;
+
 /** What the deployment decided about Connect, and whether any license here names a hosted service. */
 export interface ConnectDeploymentView {
   /** False where LANGWATCH_CONNECT_DISABLED is set: the install opens no connection to LangWatch. */

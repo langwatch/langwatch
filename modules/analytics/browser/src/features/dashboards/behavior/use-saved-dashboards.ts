@@ -4,11 +4,17 @@
  * boards other projects own. Failures travel raw to the host (#5984).
  */
 
-import type { DashboardProject, DashboardScope } from "@langwatch/dashboard-contract";
+import { useUiAnalytics } from "@langwatch/browser-host/analytics";
+import type {
+  DashboardDataFrom,
+  DashboardHomeProduct,
+  DashboardProject,
+  DashboardScope,
+} from "@langwatch/dashboard-contract";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { dashboardsPath, untitledBoardName } from "../model/boards.ts";
+import { dashboardDeleted, dashboardEdited } from "../model/dashboard-usage-events.ts";
 
 /** One stored board, as the list answers it. */
 export type SavedBoard = {
@@ -20,7 +26,15 @@ export type SavedBoard = {
   /** Null for a board older than creators. */
   createdById: string | null;
   scope: DashboardScope;
+  /** The product whose sidebar lists it, which decides whose data it reads (ADR-002, D2). */
+  homeProduct: DashboardHomeProduct;
   organizationId: string | null;
+  /** The member whose own My dashboard it is; absent from an older server. */
+  myDashboardOfUserId?: string | null;
+  /** Where its widgets read; null or absent where Data from was never picked. */
+  dataFrom?: DashboardDataFrom | null;
+  /** The name of the combined project Data from is set to, which has no data of its own. */
+  dataFromAggregateName?: string | undefined;
   /** The owning project, named only where the board is listed in another project. */
   ownerProject: DashboardProject | null;
   /** Whether the member reading the list has starred it. */
@@ -37,7 +51,11 @@ function savedBoardOf({
   description,
   createdById,
   scope,
+  homeProduct,
   organizationId,
+  myDashboardOfUserId,
+  dataFrom,
+  dataFromAggregateName,
   ownerProject,
   isStarred,
   updatedAt,
@@ -49,7 +67,11 @@ function savedBoardOf({
     description,
     createdById,
     scope,
+    homeProduct,
     organizationId,
+    myDashboardOfUserId,
+    dataFrom,
+    dataFromAggregateName,
     ownerProject,
     isStarred,
     updatedAt,
@@ -58,6 +80,7 @@ function savedBoardOf({
 
 export function useSavedDashboards() {
   const host = useAnalyticsHost();
+  const analytics = useUiAnalytics();
   const project = host.project();
   const projectId = project?.id ?? "";
   const projectSlug = project?.slug ?? "";
@@ -67,7 +90,6 @@ export function useSavedDashboards() {
     { projectId, includeOrganization: true },
     { enabled: !!projectId },
   );
-  const create = analyticsApi.boards.create.useMutation();
   const rename = analyticsApi.boards.update.useMutation();
   const remove = analyticsApi.boards.delete.useMutation();
 
@@ -78,26 +100,18 @@ export function useSavedDashboards() {
     Promise.all([
       utils.boards.getAll.invalidate({ projectId }),
       utils.boards.listStarred.invalidate({ projectId }),
+      // The organization's library and Quick Search read this one.
+      utils.boards.listInOrganization.invalidate(),
     ]);
-
-  const createBoard = () => {
-    create.mutate(
-      { projectId, name: untitledBoardName({ existingCount: boards.length }) },
-      {
-        onSuccess: (created) => {
-          void refresh();
-          host.navigate(dashboardsPath({ projectSlug, dashboardId: created.id }));
-        },
-        onError: (error) => host.failed({ error, fallbackTitle: "Couldn't create the dashboard" }),
-      },
-    );
-  };
 
   const renameBoard = ({ dashboardId, name }: { dashboardId: string; name: string }) => {
     rename.mutate(
       { projectId, dashboardId, name },
       {
-        onSuccess: () => void refresh(),
+        onSuccess: () => {
+          analytics.track(dashboardEdited({ change: "rename" }));
+          void refresh();
+        },
         onError: (error) => host.failed({ error, fallbackTitle: "Couldn't rename the dashboard" }),
       },
     );
@@ -114,6 +128,7 @@ export function useSavedDashboards() {
       { projectId, dashboardId },
       {
         onSuccess: () => {
+          analytics.track(dashboardDeleted());
           void refresh();
           // The plan limit counts dashboards, so a delete frees an allowance.
           void utils.licenseEnforcement.checkLimit.invalidate();
@@ -132,10 +147,12 @@ export function useSavedDashboards() {
     organizationBoards,
     /** True until the first list answer arrives, so a board lookup never reads "missing" early. */
     isLoading: list.data === void 0 && !list.isError,
+    /** A held list being read again: a board just made elsewhere may not be in it yet. */
+    isRefreshing: list.isFetching,
+    /** Reads the list again now, for a board the address names that the held list lacks. */
+    reread: () => list.refetch(),
     loadError: list.error,
-    isCreating: create.isPending,
     isDeleting: remove.isPending,
-    createBoard,
     renameBoard,
     deleteBoard,
   };

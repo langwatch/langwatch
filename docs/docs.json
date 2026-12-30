@@ -40,8 +40,8 @@
   "errors": {
     "404": {
       "redirect": false,
-      "title": "That page has moved or been retired",
-      "description": "Search above for what you were looking for, or start from the [introduction](/introduction). If a link on our own site sent you here, [tell us](/support) so we can fix it."
+      "title": "Page not found",
+      "description": "Most moved pages redirect on their own. If one of our own links sent you here, report it and we will fix it."
     }
   },
   "markdown": {
@@ -93,13 +93,16 @@
                 ]
               },
               "integration/cli",
-              "integration/mcp"
+              "integration/mcp",
+              "integration/mcp-debug-traces",
+              "changelog"
             ]
           },
           {
             "group": "Agent Testing",
             "pages": [
               "agent-testing/overview",
+              "agent-testing/simulated-users",
               {
                 "group": "Get started",
                 "pages": [
@@ -111,6 +114,7 @@
                 "group": "Connect your agent",
                 "pages": [
                   "agent-testing/connect-your-agent",
+                  "agent-testing/scenario-connector",
                   "agent-testing/targets",
                   "agent-testing/environments",
                   "agent-testing/linking-your-traces",
@@ -123,6 +127,9 @@
                 "pages": [
                   "agent-testing/scenarios",
                   "agent-testing/test-suites",
+                  "agent-testing/designing-a-suite",
+                  "agent-testing/check-the-world",
+                  "agent-testing/build-a-scenario-suite",
                   "agent-testing/evaluators",
                   "agent-testing/run-parameters",
                   "agent-testing/setup-and-teardown-hooks"
@@ -138,6 +145,16 @@
                 ]
               },
               {
+                "group": "Scenario testing best practices",
+                "pages": [
+                  "agent-testing/best-practices/overview",
+                  "agent-testing/best-practices/writing-scenarios",
+                  "agent-testing/best-practices/test-data",
+                  "agent-testing/best-practices/parameters-and-suites",
+                  "agent-testing/best-practices/running-and-ci"
+                ]
+              },
+              {
                 "group": "Improve your agent",
                 "pages": [
                   "improve-your-agent/overview",
@@ -149,7 +166,10 @@
                 ]
               },
               "agent-testing/voice-agents",
-              "agent-testing/red-teaming"
+              "agent-testing/red-teaming",
+              "agent-testing/owasp-red-team",
+              "agent-testing/red-team-templates",
+              "agent-testing/red-team-open-source"
             ]
           },
           {
@@ -169,8 +189,19 @@
                 ]
               },
               "features/querying-your-data",
+              {
+                "group": "LangWatchQL",
+                "pages": [
+                  "features/langwatchql/overview",
+                  "features/langwatchql/first-query",
+                  "features/langwatchql/extraction-functions",
+                  "features/langwatchql/limits-and-cost",
+                  "features/langwatchql/common-questions"
+                ]
+              },
               "features/dashboards",
               "features/automations",
+              "features/braids",
               "features/topic-clustering",
               "features/embedded-analytics"
             ]
@@ -193,6 +224,7 @@
                     ]
                   },
                   "evaluations/experiments/ci-cd",
+                  "evaluations/experiments/versions-and-deploy-labels",
                   "evaluations/experiments/multimodal-evaluation"
                 ]
               },
@@ -200,7 +232,8 @@
                 "group": "Online Evaluation",
                 "pages": [
                   "evaluations/online-evaluation/overview",
-                  "evaluations/online-evaluation/setup-monitors"
+                  "evaluations/online-evaluation/setup-monitors",
+                  "evaluations/online-evaluation/cli-and-mcp"
                 ]
               },
               {
@@ -211,6 +244,7 @@
                   "features/instant-evals/targets",
                   "features/instant-evals/results",
                   "features/instant-evals/limits-and-cost",
+                  "features/instant-evals/own-model",
                   "features/instant-evals/cli"
                 ]
               },
@@ -302,10 +336,12 @@
                   "platform/audit-log",
                   "platform/data-privacy",
                   "platform/data-retention",
+                  "platform/data-deletion",
                   "platform/secrets",
                   "platform/scim",
                   "platform/scim-groups",
-                  "platform/model-providers"
+                  "platform/model-providers",
+                  "platform/private-endpoints"
                 ]
               }
             ]
@@ -321,7 +357,15 @@
                   "cookbooks/vector-vs-hybrid-search",
                   "cookbooks/tool-selection",
                   "cookbooks/finetuning-agents",
-                  "cookbooks/evaluating-multi-turn-conversations"
+                  "cookbooks/evaluating-multi-turn-conversations",
+                  {
+                    "group": "Scenario testing",
+                    "pages": [
+                      "cookbooks/scenario-testing-in-code",
+                      "cookbooks/scenario-testing-hybrid",
+                      "cookbooks/scenario-testing-in-the-app"
+                    ]
+                  }
                 ]
               },
               {
@@ -340,6 +384,7 @@
             "pages": [
               "pricing",
               "pricing/billable-events",
+              "pricing/prepaid-credits",
               "support",
               "status"
             ]
@@ -354,11 +399,14 @@
             "group": "Overview",
             "pages": [
               "integration/overview",
-              "observability/trace-vs-activity-ingestion"
+              "observability/trace-vs-activity-ingestion",
+              "observability/multi-agent-a2a"
             ]
           },
           {
             "group": "SDKs",
+            "root": "integration/overview",
+            "expanded": true,
             "pages": [
               {
                 "group": "Python",
@@ -373,7 +421,7 @@
               },
               {
                 "group": "TypeScript",
-                "icon": "square-js",
+                "icon": "typescript",
                 "pages": [
                   "integration/typescript/guide",
                   "integration/typescript/reference",
@@ -386,8 +434,8 @@
                 ]
               },
               {
-                "group": "Go",
-                "icon": "golang",
+                "group": "Go SDK",
+                "icon": "/images/logos/golang.svg",
                 "pages": [
                   "integration/go/guide",
                   "integration/go/reference"
@@ -480,9 +528,12 @@
           },
           {
             "group": "Frameworks",
+            "root": "integration/overview",
+            "expanded": true,
             "pages": [
               {
                 "group": "LangChain",
+                "expanded": true,
                 "pages": [
                   "integration/python/integrations/langchain",
                   "integration/typescript/integrations/langchain"
@@ -490,7 +541,9 @@
               },
               {
                 "group": "LangGraph",
+                "expanded": true,
                 "pages": [
+                  "integration/langgraph-tracing",
                   "integration/python/integrations/langgraph",
                   "integration/typescript/integrations/langgraph"
                 ]
@@ -504,6 +557,7 @@
                 "group": "DSPy Optimization",
                 "pages": [
                   "dspy-visualization/quickstart",
+                  "dspy-visualization/follow-optimization-in-a-ui",
                   "dspy-visualization/custom-optimizer",
                   "dspy-visualization/rag-visualization"
                 ]
@@ -526,10 +580,13 @@
           },
           {
             "group": "Model Providers",
+            "root": "integration/overview",
+            "expanded": true,
             "pages": [
               "integration/custom-models",
               {
                 "group": "OpenAI",
+                "expanded": true,
                 "pages": [
                   "integration/python/integrations/open-ai",
                   "integration/typescript/integrations/open-ai",
@@ -538,6 +595,7 @@
               },
               {
                 "group": "Anthropic (Claude)",
+                "expanded": true,
                 "pages": [
                   "integration/anthropic/claude-platform",
                   "integration/python/integrations/anthropic",
@@ -546,6 +604,7 @@
               },
               {
                 "group": "Microsoft Azure",
+                "expanded": true,
                 "pages": [
                   "integration/python/integrations/azure-ai",
                   "integration/python/integrations/open-ai-azure",
@@ -555,6 +614,7 @@
               },
               {
                 "group": "Google Cloud",
+                "expanded": true,
                 "pages": [
                   "integration/python/integrations/vertex-ai",
                   "integration/go/integrations/google-gemini"
@@ -562,6 +622,7 @@
               },
               {
                 "group": "Amazon Web Services",
+                "expanded": true,
                 "pages": [
                   "integration/python/integrations/aws-bedrock",
                   "integration/go/integrations/amazon-bedrock"
@@ -579,6 +640,7 @@
               },
               {
                 "group": "LiteLLM",
+                "expanded": true,
                 "pages": [
                   "integration/litellm-proxy",
                   "integration/python/integrations/lite-llm"
@@ -588,12 +650,15 @@
           },
           {
             "group": "Tools",
+            "expanded": true,
             "pages": [
               "integration/openclaw"
             ]
           },
           {
             "group": "No-Code Platforms",
+            "root": "integration/overview",
+            "expanded": true,
             "pages": [
               "integration/n8n",
               "integration/langflow",
@@ -602,6 +667,8 @@
           },
           {
             "group": "Direct Integrations",
+            "root": "integration/overview",
+            "expanded": true,
             "pages": [
               "integration/opentelemetry/guide",
               "integration/opentelemetry/multiple-providers",
@@ -619,7 +686,10 @@
             "pages": [
               "ai-gateway/overview",
               "ai-gateway/quickstart",
-              "ai-gateway/concepts"
+              "ai-gateway/langwatch-models",
+              "ai-gateway/cap-spend-per-team",
+              "ai-gateway/concepts",
+              "ai-gateway/a2a-proxy"
             ]
           },
           {
@@ -634,9 +704,23 @@
               },
               {
                 "group": "TypeScript",
-                "icon": "square-js",
+                "icon": "typescript",
                 "pages": [
                   "ai-gateway/sdks/typescript"
+                ]
+              },
+              {
+                "group": "Go SDK",
+                "icon": "/images/logos/golang.svg",
+                "pages": [
+                  "ai-gateway/sdks/go"
+                ]
+              },
+              {
+                "group": "HTTP and other clients",
+                "icon": "globe",
+                "pages": [
+                  "ai-gateway/sdks/http"
                 ]
               }
             ]
@@ -685,7 +769,9 @@
               "ai-gateway/providers/xai",
               "ai-gateway/providers/groq",
               "ai-gateway/providers/cerebras",
+              "ai-gateway/providers/mistral",
               "ai-gateway/providers/deepseek",
+              "ai-gateway/providers/doubleword",
               "ai-gateway/providers/voyage",
               "ai-gateway/providers/elevenlabs",
               "ai-gateway/providers/openai-account",
@@ -731,6 +817,9 @@
               "ai-gateway/api/messages",
               "ai-gateway/api/responses",
               "ai-gateway/api/embeddings",
+              "ai-gateway/api/decisions",
+              "ai-gateway/api/systemone",
+              "ai-gateway/api/pii",
               "ai-gateway/api/audio",
               "ai-gateway/api/images",
               "ai-gateway/api/elevenlabs",
@@ -803,6 +892,13 @@
             ]
           },
           {
+            "group": "Agent Registry",
+            "pages": [
+              "governance/agent-registry",
+              "governance/kill-switch"
+            ]
+          },
+          {
             "group": "Privacy",
             "pages": [
               "ai-governance/no-spy-mode"
@@ -819,7 +915,8 @@
               "ai-governance/ingestion-sources/s3-custom",
               "ai-governance/ingestion-sources/copilot-studio",
               "ai-governance/ingestion-sources/openai-compliance",
-              "ai-governance/ingestion-sources/claude-compliance"
+              "ai-governance/ingestion-sources/claude-compliance",
+              "ai-governance/cloud-agent-discovery"
             ]
           },
           {
@@ -861,7 +958,8 @@
             "pages": [
               "coding-agents/overview",
               "coding-agents/quickstart",
-              "coding-agents/claude-code-usage"
+              "coding-agents/claude-code-usage",
+              "coding-agents/claude-code-team"
             ]
           },
           {
@@ -901,6 +999,20 @@
                 "pages": [
                   "coding-agents/opencode"
                 ]
+              },
+              {
+                "group": "Grok CLI",
+                "icon": "/images/logos/grok.svg",
+                "pages": [
+                  "coding-agents/grok-cli"
+                ]
+              },
+              {
+                "group": "pi",
+                "icon": "terminal",
+                "pages": [
+                  "coding-agents/pi"
+                ]
               }
             ]
           },
@@ -908,6 +1020,7 @@
             "group": "See Your Usage",
             "pages": [
               "coding-agents/sessions",
+              "coding-agents/measure-pull-requests",
               "coding-agents/pull-requests",
               "coding-agents/usage-analytics",
               "coding-agents/repository-and-pr-attribution"
@@ -1003,6 +1116,7 @@
               "self-hosting/data-and-telemetry",
               "self-hosting/usage-report-dictionary",
               "hybrid-setup/overview",
+              "hybrid-setup/dashboards",
               "self-hosting/checkup",
               "self-hosting/troubleshooting"
             ]
@@ -1012,7 +1126,10 @@
             "pages": [
               "self-hosting/configuration/environment-variables",
               "self-hosting/configuration/sizing-and-scaling",
+              "self-hosting/configuration/storage-sizing",
+              "self-hosting/configuration/background-work",
               "self-hosting/configuration/backups",
+              "self-hosting/configuration/clickhouse-access",
               "self-hosting/configuration/object-storage-lifecycle",
               "self-hosting/configuration/sso",
               "self-hosting/configuration/email",
@@ -1087,7 +1204,8 @@
             "group": "Traces",
             "pages": [
               "api-reference/traces/overview",
-              "api-reference/traces/discover-what-the-trace-filter-fields-ho",
+              "api-reference/traces/discover-what-the-trace-filter-fields-hold",
+              "api-reference/traces/recommended-trace-wait-for-a-scenario-judge",
               "api-reference/traces/search",
               "api-reference/traces/get-trace",
               "api-reference/traces/get-transcript",
@@ -1104,19 +1222,23 @@
               "api-reference/datasets/list-dataset",
               "api-reference/datasets/create-dataset",
               "api-reference/datasets/create-attachments",
-              "api-reference/datasets/create-an-upload-for-an-image-or-file-ce",
+              "api-reference/datasets/create-an-upload-for-an-image-or-file-cell",
               "api-reference/datasets/evaluate-a-dataset",
               "api-reference/datasets/create-a-dataset-from-an-uploaded-file",
               "api-reference/datasets/create-upload",
               "api-reference/datasets/get-entries",
               "api-reference/datasets/get-dataset",
               "api-reference/datasets/get-records",
+              "api-reference/datasets/list-dataset-versions",
+              "api-reference/datasets/get-a-dataset-version",
               "api-reference/datasets/update-dataset",
               "api-reference/datasets/update-records",
               "api-reference/datasets/post-dataset-entries",
               "api-reference/datasets/import-an-uploaded-file-into-a-dataset",
               "api-reference/datasets/action-records",
               "api-reference/datasets/action-upload",
+              "api-reference/datasets/save-a-dataset-version",
+              "api-reference/datasets/restore-a-dataset-version",
               "api-reference/datasets/delete-dataset",
               "api-reference/datasets/delete-records"
             ]
@@ -1126,9 +1248,14 @@
             "pages": [
               "api-reference/evaluators-config/overview",
               "api-reference/evaluators-config/list-evaluators",
+              "api-reference/evaluators-config/list-evaluator-templates",
               "api-reference/evaluators-config/create-evaluators",
+              "api-reference/evaluators-config/get-versions",
               "api-reference/evaluators-config/get-evaluators",
+              "api-reference/evaluators-config/update-labels",
               "api-reference/evaluators-config/update-evaluators",
+              "api-reference/evaluators-config/restore-an-evaluator-version",
+              "api-reference/evaluators-config/delete-labels",
               "api-reference/evaluators-config/delete-evaluators"
             ]
           },
@@ -1140,12 +1267,8 @@
                 "group": "Expected Answer",
                 "pages": [
                   "api-reference/evaluators/exact-match-evaluator",
-                  "api-reference/evaluators/llm-answer-match",
                   "api-reference/evaluators/llm-factual-match",
-                  "api-reference/evaluators/bleu-score",
-                  "api-reference/evaluators/rouge-score",
-                  "api-reference/evaluators/sql-query-equivalence",
-                  "api-reference/evaluators/semantic-similarity-evaluator"
+                  "api-reference/evaluators/sql-query-equivalence"
                 ]
               },
               {
@@ -1174,23 +1297,14 @@
               {
                 "group": "Quality Aspects",
                 "pages": [
-                  "api-reference/evaluators/lingua-language-detection",
-                  "api-reference/evaluators/valid-format-evaluator",
-                  "api-reference/evaluators/off-topic-evaluator",
-                  "api-reference/evaluators/query-resolution"
+                  "api-reference/evaluators/valid-format-evaluator"
                 ]
               },
               {
                 "group": "Safety",
                 "pages": [
-                  "api-reference/evaluators/azure-content-safety",
-                  "api-reference/evaluators/azure-jailbreak-detection",
-                  "api-reference/evaluators/azure-prompt-shield",
-                  "api-reference/evaluators/openai-moderation",
                   "api-reference/evaluators/presidio-pii-detection",
-                  "api-reference/evaluators/competitor-blocklist",
-                  "api-reference/evaluators/competitor-allowlist-check",
-                  "api-reference/evaluators/competitor-llm-check"
+                  "api-reference/evaluators/competitor-blocklist"
                 ]
               }
             ]
@@ -1203,7 +1317,8 @@
               "api-reference/evaluations/run-an-evaluator",
               "api-reference/evaluations/run-a-namespaced-evaluator",
               "api-reference/evaluations/run-an-evaluator-as-a-guardrail",
-              "api-reference/evaluations/report-batch-evaluation-results"
+              "api-reference/evaluations/report-batch-evaluation-results",
+              "api-reference/evaluations/run-a-saved-or-namespaced-evaluator-as-a"
             ]
           },
           {
@@ -1218,6 +1333,7 @@
               "api-reference/experiments/read-run-results",
               "api-reference/experiments/report-dspy-optimizer-steps",
               "api-reference/experiments/post-create-an-experiment",
+              "api-reference/experiments/read-the-feedback-on-a-run",
               "api-reference/experiments/read-one-experiment",
               "api-reference/experiments/list-an-experiment-s-versions",
               "api-reference/experiments/read-an-experiment-s-setup",
@@ -1230,8 +1346,18 @@
             "pages": [
               "api-reference/monitors/overview",
               "api-reference/monitors/list-monitors",
+              "api-reference/monitors/get-the-default-query",
+              "api-reference/monitors/read-every-online-evaluation-s-week",
+              "api-reference/monitors/list-template-span-names",
               "api-reference/monitors/create-monitors",
+              "api-reference/monitors/check-a-query",
+              "api-reference/monitors/count-what-a-query-matches",
+              "api-reference/monitors/turn-on-templates",
               "api-reference/monitors/get-monitors",
+              "api-reference/monitors/list-a-batch-evaluation-s-batches",
+              "api-reference/monitors/read-an-online-evaluation-s-results",
+              "api-reference/monitors/list-an-online-evaluation-s-latest-results",
+              "api-reference/monitors/read-a-topic-evaluation-s-topics",
               "api-reference/monitors/update-monitors",
               "api-reference/monitors/action-toggle",
               "api-reference/monitors/delete-monitors"
@@ -1331,10 +1457,12 @@
             "pages": [
               "api-reference/test-suites/overview",
               "api-reference/test-suites/list-test-suites",
+              "api-reference/test-suites/list-suite-templates",
               "api-reference/test-suites/create-test-suites",
               "api-reference/test-suites/read-one-test-suite",
               "api-reference/test-suites/update-test-suites",
               "api-reference/test-suites/run-a-test-suite",
+              "api-reference/test-suites/apply-a-suite-template",
               "api-reference/test-suites/delete-test-suites"
             ]
           },
@@ -1360,12 +1488,45 @@
               "api-reference/agents/create-agents",
               "api-reference/agents/create-frames",
               "api-reference/agents/create-register",
+              "api-reference/agents/list-an-agent-s-versions",
               "api-reference/agents/get-agents",
+              "api-reference/agents/point-a-deploy-label-at-an-agent-version",
               "api-reference/agents/update-agents",
               "api-reference/agents/put-update-agents",
               "api-reference/agents/action-call",
               "api-reference/agents/action-test",
+              "api-reference/agents/remove-a-deploy-label-from-an-agent",
               "api-reference/agents/delete-agents"
+            ]
+          },
+          {
+            "group": "Agent Registry",
+            "pages": [
+              "api-reference/governance-agent-registry/overview",
+              "api-reference/governance-agent-registry/list-the-organisation-s-agent-registry",
+              "api-reference/governance-agent-registry/get-the-registry-as-an-ard-manifest",
+              "api-reference/governance-agent-registry/read-the-registry-change-feed",
+              "api-reference/governance-agent-registry/get-the-registry-s-json-schemas",
+              "api-reference/governance-agent-registry/get-the-registry-settings",
+              "api-reference/governance-agent-registry/search-the-registry-ard-search",
+              "api-reference/governance-agent-registry/get-one-registry-agent",
+              "api-reference/governance-agent-registry/list-one-registry-agent-s-versions",
+              "api-reference/governance-agent-registry/save-the-registry-settings"
+            ]
+          },
+          {
+            "group": "Agent Kill Switch",
+            "pages": [
+              "api-reference/governance-kill-switch/overview",
+              "api-reference/governance-kill-switch/list-the-organisation-s-agent-stops",
+              "api-reference/governance-kill-switch/get-an-agent-s-latest-stop",
+              "api-reference/governance-kill-switch/get-an-agent-s-stop-plan",
+              "api-reference/governance-kill-switch/replace-an-agent-s-stop-plan",
+              "api-reference/governance-kill-switch/approve-a-pending-stop",
+              "api-reference/governance-kill-switch/deny-a-pending-stop",
+              "api-reference/governance-kill-switch/restore-a-stopped-agent",
+              "api-reference/governance-kill-switch/retry-a-stop",
+              "api-reference/governance-kill-switch/stop-an-agent"
             ]
           },
           {
@@ -1420,11 +1581,27 @@
             "pages": [
               "api-reference/dashboards/overview",
               "api-reference/dashboards/list-dashboards",
-              "api-reference/dashboards/create-dashboards",
-              "api-reference/dashboards/get-dashboards",
-              "api-reference/dashboards/put-update-reorder-reorder",
-              "api-reference/dashboards/update-dashboards",
-              "api-reference/dashboards/delete-dashboards"
+              "api-reference/dashboards/create-a-dashboard",
+              "api-reference/dashboards/get-a-dashboard",
+              "api-reference/dashboards/list-a-dashboard-s-widgets",
+              "api-reference/dashboards/get-a-widget-on-a-dashboard",
+              "api-reference/dashboards/update-a-dashboard",
+              "api-reference/dashboards/update-a-widget-on-a-dashboard",
+              "api-reference/dashboards/create-a-widget-on-a-dashboard",
+              "api-reference/dashboards/delete-a-dashboard",
+              "api-reference/dashboards/delete-a-widget-on-a-dashboard"
+            ]
+          },
+          {
+            "group": "Reports",
+            "pages": [
+              "api-reference/reports/overview",
+              "api-reference/reports/list-reports",
+              "api-reference/reports/create-reports",
+              "api-reference/reports/get-reports",
+              "api-reference/reports/update-reorder",
+              "api-reference/reports/update-reports",
+              "api-reference/reports/delete-reports"
             ]
           },
           {
@@ -1482,7 +1659,17 @@
             "pages": [
               "api-reference/model-providers/overview",
               "api-reference/model-providers/list-model-providers",
-              "api-reference/model-providers/update-model-providers"
+              "api-reference/model-providers/list-organization",
+              "api-reference/model-providers/update-model-providers",
+              "api-reference/model-providers/update-organization",
+              "api-reference/model-providers/create-organization"
+            ]
+          },
+          {
+            "group": "Credits",
+            "pages": [
+              "api-reference/credits/overview",
+              "api-reference/credits/read-the-organisation-s-credits"
             ]
           },
           {
@@ -1494,10 +1681,18 @@
               "api-reference/projects/get-project",
               "api-reference/projects/get-api-key",
               "api-reference/projects/list-dashboards-boards",
-              "api-reference/projects/get-a-dashboards-board",
+              "api-reference/projects/get-a-dashboard-boards",
+              "api-reference/projects/list-dashboard-widgets",
+              "api-reference/projects/get-a-dashboard-widget",
+              "api-reference/projects/list-dashboards",
+              "api-reference/projects/get-a-dashboard",
               "api-reference/projects/update-project",
+              "api-reference/projects/update-a-dashboard-widget",
               "api-reference/projects/regenerate-api-key",
-              "api-reference/projects/archive-project"
+              "api-reference/projects/create-a-dashboard-widget",
+              "api-reference/projects/add-a-dashboard-widget-to-a-dashboard",
+              "api-reference/projects/archive-project",
+              "api-reference/projects/delete-a-dashboard-widget"
             ]
           },
           {
@@ -1538,6 +1733,16 @@
               "api-reference/organization/overview",
               "api-reference/organization/get-organization",
               "api-reference/organization/update-organization"
+            ]
+          },
+          {
+            "group": "Data Privacy",
+            "pages": [
+              "api-reference/data-privacy/overview",
+              "api-reference/data-privacy/list-rules",
+              "api-reference/data-privacy/get-effective",
+              "api-reference/data-privacy/update-rules",
+              "api-reference/data-privacy/delete-rules"
             ]
           },
           {
@@ -1600,6 +1805,27 @@
               "api-reference/scim-tokens/list-scim-tokens",
               "api-reference/scim-tokens/create-scim-token",
               "api-reference/scim-tokens/revoke-scim-token"
+            ]
+          },
+          {
+            "group": "OCSF SIEM Export",
+            "pages": [
+              "api-reference/governance-ocsf/overview",
+              "api-reference/governance-ocsf/export-governance-events-as-ocsf-1-9-0",
+              "api-reference/governance-ocsf/export-project-traces-as-ocsf-1-9-0",
+              "api-reference/governance-ocsf/export-the-audit-log-as-ocsf-1-9-0",
+              "api-reference/governance-ocsf/push-ocsf-events-in-from-another-source"
+            ]
+          },
+          {
+            "group": "Security Lake Sources",
+            "pages": [
+              "api-reference/governance-security-lake/overview",
+              "api-reference/governance-security-lake/add-an-aws-security-lake-source",
+              "api-reference/governance-security-lake/edit-an-aws-security-lake-source",
+              "api-reference/governance-security-lake/test-a-security-lake-source-s-connection",
+              "api-reference/governance-security-lake/read-a-security-lake-source-s-health",
+              "api-reference/governance-security-lake/read-a-security-lake-source"
             ]
           },
           {
@@ -1673,6 +1899,13 @@
             ]
           },
           {
+            "group": "Gateway: LangWatch Models",
+            "pages": [
+              "api-reference/gateway-langwatch-models/overview",
+              "api-reference/gateway-langwatch-models/list-the-langwatch-models-and-their-prices"
+            ]
+          },
+          {
             "group": "Gateway: Cache Rules",
             "pages": [
               "api-reference/gateway-cache-rules/overview",
@@ -1718,7 +1951,7 @@
       "anchors": [
         {
           "anchor": "Get Support",
-          "href": "https://docs.langwatch.ai/support#email-support",
+          "href": "https://langwatch.ai/docs/support#email-support",
           "icon": "life-ring"
         }
       ]
@@ -1728,7 +1961,7 @@
     "links": [
       {
         "label": "llms.txt",
-        "href": "https://docs.langwatch.ai/llms.txt"
+        "href": "https://langwatch.ai/docs/llms.txt"
       },
       {
         "label": "Sign In",
@@ -1747,7 +1980,71 @@
   },
   "redirects": [
     {
-      "source": "/ci/cache/busted/1792758192",
+      "source": "/api-reference/evaluators/bleu-score",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/rouge-score",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/azure-content-safety",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/azure-jailbreak-detection",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/azure-prompt-shield",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/openai-moderation",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/off-topic-evaluator",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/competitor-allowlist-check",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/competitor-llm-check",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/query-resolution",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/semantic-similarity-evaluator",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/llm-answer-match",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/lingua-language-detection",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/traces/discover-what-the-trace-filter-fields-ho",
+      "destination": "/api-reference/traces/discover-what-the-trace-filter-fields-hold"
+    },
+    {
+      "source": "/api-reference/datasets/create-an-upload-for-an-image-or-file-ce",
+      "destination": "/api-reference/datasets/create-an-upload-for-an-image-or-file-cell"
+    },
+    {
+      "source": "/api-reference/projects/get-a-dashboards-board",
+      "destination": "/api-reference/projects/get-a-dashboard"
+    },
+    {
+      "source": "/ci/cache/busted/1794655975",
       "destination": "/introduction"
     },
     {
@@ -2209,6 +2506,30 @@
     {
       "source": "/better-agents/overview",
       "destination": "/skills/directory"
+    },
+    {
+      "source": "/api-reference/dashboards/create-dashboards",
+      "destination": "/api-reference/reports/create-reports"
+    },
+    {
+      "source": "/api-reference/dashboards/get-dashboards",
+      "destination": "/api-reference/reports/get-reports"
+    },
+    {
+      "source": "/api-reference/dashboards/put-update-reorder-reorder",
+      "destination": "/api-reference/reports/update-reorder"
+    },
+    {
+      "source": "/api-reference/dashboards/update-dashboards",
+      "destination": "/api-reference/reports/update-reports"
+    },
+    {
+      "source": "/api-reference/dashboards/delete-dashboards",
+      "destination": "/api-reference/reports/delete-reports"
+    },
+    {
+      "source": "/api-reference/dashboards",
+      "destination": "/api-reference/reports/overview"
     }
   ]
 }

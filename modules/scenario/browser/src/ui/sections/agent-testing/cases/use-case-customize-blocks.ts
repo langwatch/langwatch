@@ -8,6 +8,10 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useVoiceAgentsEnabled } from "../../../../behavior/use-voice-agents-enabled.ts";
+import {
+  EMPTY_JUDGE_TRACE_WAIT_INPUT,
+  hasJudgeTraceWait,
+} from "../../../../model/judge-trace-wait.ts";
 import type { CustomizeChip } from "../../../elements/agent-testing/shared/customize-chips.tsx";
 import type { CaseDraft } from "./use-case-editor.ts";
 
@@ -29,9 +33,12 @@ const NONE_OPEN: OpenBlocks = {
 /** The blocks a draft already needs, so editing a scenario opens them. */
 function blocksOf(draft: CaseDraft): OpenBlocks {
   return {
-    parameters: draft.parameters.trim() !== "",
+    parameters: draft.parameters.length > 0,
     turns: draft.maxTurns !== null || draft.minTurns !== null,
-    models: draft.simulatorModel !== null || draft.judgeModel !== null,
+    models:
+      draft.simulatorModel !== null ||
+      draft.judgeModel !== null ||
+      hasJudgeTraceWait(draft.traceWait),
     callerVoice: draft.callerVoice !== null,
   };
 }
@@ -53,11 +60,14 @@ export function useCaseCustomizeBlocks({
   seedCount,
   draft,
   setDraft,
+  hasInlineParameters,
 }: {
   /** Rises every time the draft is seeded, which is when the blocks follow it. */
   seedCount: number;
   draft: CaseDraft;
   setDraft: (update: Partial<CaseDraft>) => void;
+  /** True while the situation declares a parameter inline, which keeps the parameters open. */
+  hasInlineParameters: boolean;
 }): CaseCustomizeBlocks {
   const [open, setOpen] = useState<OpenBlocks>(NONE_OPEN);
   const voiceAgentsEnabled = useVoiceAgentsEnabled();
@@ -69,9 +79,16 @@ export function useCaseCustomizeBlocks({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedCount]);
 
+  // A situation that declares a parameter opens the block for good, so text
+  // typed in the line never hides when the declaration is deleted.
+  useEffect(() => {
+    if (!hasInlineParameters) return;
+    setOpen((current) => (current.parameters ? current : { ...current, parameters: true }));
+  }, [hasInlineParameters]);
+
   const removeParameters = useCallback(() => {
     setOpen((current) => ({ ...current, parameters: false }));
-    setDraft({ parameters: "" });
+    setDraft({ parameters: [], parametersJson: null });
   }, [setDraft]);
 
   const removeTurns = useCallback(() => {
@@ -81,7 +98,11 @@ export function useCaseCustomizeBlocks({
 
   const removeModels = useCallback(() => {
     setOpen((current) => ({ ...current, models: false }));
-    setDraft({ simulatorModel: null, judgeModel: null });
+    setDraft({
+      simulatorModel: null,
+      judgeModel: null,
+      traceWait: EMPTY_JUDGE_TRACE_WAIT_INPUT,
+    });
   }, [setDraft]);
 
   const removeCallerVoice = useCallback(() => {
@@ -89,8 +110,9 @@ export function useCaseCustomizeBlocks({
     setDraft({ callerVoice: null });
   }, [setDraft]);
 
+  const showParameters = open.parameters || hasInlineParameters;
   const chips: CustomizeChip[] = [];
-  if (!open.parameters) {
+  if (!showParameters) {
     chips.push({
       key: "case-parameters",
       label: "Add parameters",
@@ -120,7 +142,7 @@ export function useCaseCustomizeBlocks({
   }
 
   return {
-    showParameters: open.parameters,
+    showParameters,
     showTurns: open.turns,
     showModels: open.models,
     showCallerVoice: open.callerVoice && voiceAgentsEnabled,

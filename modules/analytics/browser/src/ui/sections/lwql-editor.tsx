@@ -9,7 +9,7 @@ import { Box } from "@langwatch/design-system/primitives";
 import { TYPE_SCALE_PX } from "@langwatch/design-system/typography";
 import type { OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 
 import { registerLwqlLanguage } from "../../behavior/lwql-monaco.ts";
 import { useEditorValueSync } from "../../behavior/use-editor-value-sync.ts";
@@ -22,6 +22,7 @@ const MonacoEditor = lazy(() => import("@monaco-editor/react"));
 
 const NO_PARAMETERS: readonly LwqlParameter[] = [];
 const NO_MARKERS: readonly LwqlEditorMarker[] = [];
+const NO_LINES: readonly number[] = [];
 
 const EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
   minimap: { enabled: false },
@@ -43,8 +44,14 @@ export type LwqlEditorProps = Readonly<{
   height?: string | number;
   readOnly?: boolean;
   markers?: readonly LwqlEditorMarker[];
+  /** The lines, from 1, drawn as just changed. */
+  litLines?: readonly number[];
   /** Bound parameters the host offers and colours: reserved, declared, and the rest undeclared. */
   parameters?: readonly LwqlParameter[];
+  /** What a screen reader calls the editor. */
+  ariaLabel?: string;
+  /** The ids of the text that describes the statement, set on the editor's input. */
+  ariaDescribedBy?: string | undefined;
 }>;
 
 export function LwqlEditor({
@@ -54,14 +61,24 @@ export function LwqlEditor({
   height = "100%",
   readOnly = false,
   markers = NO_MARKERS,
+  litLines = NO_LINES,
   parameters = NO_PARAMETERS,
+  ariaLabel,
+  ariaDescribedBy,
 }: LwqlEditorProps) {
   const { colorMode } = useColorMode();
   const [mounted, setMounted] = useState<LwqlMountedEditor | null>(null);
   const modelPath = `inmemory://lwql/${useId().replaceAll(":", "")}.lwql`;
 
-  useLwqlModelSync({ mounted, schema, parameters, markers, value });
+  // The text goes in first: marks and lit lines are placed on the statement they belong to.
   useEditorValueSync({ editor: mounted?.editor, value });
+  useLwqlModelSync({ mounted, schema, parameters, markers, litLines, value });
+  useEffect(() => {
+    const input = mounted?.editor.getDomNode()?.querySelector("textarea");
+    if (!input) return;
+    if (ariaDescribedBy) input.setAttribute("aria-describedby", ariaDescribedBy);
+    else input.removeAttribute("aria-describedby");
+  }, [mounted, ariaDescribedBy]);
 
   const handleMount: OnMount = (mountedEditor, monaco) =>
     setMounted({ editor: mountedEditor, monaco });
@@ -85,7 +102,7 @@ export function LwqlEditor({
             onChange={(next: string | undefined) => onChange(next ?? "")}
             beforeMount={registerLwqlLanguage}
             onMount={handleMount}
-            options={{ ...EDITOR_OPTIONS, readOnly }}
+            options={{ ...EDITOR_OPTIONS, readOnly, ariaLabel }}
           />
         </Suspense>
       </Box>

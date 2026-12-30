@@ -1,6 +1,7 @@
 "use client";
 
 import { passkeyClient } from "@better-auth/passkey/client";
+import { SIGN_IN_CHALLENGE_HEADER } from "@langwatch/auth-contract";
 import { clearPersistedUiQueries } from "@langwatch/browser-host/query-persistence";
 import { clearReaderUiStorage, clearSessionUiStorage } from "@langwatch/browser-host/storage";
 import { AUTH0_BRIDGE_METHODS, looksLikeSsoConnectionId } from "@langwatch/identity-contract";
@@ -11,6 +12,7 @@ import { z } from "zod";
 
 import { promotePendingMethod } from "../model/last-used-method.ts";
 import { hardNavigate } from "./browser-navigation.ts";
+import { providerSignInTokens } from "./provider-sign-in-challenge.ts";
 
 /**
  * The passkey plugin is declared unconditionally, and the METHOD SET decides whether anyone is
@@ -87,7 +89,7 @@ function sessionStatusOf({
   return hasData ? "authenticated" : "unauthenticated";
 }
 
-type SessionStatus = "loading" | "authenticated" | "unauthenticated";
+export type SessionStatus = "loading" | "authenticated" | "unauthenticated";
 
 interface UseSessionOptions {
   required?: boolean;
@@ -252,7 +254,7 @@ async function signInWithPassword({
   target,
   shouldRedirect,
 }: {
-  options: { email?: string; password?: string } | undefined;
+  options: { email?: string; password?: string; challengeToken?: string } | undefined;
   /** Where the user goes on success; navigated to directly, never via better-auth. */
   target: string | undefined;
   shouldRedirect: boolean;
@@ -272,6 +274,9 @@ async function signInWithPassword({
     password: options?.password ?? "",
     callbackURL,
     fetchOptions: {
+      ...(options?.challengeToken
+        ? { headers: { [SIGN_IN_CHALLENGE_HEADER]: options.challengeToken } }
+        : {}),
       onError: (context: { response?: { headers?: Headers } }) => {
         const header = context.response?.headers?.get("X-Retry-After");
         const seconds = header === null ? Number.NaN : Number(header);
@@ -306,14 +311,20 @@ async function signInWithSso({
   providerId,
   target,
   shouldRedirect,
+  loginHint,
 }: {
   providerId: string;
   target: string | undefined;
   shouldRedirect: boolean;
+  loginHint?: string;
 }): Promise<SignInResult> {
   const result = await client.$fetch("/sign-in/sso", {
     method: "POST",
-    body: { providerId, callbackURL: parkAndHandOff(target) ?? "/" },
+    body: {
+      providerId,
+      callbackURL: parkAndHandOff(target) ?? "/",
+      ...(loginHint ? { loginHint } : {}),
+    },
   });
   if (result.error) {
     const refusal = ssoRefusalSchema.safeParse(result.error).data;
@@ -329,17 +340,37 @@ async function signInWithSso({
   return { ok: true };
 }
 
-export const signIn = async (
-  provider: string,
-  options?: {
-    email?: string;
-    password?: string;
-    callbackUrl?: string;
-    redirect?: boolean;
-    /** The address already typed, handed to the provider as the OIDC login hint. */
-    loginHint?: string;
-  },
-): Promise<SignInResult> => {
+type SignInOptions = {
+  email?: string;
+  password?: string;
+  callbackUrl?: string;
+  redirect?: boolean;
+  /** The address already typed, handed to the provider as the OIDC login hint. */
+  loginHint?: string;
+  /** A password sign-in's Turnstile token, taken by the form that shows the check (ADR-211 v6). */
+  challengeToken?: string;
+};
+
+/**
+ * The provider hand-off this document has started. Each start overwrites the one state cookie
+ * the callback checks, so a second press while the first is on its way would send the browser
+ * off with a state the cookie no longer holds (`state_mismatch`). A later press joins this one.
+ */
+let handOffInFlight: Promise<SignInResult> | null = null;
+
+/** A page restored from the back-forward cache never left: its hand-off may be started again. */
+if (typeof window !== "undefined") {
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) handOffInFlight = null;
+  });
+}
+
+/** Forgets the hand-off in flight; for tests, which share one module across cases. */
+export const resetSignInHandOff = (): void => {
+  handOffInFlight = null;
+};
+
+export const signIn = async (provider: string, options?: SignInOptions): Promise<SignInResult> => {
   // Same-origin guard on the post-login redirect target.
   const target = options?.callbackUrl ? safeRedirectTarget(options.callbackUrl) : undefined;
   const shouldRedirect = options?.redirect !== false;
@@ -347,10 +378,42 @@ export const signIn = async (
   if (provider === "credentials" || provider === "email") {
     return signInWithPassword({ options, target, shouldRedirect });
   }
+  if (!shouldRedirect) return startHandOff({ provider, options, target, shouldRedirect });
+  if (handOffInFlight) return handOffInFlight;
 
+  const handOff = startHandOff({ provider, options, target, shouldRedirect });
+  handOffInFlight = handOff;
+  // A refused start leaves this page in place, so the next press starts afresh.
+  void handOff.then(
+    (result) => {
+      if (result?.ok !== true && handOffInFlight === handOff) handOffInFlight = null;
+    },
+    () => {
+      if (handOffInFlight === handOff) handOffInFlight = null;
+    },
+  );
+  return handOff;
+};
+
+async function startHandOff({
+  provider,
+  options,
+  target,
+  shouldRedirect,
+}: {
+  provider: string;
+  options: SignInOptions | undefined;
+  target: string | undefined;
+  shouldRedirect: boolean;
+}): Promise<SignInResult> {
   // An organization's connection is registered with the SSO plugin, not as a social provider.
   if (looksLikeSsoConnectionId(provider)) {
-    return signInWithSso({ providerId: provider, target, shouldRedirect });
+    return signInWithSso({
+      providerId: provider,
+      target,
+      shouldRedirect,
+      loginHint: options?.loginHint,
+    });
   }
 
   // Every other provider goes through signIn.social, social (google, github, gitlab, microsoft) and
@@ -361,12 +424,17 @@ export const signIn = async (
   const bridge = AUTH0_BRIDGE_METHODS.find(({ methodId }) => methodId === provider);
   const nativeProvider = provider === "azure-ad" ? "microsoft" : provider;
   const mappedProvider = bridge === undefined ? nativeProvider : "auth0";
+  // One fresh Turnstile token per start, where the page shows the check (ADR-211 v5).
+  const challengeToken = await providerSignInTokens.take();
   const result = await client.signIn.social({
     provider: mappedProvider as "google",
     callbackURL: parkAndHandOff(target),
     disableRedirect: !shouldRedirect,
     ...(options?.loginHint ? { loginHint: options.loginHint } : {}),
     ...(bridge === undefined ? {} : { additionalParams: { connection: bridge.connection } }),
+    ...(challengeToken
+      ? { fetchOptions: { headers: { [SIGN_IN_CHALLENGE_HEADER]: challengeToken } } }
+      : {}),
   });
   if (result.error) {
     return {
@@ -385,7 +453,7 @@ export const signIn = async (
     }
   }
   return { ok: true };
-};
+}
 
 /**
  * Browser navigation. Exported as its own export so tests can spy on it

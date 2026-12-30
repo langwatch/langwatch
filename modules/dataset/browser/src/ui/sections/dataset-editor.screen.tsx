@@ -1,15 +1,19 @@
 // Dataset editor respecting I-READY gate; dataset ID from host route (screen decides readiness).
 
-import { datasetClient } from "@langwatch/dataset-client";
+import { useDrawer } from "@langwatch/browser-host/drawer";
+import { datasetClient, DatasetHistoryDrawerToken } from "@langwatch/dataset-client";
+import { HistoryIcon } from "@langwatch/design-system/history-icon";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Alert, Box, Button, Spinner, Text } from "@langwatch/design-system/primitives";
-import { FlaskConical } from "lucide-react";
+import { useAskLangy } from "@langwatch/langy-client";
+import { Drama, FlaskConical } from "lucide-react";
 import { useState } from "react";
 
 import { datasetContextChip } from "../../behavior/langy/langy-context-chips.ts";
 import { useRegisterLangyPageContext } from "../../behavior/langy/langy-page-context.store.ts";
 import { useDatasetHost } from "../../model/dataset-host.ts";
+import { scenariosFromDatasetRequest } from "../../model/scenarios-from-dataset.ts";
 import { DatasetEditorTable } from "./datasets/editor/dataset-editor-table.tsx";
 
 /**
@@ -26,6 +30,8 @@ export default function DatasetEditorScreen() {
   const [isRetrying, setIsRetrying] = useState(false);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const retryNormalize = datasetClient.dataset.retryNormalize.useMutation();
+  const { openDrawer } = useDrawer();
+  const langy = useAskLangy();
 
   const datasetQuery = datasetClient.dataset.getById.useQuery(
     { projectId: project?.id ?? "", datasetId },
@@ -130,17 +136,36 @@ export default function DatasetEditorScreen() {
             datasetId={datasetId}
             readEnabled={isReady}
             floatingSelectionBar
+            reviewTools
             headerSlot={headerSlot}
             headerActions={
-              host.hasPermission(EXPERIMENT_PERMISSION) ? (
+              <>
                 <PageLayout.HeaderButton
-                  primary
-                  data-testid="run-experiment-from-dataset"
-                  onClick={runExperiment}
+                  data-testid="open-dataset-history"
+                  onClick={() => openDrawer(DatasetHistoryDrawerToken, { datasetId })}
                 >
-                  <FlaskConical size={16} /> Run experiment
+                  <HistoryIcon size={16} /> History
                 </PageLayout.HeaderButton>
-              ) : undefined
+                {langy.canAsk && (
+                  <PageLayout.HeaderButton
+                    data-testid="create-scenarios-from-dataset"
+                    onClick={() =>
+                      langy.ask(scenariosFromDatasetRequest({ datasetId, name: datasetName }))
+                    }
+                  >
+                    <Drama size={16} /> Create scenarios
+                  </PageLayout.HeaderButton>
+                )}
+                {host.hasPermission(EXPERIMENT_PERMISSION) && (
+                  <PageLayout.HeaderButton
+                    primary
+                    data-testid="run-experiment-from-dataset"
+                    onClick={runExperiment}
+                  >
+                    <FlaskConical size={16} /> Run experiment
+                  </PageLayout.HeaderButton>
+                )}
+              </>
             }
           />
         ) : (

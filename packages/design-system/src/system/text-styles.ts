@@ -103,6 +103,17 @@ export const takeoverTextStyles = defineTextStyles({
   },
 });
 
+/**
+ * The workflow canvas: node text is drawn at the canvas zoom, so it is cut smaller than the
+ * product scale to keep many nodes on screen. A documented exception, used nowhere else.
+ */
+export const canvasTextStyles = defineTextStyles({
+  canvasNodeSection: {
+    description: "An uppercase section label inside a workflow canvas node (Inputs, Outputs)",
+    value: { fontSize: "9px", lineHeight: "12px", fontWeight: "700", textTransform: "uppercase" },
+  },
+});
+
 /** The scale in pixels, for surfaces that take a number (chart ticks, editor options). */
 export const TYPE_SCALE_PX = {
   micro: 11,

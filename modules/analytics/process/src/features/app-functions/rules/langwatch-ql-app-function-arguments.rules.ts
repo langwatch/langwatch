@@ -13,6 +13,7 @@ import type {
   LangWatchQLAppFunctionParameter,
 } from "./langwatch-ql-app-function-shapes.rules.ts";
 import { LWQL_MAX_SCORE_LEVELS } from "./langwatch-ql-eval-function-catalog.rules.ts";
+import { isLangWatchQLJsonPath } from "./langwatch-ql-json-path.rules.ts";
 
 /** The option values, or the one sentence that says what is wrong. */
 type AppFunctionArgumentsOutcome =
@@ -66,9 +67,11 @@ function wrongArityMessage(definition: LangWatchQLAppFunctionDefinition): string
   const count = definition.parameters.length;
   const plural = count === 1 ? "" : "s";
   const base = `The function "${echoIdentifier(definition.name)}" takes exactly ${count} argument${plural}: write it as "${lwqlAppFunctionSignature(definition)}".`;
-  return definition.name === "eval"
-    ? `${base} To say what counts as yes and what does not, call "eval_criteria(text, instructions, criteria)" instead.`
-    : base;
+  if (definition.name === "eval") {
+    return `${base} To say what counts as yes and what does not, call "eval_criteria(text, instructions, criteria)" instead.`;
+  }
+  const isPathOption = definition.parameters.some((parameter) => parameter.format === "json-path");
+  return isPathOption ? `${base} Pass '$' as the path to read the whole output.` : base;
 }
 
 function badOptionMessage({
@@ -82,6 +85,9 @@ function badOptionMessage({
 }
 
 function expectedShape(parameter: LangWatchQLAppFunctionParameter): string {
+  if (parameter.format === "json-path") {
+    return "a JSON path such as '$', '$.status' or '$.items[0].sku'";
+  }
   if (parameter.type === "string") {
     return (parameter.minLength ?? 0) > 0 ? "text, and not empty" : "text";
   }
@@ -144,6 +150,7 @@ function textLiteral({
   if (literal.valueType !== "String" || typeof literal.value !== "string") return REFUSED;
   const minLength = parameter.minLength ?? 0;
   if (literal.value.trim().length < minLength) return REFUSED;
+  if (parameter.format === "json-path" && !isLangWatchQLJsonPath(literal.value)) return REFUSED;
   return { ok: true, value: literal.value };
 }
 

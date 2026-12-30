@@ -9,15 +9,20 @@ import type {
   OrganizationApiKeyResolution,
   ResolvedApiKeyCredential,
 } from "@langwatch/api-key-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { PROJECT_KIND } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
   ApiRestCredentialsService,
   type ApiRestCredentialPeers,
 } from "../api-rest-credentials.service.ts";
+
+/** Every legacy key in this suite keeps full access; the default is legacy-project-key-scope's. */
+const KEEPS_FULL_ACCESS = createApiFixture<FeatureFlagApi>({ isEnabled: async () => true });
 
 const PROJECT = {
   id: "project-1",
@@ -33,7 +38,11 @@ const PROJECT = {
 /** An in-memory key store: tokens it knows resolve, everything else is unusable. */
 class KeyStore implements Pick<
   ApiKeyApi,
-  "findResolvedToken" | "resolveOrganizationToken" | "markUsed" | "getOrgProjects"
+  | "findResolvedToken"
+  | "resolveOrganizationToken"
+  | "markUsed"
+  | "getOrgProjects"
+  | "recordLegacyKeyRefusal"
 > {
   readonly used: string[] = [];
 
@@ -65,12 +74,21 @@ class KeyStore implements Pick<
     );
   }
 
+  readonly refused: string[] = [];
+
+  async recordLegacyKeyRefusal({ projectId }: { projectId: string }): Promise<void> {
+    this.refused.push(projectId);
+  }
+
   markUsed({ id }: { id: string }): void {
     this.used.push(id);
   }
 }
 
-function doorOver(store: KeyStore): ApiRestCredentialsService {
+function doorOver(
+  store: KeyStore,
+  { closedPersonal = false }: { closedPersonal?: boolean } = {},
+): ApiRestCredentialsService {
   const peers: ApiRestCredentialPeers = {
     apiKeys: store,
     authz: {
@@ -79,7 +97,11 @@ function doorOver(store: KeyStore): ApiRestCredentialsService {
       hasProjectPermission: () => Promise.reject(new Error("the key door asks no permission")),
       listApiKeyBindings: () => Promise.reject(new Error("the key door asks no permission")),
       getScope: () => Promise.reject(new Error("the key door reads no scope")),
+      // As authz answers a key that names nobody: a personal project is closed to it.
+      findClosedPersonalProjects: async ({ projectIds }) =>
+        new Set(closedPersonal ? projectIds : []),
     },
+    featureFlags: KEEPS_FULL_ACCESS,
     cliProjects: {
       getCliAccessProject: () => Promise.reject(new Error("the key door reads no CLI session")),
     },
@@ -243,6 +265,67 @@ describe("the key door", () => {
     });
   });
 
+  describe("given an organization key, with and without the Langy session flag", () => {
+    const orgDoor = doorOver(
+      new KeyStore(
+        new Map(),
+        new Map<string, OrganizationApiKeyResolution>([
+          ["sk-lw-org-plain", ORG_KEY],
+          [
+            "sk-lw-org-langy",
+            {
+              ok: true,
+              resolved: {
+                type: "apiKey-org",
+                apiKeyId: "key-langy",
+                userId: null,
+                organizationId: "org-2",
+                isLangySessionKey: true,
+              },
+            },
+          ],
+          [
+            "sk-lw-org-langy-team",
+            {
+              ok: true,
+              resolved: {
+                type: "apiKey-org",
+                apiKeyId: "key-langy-team",
+                userId: null,
+                organizationId: "org-2",
+                isLangyTeamKey: true,
+              },
+            },
+          ],
+        ]),
+      ),
+    );
+
+    it("adds no Langy flag to a key without it", async () => {
+      const credential = await orgDoor.identifyKey({
+        request: request({ authorization: "Bearer sk-lw-org-plain" }),
+      });
+
+      expect(credential.principal).not.toHaveProperty("isLangySessionKey");
+    });
+
+    it("carries the Langy flag on a Langy session key", async () => {
+      const credential = await orgDoor.identifyKey({
+        request: request({ authorization: "Bearer sk-lw-org-langy" }),
+      });
+
+      expect(credential.principal).toMatchObject({ isLangySessionKey: true });
+    });
+
+    it("carries the mark of a team conversation's key", async () => {
+      const credential = await orgDoor.identifyKey({
+        request: request({ authorization: "Bearer sk-lw-org-langy-team" }),
+      });
+
+      expect(credential.principal).toMatchObject({ isLangyTeamKey: true });
+    });
+  });
+
   describe("given a request with no credential", () => {
     /** @scenario "A request with neither credential is refused" */
     it("is refused as missing credentials", async () => {
@@ -353,7 +436,9 @@ describe("the project door", () => {
         hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
         listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
         getScope: () => Promise.reject(new Error("no scope is read")),
+        findClosedPersonalProjects: async () => new Set(),
       },
+      featureFlags: KEEPS_FULL_ACCESS,
       cliProjects: {
         getCliAccessProject: () => Promise.reject(new Error("no CLI session is read")),
       },
@@ -399,6 +484,39 @@ describe("the project door", () => {
       } finally {
         holdsAt.add("project-a");
       }
+    });
+
+    /** @scenario "A staff key that names no project is told no project names" */
+    it("lists no project for a staff access key, whose calls are trailed only past the gate", async () => {
+      const staffKey: OrganizationApiKeyResolution = {
+        ok: true,
+        resolved: { ...ORG_KEY.resolved, isStaffAccessKey: true },
+      };
+      const staffDoor = ApiRestCredentialsService.create({
+        apiKeys: new KeyStore(new Map(), new Map([["sk-lw-staff", staffKey]]), {
+          projects: new Map([["org-2", [{ id: "project-a", name: "A", teamId: "team-1" }]]]),
+          named: new Map([["sk-lw-staff@project-a", keyAt("project-a")]]),
+        }),
+        authz: {
+          hasApiKeyPermission: () => Promise.resolve(true),
+          getApiKeyProjectDecision: () => Promise.reject(new Error("asked through the ceiling")),
+          hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
+          listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
+          getScope: () => Promise.reject(new Error("no scope is read")),
+          findClosedPersonalProjects: async () => new Set(),
+        },
+        featureFlags: KEEPS_FULL_ACCESS,
+        cliProjects: {
+          getCliAccessProject: () => Promise.reject(new Error("no CLI session is read")),
+        },
+        organizations: { getSettings: () => Promise.reject(new Error("no organization is read")) },
+      });
+
+      const refusal = await refusalOf(
+        staffDoor.identify({ request: request({ authorization: "Bearer sk-lw-staff" }) }),
+      );
+
+      expect(refusal).toMatchObject({ code: "project_required", meta: { projects: [] } });
     });
 
     /** @scenario "A key asked no permission is told every project it reaches" */
@@ -482,11 +600,13 @@ describe("a project-bound CLI access token", () => {
         getApiKeyProjectDecision: () => Promise.reject(new Error("an access token asks no key")),
         listApiKeyBindings: () => Promise.reject(new Error("an access token lists no grants")),
         getScope: () => Promise.reject(new Error("an access token reads no scope")),
+        findClosedPersonalProjects: async () => new Set(),
         hasProjectPermission: (input) => {
           asked.push(input);
           return Promise.resolve(holds);
         },
       },
+      featureFlags: KEEPS_FULL_ACCESS,
       cliProjects: {
         getCliAccessProject: () =>
           Promise.resolve({ userId: "user-9", organizationId: "org-1", project: PROJECT }),
@@ -636,7 +756,9 @@ describe("given an API key whose ceiling does not hold the route's permission", 
         hasProjectPermission: () => Promise.reject(new Error("no person is asked")),
         listApiKeyBindings: () => Promise.reject(new Error("no bindings are listed")),
         getScope: () => Promise.reject(new Error("no scope is read")),
+        findClosedPersonalProjects: async () => new Set(),
       },
+      featureFlags: KEEPS_FULL_ACCESS,
       cliProjects: {
         getCliAccessProject: () => Promise.reject(new Error("no CLI session is read")),
       },
@@ -670,5 +792,30 @@ describe("given an API key whose ceiling does not hold the route's permission", 
       expect(warnings.every((line) => line.level === 40)).toBe(true);
       expect(warnings[1]).toMatchObject({ apiKeyId: "key-project", suppressedRefusals: 2 });
     });
+  });
+});
+
+describe("given a personal project's own old key on a route that names its project", () => {
+  const personal = { ...PROJECT, isPersonal: true, ownerUserId: "ada" };
+  const credential = {
+    project: personal,
+    resolved: { type: "legacyProjectKey" as const, project: personal },
+    markUsed: () => {},
+  };
+
+  /** @scenario "A refusal of a route that names its project is remembered too" */
+  it("refuses it and passes the refusal on to be remembered", async () => {
+    const store = new KeyStore(new Map(), new Map());
+    const door = doorOver(store, { closedPersonal: true });
+
+    const decision = await door.authorizeProjectRoute({
+      credential,
+      permission: "scenarios:create",
+      projectId: personal.id,
+      route: "POST /api/scenario-events",
+    });
+
+    expect(decision.permitted).toBe(false);
+    expect(store.refused).toEqual([personal.id]);
   });
 });

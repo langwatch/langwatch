@@ -1,7 +1,13 @@
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { RestIdentity } from "@langwatch/api/hosting";
 import { BearerIdentity } from "@langwatch/api/rest";
+import { AuthzApi } from "@langwatch/authz-contract";
 import { AutomationApi } from "@langwatch/automation-contract";
+import {
+  FeatureFlagApi,
+  legacyProjectKeyHasFullAccess,
+  legacyProjectKeyScopeEnforced,
+} from "@langwatch/feature-flag-contract";
 import { LangyApi, type LangyKeyCaller } from "@langwatch/langy-contract";
 import {
   PlatformHealthApi,
@@ -25,7 +31,10 @@ import { WorkflowApi } from "@langwatch/workflow-contract";
 import type { PlatformHealthChannels } from "../channels/platform-health.channels.ts";
 import { LangyCanaryService } from "../services/langy-canary.service.ts";
 import { PlatformHealthService } from "../services/platform-health.service.ts";
-import { ProjectKeyedProbeService } from "../services/project-keyed-probe.service.ts";
+import {
+  ProjectKeyedProbeService,
+  type LegacyKeyLogger,
+} from "../services/project-keyed-probe.service.ts";
 import { ScenarioCanaryService } from "../services/scenario-canary.service.ts";
 import { SubsystemProbeRunService } from "../services/subsystem-probe-run.service.ts";
 import {
@@ -39,6 +48,33 @@ type PlatformHealthSetup = FeatureSetup<
   never,
   PlatformHealthChannels
 >;
+
+/**
+ * What keeps a legacy project key to the collector probe; null where it may run every one. The key
+ * names nobody, so a personal project is closed to it whatever the flags say (ADR-272).
+ */
+async function findLegacyKeyLimit({
+  authorization,
+  featureFlags,
+  project,
+}: {
+  authorization: Pick<AuthzApi, "findClosedPersonalProjects">;
+  featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+  project: Readonly<{ id: string; organizationId: string }>;
+}): Promise<{ organizationId: string; enforced: boolean; personalProject: boolean } | null> {
+  const { organizationId } = project;
+  const closed = await authorization.findClosedPersonalProjects({
+    organizationId,
+    projectIds: [project.id],
+    asker: { type: "anonymous" },
+  });
+  if (closed.size > 0) return { organizationId, enforced: true, personalProject: true };
+
+  const flags = { featureFlags, project };
+  if (await legacyProjectKeyHasFullAccess(flags)) return null;
+  const enforced = await legacyProjectKeyScopeEnforced(flags);
+  return { organizationId, enforced, personalProject: false };
+}
 
 /** The process-owned platform-health capability. */
 export class PlatformHealthModule implements PlatformHealthApiContract {
@@ -55,6 +91,10 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
     suites: SuiteApi,
     /** The Langy canary sends one greeting turn as the key's owner and awaits its settlement. */
     langy: LangyApi,
+    /** Which projects' legacy keys keep full access (`legacy_project_key_full_access`). */
+    featureFlags: FeatureFlagApi,
+    /** Which personal projects are closed to a legacy key, whatever the flags say. */
+    authorization: AuthzApi,
   };
   static readonly secrets = {
     probeApiKey: Secret.load("PLATFORM_HEALTH_PROBE_API_KEY", { optional: true }),
@@ -80,9 +120,12 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
 
   static async create({
     dependencies,
+    config,
     channels,
     secrets,
-  }: PlatformHealthSetup): Promise<PlatformHealthModule> {
+    legacyKeyLogger,
+  }: PlatformHealthSetup &
+    Readonly<{ legacyKeyLogger?: LegacyKeyLogger }>): Promise<PlatformHealthModule> {
     const probeApiKey = await secrets.into(
       PlatformHealthModule.secrets.probeApiKey,
       (value) => value ?? "",
@@ -120,21 +163,32 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
       monitorDoor,
       projectKeyed: ProjectKeyedProbeService.create({
         probes,
+        legacyKeyLogger,
         resolveCaller: async (input) => {
           const resolved = await dependencies.apiKeys.findResolvedToken(input);
-          if (!resolved) return null;
+          // A staff key answers only behind the staff gate, which these public probes skip.
+          if (!resolved || (resolved.type === "apiKey" && resolved.isStaffAccessKey)) return null;
           const isApiKey = resolved.type === "apiKey";
+          const { authorization, featureFlags } = dependencies;
+          const legacyKeyOutsideScope = isApiKey
+            ? null
+            : await findLegacyKeyLimit({ authorization, featureFlags, project: resolved.project });
           return {
             projectId: resolved.project.id,
             userId: isApiKey ? resolved.userId : null,
             apiKeyId: isApiKey ? resolved.apiKeyId : null,
+            legacyKeyOutsideScope,
           };
         },
         scenarioCanary: ScenarioCanaryService.create({
           peers: { scenarios: dependencies.scenarios, suites: dependencies.suites },
+          model: config.probeModel,
         }),
       }),
-      langyCanary: LangyCanaryService.create({ langy: dependencies.langy }),
+      langyCanary: LangyCanaryService.create({
+        langy: dependencies.langy,
+        model: config.probeModel,
+      }),
     });
   }
 

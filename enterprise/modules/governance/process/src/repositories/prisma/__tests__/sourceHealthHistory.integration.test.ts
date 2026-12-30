@@ -6,11 +6,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
-import {
-  migrateTestClickHouseOnce,
-  startTestClickHouseEndpoints,
-} from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -57,34 +53,10 @@ function rowFor({
 
 describe("source health during a historical provider import", () => {
   beforeAll(async () => {
-    const [endpoint] = await startTestClickHouseEndpoints({
+    const endpoint = await startMigratedTestClickHouse({
       suite: "governance-source-health",
-      names: ["health"],
+      name: "health",
       environment: process.env,
-    });
-    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned for the health suite");
-    await migrateTestClickHouseOnce({
-      url: endpoint.url,
-      migrate: async () => {
-        const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-        delete process.env.CLICKHOUSE_CLUSTER;
-        try {
-          await ClickHouseMigrateTask.createFromConfig({
-            config: {
-              buildTime: false,
-              sharedUrl: endpoint.url,
-              privateEndpoints: [],
-              settings: {
-                coldStorageEnabled: false,
-                hotDayOverrides: {},
-                childEnvironment: { PATH: process.env.PATH, HOME: process.env.HOME },
-              },
-            },
-          }).execute();
-        } finally {
-          if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-        }
-      },
     });
     clickhouse = createClient({
       url: endpoint.url,

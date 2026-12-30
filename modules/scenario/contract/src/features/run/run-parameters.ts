@@ -7,10 +7,12 @@ import { z } from "zod";
 
 import { renderScenarioContent } from "../../scenario-content-template.ts";
 import {
+  declaredScenarioParameters,
   findUnknownParameterKeys,
+  MAX_RUN_PARAMETER_BYTES,
   mergeRunParameters,
-  parseScenarioParameterDefinitions,
   partitionParameterDefinitions,
+  runParameterBytes,
   type RunParameterValues,
   type ScenarioParameterDefinition,
   withoutParameterNames,
@@ -22,6 +24,7 @@ import {
   ScenarioParameterRequiredError,
   ScenarioParameterTemplateInvalidError,
   ScenarioParameterUnknownError,
+  ScenarioParameterValuesTooLargeError,
   ScenarioSecretParameterConflictError,
   ScenarioSecretParameterInTextError,
   ScenarioSecretParameterMissingError,
@@ -62,8 +65,8 @@ function assertEveryNameIsDeclared({
   });
 }
 
-/** Refuses run when supplied value violates closed option list; checks only
- * supplied values, not defaults.
+/** Refuses run when a value is outside any closed option list declared for its name: the
+ * value reaches every declaration, the scenarios' and the agent's alike.
  */
 function assertEveryValueIsAnOption({
   definitions,
@@ -73,16 +76,42 @@ function assertEveryValueIsAnOption({
   values?: RunParameterValues;
 }): void {
   if (!values) return;
-  const optionsByName = new Map<string, ScenarioParameterDefinition["options"]>();
-  for (const definition of definitions) {
-    if (definition.options && !optionsByName.has(definition.name)) {
-      optionsByName.set(definition.name, definition.options);
+  for (const [name, value] of Object.entries(values)) {
+    for (const { name: declared, options } of definitions) {
+      if (declared !== name || !options || options.some((option) => option === value)) continue;
+      throw new ScenarioParameterOptionInvalidError({ name, value, options });
     }
   }
-  for (const [name, value] of Object.entries(values)) {
-    const options = optionsByName.get(name);
-    if (!options || options.includes(value)) continue;
-    throw new ScenarioParameterOptionInvalidError({ name, value, options });
+}
+
+/**
+ * Refuses a default one source declares (the scenario or the agent) that is outside the options
+ * the other source lists for the name. A default outside its own source's options runs, as on main.
+ */
+function assertDefaultsFitTheOtherSource({
+  own,
+  target,
+  parameters,
+  supplied,
+}: {
+  own: readonly ScenarioParameterDefinition[];
+  target: readonly ScenarioParameterDefinition[];
+  parameters: RunParameterValues;
+  supplied?: RunParameterValues;
+}): void {
+  for (const [name, value] of Object.entries(parameters)) {
+    if (supplied?.[name] !== undefined) continue;
+    const scenarioDeclared = own.filter((definition) => definition.name === name);
+    const agentDeclared = target.filter((definition) => definition.name === name);
+    if (scenarioDeclared.length === 0 || agentDeclared.length === 0) continue;
+    // The scenario's default wins the merge, so the agent's default only reaches a run without one.
+    const scenarioDefaults = scenarioDeclared.some(
+      ({ defaultValue }) => defaultValue !== undefined,
+    );
+    assertEveryValueIsAnOption({
+      definitions: scenarioDefaults ? agentDeclared : scenarioDeclared,
+      values: { [name]: value },
+    });
   }
 }
 
@@ -145,22 +174,45 @@ function assertEverySecretHasAValue({
   throw new ScenarioSecretParameterMissingError({ names: missing });
 }
 
+/**
+ * Refuses the run when the merged values pass the byte cap. The schema caps only what a caller
+ * sends; a scenario's own defaults count too, and the runner would refuse every run of them.
+ */
+function assertValuesFitTheCap(parameters: RunParameterValues): void {
+  const bytes = runParameterBytes(parameters);
+  if (bytes <= MAX_RUN_PARAMETER_BYTES) return;
+  throw new ScenarioParameterValuesTooLargeError({ bytes, limit: MAX_RUN_PARAMETER_BYTES });
+}
+
+/**
+ * Refuses a scenario whose own defaults pass the byte cap when it is saved, with the error a run
+ * of it would meet: every run that does not replace those defaults would be refused.
+ */
+export function assertScenarioDefaultsFitTheCap(
+  definitions: readonly ScenarioParameterDefinition[],
+): void {
+  assertValuesFitTheCap(mergeRunParameters({ definitions }));
+}
+
 /** Refuses run when scenario text cannot render against resolved values;
  * catches secrets referenced in text as dedicated error.
  */
 async function assertScenarioTextRenders({
   scenario,
+  situation,
   parameters,
   declaredNames,
   secretNames,
 }: {
   scenario: ScenarioRunConfig;
+  /** The situation with its inline declarations already read out. */
+  situation: string;
   parameters: RunParameterValues;
   declaredNames: string[];
   secretNames: Set<string>;
 }): Promise<void> {
   const rendered = await renderScenarioContent({
-    situation: scenario.situation,
+    situation,
     criteria: scenario.criteria,
     parameters,
     declaredNames,
@@ -221,9 +273,11 @@ export async function resolveRunParameters({
   const targetPlain = targetDefinitions.filter((definition) => definition.secret !== true);
   const definitionsByScenarioId = new Map(
     scenarios.map((scenario) => {
-      const own = partitionParameterDefinitions(
-        parseScenarioParameterDefinitions(scenario.parameters),
-      );
+      const declared = declaredScenarioParameters({
+        parameters: scenario.parameters,
+        situation: scenario.situation,
+      });
+      const own = partitionParameterDefinitions(declared.definitions);
       // The agent's definitions sit before the scenario's own, and a later
       // default overwrites an earlier one in the merge, so the scenario's
       // own default is the one the run reads.
@@ -233,6 +287,7 @@ export async function resolveRunParameters({
           plain: [...targetPlain, ...own.plain],
           secret: own.secret,
           own: [...own.plain, ...own.secret],
+          situation: declared.situation,
         },
       ];
     }),
@@ -263,19 +318,31 @@ export async function resolveRunParameters({
 
   const resolved = new Map<string, ResolvedScenarioParameters>();
   for (const scenario of scenarios) {
-    const { plain, secret } = definitionsByScenarioId.get(scenario.id) ?? {
+    const { plain, secret, own, situation } = definitionsByScenarioId.get(scenario.id) ?? {
       plain: [],
       secret: [],
+      own: [],
+      situation: scenario.situation,
     };
     const parameters = mergeRunParameters({
       definitions: plain,
       values: plainValues,
     });
 
+    assertDefaultsFitTheOtherSource({
+      own,
+      target: targetPlain,
+      parameters,
+      supplied: plainValues,
+    });
+
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
+
+    assertValuesFitTheCap(parameters);
 
     await assertScenarioTextRenders({
       scenario,
+      situation,
       parameters,
       declaredNames: [...plain, ...secret].map((definition) => definition.name),
       secretNames,

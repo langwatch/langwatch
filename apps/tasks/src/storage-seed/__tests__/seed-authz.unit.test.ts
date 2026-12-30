@@ -96,6 +96,7 @@ describe("given the grants the local-dev seed writes", () => {
       "webhookEndpoints:view",
     ])("allows %s within its owner's ceiling", (permission) => {
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants: keyGrants({ apiKeyId: privateKeyId }),
         ownerGrants,
         permission,
@@ -115,6 +116,7 @@ describe("given the grants the local-dev seed writes", () => {
     /** @scenario "The seeded public ingestion token stays restricted to trace ingestion" */
     it("refuses organization:view", () => {
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants: grants,
         ownerGrants: null,
         permission: "organization:view",
@@ -127,6 +129,7 @@ describe("given the grants the local-dev seed writes", () => {
     /** @scenario "The seeded public ingestion token stays restricted to trace ingestion" */
     it("allows traces:create on its project", () => {
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants: grants,
         ownerGrants: null,
         permission: "traces:create",

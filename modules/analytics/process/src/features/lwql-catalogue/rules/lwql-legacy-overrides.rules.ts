@@ -12,7 +12,11 @@ export const LEGACY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "log_records; retained for rolling-deployment reads and draining " +
       "under its own TTL.",
     timeColumn: "TimeUnixMs",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      // Keyed (the default): no writer is left to show the time holds
+      // (clickhouse-table-ownership.ts: only a release still rolling out writes it).
+      versionColumn: "UpdatedAt",
+    },
     columnUnits: {
       TimeUnixMs: "ms",
     },
@@ -23,7 +27,11 @@ export const LEGACY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "the metric_data_points family; retained for rolling-deployment reads " +
       "and draining under its own TTL.",
     timeColumn: "TimeUnixMs",
-    dedup: { versionColumn: "UpdatedAt" },
+    dedup: {
+      // Keyed (the default): nothing writes the table, so no writer shows the time holds
+      // (clickhouse-table-ownership.ts).
+      versionColumn: "UpdatedAt",
+    },
     columnUnits: {
       TimeUnixMs: "ms",
     },

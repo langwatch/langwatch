@@ -17,6 +17,7 @@ import {
   expect,
   it,
   type MockInstance,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -155,6 +156,23 @@ const DOCS_PAGE_FIXTURE = [
  */
 function urlOf(input: URL | Request): string {
   return input instanceof URL ? input.href : input.url;
+}
+
+/** Answers every call off this host with a 401, so a tool's API call never waits on the network. */
+function stubRemoteApiRefusal(): MockInstance {
+  const realFetch = globalThis.fetch;
+  return vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const requestUrl = typeof input === "string" ? input : urlOf(input);
+      if (requestUrl.startsWith("http://127.0.0.1:")) return realFetch(input, init);
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: "Invalid API key" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
 }
 
 function stubDocsFetch(): MockInstance {
@@ -1259,6 +1277,34 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
     });
   });
 
+  describe("when a person who signed in lists the session's tools", () => {
+    /** @scenario "A person's MCP session is not offered tools that act on the whole organization" */
+    it("offers the models list and no organization-wide tool", async () => {
+      const token = stringField(await exchangeCode(), "access_token");
+      const opened = await sendRequest({
+        server,
+        body: mcpInitializeBody(),
+        headers: { authorization: `Bearer ${token}` },
+      });
+      const listed = await sendRequest({
+        server,
+        body: { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+        headers: {
+          authorization: `Bearer ${token}`,
+          "mcp-session-id": opened.headers["mcp-session-id"]!,
+        },
+      });
+
+      const result = (listed.json() as Record<string, unknown>).result as Record<string, unknown>;
+      const names = (result.tools as { name: string }[]).map(({ name }) => name);
+      expect(names).toContain("platform_list_models");
+      expect(names).toContain("search_traces");
+      expect(names).not.toContain("platform_get_credits");
+      expect(names).not.toContain("platform_list_projects");
+      expect(names).not.toContain("platform_list_api_keys");
+    });
+  });
+
   describe("when a bearer issued before the person-bound tokens is presented", () => {
     /** @scenario "An MCP bearer issued before this change is refused and re-authorises" */
     it("refuses it with a WWW-Authenticate challenge instead of resolving it", async () => {
@@ -1618,6 +1664,11 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
       // Documentation tools
       expect(toolNames).toContain("fetch_langwatch_docs");
       expect(toolNames).toContain("fetch_scenario_docs");
+      // A project key keeps the credits, never the tools that need another credential
+      expect(toolNames).toContain("platform_get_credits");
+      expect(toolNames).not.toContain("platform_list_projects");
+      expect(toolNames).not.toContain("platform_list_models");
+      expect(toolNames).not.toContain("platform_list_insights");
     });
   });
 
@@ -1648,8 +1699,10 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
         },
       });
 
-      // Call search_traces — the API endpoint is real but the key is fake,
-      // so this will fail with an API error, NOT a config error
+      // The upstream API refuses the fake key, so the tool fails with an API error, NOT a config
+      // error
+      const apiSpy = stubRemoteApiRefusal();
+      onTestFinished(() => apiSpy.mockRestore());
       const toolRes = await sendRequest({
         server,
         body: {
@@ -1675,6 +1728,7 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
       // These config errors indicate AsyncLocalStorage context loss
       expect(content[0]?.text).not.toContain("Config not initialized");
       expect(content[0]?.text).not.toContain("LANGWATCH_API_KEY is required");
+      expect(apiSpy).toHaveBeenCalled();
     });
   });
 
@@ -1727,6 +1781,8 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
       });
 
       // 4. Call search_traces — should reach the API, not fail on config
+      const apiSpy = stubRemoteApiRefusal();
+      onTestFinished(() => apiSpy.mockRestore());
       const toolRes = await sendRequest({
         server,
         body: {
@@ -1748,6 +1804,7 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
 
       expect(content[0]?.text).not.toContain("Config not initialized");
       expect(content[0]?.text).not.toContain("LANGWATCH_API_KEY is required");
+      expect(apiSpy).toHaveBeenCalled();
     });
   });
 

@@ -9,6 +9,7 @@ import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
   MemoryInstantEvalJudgeSpendRepository,
   MemoryInstantEvalJudgeUsageBillingRepository,
@@ -24,6 +25,7 @@ function harness() {
     repositories: {
       usageBilling: MemoryInstantEvalJudgeUsageBillingRepository.create(),
       spend: MemoryInstantEvalJudgeSpendRepository.create(),
+      holds: MemoryInstantEvalJudgeHoldRepository.create(),
     },
   });
   const eventing = new EventSourcing({

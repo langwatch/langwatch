@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { ProjectRequiredError } from "@langwatch/api";
+import { getTokenType, LegacyProjectKeyIngestionOnlyError } from "@langwatch/api-key-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
   McpAuthorizationRequiredError,
@@ -11,7 +13,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import { extractBearerToken } from "../rules/mcp-routes.rules.ts";
+import { extractBearerToken, requestedProjectIdOf } from "../rules/mcp-routes.rules.ts";
 import type { AuthzMcpSessionGrantService } from "./authz-mcp-session-grant.service.ts";
 import type { McpHttpService } from "./mcp-http.service.ts";
 import type { McpCliSessions } from "./mcp-oauth-token.service.ts";
@@ -32,7 +34,7 @@ const logger = createLogger("langwatch:mcp");
 const GRANT_RECHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 /** The access tokens auth mints for a person; anything else is read as a project key. */
-const ACCESS_TOKEN_PREFIX = "lw_at_";
+export const ACCESS_TOKEN_PREFIX = "lw_at_";
 
 /**
  * A bearer read: the credential tool calls run on, and the person and project an access token is
@@ -87,9 +89,10 @@ export class McpCallerAuthService {
     return extractBearerToken(req.headers.authorization);
   }
 
-  /** What the credential census counts a bearer as: an access token, else a project key. */
-  credentialTypeOf(token: string): "cli_token" | "legacy_project_key" {
-    return token.startsWith(ACCESS_TOKEN_PREFIX) ? "cli_token" : "legacy_project_key";
+  /** What the census counts a bearer as: an access token, an API key, else a project key. */
+  credentialTypeOf(token: string): "cli_token" | "api_key" | "legacy_project_key" {
+    if (token.startsWith(ACCESS_TOKEN_PREFIX)) return "cli_token";
+    return getTokenType(token) === "apiKey" ? "api_key" : "legacy_project_key";
   }
 
   /** The rate-limit bucket: the address the rest of the deployment limits on. */
@@ -137,6 +140,20 @@ export class McpCallerAuthService {
   }
 
   /**
+   * An API key is looked up again on every session request, in the session's project, as the REST
+   * door looks it up on every call: a revoked or narrowed key stops at once, not at session end.
+   */
+  async apiKeyStillLive(input: {
+    apiKey: string;
+    projectId: string | undefined;
+  }): Promise<boolean | "unavailable"> {
+    if (this.credentialTypeOf(input.apiKey) !== "api_key") return true;
+    const lookup = await this.#validateApiKey(input);
+    if (lookup.kind === "unavailable") return "unavailable";
+    return lookup.kind === "live" && lookup.project.id === input.projectId;
+  }
+
+  /**
    * Whether a resolved caller's credential is live. An access token was proved when it resolved; a
    * project key is only compared to the session's until here, so it is looked up now.
    */
@@ -144,17 +161,27 @@ export class McpCallerAuthService {
     caller: Extract<McpCallerLookup, { kind: "resolved" }>,
   ): Promise<boolean | "unavailable"> {
     if (caller.projectId !== undefined) return true;
-    const lookup = await this.#validateApiKey(caller.apiKey);
-    return lookup.kind === "unavailable" ? "unavailable" : lookup.kind === "live";
+    const lookup = await this.#validateApiKey({ apiKey: caller.apiKey, listReachable: false });
+    if (lookup.kind === "unavailable") return "unavailable";
+    // A key reaching several projects is live; only the project it names is unknown here.
+    return lookup.kind === "live" || lookup.kind === "project_required";
   }
 
   /** Tracks the failure and refuses with the reason the client can act on. */
   async refuseBearer(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
+    // An API key is told about Settings, not about signing in again, whichever path refused it.
+    if (this.credentialTypeOf(token) === "api_key") return this.refuseApiKey(req, res);
     this.#authFailures.track(this.clientIpOf(req));
     await this.#collaborators.http.sendHandled(
       res,
       this.isGrantRevoked(token) ? new McpGrantRevokedError() : new McpInvalidTokenError(),
     );
+  }
+
+  /** An API key no longer live: counted and refused as at session open, pointing to Settings. */
+  async refuseApiKey(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    this.#authFailures.track(this.clientIpOf(req));
+    await this.#collaborators.http.sendHandled(res, new McpInvalidApiKeyError());
   }
 
   /** Whether this bearer was refused because its minting grant is gone. */
@@ -179,14 +206,28 @@ export class McpCallerAuthService {
 
     const lookup = caller.projectId
       ? ({ kind: "live", project: { id: caller.projectId } } as const)
-      : await this.#validateApiKey(caller.apiKey);
+      : await this.#validateApiKey({
+          apiKey: caller.apiKey,
+          projectId: requestedProjectIdOf(req.headers["x-project-id"]) || undefined,
+        });
     if (lookup.kind === "unavailable") {
       await http.sendHandled(res, new McpStoreUnavailableError());
       return { kind: "answered" };
     }
     if (lookup.kind === "unknown") {
-      this.#authFailures.track(this.clientIpOf(req));
-      await http.sendHandled(res, new McpInvalidApiKeyError());
+      await this.refuseApiKey(req, res);
+      return { kind: "answered" };
+    }
+    if (lookup.kind === "project_required") {
+      await http.sendHandled(res, new ProjectRequiredError({ projects: lookup.projects }));
+      return { kind: "answered" };
+    }
+    if (lookup.kind === "ingestion_only") {
+      const { personalProject } = lookup;
+      await http.sendHandled(
+        res,
+        new LegacyProjectKeyIngestionOnlyError({ personalProject, hostedMcp: true }),
+      );
       return { kind: "answered" };
     }
     const projectId = lookup.project.id;
@@ -201,7 +242,7 @@ export class McpCallerAuthService {
    * Throws while the store is down, so the caller answers 503 rather than "no such session".
    */
   async projectIdOf(apiKey: string): Promise<string | undefined> {
-    const lookup = await this.#validateApiKey(apiKey);
+    const lookup = await this.#validateApiKey({ apiKey });
     if (lookup.kind === "unavailable") throw new McpStoreUnavailableError();
     return lookup.kind === "live" ? lookup.project.id : undefined;
   }
@@ -263,11 +304,13 @@ export class McpCallerAuthService {
     return granted;
   }
 
-  async #validateApiKey(
-    apiKey: string,
-  ): Promise<McpLiveProjectLookup | Readonly<{ kind: "unavailable" }>> {
+  async #validateApiKey(input: {
+    apiKey: string;
+    projectId?: string | undefined;
+    listReachable?: boolean | undefined;
+  }): Promise<McpLiveProjectLookup | Readonly<{ kind: "unavailable" }>> {
     try {
-      return await this.#collaborators.projects.resolveLiveProjectByApiKey({ apiKey });
+      return await this.#collaborators.projects.resolveLiveProjectByApiKey(input);
     } catch (err) {
       logger.error({ error: err }, "Database API key validation failed");
       return { kind: "unavailable" };

@@ -1,6 +1,6 @@
 # The orange pill under the search bar of a day-zero home in the guided
 # onboarding variant: "Start guided onboarding". One per space (the project
-# home for LLM Ops, the gateway home, the governance home, /me for coding
+# home for LLM Ops, the gateway home, the governance home, /coding-agents for coding
 # agents). Clicking it begins that space's path on the organization, runs the
 # path's tour if it has one, and queues the Langy kickoff that continues the
 # conversation the guided onboarding already attached.
@@ -59,6 +59,13 @@ Feature: Guided onboarding offer on the home pages
     Given the gateway tour is running
     When the gateway home renders
     Then there is no pill
+
+  @unit
+  Scenario: no space offers LangWatch Models
+    Given the picked paths include models
+    When any home renders
+    Then the pill never offers the models path
+    And the other picked paths are still offered on their own homes while models is current
 
   @unit
   Scenario: a path picked on the value screen but not started yet is offered in its space

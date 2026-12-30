@@ -14,6 +14,8 @@ import {
   EvaluationAnalyticsRowProjection,
 } from "../eventing/evaluation-analytics-row.projection.ts";
 import { EvaluationAnalyticsStore } from "../eventing/evaluation-attributes.store.ts";
+import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
+import { ErasedTraces } from "./support/erased-traces.fixture.ts";
 
 /**
  * Read-back round-trip (ADR-066): `fromRow` recovers WORKING state from the
@@ -221,6 +223,7 @@ describe("EvaluationAnalyticsStore read-back version gate", () => {
     const store = EvaluationAnalyticsStore.create({
       analytics,
       defaultRetentionDays: () => 30,
+      erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
     });
     return { store };
   }

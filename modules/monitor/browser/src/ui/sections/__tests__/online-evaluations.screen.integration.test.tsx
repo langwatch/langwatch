@@ -2,24 +2,38 @@
  * @vitest-environment jsdom
  *
  * Tests the online evaluations page: live scoring actions and edit destinations.
+ * @see modules/monitor/specs/monitor-model-shutdown-notice.feature
  */
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import {
+  OnlineEvaluationReplicateNoteToken,
+  type OnlineEvaluationReplicateNoteProps,
+} from "@langwatch/monitor-client";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { monitorWeb } from "../../../monitor.web.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 
 const { state } = vi.hoisted(() => ({
   state: {
     monitors: [] as Record<string, unknown>[],
+    terms: { kind: "charged", pausedUntil: null } as {
+      kind: string;
+      monthlyMaximumNanoUsd?: number | null;
+      pausedUntil: number | null;
+    },
     monitorsLoading: false,
     performance: [] as Record<string, unknown>[],
     performanceError: false,
     experiments: [] as Record<string, unknown>[],
+    providers: [] as Record<string, unknown>[],
   },
 }));
 
@@ -39,17 +53,34 @@ vi.mock("@langwatch/browser-host/capabilities", async (importOriginal) => {
 const calls = vi.hoisted(() => ({
   performanceQuery: vi.fn(),
   toggle: vi.fn(),
+  accept: vi.fn(),
   remove: vi.fn(),
   copy: vi.fn(),
 }));
 
+/** The cache writes the list's actions make, and nothing more. */
+type ListUtils = {
+  monitors: {
+    getAllForProject: { setData: () => void; invalidate: () => void };
+    getById: { setData: () => void; invalidate: () => void };
+    getPiiCheckTerms: { invalidate: () => void; setData: () => void };
+  };
+  evaluations: {
+    getOnlineEvaluationBackfill: { invalidate: () => void };
+    availableEvaluators: { invalidate: () => void };
+  };
+};
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const mutation = (spy: (input: unknown) => unknown) => ({
-    useMutation: (options?: { onSuccess?: () => void; onError?: (error: unknown) => void }) => ({
+    useMutation: (options?: {
+      onSuccess?: (result: unknown, input: unknown) => void;
+      onError?: (error: unknown) => void;
+    }) => ({
       isPending: false,
       mutate: (input: unknown, perCall?: { onSettled?: () => void }) => {
         spy(input);
-        options?.onSuccess?.();
+        options?.onSuccess?.(undefined, input);
         perCall?.onSettled?.();
       },
       mutateAsync: async (input: unknown) => spy(input),
@@ -58,6 +89,29 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
   return {
     monitorApi: {
+      useUtils: () =>
+        createApiFixture<ListUtils>(
+          {
+            monitors: createApiFixture<ListUtils["monitors"]>(
+              {
+                getAllForProject: { setData: () => {}, invalidate: () => {} },
+                getPiiCheckTerms: { invalidate: () => {}, setData: () => {} },
+                getById: { setData: () => {}, invalidate: () => {} },
+              },
+              "utils.monitors",
+            ),
+            evaluations: {
+              getOnlineEvaluationBackfill: { invalidate: () => {} },
+              availableEvaluators: { invalidate: () => {} },
+            },
+          },
+          "utils",
+        ),
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
+      currency: {
+        billedCurrency: { useQuery: () => ({ data: undefined, isLoading: false }) },
+        detectCurrency: { useQuery: () => ({ data: { currency: "USD" }, isLoading: false }) },
+      },
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -68,11 +122,24 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             refetch: () => {},
           }),
         },
+        getPiiCheckTerms: {
+          useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
+            data: enabled ? state.terms : undefined,
+            isError: false,
+          }),
+        },
+        acceptPiiChecksPrice: {
+          useMutation: () => ({ isPending: false, mutateAsync: async () => calls.accept() }),
+        },
         toggle: mutation(calls.toggle),
         delete: mutation(calls.remove),
         copy: mutation(calls.copy),
       },
       evaluations: {
+        availableEvaluators: { useQuery: () => ({ data: {} }) },
+        listOnlineEvaluationSummaries: {
+          useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
+        },
         getMonitorPerformanceForProject: {
           useQuery: (input: unknown) => {
             calls.performanceQuery(input);
@@ -86,6 +153,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
       experiments: {
         getAllByProjectId: { useQuery: () => ({ data: state.experiments }) },
+      },
+      modelProvider: {
+        listAllForProjectForFrontend: { useQuery: () => ({ data: state.providers }) },
       },
     },
   };
@@ -103,12 +173,15 @@ const monitor = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   state.monitors = [monitor()];
+  state.terms = { kind: "charged", pausedUntil: null };
   state.monitorsLoading = false;
   state.performance = [];
   state.performanceError = false;
   state.experiments = [];
+  state.providers = [{ provider: "openai", enabled: true, customModels: null }];
   calls.performanceQuery.mockReset();
   calls.toggle.mockReset();
+  calls.accept.mockReset();
   calls.remove.mockReset();
   calls.copy.mockReset();
 });
@@ -243,6 +316,61 @@ describe("given a project with online evaluations and a guardrail", () => {
     });
   });
 
+  describe("when PII detection that is off is switched on", () => {
+    /** @scenario "Switching PII detection on shows its price first" */
+    it("shows the price, and switches it on only once confirmed", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: false })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Enable"));
+
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+      expect(calls.toggle).not.toHaveBeenCalled();
+      expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
+      await user.click(within(dialog).getByRole("button", { name: "Switch on" }));
+      expect(calls.toggle).toHaveBeenCalledWith({
+        id: "mon_1",
+        projectId: "proj-1",
+        enabled: true,
+      });
+    });
+  });
+
+  describe("when PII detection is on", () => {
+    /** @scenario "PII detection that is on with no accepted price offers the price again" */
+    /** @scenario "An organization whose traces LangWatch pays for is asked the price of its checks" */
+    it("offers the price in the list, and an admin's yes accepts it", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      state.terms = {
+        kind: "not_accepted",
+        monthlyMaximumNanoUsd: 100_000_000_000,
+        pausedUntil: null,
+      };
+      const grants = new Set(["evaluations:view", "evaluations:manage", "organization:manage"]);
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, new FakeMonitorHost({ grants }));
+
+      await user.click(screen.getByRole("button", { name: /^Confirm the price of/ }));
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+      await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
+
+      await waitFor(() => expect(calls.accept).toHaveBeenCalledOnce());
+      expect(calls.toggle).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "PII detection that is on with no accepted price offers the price again" */
+    it("offers nothing once the price is accepted", () => {
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.queryByTestId("pii-confirm-price")).not.toBeInTheDocument();
+    });
+  });
+
   describe("when one is deleted", () => {
     /** @scenario "Deleting an online evaluation asks first and reports afterwards" */
     it("asks first and reports afterwards", async () => {
@@ -267,6 +395,99 @@ describe("given a project with online evaluations and a guardrail", () => {
   });
 });
 
+describe("given online evaluations on 10 March 2027", () => {
+  const judgedBy = (model: string) => ({
+    evaluatorId: "ev_1",
+    evaluator: { config: { evaluatorType: "langevals/llm_boolean", settings: { model } } },
+    parameters: {},
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T10:00:00Z") });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** @scenario "An evaluation whose model shuts down within 30 days says so" */
+  it("says the day under the evaluation whose model shuts down, and only there", () => {
+    state.monitors = [
+      monitor(judgedBy("openai/gpt-5.4-nano")),
+      monitor({ id: "mon_2", name: "Tone", ...judgedBy("openai/gpt-6-luna") }),
+      monitor({ id: "mon_3", name: "No model", evaluatorId: null, parameters: {} }),
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    const [notice, ...others] = screen.getAllByTestId("monitor-model-notice");
+    expect(others).toEqual([]);
+    expect(notice).toHaveTextContent(
+      "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
+    );
+    expect(screen.getByTestId("monitor-row-mon_1")).toContainElement(notice!);
+  });
+
+  /** @scenario "An evaluation whose model was shut down says so" */
+  it("says the model is gone, read from the monitor's own settings", () => {
+    state.monitors = [monitor({ evaluatorId: null, parameters: { model: "openai/gpt-5" } })];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toHaveTextContent(
+      "GPT-5 shut down on 11 December 2026. Pick another model.",
+    );
+  });
+
+  /** @scenario "An evaluation whose model was shut down says so" */
+  it("reads the monitor's own settings when its saved evaluator holds none", () => {
+    state.monitors = [
+      monitor({
+        evaluatorId: "ev_1",
+        evaluator: { type: "evaluator", config: { evaluatorType: "langevals/llm_boolean" } },
+        parameters: { model: "openai/gpt-5" },
+      }),
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toHaveTextContent("GPT-5 shut down");
+  });
+
+  /** @scenario "An evaluation on a custom model says nothing" */
+  it("still says it when the custom model's own provider is switched off", () => {
+    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
+    state.providers = [
+      { provider: "openai", enabled: true, customModels: null },
+      {
+        provider: "openai",
+        enabled: false,
+        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
+      },
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toBeInTheDocument();
+  });
+
+  /** @scenario "An evaluation on a custom model says nothing" */
+  it("says nothing about a model an admin added as a custom one", () => {
+    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
+    state.providers = [
+      {
+        provider: "openai",
+        enabled: true,
+        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
+      },
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.queryByTestId("monitor-model-notice")).toBeNull();
+  });
+});
+
 describe("given a reader replicating an online evaluation", () => {
   describe("when Replicate is chosen before a project", () => {
     it("names the missing project, keeps the dialog open and sends nothing", async () => {
@@ -280,6 +501,53 @@ describe("given a reader replicating an online evaluation", () => {
       expect(await screen.findByText("Choose a project to replicate into.")).toBeInTheDocument();
       expect(calls.copy).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    });
+  });
+
+  describe("when a peer lends the prompt a note", () => {
+    /** @scenario "The replicate prompt shows the follow-up note once another project is picked" */
+    it("shows the lent note only once another project is picked", async () => {
+      declarations.current = uiDeclarations([
+        {
+          name: "automation",
+          installation: {
+            capabilities: {},
+            lends: [
+              {
+                token: OnlineEvaluationReplicateNoteToken,
+                load: async () => ({
+                  default: ({ monitorId }: OnlineEvaluationReplicateNoteProps) => (
+                    <p data-testid="lent-note">note for {monitorId}</p>
+                  ),
+                }),
+              },
+            ],
+          },
+        },
+      ]);
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({
+          copyTargets: [
+            { id: "proj-1", name: "Acme / Web App", canCreate: true },
+            { id: "proj-9", name: "Acme / Batch", canCreate: true },
+          ],
+        }),
+      );
+
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Replicate to another project"));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByText("Select project"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Web App" }));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Batch" }));
+
+      expect(await screen.findByTestId("lent-note")).toHaveTextContent("note for mon_1");
     });
   });
 });
@@ -385,6 +653,95 @@ describe("given a reader who may not manage evaluations", () => {
 
       expect(screen.queryByRole("button", { name: /New online evaluation/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /Set up guardrail/ })).toBeNull();
+    });
+  });
+});
+
+describe("given a project with the online evaluation editor on", () => {
+  describe("when a reader who may manage evaluations opens the page", () => {
+    /** @scenario "The online evaluations page opens the new editor" */
+    it("opens the templates from New online evaluation, with no button to the old drawer", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host } = renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ editorEnabled: true }),
+      );
+
+      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
+      await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
+      expect(screen.queryByRole("button", { name: /More evaluation types/ })).toBeNull();
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/templates"]);
+      expect(host.overlays).toEqual([]);
+    });
+  });
+
+  describe("when an evaluation is edited", () => {
+    const codeEvaluator = { id: "evaluator_1", type: "code", config: { code: "x = 1" } };
+    const editable = {
+      query: "SELECT TraceId FROM traces",
+      level: "trace",
+      evaluatorId: "evaluator_1",
+      evaluator: codeEvaluator,
+      preconditions: [],
+    };
+
+    async function edit() {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const rendered = renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ editorEnabled: true }),
+      );
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Edit"));
+      return rendered.host;
+    }
+
+    /** @scenario "With the editor on, every evaluation opens in the editor" */
+    it("opens a trace-level evaluation with a code judge in the editor", async () => {
+      state.monitors = [monitor(editable)];
+      const host = await edit();
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_1/edit"]);
+      expect(host.overlays).toEqual([]);
+    });
+
+    /** @scenario "With the editor on, every evaluation opens in the editor" */
+    it.each([
+      ["a conversation-level one set up before queries", { level: "thread", query: null }],
+      ["one with a workflow evaluator", { evaluator: { ...codeEvaluator, type: "workflow" } }],
+      [
+        "one with a specialised model",
+        {
+          evaluator: {
+            ...codeEvaluator,
+            type: "evaluator",
+            config: { evaluatorType: "azure/content_safety" },
+          },
+        },
+      ],
+      ["one set up before queries", { query: null }],
+    ])("opens %s in the editor", async (_, overrides) => {
+      state.monitors = [monitor({ ...editable, ...overrides })];
+      const host = await edit();
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_1/edit"]);
+      expect(host.overlays).toEqual([]);
+    });
+  });
+});
+
+describe("given a project with the online evaluation editor off", () => {
+  describe("when the page is opened", () => {
+    /** @scenario "Without the flag the page offers only the drawer" */
+    it("offers no editor on the page, and the editor's screen needs the flag to exist", () => {
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
+
+      const editor = monitorWeb.installation.screens["pages/[project]/online-evaluations/new"];
+      expect(editor?.flags).toEqual([FrontendFlags.release_online_evaluations_editor]);
     });
   });
 });

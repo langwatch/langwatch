@@ -37,12 +37,14 @@ describe("Langy Postgres reads", () => {
     const owner = { projectId: PROJECT_ID, userId: "user-a" };
 
     await conversations.findAllForUser({ ...owner, limit: 10 });
+    await conversations.findVisibleTeamRowsByCreation({ ...owner, limit: 10 });
     await conversations.findActiveOwnedIds(owner);
     await conversations.findOwnership({ ...owner, id: "conv-a" });
     await conversations.getVisibleById({ ...owner, id: "conv-a" }).catch(() => undefined);
     await conversations
       .getResumeState({ projectId: PROJECT_ID, conversationId: "conv-a" })
       .catch(() => undefined);
+    await conversations.findCurrentTurnId({ projectId: PROJECT_ID, conversationId: "conv-a" });
     await conversations.hasAdmittedTurn({ ...owner, conversationId: "conv-a" });
     await conversations.turnExists({
       projectId: PROJECT_ID,
@@ -60,7 +62,7 @@ describe("Langy Postgres reads", () => {
       ...request.findFirst.mock.calls,
     ].map(([args]) => args.where);
 
-    expect(filters).toHaveLength(8);
+    expect(filters).toHaveLength(10);
     for (const where of filters) expect(where).toMatchObject({ projectId: PROJECT_ID });
   });
 

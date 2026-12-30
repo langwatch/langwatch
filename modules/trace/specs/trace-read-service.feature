@@ -99,6 +99,13 @@ Feature: Trace span-tree read service
     Then its input is read as json rather than an invalid chat_messages value
 
   @unit
+  Scenario: A span whose own attributes share a name with a request param still reads
+    Given a span whose own attributes include "user.*" and "stop.*" keys
+    When the trace is read with its spans
+    Then the span's params carry those attributes as objects
+    And the spans match the declared output
+
+  @unit
   Scenario: AI SDK tool parts in a stored message satisfy the trace schema
     Given a stored assistant message holding a "tool-call" part and a tool message holding a "tool-result" part
     When the trace is read with its spans
@@ -110,3 +117,36 @@ Feature: Trace span-tree read service
     When one of its traces is read with its spans
     Then the read is refused with private_dataplane_unavailable (503)
     And it is not wrapped into a bare internal_error
+
+  @unit
+  Scenario: A thread trace id read runs one keys-only statement
+    Given a caller asks for the trace ids of two threads
+    When the read runs
+    Then one trace_summaries statement runs, fenced to the caller's project
+    And it reads no captured content
+
+  @integration
+  Scenario: A thread trace id read answers each thread's ids, oldest first
+    Given two threads holding traces at different times, one trace stored in two versions
+    When a caller reads both threads' trace ids
+    Then each thread answers its own trace ids once each, oldest first
+
+  @integration
+  Scenario: A thread longer than the trace ceiling is read from its newest traces
+    Given a thread holding more traces than the read's trace ceiling
+    When a caller reads the thread's traces with their spans
+    Then the newest traces up to the ceiling come back with their spans
+    And the oldest traces past the ceiling are left out
+
+  @integration
+  Scenario: A thread trace id read over the ceiling keeps the newest ids
+    Given a thread holding more traces than the read's trace ceiling
+    When a caller reads the thread's trace ids
+    Then the newest trace ids up to the ceiling come back, oldest first
+
+  @integration
+  Scenario: A thread read under a byte budget weighs stored span sizes before reading spans
+    Given a thread whose stored spans weigh more than the caller's byte budget
+    When a caller reads the thread's traces with a byte budget per thread
+    Then only the newest traces whose stored spans fit the budget are read with their spans
+    And the newest trace is read even when it alone weighs more than the budget

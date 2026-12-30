@@ -8,6 +8,7 @@ import { Drawer } from "@langwatch/design-system/drawer";
 import { Text } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 
+import { AGENT_EDITOR_WIDTH_KEY } from "../../../../model/get-agent-editor-drawer.ts";
 import {
   useVoiceAgentEditor,
   type AgentVoiceEditorDrawerProps,
@@ -49,6 +50,8 @@ export function AgentVoiceEditorDrawer(props: AgentVoiceEditorDrawerProps) {
       onBack={editor.canGoBack ? editor.goBack : void 0}
       backButtonTestId="back-button"
       size="lg"
+      resizable
+      widthKey={AGENT_EDITOR_WIDTH_KEY}
       title={editor.agentId ? "Edit Voice Agent" : "New Voice Agent"}
       body={editor.isEnabled ? "flush" : "padded"}
       bodyScroll={editor.isEnabled ? "content" : "frame"}

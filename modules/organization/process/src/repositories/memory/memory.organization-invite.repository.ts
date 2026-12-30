@@ -8,6 +8,7 @@ import {
   type OrganizationInvite,
   type OrganizationJsonValue,
   type OrganizationUser,
+  type OrganizationOpenInviteRefs,
   type PendingInvitationsByEmail,
 } from "@langwatch/organization-contract";
 import { NEVER_LANDED_ON_PROJECT_KINDS } from "@langwatch/project-contract";
@@ -35,6 +36,12 @@ import { MemoryPersonalTeamScopeRepository } from "./memory.personal-team-scope.
 function isUnexpired(invite: MemoryOrganizationInviteRow, now: Instant): boolean {
   return invite.expiration === null || invite.expiration.epochMilliseconds > now.epochMilliseconds;
 }
+
+const OPEN_INVITE_STATUSES: ReadonlySet<string> = new Set([
+  "PENDING",
+  "WAITING_APPROVAL",
+  "PAYMENT_PENDING",
+]);
 
 function sameAddress(left: string | null, right: string): boolean {
   return left !== null && left.toLowerCase() === right.toLowerCase();
@@ -69,6 +76,31 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
     );
   }
 
+  async hasPendingInviteForEmail(input: {
+    email: string;
+    organizationId: string;
+  }): Promise<boolean> {
+    const now = nowInstant();
+    return this.#invitesOf(input.organizationId).some(
+      (invite) =>
+        sameAddress(invite.email, input.email.trim()) &&
+        invite.status === "PENDING" &&
+        isUnexpired(invite, now),
+    );
+  }
+
+  async deletePaymentPendingInvitesForEmail(input: {
+    email: string;
+    organizationId: string;
+  }): Promise<number> {
+    const held = this.#invitesOf(input.organizationId).filter(
+      (invite) =>
+        sameAddress(invite.email, input.email.trim()) && invite.status === "PAYMENT_PENDING",
+    );
+    for (const invite of held) this.memory.invites.delete(invite.id);
+    return held.length;
+  }
+
   async findMemberEmails(input: { organizationId: string; emails: string[] }): Promise<string[]> {
     return this.#membersOf(input.organizationId).flatMap((member) => {
       const email = this.memory.users.get(member.userId)?.email ?? null;
@@ -87,9 +119,13 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
 
   async findCustomRolePermissions(input: {
     organizationId: string;
+    customRoleIds: string[];
   }): Promise<{ id: string; permissions: unknown }[]> {
     return [...this.memory.customRoles.values()]
-      .filter((role) => role.organizationId === input.organizationId)
+      .filter(
+        (role) =>
+          role.organizationId === input.organizationId && input.customRoleIds.includes(role.id),
+      )
       .map((role) => ({ id: role.id, permissions: role.permissions }));
   }
 
@@ -150,6 +186,15 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
             : null,
         };
       });
+  }
+
+  async findAllInvites(input: { organizationId: string }): Promise<OrganizationInvite[]> {
+    return this.#invitesOf(input.organizationId)
+      .toSorted(
+        (a, b) =>
+          b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds || a.id.localeCompare(b.id),
+      )
+      .map((invite) => inviteOfRow(invite));
   }
 
   async revokeOpenInvite(input: { inviteId: string; organizationId: string }): Promise<number> {
@@ -279,6 +324,19 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
       }));
   }
 
+  async findOpenInvitesForAddress(input: { address: string }): Promise<OrganizationOpenInviteRefs> {
+    const now = nowInstant();
+    return [...this.memory.invites.values()]
+      .filter(
+        (candidate) =>
+          sameAddress(candidate.email, input.address) &&
+          OPEN_INVITE_STATUSES.has(candidate.status) &&
+          isUnexpired(candidate, now),
+      )
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
+      .map((invite) => ({ organizationId: invite.organizationId, inviteId: invite.id }));
+  }
+
   async findOldestPendingInviteForAddress(input: { address: string }): Promise<{
     inviteCode: string;
     organizationName: string;
@@ -331,6 +389,7 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
     organizationId: string;
     role: OrganizationUserRole;
     admission?: { inviteId: string; actorUserId: string | null };
+    billingOnly?: boolean;
   }): Promise<void> {
     if (await this.hasMembership(input)) return;
     const now = nowInstant();
@@ -338,6 +397,7 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
       userId: input.userId,
       organizationId: input.organizationId,
       role: input.role,
+      ...(input.billingOnly ? { billingOnly: true } : {}),
       disabledAt: null,
       createdAt: now,
       updatedAt: now,
@@ -436,6 +496,7 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
       subscriptionId: input.subscriptionId,
       acceptedByUserId: null,
       acceptedViaIdentifierId: null,
+      ...(input.billingOnly ? { billingOnly: true } : {}),
       createdAt: now,
       updatedAt: now,
     };

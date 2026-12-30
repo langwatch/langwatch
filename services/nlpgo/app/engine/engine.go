@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/sdks/go/prompts"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/agentblock"
@@ -31,6 +33,7 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/dsl"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/planner"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/template"
+	"github.com/langwatch/langwatch/services/nlpgo/app/jsonanswer"
 )
 
 // Engine wires the per-block executors together. It's the unit the
@@ -44,6 +47,7 @@ type Engine struct {
 	agentWorkflow    *agentblock.WorkflowRunner
 	langwatchBaseURL string
 	logger           Logger
+	evalRuns         *sync.Map // run id -> *evaluationRun in this process; shared by forRun copies
 }
 
 // Logger is the minimal logger interface the engine needs. Any *zap.Logger
@@ -82,6 +86,7 @@ func New(opts Options) *Engine {
 		agentWorkflow:    opts.AgentWorkflow,
 		langwatchBaseURL: strings.TrimRight(opts.LangWatchBaseURL, "/"),
 		logger:           opts.Logger,
+		evalRuns:         &sync.Map{},
 	}
 }
 
@@ -223,6 +228,39 @@ type NodeError struct {
 	Message   string `json:"message"`
 	Traceback string `json:"traceback,omitempty"`
 	Status    int    `json:"upstream_status,omitempty"`
+
+	// cause and refusal are what the log line states in place of the message,
+	// which can hold what the node was given or what its call answered.
+	cause   string
+	refusal logsafe.Refusal
+}
+
+// causedBy adds to a node error what its log line states of the error behind it.
+func causedBy(err error, ne *NodeError) *NodeError {
+	ne.cause = logsafe.Cause(err)
+	var refuser logsafe.Refuser
+	if errors.As(err, &refuser) {
+		ne.refusal = refuser.LogRefusal()
+	}
+	return ne
+}
+
+// codeRunnerBusyError is the error of a node whose code got no turn.
+func codeRunnerBusyError() *NodeError {
+	return &NodeError{
+		Type:    "code_runner_busy",
+		Message: "too many code blocks are running at once; try again in a moment",
+	}
+}
+
+// childRunError is the error of a node that ran another workflow: busy when
+// that run's code got no turn, so the caller can try again, else failed.
+func childRunError(err error, failed *NodeError) *NodeError {
+	var busy *agentblock.BusyError
+	if errors.As(err, &busy) {
+		return causedBy(err, codeRunnerBusyError())
+	}
+	return causedBy(err, failed)
 }
 
 // Execute runs the workflow.
@@ -304,7 +342,7 @@ func (e *Engine) runLayer(ctx context.Context, req ExecuteRequest, plan *planner
 			}
 			started := time.Now()
 			outputs, derr := e.dispatch(nodeCtx, req, node, inputs, ns)
-			ns.DurationMS = time.Since(started).Milliseconds()
+			ns.DurationMS = elapsedMS(started)
 			if derr != nil {
 				ns.Status = "error"
 				ns.Error = derr
@@ -480,7 +518,7 @@ func (e *Engine) runIfElse(ctx context.Context, node *dsl.Node, run nodeRun) (ma
 		autoparseInputs(run.inputs, node.Data.Inputs),
 	)
 	if err != nil {
-		return nil, &NodeError{Type: "invalid_condition", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "invalid_condition", Message: err.Error()})
 	}
 	return map[string]any{"true": result, "false": !result}, nil
 }
@@ -516,12 +554,18 @@ def execute(**inputs):
 // code_runner_error means. The Python class name is not lost — it leads the
 // message, where it belongs, rather than posing as a code.
 //
-// The two synthesized types are the codeblock package's own consts rather than
+// The synthesized types are the codeblock package's own consts rather than
 // literals repeated here: the switch has no way to tell a renamed discriminant
 // from a customer exception, so a rename on the producing side used to send the
 // timeout down `default` and reclassify it as code_runner_error, with nothing
 // failing to compile and no test going red.
 func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
+	switch err.NotStarted {
+	case codeblock.NotStartedBusy:
+		return codeRunnerBusyError()
+	case codeblock.NotStartedCanceled:
+		return &NodeError{Type: "context_canceled", Message: "the run was canceled before its code started"}
+	}
 	switch err.Type {
 	case codeblock.TimeoutType:
 		return &NodeError{
@@ -534,14 +578,33 @@ func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
 			Type:      "code_runner_error",
 			Message:   err.Message,
 			Traceback: err.Traceback,
+			cause:     err.Exit,
 		}
 	default:
 		return &NodeError{
 			Type:      "code_runner_error",
 			Message:   codeBlockMessage(err),
 			Traceback: err.Traceback,
+			cause:     exceptionClass(err.Type),
 		}
 	}
+}
+
+// pythonExceptions are the exception classes a log line names. The class is the
+// customer's to choose, so any other one is not logged.
+var pythonExceptions = []string{
+	"ArithmeticError", "AssertionError", "AttributeError", "ConnectionError", "EOFError", "FileNotFoundError",
+	"ImportError", "IndentationError", "IndexError", "JSONDecodeError", "KeyError", "MemoryError",
+	"ModuleNotFoundError", "NameError", "NotImplementedError", "OSError", "OverflowError", "PermissionError",
+	"RecursionError", "RuntimeError", "StopIteration", "SyntaxError", "SystemExit", "TimeoutError", "TypeError",
+	"UnicodeDecodeError", "UnicodeEncodeError", "ValueError", "ZeroDivisionError",
+}
+
+func exceptionClass(name string) string {
+	if slices.Contains(pythonExceptions, name) {
+		return name
+	}
+	return "another exception class"
 }
 
 // codeBlockMessage leads with the Python exception class when the runner named
@@ -570,7 +633,7 @@ func (e *Engine) runIfElsePython(ctx context.Context, node *dsl.Node, run nodeRu
 		Params:          run.params,
 	})
 	if err != nil {
-		return nil, run.storeError(&NodeError{Type: "code_runner_error", Message: err.Error()})
+		return nil, run.storeError(causedBy(err, &NodeError{Type: "code_runner_error", Message: err.Error()}))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -602,12 +665,12 @@ func (e *Engine) runEntry(node *dsl.Node, req ExecuteRequest) (map[string]any, *
 	}
 	rows, err := dataset.Materialize(node.Data.Dataset.Inline)
 	if err != nil {
-		return nil, &NodeError{Type: "invalid_dataset", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "invalid_dataset", Message: err.Error()})
 	}
 	if node.Data.EntrySelection != nil && node.Data.EntrySelection.IsSet() {
 		row, err := dataset.SelectByEntry(rows, node.Data.EntrySelection, nil)
 		if err != nil {
-			return nil, &NodeError{Type: "invalid_dataset", Message: err.Error()}
+			return nil, causedBy(err, &NodeError{Type: "invalid_dataset", Message: err.Error()})
 		}
 		return row, nil
 	}
@@ -636,7 +699,7 @@ func (e *Engine) runCode(ctx context.Context, node *dsl.Node, run nodeRun) (map[
 		Timeout:         nodeTimeout(node.Data.Parameters),
 	})
 	if err != nil {
-		return nil, run.storeError(&NodeError{Type: "code_runner_error", Message: err.Error()})
+		return nil, run.storeError(causedBy(err, &NodeError{Type: "code_runner_error", Message: err.Error()}))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -709,7 +772,15 @@ func (e *Engine) runHTTP(ctx context.Context, node *dsl.Node, inputs map[string]
 		if errors.Is(err, httpblock.ErrSSRFBlocked) {
 			return nil, &NodeError{Type: "ssrf_blocked", Message: msg}
 		}
-		return nil, &NodeError{Type: "http_error", Message: msg}
+		// The upstream answered; its reply has nothing at the output path.
+		if errors.Is(err, httpblock.ErrNoMatch) {
+			// The author fixes the path by reading the reply it missed.
+			if ns.HTTP != nil {
+				ns.HTTP.ResponseBody = redactSecrets(string(res.UpstreamBody), secrets)
+			}
+			return nil, &NodeError{Type: "jsonpath_no_match", Message: msg}
+		}
+		return nil, &NodeError{Type: "http_error", Message: msg, cause: logsafe.Cause(err)}
 	}
 	out := make(map[string]any, 1)
 	if res.Output != nil {
@@ -816,7 +887,11 @@ func (e *Engine) runSignature(ctx context.Context, node *dsl.Node, inputs map[st
 	resp, err := e.llm.Execute(llmCtx, req)
 	endLLMSpan(llmSpan, resp, err)
 	if err != nil {
-		ne := &NodeError{Type: "llm_error", Message: err.Error()}
+		ne := causedBy(err, &NodeError{Type: "llm_error", Message: err.Error()})
+		ne.refusal.Model = model
+		if ne.refusal.Provider == "" {
+			ne.refusal.Provider = provider
+		}
 		// Thread the upstream HTTP status through for fault attribution
 		// (4xx = caller's key/credits/request, 5xx = provider failure).
 		// Duck-typed so the engine doesn't import the gateway adapter.
@@ -1001,7 +1076,7 @@ func jsonSchemaForField(f dsl.Field) map[string]any {
 func extractSignatureOutputs(content string, outputs []dsl.Field) (map[string]any, []string) {
 	out := make(map[string]any, len(outputs))
 
-	parsed, ok := recoverJSONObject(content)
+	parsed, ok := jsonanswer.Object(content)
 	if !ok {
 		// The completion wasn't a JSON object even after stripping a
 		// markdown ```json fence and extracting the first balanced {...}.
@@ -1023,32 +1098,6 @@ func extractSignatureOutputs(content string, outputs []dsl.Field) (map[string]an
 		}
 	}
 	return out, warnings
-}
-
-// recoverJSONObject parses an LLM completion into a JSON object, tolerating
-// the markdown ```json fence and surrounding prose that models (notably
-// Anthropic/Claude) emit even when a JSON response_format is requested.
-// Mirrors DSPy's JSONAdapter.parse, which strips the fence and extracts the
-// first balanced object before parsing. Tries, in order: the raw content,
-// the fence-stripped content, then the first balanced {...} object. Without
-// this, a fenced ```json{...}``` completion fails to parse and the whole
-// blob is dumped into the first output field instead of being split across
-// the declared fields.
-func recoverJSONObject(content string) (map[string]any, bool) {
-	candidates := []string{content}
-	if stripped := stripJSONFence(content); stripped != content {
-		candidates = append(candidates, stripped)
-	}
-	if obj, ok := extractFirstJSONObject(content); ok {
-		candidates = append(candidates, obj)
-	}
-	for _, c := range candidates {
-		var parsed map[string]any
-		if err := jsonUnmarshalRaw([]byte(c), &parsed); err == nil && parsed != nil {
-			return parsed, true
-		}
-	}
-	return nil, false
 }
 
 // runEvaluator dispatches an evaluator node to the LangWatch evaluator
@@ -1089,7 +1138,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		APIKey:             req.Workflow.APIKey,
 		EvaluatorSlug:      slug,
 		Name:               paramString(node.Data.Parameters, "name"),
-		Settings:           paramAnyMap(node.Data.Parameters, "settings"),
+		Settings:           evaluatorSettings(node.Data.Parameters),
 		Data:               inputs,
 		TraceID:            req.TraceID,
 		Origin:             req.Origin,
@@ -1097,7 +1146,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "evaluator_error", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "evaluator_error", Message: err.Error()})
 	}
 
 	// Surface the full result on the node state for the SSE consumer +
@@ -1106,6 +1155,10 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	out := map[string]any{
 		"status":  res.Status,
 		"details": res.Details,
+	}
+	// The failure's hint names its cause, so a reader never matches the message's text.
+	if res.Status == "error" && res.Hint != "" {
+		out["hint"] = res.Hint
 	}
 	if res.Score != nil {
 		out["score"] = *res.Score
@@ -1127,7 +1180,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	// The evaluator node may declare a subset of its VALUE outputs (e.g. a
 	// workflow that only wires `passed`). Restrict those to the declared
 	// set, but ALWAYS surface the EvaluationResultWithMetadata envelope
-	// (status / details / cost) regardless of what the node declares.
+	// (status / details / hint / cost) regardless of what the node declares.
 	//
 	// The envelope is evaluation metadata, not workflow data: the Studio
 	// result panel, the experiments-v3 SSE consumer (resultMapper reads
@@ -1141,7 +1194,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 	if len(declared) == 0 {
 		return out, nil
 	}
-	envelopeKeys := []string{"status", "details", "cost"}
+	envelopeKeys := []string{"status", "details", "hint", "cost"}
 	filtered := make(map[string]any, len(declared)+len(envelopeKeys))
 	for _, name := range envelopeKeys {
 		if v, ok := out[name]; ok {
@@ -1209,7 +1262,7 @@ func (e *Engine) runAgentWorkflow(ctx context.Context, req ExecuteRequest, node 
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "agent_workflow_error", Message: err.Error()}
+		return nil, childRunError(err, &NodeError{Type: "agent_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns
@@ -1295,7 +1348,7 @@ func (e *Engine) runCustom(ctx context.Context, req ExecuteRequest, node *dsl.No
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "custom_workflow_error", Message: err.Error()}
+		return nil, childRunError(err, &NodeError{Type: "custom_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns
@@ -1544,7 +1597,7 @@ func finalize(state *runState, traceID string, started time.Time, ctxErr error) 
 		TraceID:    traceID,
 		Nodes:      state.states,
 		TotalCost:  state.totalCost,
-		DurationMS: time.Since(started).Milliseconds(),
+		DurationMS: elapsedMS(started),
 	}
 	if ctxErr != nil {
 		res.Status = "error"
@@ -1625,6 +1678,91 @@ func paramAnyMap(params []dsl.Field, name string) map[string]any {
 		}
 	}
 	return nil
+}
+
+// evaluatorReservedParams are the identifiers runEvaluator reads off an
+// evaluator node's parameters[] in its own right and that no evaluator
+// declares as a setting of its own. Nothing else on that list is ever
+// read, so everything else is one flattened setting.
+//
+// `name` is deliberately absent: runEvaluator reads it, but for two
+// evaluators it is also a setting, so evaluatorSettings decides per node
+// which of the two it is.
+var evaluatorReservedParams = map[string]struct{}{
+	"evaluator": {},
+	"settings":  {},
+}
+
+// hasEvaluatorParam reports whether an evaluator node carries a parameter
+// under this identifier, whatever its value decodes to.
+func hasEvaluatorParam(params []dsl.Field, identifier string) bool {
+	for _, p := range params {
+		if p.Identifier == identifier {
+			return true
+		}
+	}
+	return false
+}
+
+// evaluatorNonSettingParams returns the identifiers that are not settings on
+// this node: the reserved two always, plus `name` when a legacy `settings`
+// dict marks the node as untouched pre-Go-port DSL, where `name` is the
+// node's display name rather than a competitor evaluator's company.
+func evaluatorNonSettingParams(params []dsl.Field) map[string]struct{} {
+	skip := map[string]struct{}{}
+	for identifier := range evaluatorReservedParams {
+		skip[identifier] = struct{}{}
+	}
+	if hasEvaluatorParam(params, "settings") {
+		skip["name"] = struct{}{}
+	}
+	return skip
+}
+
+// evaluatorSettings assembles the settings dict for an evaluator node.
+// The Studio flattens its panel settings into one parameter per key, so
+// every parameter evaluatorNonSettingParams does not exclude is a
+// setting; a pre-Go-port workflow
+// instead carries them under one `settings` dict, which is the base the
+// flattened entries overlay. specs/studio/workflow-evaluator-inline-settings.feature
+//
+// `name` is the one identifier whose meaning depends on which producer
+// wrote the node, so it is read from whichever one did. Both Studio
+// shapes write one parameter per setting and never a `settings` dict
+// (modules/workflow/contract/src/merge-local-configs.ts for a saved
+// evaluator carrying panel edits, the inline panel's writeParameters for
+// a bare slug), and for the two competitor evaluators one of those
+// settings is the company being defended, so with no dict present a
+// `name` parameter is that company and travels as a setting. A dict
+// means the node is untouched pre-Go-port DSL, where the sibling `name`
+// parameter is the node's display name instead, so the dict's own `name`
+// stands and the parameter is left to the body field alone.
+func evaluatorSettings(params []dsl.Field) map[string]any {
+	skip := evaluatorNonSettingParams(params)
+	settings := map[string]any{}
+	for identifier, value := range paramAnyMap(params, "settings") {
+		settings[identifier] = value
+	}
+	for _, p := range params {
+		if _, skipped := skip[p.Identifier]; skipped {
+			continue
+		}
+		var value any
+		if err := jsonUnmarshalRaw(p.Value, &value); err != nil {
+			continue
+		}
+		// A null is absent too: no evaluator's settings schema accepts
+		// one, so forwarding it would refuse the whole call rather than
+		// leave the stored setting standing.
+		if value == nil {
+			continue
+		}
+		settings[p.Identifier] = value
+	}
+	if len(settings) == 0 {
+		return nil
+	}
+	return settings
 }
 
 // paramAny reads a parameter as an arbitrary JSON-decoded value.

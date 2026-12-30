@@ -49,6 +49,7 @@ import {
   type GatewayBudgetCheckReadInput,
   type GatewayBudgetReadInput,
   type GatewayKeyReachRow,
+  type ScopeReachCandidatesInput,
   type GatewayBudgetResolutionRead,
   type GatewayOrganizationBudgetReadInput,
   type GatewayProjectBudgetReadInput,
@@ -230,6 +231,7 @@ type BudgetCheckResult = {
  */
 export type GatewayBudgetDatabase = Pick<
   PrismaClient,
+  | "$queryRaw"
   | "$transaction"
   | "auditLog"
   | "gatewayBudget"
@@ -480,6 +482,7 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
         resetsAt: true,
         lastResetAt: true,
         cycleAnchorAt: true,
+        timezone: true,
       },
     });
     return rows.map((row) => ({
@@ -786,8 +789,8 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
    * from the create guard (which only refuses three scopes), since omitting
    * it from create's response would disagree with the very next read.
    */
-  findScopeReachCandidates(organizationId: string): Promise<GatewayKeyReachRow[]> {
-    return this.scopeReach.findAll(organizationId);
+  findScopeReachCandidates(input: ScopeReachCandidatesInput): Promise<GatewayKeyReachRow[]> {
+    return this.scopeReach.findAll(input);
   }
 
   /** Every request-supplied scope id must name something in the budget's own organization. */
@@ -901,7 +904,7 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
     await this.assertProviderWithinOrganization(input);
 
     const resetsAt = GatewayWindow.nextBoundaryFor({
-      budget: { window: input.window, cycleAnchorAt },
+      budget: { window: input.window, cycleAnchorAt, timezone: input.timezone ?? null },
     });
     const projectId = extractScopeProjectId(input.scope);
 
@@ -1138,6 +1141,7 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
               budget: {
                 window: existing.window,
                 cycleAnchorAt: existing.cycleAnchorAt ? fromDate(existing.cycleAnchorAt) : null,
+                timezone: existing.timezone,
               },
               now: fromDate(now),
             }),
@@ -1322,9 +1326,11 @@ function budgetPeriodOf(budget: GatewayBudget): {
   currentPeriodStartedAt: Instant;
   lastResetAt: Instant | null;
   cycleAnchorAt: Instant | null;
+  timezone: string | null;
 } {
   return {
     window: budget.window,
+    timezone: budget.timezone,
     currentPeriodStartedAt: fromDate(budget.currentPeriodStartedAt),
     lastResetAt: budget.lastResetAt ? fromDate(budget.lastResetAt) : null,
     cycleAnchorAt: budget.cycleAnchorAt ? fromDate(budget.cycleAnchorAt) : null,

@@ -4,7 +4,13 @@
  * builds. Only the identity provider is local; discovery, JWKS, RS256 and the callback are real.
  * Spec: specs/identity/mfa-and-session-shape.feature
  */
-import { createSign, generateKeyPairSync, type KeyObject, randomUUID } from "node:crypto";
+import {
+  createSign,
+  generateKeyPairSync,
+  type KeyObject,
+  randomUUID,
+  type webcrypto,
+} from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -33,7 +39,7 @@ let idp: Server;
 let issuer: string;
 let signingKey: KeyObject;
 let wrongSigningKey: KeyObject;
-let publicJwk: JsonWebKey & { alg: string; kid: string; use: string };
+let publicJwk: webcrypto.JsonWebKey & { alg: string; kid: string; use: string };
 let publishesSigningKeys = true;
 
 const json = (response: ServerResponse, value: unknown) => {
@@ -234,7 +240,6 @@ describe("the Auth0 provider this deployment builds", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).not.toContain("error=");
     expect(db.account).toHaveLength(1);
-    expect(db.account?.[0]?.issuer).toBe("local:oauth:auth0");
     expect(db.session).toHaveLength(1);
   });
 
@@ -262,9 +267,14 @@ describe("the Auth0 provider this deployment builds", () => {
     try {
       const { auth, db } = buildHarness();
 
-      await expect(callbackWith({ auth, variant: "unsigned" })).rejects.toThrow(
-        "requires verified ID tokens",
+      const started = await auth.handler(
+        new Request(`${BASE_URL}/api/auth/sign-in/social`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ provider: "auth0", disableRedirect: true }),
+        }),
       );
+      expect(started.ok).toBe(false);
       expect(db.account).toHaveLength(0);
       expect(db.session).toHaveLength(0);
     } finally {

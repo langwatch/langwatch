@@ -12,6 +12,7 @@ import {
   SilentLogger,
   TestDispatchErrors,
 } from "../../__tests__/fixtures/graph-activity.fixture.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 import { AutomationGraphActivityService } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphDeliveryService } from "../../features/graph-alert/services/automation-graph-delivery.service.ts";
 import { AutomationEmailCapService } from "../../features/runaway/services/email-cap.service.ts";
@@ -57,6 +58,7 @@ function composeOver(input: { projects: AutomationProjectDirectory; analytics: A
     }),
     logger,
     dispatchErrors: new TestDispatchErrors(),
+    queryFlag: fixedQueryFlag(false),
     latestEvaluations: TriggerLatestEvaluationService.create({
       repository: PrismaTriggerLatestEvaluationRepository.create(database.prisma),
       logger,

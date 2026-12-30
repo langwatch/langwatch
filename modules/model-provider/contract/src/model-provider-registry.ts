@@ -5,8 +5,16 @@ import { z } from "zod";
 
 import { CODEX_ALLOWED_FEATURE_KEYS } from "./catalog/codex-restrictions.ts";
 import type { CustomModelEntry } from "./custom-model.ts";
+import { isGoogleLocation, isGoogleProject } from "./model-provider-credential.ts";
 import { codexTokenKeysSchema } from "./model-provider.ts";
 import type { ModelProviderScope } from "./model-provider.ts";
+
+const googleLocationSchema = z.string().trim().refine(isGoogleLocation, {
+  message: "Enter a Google Cloud location, for example us-central1, global or eu",
+});
+const googleProjectSchema = z.string().trim().refine(isGoogleProject, {
+  message: "Enter a Google Cloud project ID or number",
+});
 
 const parameterConstraintSchemaDefinition = z
   .object({ min: z.number().optional(), max: z.number().optional() })
@@ -30,6 +38,8 @@ export type ModelProviderDefinition = {
   name: string;
   /** `decision`: holds a key for an Instant Evals decision model only (ADR-182). */
   type: "llm" | "safety" | "decision";
+  /** Set on a decision provider the AI gateway relays on this one route (ADR-182 decision 3). */
+  gatewayRoute?: "POST /v1/systemone";
   apiKey: string;
   endpointKey?: string;
   keysSchema: z.ZodType;
@@ -94,6 +104,11 @@ export type ModelProviderEditorValue = {
    * expression sources. Null or absent means the provider's registry default applies.
    */
   langySkipPermissionsModels?: string[] | null;
+  /**
+   * The bare model ids the provider's own model list answered with, or null when it was not
+   * asked or did not answer. A picker then offers only catalogue ids this list carries.
+   */
+  servedModels?: string[] | null;
   // Nullable like every other stored column on this row: the wire always
   // carries the key, and null is "no health check has recorded a verdict".
   healthStatus?: "UNKNOWN" | "HEALTHY" | "DEGRADED" | "CIRCUIT_OPEN" | null;
@@ -346,9 +361,17 @@ export const modelProviders = {
         AZURE_OPENAI_API_VERSION: z.string().nullable().optional(),
         AZURE_API_GATEWAY_BASE_URL: z.string().nullable().optional(),
         AZURE_API_GATEWAY_VERSION: z.string().nullable().optional(),
+        // Deployment names for the Instant Evals decision models; unset, the model's own name.
+        AZURE_OPENAI_DECISIONS_DEPLOYMENT: z.string().nullable().optional(),
+        AZURE_DECISION_1_DEPLOYMENT: z.string().nullable().optional(),
       })
       .passthrough(),
-    optionalKeys: ["AZURE_OPENAI_API_VERSION", "AZURE_API_GATEWAY_VERSION"],
+    optionalKeys: [
+      "AZURE_OPENAI_API_VERSION",
+      "AZURE_API_GATEWAY_VERSION",
+      "AZURE_OPENAI_DECISIONS_DEPLOYMENT",
+      "AZURE_DECISION_1_DEPLOYMENT",
+    ],
     enabledSince: Temporal.Instant.from("2023-01-01T00:00:00Z"),
   },
   bedrock: {
@@ -357,8 +380,8 @@ export const modelProviders = {
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
     apiKey: "AWS_ACCESS_KEY_ID",
     keysSchema: z.object({
-      AWS_ACCESS_KEY_ID: z.string().nullable().optional(),
-      AWS_SECRET_ACCESS_KEY: z.string().nullable().optional(),
+      AWS_ACCESS_KEY_ID: z.string().trim().min(1),
+      AWS_SECRET_ACCESS_KEY: z.string().trim().min(1),
       AWS_REGION_NAME: z.string().nullable().optional(),
     }),
     optionalKeys: [],
@@ -370,9 +393,11 @@ export const modelProviders = {
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
     apiKey: "GOOGLE_APPLICATION_CREDENTIALS",
     keysSchema: z.object({
-      GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isValidJson),
-      VERTEXAI_PROJECT: z.string().min(1),
-      VERTEXAI_LOCATION: z.string().min(1),
+      GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isServiceAccountKey, {
+        message: 'Paste the service account key JSON from Google Cloud ("type": "service_account")',
+      }),
+      VERTEXAI_PROJECT: googleProjectSchema,
+      VERTEXAI_LOCATION: googleLocationSchema,
     }),
     enabledSince: Temporal.Instant.from("2023-01-01T00:00:00Z"),
   },
@@ -400,6 +425,14 @@ export const modelProviders = {
     keysSchema: z.object({ CEREBRAS_API_KEY: z.string().min(1) }),
     enabledSince: Temporal.Instant.from("2024-06-01T00:00:00Z"),
   },
+  doubleword: {
+    name: "Doubleword",
+    type: "llm",
+    langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    apiKey: "DOUBLEWORD_API_KEY",
+    keysSchema: z.object({ DOUBLEWORD_API_KEY: z.string().min(1) }),
+    enabledSince: Temporal.Instant.from("2026-10-01T00:00:00Z"),
+  },
   groq: {
     name: "Groq",
     type: "llm",
@@ -407,6 +440,20 @@ export const modelProviders = {
     apiKey: "GROQ_API_KEY",
     keysSchema: z.object({ GROQ_API_KEY: z.string().min(1) }),
     enabledSince: Temporal.Instant.from("2023-01-01T00:00:00Z"),
+  },
+  mistral: {
+    name: "Mistral",
+    type: "llm",
+    langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    apiKey: "MISTRAL_API_KEY",
+    endpointKey: "MISTRAL_BASE_URL",
+    keysSchema: z.object({
+      MISTRAL_API_KEY: z.string().min(1),
+      MISTRAL_BASE_URL: z.string().nullable().optional(),
+    }),
+    optionalKeys: ["MISTRAL_BASE_URL"],
+    enabledSince: Temporal.Instant.from("2026-12-22T00:00:00Z"),
+    blurb: "Calls go to Mistral's EU endpoint, api.eu.mistral.ai, unless you set another base URL.",
   },
   voyage: {
     name: "Voyage AI",
@@ -449,6 +496,37 @@ export const modelProviders = {
     blurb:
       "Clef and Clef Flash, decision models Instant Evals can run on. Your account is billed directly by Cloudflare.",
   },
+  typesafe: {
+    name: "TypeSafe",
+    type: "decision",
+    langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    gatewayRoute: "POST /v1/systemone",
+    apiKey: "TYPESAFE_API_KEY",
+    keysSchema: z.object({ TYPESAFE_API_KEY: z.string().min(1) }),
+    enabledSince: Temporal.Instant.from("2026-11-02T00:00:00Z"),
+    blurb:
+      "Jev, a decision model Instant Evals can run on. Your account is billed directly by TypeSafe.",
+  },
+  openrouter: {
+    name: "OpenRouter",
+    type: "decision",
+    langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    apiKey: "OPENROUTER_API_KEY",
+    keysSchema: z.object({ OPENROUTER_API_KEY: z.string().min(1) }),
+    enabledSince: Temporal.Instant.from("2026-11-02T00:00:00Z"),
+    blurb:
+      "Jev, Microsoft Decision 1 and Liquid d1.1, decision models Instant Evals can run on. Your account is billed directly by OpenRouter.",
+  },
+  fireworks: {
+    name: "Fireworks",
+    type: "decision",
+    langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    apiKey: "FIREWORKS_API_KEY",
+    keysSchema: z.object({ FIREWORKS_API_KEY: z.string().min(1) }),
+    enabledSince: Temporal.Instant.from("2026-11-02T00:00:00Z"),
+    blurb:
+      "Rune, a decision model Instant Evals can run on. Your account is billed directly by Fireworks.",
+  },
   azure_safety: {
     name: "Azure Safety",
     type: "safety",
@@ -467,11 +545,19 @@ export const modelProviders = {
 
 export function findModelProviderDefinition(provider: string): ModelProviderDefinition | null {
   const registry: Record<string, ModelProviderDefinition> = modelProviders;
-  return registry[provider] ?? null;
+  return Object.hasOwn(registry, provider) ? (registry[provider] ?? null) : null;
 }
 
 export function isDispatchableProvider(providerId: string): boolean {
-  const definition = modelProviders[providerId as keyof typeof modelProviders];
+  return (
+    isChatProvider(providerId) ||
+    findModelProviderDefinition(providerId)?.gatewayRoute !== undefined
+  );
+}
+
+/** A provider that serves chat models: what a model picker or a snippet may name. */
+export function isChatProvider(providerId: string): boolean {
+  const definition = findModelProviderDefinition(providerId);
   return !definition || definition.type === "llm";
 }
 
@@ -494,10 +580,38 @@ export function pickParameterConstraints(modelId: string): ParameterConstraints 
   return definition?.parameterConstraints;
 }
 
-function isValidJson(value: string): boolean {
+/** Whether a stored deployment mapping names a deployment for a model. */
+export type DeploymentMappingLookup = { kind: "mapped"; deployment: string } | { kind: "unmapped" };
+
+/**
+ * The deployment a stored mapping names for a model, keyed bare (`gpt-4o`) or
+ * qualified (`azure/gpt-4o`). Execution and the guided probe both read it here.
+ */
+export function lookUpMappedDeployment({
+  deploymentMapping,
+  qualifiedModel,
+}: {
+  deploymentMapping: Record<string, string> | null | undefined;
+  qualifiedModel: string;
+}): DeploymentMappingLookup {
+  const bareModel = qualifiedModel.split("/").slice(1).join("/");
+  const deployment = deploymentMapping?.[bareModel] ?? deploymentMapping?.[qualifiedModel];
+  return deployment ? { kind: "mapped", deployment } : { kind: "unmapped" };
+}
+
+/** A Google Cloud service account key, not an OAuth client file; `token_uri` is optional. */
+const serviceAccountKeySchema = z.object({
+  type: z.literal("service_account"),
+  token_uri: z
+    .enum(["https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"])
+    .optional(),
+  installed: z.never().optional(),
+  web: z.never().optional(),
+});
+
+export function isServiceAccountKey(value: string): boolean {
   try {
-    JSON.parse(value);
-    return true;
+    return serviceAccountKeySchema.validate(JSON.parse(value));
   } catch {
     return false;
   }

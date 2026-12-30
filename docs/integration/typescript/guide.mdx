@@ -107,7 +107,7 @@ async function askAI(question: string) {
     // The LangWatch SDK will automatically capture LLM data
     // input, output, metrics, etc.
     const response = await generateText({
-      model: openai("gpt-5-mini"),
+      model: openai("gpt-6-luna"),
       prompt: question,
       maxOutputTokens: 100,
     });
@@ -190,7 +190,7 @@ async function chatWithAI(userMessage: string) {
     // Make the LLM call
     // Auto-captures LLM data once registerTelemetry has run at startup
     const response = await generateText({
-      model: openai("gpt-5-mini"),
+      model: openai("gpt-6-luna"),
       prompt: userMessage,
     });
 
@@ -291,6 +291,8 @@ const handle = setupObservability({
 
 <CodeGroup>
 ```typescript Development
+import { setupObservability } from "langwatch/observability/node";
+
 const handle = setupObservability({
   serviceName: "my-laundry-startup",
   dataCapture: "all", // Capture everything in dev
@@ -301,6 +303,8 @@ const handle = setupObservability({
 ```
 
 ```typescript Production
+import { setupObservability } from "langwatch/observability/node";
+
 const handle = setupObservability({
   serviceName: "my-laundry-startup",
   dataCapture: "output", // Capture only output data in production
@@ -321,6 +325,8 @@ The `setupObservability` function returns an `ObservabilityHandle` that provides
 By default, LangWatch flushes pending traces when your application receives `SIGINT` or `SIGTERM`, or when the event loop drains:
 
 ```typescript
+import { setupObservability } from "langwatch/observability/node";
+
 // Automatic shutdown is enabled by default
 const handle = setupObservability({
   serviceName: "my-service",
@@ -358,6 +364,8 @@ not installed.
 For environments where you can't listen to `SIGTERM` or need custom shutdown logic, you can manually call the shutdown method:
 
 ```typescript
+import { setupObservability } from "langwatch/observability/node";
+
 const handle = setupObservability({
   serviceName: "my-service",
   langwatch: {
@@ -427,6 +435,8 @@ npm run dev
 Enable console logging for local development:
 
 ```typescript
+import { setupObservability } from "langwatch/observability/node";
+
 const handle = setupObservability({
   serviceName: "my-service",
   langwatch: {
@@ -467,7 +477,7 @@ const handle = setupObservability({
 
 ### Getting Help
 
-- **Documentation**: [docs.langwatch.ai](https://docs.langwatch.ai)
+- **Documentation**: [langwatch.ai/docs](https://langwatch.ai/docs)
 - **GitHub**: [github.com/langwatch/langwatch](https://github.com/langwatch/langwatch)
 - **Discord**: [discord.gg/langwatch](https://discord.gg/langwatch)
 

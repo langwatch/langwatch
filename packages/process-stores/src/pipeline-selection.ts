@@ -1,3 +1,4 @@
+import type { OutboxDatabasePressureOptions } from "@langwatch/eventing";
 import type { EventLogRetentionClassifier } from "@langwatch/eventing/server";
 import { type GroupQueuePolicy, resolveGroupQueuePolicyFromEnv } from "@langwatch/group-queue";
 
@@ -16,6 +17,10 @@ export interface PipelineSettings {
   readonly queueTenantCap?: string | undefined;
   /** LANGWATCH_DISPATCH_GLOBAL_BUDGET as written; absent or "0" keeps the fixed cap. */
   readonly queueGlobalBudget?: string | undefined;
+  /** LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND as written; absent keeps 20000, "0" turns it off. */
+  readonly queueTenantBacklogBound?: string | undefined;
+  /** OUTBOX_DATABASE_PRESSURE_GATE and its floor, as the stores config parsed them. */
+  readonly outboxDatabasePressure?: OutboxDatabasePressureOptions | undefined;
 }
 
 /** Only the settings the operator stated; an absent one leaves the queue's own default. */
@@ -24,6 +29,7 @@ function queuePolicyOf(settings: PipelineSettings): GroupQueuePolicy {
     globalConcurrency: settings.queueConcurrency,
     tenantConcurrencyCap: settings.queueTenantCap,
     globalConcurrencyBudget: settings.queueGlobalBudget,
+    tenantBacklogBound: settings.queueTenantBacklogBound,
   });
   return {
     ...(resolved.globalConcurrency === undefined
@@ -35,6 +41,9 @@ function queuePolicyOf(settings: PipelineSettings): GroupQueuePolicy {
     ...(resolved.globalConcurrencyBudget === undefined
       ? {}
       : { globalConcurrencyBudget: resolved.globalConcurrencyBudget }),
+    ...(resolved.tenantBacklogBound === undefined
+      ? {}
+      : { tenantBacklogBound: resolved.tenantBacklogBound }),
     ...(settings.queueDrainTimeoutMs === undefined
       ? {}
       : { drainTimeoutMs: settings.queueDrainTimeoutMs }),
@@ -70,6 +79,7 @@ export class PipelineParticipation<Mode extends "produce" | "consume" = "produce
       executionTarget: "worker",
       defaultRetentionDays: settings.defaultRetentionDays,
       classifyEventLogRetention: this.classifyEventLogRetention,
+      outboxDatabasePressure: settings.outboxDatabasePressure,
       ...queuePolicy,
     });
   }

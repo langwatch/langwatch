@@ -153,6 +153,45 @@ describe("given the member changes the interval", () => {
     });
   });
 
+  describe("when the member clicks Refresh now", () => {
+    /** @scenario "A paused widget runs again when the member asks" */
+    it("counts each click, so a paused widget can tell it from a scheduled refresh", async () => {
+      const { result } = renderAutoRefresh();
+      expect(result.current.refreshNows).toBe(0);
+
+      act(() => result.current.refreshNow());
+      await waitFor(() => expect(result.current.refreshNows).toBe(1));
+      act(() => result.current.refreshNow());
+      await waitFor(() => expect(result.current.refreshNows).toBe(2));
+    });
+
+    /** @scenario "A paused widget runs again when the member asks" */
+    it("counts the click only once the new refresh time has landed", async () => {
+      const renders: { refreshedAt: number | undefined; refreshNows: number }[] = [];
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      );
+      const { result } = renderHook(
+        () => {
+          const autoRefresh = useDashboardAutoRefresh();
+          renders.push({
+            refreshedAt: autoRefresh.refreshedAt,
+            refreshNows: autoRefresh.refreshNows,
+          });
+          return autoRefresh;
+        },
+        { wrapper },
+      );
+
+      act(() => result.current.refreshNow());
+      await waitFor(() => expect(result.current.refreshNows).toBe(1));
+
+      const counted = renders.filter(({ refreshNows }) => refreshNows === 1);
+      expect(counted.every(({ refreshedAt }) => typeof refreshedAt === "number")).toBe(true);
+    });
+  });
+
   describe("when the member signs out", () => {
     it("forgets the choice and falls back to off", () => {
       const first = renderAutoRefresh();

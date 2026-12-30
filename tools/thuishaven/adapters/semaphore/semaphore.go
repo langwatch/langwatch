@@ -79,25 +79,31 @@ func (s *Semaphore) TryAcquire(name string, slots int) (release func(), slot int
 	return nil, 0, false, nil
 }
 
-// TryAcquireUnits takes claim.Units of the first `budget` lock files for
-// `name` right now, all or none: a partial take is given back before it
-// returns, so a run never sits on part of the budget while it waits for the
-// rest. A weight over the budget takes the whole budget. Each file carries
-// claim, which `Holders` reads back.
-func (s *Semaphore) TryAcquireUnits(name string, budget int, claim domain.SlotClaim) (release func(), ok bool, err error) {
-	budget = max(budget, 1)
-	units := min(max(claim.Units, 1), budget)
+// TryAcquireUnits takes claim.Units of the lock files room allows for `name`
+// right now, all or none: a partial take is given back before it returns, so a
+// run never sits on part of the budget while it waits for the rest. A weight
+// over the budget takes the whole budget. Each file carries claim, which
+// `Holders` reads back.
+func (s *Semaphore) TryAcquireUnits(name string, room domain.UnitRoom, claim domain.SlotClaim) (release func(), ok bool, err error) {
+	room.Budget = max(room.Budget, 1)
+	units := min(max(claim.Units, 1), room.Budget)
 	dir := filepath.Join(s.home, "locks", name)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, false, err
 	}
-	held, err := lockFree(dir, units, budget)
+	held, err := lockFree(dir, units, room)
 	giveBack := func() {
 		for _, f := range held {
 			unlock(f)
 		}
 	}
-	if err != nil || len(held) < units {
+	fits := err == nil && len(held) == units
+	if fits && room.MachineWide {
+		var others int
+		others, err = heldByOthers(dir, held)
+		fits = err == nil && others+units <= room.Budget
+	}
+	if !fits {
 		giveBack()
 		return nil, false, err
 	}
@@ -114,11 +120,34 @@ func (s *Semaphore) TryAcquireUnits(name string, budget int, claim domain.SlotCl
 	return giveBack, true, nil
 }
 
-// lockFree locks free files among the first budget, stopping at units. On an
-// error the files locked so far are returned with it, for the caller to free.
-func lockFree(dir string, units, budget int) ([]*os.File, error) {
+// heldByOthers counts the lock files in dir held by anything but mine.
+func heldByOthers(dir string, mine []*os.File) (int, error) {
+	own := make(map[string]bool, len(mine))
+	for _, f := range mine {
+		own[f.Name()] = true
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		if !strings.HasPrefix(entry.Name(), "slot-") || own[path] {
+			continue
+		}
+		if _, held := readHeld(path); held {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// lockFree locks free files inside room, stopping at units. On an error the
+// files locked so far are returned with it, for the caller to free.
+func lockFree(dir string, units int, room domain.UnitRoom) ([]*os.File, error) {
 	var held []*os.File
-	for i := 0; i < budget && len(held) < units; i++ {
+	for i := room.Reserved; i < room.Budget && len(held) < units; i++ {
 		f, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("slot-%d", i)), os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
 			return held, err

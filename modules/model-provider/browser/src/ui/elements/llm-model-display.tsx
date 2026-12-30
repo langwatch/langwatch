@@ -2,12 +2,20 @@ import { OverflownTextWithTooltip } from "@langwatch/design-system/overflown-tex
 import { Box, HStack, type StackProps, Text, VStack } from "@langwatch/design-system/primitives";
 import { inferProvider, ProviderIconGlyph } from "@langwatch/design-system/provider-icons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { allModelOptions, type BuiltInModel } from "@langwatch/model-provider-contract";
+import {
+  allModelOptions,
+  type BuiltInModel,
+  isServedOnlyAsBuiltIn,
+  isShutDownModel,
+  unavailableModelMark,
+  unavailableModelReason,
+} from "@langwatch/model-provider-contract";
 import { MODEL_ICON_SIZE } from "@langwatch/prompt-contract/llm-config-constants";
 import { AlertTriangle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useModelSelectionOptions } from "./model-selector.tsx";
+import { ModelShutdownMark } from "./model-shutdown-mark.tsx";
 
 export interface LLMModelDisplayProps extends StackProps {
   model: string;
@@ -27,14 +35,18 @@ function getModelDisplayState({
   model: string;
   isLoading: boolean;
   groupedByProvider: { provider: string }[];
-  modelOption: { icon?: ReactNode; isDisabled?: boolean; label?: string } | undefined;
+  modelOption:
+    | { icon?: ReactNode; isDisabled?: boolean; label?: string; isBuiltIn?: boolean }
+    | undefined;
 }) {
   const providerKey = model.split("/")[0] ?? "";
-  const isProviderMissing =
+  const isUnavailable =
     !!model &&
     !isLoading &&
-    groupedByProvider.length > 0 &&
-    !groupedByProvider.some((g) => g.provider === providerKey);
+    !modelOption?.isBuiltIn &&
+    (isServedOnlyAsBuiltIn(model) ||
+      (!modelOption && isShutDownModel(model)) ||
+      (groupedByProvider.length > 0 && !groupedByProvider.some((g) => g.provider === providerKey)));
   // The inferred mark is dark-safe and covers bare ids ("gpt-5-mini") the options miss.
   const provider = inferProvider(model);
   const iconNode = provider ? (
@@ -43,7 +55,7 @@ function getModelDisplayState({
     modelOption?.icon
   );
 
-  return { iconNode, isProviderMissing, providerKey };
+  return { iconNode, isUnavailable };
 }
 
 /**
@@ -58,7 +70,7 @@ export function LLMModelDisplay({
   builtInModels,
   ...props
 }: LLMModelDisplayProps) {
-  const { modelOption, groupedByProvider, isLoading } = useModelSelectionOptions({
+  const { modelOption, groupedByProvider, isLoading, areProvidersRead } = useModelSelectionOptions({
     options: allModelOptions,
     model,
     mode: "chat",
@@ -68,11 +80,10 @@ export function LLMModelDisplay({
   // Model is disabled if explicitly marked or if provider is disabled
   const isDisabled = modelOption?.isDisabled ?? false;
 
-  // Invalid = model points at a provider not enabled for this project.
-  // Render the same red strike + AlertTriangle pattern the Default Models
-  // table uses. Skip while the providers query is in flight (avoids a
-  // false-positive flash).
-  const { iconNode, isProviderMissing, providerKey } = getModelDisplayState({
+  // Invalid = the project cannot run this model: its provider is not enabled here or shut it
+  // down, or it is a decision model the picker no longer offers. Same red strike and
+  // AlertTriangle the Default Models table uses, skipped while the providers query is in flight.
+  const { iconNode, isUnavailable } = getModelDisplayState({
     model,
     isLoading,
     groupedByProvider,
@@ -80,7 +91,7 @@ export function LLMModelDisplay({
   });
 
   const disabledColor = isDisabled ? "fg.muted" : undefined;
-  const labelColor = isProviderMissing ? "red.fg" : disabledColor;
+  const labelColor = isUnavailable ? "red.fg" : disabledColor;
 
   const stack = (
     <HStack align="center" gap={2} {...props}>
@@ -99,7 +110,7 @@ export function LLMModelDisplay({
           lineClamp={1}
           wordBreak="break-all"
           color={labelColor}
-          textDecoration={isProviderMissing || isDisabled ? "line-through" : undefined}
+          textDecoration={isUnavailable || isDisabled ? "line-through" : undefined}
         >
           {modelOption?.label ?? model}
         </OverflownTextWithTooltip>
@@ -109,22 +120,25 @@ export function LLMModelDisplay({
           </Text>
         )}
       </VStack>
-      {isProviderMissing && (
+      {isUnavailable && (
         <HStack gap={1} color="red.fg" flexShrink={0}>
           <AlertTriangle size={14} aria-hidden />
           <Text fontSize="xs" fontWeight="medium" textTransform="uppercase" letterSpacing="wide">
-            Update needed
+            {unavailableModelMark({ model })}
           </Text>
         </HStack>
+      )}
+      {areProvidersRead && !isUnavailable && !isDisabled && !modelOption?.isCustom && (
+        <ModelShutdownMark model={model} />
       )}
     </HStack>
   );
 
-  if (!isProviderMissing) return stack;
+  if (!isUnavailable) return stack;
 
   return (
     <Tooltip
-      content={`${providerKey} provider isn't enabled here. Re-add the provider or pick a different model to use it.`}
+      content={unavailableModelReason({ model })}
       positioning={{ placement: "top" }}
       showArrow
     >

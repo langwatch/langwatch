@@ -59,6 +59,14 @@ Feature: Fresh-clone dev setup friction removal
     And the error names "LW_GATEWAY_INTERNAL_SECRET" and the minimum character requirement
     And the error names the generation command "openssl rand -hex 32"
 
+  @unit
+  Scenario: A previous gateway secret shorter than the minimum length is refused
+    Given "LW_GATEWAY_INTERNAL_SECRET_PREVIOUS" or "LW_GATEWAY_JWT_SECRET_PREVIOUS" is set to a placeholder such as "unset"
+    When the environment is validated
+    Then validation fails
+    And the error names that variable and the minimum character requirement
+    And a previous secret under the minimum length is never accepted as a signing key
+
   # --- Friction #5: no new postinstall network calls ---
 
   @unit

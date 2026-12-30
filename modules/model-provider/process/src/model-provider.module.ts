@@ -1,4 +1,8 @@
-import { principalOfCredential, projectCredentialOfRequest } from "@langwatch/api/rest";
+import {
+  keyDoorPrincipalOfRequest,
+  principalOfCredential,
+  projectCredentialOfRequest,
+} from "@langwatch/api/rest";
 import type {
   ModelProviderApi,
   ModelProviderServerConfig,
@@ -8,6 +12,7 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { ModelProviderModule } from "./app/model-provider.app.ts";
 import { modelProviderChannels } from "./channels/model-provider-channels.registry.ts";
+import { modelProviderPlatformSpendEventing } from "./eventing/model-provider-platform-spend.pipeline.ts";
 import { modelProviderRepositories } from "./repositories/model-provider-repositories.registry.ts";
 import { ModelProviderKeysSealService } from "./services/model-provider-keys-seal.service.ts";
 import { ModelProviderCustomModelsMigrateTask } from "./tasks/model-provider-custom-models-migrate.task.ts";
@@ -17,6 +22,7 @@ import { modelDefaultsRest } from "./transport/model-defaults.rest.ts";
 import { modelProviderRest } from "./transport/model-provider.rest.ts";
 import { modelProviderTrpcTransport } from "./transport/model-provider.trpc.ts";
 import { playgroundRest } from "./transport/playground.rest.ts";
+import { privateModelEndpointTrpcTransport } from "./transport/private-model-endpoint.trpc.ts";
 import { translateTrpcTransport } from "./transport/translate.trpc.ts";
 
 export const modelProviderProcessModule: PublishedProcessModule<
@@ -34,7 +40,9 @@ export const modelProviderProcessModule: PublishedProcessModule<
     modelProviderTrpcTransport,
     llmModelCostTrpcTransport,
     translateTrpcTransport,
+    privateModelEndpointTrpcTransport,
   )
+  .withEventing(modelProviderPlatformSpendEventing)
   .provideMiddlewareContext({
     modelDefaultsRestCredential: (request) => {
       const credential = projectCredentialOfRequest(request);
@@ -43,10 +51,25 @@ export const modelProviderProcessModule: PublishedProcessModule<
 
       return { principal, userId: credential.userId, organizationId: credential.organizationId };
     },
+    modelProviderKeyCaller: (request) => {
+      const credential = keyDoorPrincipalOfRequest(request);
+      if (credential.kind === "apiKey") {
+        return { apiKeyId: credential.apiKeyId, userId: credential.userId };
+      }
+      if (credential.kind === "cliAccessToken")
+        return { apiKeyId: null, userId: credential.userId };
+
+      return { apiKeyId: null, userId: null };
+    },
   })
   .withTasks(async ({ secrets, repositories }) => [
     await secrets.into(ModelProviderModule.operationalSecrets.openRouter, (apiKey) =>
-      ModelRegistrySyncTask.create({ apiKey: () => apiKey }),
+      secrets.into(ModelProviderModule.operationalSecrets.doublewordCatalog, (doublewordApiKey) =>
+        ModelRegistrySyncTask.create({
+          apiKey: () => apiKey,
+          doublewordApiKey: () => doublewordApiKey,
+        }),
+      ),
     ),
     ModelProviderCustomModelsMigrateTask.create({ database: () => repositories.providers }),
   ])

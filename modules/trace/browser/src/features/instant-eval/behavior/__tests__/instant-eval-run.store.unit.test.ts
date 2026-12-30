@@ -68,6 +68,20 @@ describe("given a run the page is watching", () => {
     });
   });
 
+  describe("when only its price changes after its counters held still", () => {
+    /** @scenario "A charge added after a run ended reaches the page that is open on it" */
+    it("keeps the new price, and stays quiet", () => {
+      const ended = run({ status: "failed", priceUsd: 0, finishedAtMs: Date.now() });
+      const { setRun } = useInstantEvalRunStore.getState();
+      setRun(ended);
+      setRun(ended);
+      setRun({ ...ended, priceUsd: 0.02 });
+
+      expect(useInstantEvalRunStore.getState().runs["run-1"]?.priceUsd).toBe(0.02);
+      expect(useInstantEvalRunStore.getState().quiet["run-1"]).toBe(true);
+    });
+  });
+
   describe("when it is read for the first time long after it ended", () => {
     it("is settled at once: a reload of a finished run waits for nothing", () => {
       const now = Date.now();
@@ -80,6 +94,26 @@ describe("given a run the page is watching", () => {
       );
 
       expect(selectInstantEvalRunPhase(useInstantEvalRunStore.getState(), "run-1")).toBe("settled");
+    });
+  });
+
+  describe("when it failed long before the page opened", () => {
+    /** @scenario "A failed run read after a reload still shows the failure" */
+    it("is failed rather than settled, so the page says why", () => {
+      const now = Date.now();
+      useInstantEvalRunStore.getState().setRun(
+        run({
+          status: "failed",
+          progress: 0,
+          matched: null,
+          priceUsd: 0,
+          error: "connect_unreachable",
+          finishedAtMs: now - INSTANT_EVAL_SETTLE_GRACE_MS - 1,
+        }),
+        now,
+      );
+
+      expect(selectInstantEvalRunPhase(useInstantEvalRunStore.getState(), "run-1")).toBe("failed");
     });
   });
 

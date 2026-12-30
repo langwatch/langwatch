@@ -17,6 +17,8 @@ import * as React from "react";
 import { DrawerFooterBand, DrawerHeaderBand } from "../../../overlays/drawer-chrome.tsx";
 import { useDrawerFocusRestore } from "../../../overlays/drawer-focus.ts";
 import { DrawerOffsetContext, useDrawerEndInset } from "../../../overlays/drawer-inset.ts";
+import { DrawerResizeEdge } from "../../../overlays/drawer-resize-edge.tsx";
+import { drawerWidthStyle, useDrawerWidth } from "../../../overlays/drawer-width.ts";
 import { lastInputWasPointer, useInputModality } from "../../../overlays/input-modality.ts";
 import { useHasOpenModal } from "../../../overlays/modal-stack.ts";
 import { BOUNDED_BODY, OverlayBodyState } from "../../../overlays/overlay-body.tsx";
@@ -42,11 +44,21 @@ export type {
   FrameSecondaryTone,
 } from "../action-row.tsx";
 
+type MarginValue = string | number;
+
 /**
  * The panel's ground, border and radius are the recipe's: don't pass `bg`, `background` or
  * `borderRadius` (lint proposal `no-drawer-content-ground`). Width comes from Root's `size`.
  */
-export interface DrawerContentProps extends ChakraDrawer.ContentProps {
+export interface DrawerContentProps extends Omit<
+  ChakraDrawer.ContentProps,
+  "marginTop" | "marginEnd" | "marginBottom" | "marginStart"
+> {
+  /** Plain per-side margins for wide screens; a phone sheet still fills the edges. */
+  marginTop?: MarginValue;
+  marginEnd?: MarginValue;
+  marginBottom?: MarginValue;
+  marginStart?: MarginValue;
   portalled?: boolean;
   portalRef?: React.RefObject<HTMLElement | null>;
   offset?: ChakraDrawer.ContentProps["padding"];
@@ -54,6 +66,15 @@ export interface DrawerContentProps extends ChakraDrawer.ContentProps {
   withErrorBoundary?: boolean;
   /** The label the error fallback shows when the crash carries no code. */
   errorScope?: string;
+  /** A left-edge grip resizes the content; needs `widthKey`. The shape's `resizable` sets it. */
+  resizable?: boolean;
+  /** The localStorage key the resized width is remembered under. */
+  widthKey?: string;
+}
+
+/** A wide screen floats the drawer by `value`, or the default 2; a phone sheet reaches the edge. */
+function floatMargin({ value, phone = "0px" }: { value?: MarginValue; phone?: MarginValue }) {
+  return { base: phone, md: value ?? 2 };
 }
 
 export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps>(
@@ -63,8 +84,13 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
       portalRef,
       offset,
       marginTop,
+      marginStart,
+      marginEnd,
+      marginBottom,
       withErrorBoundary = true,
       errorScope,
+      resizable = false,
+      widthKey,
       children,
       ...contentProps
     },
@@ -72,6 +98,10 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
   ) {
     const context = React.useContext(DrawerOffsetContext);
     const inset = useDrawerEndInset();
+    const resizeKey = resizable ? widthKey : undefined;
+    const drawerWidth = useDrawerWidth({ widthKey: resizeKey, inset });
+    const topOffset =
+      marginTop ?? (context.marginTop == null ? undefined : `${context.marginTop}px`);
     const guarded = withErrorBoundary;
     const portalTarget = React.useRef<HTMLDivElement | null>(null);
     return (
@@ -81,16 +111,19 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
             <ChakraDrawer.Positioner padding={offset} pointerEvents="none">
               <ChakraDrawer.Content
                 ref={contentProps.asChild ? mergeRefs(ref, portalTarget) : ref}
-                // A phone shows every drawer as a full-screen sheet; wider screens float it.
-                margin={{ base: 0, md: 2 }}
+                // A phone shows every drawer as a full-screen sheet below any header; wider
+                // screens float it. Longhands only: a shorthand at md would beat them there.
+                marginTop={floatMargin({ value: topOffset, phone: topOffset })}
+                marginEnd={floatMargin({
+                  value: marginEnd ?? (inset > 0 ? `${inset}px` : undefined),
+                })}
+                marginBottom={floatMargin({ value: marginBottom })}
+                marginStart={floatMargin({ value: marginStart })}
                 maxWidth={{ mdDown: "100%" }}
                 pointerEvents="auto"
                 borderRadius={{ base: 0, md: "lg" }}
-                marginTop={
-                  marginTop ?? (context.marginTop == null ? void 0 : `${context.marginTop}px`)
-                }
-                marginEnd={inset > 0 ? `${inset}px` : undefined}
                 {...contentProps}
+                {...drawerWidthStyle(drawerWidth.width)}
               >
                 {contentProps.asChild ? (
                   children
@@ -106,6 +139,8 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
                     ) : (
                       children
                     )}
+                    {/* After the children, so opening the drawer never focuses the grip first. */}
+                    {resizeKey ? <DrawerResizeEdge {...drawerWidth} /> : null}
                     <div ref={portalTarget} data-overlay-portal-target="" />
                   </>
                 )}
@@ -394,7 +429,23 @@ interface DrawerBaseProps {
   "data-testid"?: string;
 }
 
-export type DrawerProps = DrawerBaseProps & DrawerFooterChoice & DrawerChromeChoice;
+/** Opt-in resizing; every other drawer keeps the width its `size` gives it. */
+type DrawerResizeChoice =
+  | { resizable?: false; widthKey?: never }
+  | {
+      /**
+       * The reader drags the left edge, or uses the arrow keys on it, between 360px and about
+       * 90vw; a double-click returns to `size`. For drawers opening from the end.
+       */
+      resizable: true;
+      /** The localStorage key the width is remembered under; drawers sharing it share a width. */
+      widthKey: string;
+    };
+
+export type DrawerProps = DrawerBaseProps &
+  DrawerFooterChoice &
+  DrawerChromeChoice &
+  DrawerResizeChoice;
 
 type DrawerFrameProps = Pick<
   DrawerProps,
@@ -695,6 +746,8 @@ export function Drawer({
   preventScroll = false,
   footerAppearance,
   companionMotion,
+  resizable = false,
+  widthKey,
   "data-testid": testId,
 }: DrawerProps) {
   const inset = useDrawerEndInset();
@@ -761,6 +814,8 @@ export function Drawer({
         }}
         width="full"
         withErrorBoundary={false}
+        resizable={resizable}
+        widthKey={widthKey}
         aria-label={title}
         data-size={size}
         data-testid={testId}
@@ -776,6 +831,8 @@ export function Drawer({
             display="contents"
             onSubmit={(event) => {
               event.preventDefault();
+              // Portalled, but React bubbles submit along the tree into an opener's own form.
+              event.stopPropagation();
               if (!busy) onSubmit(event);
             }}
           >

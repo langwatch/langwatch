@@ -1,6 +1,8 @@
 import type { AuthzApi, AuthzCanBatchByIdsInput } from "@langwatch/authz-contract";
 import type { ScopeAssignment } from "@langwatch/data-retention-contract";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
+import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
 import { ResourceScope } from "@langwatch/process";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -85,6 +87,12 @@ export class MemoryRetentionDirectory implements DataRetentionDirectoryReader {
   async findScopeProjects(): Promise<readonly { id: string; teamId: string }[]> {
     return [{ id: this.graph.projectId, teamId: this.graph.teamId }];
   }
+
+  async findOrganizationCreatedAt(): ReturnType<
+    DataRetentionDirectoryReader["findOrganizationCreatedAt"]
+  > {
+    return [];
+  }
 }
 
 const epoch = new Date(0);
@@ -166,10 +174,27 @@ function testPlan(plan: Readonly<{ free: boolean; type: string }>): Plan {
     free: plan.free,
     maxMembers: 0,
     maxMembersLite: 0,
+    maxMembersDeveloper: 0,
     maxMessagesPerMonth: 0,
     canPublish: true,
     prices: { USD: 0, EUR: 0 },
   };
+}
+
+/** Billing that holds no Growth subscription: every storage report is skipped. */
+export function createDataRetentionTestBilling(): BillingApi {
+  return createApiFixture<BillingApi>({
+    recordRetentionStorage: async () => ({ line: "skipped", reportedGbMonths: null }),
+  });
+}
+
+/** The hold on stored rewrites, answered from `hold.state` each time it is asked. */
+export function createDataRetentionTestFlags(
+  hold: { state: FeatureFlagState } = { state: "off" },
+): FeatureFlagApi {
+  return createApiFixture<FeatureFlagApi>({
+    resolveEnabledState: async () => hold.state,
+  });
 }
 
 export function createDataRetentionTestApp(
@@ -180,11 +205,13 @@ export function createDataRetentionTestApp(
       permissions: AuthzApi;
       users: UserApi;
       entitlement: EntitlementApi;
+      billing: BillingApi;
+      featureFlags: FeatureFlagApi;
     }>;
     platformDefaultRetentionDays?: number;
   }> = {},
 ): DataRetentionModule {
-  return DataRetentionModule.create({
+  const app = DataRetentionModule.create({
     repositories: input.repositories ?? {
       ...MemoryDataRetentionRepositories.create(),
       directory: input.directory ?? MemoryRetentionDirectory.create(),
@@ -194,6 +221,8 @@ export function createDataRetentionTestApp(
       permissions: input.dependencies?.permissions ?? createDataRetentionTestAuthz(),
       users: input.dependencies?.users ?? createDataRetentionTestUsers(),
       entitlement: input.dependencies?.entitlement ?? createDataRetentionTestEntitlement(),
+      billing: input.dependencies?.billing ?? createDataRetentionTestBilling(),
+      featureFlags: input.dependencies?.featureFlags ?? createDataRetentionTestFlags(),
     },
     config: {
       platformDefaultDays: input.platformDefaultRetentionDays?.toString(),
@@ -204,4 +233,7 @@ export function createDataRetentionTestApp(
     // No handle is ever resolved through it in these tests.
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
   });
+  // A test that asserts on the facts connects its own recorder over this one.
+  app.connectFacts({ recordRetentionAppliedToExistingData: { send: async () => {} } });
+  return app;
 }

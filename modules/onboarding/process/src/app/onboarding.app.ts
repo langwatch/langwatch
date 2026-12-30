@@ -3,19 +3,24 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DashboardApi } from "@langwatch/dashboard-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import type { EventingCommands } from "@langwatch/eventing";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import {
   OnboardingApi,
+  onboardingConfig,
   type OnboardingApi as OnboardingApiContract,
   type GuidedOnboardingForProject,
   type GuidedOnboardingState,
   type GuidedOnboardingStateWithInstance,
   type GuidedOnboardingStateWithVariant,
   type IntegrationsCheckStatus,
+  type LangyStart,
   type OnboardingCallerInput,
   type OnboardingInitializeOrganizationInput,
+  type OnboardingServerConfig,
   type OnboardingSignUpCaller,
   type OrganizationInitialized,
 } from "@langwatch/onboarding-contract";
@@ -25,6 +30,7 @@ import { ProjectApi } from "@langwatch/project-contract";
 import { PromptApi } from "@langwatch/prompt-contract";
 import { ScenarioApi } from "@langwatch/scenario-contract";
 import { nowInstant } from "@langwatch/time";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import {
@@ -34,16 +40,50 @@ import {
 import { withInstanceFacts } from "../rules/guided-onboarding-instance.rules.ts";
 import { GuidedOnboardingService } from "../services/guided-onboarding.service.ts";
 import { OnboardingChecksService } from "../services/onboarding-checks.service.ts";
+import { OnboardingFoundingService } from "../services/onboarding-founding.service.ts";
 import { OnboardingVariantService } from "../services/onboarding-variant.service.ts";
 import type { IntegrationsChecksApi } from "../transport/integrations-checks.trpc.ts";
 
-type OnboardingSetup = FeatureSetup<typeof OnboardingModule.dependencies, undefined>;
+/**
+ * Whether the card is offered, as the browser decides: the hosted product only, then the card's
+ * flag read for the person (a new organization has no rule yet, so their id and address decide).
+ * A key with no user is read as the organization's administrator.
+ */
+async function isModelsPathOffered(
+  {
+    featureFlags,
+    organizations,
+    users,
+  }: {
+    featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+    organizations: Pick<OrganizationApi, "findAdministrators">;
+    users: Pick<UserApi, "findById">;
+  },
+  { organizationId, userId }: { organizationId: string; userId: string | undefined },
+  { isSaas }: OnboardingServerConfig,
+): Promise<boolean> {
+  if (!isSaas) return false;
+  const person = userId
+    ? { userId, email: (await users.findById({ id: userId }))?.email }
+    : (await organizations.findAdministrators({ organizationId }))[0];
+  return featureFlags.isEnabled("release_onboarding_models_card", {
+    kind: "organization",
+    organizationId,
+    ...(person ? { userId: person.userId } : {}),
+    ...(person?.email ? { userEmail: person.email } : {}),
+  });
+}
+
+type OnboardingSetup = FeatureSetup<typeof OnboardingModule.dependencies, OnboardingServerConfig>;
 
 export class OnboardingModule implements OnboardingApiContract, IntegrationsChecksApi {
   static readonly contract = OnboardingApi;
+  static readonly config = onboardingConfig;
   static readonly dependencies = {
     organizations: OrganizationApi,
     permissions: AuthzApi,
+    users: UserApi,
+    notifications: NotificationService,
     /** Where an app on this instance points; the gateway owns the address. */
     gateway: GatewayApi,
     /** The project-to-organization hop, and the sign-up's first project. */
@@ -56,11 +96,14 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     scenarios: ScenarioApi,
     modelProviders: ModelProviderApi,
     prompts: PromptApi,
+    /** Whether the guide offers LangWatch Models to a person. */
+    featureFlags: FeatureFlagApi,
   };
 
   readonly #guided: GuidedOnboardingService;
   readonly #variants: OnboardingVariantService;
   readonly #checks: OnboardingChecksService;
+  readonly #founding: OnboardingFoundingService;
   readonly #permissions: AuthzApi;
   readonly #gateway: Pick<GatewayApi, "getDeploymentAddresses">;
   readonly #organizations: Pick<
@@ -75,6 +118,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     guided: GuidedOnboardingService;
     variants: OnboardingVariantService;
     checks: OnboardingChecksService;
+    founding: OnboardingFoundingService;
     permissions: AuthzApi;
     gateway: Pick<GatewayApi, "getDeploymentAddresses">;
     organizations: Pick<OrganizationApi, "initializeOrganization" | "recordIntegrationMethod">;
@@ -85,6 +129,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     this.#guided = parts.guided;
     this.#variants = parts.variants;
     this.#checks = parts.checks;
+    this.#founding = parts.founding;
     this.#permissions = parts.permissions;
     this.#gateway = parts.gateway;
     this.#organizations = parts.organizations;
@@ -111,6 +156,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
           ...input,
         });
       },
+      isModelsPathOffered: (input) => isModelsPathOffered(setup.dependencies, input, setup.config),
     });
     const variants = OnboardingVariantService.create({
       announce: async (input) => {
@@ -142,6 +188,13 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
       guided,
       variants,
       checks,
+      founding: OnboardingFoundingService.create({
+        peers: {
+          organizations: dependencies.organizations,
+          users: dependencies.users,
+          mail: dependencies.notifications,
+        },
+      }),
       permissions: setup.dependencies.permissions,
       gateway: setup.dependencies.gateway,
       organizations: setup.dependencies.organizations,
@@ -166,7 +219,10 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     userId: string | null;
   }): Promise<GuidedOnboardingStateWithVariant> {
     await this.authorizeNamedPerson(input.userId, input.organizationId);
-    const state = await this.#guided.getStateWithVariant({ organizationId: input.organizationId });
+    const state = await this.#guided.getStateWithVariant({
+      organizationId: input.organizationId,
+      userId: input.userId ?? undefined,
+    });
 
     return withInstanceFacts(state, this.#gateway.getDeploymentAddresses());
   }
@@ -244,6 +300,17 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     return this.#guided.completePath(actor, { path: input.path });
   }
 
+  async recordLangyStart(input: {
+    organizationId: string;
+    userId: string | null;
+    start: LangyStart;
+  }): Promise<GuidedOnboardingState> {
+    await this.authorizeNamedPerson(input.userId, input.organizationId);
+    const actor = { organizationId: input.organizationId, userId: input.userId ?? undefined };
+
+    return this.#guided.recordLangyStart(actor, { start: input.start });
+  }
+
   async attachConversation(
     input: OnboardingCallerInput & { conversationId: string },
   ): Promise<GuidedOnboardingState> {
@@ -258,6 +325,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     input: OnboardingInitializeOrganizationInput,
     by: OnboardingSignUpCaller,
   ): Promise<OrganizationInitialized> {
+    await this.#founding.assertMayFound({ userId: by.id });
     const { onboardingVariant, ...rest } = input;
     const initialized = await this.#organizations.initializeOrganization(
       onboardingVariant === undefined

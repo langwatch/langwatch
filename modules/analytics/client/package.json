@@ -16,13 +16,24 @@
     }
   },
   "scripts": {
-    "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b"
+    "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
+    "test": "vitest run"
   },
   "dependencies": {
     "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/module": "workspace:*"
   },
   "devDependencies": {
-    "typescript": "catalog:"
+    "@langwatch/vitest-config": "workspace:*",
+    "@testing-library/react": "catalog:",
+    "@types/react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7"
   }
 }

@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   CHART_GRID_COLUMNS,
+  CHART_GRID_STACK_BELOW_PX,
   chartGridBottomRow,
   chartGridCardHeightPx,
   chartGridPlacementSchema,
+  chartGridStacks,
   fitsChartGridWidth,
   reflowSingleColumnStack,
+  stackChartGridPlacements,
 } from "../chart-grid";
 
 describe("chartGridBottomRow", () => {
@@ -91,5 +94,34 @@ describe("reflowSingleColumnStack", () => {
   it("leaves a stack with a full-width card alone", () => {
     const cards = [card(0), card(3, 8)];
     expect(reflowSingleColumnStack(cards)).toBe(cards);
+  });
+});
+
+describe("chartGridStacks", () => {
+  /** @scenario "A grid narrower than two minimum-width cards stacks" */
+  it("stacks below two 320px cards and their gap, and keeps the layout from there up", () => {
+    expect(CHART_GRID_STACK_BELOW_PX).toBe(656);
+    expect(chartGridStacks(390)).toBe(true);
+    expect(chartGridStacks(655)).toBe(true);
+    expect(chartGridStacks(656)).toBe(false);
+    expect(chartGridStacks(1440)).toBe(false);
+  });
+});
+
+describe("stackChartGridPlacements", () => {
+  /** @scenario "Stacked cards follow reading order and keep their height" */
+  it("runs top to bottom then left to right, full width, each card as tall as before", () => {
+    const half = { colSpan: 4 };
+    const stacked = stackChartGridPlacements([
+      { graphId: "bottom", gridColumn: 0, gridRow: 5, rowSpan: 2, ...half },
+      { graphId: "top-right", gridColumn: 4, gridRow: 0, rowSpan: 3, ...half },
+      { graphId: "top-left", gridColumn: 0, gridRow: 0, rowSpan: 5, ...half },
+    ]);
+
+    expect(stacked).toEqual([
+      { graphId: "top-left", gridColumn: 0, gridRow: 0, colSpan: CHART_GRID_COLUMNS, rowSpan: 5 },
+      { graphId: "top-right", gridColumn: 0, gridRow: 5, colSpan: CHART_GRID_COLUMNS, rowSpan: 3 },
+      { graphId: "bottom", gridColumn: 0, gridRow: 8, colSpan: CHART_GRID_COLUMNS, rowSpan: 2 },
+    ]);
   });
 });

@@ -1,11 +1,15 @@
-import type {
-  EvaluationExecutionResult,
-  ExecuteEvaluationCommand,
+import {
+  type EvaluationCost,
+  type EvaluationExecutionResult,
+  paidBeforeFailureOf,
 } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
-import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
+import type {
+  EvaluationExecutionCommand,
+  EvaluationExecutionService,
+} from "./evaluation-execution.service.ts";
 
 const logger = createLogger("langwatch:evaluation:execution-receipt");
 
@@ -30,18 +34,26 @@ export class EvaluationExecutionReceiptService {
     tenantId: string;
     evaluationId: string;
     operationKey: string;
-    command: ExecuteEvaluationCommand;
+    /** Which attempt this is: one that failed after it paid has a cost row of its own. */
+    attempt: number;
+    command: EvaluationExecutionCommand;
     cost: {
       isGuardrail: boolean;
       evaluatorName: string;
       evaluatorId: string;
       traceId: string;
+      capDay?: string;
     };
   }): Promise<{ result: EvaluationExecutionResult; costId: string | null }> {
-    const result = await this.execution.execute(input.command);
-    const costId = await this.tryRecordCost(input, result);
-
-    return { result, costId };
+    try {
+      const result = await this.execution.execute(input.command);
+      return { result, costId: await this.tryRecordCost(input, result.cost) };
+    } catch (error) {
+      const { cost } = paidBeforeFailureOf(error);
+      const operationKey = `${input.operationKey}:attempt-${String(input.attempt)}`;
+      await this.tryRecordCost({ ...input, operationKey }, cost);
+      throw error;
+    }
   }
 
   private async tryRecordCost(
@@ -53,11 +65,12 @@ export class EvaluationExecutionReceiptService {
         evaluatorName: string;
         evaluatorId: string;
         traceId: string;
+        capDay?: string;
       };
     },
-    result: EvaluationExecutionResult,
+    cost: EvaluationCost | undefined,
   ): Promise<string | null> {
-    if (!result.cost) return null;
+    if (!cost) return null;
 
     try {
       return await this.costs.recordCost({
@@ -67,8 +80,9 @@ export class EvaluationExecutionReceiptService {
         evaluatorId: input.cost.evaluatorId,
         traceId: input.cost.traceId,
         idempotencyKey: input.operationKey,
-        amount: result.cost.amount,
-        currency: result.cost.currency,
+        amount: cost.amount,
+        currency: cost.currency,
+        capDay: input.cost.capDay,
       });
     } catch (error) {
       // A cost row that could not be written must not lose the evaluation the
@@ -79,7 +93,7 @@ export class EvaluationExecutionReceiptService {
           tenantId: input.tenantId,
           evaluatorId: input.cost.evaluatorId,
           traceId: input.cost.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Evaluation cost row could not be written",
       );

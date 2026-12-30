@@ -124,6 +124,7 @@ describe("TopicService clustering status parity", () => {
       isInProgress: false,
       isRunInFlight: false,
       nextRunAt: NOW + 60_000,
+      topicsEvaluationId: null,
     } satisfies TopicClusteringStatus);
   });
 

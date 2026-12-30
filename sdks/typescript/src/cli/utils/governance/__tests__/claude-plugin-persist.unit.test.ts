@@ -199,7 +199,7 @@ describe("the claude persist offer", () => {
     it("writes the raw hook entries and attempts no install", async () => {
       await runOffer();
 
-      expect(Object.keys(readSettings().hooks)).toEqual(["SessionStart", "Stop"]);
+      expect(Object.keys(readSettings().hooks)).toEqual(["SessionStart", "Stop", "SessionEnd"]);
       expect(commandsRun()).toEqual(["plugin --help"]);
     });
   });
@@ -214,7 +214,7 @@ describe("the claude persist offer", () => {
     it("falls back to the raw hook entries", async () => {
       await runOffer();
 
-      expect(Object.keys(readSettings().hooks)).toEqual(["SessionStart", "Stop"]);
+      expect(Object.keys(readSettings().hooks)).toEqual(["SessionStart", "Stop", "SessionEnd"]);
     });
 
     /** @scenario "A failed plugin install never fails the session it was offered in" */
@@ -240,7 +240,7 @@ describe("the claude persist offer", () => {
       await runOffer();
 
       expect(commandsRun()).toEqual([]);
-      expect(Object.keys(readSettings().hooks)).toEqual(["SessionStart", "Stop"]);
+      expect(Object.keys(readSettings().hooks)).toEqual(["SessionStart", "Stop", "SessionEnd"]);
     });
   });
 
@@ -320,7 +320,7 @@ describe("the silent re-assert of an already-configured device", () => {
     it("asserts the raw hook entries without running a claude subprocess", async () => {
       await runOffer();
 
-      expect(Object.keys(readSettings().hooks)).toEqual(["SessionStart", "Stop"]);
+      expect(Object.keys(readSettings().hooks)).toEqual(["SessionStart", "Stop", "SessionEnd"]);
       expect(commandsRun()).toEqual([]);
       expect(lastPrompts).toHaveLength(0);
     });

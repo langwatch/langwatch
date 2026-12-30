@@ -31,6 +31,10 @@ export {
   imageGateSteps,
   imageRelease,
   readImageTree,
+  type ReleaseIdentityRefusal,
+  releaseIdentityRefusal,
+  STAMP_RELEASE_COMMAND,
+  stampTreeRelease,
 } from "./image-tree.ts";
 export {
   IMAGE_CODE_STEPS_COMMAND,
@@ -41,6 +45,7 @@ export {
 } from "./image-code-steps.ts";
 export { SERVING_ROSTER_TIMING } from "./serving-roster-timing.ts";
 export {
+  SERVING_ROSTER_PRE_ROSTER_GRACE_MS,
   type ServingGateWarn,
   servingImageTree,
   servingUpgradeGate,

@@ -22,7 +22,7 @@ import langwatch
 @langwatch.connect_agent(name="returns-agent")
 def returns_agent(
     messages: list[langwatch.Message],
-    model: Literal["gpt-5", "gpt-5-mini"] = "gpt-5",
+    model: Literal["gpt-5.4", "gpt-5.4-mini"] = "gpt-5.4",
 ) -> str:
     ...
 ```
@@ -35,7 +35,7 @@ export const returnsAgent = connectAgent(
   {
     name: "returns-agent",
     parameters: {
-      model: { options: ["gpt-5", "gpt-5-mini"], default: "gpt-5" },
+      model: { options: ["gpt-5.4", "gpt-5.4-mini"], default: "gpt-5.4" },
     },
   },
   async ({ messages, params }) => {
@@ -50,12 +50,12 @@ See [Run parameters](/agent-testing/run-parameters#parameters-declared-by-the-ag
 
 ## Step 2: Run the suite on both models in one run
 
-In the run dialog, click **Compare agents**, keep the same agent on both rows and set `model=gpt-5` on one and `model=gpt-5-mini` on the other. From the CLI, name the target twice with the parameter after the question mark:
+In the run dialog, click **Compare agents**, keep the same agent on both rows and set `model=gpt-5.4` on one and `model=gpt-5.4-mini` on the other. From the CLI, name the target twice with the parameter after the question mark:
 
 ```bash
 langwatch test-suite run "Returns" \
-  --target 'connected:returns-agent?model=gpt-5' \
-  --target 'connected:returns-agent?model=gpt-5-mini' \
+  --target 'connected:returns-agent?model=gpt-5.4' \
+  --target 'connected:returns-agent?model=gpt-5.4-mini' \
   --repeat 3 \
   --wait
 ```
@@ -68,7 +68,7 @@ langwatch test-suite run "Returns" \
 
 ## Step 3: Read the comparison
 
-The run detail has one column per target: the column with the declared default model is labelled with the agent only, and the other one with `model=gpt-5-mini`. Decide from the four charts above the table, **Pass rate**, **Total cost**, **Average reply latency** and **Pass rate over runs**.
+The run detail has one column per target: the column with the declared default model is labelled with the agent only, and the other one with `model=gpt-5.4-mini`. Decide from the four charts above the table, **Pass rate**, **Total cost**, **Average reply latency** and **Pass rate over runs**.
 
 <Frame caption="One column per model. The pass rate must hold; the cost and the latency should drop.">
 <img className="block" src="/images/improve-your-agent/model-comparison-run-detail.png" alt="A comparison run of the same agent on gpt-5 and on gpt-5-mini, with the four charts and one column per model" />

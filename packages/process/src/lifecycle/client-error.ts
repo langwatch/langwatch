@@ -1,7 +1,8 @@
 import type { Duplex } from "node:stream";
 
-/** Request lines whose value is a credential: logged by name only. */
-const SECRET_HEADER = /^(cookie|authorization|proxy-authorization|x-auth-token|x-api-key)\s*:/i;
+/** Request lines whose value is a credential, `DOOR_PEER_HEADER` included: logged by name only. */
+const SECRET_HEADER =
+  /^(cookie|authorization|proxy-authorization|x-auth-token|x-api-key|x-langwatch-door-peer)\s*:/i;
 /** How much of a refused request the log line keeps. */
 const HEAD_CHARS = 400;
 /** The one line either door writes for a request it could not parse. */
@@ -34,12 +35,12 @@ export function isLoggedClientError(code: string | undefined): boolean {
   return !QUIET_CODES.has(code ?? "");
 }
 
-/** Answers a request the parser refused the way Node's default handler would, then closes. */
+/** Answers the way Node's default handler would, then closes: no more of the body is read. */
 export function answerClientError({ code, socket }: { code: string | undefined; socket: Duplex }) {
   if (!socket.writable) {
     socket.destroy();
     return;
   }
   const status = CLIENT_ERROR_STATUS_LINES[code ?? ""] ?? "400 Bad Request";
-  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`, () => socket.destroy());
 }

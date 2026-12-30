@@ -19,11 +19,21 @@ const (
 	ProviderXAI      ProviderID = "xai"
 	ProviderGroq     ProviderID = "groq"
 	ProviderCerebras ProviderID = "cerebras"
+	// ProviderMistral is Bifrost-native, but the gateway pins it to Mistral's
+	// EU endpoint so processing stays in the EU (see mistralEUBaseURL).
+	ProviderMistral ProviderID = "mistral"
 	// ProviderDeepSeek is not in Bifrost's ModelProvider enum. Its API is
 	// OpenAI-compatible, so the gateway routes it through Bifrost's vLLM
 	// (openai-compat) provider with DeepSeek's public endpoint as the
 	// default base URL.
 	ProviderDeepSeek ProviderID = "deepseek"
+	// ProviderDoubleword hosts open-weight models behind an OpenAI-compatible API
+	// and is not in Bifrost's ModelProvider enum either. It takes the same
+	// vLLM (openai-compat) route as DeepSeek, defaulting to Doubleword's
+	// public endpoint. Its model ids carry the vendor's own slash
+	// ("deepseek-ai/DeepSeek-V4.1-Flash-1017"), so only the first segment of
+	// "doubleword/<model>" is the provider.
+	ProviderDoubleword ProviderID = "doubleword"
 	// ProviderVoyage is direct-API only. Bifrost has no Voyage ModelProvider
 	// enum; the gateway proxies Voyage embeddings via a thin direct
 	// HTTP path. Voyage's wire format is OpenAI-compatible so no body
@@ -53,6 +63,11 @@ const (
 	// gateway proxies directly (no Bifrost enum) and refreshes a 401'd
 	// token once via the control plane. See adapters/providers/codex.go.
 	ProviderOpenAICodex ProviderID = "openai_codex"
+	// ProviderTypeSafe serves TypeSafe's Jev decision model on its System One
+	// wire. Not a Bifrost provider: the gateway relays POST /v1/systemone to
+	// it directly and serves it no other route. See
+	// adapters/providers/typesafe_systemone.go.
+	ProviderTypeSafe ProviderID = "typesafe"
 )
 
 // RequestType classifies the inbound endpoint.
@@ -86,6 +101,22 @@ const (
 	// realtime voice socket the gateway does not carry (ADR-097). Its spend
 	// record is admitted here and closed later, by the vendor's own report.
 	RequestTypeRealtimeSession RequestType = "realtime_session"
+	// RequestTypeDecisions is POST /v1/decisions (OpenAI Decisions API):
+	// typed questions over an input, answered with probabilities.
+	// Non-streaming only.
+	RequestTypeDecisions RequestType = "decisions"
+	// RequestTypeSystemOne is POST /v1/systemone (TypeSafe Jev's System One
+	// wire): a state text and named questions, answered with probabilities.
+	// Non-streaming only.
+	RequestTypeSystemOne RequestType = "systemone"
+)
+
+// A key's trace content (specs/ai-gateway/trace-content.feature): full keeps
+// the message bodies on its spans, structural keeps timings, usage, cost,
+// status and model but no bodies. Empty reads as full.
+const (
+	TraceContentFull       = "content"
+	TraceContentStructural = "structural"
 )
 
 // Params holds data for a customer AI trace.
@@ -136,6 +167,14 @@ type Params struct {
 	RequestBody  []byte
 	ResponseBody []byte
 
+	// UnreportedSessions is how many voice sessions the key's blocking budget
+	// has no usage report for, on a mint that warns about them.
+	UnreportedSessions int
+
+	// GuardrailsNotApplied names why the key's guardrails did not run on this
+	// request, when it has guardrails and they did not ("realtime_session").
+	GuardrailsNotApplied string
+
 	// UpstreamStatusCode is the provider's terminal HTTP status when the
 	// request failed upstream (0 on success). Stamped on the customer span so
 	// the trace surfaces the failure instead of being silently dropped.
@@ -155,4 +194,7 @@ type Params struct {
 	// MirrorSourceOrgID is the customer organization the mirrored call belongs
 	// to, stamped on the mirror copy for per-customer attribution (ADR-061 §5).
 	MirrorSourceOrgID string
+	// TraceContent is the key's trace content setting; structural leaves the
+	// message bodies off the span, and so off its mirror copy too.
+	TraceContent string
 }

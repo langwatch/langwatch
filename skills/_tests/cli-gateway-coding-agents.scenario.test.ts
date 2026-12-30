@@ -302,11 +302,11 @@ describe("AI Gateway — coding-agent matrix", () => {
           `model_providers.lwgw={ name = "LangWatch Gateway", base_url = "${GATEWAY_BASE_V1}", env_key = "OPENAI_API_KEY", wire_api = "responses" }`,
           "-c",
           "model_provider=lwgw",
-          // Pin to gpt-4o-mini — codex's default gpt-5.4 isn't on Bifrost's
-          // Responses-API model registry yet. gpt-4o-mini is recognised
-          // and cheap.
+          // Pin to gpt-6-luna: codex's default model may not be on the
+          // gateway's Responses-API registry, and luna is current and
+          // cheap.
           "-c",
-          'model="gpt-5-mini"',
+          'model="gpt-6-luna"',
           "-c",
           'model_reasoning_effort="low"',
           TASK_PROMPT,
@@ -466,7 +466,7 @@ describe("AI Gateway — coding-agent matrix", () => {
                 apiKey: vk.secret,
               },
             },
-            model: "openai/gpt-5-mini",
+            model: "openai/gpt-6-luna",
           },
           null,
           2,

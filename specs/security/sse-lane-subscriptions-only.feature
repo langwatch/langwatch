@@ -66,6 +66,13 @@ Feature: The subscription lane streams subscriptions and nothing else
       Then the request is refused as not found
       And no request context or session is resolved for it
 
+    @integration
+    Scenario: An input that is not JSON is refused as a malformed request
+      Given a process whose router carries a subscription
+      When a request opens the live update channel with an input that is not JSON
+      Then the request is refused as malformed
+      And no request context or session is resolved for it
+
   Rule: The channel is opened by this application's own pages
 
     A cross-site request is refused before anything is parsed or resolved, so a
@@ -88,4 +95,30 @@ Feature: The subscription lane streams subscriptions and nothing else
     Scenario: A request carrying no same-site signal is refused
       Given a request that carries neither a fetch-site signal nor an origin
       When it opens the live update channel
+      Then the request is refused, because there is no positive same-site signal
+
+  Rule: A deployment served over plain HTTP still opens its own live streams
+
+    Over plain HTTP a browser sends no fetch-site header, and a same-origin
+    EventSource sends no Origin. A cross-origin EventSource or fetch always sends
+    an Origin, and a navigation cannot ask for an event stream, so an
+    unsignalled request asking for text/event-stream comes from the app's pages.
+
+    @unit
+    Scenario: A same-origin live stream on a plain-HTTP install opens
+      Given the deployment's public address is an http URL on a host other than localhost
+      When the application's own page opens the live update channel
+      And the request carries neither a fetch-site signal nor an origin, asking for an event stream
+      Then the channel opens
+
+    @unit
+    Scenario: A navigation to the live update channel on a plain-HTTP install is refused
+      Given the deployment's public address is an http URL
+      When another site navigates the browser to the live update channel
+      Then the request is refused as cross-site
+
+    @unit
+    Scenario: An HTTPS install keeps refusing an unsignalled live stream
+      Given the deployment's public address is an https URL
+      When a request asking for an event stream carries neither a fetch-site signal nor an origin
       Then the request is refused, because there is no positive same-site signal

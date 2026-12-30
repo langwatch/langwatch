@@ -5,14 +5,27 @@
 import { defineTrpcContract } from "@langwatch/module";
 
 import {
+  monitorDescribeQueryInputSchema,
+  monitorQueryDescriptionSchema,
+  monitorQueryRewriteSchema,
+  monitorRewriteQueryInputSchema,
+} from "./monitor-query.ts";
+import {
+  monitorApplyTemplatesInputSchema,
+  monitorAppliedTemplatesSchema,
+  monitorTemplateSpanNamesSchema,
+} from "./monitor-template.ts";
+import {
   monitorApiCopyInputSchema,
   monitorApiCreateInputSchema,
   monitorApiMonitorInputSchema,
   monitorApiNameAvailabilityInputSchema,
+  monitorApiPatchInputSchema,
   monitorApiProjectInputSchema,
   monitorApiToggleInputSchema,
   monitorApiUpdateInputSchema,
   monitorNameAvailabilitySchema,
+  monitorPiiCheckTermsSchema,
   monitorWriteAcknowledgedSchema,
 } from "./monitor-trpc.schemas.ts";
 import { monitorSchema, monitorWithEvaluatorSchema } from "./monitor.ts";
@@ -40,6 +53,11 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .withInput(monitorApiUpdateInputSchema)
   .withOutput(monitorSchema)
 
+  /** Writes the query fields it names and keeps the rest; refuses a monitor written since. */
+  .mutation("patch")
+  .withInput(monitorApiPatchInputSchema)
+  .withOutput(monitorSchema)
+
   .mutation("toggle")
   .withInput(monitorApiToggleInputSchema)
   .withOutput(monitorWriteAcknowledgedSchema)
@@ -56,4 +74,33 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .mutation("copy")
   .withInput(monitorApiCopyInputSchema)
   .withOutput(monitorSchema)
+
+  /** Parses a draft query on each edit: no ClickHouse, no write (ADR-235). */
+  .query("describeQuery")
+  .withInput(monitorDescribeQueryInputSchema)
+  .withOutput(monitorQueryDescriptionSchema)
+
+  /** Langy's change to a draft query, on the project's own model; checked, never saved. */
+  .mutation("rewriteQuery")
+  .withInput(monitorRewriteQueryInputSchema)
+  .withOutput(monitorQueryRewriteSchema)
+
+  /** Turns evaluator templates on: an evaluator and an online evaluation each (ADR-265). */
+  .mutation("applyTemplates")
+  .withInput(monitorApplyTemplatesInputSchema)
+  .withOutput(monitorAppliedTemplatesSchema)
+
+  /** The tool span names the project sent lately, most sent first, for a template's span. */
+  .query("templateSpanNames")
+  .withInput(monitorApiProjectInputSchema)
+  .withOutput(monitorTemplateSpanNamesSchema)
+
+  .query("getPiiCheckTerms")
+  .withInput(monitorApiProjectInputSchema)
+  .withOutput(monitorPiiCheckTermsSchema)
+
+  /** An organization admin's yes to the price of PII checks, for the whole organization. */
+  .mutation("acceptPiiChecksPrice")
+  .withInput(monitorApiProjectInputSchema)
+  .withOutput(monitorWriteAcknowledgedSchema)
   .build();

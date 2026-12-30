@@ -234,10 +234,14 @@ export class ExperimentBatchLogService {
     batchEvaluation: ESBatchEvaluation;
   }): Promise<void> {
     const { run_id: runId } = batchEvaluation;
+    const rowsByIndex = indexRows({ dataset: batchEvaluation.dataset });
 
     await Promise.all(
       batchEvaluation.evaluations.map((evaluation) => {
         const targetId = evaluation.target_id ?? "";
+        const traceId = namesTrace(evaluation.trace_id)
+          ? evaluation.trace_id
+          : findRowTraceId({ rowsByIndex, evaluation });
         const evaluationId = `local_eval_${runId}_${evaluation.evaluator}_${evaluation.index}_${targetId}`;
 
         return this.deps.report
@@ -247,6 +251,7 @@ export class ExperimentBatchLogService {
             evaluatorId: evaluation.evaluator,
             evaluatorType: evaluation.evaluator,
             evaluatorName: evaluation.name ?? undefined,
+            traceId: traceId ?? undefined,
             status: evaluation.status,
             ...gatedVerdictFields(evaluation),
             details: evaluation.details ?? undefined,
@@ -261,4 +266,49 @@ export class ExperimentBatchLogService {
       }),
     );
   }
+}
+
+type DatasetRow = ESBatchEvaluation["dataset"][number];
+
+const ABSENT_TRACE_ID = /^0*$/;
+
+/** SDKs send "" or the all-zero id when no span was active: neither names a trace. */
+function namesTrace(traceId: string | null | undefined): traceId is string {
+  return !!traceId && !ABSENT_TRACE_ID.test(traceId);
+}
+
+/** The batch's rows by index, built once per batch. */
+function indexRows({ dataset }: { dataset: DatasetRow[] }): Map<number, DatasetRow[]> {
+  const rowsByIndex = new Map<number, DatasetRow[]>();
+  for (const entry of dataset) {
+    const rows = rowsByIndex.get(entry.index);
+    if (rows) rows.push(entry);
+    else rowsByIndex.set(entry.index, [entry]);
+  }
+  return rowsByIndex;
+}
+
+/**
+ * The trace of the dataset row a verdict judged: same index, same target when
+ * both name one. Every matching row must name that one trace; a row with no
+ * trace or a different one leaves the verdict unlinked.
+ */
+function findRowTraceId({
+  rowsByIndex,
+  evaluation,
+}: {
+  rowsByIndex: Map<number, DatasetRow[]>;
+  evaluation: ESBatchEvaluation["evaluations"][number];
+}): string | undefined {
+  const traceIds = new Set(
+    (rowsByIndex.get(evaluation.index) ?? [])
+      .filter(
+        (entry) =>
+          !evaluation.target_id || !entry.target_id || entry.target_id === evaluation.target_id,
+      )
+      .map((entry) => (namesTrace(entry.trace_id) ? entry.trace_id : undefined)),
+  );
+  if (traceIds.size !== 1) return undefined;
+  const [traceId] = traceIds;
+  return traceId;
 }

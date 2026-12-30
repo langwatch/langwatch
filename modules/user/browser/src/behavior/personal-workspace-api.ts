@@ -6,6 +6,7 @@
 import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type { authTrpc } from "@langwatch/auth-contract";
 import type { CodingAgentUsageTotals } from "@langwatch/coding-agent-contract";
+import type { digestTrpc } from "@langwatch/enterprise-digest-contract";
 import type {
   personalVirtualKeysTrpc,
   routingPolicyTrpc,
@@ -97,6 +98,15 @@ export type PersonalApiKeyListEntry = {
   lastUsedAt: string | null;
 };
 
+/** One look inside the reader's own personal project (ADR-272). */
+export type PersonalProjectLook = {
+  lookedAt: string;
+  /** The person, or whom our staff acted as; null where the record names nobody. */
+  name: string | null;
+  withKey: boolean;
+  byStaff: boolean;
+};
+
 type BorrowedProcedures = {
   license: {
     getSsoGateStatus: {
@@ -155,6 +165,12 @@ type BorrowedProcedures = {
     };
   };
   organization: {
+    getPersonalProjectLooks: {
+      query: {
+        input: { organizationId: string; projectId: string };
+        output: { looks: PersonalProjectLook[] };
+      };
+    };
     getScopeGraph: {
       query: {
         input: Record<string, never>;
@@ -165,6 +181,7 @@ type BorrowedProcedures = {
 };
 
 export type PersonalWorkspaceApiMap = ContractApiMap<typeof userTrpc> &
+  ContractApiMap<typeof digestTrpc> &
   ContractApiMap<typeof authTrpc> &
   ContractApiMap<typeof identityTrpc> &
   ContractApiMap<typeof personalVirtualKeysTrpc> &

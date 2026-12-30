@@ -7,7 +7,15 @@
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 
 import { isAccessHeld, type LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
-import { heldLwqlGates, type LwqlGate } from "../rules/lwql-gate.rules.ts";
+import { heldLwqlGates, LWQL_CONTENT_GATES, type LwqlGate } from "../rules/lwql-gate.rules.ts";
+import {
+  ATTRIBUTE_GATE,
+  isAttributeColumnWithheld,
+} from "../rules/lwql-hidden-attributes.rules.ts";
+import type { LangWatchQLViewDedup } from "../rules/lwql-view-dedup-shape.rules.ts";
+import type { LangWatchQLViewJoin } from "../rules/lwql-view-join-shape.rules.ts";
+
+export type { LangWatchQLFilledJoin } from "../rules/lwql-view-join-shape.rules.ts";
 
 /**
  * What a column's numbers are measured in.
@@ -15,12 +23,6 @@ import { heldLwqlGates, type LwqlGate } from "../rules/lwql-gate.rules.ts";
 export const LWQL_COLUMN_UNITS = ["ms", "USD", "tokens", "tokens/s"] as const;
 
 export type LangWatchQLColumnUnit = (typeof LWQL_COLUMN_UNITS)[number];
-
-/**
- * How a view collapses its source's rows to one per logical record.
- * @see ../views.ts — how each is rendered, and the measurement that chose the default
- */
-export type LangWatchQLDedupStrategy = "in-tuple" | "final" | "none";
 
 /**
  * One exposed column.
@@ -73,68 +75,8 @@ export interface LangWatchQLViewColumn {
    * a live run. A result's completeness never counts such a column as missing.
    */
   readonly nullIsValue?: boolean;
-}
-
-/**
- * A second physical table a view joins, so one view renders from two sources.
- * The tenant boundary covers both: the joined table is a source table too, so a
- * row policy is created on it. Only a ClickHouse-resident view may declare one.
- */
-interface LangWatchQLViewJoin {
-  /** The joined table, in the same source database as the primary. */
-  readonly table: string;
-  /** Alias the view body gives the joined table, used in {@link on}. */
-  readonly alias: string;
-  /**
-   * The `ON` predicate, as SQL over the primary alias and {@link alias}.
-   * Assembled as text: reference only those two aliases and validated
-   * identifiers, never a caller-supplied value.
-   */
-  readonly on: string;
-  /** Join kind. `INNER` when absent. */
-  readonly kind?: "INNER" | "LEFT";
-  /**
-   * Columns of {@link table} the view reads, granted on that table. Must
-   * include every column {@link on} and the joined expressions read.
-   */
-  readonly sourceColumns: readonly string[];
-  /**
-   * Columns referenced only by {@link on}, split by table so each is granted
-   * where it lives. `ON` reaches both tables and a bare name exists on both, so
-   * the sides are named rather than parsed out of the SQL.
-   */
-  readonly onSourceColumns?: {
-    /** Columns of the primary {@link LangWatchQLViewDefinition.sourceTable}. */
-    readonly primary?: readonly string[];
-    /** Columns of the joined {@link table}. */
-    readonly joined?: readonly string[];
-  };
-  /**
-   * The joined table's column holding the owning project, when it is not the
-   * default `TenantId`, so its row policy filters the column it carries.
-   */
-  readonly tenantColumn?: string;
-}
-
-/** What identifies one row of a view, and how the source's versions collapse to it. */
-interface LangWatchQLViewDedup {
-  /**
-   * The source table's `ORDER BY` — the key its engine collapses on.
-   */
-  readonly keyColumns: readonly string[];
-  /**
-   * The strategy this dataset needs, when the shipped default is wrong for it.
-   */
-  readonly strategy?: LangWatchQLDedupStrategy;
-  /**
-   * The engine's version column: `argMax`/`max` over this picks the survivor.
-   */
-  readonly versionColumn?: string;
-  /**
-   * Set when the source is an `AggregatingMergeTree`, whose rows for one key are
-   * *summed together* rather than one superseding the others.
-   */
-  readonly aggregating?: boolean;
+  /** Set when a value can be a whole JSON document, which makes a read of the column heavy. */
+  readonly isWide?: true;
 }
 
 /**
@@ -168,6 +110,14 @@ export interface LangWatchQLPostgresMapping {
    * view's WHERE clause because the reader role sees only that view.
    */
   readonly rowFilter?: string;
+  /** SQL over the base alias the approved view exposes a column as, keyed by exposed name. */
+  readonly columnExpressions?: Readonly<Record<string, string>>;
+  /**
+   * Exposed columns naming one source row, set when {@link tenantPath} repeats that row once per
+   * project of its team or organization. The LangWatchQL view keeps one copy per these columns,
+   * so a read over several of those projects counts the row once (tasks#1212).
+   */
+  readonly entityKeyColumns?: readonly string[];
 }
 
 /**
@@ -238,6 +188,9 @@ export interface LangWatchQLViewDefinition {
  */
 const SUMMED_COLUMN_TYPE = /^(?:U?Int(?:8|16|32|64|128|256)|Float(?:32|64))$/;
 
+/** What a withheld column lacks: a gate, or an attribute rule that lets this caller read it. */
+type WithheldGate = LwqlGate | typeof ATTRIBUTE_GATE;
+
 /** Derivations over the LangWatchQL view catalog: what a caller may name and see. */
 export class LangWatchQLCatalogShapesService {
   static create(): LangWatchQLCatalogShapesService {
@@ -256,7 +209,7 @@ export class LangWatchQLCatalogShapesService {
    * property (not a prototype method) since tests extract this unbound.
    */
   isContentGated = (column: LangWatchQLViewColumn): boolean => {
-    return column.gates.includes("input") || column.gates.includes("output");
+    return LWQL_CONTENT_GATES.some((gate) => column.gates.includes(gate));
   };
 
   /**
@@ -366,6 +319,9 @@ export class LangWatchQLCatalogShapesService {
         ...view.columns.flatMap((column) => column.sourceColumns),
         ...view.dedup.keyColumns.map((key) => this.physicalColumn(view, key)),
         ...(view.dedup.versionColumn ? [view.dedup.versionColumn] : []),
+        ...(view.dedup.signColumn ? [view.dedup.signColumn] : []),
+        ...(view.dedup.tieBreakColumns ?? []),
+        ...(view.dedup.stableColumns ?? []),
         // A column read only to filter (`where`) or to match the join (`on`, its
         // primary side) is a source column the view reads just as a projected one
         // is, and must be granted or the restricted read is denied on it.
@@ -425,8 +381,8 @@ export class LangWatchQLCatalogShapesService {
 
   /**
    * The validator's `gatedColumnGates` for one caller: each withheld column's name, with the
-   * gates it needs that the caller lacks. A name two views share carries both views' gates,
-   * since the validator withholds a column by name.
+   * gates it needs that the caller lacks, or the attribute rule hiding what it holds. A name two
+   * views share carries both views' gates, since the validator withholds a column by name.
    */
   gatedColumnGates({
     protections,
@@ -434,14 +390,18 @@ export class LangWatchQLCatalogShapesService {
   }: {
     protections: LangWatchQLProtections;
     views: readonly LangWatchQLViewDefinition[];
-  }): Readonly<Record<string, readonly LwqlGate[]>> {
+  }): Readonly<Record<string, readonly WithheldGate[]>> {
     const held = heldLwqlGates(protections);
-    const missing = new Map<string, Set<LwqlGate>>();
+    const hiddenAttributes = protections.hiddenAttributes ?? [];
+    const missing = new Map<string, Set<WithheldGate>>();
     for (const view of views) {
       for (const column of view.columns) {
-        const lacked = this.columnGates({ view, column }).filter((gate) => !held.has(gate));
+        const lacked: WithheldGate[] = this.columnGates({ view, column }).filter(
+          (gate) => !held.has(gate),
+        );
+        if (isAttributeColumnWithheld({ column, hiddenAttributes })) lacked.push(ATTRIBUTE_GATE);
         if (lacked.length === 0) continue;
-        const gates = missing.get(column.name) ?? new Set<LwqlGate>();
+        const gates = missing.get(column.name) ?? new Set<WithheldGate>();
         for (const gate of lacked) gates.add(gate);
         missing.set(column.name, gates);
       }

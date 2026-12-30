@@ -62,6 +62,14 @@ export const { nodeEnvironment } = Config.define((c) => ({
   nodeEnvironment: c.env("NODE_ENV", z.string().optional()),
 }));
 
+/**
+ * The deployment's name (`ENVIRONMENT`: production, staging, local): telemetry tags it, and the
+ * studio hands it to the per-project functions it creates on the hosted product.
+ */
+export const { deploymentEnvironment } = Config.define((c) => ({
+  deploymentEnvironment: c.env("ENVIRONMENT", z.string().min(1).default("local")),
+}));
+
 /** The port the worker's raw-socket doors listen on (VOICE_WS_PORT); voice media dials here. */
 export const { rawSocketPort } = Config.define((c) => ({
   rawSocketPort: c.env("VOICE_WS_PORT", z.coerce.number().int().min(0).max(65535).default(3300)),
@@ -76,6 +84,17 @@ export const { outboundProxy } = Config.define((c) => ({
     http_proxy: c.env("http_proxy", z.string().optional()),
     NO_PROXY: c.env("NO_PROXY", z.string().optional()),
     no_proxy: c.env("no_proxy", z.string().optional()),
+  },
+}));
+
+/**
+ * Node's own switch that sends global `fetch` through `HTTPS_PROXY`: `NODE_USE_ENV_PROXY=1`, or
+ * `--use-env-proxy` in `NODE_OPTIONS`. Read with `globalFetchUsesEnvProxy` in `@langwatch/egress`.
+ */
+export const { nodeEnvProxy } = Config.define((c) => ({
+  nodeEnvProxy: {
+    NODE_USE_ENV_PROXY: c.env("NODE_USE_ENV_PROXY", environmentOneOrTrueSchema),
+    NODE_OPTIONS: c.env("NODE_OPTIONS", z.string().optional()),
   },
 }));
 
@@ -128,6 +147,27 @@ export const { publicBaseUrl } = Config.define((c) => ({
       .optional()
       .transform((value) => value?.trim() || void 0),
   ),
+}));
+
+/**
+ * The address this deployment's pages are served from (`NEXTAUTH_URL`): auth signs sessions for
+ * it and compares a request's origin with it; rum accepts browser telemetry from it alone.
+ */
+export const { sessionBaseUrl } = Config.define((c) => ({
+  sessionBaseUrl: c.env("NEXTAUTH_URL", z.string().optional()),
+}));
+
+/**
+ * How this install was deployed (`helm`, `docker`), as the chart and compose file name it: ops
+ * reports it, analytics leaves LangWatchQL's passwords to the chart on a Helm install.
+ */
+export const { installMethod } = Config.define((c) => ({
+  installMethod: c.env("INSTALL_METHOD", z.string().optional()),
+}));
+
+/** The replicated ClickHouse's cluster: analytics probes and ops reads backups on each replica. */
+export const { clickhouseCluster } = Config.define((c) => ({
+  clickhouseCluster: c.env("CLICKHOUSE_CLUSTER", z.string().optional()),
 }));
 
 /**
@@ -222,6 +262,15 @@ export const { nlpServiceUrl } = Config.define((c) => ({
   ),
 }));
 
+/**
+ * Where the deployment's own model calls may be processed. `eu` (set on LangWatch Cloud) keeps
+ * the platform's provider chain and DLP in the EU; `any`, the default, leaves them as configured.
+ * @see modules/model-provider/specs/model-provider-eu-residency.feature
+ */
+export const { modelDataResidency } = Config.define((c) => ({
+  modelDataResidency: c.env("MODEL_DATA_RESIDENCY", z.enum(["any", "eu"]).default("any")),
+}));
+
 /** The terminal fallback for a target that names no model; blank is not a model. */
 export const { langwatchDefaultModel } = Config.define((c) => ({
   langwatchDefaultModel: c.env(
@@ -276,6 +325,7 @@ export const signInProviders = Config.define((c) => ({
   gitlabClientId: c.env("GITLAB_CLIENT_ID", publicProviderField),
   azureAdClientId: c.env("AZURE_AD_CLIENT_ID", publicProviderField),
   azureAdTenantId: c.env("AZURE_AD_TENANT_ID", publicProviderField),
+  claudeClientId: c.env("CLAUDE_CLIENT_ID", publicProviderField),
   auth0ClientId: c.env("AUTH0_CLIENT_ID", publicProviderField),
   auth0Issuer: c.env("AUTH0_ISSUER", publicProviderField),
   oktaClientId: c.env("OKTA_CLIENT_ID", publicProviderField),

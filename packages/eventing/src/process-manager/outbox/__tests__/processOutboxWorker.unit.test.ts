@@ -13,7 +13,12 @@ function atLevel(lines: TestLogLine[], level: number): TestLogLine[] {
 }
 
 function report() {
-  return { dispatched: [], retried: [], dead: [], released: [], fenced: [] };
+  return { dispatched: [], retried: [], dead: [], released: [], refused: [], fenced: [] };
+}
+
+/** A drain the gate refused one message of: it went back un-attempted. */
+function refusedReport(messageKey: string) {
+  return { ...report(), released: [messageKey], refused: [messageKey] };
 }
 
 /** A drain that leased and dispatched one message: never idle. */
@@ -26,6 +31,170 @@ afterEach(() => {
 });
 
 describe("ProcessOutboxWorker", () => {
+  describe("given a database pressure gate with no room", () => {
+    /** @scenario "A held outbox keeps polling at its base interval" */
+    it("leases nothing and asks again every interval, without backing off", async () => {
+      vi.useFakeTimers();
+      const runOnce = vi.fn().mockResolvedValue(report());
+      const leaseBudget = vi.fn().mockResolvedValue(0);
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 100,
+        admission: { leaseBudget },
+      });
+
+      worker.start();
+      await vi.advanceTimersByTimeAsync(450);
+
+      expect(runOnce).not.toHaveBeenCalled();
+      expect(leaseBudget).toHaveBeenCalledTimes(5);
+      expect(leaseBudget).toHaveBeenCalledWith({ batchSize: 10 });
+      await worker.stop();
+    });
+  });
+
+  describe("given a gate with room for two and a batch size of eight", () => {
+    /** @scenario "An outbox leases no more than the gate has room for" */
+    it("leases two and drains again at once when both were leased", async () => {
+      const runOnce = vi
+        .fn()
+        .mockResolvedValueOnce({ ...report(), dispatched: ["message-1", "message-2"] })
+        .mockResolvedValue(report());
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        batchSize: 8,
+        intervalMs: 60_000,
+        now: () => 123,
+        admission: { leaseBudget: () => Promise.resolve(2) },
+      });
+
+      worker.start();
+      await vi.waitFor(() => expect(runOnce).toHaveBeenCalledTimes(2));
+
+      expect(runOnce).toHaveBeenNthCalledWith(1, { now: 123, limit: 2 });
+      await worker.stop();
+    });
+  });
+
+  describe("given a gated drain that had a message handed back", () => {
+    /** @scenario "A drain with a message handed back waits for the next poll" */
+    it("does not lease again at once, and asks again an interval later", async () => {
+      vi.useFakeTimers();
+      const runOnce = vi
+        .fn()
+        .mockResolvedValue({ ...refusedReport("message-2"), dispatched: ["message-1"] });
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 100,
+        admission: { leaseBudget: () => Promise.resolve(2) },
+      });
+
+      worker.start();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(runOnce).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(runOnce).toHaveBeenCalledTimes(2);
+      await worker.stop();
+    });
+  });
+
+  describe("given a drain that had a message handed back while another drain was asked for", () => {
+    /** @scenario "A drain asked for while a message goes back waits for the next poll" */
+    it("leaves the request to the next poll", async () => {
+      vi.useFakeTimers();
+      let settle: (settled: DispatchReport) => void = () => {};
+      const runOnce = vi
+        .fn()
+        .mockImplementationOnce(() => new Promise<DispatchReport>((resolve) => (settle = resolve)))
+        .mockResolvedValue(report());
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 100,
+        admission: { leaseBudget: () => Promise.resolve(2) },
+      });
+
+      worker.start();
+      await vi.advanceTimersByTimeAsync(10);
+      worker.notify();
+      settle(refusedReport("message-1"));
+      await vi.advanceTimersByTimeAsync(50);
+      expect(runOnce).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(50);
+      expect(runOnce).toHaveBeenCalledTimes(2);
+      await worker.stop();
+    });
+  });
+
+  describe("given an abandoned drain that settles while its successor is running", () => {
+    /** @scenario "An abandoned drain settling late changes nothing for the drain after it" */
+    it("still drains again at once after the successor leased all it could", async () => {
+      vi.useFakeTimers();
+      const settles: ((settled: DispatchReport) => void)[] = [];
+      const runOnce = vi
+        .fn()
+        .mockImplementation(() => new Promise<DispatchReport>((resolve) => settles.push(resolve)));
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 700,
+        stuckDrainTimeoutMs: 1_000,
+        admission: { leaseBudget: () => Promise.resolve(2) },
+      });
+
+      worker.start();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(runOnce).toHaveBeenCalledTimes(2);
+
+      settles[0]?.(refusedReport("message-1"));
+      await vi.advanceTimersByTimeAsync(0);
+      settles[1]?.({ ...report(), dispatched: ["message-2", "message-3"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runOnce).toHaveBeenCalledTimes(3);
+
+      settles[2]?.(report());
+      await worker.stop();
+    });
+  });
+
+  describe("given a worker stopped while the gate's reading is still out", () => {
+    /** @scenario "A worker stopped during a reading leases nothing" */
+    it("runs no drain when the reading comes back with room", async () => {
+      const runOnce = vi.fn().mockResolvedValue(report());
+      let answer: (room: number) => void = () => {};
+      const leaseBudget = vi.fn(
+        () =>
+          new Promise<number>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const worker = new ProcessOutboxWorker({
+        dispatcher: { runOnce },
+        logger: makeLogger(),
+        jitter: () => 0,
+        intervalMs: 60_000,
+        admission: { leaseBudget },
+      });
+
+      worker.start();
+      await vi.waitFor(() => expect(leaseBudget).toHaveBeenCalledTimes(1));
+      const stopped = worker.stop();
+      answer(8);
+      await stopped;
+
+      expect(runOnce).not.toHaveBeenCalled();
+    });
+  });
+
   it("drains immediately when composition starts it", async () => {
     const runOnce = vi.fn().mockResolvedValue(report());
     const worker = new ProcessOutboxWorker({

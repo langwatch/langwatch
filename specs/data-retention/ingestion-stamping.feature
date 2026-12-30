@@ -8,8 +8,9 @@ Feature: Retention stamping at ingestion time
   #
   # Retention is default-on: a tenant with no override is stamped the platform
   # default (49 days / 7 weeks), never left indefinite. That is distinct from
-  # the migration column default (308 days), which only governs rows written
-  # before the _retention_days column existed and is never stamped at ingestion.
+  # the migration column default (308 days), which governs rows written before
+  # the _retention_days column existed, and rows of a project whose own row
+  # cannot be found (specs/eventing/deleted-project-jobs.feature).
 
   Background:
     Given the project has retention policy {"traces": 49, "scenarios": 63, "experiments": 91}
@@ -63,6 +64,12 @@ Feature: Retention stamping at ingestion time
     Then their event_log records have _retention_days = 0
 
   @unit
+  Scenario: An erasure's facts outlive the project's retention, whichever module recorded them
+    Given traces deleted forever (GDPR) in a project whose traces expire after 30 days
+    When an owner records that it erased its rows of them, or that its erasure failed
+    Then that record has _retention_days = 0, also where the owner's other events expire
+
+  @unit
   Scenario: An aggregate type the policy does not list is retained indefinitely
     When an event of an aggregate type the policy does not list is recorded
     Then its event_log record has _retention_days = 0
@@ -72,6 +79,20 @@ Feature: Retention stamping at ingestion time
     When the worker boots every installed module
     Then each registered pipeline's aggregate type is listed in the event-log retention policy
     And a new telemetry pipeline cannot reach the event log without naming its category
+
+  @integration
+  Scenario: Every aggregate type whose events expire states its tenants' retention
+    Given a project that keeps its traces longer than the platform default
+    When the worker boots every installed module
+    Then each registered aggregate type whose events expire names where its project's retention comes from
+    And no event of it is stamped with the platform default in place of the project's setting
+    And digest sends and sign-up cards state fixed periods of their own, 49 and 90 days
+
+  @unit
+  Scenario: Every table that stamps a retention is in one of the retention lists
+    When a migration creates a table with a _retention_days column
+    Then the table follows a retention category, is kept forever by default, is an id index, or is retired
+    And a retention applied to stored data reaches every table that follows a category
 
   Scenario: No retention policy defaults to the platform default
     Given the project has no retention policy

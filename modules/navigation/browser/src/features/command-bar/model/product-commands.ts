@@ -8,7 +8,7 @@ import {
   personalTracesNavItem,
   personalUsageNavItem,
 } from "../../../model/personal-nav-items.ts";
-import { type ProductId, productById } from "../../../model/products.ts";
+import { type ProductId, productById, productHomeHref } from "../../../model/products.ts";
 import { projectNavItems } from "../../../model/project-nav-items.ts";
 import type { SectionNavItemData } from "../../../model/section-nav-items.ts";
 import type { Command } from "./command-bar-types.ts";
@@ -44,13 +44,16 @@ function pageCommand({
 export function switchProductCommands({
   reachableProducts,
   projectSlug,
+  hasOrganizationLibrary = false,
 }: {
   reachableProducts: readonly ProductId[];
   projectSlug: string | null;
+  /** Dashboards then opens on the organization's library, as the rail does. */
+  hasOrganizationLibrary?: boolean;
 }): Command[] {
   return reachableProducts.flatMap((productId) => {
     const product = productById(productId);
-    const home = product.homeHref({ projectSlug });
+    const home = productHomeHref({ product, projectSlug, hasOrganizationLibrary });
     if (!home) return [];
     return [
       {
@@ -67,7 +70,7 @@ export function switchProductCommands({
 }
 
 /**
- * Every Me, Gateway and Governance page the person can reach, read from the
+ * Every Me, Gateway, Models and Governance page the person can reach, read from the
  * same lists the sidebars render. LLM Ops pages are the project navigation
  * commands the bar already offers.
  */
@@ -77,6 +80,7 @@ export function productPageCommands({
   personalFeatures,
   codingAgentLinks,
   gatewayItems,
+  modelsItems,
   governanceItems,
 }: {
   reachableProducts: readonly ProductId[];
@@ -84,18 +88,21 @@ export function productPageCommands({
   personalFeatures: PersonalWorkspaceFeatures | undefined;
   codingAgentLinks: CodingAgentLinks;
   gatewayItems: readonly SectionNavItemData[];
+  modelsItems: readonly SectionNavItemData[];
   governanceItems: readonly SectionNavItemData[];
 }): Command[] {
   const fromSection = (productId: ProductId, items: readonly SectionNavItemData[]) =>
-    items.map((item) =>
-      pageCommand({
-        productId,
-        label: item.label,
-        href: item.href,
-        icon: item.icon,
-        keywords: item.keywords ?? [],
-      }),
-    );
+    items
+      .filter((item) => !item.isExternal)
+      .map((item) =>
+        pageCommand({
+          productId,
+          label: item.label,
+          href: item.href,
+          icon: item.icon,
+          keywords: item.keywords ?? [],
+        }),
+      );
 
   const mePages = [
     personalUsageNavItem,
@@ -140,6 +147,7 @@ export function productPageCommands({
     ...(reachableProducts.includes("llm-ops") ? llmOpsCodingAgentPages : []),
     ...(reachableProducts.includes("me") ? mePages : []),
     ...(reachableProducts.includes("gateway") ? fromSection("gateway", gatewayItems) : []),
+    ...(reachableProducts.includes("models") ? fromSection("models", modelsItems) : []),
     ...(reachableProducts.includes("governance") ? fromSection("governance", governanceItems) : []),
   ];
 }

@@ -10,19 +10,41 @@ const logger = createLogger("langwatch:governance:rollup-erasure");
 
 const GOVERNANCE_COST_ROLLUP_TABLE = "governance_cost_rollup_1d";
 const GOVERNANCE_COST_ROLLUP_RESTATEMENT_INDEX_TABLE = "governance_cost_rollup_restatement_index";
+const GOVERNANCE_OCSF_EVENTS_TABLE = "governance_ocsf_events";
 
 /** `mutations_sync` so the erasure does not return while the rows still exist. */
 export class ClickHouseRollupErasureRepository extends RollupErasureRepository {
   private constructor(
-    private readonly clickhouse: Pick<ClickHouseQueryClient, "query" | "command">,
+    private readonly clickhouse: Pick<ClickHouseQueryClient, "query" | "command" | "mutate">,
   ) {
     super();
   }
 
   static create(
-    clickhouse: Pick<ClickHouseQueryClient, "query" | "command">,
+    clickhouse: Pick<ClickHouseQueryClient, "query" | "command" | "mutate">,
   ): ClickHouseRollupErasureRepository {
     return new ClickHouseRollupErasureRepository(clickhouse);
+  }
+
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    await this.clickhouse.mutate({
+      mutations: [
+        {
+          tenantId,
+          table: GOVERNANCE_OCSF_EVENTS_TABLE,
+          change: "DELETE",
+          where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+          params: { tenantId, traceIds: [...traceIds] },
+        },
+      ],
+    });
   }
 
   async findDaysCarryingActor({

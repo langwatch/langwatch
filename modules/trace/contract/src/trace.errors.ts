@@ -1,7 +1,14 @@
 import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
+import type {
+  TraceEditSpanField,
+  TraceEditTraceField,
+} from "./features/edit-overlay/trace-edit-overlay.contract.ts";
 import type { AiActionErrorDetails } from "./features/query/trace-ai-query.ts";
 import { FILTER_TOO_COMPLEX_MESSAGE } from "./features/query/trace-query-analysis.ts";
+
+/** What an unknown filter field most likely meant, or that nothing fits. */
+export type UnknownTraceFilterFieldHint = { kind: "hint"; text: string } | { kind: "none" };
 
 /** The configured model provider did not produce a usable trace query. */
 export class AiQueryProviderError extends HandledError {
@@ -17,23 +24,60 @@ export class AiQueryProviderError extends HandledError {
   }
 }
 
+/** What a by-id lookup tried before answering not found, so the caller sees what was searched. */
+export type TraceLookupSearched = Readonly<{
+  /** The id as looked up, after trimming and lower-casing a hex id. */
+  normalisedId: string;
+  /** The project slugs searched, the key's own first. */
+  projectSlugs: readonly string[];
+  /** The id kinds tried, e.g. trace_id, trace_id_prefix, span_id, scenario_run_id. */
+  as: readonly string[];
+}>;
+
+/**
+ * Retryable: no store can tell an id that was never sent from one still being ingested, and
+ * a just-sent trace takes seconds to land.
+ */
 export class TraceNotFoundError extends NotFoundError {
   declare readonly code: "trace_not_found";
 
   constructor(
     readonly traceId: string,
-    options: { reasons?: readonly Error[] } = {},
+    options: { reasons?: readonly Error[]; searched?: TraceLookupSearched } = {},
   ) {
+    const { searched, ...rest } = options;
     super(
       "trace_not_found",
       { resource: "Trace", id: traceId },
       {
-        meta: { traceId },
+        meta: { traceId, ...(searched ? { searched } : {}) },
+        retryable: true,
         ...remediation("trace_not_found"),
-        ...options,
+        ...rest,
       },
     );
     this.name = "TraceNotFoundError";
+  }
+}
+
+/** A scenario run id passed as a trace id, where the run produced more than one trace. */
+export class ScenarioRunHasManyTracesError extends HandledError {
+  declare readonly code: "scenario_run_has_many_traces";
+
+  constructor(
+    readonly scenarioRunId: string,
+    readonly candidateTraceIds: readonly string[],
+  ) {
+    super(
+      "scenario_run_has_many_traces",
+      `"${scenarioRunId}" is a scenario run with ${candidateTraceIds.length} traces; get one of them by its trace id.`,
+      {
+        httpStatus: 409,
+        meta: { scenarioRunId, candidateTraceIds },
+        ...remediation("scenario_run_has_many_traces"),
+      },
+    );
+    this.name = "ScenarioRunHasManyTracesError";
   }
 }
 
@@ -91,10 +135,16 @@ export class FilterTooComplexError extends HandledError {
 export class FilterFieldUnknownError extends HandledError {
   declare readonly code: "filter_field_unknown";
 
-  constructor(field: string, knownFields: string[]) {
-    super("filter_field_unknown", `Unknown field: @${field}`, {
+  /** `found` names the field or the free-text search the caller most likely meant. */
+  constructor(
+    field: string,
+    knownFields: string[],
+    found: UnknownTraceFilterFieldHint = { kind: "none" },
+  ) {
+    const hint = found.kind === "hint" ? found.text : null;
+    super("filter_field_unknown", [`Unknown field: @${field}.`, hint].filter(Boolean).join(" "), {
       httpStatus: 422,
-      meta: { field, knownFields },
+      meta: { field, knownFields, ...(hint ? { hint } : {}) },
       ...remediation("filter_field_unknown"),
     });
     this.name = "FilterFieldUnknownError";
@@ -152,6 +202,27 @@ export class PageTooDeepError extends HandledError {
 }
 
 /**
+ * A trace recorded while the organization is over its plan: stored, not shown until the card is
+ * updated or the members fit (specs/billing/over-plan-trace-withholding.feature).
+ */
+export class TraceWithheldOverPlanError extends HandledError {
+  declare readonly code: "trace_withheld_over_plan";
+
+  constructor(input: { traceId: string; members: number; maxMembers: number }) {
+    super(
+      "trace_withheld_over_plan",
+      "This trace was recorded while the organization is over its plan. It is saved and will show once the plan is upgraded or the members fit it.",
+      {
+        httpStatus: 403,
+        meta: { traceId: input.traceId, members: input.members, maxMembers: input.maxMembers },
+        ...remediation("trace_withheld_over_plan"),
+      },
+    );
+    this.name = "TraceWithheldOverPlanError";
+  }
+}
+
+/**
  * A trace- or thread-id array above the plan's bound. Refused rather than
  * silently dropped, so a caller paging through a large export learns the
  * bound at the first oversized request.
@@ -173,6 +244,12 @@ export class TraceIdsTooManyError extends HandledError {
   }
 }
 
+/** The registry keys a trace page may be refused above. */
+export type TracePageSizeBound =
+  | "tracesPageSizeMax"
+  | "tracesDownloadPageSizeMax"
+  | "tracesWithSpansPageSizeMax";
+
 /**
  * A trace page above the plan's bound, named by its registry key. Refused
  * rather than clamped, so a caller learns its plan's page size instead of
@@ -181,13 +258,7 @@ export class TraceIdsTooManyError extends HandledError {
 export class TracePageSizeTooLargeError extends HandledError {
   declare readonly code: "trace_page_size_too_large";
 
-  constructor({
-    maxPageSize,
-    bound,
-  }: {
-    maxPageSize: number;
-    bound: "tracesPageSizeMax" | "tracesDownloadPageSizeMax";
-  }) {
+  constructor({ maxPageSize, bound }: { maxPageSize: number; bound: TracePageSizeBound }) {
     super(
       "trace_page_size_too_large",
       `At most ${maxPageSize} traces can be read in one page under this plan. Ask for a smaller pageSize and page forward with scrollId.`,
@@ -256,6 +327,41 @@ export class TraceAttributeValuesWithheldError extends HandledError {
   }
 }
 
+/** A correction field a refused save names; never a value, never an attribute key. */
+export type TraceEditHiddenValueField = TraceEditSpanField | TraceEditTraceField;
+
+/** Span params read as "Attributes" in the trace drawer; every other field by its own name. */
+const fieldLabel = (field: TraceEditHiddenValueField) =>
+  field === "params" ? "attributes" : field;
+
+/** A saved placeholder, or a value sent over a hidden one, with no value known to keep. */
+export class TraceEditHiddenValueUnclearError extends HandledError {
+  declare readonly code: "trace_edit_hidden_value_unclear";
+
+  constructor({ field }: { readonly field: TraceEditHiddenValueField }) {
+    super(
+      "trace_edit_hidden_value_unclear",
+      `This change would replace a hidden value in the ${fieldLabel(field)}, so nothing was saved. Ask someone who can see every value on this span to make it.`,
+      { httpStatus: 422, fault: "customer", meta: { field } },
+    );
+    this.name = "TraceEditHiddenValueUnclearError";
+  }
+}
+
+/** A save that would remove a correction someone else changed after it was read. */
+export class TraceEditChangedMeanwhileError extends HandledError {
+  declare readonly code: "trace_edit_changed_meanwhile";
+
+  constructor() {
+    super(
+      "trace_edit_changed_meanwhile",
+      "Someone else changed this correction while you were saving, so nothing was saved. Your change is still here: press Save again.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "TraceEditChangedMeanwhileError";
+  }
+}
+
 /** The AI search operations on a process composed without a model seam. */
 export class TraceAiQueryUnavailableError extends HandledError {
   constructor() {
@@ -288,5 +394,72 @@ export class TrackedEventInvalidError extends HandledError {
   constructor(message: string) {
     super("tracked_event_invalid", message, { httpStatus: 400 });
     this.name = "TrackedEventInvalidError";
+  }
+}
+
+/** A trace deleted forever (GDPR) has nothing left to restore. */
+export class TraceDeletedError extends HandledError {
+  declare readonly code: "trace_deleted";
+
+  constructor(readonly traceIds: readonly string[]) {
+    super("trace_deleted", "This trace was deleted forever and cannot be restored.", {
+      httpStatus: 409,
+      meta: { traceIds: [...traceIds] },
+    });
+    this.name = "TraceDeletedError";
+  }
+}
+
+/** The caller holds `traces:delete` in no project of the organization (or none they named). */
+export class TraceRemovalForbiddenError extends HandledError {
+  declare readonly code: "forbidden";
+
+  constructor() {
+    super("forbidden", "Only project admins can remove traces.", {
+      httpStatus: 403,
+      fault: "customer",
+    });
+    this.name = "TraceRemovalForbiddenError";
+  }
+}
+
+/** A person's erasure found no trace carrying their user ID, so nothing is filed. */
+export class NoMatchingTracesError extends HandledError {
+  declare readonly code: "no_matching_traces";
+
+  constructor() {
+    super("no_matching_traces", "No trace carries this user ID, so there is nothing to delete.", {
+      httpStatus: 404,
+    });
+    this.name = "NoMatchingTracesError";
+  }
+}
+
+/** No erasure request by this id touches a project where the caller holds `traces:delete`. */
+export class TraceErasureRequestNotFoundError extends NotFoundError {
+  declare readonly code: "not_found";
+
+  constructor(requestId: string) {
+    super("not_found", { resource: "Erasure request", id: requestId });
+    this.name = "TraceErasureRequestNotFoundError";
+  }
+}
+
+/** A platform label that is empty or too long, or a write naming too many. */
+export class TraceLabelInvalidError extends HandledError {
+  declare readonly code: "trace_label_invalid";
+
+  constructor(fieldErrors: Readonly<Record<string, readonly string[]>>) {
+    super(
+      "trace_label_invalid",
+      "A label is 1 to 200 characters, and one write adds or removes at most 50.",
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { fieldErrors },
+        ...remediation("trace_label_invalid"),
+      },
+    );
+    this.name = "TraceLabelInvalidError";
   }
 }

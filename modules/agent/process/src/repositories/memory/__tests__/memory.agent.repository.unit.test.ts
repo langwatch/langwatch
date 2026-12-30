@@ -30,6 +30,55 @@ function connected(id: string, projectId = "project-a"): RegisterPersistedAgentI
 }
 
 describe("MemoryAgentRepository", () => {
+  /** @scenario "A write that changes nothing appends no version" */
+  it("appends no version when a save or a workflow sync writes the same content", async () => {
+    const repository = MemoryAgentRepository.create();
+    await repository.create({ ...agent("steady"), workflowId: "workflow-steady" });
+    await repository.update({
+      id: "steady",
+      projectId: "project-a",
+      name: "steady",
+      type: "workflow",
+      config: {},
+      workflowId: "workflow-steady",
+    });
+    await repository.updateWorkflowConfig({
+      id: "steady",
+      projectId: "project-a",
+      workflowId: "workflow-steady",
+      config: {},
+    });
+    await repository.update({
+      id: "steady",
+      projectId: "project-a",
+      name: "renamed",
+      type: "workflow",
+      config: {},
+      workflowId: "workflow-steady",
+    });
+
+    const versions = await repository.findVersions({ projectId: "project-a", agentId: "steady" });
+    expect(versions.map((row) => [row.version, row.name])).toEqual([
+      [2, "renamed"],
+      [1, "steady"],
+    ]);
+  });
+
+  /** @scenario "Workflow reads every workflow a project's agents run in one call" */
+  it("lists each workflow a live agent in the project runs, once", async () => {
+    const repository = MemoryAgentRepository.create();
+    await repository.create({ ...agent("a"), workflowId: "workflow-a" });
+    await repository.create({ ...agent("a2"), workflowId: "workflow-a" });
+    await repository.create({ ...agent("b"), workflowId: "workflow-b" });
+    await repository.create(agent("plain"));
+    await repository.create({ ...agent("foreign", "project-b"), workflowId: "workflow-c" });
+    await repository.create({ ...agent("archived"), workflowId: "workflow-d" });
+    await repository.archive(agent("archived"));
+
+    const ids = await repository.findLinkedWorkflowIds({ projectId: "project-a" });
+    expect(ids.toSorted()).toEqual(["workflow-a", "workflow-b"]);
+  });
+
   /** @scenario "Workflow mapping updates cannot bypass Agent ownership" */
   it("scopes workflow configs and keeps detached metadata when mappings change", async () => {
     const repository = MemoryAgentRepository.create();

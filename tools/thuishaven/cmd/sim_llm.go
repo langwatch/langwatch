@@ -208,19 +208,24 @@ func llmSet(api sources.SimAPI, inv invocation, asJSON bool) error {
 	if !inv.has("--error") && !inv.has("--seed") {
 		return errors.New("usage: haven sim llm fault <0|4xx|5xx|off> | config --seed <value>")
 	}
-	var next llmSettings
+	// Kept as raw JSON, so settings this CLI has no flag for (retiredModels, nextJson) survive.
+	var next map[string]json.RawMessage
 	if err := api.Get("/_sim/api/settings", nil, &next); err != nil {
 		return err
+	}
+	if next == nil {
+		next = map[string]json.RawMessage{}
 	}
 	if inv.has("--error") {
 		status, err := strconv.Atoi(inv.value("--error"))
 		if err != nil {
 			return fmt.Errorf("--error %q is not a status code; use 0 to turn it off", inv.value("--error"))
 		}
-		next.ForcedError = status
+		next["forcedError"] = json.RawMessage(strconv.Itoa(status))
 	}
 	if inv.has("--seed") {
-		next.Seed = inv.value("--seed")
+		seed, _ := json.Marshal(inv.value("--seed"))
+		next["seed"] = seed
 	}
 	var saved json.RawMessage
 	if err := api.Put("/_sim/api/settings", next, &saved); err != nil {
@@ -229,6 +234,8 @@ func llmSet(api sources.SimAPI, inv invocation, asJSON bool) error {
 	if asJSON {
 		return printSimRaw(saved)
 	}
-	fmt.Printf("forced error: %d\nseed: %q\n", next.ForcedError, next.Seed)
+	var shown llmSettings
+	_ = json.Unmarshal(saved, &shown)
+	fmt.Printf("forced error: %d\nseed: %q\n", shown.ForcedError, shown.Seed)
 	return nil
 }

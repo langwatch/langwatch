@@ -54,11 +54,12 @@ describe("the gateway's declared tRPC namespaces", () => {
   });
 
   describe("when a client calls the usage namespace", () => {
-    it("answers under gatewayUsage with two procedures", () => {
+    it("answers under gatewayUsage with three procedures", () => {
       expect(gatewayUsageTrpc.namespace).toBe("gatewayUsage");
       expect(kinds(gatewayUsageTrpc)).toEqual({
         summary: "query",
         summaryForVirtualKey: "query",
+        langwatchModels: "query",
       });
     });
   });
@@ -77,11 +78,13 @@ describe("the gateway's declared tRPC namespaces", () => {
   });
 
   describe("when a client calls the guardrail namespace", () => {
-    it("answers under gatewayGuardrails with five procedures", () => {
+    it("answers under gatewayGuardrails with seven procedures", () => {
       expect(gatewayGuardrailTrpc.namespace).toBe("gatewayGuardrails");
       expect(kinds(gatewayGuardrailTrpc)).toEqual({
         list: "query",
         get: "query",
+        evaluators: "query",
+        evaluatorAtLabel: "query",
         create: "mutation",
         update: "mutation",
         archive: "mutation",

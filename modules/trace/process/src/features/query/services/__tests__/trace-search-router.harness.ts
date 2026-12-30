@@ -6,7 +6,7 @@
 
 import type { Authorization } from "@langwatch/authorization";
 import { HandledError } from "@langwatch/handled-error";
-import type { RouteSearchInput } from "@langwatch/trace-contract";
+import type { Protections, RouteSearchInput } from "@langwatch/trace-contract";
 import { vi, type Mock } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
@@ -15,13 +15,17 @@ import type { TraceSearchRouterDeps } from "../trace-search-router.service.ts";
 /** The proof the route minted; every builder receives it alongside the project. */
 export const PROOF = ownProof({ projectId: "project-1" });
 
+/** The viewer's protections, handed on to every builder that samples facet values. */
+export const PROTECTIONS: Protections = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
+
 export const RANGE = { from: 1_000_000, to: 1_000_000 + 24 * 3_600_000 };
 
 export const input = (
   overrides: Partial<RouteSearchInput> = {},
-): RouteSearchInput & { authorization: Authorization } => ({
+): RouteSearchInput & { authorization: Authorization; protections: Protections } => ({
   projectId: "project-1",
   authorization: PROOF,
+  protections: PROTECTIONS,
   text: "annoyed users",
   timeRange: RANGE,
   activeQuery: "",

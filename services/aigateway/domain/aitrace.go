@@ -30,12 +30,15 @@ const (
 	ProviderXAI         = aitrace.ProviderXAI
 	ProviderGroq        = aitrace.ProviderGroq
 	ProviderCerebras    = aitrace.ProviderCerebras
+	ProviderMistral     = aitrace.ProviderMistral
 	ProviderDeepSeek    = aitrace.ProviderDeepSeek
+	ProviderDoubleword  = aitrace.ProviderDoubleword
 	ProviderVoyage      = aitrace.ProviderVoyage
 	ProviderCustom      = aitrace.ProviderCustom
 	ProviderElevenLabs  = aitrace.ProviderElevenLabs
 	ProviderLangWatch   = aitrace.ProviderLangWatch
 	ProviderOpenAICodex = aitrace.ProviderOpenAICodex
+	ProviderTypeSafe    = aitrace.ProviderTypeSafe
 )
 
 // The request types, aliased from pkg/aitrace.
@@ -50,4 +53,6 @@ const (
 	RequestTypeImageGeneration = aitrace.RequestTypeImageGeneration
 	RequestTypeImageEdit       = aitrace.RequestTypeImageEdit
 	RequestTypeRealtimeSession = aitrace.RequestTypeRealtimeSession
+	RequestTypeDecisions       = aitrace.RequestTypeDecisions
+	RequestTypeSystemOne       = aitrace.RequestTypeSystemOne
 )

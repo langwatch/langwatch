@@ -54,8 +54,9 @@ export interface SystemMigration {
   readonly enrolledAutomatically: boolean;
 
   /**
-   * True for a step that reports `migrated` on every pass by design and never finalizes, so its
-   * `migrated` tenants are kept in step, not held (Alex, 2026-10-12). Omitted means false.
+   * True for a step whose bare `migrated` is a settled state re-checked by every pass, so those
+   * tenants are kept in step, not held (Alex, 2026-10-12). An outcome naming a `heldReason` is
+   * still a hold. Omitted means false.
    */
   readonly migratedIsSteady?: boolean;
 

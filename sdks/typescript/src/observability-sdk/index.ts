@@ -1,9 +1,14 @@
+import "../internal/otel-api-guard";
+
 export { FilterableBatchSpanProcessor, type SpanProcessingExcludeRule } from "./processors";
 export {
   LangWatchExporter,
   type LangWatchExporterOptions,
   LangWatchTraceExporter,
   type LangWatchTraceExporterOptions,
+  type TraceFilter,
+  type Criteria,
+  type Match,
   LangWatchLogsExporter,
   type LangWatchLogsExporterOptions,
 } from "./exporters";
@@ -19,6 +24,7 @@ export {
 
 export {
   createLangWatchSpan,
+  endConversation,
   type LangWatchSpan,
   type SpanType,
   spanTypes,
@@ -50,3 +56,13 @@ export {
 } from "./semconv";
 
 export * as attributes from "./semconv/attributes";
+
+export {
+  BraidBaggageSpanProcessor,
+  type BraidOptions,
+  BraidSigningError,
+  type BraidSigningErrorCode,
+  BRAID_ENTRY_KEY_PATTERN,
+  BRAID_SIGNATURE_DOMAIN,
+  BRAID_SIGNATURE_KEY,
+} from "./braids";

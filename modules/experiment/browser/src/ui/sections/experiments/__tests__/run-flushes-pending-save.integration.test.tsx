@@ -42,6 +42,9 @@ const executeEvaluation = vi.hoisted(() =>
   }),
 );
 
+vi.mock("../../../../behavior/workbench-result-feedback-scope.tsx", () => ({
+  WorkbenchResultFeedbackScope: ({ children }: { children: unknown }) => children,
+}));
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({
     query: { slug: "exp-1" },

@@ -2,7 +2,11 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { QueryRequest } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseQueryClient,
+  type QueryRequest,
+  TenantGuard,
+} from "@langwatch/clickhouse-client";
 import { RetroactiveMutationInProgressError } from "@langwatch/data-retention-contract";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { describe, expect, it } from "vitest";
@@ -79,6 +83,7 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
     const expectedTables = [
       "event_log",
       "stored_spans",
+      "span_analytics",
       "stored_log_records",
       "log_records",
       "metric_data_points",
@@ -87,11 +92,22 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       "trace_summaries",
       "trace_analytics",
       "trace_analytics_rollup",
+      "trace_evaluation_analytics",
+      "trace_labels",
       "evaluation_runs",
       "evaluation_analytics",
       "evaluation_analytics_rollup",
+      "eval_results",
+      "eval_results_by_question",
       "langy_analytics_events",
       "dspy_steps",
+      "coding_agent_sessions",
+      "coding_agent_trace_sessions",
+      "coding_agent_session_events",
+      "coding_agent_session_declarations",
+      "session_metric_series",
+      "automation_audit",
+      "stored_metric_records",
     ];
 
     expect(result.tables).toEqual(expectedTables);
@@ -115,7 +131,9 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
     const eventLogCommand = required(
       commands.find((candidate) => candidate.sql.includes("ALTER TABLE event_log")),
     );
-    expect(eventLogCommand.sql).toContain("AggregateType IN ('coding_agent_session'");
+    expect(eventLogCommand.sql).toContain(
+      "AggregateType IN ('coding_agent_project_milestone', 'coding_agent_session'",
+    );
     expect(eventLogCommand.sql).not.toContain("AggregateType NOT IN");
     expect(eventLogCommand.sql).toContain("langwatch:event-log-retention-category:traces");
     expect(
@@ -147,7 +165,7 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       scenarios.commands.find((command) => command.sql.includes("ALTER TABLE event_log")),
     );
     expect(scenariosEventLog.sql).toContain(
-      "AggregateType IN ('simulation_run', 'simulation_set', 'suite_run')",
+      "AggregateType IN ('scenario_trace_erasure', 'simulation_run', 'simulation_set', 'suite_run')",
     );
     expect(scenariosEventLog.sql).toContain("langwatch:event-log-retention-category:scenarios");
 
@@ -167,7 +185,9 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
     const experimentsEventLog = required(
       experiments.commands.find((command) => command.sql.includes("ALTER TABLE event_log")),
     );
-    expect(experimentsEventLog.sql).toContain("AggregateType IN ('experiment_run')");
+    expect(experimentsEventLog.sql).toContain(
+      "AggregateType IN ('dataset_history', 'experiment_run', 'experiment_trace_erasure')",
+    );
     expect(experimentsEventLog.sql).toContain("langwatch:event-log-retention-category:experiments");
   });
 
@@ -564,6 +584,53 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       tenantFilterNeedle: "TenantId = 'project-1'",
     });
     expect(command.sql).not.toContain("'mut-xyz'");
+  });
+});
+
+describe("given one organization on its own ClickHouse server and one on the shared servers", () => {
+  const placements = new Map([
+    ["project-own", { target: "organization-own", recordedPrivate: true, origin: null }],
+    ["project-shared", { target: "shared", recordedPrivate: false, origin: null }],
+    ["project-unrouted", { target: "shared", recordedPrivate: true, origin: null }],
+  ]);
+  const repository = ClickHouseRetroactiveRetentionRepository.create({
+    clickhouse: new ClickHouseQueryClient({
+      tenantGuard: new TenantGuard(),
+      driver: {
+        execute: async () => ({ rows: [] }),
+        insert: async () => {},
+        command: async () => {},
+      },
+      privateRoutes: new Map([["organization-own", "http://own.example:8123"]]),
+      organizationOf: async (tenantId) => tenantId,
+      placementOf: async (tenantId) => {
+        const placement = placements.get(tenantId);
+        if (placement === undefined) throw new Error(`${tenantId} is unknown`);
+        return placement;
+      },
+    }),
+  });
+
+  describe("when the server of a project is resolved", () => {
+    /** @scenario "The server a project's rewrites land on follows its route" */
+    it("names the organization only for the one on its own server, and refuses an unknown project", async () => {
+      await expect(repository.getProjectTarget({ projectId: "project-own" })).resolves.toEqual({
+        organizationId: "organization-own",
+      });
+      await expect(repository.getProjectTarget({ projectId: "project-shared" })).resolves.toEqual(
+        {},
+      );
+      await expect(repository.getProjectTarget({ projectId: "project-gone" })).rejects.toThrow(
+        "project-gone is unknown",
+      );
+    });
+
+    /** @scenario "A project recorded on its own server without a route is refused" */
+    it("refuses a project recorded on its own server that has no route here", async () => {
+      await expect(repository.getProjectTarget({ projectId: "project-unrouted" })).rejects.toThrow(
+        "has no route in this process",
+      );
+    });
   });
 });
 

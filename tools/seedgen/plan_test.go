@@ -35,6 +35,7 @@ func streamOf(plan *Plan) []string {
 
 // @scenario "The same seed gives the same logical content"
 func TestSameFlagsGiveTheSameStream(t *testing.T) {
+	t.Parallel()
 	first, second := mustPlan(t, "--size", "small", "--seed", "7"), mustPlan(t, "--size", "small", "--seed", "7")
 	a, b := streamOf(first), streamOf(second)
 	if len(a) != len(b) {
@@ -58,6 +59,7 @@ func TestSameFlagsGiveTheSameStream(t *testing.T) {
 
 // @scenario "Any telemetry size from one span to two million is accepted"
 func TestSpansAreExact(t *testing.T) {
+	t.Parallel()
 	for _, spans := range []int{1, 2_000_000} {
 		counts := mustPlan(t, "--spans", itoa(spans)).Estimate().Counts
 		if counts["spans"] != spans || counts["logs"] != spans || counts["metricPoints"] != 2*spans {
@@ -74,6 +76,7 @@ func TestSpansAreExact(t *testing.T) {
 
 // @scenario "A dry run prints the plan without writing"
 func TestDryRunCountsMatchTheTiers(t *testing.T) {
+	t.Parallel()
 	for _, tier := range Tiers {
 		plan := mustPlan(t, "--size", tier.Name, "--private", "0")
 		counts := plan.Estimate().Counts

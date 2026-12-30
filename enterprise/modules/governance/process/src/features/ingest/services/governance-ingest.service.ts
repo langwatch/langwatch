@@ -2,6 +2,7 @@
 import {
   IngestionRateLimitedError,
   IngestionReceiverUnavailableError,
+  IngestionSourceDisabledError,
   IngestionSourceUnauthorizedError,
   IngestionWrongEndpointError,
   type GovernanceIngestHeaders,
@@ -62,10 +63,10 @@ export class GovernanceIngestService {
 
     if (receipt.events === 0 && (receipt.hint || receipt.bytes > 0)) {
       body.hint = receipt.hint
-        ? `Body did not parse as OTLP/HTTP: ${receipt.hint}. See https://docs.langwatch.ai/observability/trace-vs-activity-ingestion for the canonical shape.`
+        ? `Body did not parse as OTLP/HTTP: ${receipt.hint}. See https://langwatch.ai/docs/observability/trace-vs-activity-ingestion for the canonical shape.`
         : "Body received but no spans extracted. OTLP/HTTP expects " +
           "resource_spans[].scope_spans[].spans[] with non-empty spans " +
-          "arrays. See https://docs.langwatch.ai/ai-gateway/governance/" +
+          "arrays. See https://langwatch.ai/docs/ai-gateway/governance/" +
           "ingestion-sources/otel-generic for a copy-paste curl.";
     }
 
@@ -165,8 +166,13 @@ function accepted(body: GovernanceIngestReceipt): GovernanceIngestResponse {
 
 function refusalOf(
   gate: Exclude<GovernanceIngestAuthorization, { outcome: "authorized" }>,
-): IngestionRateLimitedError | IngestionSourceUnauthorizedError {
-  return gate.outcome === "rate-limited"
-    ? new IngestionRateLimitedError({ retryAfterSec: gate.retryAfterSec })
-    : new IngestionSourceUnauthorizedError();
+): IngestionRateLimitedError | IngestionSourceDisabledError | IngestionSourceUnauthorizedError {
+  switch (gate.outcome) {
+    case "rate-limited":
+      return new IngestionRateLimitedError({ retryAfterSec: gate.retryAfterSec });
+    case "disabled":
+      return new IngestionSourceDisabledError();
+    case "unauthorized":
+      return new IngestionSourceUnauthorizedError();
+  }
 }

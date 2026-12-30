@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
 from ..models.get_api_monitors_by_id_response_200_execution_mode import GetApiMonitorsByIdResponse200ExecutionMode
+from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.get_api_monitors_by_id_response_200_end_rule_type_0 import GetApiMonitorsByIdResponse200EndRuleType0
+    from ..models.get_api_monitors_by_id_response_200_match_plan_type_0 import (
+        GetApiMonitorsByIdResponse200MatchPlanType0,
+    )
+    from ..models.get_api_monitors_by_id_response_200_schedule_type_0 import GetApiMonitorsByIdResponse200ScheduleType0
+
 
 T = TypeVar("T", bound="GetApiMonitorsByIdResponse200")
 
@@ -29,7 +38,27 @@ class GetApiMonitorsByIdResponse200:
         thread_idle_timeout (float | None):
         created_at (str):
         updated_at (str):
+        auto_paused_at (None | str): When the monitor paused itself, because its evaluations mostly failed or because
+            the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when
+            it did not pause itself.
+        auto_paused_reason (None | str): Why the monitor paused itself, in words.
+        evaluator_label (None | str): The evaluator deploy label the monitor runs; null runs the latest version.
+        created_by_id (None | str): The user who created the monitor, when recorded.
+        updated_by_id (None | str): The user who changed the monitor last.
         platform_url (str):
+        auto_paused_cause (None | str | Unset): The code of why the monitor paused itself: monitor_query_refused when
+            the privacy settings hide what its query reads, else the code of its most common error, such as
+            evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+        query (None | str | Unset): The LangWatchQL statement, where the project has the query fields.
+        end_rule (GetApiMonitorsByIdResponse200EndRuleType0 | None | Unset):
+        schedule (GetApiMonitorsByIdResponse200ScheduleType0 | None | Unset):
+        daily_cap_usd (float | None | Unset):
+        capped_until (None | str | Unset): While in the future, the online evaluation reads as stopped by its daily cap
+            or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer:
+            the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget
+            still spent after this time stops it again.
+        match_plan (GetApiMonitorsByIdResponse200MatchPlanType0 | None | Unset): Which conditions run on the arriving
+            trace and which need the conversation or the window.
     """
 
     id: str
@@ -47,9 +76,31 @@ class GetApiMonitorsByIdResponse200:
     thread_idle_timeout: float | None
     created_at: str
     updated_at: str
+    auto_paused_at: None | str
+    auto_paused_reason: None | str
+    evaluator_label: None | str
+    created_by_id: None | str
+    updated_by_id: None | str
     platform_url: str
+    auto_paused_cause: None | str | Unset = UNSET
+    query: None | str | Unset = UNSET
+    end_rule: GetApiMonitorsByIdResponse200EndRuleType0 | None | Unset = UNSET
+    schedule: GetApiMonitorsByIdResponse200ScheduleType0 | None | Unset = UNSET
+    daily_cap_usd: float | None | Unset = UNSET
+    capped_until: None | str | Unset = UNSET
+    match_plan: GetApiMonitorsByIdResponse200MatchPlanType0 | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.get_api_monitors_by_id_response_200_end_rule_type_0 import (
+            GetApiMonitorsByIdResponse200EndRuleType0,
+        )
+        from ..models.get_api_monitors_by_id_response_200_match_plan_type_0 import (
+            GetApiMonitorsByIdResponse200MatchPlanType0,
+        )
+        from ..models.get_api_monitors_by_id_response_200_schedule_type_0 import (
+            GetApiMonitorsByIdResponse200ScheduleType0,
+        )
+
         id = self.id
 
         name = self.name
@@ -83,7 +134,70 @@ class GetApiMonitorsByIdResponse200:
 
         updated_at = self.updated_at
 
+        auto_paused_at: None | str
+        auto_paused_at = self.auto_paused_at
+
+        auto_paused_reason: None | str
+        auto_paused_reason = self.auto_paused_reason
+
+        evaluator_label: None | str
+        evaluator_label = self.evaluator_label
+
+        created_by_id: None | str
+        created_by_id = self.created_by_id
+
+        updated_by_id: None | str
+        updated_by_id = self.updated_by_id
+
         platform_url = self.platform_url
+
+        auto_paused_cause: None | str | Unset
+        if isinstance(self.auto_paused_cause, Unset):
+            auto_paused_cause = UNSET
+        else:
+            auto_paused_cause = self.auto_paused_cause
+
+        query: None | str | Unset
+        if isinstance(self.query, Unset):
+            query = UNSET
+        else:
+            query = self.query
+
+        end_rule: dict[str, Any] | None | Unset
+        if isinstance(self.end_rule, Unset):
+            end_rule = UNSET
+        elif isinstance(self.end_rule, GetApiMonitorsByIdResponse200EndRuleType0):
+            end_rule = self.end_rule.to_dict()
+        else:
+            end_rule = self.end_rule
+
+        schedule: dict[str, Any] | None | Unset
+        if isinstance(self.schedule, Unset):
+            schedule = UNSET
+        elif isinstance(self.schedule, GetApiMonitorsByIdResponse200ScheduleType0):
+            schedule = self.schedule.to_dict()
+        else:
+            schedule = self.schedule
+
+        daily_cap_usd: float | None | Unset
+        if isinstance(self.daily_cap_usd, Unset):
+            daily_cap_usd = UNSET
+        else:
+            daily_cap_usd = self.daily_cap_usd
+
+        capped_until: None | str | Unset
+        if isinstance(self.capped_until, Unset):
+            capped_until = UNSET
+        else:
+            capped_until = self.capped_until
+
+        match_plan: dict[str, Any] | None | Unset
+        if isinstance(self.match_plan, Unset):
+            match_plan = UNSET
+        elif isinstance(self.match_plan, GetApiMonitorsByIdResponse200MatchPlanType0):
+            match_plan = self.match_plan.to_dict()
+        else:
+            match_plan = self.match_plan
 
         field_dict: dict[str, Any] = {}
 
@@ -104,14 +218,43 @@ class GetApiMonitorsByIdResponse200:
                 "threadIdleTimeout": thread_idle_timeout,
                 "createdAt": created_at,
                 "updatedAt": updated_at,
+                "autoPausedAt": auto_paused_at,
+                "autoPausedReason": auto_paused_reason,
+                "evaluatorLabel": evaluator_label,
+                "createdById": created_by_id,
+                "updatedById": updated_by_id,
                 "platformUrl": platform_url,
             }
         )
+        if auto_paused_cause is not UNSET:
+            field_dict["autoPausedCause"] = auto_paused_cause
+        if query is not UNSET:
+            field_dict["query"] = query
+        if end_rule is not UNSET:
+            field_dict["endRule"] = end_rule
+        if schedule is not UNSET:
+            field_dict["schedule"] = schedule
+        if daily_cap_usd is not UNSET:
+            field_dict["dailyCapUsd"] = daily_cap_usd
+        if capped_until is not UNSET:
+            field_dict["cappedUntil"] = capped_until
+        if match_plan is not UNSET:
+            field_dict["matchPlan"] = match_plan
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.get_api_monitors_by_id_response_200_end_rule_type_0 import (
+            GetApiMonitorsByIdResponse200EndRuleType0,
+        )
+        from ..models.get_api_monitors_by_id_response_200_match_plan_type_0 import (
+            GetApiMonitorsByIdResponse200MatchPlanType0,
+        )
+        from ..models.get_api_monitors_by_id_response_200_schedule_type_0 import (
+            GetApiMonitorsByIdResponse200ScheduleType0,
+        )
+
         d = dict(src_dict)
         id = d.pop("id")
 
@@ -158,7 +301,129 @@ class GetApiMonitorsByIdResponse200:
 
         updated_at = d.pop("updatedAt")
 
+        def _parse_auto_paused_at(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        auto_paused_at = _parse_auto_paused_at(d.pop("autoPausedAt"))
+
+        def _parse_auto_paused_reason(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        auto_paused_reason = _parse_auto_paused_reason(d.pop("autoPausedReason"))
+
+        def _parse_evaluator_label(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        evaluator_label = _parse_evaluator_label(d.pop("evaluatorLabel"))
+
+        def _parse_created_by_id(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        created_by_id = _parse_created_by_id(d.pop("createdById"))
+
+        def _parse_updated_by_id(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        updated_by_id = _parse_updated_by_id(d.pop("updatedById"))
+
         platform_url = d.pop("platformUrl")
+
+        def _parse_auto_paused_cause(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        auto_paused_cause = _parse_auto_paused_cause(d.pop("autoPausedCause", UNSET))
+
+        def _parse_query(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        query = _parse_query(d.pop("query", UNSET))
+
+        def _parse_end_rule(data: object) -> GetApiMonitorsByIdResponse200EndRuleType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                end_rule_type_0 = GetApiMonitorsByIdResponse200EndRuleType0.from_dict(data)
+
+                return end_rule_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiMonitorsByIdResponse200EndRuleType0 | None | Unset, data)
+
+        end_rule = _parse_end_rule(d.pop("endRule", UNSET))
+
+        def _parse_schedule(data: object) -> GetApiMonitorsByIdResponse200ScheduleType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                schedule_type_0 = GetApiMonitorsByIdResponse200ScheduleType0.from_dict(data)
+
+                return schedule_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiMonitorsByIdResponse200ScheduleType0 | None | Unset, data)
+
+        schedule = _parse_schedule(d.pop("schedule", UNSET))
+
+        def _parse_daily_cap_usd(data: object) -> float | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(float | None | Unset, data)
+
+        daily_cap_usd = _parse_daily_cap_usd(d.pop("dailyCapUsd", UNSET))
+
+        def _parse_capped_until(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        capped_until = _parse_capped_until(d.pop("cappedUntil", UNSET))
+
+        def _parse_match_plan(data: object) -> GetApiMonitorsByIdResponse200MatchPlanType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                match_plan_type_0 = GetApiMonitorsByIdResponse200MatchPlanType0.from_dict(data)
+
+                return match_plan_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiMonitorsByIdResponse200MatchPlanType0 | None | Unset, data)
+
+        match_plan = _parse_match_plan(d.pop("matchPlan", UNSET))
 
         get_api_monitors_by_id_response_200 = cls(
             id=id,
@@ -176,7 +441,19 @@ class GetApiMonitorsByIdResponse200:
             thread_idle_timeout=thread_idle_timeout,
             created_at=created_at,
             updated_at=updated_at,
+            auto_paused_at=auto_paused_at,
+            auto_paused_reason=auto_paused_reason,
+            evaluator_label=evaluator_label,
+            created_by_id=created_by_id,
+            updated_by_id=updated_by_id,
             platform_url=platform_url,
+            auto_paused_cause=auto_paused_cause,
+            query=query,
+            end_rule=end_rule,
+            schedule=schedule,
+            daily_cap_usd=daily_cap_usd,
+            capped_until=capped_until,
+            match_plan=match_plan,
         )
 
         return get_api_monitors_by_id_response_200

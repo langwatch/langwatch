@@ -1,5 +1,6 @@
 import {
   baseResponses,
+  defineMiddlewareContext,
   defineRestRouter,
   MANAGEMENT_API_VERSION,
   projectRequestContext,
@@ -7,6 +8,7 @@ import {
 } from "@langwatch/api/rest";
 import {
   responseSchemas,
+  runReporterSchema,
   scenarioEventArchiveOutputSchema,
   scenarioEventArchiveQuerySchema,
   scenarioEventBrowserTabBodySchema,
@@ -17,6 +19,12 @@ import {
 /** Main's ceiling for one event, sized for inline media payloads. */
 const SCENARIO_EVENT_MAX_BYTES = 50 * 1024 * 1024;
 
+/** The credential the project door resolved for an event: grading reads as it sees. */
+export const scenarioEventReporter = defineMiddlewareContext(
+  "scenarioEventReporter",
+  runReporterSchema,
+);
+
 /** Scenario-run event reporting, live-tab handoff, and scoped archival. */
 export const scenarioEventsRest = defineRestRouter(ScenarioApi)
   .withNamespace("scenario-events")
@@ -24,7 +32,7 @@ export const scenarioEventsRest = defineRestRouter(ScenarioApi)
   .post("/", "reportScenarioEvent")
   .keepsRecords()
   .withInput(scenarioEventSchema)
-  .withPermission("scenarios:create")
+  .withPermission("scenarios:create", { legacyKey: "legacy_project_key_scenarios" })
   .withoutAudit("ingestion")
   .withOutput(responseSchemas.success)
   .withStatus(201)
@@ -40,18 +48,19 @@ export const scenarioEventsRest = defineRestRouter(ScenarioApi)
       },
     },
   })
-  .withMiddlewareContext(projectRequestContext)
-  .handle(({ app, input, scope }, project) =>
+  .withMiddlewareContext(projectRequestContext, scenarioEventReporter)
+  .handle(({ app, input, scope }, project, reporter) =>
     app.reportScenarioEvent({
       event: input,
       projectId: scope.id,
       projectSlug: project.projectSlug,
+      reporter,
     }),
   )
   .post("/browser-tab", "offerScenarioBrowserTab")
   .keepsRecords()
   .withInput(scenarioEventBrowserTabBodySchema)
-  .withPermission("scenarios:create")
+  .withPermission("scenarios:create", { legacyKey: "legacy_project_key_scenarios" })
   .withoutAudit("ingestion")
   .withOutput(responseSchemas.browserTabHandoff)
   .withDocs({

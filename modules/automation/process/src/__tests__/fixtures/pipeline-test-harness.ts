@@ -5,7 +5,11 @@ import type {
   GraphTriggerSweepCandidate,
 } from "@langwatch/automation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { EventSubscriberDefinition, ProcessManagerDefinition } from "@langwatch/eventing";
+import type {
+  CommandHandlerOptions,
+  EventSubscriberDefinition,
+  ProcessManagerDefinition,
+} from "@langwatch/eventing";
 
 import { AutomationScheduledIntent } from "../../eventing/graph-alert-sweep.intent.ts";
 import { AutomationSettlementExecutor } from "../../eventing/trigger-settlement.intent.ts";
@@ -18,6 +22,7 @@ import type {
   ReportRunSettlement,
 } from "../../eventing/report-schedule.intent.ts";
 import { AutomationIntentRetentionRepository } from "../../repositories/automation-intent-retention.repository.ts";
+import { TriggerSentRetentionRepository } from "../../repositories/trigger-sent-retention.repository.ts";
 
 class InertSettlementExecutor extends AutomationSettlementExecutor {
   async notifyDigest(): Promise<void> {}
@@ -42,6 +47,17 @@ export class InertScheduledIntents extends AutomationScheduledIntent {
 }
 
 /** The trigger-matching and graph reactions, inert unless a test hands its own. */
+/** Follow-up reactions that do nothing, for tests that never deliver a monitor fact. */
+export const inertFollowUps: AutomationsPipelineDeps["followUps"] = {
+  deleteForMonitor: async () => {},
+  copyForReplica: async () => ({ copied: 0, skipped: 0 }),
+};
+
+/** Batch alerts that do nothing, for tests that never deliver a settled window. */
+export const inertBatchAlerts: AutomationsPipelineDeps["batchAlerts"] = {
+  handleWindowSettled: async () => {},
+};
+
 export const inertPeerReactions: AutomationsPipelineDeps["peerReactions"] = {
   handleTraceActivity: async () => undefined,
   handleEvaluationSettled: async () => undefined,
@@ -54,6 +70,12 @@ export class InertIntentRetention extends AutomationIntentRetentionRepository {
   }
 }
 
+export class InertTriggerSentRetention extends TriggerSentRetentionRepository {
+  async deleteExpiredBatch(): Promise<number> {
+    return 0;
+  }
+}
+
 /** Pull one process-manager definition out of the real automations pipeline
  *  with inert stub deps — the PM topology lives inline in the Eventing adapter
  *  (ADR-052), so tests exercise the exact registered definition instead of
@@ -62,14 +84,21 @@ export function automationProcessDefinition({
   name,
   scheduledIntents = new InertScheduledIntents(),
   retention = new InertIntentRetention(),
-  reports = { dispatch: async () => {} },
+  triggerSentRetention = new InertTriggerSentRetention(),
+  reports = { dispatch: async () => "sent" },
   reportRuns = { settleRun: async () => {} },
   auditLog = createApiFixture<AuditLogApi>(),
 }: {
-  name: "triggerSettlement" | "graphAlertSweep" | "reportSchedule" | "automationAudit";
+  name:
+    | "triggerSettlement"
+    | "graphAlertSweep"
+    | "reportSchedule"
+    | "automationAudit"
+    | "triggerSentRetention";
   auditLog?: AuditLogApi;
   scheduledIntents?: AutomationScheduledIntent;
   retention?: AutomationIntentRetentionRepository;
+  triggerSentRetention?: TriggerSentRetentionRepository;
   reports?: ReportDispatcher;
   reportRuns?: ReportRunSettlement;
 }): ProcessManagerDefinition {
@@ -78,9 +107,12 @@ export function automationProcessDefinition({
     settlement: new InertSettlementExecutor(),
     scheduledIntents,
     retention,
+    triggerSentRetention,
     reports,
     reportRuns,
     peerReactions: inertPeerReactions,
+    followUps: inertFollowUps,
+    batchAlerts: inertBatchAlerts,
   };
   const pipeline = createAutomationsPipeline(dependencies);
   const definition = pipeline.processManagers.get(name);
@@ -91,15 +123,22 @@ export function automationProcessDefinition({
 /** The peer subscribers the real automations pipeline registers, by lane name. */
 export function automationPeerSubscribers(
   peerReactions: AutomationsPipelineDeps["peerReactions"],
+  followUps: AutomationsPipelineDeps["followUps"] = inertFollowUps,
+  batchAlerts: AutomationsPipelineDeps["batchAlerts"] = inertBatchAlerts,
 ): Map<string, EventSubscriberDefinition> {
   const pipeline = createAutomationsPipeline({
     auditLog: createApiFixture<AuditLogApi>(),
     settlement: new InertSettlementExecutor(),
     scheduledIntents: new InertScheduledIntents(),
     retention: new InertIntentRetention(),
-    reports: { dispatch: async () => {} },
-    reportRuns: { settleRun: async () => {} },
+    triggerSentRetention: new InertTriggerSentRetention(),
+    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => "sent" }),
+    reportRuns: createApiFixture<AutomationsPipelineDeps["reportRuns"]>({
+      settleRun: async () => {},
+    }),
     peerReactions,
+    followUps,
+    batchAlerts,
   });
   const subscribers = new Map<string, EventSubscriberDefinition>();
   const registry = createApiFixture<
@@ -109,4 +148,23 @@ export function automationPeerSubscribers(
   });
   for (const projection of pipeline.globalProjections ?? []) projection.register(registry);
   return subscribers;
+}
+
+/** The options a command of the real automations pipeline registers with. */
+export function automationCommandOptions(name: string): CommandHandlerOptions<never> | undefined {
+  const pipeline = createAutomationsPipeline({
+    auditLog: createApiFixture<AuditLogApi>(),
+    settlement: new InertSettlementExecutor(),
+    scheduledIntents: new InertScheduledIntents(),
+    retention: new InertIntentRetention(),
+    triggerSentRetention: new InertTriggerSentRetention(),
+    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => "sent" }),
+    reportRuns: createApiFixture<AutomationsPipelineDeps["reportRuns"]>({
+      settleRun: async () => {},
+    }),
+    peerReactions: inertPeerReactions,
+    followUps: inertFollowUps,
+    batchAlerts: inertBatchAlerts,
+  });
+  return pipeline.commands.find((command) => command.definition.name === name)?.definition.options;
 }

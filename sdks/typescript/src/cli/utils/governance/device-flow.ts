@@ -69,6 +69,42 @@ export interface ExchangeCliApiKeyScope {
   permissions?: string[];
 }
 
+/** One organization a multi-organization login reaches, as the exchange or a refresh sends it. */
+export interface ExchangeLoginOrganization {
+  id: string;
+  name?: string;
+  slug?: string;
+  role?: string;
+  /** Sent by the exchange, and by a refresh only for a part minted at that refresh. */
+  cli_api_key?: string;
+  cli_api_key_scope?: ExchangeCliApiKeyScope;
+  personal_project?: { id: string; slug: string; name: string };
+}
+
+/** An organization the login lost, and why. */
+export interface ExchangeRemovedOrganization {
+  id: string;
+  name?: string;
+  slug?: string;
+  reason: string;
+  /** For an expired part, the organization's session limit that ended it. */
+  session_limit_days?: number;
+}
+
+/**
+ * The multi-organization login: one key per organization it reaches, grouped as one login.
+ * Absent on a server or a login from before one login reached several organizations.
+ */
+export interface ExchangeLogin {
+  reach?:
+    | { kind: "all" }
+    | { kind: "organizations"; organization_ids: string[] }
+    | { kind: "projects"; project_ids: string[] };
+  default_organization_id?: string;
+  organizations: ExchangeLoginOrganization[];
+  removed?: ExchangeRemovedOrganization[];
+}
+
 /**
  * "device_session": user-scoped OAuth token pair, for the `claude`/`codex`
  * wrappers. "project_api_key": the project-scoped SDK key verbatim. Same
@@ -92,6 +128,8 @@ export interface ExchangeDeviceSessionResult {
    */
   cli_api_key?: string;
   cli_api_key_scope?: ExchangeCliApiKeyScope;
+  /** Every organization the login reaches; absent for a one-organization login. */
+  login?: ExchangeLogin;
   endpoint?: string;
 }
 
@@ -136,6 +174,8 @@ export interface RefreshResult {
   expires_in: number;
   /** The project the pair is capped at, where it is capped at one. */
   project?: ExchangeProject;
+  /** The multi-organization login as it stands now; absent for a one-organization login. */
+  login?: ExchangeLogin;
 }
 
 export class DeviceFlowError extends Error {
@@ -145,6 +185,14 @@ export class DeviceFlowError extends Error {
   ) {
     super(message);
     this.name = "DeviceFlowError";
+  }
+}
+
+/** The server kept the session because a key could not be retired yet; logout again finishes it. */
+export class LogoutUnfinishedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LogoutUnfinishedError";
   }
 }
 
@@ -162,10 +210,17 @@ export interface DeviceFlowOptions {
  */
 export async function startDeviceCode(
   opts: DeviceFlowOptions,
-  init: { credentialType?: CredentialType; management?: boolean } = {},
+  init: {
+    credentialType?: CredentialType;
+    management?: boolean;
+    /** Ask for one login across every organization; only for a device session. */
+    multiOrganization?: boolean;
+  } = {},
 ): Promise<DeviceCode> {
   const body: Record<string, unknown> = {};
   if (init.credentialType) body.credential_type = init.credentialType;
+  const isDeviceSession = (init.credentialType ?? "device_session") === "device_session";
+  if (init.multiOrganization && isDeviceSession) body.multi_organization = true;
   // Sent only when asked, so a login without --management reads exactly as
   // it did before the flag existed.
   if (init.management) body.management = true;
@@ -175,7 +230,7 @@ export async function startDeviceCode(
 }
 
 /**
- * Fingerprint stamped on the CLI session so /me/devices can render "Mac
+ * Fingerprint stamped on the CLI session so the Devices tab can render "Mac
  * (rchaves.local)" and one device can be revoked without logging out every
  * device. Contract: `auth-cli-device-flow.api.ts#clientInfoSchema`.
  */
@@ -539,22 +594,37 @@ async function mintProjectSessionKey(
 }
 
 /**
- * `POST /api/auth/cli/logout` — revokes the refresh token AND its paired
- * access token (per `e7a042c69`: a stolen access token used to survive
- * logout for up to 1h; sending both closes the gap). Idempotent.
+ * `POST /api/auth/cli/logout` — revokes whichever tokens it is given. A
+ * `login --token` session holds only an access token, so either may be absent;
+ * sending neither is a no-op. Idempotent.
  */
 export async function logout(
   opts: DeviceFlowOptions,
-  refreshToken: string,
+  refreshToken: string | undefined,
   accessToken?: string,
 ): Promise<void> {
-  const body: Record<string, string> = { refresh_token: refreshToken };
+  const body: Record<string, string> = {};
+  if (refreshToken) body.refresh_token = refreshToken;
   if (accessToken) body.access_token = accessToken;
+  if (Object.keys(body).length === 0) return;
   const res = await rawPost(opts, "/api/auth/cli/logout", body);
   // 401/404 mean "already gone" — that's success for logout.
   if (res.status === 200 || res.status === 401 || res.status === 404) return;
   const text = await res.text().catch(() => "");
+  // Only the server's own refusal keeps the login; a proxy's 503 says nothing about the keys.
+  if (res.status === 503 && refusalOf(text) === "temporarily_unavailable") {
+    throw new LogoutUnfinishedError(text.slice(0, 256));
+  }
   throw new DeviceFlowError("other", `logout failed (${res.status}): ${text.slice(0, 256)}`);
+}
+
+/** The `error` code of a refusal's body, or undefined when the body is not one. */
+function refusalOf(text: string): unknown {
+  try {
+    return (JSON.parse(text) as { error?: unknown } | null)?.error;
+  } catch {
+    return undefined;
+  }
 }
 
 async function postJSON<T>(opts: DeviceFlowOptions, path: string, body: unknown): Promise<T> {

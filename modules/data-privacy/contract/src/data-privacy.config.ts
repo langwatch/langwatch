@@ -1,5 +1,11 @@
-import { Config, type ConfigOf, nodeEnvironment } from "@langwatch/config";
-import { langevalsEndpoint } from "@langwatch/evaluation-contract";
+import {
+  Config,
+  type ConfigOf,
+  isSaas,
+  modelDataResidency,
+  nodeEnvironment,
+} from "@langwatch/config";
+import { enablePresidio, langevalsEndpoint } from "@langwatch/evaluation-contract";
 import { z } from "zod";
 
 /**
@@ -18,9 +24,32 @@ export const dataPrivacyConfig = Config.define((c) => ({
   nodeEnvironment,
   /** Evaluation's leaf, held by instance: this module calls Presidio itself (R5, 2026-10-06). */
   langevalsEndpoint,
+  /** Evaluation's leaf too: `false` under `@langwatch/server`, whose langevals has no Presidio. */
+  enablePresidio,
+  /**
+   * Where the PII redaction model is reached: its Lambda alias ARN (`arn:aws:lambda:...`) or its
+   * HTTP address, for a cluster or self-hosted service. Unset names no model.
+   */
+  piiRedactionModelEndpoint: c.env("PII_REDACTION_MODEL_ENDPOINT", z.string().optional()),
+  /** The shared deployment leaf: a self-hosted install runs the model and is never priced. */
+  isSaas,
+  /** `eu` sends Google DLP inspections to an EU location instead of `global`. */
+  modelDataResidency,
 }));
 
 export type DataPrivacyServerConfig = ConfigOf<typeof dataPrivacyConfig>;
+
+const OFF_WORDS: ReadonlySet<string> = new Set(["0", "false", "no", "off"]);
+
+/** What the Presidio channel is made from; no endpoint where this deployment has no Presidio. */
+export function presidioChannelSettingsOf({
+  config,
+}: {
+  config: Pick<DataPrivacyServerConfig, "enablePresidio" | "langevalsEndpoint">;
+}): { endpoint: string | undefined } {
+  const isOff = OFF_WORDS.has(config.enablePresidio?.trim().toLowerCase() ?? "");
+  return { endpoint: isOff ? undefined : config.langevalsEndpoint };
+}
 
 /** `true` in any case turns Google DLP off, as the previous release read it. */
 export function isGoogleDlpDisabled({

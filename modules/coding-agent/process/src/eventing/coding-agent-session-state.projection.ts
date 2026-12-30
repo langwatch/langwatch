@@ -1,10 +1,13 @@
 import {
   AUXILIARY_SESSION_FACT,
+  type CodingAgentSessionBranchRepository,
   type CodingAgentSessionContextUsage,
-  parseMcpToolName,
+  classifyToolCall,
+  isUsableSessionTitle,
   type SessionWorkingContext,
 } from "@langwatch/coding-agent-contract";
 
+import { SESSION_SET_LIMIT } from "../rules/coding-agent-removed-traces.rules.ts";
 import type { SessionTitleSource } from "../rules/coding-agent-session-state-mapper.rules.ts";
 import { contextUsageKey } from "../rules/coding-agent-session-usage-key.rules.ts";
 
@@ -62,6 +65,8 @@ export interface CodingAgentSessionData {
   gitBranch: string | null;
   /** Bounded first-seen history used for pull-request mapping. */
   gitBranches: string[];
+  /** Each branch with the repository it was declared in, first seen first. */
+  gitBranchRepositories: CodingAgentSessionBranchRepository[];
   gitWorktree: string | null;
   title: string | null;
   /** Persists title precedence across row read-back. */
@@ -154,18 +159,23 @@ export interface CodingAgentSessionData {
 
 /** Ordered steps retained in a bounded session summary. */
 const MAX_STEPS = 100;
-export const MAX_SET = 50;
+export const MAX_SET = SESSION_SET_LIMIT;
 /**
  * How many working contexts one session's usage record holds; wider than `MAX_SET` because a branch
  * per pull request reaches fifty in weeks. A record of exactly this size reads as saturated.
  */
 export const MAX_USAGE_CONTEXTS = 200;
+/** One branch name can sit in two repositories, so the pairs get room past the set's bound. */
+export const MAX_BRANCH_REPOSITORIES = 2 * MAX_SET;
 
 const TITLE_RANK: Record<SessionTitleSource, number> = {
   prompt: 1,
   generated: 2,
   name: 3,
 };
+/** Claude's made-up name for an unnamed session: its folder, a dash, two hex characters. */
+const PLACEHOLDER_NAME = /^(.+)-[0-9a-f]{2}$/;
+const CLAUDE_CODE_AGENT = "claude_code";
 const TRUNCATING_STOP_REASONS = new Set(["max_tokens", "refusal"]);
 const CACHE_REBUILD_RATIO_THRESHOLD = 0.5;
 const CACHE_REBUILD_MIN_TOKENS = 1_000;
@@ -198,6 +208,7 @@ export class CodingAgentSessionStateProjection {
       repositoryName: null,
       gitBranch: null,
       gitBranches: [],
+      gitBranchRepositories: [],
       gitWorktree: null,
       title: null,
       titleSource: null,
@@ -298,6 +309,38 @@ export class CodingAgentSessionStateProjection {
   }
 
   /**
+   * Keeps a branch with its repository once, first seen first. Past `MAX_BRANCH_REPOSITORIES` a
+   * pair makes room so the newest declaration is always kept and mapped, never one whose loss
+   * would send its branch to the session's repository (`namesReadAlone`: names readers look up).
+   */
+  addBranchRepository(
+    set: CodingAgentSessionBranchRepository[],
+    value: CodingAgentSessionBranchRepository,
+    namesReadAlone: readonly string[] = [],
+  ): CodingAgentSessionBranchRepository[] {
+    const key = contextUsageKey(value);
+    if (set.some((entry) => contextUsageKey(entry) === key)) return set;
+    if (set.length < MAX_BRANCH_REPOSITORIES) return [...set, value];
+    const evicted = this.pairToEvict(set, new Set(namesReadAlone));
+    return [...set.filter((_, index) => index !== evicted), value];
+  }
+
+  /** An unknown pair, else one whose name no reader looks up, else one whose name stays paired. */
+  private pairToEvict(
+    set: CodingAgentSessionBranchRepository[],
+    namesReadAlone: ReadonlySet<string>,
+  ): number {
+    const unknown = set.findIndex((entry) => entry.repositoryName === "");
+    if (unknown >= 0) return unknown;
+    const unread = set.findIndex((entry) => !namesReadAlone.has(entry.branch));
+    if (unread >= 0) return unread;
+    const stillPaired = set.findIndex((entry, index) =>
+      set.some((other, at) => at !== index && other.branch === entry.branch),
+    );
+    return Math.max(0, stillPaired);
+  }
+
+  /**
    * Charge one model call's counter delta to its stamped context, so the record never drifts from
    * the totals. Unstamped charges nothing; past `MAX_USAGE_CONTEXTS` nothing opens (ADR-056).
    */
@@ -353,6 +396,11 @@ export class CodingAgentSessionStateProjection {
     return null;
   }
 
+  /** A false flag in any agent's spelling: Grok sends "False", the rest "false" or a boolean. */
+  isFalse(value: unknown): boolean {
+    return this.coerceScalarString(value)?.toLowerCase() === "false";
+  }
+
   number(value: unknown): number {
     const n = Number(value);
     return Number.isFinite(n) && n > 0 ? n : 0;
@@ -374,11 +422,38 @@ export class CodingAgentSessionStateProjection {
   }): CodingAgentSessionData {
     const title = value?.trim() || null;
     if (title === null) return state;
-    if (source === "prompt" && state.title !== null) return state;
+    if (source === "name" && this.isPlaceholderName({ state, name: title })) return state;
+    const holdsPlaceholder =
+      state.titleSource === "name" && this.isPlaceholderName({ state, name: state.title });
+    if (holdsPlaceholder) return { ...state, title, titleSource: source };
+    if (source === "prompt" && isUsableSessionTitle(state.title)) return state;
     const untitledRank = state.title !== null ? TITLE_RANK.generated : 0;
     const current = state.titleSource !== null ? TITLE_RANK[state.titleSource] : untitledRank;
     if (TITLE_RANK[source] < current) return state;
     return { ...state, title, titleSource: source };
+  }
+
+  /**
+   * Whether a claude session's name is the placeholder claude makes up for it: the folder it
+   * runs in and two hex characters (`langwatch-1c`). Older hooks posted it as the session's
+   * name. Other agents' names are never read this way.
+   */
+  isPlaceholderName({
+    state,
+    name,
+  }: {
+    state: Pick<CodingAgentSessionData, "agent" | "repositoryName" | "gitWorktree">;
+    name: string | null;
+  }): boolean {
+    if (name === null || state.agent !== CLAUDE_CODE_AGENT) return false;
+    const match = PLACEHOLDER_NAME.exec(name.trim());
+    if (match === null) return false;
+    const folder = match[1]?.toLowerCase();
+    const worktreeFolder = state.gitWorktree?.split(/[\\/]/).filter(Boolean).at(-1);
+    return [state.repositoryName, worktreeFolder].some(
+      (candidate) =>
+        candidate !== null && candidate !== undefined && candidate.toLowerCase() === folder,
+    );
   }
 
   private appendStep(
@@ -472,10 +547,13 @@ export class CodingAgentSessionStateProjection {
     state: next,
     attrs,
     fallbackDurationMs,
+    countsFreshInput = false,
   }: {
     state: CodingAgentSessionData;
     attrs: Record<string, unknown>;
     fallbackDurationMs: number;
+    /** The call's context is its whole prompt, fresh input included, not its cache alone. */
+    countsFreshInput?: boolean;
   }): CodingAgentSessionData {
     const agentId = this.coerceString(attrs.agent_id);
     if (agentId !== null) Object.assign(next, this.recordSubAgent(next, agentId));
@@ -487,7 +565,10 @@ export class CodingAgentSessionStateProjection {
 
     const cacheReadTokens = this.number(attrs.cache_read_tokens);
     const cacheCreationTokens = this.number(attrs.cache_creation_tokens);
-    const contextTokens = cacheReadTokens + cacheCreationTokens;
+    const contextTokens =
+      cacheReadTokens +
+      cacheCreationTokens +
+      (countsFreshInput ? this.number(attrs.input_tokens) : 0);
     // The first call is never a "rebuild" — there is nothing to reuse yet,
     // so a cold cache isn't the session's fault. `previousCallContextTokens`
     // starts at 0, which doubles as that gate.
@@ -592,19 +673,19 @@ export class CodingAgentSessionStateProjection {
     // Reading only `mcp_server.name`/`mcp_tool.name` found nothing on real
     // sessions: a session that plainly called an MCP server reported none,
     // because the agent never emits those attributes on the tool span. Parse
-    // the name first; treat the attributes as a bonus for agents that do send them.
-    const fromName = parseMcpToolName(toolName);
-    // Codex spells the server as a bare `mcp_server` on its tool_result events
-    // (empty string for a builtin tool, which this.coerceString() already reads as absent).
-    const mcpServer =
-      this.coerceString(attrs["mcp_server.name"]) ??
-      this.coerceString(attrs.mcp_server) ??
-      fromName?.server ??
-      null;
-    if (mcpServer !== null) {
-      withTool.mcpServers = this.addToBoundedSet(next.mcpServers, mcpServer);
+    // the name first. Codex sends a bare `mcp_server` ("" for a builtin), Grok `mcp_server_name`.
+    const origin = classifyToolCall({
+      toolName,
+      server:
+        this.coerceString(attrs["mcp_server.name"]) ??
+        this.coerceString(attrs.mcp_server) ??
+        this.coerceString(attrs.mcp_server_name),
+    });
+    if (origin.kind === "mcp") {
+      withTool.mcpServers = this.addToBoundedSet(next.mcpServers, origin.server);
     }
-    const mcpTool = this.coerceString(attrs["mcp_tool.name"]) ?? fromName?.tool ?? null;
+    const mcpTool =
+      this.coerceString(attrs["mcp_tool.name"]) ?? (origin.kind === "mcp" ? origin.tool : null);
     if (mcpTool !== null) {
       withTool.mcpTools = this.addToBoundedSet(next.mcpTools, mcpTool);
     }

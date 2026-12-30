@@ -14,14 +14,22 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The one canonical feature flag capability: evaluation, operator administration and the browser's authorized reads share this API because they share the registry, targeting rules and cache invalidation.
 
-Peers call these through the token, declared at `../contract/src/feature-flag.api.ts:45`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/feature-flag.api.ts:48`; nothing else in this package is public.
 
 #### `isEnabled`
 
-Full resolution: environment override, then force-enable list, then the operator store's targeting rules, then the registry default. Throws `UnknownFeatureFlagError` for a key the registry does not define.
+Env override, force-enable list, the operator store's rules, then the registry default; a store failure answers the default (else `resolveEnabledState`). Throws `UnknownFeatureFlagError` for a key the registry does not define.
 
 ```typescript
 isEnabled(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<boolean>;
+```
+
+#### `resolveEnabledState`
+
+`isEnabled`'s resolution, but a store failure answers `unreadable`. Use it when acting on the default would lose work for good (a fact acknowledged as handled, a window marked done), so the caller can throw and be retried. Every other caller uses `isEnabled`.
+
+```typescript
+resolveEnabledState(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<FeatureFlagState>;
 ```
 
 #### `resolveFrontendFlags`
@@ -136,6 +144,14 @@ A tenant policy, for a caller who may manage experiments in that scope.
 setExperimentTenantPolicyForCaller(input: ExperimentTenantPolicyForCaller): Promise<void>;
 ```
 
+#### `findEnabledFlagsForOrganization`
+
+The keys of every flag that resolves on for one organization, sorted: a staff investigation read (ADR-202). Resolved with organization context only, so user, email and percentage rules never match; experiment enrolment is not applied.
+
+```typescript
+findEnabledFlagsForOrganization(input: Readonly<{ organizationId: string }>): Promise<string[]>;
+```
+
 ## REST transport
 
 None: this module declares no REST family.
@@ -210,8 +226,9 @@ None: feature-flag declares no pipeline, process manager, subscriber or task.
 
 | Kind   | Leaf          | Environment variable                                                                           | Declared at                                 |
 | ------ | ------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| config | `forceEnable` | `FEATURE_FLAG_FORCE_ENABLE`                                                                    | `../contract/src/feature-flag.config.ts:56` |
-| config | `overrides`   | ≈ `Object.fromEntries( FEATURE_FLAGS.filter(isEnvOverridable).map((definition) => [ definiti…` | `../contract/src/feature-flag.config.ts:57` |
-| config | `legacy`      | ≈ `Object.fromEntries( FEATURE_FLAGS.flatMap((definition: FeatureFlagDefinition) => definiti…` | `../contract/src/feature-flag.config.ts:63` |
+| config | `isSaas`      | `IS_SAAS`                                                                                      | `../contract/src/feature-flag.config.ts:57` |
+| config | `forceEnable` | `FEATURE_FLAG_FORCE_ENABLE`                                                                    | `../contract/src/feature-flag.config.ts:58` |
+| config | `overrides`   | ≈ `Object.fromEntries( FEATURE_FLAGS.filter(isEnvOverridable).map((definition) => [ definiti…` | `../contract/src/feature-flag.config.ts:59` |
+| config | `legacy`      | ≈ `Object.fromEntries( FEATURE_FLAGS.flatMap((definition: FeatureFlagDefinition) => definiti…` | `../contract/src/feature-flag.config.ts:65` |
 
 <!-- readme:generated:end -->

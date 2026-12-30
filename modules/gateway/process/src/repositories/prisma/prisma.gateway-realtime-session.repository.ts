@@ -14,11 +14,24 @@ import {
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 
 import {
+  realtimeReportSpendRecordId,
+  REALTIME_SETTLED_KINDS,
+} from "../../rules/gateway-realtime-session-metering.rules.ts";
+import {
+  REALTIME_EXPIRY_CLOSE_REASON,
+  REALTIME_UNREPORTED_CLOSE_REASONS,
+} from "../../rules/gateway-realtime-unreported-session.rules.ts";
+import {
+  type ErasedSessionSpendRecords,
   GatewayRealtimeSessionRepository,
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
   type ReserveResult,
+  type UnreportedSessionFilter,
 } from "../gateway-realtime-session.repository.ts";
+
+/** A settled erased session drops its end user: billing no longer needs it (ADR-217 §10). */
+const ERASED_END_USER = Prisma.sql`CASE WHEN "erasurePending" THEN NULL ELSE "endUserId" END`;
 
 /** The client slice realtime sessions are booked and settled through. */
 type GatewayRealtimeSessionDatabase = Pick<
@@ -28,6 +41,7 @@ type GatewayRealtimeSessionDatabase = Pick<
   | "virtualKey"
   | "$transaction"
   | "$executeRaw"
+  | "$queryRaw"
 >;
 
 /**
@@ -47,6 +61,30 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
 
   private constructor(private readonly database: GatewayRealtimeSessionDatabase) {
     super();
+  }
+
+  async eraseTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    if (traceIds.length === 0) return 0;
+    const ofTraces = { projectId, traceId: { in: [...traceIds] } };
+    const tombstone = { traceId: null, vendorCostRaw: Prisma.DbNull, erasurePending: true };
+    // An OPEN session still debits its end user's budget, so it keeps endUserId until it settles.
+    const [open, settled] = await this.database.$transaction([
+      this.database.gatewayRealtimeSession.updateMany({
+        where: { ...ofTraces, status: "OPEN" },
+        data: tombstone,
+      }),
+      this.database.gatewayRealtimeSession.updateMany({
+        where: { ...ofTraces, status: { not: "OPEN" } },
+        data: { ...tombstone, endUserId: null },
+      }),
+    ]);
+    return open.count + settled.count;
   }
 
   async reserve({
@@ -150,6 +188,7 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
          SET "status" = ${status}::"GatewayRealtimeSessionStatus",
              "closedAt" = now(),
              "closeReason" = ${closeReason},
+             "endUserId" = ${ERASED_END_USER},
              "updatedAt" = now()
        WHERE "id" = ${sessionId}
          AND "projectId" = ${projectId}
@@ -262,6 +301,8 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     projectId,
     closedAt,
     closeReason,
+    restates = [],
+    unreportedOnly = false,
     vendorCostRaw,
     settledCostNanoUsd,
   }: {
@@ -269,24 +310,141 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     projectId: string;
     closedAt: Instant;
     closeReason: string;
+    restates?: readonly string[];
+    unreportedOnly?: boolean;
     vendorCostRaw?: unknown;
     settledCostNanoUsd?: number;
   }): Promise<number> {
     // A report carrying no cost payload keeps the one the row already holds.
     const costPayload = vendorCostRaw === undefined ? null : JSON.stringify(vendorCostRaw);
 
-    return this.database.$executeRaw`
+    const closed = await this.database.$executeRaw`
       UPDATE "GatewayRealtimeSession"
          SET "status" = 'CLOSED',
              "closedAt" = ${toDate(closedAt)},
              "closeReason" = ${closeReason},
              "vendorCostRaw" = COALESCE(${costPayload}::jsonb, "vendorCostRaw"),
              "reportedCostNanoUsd" = "reportedCostNanoUsd" + ${BigInt(settledCostNanoUsd ?? 0)},
+             "endUserId" = ${ERASED_END_USER},
              "updatedAt" = now()
        WHERE "id" = ${sessionId}
          AND "projectId" = ${projectId}
-         AND "status" IN ('OPEN', 'EXPIRED')
+         AND (
+           "status" IN ('OPEN', 'EXPIRED')
+           OR ("status" = 'CLOSED' AND "closeReason" = ANY(${[...restates]}::text[]))
+         )
+         ${unreportedOnly ? Prisma.sql`AND "reportCount" = 0` : Prisma.empty}
     `;
+
+    return closed;
+  }
+
+  async countUnreported({
+    projectIds,
+    since,
+    virtualKeyIds,
+    modelProviderId,
+    endUserId,
+    endUsersOf,
+  }: UnreportedSessionFilter): Promise<number> {
+    return this.database.gatewayRealtimeSession.count({
+      where: {
+        projectId: { in: [...projectIds] },
+        metering: "client",
+        kind: { in: [...REALTIME_SETTLED_KINDS] },
+        reportCount: 0,
+        mintedAt: { gte: toDate(since) },
+        ...(virtualKeyIds ? { virtualKeyId: { in: [...virtualKeyIds] } } : {}),
+        ...(modelProviderId === undefined ? {} : { modelProviderId }),
+        ...(endUserId === undefined ? {} : { endUserId }),
+        AND: [
+          {
+            OR: [
+              { status: "OPEN" },
+              { status: "EXPIRED", closeReason: REALTIME_EXPIRY_CLOSE_REASON },
+              {
+                status: "CLOSED",
+                closeReason: { in: Object.values(REALTIME_UNREPORTED_CLOSE_REASONS) },
+              },
+            ],
+          },
+          ...(endUsersOf === undefined
+            ? []
+            : [
+                {
+                  endUserId: { not: null },
+                  OR: [{ virtualKeyId: endUsersOf }, { projectId: endUsersOf }],
+                },
+              ]),
+        ],
+      },
+    });
+  }
+
+  async deleteErasedEndedBefore({
+    endedBefore,
+    limit,
+  }: {
+    endedBefore: Instant;
+    limit: number;
+  }): Promise<number> {
+    return this.database.$executeRaw`
+      ${skipTenantCheck({
+        // A fleet sweep over erased tombstones past the late-report window (ADR-217 §10).
+        SKIP_TENANT_CHECK: true,
+      })}
+      DELETE FROM "GatewayRealtimeSession"
+       WHERE "id" IN (
+         SELECT "id" FROM "GatewayRealtimeSession"
+          WHERE "erasurePending" = true
+            AND "mintedAt" < ${toDate(endedBefore)}
+            AND COALESCE("closedAt", "mintedAt") < ${toDate(endedBefore)}
+          LIMIT ${limit}
+       )
+    `;
+  }
+
+  async findErasedSpendRecords({
+    closedFrom,
+    closedBefore,
+    afterId = "",
+    limit,
+  }: {
+    closedFrom: Instant;
+    closedBefore: Instant;
+    afterId?: string | undefined;
+    limit: number;
+  }): Promise<ErasedSessionSpendRecords[]> {
+    const rows = await this.database.$queryRaw<
+      { sessionId: string; projectId: string; reportKeys: string[] }[]
+    >`
+      ${skipTenantCheck({
+        // The fleet's erasure sweep over recently closed tombstones (ADR-217 §10).
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT session."id" AS "sessionId",
+             session."projectId" AS "projectId",
+             ARRAY(
+               SELECT report."reportKey" FROM "GatewayRealtimeSessionReport" report
+                WHERE report."sessionId" = session."id"
+                  AND report."projectId" = session."projectId"
+             ) AS "reportKeys"
+        FROM "GatewayRealtimeSession" session
+       WHERE session."erasurePending" = true
+         AND session."closedAt" >= ${toDate(closedFrom)}
+         AND session."closedAt" < ${toDate(closedBefore)}
+         AND session."id" COLLATE "C" > ${afterId}
+       ORDER BY session."id" COLLATE "C"
+       LIMIT ${limit}
+    `;
+    return rows.map(({ sessionId, projectId, reportKeys }) => ({
+      sessionId,
+      projectId,
+      gatewayRequestIds: [
+        sessionId,
+        ...reportKeys.map((reportKey) => realtimeReportSpendRecordId({ sessionId, reportKey })),
+      ],
+    }));
   }
 
   async findReport({
@@ -473,6 +631,7 @@ function expireOpenSessions(
        SET "status" = 'EXPIRED',
            "closedAt" = ${closedAt},
            "closeReason" = ${closeReason},
+           "endUserId" = ${ERASED_END_USER},
            "updatedAt" = now()
      WHERE "status" = 'OPEN'
        AND "mintedAt" < ${toDate(staleBefore)}

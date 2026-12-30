@@ -3,6 +3,9 @@ import { z } from "zod";
 import type { AggregateType } from "../domain/aggregateType.ts";
 import { type TenantId, TenantIdSchema } from "../domain/tenantId.ts";
 import type { Event } from "../domain/types.ts";
+import type { EventLogPageCursor } from "./event-log-page-order.ts";
+import type { EventEraseScope } from "./eventEraseScope.ts";
+import type { EventKeyHolder, EventLogProbe } from "./repositories/eventRepository.types.ts";
 
 /**
  * Event store read context; tenantId is REQUIRED for tenant isolation.
@@ -89,6 +92,10 @@ export interface ReadOnlyEventStore<EventType extends Event = Event> {
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     anchorOccurredAtMs?: number;
+    /** Every copy sent under one idempotency key, not only the first. */
+    everyCopy?: boolean;
+    /** Leaves out what a delete the server has not finished yet names, as after an erasure. */
+    shouldApplyDeletes?: boolean;
   }): Promise<readonly EventType[]>;
 
   /**
@@ -119,18 +126,21 @@ export interface ReadOnlyEventStore<EventType extends Event = Event> {
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     upToEvent: EventType;
+    /** Every copy sent under one idempotency key, not only the first. */
+    everyCopy?: boolean;
   }): Promise<readonly EventType[]>;
 
   /**
-   * Cursor-paginated variant of getEventsUpTo; enables paging large histories without
-   * materializing all events. Optional: callers must check presence and fall back to getEventsUpTo.
+   * Cursor-paginated getEventsUpTo for large histories; callers fall back to getEventsUpTo
+   * when it is absent. Pages come in key order, not time order (see EventLogPageCursor), so
+   * only order-insensitive folds may use it.
    */
   getEventsUpToPaged?(request: {
     aggregateId: string;
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     upToEvent: EventType;
-    after: { timestamp: number; eventId: string } | undefined;
+    after: EventLogPageCursor | undefined;
     limit: number;
   }): Promise<readonly EventType[]>;
 
@@ -145,6 +155,31 @@ export interface ReadOnlyEventStore<EventType extends Event = Event> {
     beforeTimestamp: number;
     beforeEventId: string;
   }): Promise<number>;
+
+  /**
+   * Whether the log, as the replica answering sees it, holds `event` and any event accepted
+   * before it: two existence checks, no rows read. Optional: a fold without it keeps replaying
+   * its history on a store miss. Validates tenantId like getEvents.
+   */
+  probeEventsBefore?(request: {
+    aggregateId: string;
+    context: EventStoreReadContext<EventType>;
+    aggregateType: AggregateType;
+    event: EventType;
+    /** Events the caller already holds, never counted as earlier. */
+    ignoreEventIds?: readonly string[];
+  }): Promise<EventLogProbe>;
+
+  /**
+   * The first event the log holds under each of these events' idempotency keys, one read for all
+   * of them and no payload. Events without a key are not asked for. Optional: a map without it
+   * reads each aggregate's history instead. Validates tenantId like getEvents.
+   */
+  findFirstKeyHolders?(request: {
+    context: EventStoreReadContext<EventType>;
+    aggregateType: AggregateType;
+    events: readonly EventType[];
+  }): Promise<readonly EventKeyHolder[]>;
 }
 
 /**
@@ -159,5 +194,29 @@ export interface EventStore<EventType extends Event = Event> extends ReadOnlyEve
     events: readonly EventType[],
     context: EventStoreReadContext<EventType>,
     aggregateType: AggregateType,
+  ): Promise<void>;
+
+  /**
+   * The ids of one tenant's aggregates of one type with an event naming one of `traceIds` at
+   * `traceIdPath`, each once (ADR-217 §12). Optional: a store without it refuses by name.
+   */
+  findAggregateIdsOfTraces?(request: {
+    tenantId: string;
+    aggregateType: AggregateType;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }): Promise<readonly string[]>;
+
+  /**
+   * Deletes every event of the named aggregates of one type on one tenant (GDPR, ADR-217) and
+   * waits for it. Optional: a store whose log cannot erase leaves it out.
+   */
+  eraseAggregates?(
+    request: {
+      tenantId: string;
+      aggregateType: AggregateType;
+      aggregateIds: readonly string[];
+    } & EventEraseScope,
   ): Promise<void>;
 }

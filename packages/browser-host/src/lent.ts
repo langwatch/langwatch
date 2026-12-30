@@ -38,6 +38,23 @@ export function useLentAll<Props>(
   return useMemo(() => lentComponents<Props>({ declarations, token }), [declarations, token]);
 }
 
+/** Draws every lender of an extension point; one that will not load draws nothing on its own. */
+export function LentAll<Props extends object>({
+  of,
+  props,
+}: {
+  of: UiExtensionToken<Props>;
+  props: Props;
+}): ReactNode {
+  return useLentAll(of).map(({ owner, Component }) =>
+    createElement(
+      ErrorBoundary,
+      { key: owner, fallbackRender: () => null },
+      createElement(Suspense, { fallback: null }, createElement(Component, props)),
+    ),
+  );
+}
+
 /** The lent operations of a token: call it to load them. */
 export function useLentOperations<Operations>(
   token: UiOperationsToken<Operations>,

@@ -1,14 +1,18 @@
 import {
   type ContributeMetricFactsCommandData,
   deriveConversationKey,
+  readDeclaredSessionKey,
   detectCodingAgent,
   isCodingAgentMetricName,
 } from "@langwatch/coding-agent-contract";
 import {
   type CanonicalMetricDataPoint,
+  type CumulativeMetricIncrease,
   scalarsFromCanonicalAttributes,
 } from "@langwatch/metric-contract";
 import { createLogger } from "@langwatch/observability";
+
+import type { SessionMetricTotal } from "../repositories/session-metric-series.repository.ts";
 
 const logger = createLogger("langwatch:coding-agent:metric-facts");
 
@@ -29,13 +33,16 @@ export function liftMetricContribution(point: CanonicalMetricDataPoint): MetricC
 
   const attributes = parsePointAttributes(point.pointAttributesJson);
   if (attributes === null) return IGNORED;
-  const sessionKey = deriveConversationKey(attributes);
+  const resourceAttributes = parsePointAttributes(point.resourceAttributesJson);
+  const sessionKey =
+    readDeclaredSessionKey({ attributes, resourceAttributes }) ?? deriveConversationKey(attributes);
   if (sessionKey === null) return IGNORED;
 
   const intValue = point.valueInt !== null ? Number(point.valueInt) : null;
   const value = point.valueType === "double" ? point.valueDouble : intValue;
   if (value === null || !Number.isFinite(value)) return IGNORED;
 
+  const serviceName = resourceAttributes?.["service.name"];
   const contribution: ContributeMetricFactsCommandData = {
     tenantId: point.tenantId,
     sessionId: sessionKey,
@@ -44,7 +51,7 @@ export function liftMetricContribution(point: CanonicalMetricDataPoint): MetricC
       recordName: point.metricName,
       scopeName: point.scopeName,
       // Only the resource's service.name separates Cowork from the Claude Code runtime it reuses.
-      serviceName: extractServiceNameFromResource(point.resourceAttributesJson),
+      serviceName: typeof serviceName === "string" && serviceName.length > 0 ? serviceName : null,
     }),
     occurredAt: point.timeUnixMs,
     seriesId: point.aggregationTemporality === "delta" ? point.pointId : point.seriesId,
@@ -56,6 +63,46 @@ export function liftMetricContribution(point: CanonicalMetricDataPoint): MetricC
     asOfUnixMs: point.timeUnixMs,
   };
   return { outcome: "contributes", contribution };
+}
+
+/** Each session's metric totals inside a period, read from what its cumulative series added. */
+export function sessionTotalsOfIncreases(
+  increases: readonly CumulativeMetricIncrease[],
+): SessionMetricTotal[] {
+  return increases.flatMap((series) => {
+    const attributes = parsePointAttributes(series.pointAttributesJson);
+    if (attributes === null) return [];
+    const resourceAttributes = parsePointAttributes(series.resourceAttributesJson);
+    const sessionId =
+      readDeclaredSessionKey({ attributes, resourceAttributes }) ??
+      deriveConversationKey(attributes);
+    if (sessionId === null) return [];
+    return [
+      {
+        sessionId,
+        metricName: series.metricName,
+        bucket: String(attributes.type ?? ""),
+        total: series.increase,
+      },
+    ];
+  });
+}
+
+/**
+ * A cumulative series' stored value is its running total, so wherever a bucket was measured over
+ * the period that measure replaces the stored one. Delta buckets keep their stored sum.
+ */
+export function replaceMeasuredTotals({
+  stored,
+  measured,
+}: {
+  stored: readonly SessionMetricTotal[];
+  measured: readonly SessionMetricTotal[];
+}): SessionMetricTotal[] {
+  const keyOf = (total: SessionMetricTotal) =>
+    JSON.stringify([total.sessionId, total.metricName, total.bucket]);
+  const replaced = new Set(measured.map(keyOf));
+  return [...stored.filter((total) => !replaced.has(keyOf(total))), ...measured];
 }
 
 /** Keep the series' identity attributes; anything structured stays behind. */
@@ -79,10 +126,4 @@ function parsePointAttributes(json: string): MetricAttributes | null {
     logger.warn({ error }, "unparseable metric point attributes; skipping");
     return null;
   }
-}
-
-/** Resource-level service.name off the point's canonical KeyValue JSON. */
-function extractServiceNameFromResource(json: string): string | null {
-  const serviceName = parsePointAttributes(json)?.["service.name"];
-  return typeof serviceName === "string" && serviceName.length > 0 ? serviceName : null;
 }

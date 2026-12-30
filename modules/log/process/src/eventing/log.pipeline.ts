@@ -20,6 +20,8 @@ import {
 import type { LogModule } from "../app/log.app.ts";
 import type { CanonicalLogRecordAppendRepository } from "../repositories/canonical-log-record-append.repository.ts";
 import { CanonicalLogService } from "../services/canonical-log.service.ts";
+import type { LogErasedTraceService } from "../services/log-erased-trace.service.ts";
+import type { LogTraceErasureService } from "../services/log-trace-erasure.service.ts";
 import { CanonicalLogRecordStore } from "./canonical-log-record.store.ts";
 import { CanonicalLogStorageMapProjection } from "./canonical-log-storage.projection.ts";
 import { RecordCanonicalLogCommand } from "./log.intent.ts";
@@ -34,6 +36,8 @@ interface LogProcessingPipelineDeps {
 interface LogProcessingAdapterOptions {
   repository: CanonicalLogRecordAppendRepository;
   defaultRetentionDays: number;
+  erasedTraces: LogErasedTraceService;
+  erasure: Pick<LogTraceErasureService, "eraseRecordEvents">;
   logCommandShardCount: number;
   retention?: RetentionPolicyResolver;
 }
@@ -84,10 +88,7 @@ export class LogProcessingAdapter {
 
   build(): LogProcessingPipeline {
     return createLogProcessingPipeline({
-      canonicalLogAppendStore: CanonicalLogRecordStore.create(
-        this.options.repository,
-        this.options.defaultRetentionDays,
-      ),
+      canonicalLogAppendStore: CanonicalLogRecordStore.create(this.options),
       logCommandShardCount: this.options.logCommandShardCount,
       ...(this.options.retention === undefined ? {} : { retention: this.options.retention }),
     });
@@ -101,6 +102,7 @@ export class LogProcessingAdapter {
  */
 export const logEventing = defineEventingModule({
   pipeline: LOG_PROCESSING_PIPELINE_NAME,
-  build: ({ app }: EventingSetup<never, LogModule>) => app.eventingPipeline(),
+  build: ({ app, eventStore }: EventingSetup<never, LogModule>) =>
+    app.eventingPipeline({ eventStore }),
   connect: ({ app, commands }) => app.connectCommands(commands),
 });

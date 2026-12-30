@@ -4,6 +4,7 @@ import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
@@ -25,6 +26,9 @@ import {
 } from "../langy-panel-turn-stream.service.ts";
 
 type UiActions = NonNullable<LangyPanelConversationMembers["uiActions"]>;
+type VisibleConversation = NonNullable<
+  Awaited<ReturnType<LangyPanelConversationMembers["langy"]["findByIdVisible"]>>
+>;
 
 const caller = { userId: "user_1", name: "Ada", email: "ada@example.com" };
 const projectId = "project_1";
@@ -48,6 +52,7 @@ function panel(
     rateLimits: { check: async () => ({ allowed: true }) },
     presence: createApiFixture<PresenceApi>(),
     uiActions: LangyUiActionPageService.create({ uiActions: repositories.uiActions }),
+    users: createApiFixture<Pick<UserApi, "getProfiles">>(),
     ...overrides,
   });
 }
@@ -89,7 +94,7 @@ describe("LangyPanelConversationService", () => {
   });
 
   /** @scenario "The conversation list reaches the browser as epoch-millisecond rows" */
-  it("answers the list as epoch-millisecond rows", async () => {
+  it("answers the list as epoch-millisecond rows that say whether each is team or private", async () => {
     const service = panel({
       langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
         getPage: async () => ({
@@ -102,6 +107,8 @@ describe("LangyPanelConversationService", () => {
               messageCount: 2,
               lastActivityAt: Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000),
               origin: "interactive",
+              visibility: "private",
+              access: "open",
             },
           ],
           nextCursor: null,
@@ -118,6 +125,8 @@ describe("LangyPanelConversationService", () => {
         isShared: false,
         isOwn: true,
         origin: "interactive",
+        visibility: "private",
+        access: "open",
         messageCount: 2,
         lastActivityAtMs: 1_700_000_000_000,
       },
@@ -128,7 +137,7 @@ describe("LangyPanelConversationService", () => {
   it("answers an unprojected conversation's detail as empty", async () => {
     const service = panel({
       langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
-        findByIdVisible: async () => null,
+        findShownById: async () => null,
       }),
     });
 
@@ -173,6 +182,39 @@ describe("LangyPanelConversationService", () => {
     await expect(
       service.claimUiAction({ caller, projectId, conversationId: "c_1", actionId: "a_1" }),
     ).resolves.toEqual({ isClaimed: false });
+  });
+
+  /** @scenario "A claim whose answer is lost is asked once more" */
+  it("gives a claim asked again as the same attempt the same answer", async () => {
+    const { uiActions } = MemoryLangyRepositories.create();
+    const claim = { caller, projectId, conversationId: "c_1", actionId: "a_1" };
+    await uiActions.publishPending({
+      actionId: claim.actionId,
+      pending: {
+        projectId,
+        conversationId: claim.conversationId,
+        turnId: "t_1",
+        kind: "workbench.run",
+        userId: caller.userId,
+      },
+      ttlSeconds: 60,
+    });
+    const service = panel({
+      langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
+        findByIdVisible: async () => createApiFixture<VisibleConversation>(),
+      }),
+      uiActions: LangyUiActionPageService.create({ uiActions }),
+    });
+
+    await expect(service.claimUiAction({ ...claim, attemptId: "tab_1" })).resolves.toEqual({
+      isClaimed: true,
+    });
+    await expect(service.claimUiAction({ ...claim, attemptId: "tab_1" })).resolves.toEqual({
+      isClaimed: true,
+    });
+    await expect(service.claimUiAction({ ...claim, attemptId: "tab_2" })).resolves.toEqual({
+      isClaimed: false,
+    });
   });
 
   /** @scenario "A tab's completion reaches the action as the signed-in person's" */

@@ -27,6 +27,9 @@
       "path": "../../workflow/contract/tsconfig.build.json"
     },
     {
+      "path": "../../user/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
@@ -49,6 +52,9 @@
     },
     {
       "path": "../../../packages/observability/tsconfig.build.json"
+    },
+    {
+      "path": "../../notification/contract/tsconfig.build.json"
     },
     {
       "path": "../../monitor/contract/tsconfig.build.json"
@@ -81,7 +87,13 @@
       "path": "../../../packages/authorization/tsconfig.build.json"
     },
     {
+      "path": "../../auth/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../feature-flag/contract/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
@@ -89,8 +101,11 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/automation-contract",
+        "@langwatch/notification-process",
+        "@langwatch/organization-process",
         "@langwatch/secrets",
         "@langwatch/test-harness",
+        "@langwatch/user-process",
         "@langwatch/vitest-config"
       ]
     }
