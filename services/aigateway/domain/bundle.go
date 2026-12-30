@@ -629,6 +629,15 @@ func (g GuardrailsConfig) StreamFailsOpen() bool {
 	return g.ResponseFailOpen || len(g.Post) == 0
 }
 
+// AnswerFailsOpen reports whether an answer goes out when its guardrails give no
+// verdict, for one streamed to the caller and one sent whole.
+func (g GuardrailsConfig) AnswerFailsOpen(isStreamed bool) bool {
+	if isStreamed {
+		return g.StreamFailsOpen()
+	}
+	return g.ResponseFailOpen
+}
+
 // StreamedIDs returns the guardrails that judge the whole of a streamed answer.
 func (g GuardrailsConfig) StreamedIDs() []string {
 	ids := g.IDs("response")

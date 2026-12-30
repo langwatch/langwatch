@@ -43,9 +43,10 @@ import (
 const TierL1 = "l1"
 
 // Guardrail verdict label values. Allow/block/modify mirror the control
-// plane's decision; FailOpen is recorded when the guardrail service could
-// not be reached and the gateway let the request through, which an
-// operator must be able to tell apart from a real allow.
+// plane's decision, and Block also a call refused because a guardrail that
+// fails closed gave no verdict. FailOpen is recorded when a guardrail gave no
+// verdict and the gateway let the request through, which an operator must be
+// able to tell apart from a real allow.
 const (
 	VerdictAllow    = "allow"
 	VerdictBlock    = "block"

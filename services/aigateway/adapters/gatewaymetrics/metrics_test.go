@@ -358,11 +358,50 @@ func TestGuardrailCounter_UnreachableGuardrailCountsAsFailOpen(t *testing.T) {
 		err:     errors.New("control plane unreachable"),
 	}, r)
 
-	_, err := g.EvaluatePre(context.Background(), &domain.Bundle{}, &domain.Request{})
+	failsOpen := &domain.Bundle{Config: domain.BundleConfig{Guardrails: domain.GuardrailsConfig{RequestFailOpen: true}}}
+	_, err := g.EvaluatePre(context.Background(), failsOpen, &domain.Request{})
 	require.Error(t, err)
 
 	assert.Equal(t, 1.0, testutil.ToFloat64(r.guardrails.WithLabelValues(DirectionRequest, VerdictFailOpen)))
 	assert.Equal(t, 0.0, testutil.ToFloat64(r.guardrails.WithLabelValues(DirectionRequest, VerdictAllow)))
+}
+
+// @scenario "a call refused because its guardrail gave no verdict counts as a block"
+func TestGuardrailCounter_NoVerdictCountsByWhatHappenedToTheCall(t *testing.T) {
+	post := []domain.GuardrailEntry{{ID: "guard"}}
+	tests := map[string]struct {
+		guardrails domain.GuardrailsConfig
+		isStreamed bool
+		want       string
+	}{
+		"an answer that fails closed":          {domain.GuardrailsConfig{Post: post}, false, VerdictBlock},
+		"an answer that fails open":            {domain.GuardrailsConfig{Post: post, ResponseFailOpen: true}, false, VerdictFailOpen},
+		"a streamed answer that fails closed":  {domain.GuardrailsConfig{Post: post}, true, VerdictBlock},
+		"a stream only chunk guardrails judge": {domain.GuardrailsConfig{SlowStreamChunk: post}, true, VerdictFailOpen},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := New()
+			unjudged := &domain.GuardrailUnjudgedError{Reason: "the judge's key was refused"}
+			g := WithGuardrailMetrics(stubGuardrails{verdict: domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err: unjudged}, r)
+			bundle := &domain.Bundle{Config: domain.BundleConfig{Guardrails: test.guardrails}}
+
+			_, err := g.EvaluatePost(context.Background(), bundle, &domain.Request{}, &domain.Response{Streamed: test.isStreamed})
+			require.Error(t, err)
+
+			assert.Equal(t, 1.0, testutil.ToFloat64(r.guardrails.WithLabelValues(DirectionResponse, test.want)))
+			assert.Equal(t, 1, testutil.CollectAndCount(r.guardrails))
+		})
+	}
+	t.Run("a request that fails closed", func(t *testing.T) {
+		r := New()
+		g := WithGuardrailMetrics(stubGuardrails{err: errors.New("control plane unreachable")}, r)
+
+		_, err := g.EvaluatePre(context.Background(), &domain.Bundle{}, &domain.Request{})
+		require.Error(t, err)
+
+		assert.Equal(t, 1.0, testutil.ToFloat64(r.guardrails.WithLabelValues(DirectionRequest, VerdictBlock)))
+	})
 }
 
 // The stream-chunk direction swallows its own error on purpose, so a slow

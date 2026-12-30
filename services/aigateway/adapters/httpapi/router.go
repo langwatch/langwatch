@@ -2307,7 +2307,7 @@ func abandonedOnClientCancel(ctx context.Context, err error) error {
 // status for a client, an agent or a support conversation to infer "whose
 // problem is this" from. Doing it here, at the single write choke point, is
 // what makes it impossible for a gateway error to reach a client unattributed
-// — and keeps faultForCode as the only place the question is answered, rather
+// — and keeps faultForError as the only place the question is answered, rather
 // than asking every construction site to remember.
 //
 // An explicit fault already in meta wins: a construction site that knows
@@ -2321,7 +2321,7 @@ func withFault(e herr.E) herr.E {
 	for k, v := range e.Meta {
 		meta[k] = v
 	}
-	meta["fault"] = string(faultForCode(e.Code))
+	meta["fault"] = string(faultForError(e))
 	e.Meta = meta
 	return e
 }

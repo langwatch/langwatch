@@ -209,6 +209,13 @@ Feature: Guardrails wrap every gateway dispatch
       But an allow every guardrail granted carries no reason and no mark
 
     @unit
+    Scenario: a call refused because its guardrail gave no verdict counts as a block
+      Given a request or response guardrail that gave no verdict
+      When the key fails closed and the call is refused
+      Then `gateway_guardrail_verdicts_total` counts verdict=block, not fail_open
+      But a call the key let through counts verdict=fail_open
+
+    @unit
     Scenario: a stream chunk let through without a verdict marks the span and the log
       Given a stream whose chunk guardrail gives no verdict in time, or answers allow with a reason
       When the chunks pass through

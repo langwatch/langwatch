@@ -350,6 +350,36 @@ func TestFaultForCodeAttributesEveryCodeTheGatewayAuthors(t *testing.T) {
 		"and our own bug must still be ours")
 }
 
+// @scenario "A guardrail that says why it gave no verdict is logged with customer fault"
+func TestWriteErrorAttributesAGuardrailWithoutAVerdict(t *testing.T) {
+	tests := map[string]struct {
+		cause   error
+		fault   Fault
+		level   zapcore.Level
+		rejects int
+	}{
+		"the judge's key was refused": {
+			&domain.GuardrailUnjudgedError{Reason: "the judge's key was refused"}, FaultCustomer, zapcore.InfoLevel, 1,
+		},
+		"no reason for the caller": {&domain.GuardrailUnjudgedError{}, FaultPlatform, zapcore.ErrorLevel, 0},
+		"LangWatch not reached":    {errors.New("connection refused"), FaultPlatform, zapcore.ErrorLevel, 0},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			rec := gatewaymetrics.New()
+			w, logs := observedWriteErrorResponse(t, meteredContext(rec, "vk_guarded"),
+				herr.New(context.Background(), domain.ErrGuardrailUpstreamUnavailable, herr.M{"message": "no verdict"}, test.cause))
+
+			entry := requireSingleFailureLog(t, logs)
+			assert.Equal(t, string(test.fault), entry.ContextMap()["fault"])
+			assert.Equal(t, test.level, entry.Level)
+			assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+			assert.Contains(t, w.Body.String(), fmt.Sprintf(`"fault":%q`, test.fault))
+			assert.Equal(t, test.rejects, clientRejects(t, rec, "guardrail_upstream_unavailable", "vk_guarded"))
+		})
+	}
+}
+
 // @scenario "A provider or platform failure is not counted as a client rejection"
 func TestWriteErrorDoesNotCountProviderOrPlatformFaults(t *testing.T) {
 	cases := []struct {
