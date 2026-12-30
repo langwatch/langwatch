@@ -51709,6 +51709,8 @@ export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
 docker agent run agent.yaml --otel
 ```
 
+  Docker Agent sends its metrics to the same endpoint.
+
 </Step>
 </Steps>
 
@@ -54194,7 +54196,7 @@ arconia:
 ```
 
   <Warning>
-    This content can hold personal data and secrets. Leave the property out to keep it out of the model and tool spans. The span of an HTTP request still holds its path and query string.
+    This content can hold personal data and secrets. Leave the property out to keep it out of the model and tool spans. The span of an HTTP request still holds its path and query string, so send prompts in the request body.
   </Warning>
 </Step>
 
@@ -54203,8 +54205,8 @@ arconia:
 
 ```java
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -54215,8 +54217,8 @@ class ChatController {
     this.chatClient = builder.build();
   }
 
-  @GetMapping("/chat")
-  String chat(@RequestParam String message) {
+  @PostMapping("/chat")
+  String chat(@RequestBody String message) {
     return chatClient.prompt().user(message).call().content();
   }
 }
@@ -54229,7 +54231,13 @@ Keep the default `opentelemetry` flavor. The other flavors write names that belo
 
 ## Check it worked
 
-Start the application and open `/chat?message=Hello`. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
+Start the application and send it a message:
+
+```bash
+curl http://localhost:8080/chat -H "Content-Type: text/plain" -d "Hello"
+```
+
+Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
 
 If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`.
 
@@ -54518,7 +54526,7 @@ public class PoemResource {
 
 Start the application and open `/poem`. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the HTTP request, the `langchain4j.aiservices.PoemAiService.writeAPoem` span and the model call under it.
 
-If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`. If only some traces appear, check `quarkus.otel.traces.sampler.arg`.
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`. Check the key itself too: with the default log level, Quarkus does not report a refused key. If only some traces appear, check `quarkus.otel.traces.sampler.arg`.
 
 ## Related
 
@@ -54632,8 +54640,8 @@ otel:
 
 ```java
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -54644,8 +54652,8 @@ class ChatController {
     this.chatClient = builder.build();
   }
 
-  @GetMapping("/chat")
-  String chat(@RequestParam String message) {
+  @PostMapping("/chat")
+  String chat(@RequestBody String message) {
     return chatClient.prompt().user(message).call().content();
   }
 }
@@ -58884,7 +58892,7 @@ processor.shutdown()
 
 ## Check it worked
 
-Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `AgentExecution[weather_agent]` span with its model calls and the `ToolExecution[get_weather]` span.
+Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `AgentExecution[weather_agent]` span with its model calls and the `ToolExecution[get_weather]` span. The LangGraph runtime does not report token counts, so the model calls show none.
 
 If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the script runs in.
 

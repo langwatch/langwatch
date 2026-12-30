@@ -76,7 +76,7 @@ arconia:
 ```
 
   <Warning>
-    This content can hold personal data and secrets. Leave the property out to keep it out of the model and tool spans. The span of an HTTP request still holds its path and query string.
+    This content can hold personal data and secrets. Leave the property out to keep it out of the model and tool spans. The span of an HTTP request still holds its path and query string, so send prompts in the request body.
   </Warning>
 </Step>
 
@@ -85,8 +85,8 @@ arconia:
 
 ```java
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -97,8 +97,8 @@ class ChatController {
     this.chatClient = builder.build();
   }
 
-  @GetMapping("/chat")
-  String chat(@RequestParam String message) {
+  @PostMapping("/chat")
+  String chat(@RequestBody String message) {
     return chatClient.prompt().user(message).call().content();
   }
 }
@@ -111,7 +111,13 @@ Keep the default `opentelemetry` flavor. The other flavors write names that belo
 
 ## Check it worked
 
-Start the application and open `/chat?message=Hello`. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
+Start the application and send it a message:
+
+```bash
+curl http://localhost:8080/chat -H "Content-Type: text/plain" -d "Hello"
+```
+
+Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
 
 If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`.
 

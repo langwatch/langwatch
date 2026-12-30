@@ -116,7 +116,7 @@ public class PoemResource {
 
 Start the application and open `/poem`. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the HTTP request, the `langchain4j.aiservices.PoemAiService.writeAPoem` span and the model call under it.
 
-If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`. If only some traces appear, check `quarkus.otel.traces.sampler.arg`.
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`. Check the key itself too: with the default log level, Quarkus does not report a refused key. If only some traces appear, check `quarkus.otel.traces.sampler.arg`.
 
 ## Related
 

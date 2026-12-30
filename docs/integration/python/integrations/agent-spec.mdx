@@ -99,7 +99,7 @@ processor.shutdown()
 
 ## Check it worked
 
-Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `AgentExecution[weather_agent]` span with its model calls and the `ToolExecution[get_weather]` span.
+Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `AgentExecution[weather_agent]` span with its model calls and the `ToolExecution[get_weather]` span. The LangGraph runtime does not report token counts, so the model calls show none.
 
 If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the script runs in.
 
