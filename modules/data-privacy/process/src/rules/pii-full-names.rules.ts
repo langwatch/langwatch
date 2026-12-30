@@ -42,14 +42,17 @@ const TELUGU = /^\p{Script=Telugu}/u;
 export function fullNamesIn({
   tokens,
   isIntroduced,
+  isLabelled = () => false,
 }: {
   tokens: readonly NameToken[];
   /** Whether the words before one say that a name follows: "my name is". */
   isIntroduced: (at: number) => boolean;
+  /** Whether a form label right before one says it is a person's name: "NAME:". */
+  isLabelled?: (at: number) => boolean;
 }): NameRow[] {
   const rows: NameRow[] = [];
   for (let at = 0; at < tokens.length; at += 1) {
-    const row = rowAt({ tokens, at, isIntroduced });
+    const row = rowAt({ tokens, at, isIntroduced, isLabelled });
     if (row.last < row.first) continue;
     rows.push(row);
     at = row.last;
@@ -62,10 +65,12 @@ function rowAt({
   tokens,
   at,
   isIntroduced,
+  isLabelled,
 }: {
   tokens: readonly NameToken[];
   at: number;
   isIntroduced: (at: number) => boolean;
+  isLabelled: (at: number) => boolean;
 }): NameRow {
   const token = tokens[at];
   if (!token) return { first: at, last: -1 };
@@ -79,9 +84,13 @@ function rowAt({
     return canStart ? smallRow({ tokens, at }) : turned;
   }
   if (token.shape === "uncased") return uncasedRow({ tokens, at });
-  if (token.shape === "initial") return initialsRow({ tokens, at });
+  if (token.shape === "initial") {
+    return initialsRow({ tokens, at, isLabelled: isLabelled(at) });
+  }
   const isGiven = token.facts.given >= 2 && !PARTICLES.has(token.lower);
-  return isCapital(token) && isGiven ? givenRow({ tokens, at }) : turned;
+  return isCapital(token) && isGiven
+    ? givenRow({ tokens, at, isLabelled: isLabelled(at) })
+    : turned;
 }
 
 /** "Dr. de la Cruz", "signor Conti": the name after a title. */
@@ -129,14 +138,22 @@ function uncasedRow({ tokens, at }: { tokens: readonly NameToken[]; at: number }
 }
 
 /** "J. Smith", "R. J. Cooper", "J.-P. Martin", "J. de Vries". */
-function initialsRow({ tokens, at }: { tokens: readonly NameToken[]; at: number }): NameRow {
+function initialsRow({
+  tokens,
+  at,
+  isLabelled = false,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+  isLabelled?: boolean;
+}): NameRow {
   let next = at + 1;
   while (next - at < MOST_WORDS && isInitialAfter(tokens[next])) next += 1;
   const isAfterInitial = /^\. ?$/.test(tokens[next]?.gap ?? "");
   const isCode = isRegionCode({ tokens, at, next });
   const isLettered = next - at > 1 || !isListLetter({ tokens, at });
   const isBareToo = isOwnWord({ tokens, at }) && isLettered && !isCode;
-  const last = surnameFrom({ tokens, at: next, isBareToo });
+  const last = surnameFrom({ tokens, at: next, isBareToo, isLabelled });
   return { first: at, last: isAfterInitial ? last : -1 };
 }
 
@@ -210,7 +227,15 @@ function isInitialAfter(token: NameToken | undefined): boolean {
 }
 
 /** "Marco Bianchi", "Gian-Luca Riva", "Jan van der Berg", "John F. Miller". */
-function givenRow({ tokens, at }: { tokens: readonly NameToken[]; at: number }): NameRow {
+function givenRow({
+  tokens,
+  at,
+  isLabelled = false,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+  isLabelled?: boolean;
+}): NameRow {
   const none = { first: at, last: -1 };
   let given = at;
   while (given - at < MOST_WORDS && isMiddle({ before: tokens[given], token: tokens[given + 1] })) {
@@ -218,7 +243,7 @@ function givenRow({ tokens, at }: { tokens: readonly NameToken[]; at: number }):
   }
   // The last first name may be the surname itself: "Pablo Martin".
   for (let before = given; before >= at; before -= 1) {
-    const last = surnameAfter({ tokens, at: before });
+    const last = surnameAfter({ tokens, at: before, isLabelled });
     const left = tokens[before];
     if (!left || last < 0) continue;
     return isPlaceOfTwo({ left, right: tokens[last] }) ? none : { first: at, last };
@@ -227,13 +252,21 @@ function givenRow({ tokens, at }: { tokens: readonly NameToken[]; at: number }):
 }
 
 /** The end of the surname right after a first name or its initial; -1 for none. */
-function surnameAfter({ tokens, at }: { tokens: readonly NameToken[]; at: number }): number {
+function surnameAfter({
+  tokens,
+  at,
+  isLabelled = false,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+  isLabelled?: boolean;
+}): number {
   const [left, right] = [tokens[at], tokens[at + 1]];
   if (!left || !right) return -1;
   const beside = left.shape === "initial" ? /^\. ?$/ : /^[ -]$/;
   if (!beside.test(right.gap)) return -1;
   const isOnlyName = left.facts.ordinary < EVERYDAY && left.facts.place < 2;
-  return surnameFrom({ tokens, at: at + 1, isUnlistedToo: isOnlyName });
+  return surnameFrom({ tokens, at: at + 1, isUnlistedToo: isOnlyName, isLabelled });
 }
 
 /** A second first name or an initial after the first: "Anna Maria", "John F.". */
@@ -264,6 +297,7 @@ function isPlaceOfTwo({ left, right }: { left: NameToken; right: NameToken | und
 /** The end of a surname, listed or opened by small words; -1 for none. */
 function surnameFrom({
   isBareToo = false,
+  isLabelled = false,
   ...place
 }: {
   tokens: readonly NameToken[];
@@ -271,17 +305,25 @@ function surnameFrom({
   isUnlistedToo?: boolean;
   /** After initials or a short title, where any word no list holds as ordinary is a surname. */
   isBareToo?: boolean;
+  /** After a label for a person's name, where any capitalised word can be the surname. */
+  isLabelled?: boolean;
 }): number {
   const first = place.tokens[place.at];
   if (first && isListedSurname(first)) return longerEnd({ tokens: place.tokens, last: place.at });
-  const end = surnameEnd(place);
-  if (end >= 0 || !isBareToo || !first || !isUnlistedSurname(first)) return end;
+  const end = surnameEnd({ ...place, isLabelled });
+  if (end >= 0 || !(isBareToo || isLabelled) || !first) return end;
+  if (!isUnlistedSurname(first, isLabelled)) return end;
   return longerEnd({ tokens: place.tokens, last: place.at });
 }
 
-/** After initials or a title, a capitalised word no list holds as ordinary: "J. R. Hollister". */
-function isUnlistedSurname(token: NameToken): boolean {
-  if (!isCapital(token) || token.cue !== "" || /['’]/.test(token.word)) return false;
+/**
+ * After initials, a title or a name label, a capitalised word no list holds as ordinary:
+ * "J. R. Hollister".
+ */
+function isUnlistedSurname(token: NameToken, isLabelled = false): boolean {
+  if (!isCapital(token)) return false;
+  if (isLabelled) return true;
+  if (token.cue !== "" || /['’]/.test(token.word)) return false;
   return token.facts.ordinary === 0;
 }
 
@@ -301,6 +343,7 @@ function surnameEnd(place: {
   tokens: readonly NameToken[];
   at: number;
   isUnlistedToo?: boolean;
+  isLabelled?: boolean;
 }): number {
   const last = openedEnd(place);
   return last < 0 ? last : longerEnd({ tokens: place.tokens, last });
@@ -311,11 +354,14 @@ function openedEnd({
   tokens,
   at,
   isUnlistedToo = false,
+  isLabelled = false,
 }: {
   tokens: readonly NameToken[];
   at: number;
   /** Whether what stands before is surely a first name, so any capital word can be a surname. */
   isUnlistedToo?: boolean;
+  /** Whether a label for a person's name stands before, so any capital word can be a surname. */
+  isLabelled?: boolean;
 }): number {
   const first = tokens[at];
   if (isElided(first)) return at;
@@ -330,8 +376,20 @@ function openedEnd({
   const isOnlyInSurnames = particles.some((word) => ONLY_IN_SURNAMES.has(word));
   if (count === 1) {
     if (ARTICLES.has(first?.lower ?? "") && first?.shape === "small") return -1;
-    if (!canBeSurname({ surname, isOnlyInSurnames: isOnlyInSurnames || isUnlistedToo })) return -1;
-  } else if (!isOnlyInSurnames && !canBeSurname({ surname, isOnlyInSurnames })) return -1;
+    if (
+      !canBeSurname({
+        surname,
+        isOnlyInSurnames: isOnlyInSurnames || isUnlistedToo || isLabelled,
+      })
+    ) {
+      return -1;
+    }
+  } else if (
+    !isOnlyInSurnames &&
+    !canBeSurname({ surname, isOnlyInSurnames: isOnlyInSurnames || isLabelled })
+  ) {
+    return -1;
+  }
   return next;
 }
 
