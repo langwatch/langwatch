@@ -54114,6 +54114,107 @@ For common setup issues and troubleshooting tips, see the [Troubleshooting secti
 
 ---
 
+# FILE: ./integration/java/integrations/arconia.mdx
+
+---
+title: Arconia (Java) Integration
+sidebarTitle: Arconia
+description: Send Spring AI traces from an Arconia application to LangWatch over OpenTelemetry.
+keywords: java, arconia, spring boot, spring ai, opentelemetry, langwatch, tracing, observability
+---
+
+[Arconia](https://arconia.io) adds OpenTelemetry to Spring Boot applications. For Spring AI it records model calls, tool executions and chat client calls with the OpenTelemetry names for generative AI, and LangWatch reads those names.
+
+## Prerequisites
+
+- Java 21 or later
+- A Spring Boot 4 application that uses Spring AI 2
+- An API key for your model provider
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
+## Setup
+
+<Steps>
+<Step title="Add the dependencies">
+
+```groovy build.gradle
+dependencies {
+  implementation platform("io.arconia:arconia-bom:1.0.0")
+
+  implementation "io.arconia:arconia-opentelemetry-spring-boot-starter"
+  implementation "io.arconia:arconia-opentelemetry-ai-semantic-conventions"
+}
+```
+
+</Step>
+
+<Step title="Set the environment variable">
+
+```bash
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
+
+</Step>
+
+<Step title="Point the exporter at LangWatch">
+  Use the base endpoint. Arconia sends traces over HTTP by default and adds `/v1/traces` to it.
+
+```yaml application.yml
+arconia:
+  otel:
+    exporter:
+      otlp:
+        endpoint: https://app.langwatch.ai/api/otel
+        headers:
+          Authorization: Bearer ${LANGWATCH_API_KEY}
+    logs:
+      exporter:
+        type: none
+    metrics:
+      exporter:
+        type: none
+```
+
+  This sends traces only. Your application logs stay where they are.
+
+</Step>
+
+<Step title="Turn on message content">
+  Arconia leaves prompts, answers and tool content out of the spans by default. Add `observations` next to `otel`, under the same `arconia` key, to see them in LangWatch:
+
+```yaml application.yml
+arconia:
+  otel:
+    # the settings from the step before
+  observations:
+    conventions:
+      opentelemetry:
+        ai:
+          capture-content: span-attributes
+```
+
+  <Warning>
+    This content can hold personal data and secrets. Leave the property out to keep it out of the model and tool spans. The span of an HTTP request still holds its path and query string.
+  </Warning>
+</Step>
+</Steps>
+
+Keep the default `opentelemetry` flavor. The other flavors write names that belong to other products.
+
+## Check it worked
+
+Start the application and make a request that calls a model. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`.
+
+## Related
+
+- [Spring AI](/integration/java/integrations/spring-ai) - The same without Arconia
+- [OpenTelemetry Integration Guide](/integration/opentelemetry/guide) - The endpoint and headers for any OpenTelemetry exporter
+- [Arconia conventions for generative AI](https://docs.arconia.io/arconia/latest/observability/semantic-conventions/opentelemetry-ai/) - What Arconia records
+
+---
+
 # FILE: ./integration/java/integrations/langchain4j.mdx
 
 ---
@@ -57747,6 +57848,13 @@ LangWatch integrates with these AI frameworks
     title="Quarkus LangChain4j"
     icon="code"
     href="/integration/java/integrations/quarkus-langchain4j"
+    horizontal
+    arrow
+  />
+  <Card
+    title="Arconia (Java)"
+    icon="/images/logos/spring-boot.svg"
+    href="/integration/java/integrations/arconia"
     horizontal
     arrow
   />
