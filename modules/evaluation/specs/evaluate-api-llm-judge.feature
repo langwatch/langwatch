@@ -54,8 +54,40 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     But a judge that reads the expected output is asked through judgeStructured
 
   @unit
+  Scenario: A saved Azure address with a path reaches langevals as it is saved
+    Given an Azure address that holds a deployment, a whole call or a version
+    And a provider that answers 404 "Resource not found" to the v1 route put behind it
+    When a judge on that provider runs
+    Then langevals is given the address unchanged and the route is never called
+
+  @unit
+  Scenario: A check whose Azure key is missing or refused fails and asks no other model
+    Given a check on an Azure model whose provider has no key, or one that Azure refuses
+    When it runs on langevals
+    Then the run is an error, and no other key and no other provider is used
+
+  @unit
+  Scenario: A check saved without a model asks the project's own Azure model on langevals
+    Given a project with release_online_evaluations_editor off whose own model is on Azure
+    When an online LLM judge or a RAGAS check saved without a model runs
+    Then langevals is asked with the project's model filled in
+
+  @unit
+  Scenario: A saved judge sends langevals the same request after the upgrade moved it
+    Given an LLM judge on Azure that evaluator:move-to-engines and monitor:move-to-queries moved
+    When it runs with release_online_evaluations_editor off
+    Then langevals gets the prompt, settings and fields it got before the move
+    And a retired check saved as a judge goes there too, unless langevals cannot fill its prompt
+
+  @unit
+  Scenario: A retired check whose Azure model is turned off runs on the project's own model
+    Given a retired check saved with a model of an Azure provider that is turned off
+    When it runs as an evaluation or a guardrail
+    Then its judge is asked on the project's own model and langevals is not called
+
+  @unit
   Scenario: A check langevals cannot answer the same way is judged in the app
-    When a judge runs on Vertex or OpenAI
+    When a judge runs on Vertex or OpenAI, or on a decision model of Azure
     Or a judge runs on Azure with the editor on
     Or a judge on Azure has several messages, examples, files, conditions or a setting langevals does not know
     Then it is asked through judgeStructured and langevals is never called

@@ -40,7 +40,6 @@ import {
   type JudgeTraceMedia,
   judgeTraceMediaOf,
 } from "../../../rules/evaluation-judge-media-scan.rules.ts";
-import { namesOnlyLangevalsFields } from "../../../rules/evaluation-langevals-azure.rules.ts";
 import {
   HIDDEN_CONTENT_SKIP_DETAILS,
   INTERNAL_PROTECTIONS,
@@ -443,13 +442,11 @@ export class EvaluationExecutionService {
 
   /** Langevals answers a check on Azure, or the judge a retired check became there (ADR-292). */
   private async runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const isOnLangevals = async ({ monitor, ...asked }: RunEvaluationParams) =>
-      this.deps.llmJudge?.isLangevalsAzure({ ...asked, engine: monitor?.engine });
-    if (await isOnLangevals(run)) return this.langevalsRun.runAsSaved(run);
+    const [sent] = await this.modelJudges.langevalsRunsOf(run);
+    if (sent) return this.langevalsRun.runAsSaved(sent);
     const runEvaluator = async (asked: RunEvaluationParams) => {
-      const isRewritten = asked !== run && namesOnlyLangevalsFields(asked.settings);
-      if (isRewritten && (await isOnLangevals(asked))) return this.langevalsRun.runAsSaved(asked);
-      return this.runEvaluator(asked);
+      const [rewritten] = asked === run ? [] : await this.modelJudges.langevalsRunsOf(asked);
+      return rewritten ? this.langevalsRun.runAsSaved(rewritten) : this.runEvaluator(asked);
     };
     return this.modelJudges.answer({ run, runEvaluator });
   }

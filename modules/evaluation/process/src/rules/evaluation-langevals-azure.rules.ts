@@ -11,6 +11,7 @@ import {
   pickJudgeOptions,
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
 import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 import { findLlmJudgeMessages } from "./evaluation-llm-judge.rules.ts";
@@ -38,8 +39,9 @@ const ASKING_TYPES: ReadonlySet<string> = new Set([
   "langevals/query_resolution",
   "langevals/sentiment",
 ]);
-/** The fields an LLM judge of langevals reads. */
-const JUDGE_FIELDS: ReadonlySet<string> = new Set(["input", "output", "contexts"]);
+
+/** The fields a judge fills in its prompt and langevals does not read. */
+const UNREAD_FIELDS: ReadonlySet<string> = new Set(["conversation", "expected_output"]);
 
 /** Whether the settings hold one prompt: a single message that repeats it adds nothing. */
 function isPromptOnly(settings: Settings): boolean {
@@ -53,21 +55,22 @@ function isPlainJudge({ settings, engine, traceMedia = {} }: LangevalsAzureCheck
   const { input, output } = traceMedia;
   if ([input, output].some((side) => side?.files.length)) return false;
   const saved = settings ?? {};
-  return isPromptOnly(saved) && !judgeTextOf(saved).includes("{%");
+  const prompt = judgeTextOf(saved);
+  const named = promptVariablesOf(prompt);
+  if (named.some((name) => UNREAD_FIELDS.has(name))) return false;
+  return isPromptOnly(saved) && !prompt.includes("{%");
 }
 
 /** Whether the check's model is on Azure and langevals can answer it as it did before. */
 export function isLangevalsAzureCheck(check: LangevalsAzureCheck): boolean {
   const { evaluatorType, settings } = check;
-  if (typeof settings?.model !== "string" || !settings.model.startsWith("azure/")) return false;
+  const model = settings?.model;
+  if (!settings || typeof model !== "string" || !model.startsWith("azure/")) return false;
+  // langevals has no call for a decision model.
+  if (isDecisionModelId(model)) return false;
   if (Object.keys(pickJudgeOptions(settings)).length > 0) return false;
   if (isLlmJudgeEvaluator(evaluatorType)) return isPlainJudge(check);
   return evaluatorType.startsWith("ragas/") || ASKING_TYPES.has(evaluatorType);
-}
-
-/** Whether the prompt reads nothing langevals does not send its judge beside the prompt. */
-export function namesOnlyLangevalsFields(settings: Settings | undefined): boolean {
-  return promptVariablesOf(judgeTextOf(settings ?? {})).every((name) => JUDGE_FIELDS.has(name));
 }
 
 /** The settings langevals is sent: it knows no messages, and only its own comparison prompt. */

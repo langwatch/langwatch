@@ -2,13 +2,21 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
+import {
+  type EvaluatorApi,
+  type EvaluatorEngine,
+  readRetiredEvaluator,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { EvaluatorConfigError, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
@@ -35,18 +43,43 @@ const GATEWAY = {
 };
 const PASS_FAIL: EvaluatorEngine = { kind: "llm_judge", resultType: "pass_fail" };
 
-type Setup = { isEditorOn?: boolean; hasLangevals?: boolean; env?: Record<string, string> };
+type Setup = {
+  isEditorOn?: boolean;
+  hasLangevals?: boolean;
+  env?: Record<string, string>;
+  /** What langevals answers. */
+  answer?: () => Promise<SingleEvaluationResult>;
+  /** What the judge in the app does with the project's address, before it fails. */
+  callInApp?: () => Promise<unknown>;
+  projectModel?: string;
+  /** Whether the project's Azure provider is on. */
+  isAzureOn?: boolean;
+};
 
-function setup({ isEditorOn = false, hasLangevals = true, env = GATEWAY.env }: Setup = {}) {
+const PASSED: SingleEvaluationResult = { status: "processed", passed: true, details: "langevals" };
+
+function setup({
+  isEditorOn = false,
+  hasLangevals = true,
+  env = GATEWAY.env,
+  answer = async () => PASSED,
+  callInApp = async () => undefined,
+  projectModel = MODEL,
+  isAzureOn = true,
+}: Setup = {}) {
   const langevals: LangevalsEvaluateParams[] = [];
   const asked: (string | undefined)[] = [];
   const compared: string[] = [];
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const models = createApiFixture<ModelProviderApi>({
-    assertEvaluatorModelEnabled: async () => {},
+    assertEvaluatorModelEnabled: async ({ model }) => {
+      if (isAzureOn || !model.startsWith("azure/")) return;
+      throw new EvaluatorConfigError("Provider azure is not enabled");
+    },
     judgeStructured: async ({ model }) => {
       asked.push(model);
+      await callInApp();
       throw new Error("judged in the app");
     },
   });
@@ -63,7 +96,7 @@ function setup({ isEditorOn = false, hasLangevals = true, env = GATEWAY.env }: S
     decisionModels: createApiFixture<ModelProviderApi>({
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
     }),
-    projectModels: { findModelToCall: async () => MODEL },
+    projectModels: { findModelToCall: async () => projectModel },
     isSaas: true,
     modelEnvResolver,
     llmJudge,
@@ -83,7 +116,7 @@ function setup({ isEditorOn = false, hasLangevals = true, env = GATEWAY.env }: S
     langevalsClient: {
       evaluate: async (params) => {
         langevals.push(params);
-        return { status: "processed", passed: true, details: "langevals" };
+        return answer();
       },
     },
     evaluators,
@@ -116,7 +149,22 @@ function setup({ isEditorOn = false, hasLangevals = true, env = GATEWAY.env }: S
   };
 }
 
-const monitor = (engine: EvaluatorEngine) => ({
+/** Azure as it answers a v1 route put behind an address that already holds a path. */
+async function fakeAzure() {
+  const paths: string[] = [];
+  const server = createServer((request, response) => {
+    paths.push(request.url ?? "");
+    const isUnknown = request.url?.endsWith("/openai/v1/chat/completions");
+    const body = isUnknown ? { error: { code: "404", message: "Resource not found" } } : {};
+    response.writeHead(isUnknown ? 404 : 200, { "content-type": "application/json" });
+    response.end(JSON.stringify(body));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void server.close());
+  return { paths, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+const monitor = (engine: EvaluatorEngine | null) => ({
   id: "monitor-1",
   isGuardrail: false,
   isThreadLevel: false,
@@ -181,9 +229,131 @@ describe("a check whose model is on Azure", () => {
       expect(asked).toEqual([]);
     });
 
+    /** @scenario "A saved Azure address with a path reaches langevals as it is saved" */
+    it.each(["/openai/deployments/judge", "/openai/deployments/judge/chat/completions", "/v1"])(
+      "keeps %s, which answers 404 to the route the app puts behind it",
+      async (path) => {
+        const azure = await fakeAzure();
+        const base = `${azure.origin}${path}`;
+        const statuses: number[] = [];
+        const callInApp = async () => {
+          const { status } = await fetch(`${base}/openai/v1/chat/completions`);
+          statuses.push(status);
+        };
+        const env = { X_LITELLM_model: MODEL, X_LITELLM_api_base: base };
+        const inApp = setup({ env, callInApp, hasLangevals: false });
+        const { run, langevals, asked } = setup({ env, callInApp });
+
+        await inApp.run().catch(() => undefined);
+        expect(statuses).toEqual([404]);
+        expect(azure.paths).toEqual([`${path}/openai/v1/chat/completions`]);
+
+        await expect(run()).resolves.toEqual(PASSED);
+        expect(langevals.map((sent) => sent.env.X_LITELLM_api_base)).toEqual([base]);
+        expect(asked).toEqual([]);
+        expect(azure.paths).toHaveLength(1);
+      },
+    );
+
+    /** @scenario "A check whose Azure key is missing or refused fails and asks no other model" */
+    it.each([
+      { key: "a refused key", details: "AuthenticationError: 401 Access denied" },
+      { key: "no key", details: "RequestEndpointWithoutKeyError" },
+    ])("reports the failure of $key and asks nothing else", async ({ details }) => {
+      const failed: SingleEvaluationResult = {
+        status: "error",
+        error_type: "EvaluatorError",
+        details,
+        traceback: [],
+      };
+      const { run, langevals, asked, compared } = setup({ answer: async () => failed });
+
+      await expect(run()).resolves.toEqual(failed);
+
+      expect(langevals).toHaveLength(1);
+      expect([...asked, ...compared]).toEqual([]);
+    });
+
+    /** @scenario "A check saved without a model asks the project's own Azure model on langevals" */
+    it.each([
+      { evaluatorType: "langevals/llm_boolean", online: { monitor: monitor(PASS_FAIL) } },
+      { evaluatorType: "langevals/llm_boolean", online: { monitor: monitor(null) } },
+      { evaluatorType: "ragas/faithfulness", online: { monitor: monitor(null) } },
+      { evaluatorType: "ragas/faithfulness", online: {} },
+    ])("fills the project's model in for $evaluatorType", async ({ evaluatorType, online }) => {
+      const { run, langevals, asked } = setup();
+
+      await run({ evaluatorType, settings: { max_tokens: 8192 }, ...online });
+
+      expect(langevals.map((sent) => sent.settings)).toEqual([{ max_tokens: 8192, model: MODEL }]);
+      expect(langevals[0]).toMatchObject({ evaluatorType, env: GATEWAY.env });
+      expect(asked).toEqual([]);
+    });
+
+    /** @scenario "A retired check whose Azure model is turned off runs on the project's own model" */
+    it.each([
+      { as: "an evaluation", isGuardrail: false },
+      { as: "a guardrail", isGuardrail: true },
+    ])("never sends it to langevals as $as", async ({ isGuardrail }) => {
+      const projectModel = "openai/gpt-6-luna";
+      const { run, langevals, asked, retired } = setup({ isAzureOn: false, projectModel });
+      const check = { evaluatorType: "langevals/off_topic", settings: { model: MODEL } };
+
+      await run({ ...check, isGuardrail }).catch(() => undefined);
+
+      expect(langevals).toEqual([]);
+      expect(asked).toEqual([projectModel]);
+      const [judge] = await retired.judgesOf({ projectId: "project-1", ...check });
+      expect(judge?.settings.model).toBe(projectModel);
+    });
+
+    /** @scenario "A saved judge sends langevals the same request after the upgrade moved it" */
+    it.each([
+      ["langevals/llm_boolean", PASS_FAIL],
+      ["langevals/llm_score", { kind: "llm_judge", resultType: "score" }],
+      ["langevals/llm_category", { kind: "llm_judge", resultType: "category" }],
+    ] as const)("asks the same of %s with and without a stored engine", async (type, engine) => {
+      const { run, langevals } = setup();
+      const saved = { evaluatorType: type, settings: { model: MODEL, prompt: PROMPT } };
+
+      await run({ ...saved, monitor: monitor(null) });
+      await run({ ...saved, monitor: monitor(engine) });
+
+      expect(langevals).toHaveLength(2);
+      expect(langevals[1]).toEqual(langevals[0]);
+    });
+
+    /** @scenario "A saved judge sends langevals the same request after the upgrade moved it" */
+    it.each([
+      { evaluatorType: "lingua/language_detection", isSent: true },
+      { evaluatorType: "langevals/off_topic", isSent: true },
+      { evaluatorType: "langevals/competitor_llm", isSent: false },
+      { evaluatorType: "langevals/query_resolution", isSent: false },
+      { evaluatorType: "langevals/sentiment", isSent: true },
+      { evaluatorType: "langevals/similarity", isSent: true },
+      { evaluatorType: "langevals/llm_answer_match", isSent: false },
+      { evaluatorType: "langevals/competitor_llm_function_call", isSent: false },
+      { evaluatorType: "azure/content_safety", isSent: false },
+      { evaluatorType: "azure/jailbreak", isSent: true },
+      { evaluatorType: "azure/prompt_injection", isSent: false },
+      { evaluatorType: "openai/moderation", isSent: false },
+      { evaluatorType: "ragas/bleu_score", isSent: false },
+      { evaluatorType: "ragas/rouge_score", isSent: false },
+    ])("moved from $evaluatorType, goes to langevals: $isSent", async (moved) => {
+      const reading = readRetiredEvaluator({ evaluatorType: moved.evaluatorType, settings: {} });
+      if (reading.kind !== "retired") throw new Error("expected a retired check");
+      const { engine, ...judge } = reading.judgeOn({ model: MODEL, kind: "llm_judge" });
+      const { run, langevals, asked } = setup();
+
+      await run({ ...judge, monitor: monitor(engine) }).catch(() => undefined);
+
+      expect(langevals.map((sent) => sent.settings)).toEqual(moved.isSent ? [judge.settings] : []);
+      expect(asked).toEqual(moved.isSent ? [] : [MODEL]);
+    });
+
     it("sends a prompt that names another field as it is written", async () => {
       const { run, langevals } = setup();
-      const settings = { model: MODEL, prompt: "Compare with {{expected_output}}" };
+      const settings = { model: MODEL, prompt: "Follow {{policy}}" };
 
       await run({ settings });
 
@@ -304,8 +474,16 @@ describe("a check whose model is on Azure", () => {
     type Own = { name: string; input: Partial<RunInput>; isEditorOn?: boolean };
     const own: Own[] = [
       { name: "Vertex", input: { settings: { model: "vertex_ai/gemini-3", prompt: PROMPT } } },
+      ...["azure/decisions:gpt-6-luna", "azure/decisions:microsoft-decision-1"].map((model) => ({
+        name: model,
+        input: { settings: { model, prompt: PROMPT } },
+      })),
       { name: "OpenAI", input: { settings: { model: "openai/gpt-6-luna", prompt: PROMPT } } },
       { name: "the editor on", input: {}, isEditorOn: true },
+      ...["conversation", "expected_output"].map((field) => ({
+        name: `{{${field}}} in its prompt`,
+        input: { settings: { model: MODEL, prompt: `Read {{${field}}}` } },
+      })),
       {
         name: "several messages",
         input: {

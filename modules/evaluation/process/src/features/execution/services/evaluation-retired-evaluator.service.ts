@@ -5,6 +5,9 @@
  */
 import { AZURE_SAFETY_NOT_CONFIGURED_MESSAGE } from "@langwatch/evaluation-contract";
 import {
+  type EvaluatorEngine,
+  isLlmJudgeEvaluator,
+  isRetiredEvaluatorType,
   promptVariablesOf,
   type RagasJudge,
   ragasJudgesOf,
@@ -25,6 +28,7 @@ import {
 } from "@langwatch/model-provider-contract";
 
 import { OPENAI_MODERATION_NOT_SET_UP } from "../../../rules/evaluation-guardrail.rules.ts";
+import type { LangevalsAzureCheck } from "../../../rules/evaluation-langevals-azure.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
@@ -53,6 +57,14 @@ export type EvaluationRetiredEvaluatorDeps = Readonly<{
    */
   isSaas: boolean;
 }>;
+
+/** What says whether langevals answers a check, on which model. */
+type LangevalsRunCheck = Omit<LangevalsAzureCheck, "engine"> &
+  Readonly<{
+    projectId: string;
+    settings?: Record<string, unknown> | null | undefined;
+    monitor?: Readonly<{ engine?: EvaluatorEngine | null | undefined }> | undefined;
+  }>;
 
 /** The judge of a run; without a model it names none, and its reading is the error saying so. */
 type RetiredRunJudge = RetiredEvaluatorJudge & Readonly<{ hasModel: boolean }>;
@@ -145,13 +157,38 @@ export class EvaluationRetiredEvaluatorService {
     return evaluator.envVars.every((name) => Boolean(env[name]));
   }
 
+  /**
+   * The check as langevals answers it on Azure (ADR-292): one, or none. A retired check whose saved
+   * model the project cannot call is none, as its judge runs on the project's own.
+   */
+  async langevalsRunsOf<Check extends LangevalsRunCheck>(check: Check): Promise<Check[]> {
+    const { llmJudge } = this.deps;
+    const named = await this.#onProjectModel(check);
+    const { projectId, evaluatorType, settings, monitor } = named;
+    const isAzure = await llmJudge?.isLangevalsAzure({ ...named, engine: monitor?.engine });
+    if (!isAzure) return [];
+    if (!isRetiredEvaluatorType(evaluatorType)) return [named];
+    return (await this.#canCall({ projectId, model: String(settings?.model) })) ? [named] : [];
+  }
+
+  /** An online LLM judge or a RAGAS check saved without a model, on the model its judge asks. */
+  async #onProjectModel<Check extends LangevalsRunCheck>(check: Check): Promise<Check> {
+    const { projectId, evaluatorType, settings, monitor } = check;
+    const isOnlineJudge = monitor !== undefined && isLlmJudgeEvaluator(evaluatorType);
+    const asksProject = isOnlineJudge || ragasJudgesOf({ evaluatorType, settings }).length > 0;
+    if (settings?.model || !asksProject) return check;
+    const featureKey = PROJECT_JUDGE_FEATURE_KEY;
+    const model = await this.deps.projectModels.findModelToCall({ projectId, featureKey });
+    return model ? { ...check, settings: { ...settings, model } } : check;
+  }
+
   /** The judge a run is answered by; none for one that still answers itself, as on Azure. */
   async judgesOf(input: {
     projectId: string;
     evaluatorType: string;
     settings: Record<string, unknown> | null | undefined;
   }): Promise<(RetiredRunJudge | RagasJudge)[]> {
-    if (await this.deps.llmJudge?.isLangevalsAzure(input)) return [];
+    if ((await this.langevalsRunsOf(input)).length > 0) return [];
     const asked = ragasJudgesOf(input);
     return asked.length > 0 ? asked : this.retiredJudgesOf(input);
   }
