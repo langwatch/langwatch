@@ -2187,6 +2187,7 @@ dependencies = [
     { name = "presidio-analyzer" },
     { name = "presidio-anonymizer" },
     { name = "spacy" },
+    { name = "thinc" },
 ]
 
 [package.dev-dependencies]
@@ -2205,6 +2206,7 @@ requires-dist = [
     { name = "presidio-analyzer", specifier = ">=2.2.355" },
     { name = "presidio-anonymizer", specifier = ">=2.2.355" },
     { name = "spacy", specifier = ">=3.7.5,<3.9" },
+    { name = "thinc", specifier = ">=8.2.5" },
 ]
 
 [package.metadata.requires-dev]
