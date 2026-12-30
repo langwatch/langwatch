@@ -48,7 +48,7 @@ export class NlpLambdaPlacementService {
     if (placed.problem) {
       this.options.logger?.error(
         { projectId, problem: placed.problem },
-        "the project's private endpoint function cannot be named; it runs on the shared function",
+        "the project cannot run on its private endpoint function; it runs on the shared function",
       );
     }
 

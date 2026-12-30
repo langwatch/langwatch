@@ -7,12 +7,15 @@
 import type { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 import { CreateLogGroupCommand, PutRetentionPolicyCommand } from "@aws-sdk/client-cloudwatch-logs";
 import {
-  type LambdaClient,
   CreateFunctionCommand,
+  DeleteFunctionConcurrencyCommand,
   GetFunctionCommand,
+  GetFunctionConcurrencyCommand,
+  PutFunctionConcurrencyCommand,
   TagResourceCommand,
   UpdateFunctionCodeCommand,
   UpdateFunctionConfigurationCommand,
+  type LambdaClient,
   type FunctionConfiguration,
 } from "@aws-sdk/client-lambda";
 import type { Logger } from "@langwatch/observability";
@@ -69,6 +72,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     };
     const { functionName } = placement;
     const existing = await this.tryReadConfiguration(functionName);
+    if (existing) await this.carryStop({ functionName, projectId: input.projectId });
     const synced = existing
       ? await this.sync({ functionName, existing, projectId: input.projectId, placement })
       : {
@@ -148,9 +152,41 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       return raced;
     }
 
+    await this.carryStop({ functionName, projectId: input.projectId });
     await this.ensureLogGroup(functionName);
 
     return created;
+  }
+
+  /** A function beside a stopped plain one is stopped too (ADR-209); safe to repeat. */
+  private async carryStop(input: { functionName: string; projectId: string }): Promise<void> {
+    const plain = nlpLambdaFunctionName({ projectId: input.projectId });
+    if (input.functionName === plain) return;
+    if (!(await this.stopped(plain))) return;
+    await this.options.lambda.send(
+      new PutFunctionConcurrencyCommand({
+        FunctionName: input.functionName,
+        ReservedConcurrentExecutions: 0,
+      }),
+    );
+    // A resume that ran between the read and the write cleared the plain one: undo the write.
+    if (!(await this.stopped(plain))) {
+      await this.options.lambda.send(
+        new DeleteFunctionConcurrencyCommand({ FunctionName: input.functionName }),
+      );
+    }
+  }
+
+  private async stopped(functionName: string): Promise<boolean> {
+    try {
+      const answer = await this.options.lambda.send(
+        new GetFunctionConcurrencyCommand({ FunctionName: functionName }),
+      );
+      return answer.ReservedConcurrentExecutions === 0;
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
   }
 
   /** Failing to file the log group must not fail the function that was created. */
@@ -198,16 +234,10 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     unprotected?: boolean;
   }> {
     const { config } = this.options;
-    const details = await this.options.lambda.send(
-      new GetFunctionCommand({ FunctionName: input.functionName }),
-    );
+    const read = () =>
+      this.options.lambda.send(new GetFunctionCommand({ FunctionName: input.functionName }));
+    let details = await read();
     let current = input.existing;
-    const recorded = recordedImageOrder(details.Tags);
-    const left = {
-      current,
-      imageUri: details.Code?.ImageUri ?? config.imageUri,
-      imageOrder: recorded.kind === "recorded" ? recorded.order : void 0,
-    };
 
     // Before the rollout checks: the network follows from the name, whatever release owns it.
     const network = await this.placeNetwork({
@@ -216,7 +246,20 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       deployed: details.Configuration ?? input.existing,
       securityGroupIds: input.placement.securityGroupIds,
     });
-    if (network !== "level") return { current, ...this.ownImage(), unprotected: true };
+    if (network === "lacking") return { current, ...this.ownImage(), unprotected: true };
+    if (network === "moved") {
+      // The rollout checks below read the function as it is after the move.
+      await this.pollUntilReady(input.functionName);
+      details = await read();
+      current = details.Configuration ?? current;
+    }
+
+    const recorded = recordedImageOrder(details.Tags);
+    const left = {
+      current,
+      imageUri: details.Code?.ImageUri ?? config.imageUri,
+      imageOrder: recorded.kind === "recorded" ? recorded.order : void 0,
+    };
 
     const standing = studioLambdaRolloutStanding({
       ours: config.imageOrder,
@@ -302,11 +345,11 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     securityGroupIds: readonly string[];
   }): Promise<"level" | "moved" | "lacking"> {
     const { subnetIds } = this.options.config;
-    const deployedGroups = input.deployed.VpcConfig?.SecurityGroupIds ?? [];
-    const deployedSubnets = input.deployed.VpcConfig?.SubnetIds ?? [];
-    if (sameSet(deployedGroups, input.securityGroupIds) && sameSet(deployedSubnets, subnetIds)) {
-      return "level";
-    }
+    const placed = (configuration: FunctionConfiguration | null | undefined) =>
+      sameSet(configuration?.VpcConfig?.SecurityGroupIds ?? [], input.securityGroupIds) &&
+      sameSet(configuration?.VpcConfig?.SubnetIds ?? [], subnetIds);
+    let deployedGroups = input.deployed.VpcConfig?.SecurityGroupIds ?? [];
+    if (placed(input.deployed)) return "level";
 
     try {
       await this.options.lambda.send(
@@ -319,6 +362,13 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
 
       return "moved";
     } catch (error) {
+      // Another pod's update landed or is landing: judge the network it leaves, not the old read.
+      if (isUpdateInProgress(error) || nameOf(error) === "PreconditionFailedException") {
+        await this.pollUntilReady(input.functionName);
+        const now = await this.tryReadConfiguration(input.functionName);
+        if (placed(now)) return "moved";
+        deployedGroups = now?.VpcConfig?.SecurityGroupIds ?? deployedGroups;
+      }
       const carriesOther = deployedGroups.some((group) => !input.securityGroupIds.includes(group));
       if (carriesOther) {
         throw new Error(

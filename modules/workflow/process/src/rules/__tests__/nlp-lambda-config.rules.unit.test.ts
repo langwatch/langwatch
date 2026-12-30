@@ -312,7 +312,7 @@ describe("studioLambdaConfigFingerprint with organization networks", () => {
     const named = (securityGroupIds: string[]) =>
       studioLambdaConfigFingerprint(config, new Map([["0123456789", { securityGroupIds }]]));
 
-    expect(named(["sg-0aaaa0001"])).not.toBe(studioLambdaConfigFingerprint(config));
-    expect(named(["sg-0aaaa0001"])).not.toBe(named(["sg-0bbbb0001"]));
+    expect(named(["sg-0aaa0001"])).not.toBe(studioLambdaConfigFingerprint(config));
+    expect(named(["sg-0aaa0001"])).not.toBe(named(["sg-0bbb0001"]));
   });
 });

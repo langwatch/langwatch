@@ -113,7 +113,7 @@ describe("the NLP Lambda fleet secret, once the composition root resolves it", (
 
   describe("given a fleet names its organization networks", () => {
     it("carries the map as written for the workflow process to read entry by entry", () => {
-      const networks = { org_acme: ["sg-0ac0e0001"] };
+      const networks = { org_acme: ["sg-0ac0e001"] };
 
       expect(
         parseFleet({ ...fleetPlacement, ...staticKeys, organization_security_group_ids: networks }),

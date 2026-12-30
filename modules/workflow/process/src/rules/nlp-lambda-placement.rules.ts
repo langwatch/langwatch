@@ -17,7 +17,11 @@ const ORGANIZATION_SUFFIX_HEX_LENGTH = 10;
 
 const PRIVATE_ENDPOINT_NAME_MARK = "-pe";
 
-const securityGroupIdSchema = z.string().regex(/^sg-[0-9a-f]{8,17}$/);
+/** AWS gives a security group 8 or 17 hex characters, never another length. */
+const securityGroupIdSchema = z.string().regex(/^sg-(?:[0-9a-f]{8}|[0-9a-f]{17})$/);
+
+/** Lambda takes at most five security groups on a function (VpcConfig.SecurityGroupIds). */
+const LAMBDA_SECURITY_GROUP_MAX = 5;
 const organizationNetworkSchema = z.array(securityGroupIdSchema).min(1);
 
 /** One named organization's network, filed under its name suffix. */
@@ -98,7 +102,10 @@ export function placeNlpLambda(input: {
   scope: PrivateEndpointScope;
   networks: OrganizationNetworks;
   sharedSecurityGroupIds: readonly string[];
-}): { placement: NlpLambdaPlacement; problem?: "function_name_too_long" } {
+}): {
+  placement: NlpLambdaPlacement;
+  problem?: "function_name_too_long" | "too_many_security_groups";
+} {
   const shared: NlpLambdaPlacement = {
     functionName: nlpLambdaFunctionName({ projectId: input.projectId }),
     securityGroupIds: input.sharedSecurityGroupIds,
@@ -114,12 +121,14 @@ export function placeNlpLambda(input: {
     return { placement: shared, problem: "function_name_too_long" };
   }
 
-  return {
-    placement: {
-      functionName,
-      securityGroupIds: [...input.sharedSecurityGroupIds, ...network.securityGroupIds],
-    },
-  };
+  const securityGroupIds = [
+    ...new Set([...input.sharedSecurityGroupIds, ...network.securityGroupIds]),
+  ];
+  if (securityGroupIds.length > LAMBDA_SECURITY_GROUP_MAX) {
+    return { placement: shared, problem: "too_many_security_groups" };
+  }
+
+  return { placement: { functionName, securityGroupIds } };
 }
 
 /** Every function a project may run on: the plain one and one per named organization. */

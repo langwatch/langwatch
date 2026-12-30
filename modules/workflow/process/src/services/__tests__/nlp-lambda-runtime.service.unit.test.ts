@@ -3,7 +3,8 @@
  * @see specs/nlp-go/studio-lambda-cache.feature
  */
 import { GetFunctionCommand, UpdateFunctionConfigurationCommand } from "@aws-sdk/client-lambda";
-import type { PrivateEndpointScope } from "@langwatch/model-provider-contract";
+import type { PrivateEndpointScope, ModelProviderApi } from "@langwatch/model-provider-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import type { NlpLambdaArnCache } from "../../app/workflow.app.ts";
@@ -73,7 +74,9 @@ const SHARED_PLACEMENT = { functionName: `langwatch_nlp-${PROJECT}`, securityGro
 /** Every project on the plain shared function, as a deployment naming no organization. */
 function sharedPlacements(): NlpLambdaPlacementService {
   return NlpLambdaPlacementService.create({
-    modelProviders: { privateEndpointScopeForProject: () => Promise.resolve({ kind: "unbound" }) },
+    modelProviders: createApiFixture<ModelProviderApi>({
+      privateEndpointScopeForProject: () => Promise.resolve({ kind: "unbound" }),
+    }),
     networks: new Map(),
     sharedSecurityGroupIds: ["sg-1"],
   });
@@ -544,8 +547,10 @@ describe("given a project that moves between organizations", () => {
       current: { kind: "bound", organizationId: "org_acme" },
     };
     const placements = NlpLambdaPlacementService.create({
-      modelProviders: { privateEndpointScopeForProject: () => Promise.resolve(scope.current) },
-      networks: readOrganizationNetworks({ org_acme: ["sg-0ac0e0001"] }).networks,
+      modelProviders: createApiFixture<ModelProviderApi>({
+        privateEndpointScopeForProject: () => Promise.resolve(scope.current),
+      }),
+      networks: readOrganizationNetworks({ org_acme: ["sg-0ac0e001"] }).networks,
       sharedSecurityGroupIds: ["sg-shared"],
     });
     const peName = `langwatch_nlp-${PROJECT}-pe${organizationNameSuffix("org_acme")}`;
@@ -570,7 +575,7 @@ describe("given a project that moves between organizations", () => {
       `arn:aws:lambda:eu-central-1:1:function:langwatch_nlp-${PROJECT}`,
     );
     expect(resolve.mock.calls.map(([input]) => input.placement)).toEqual([
-      { functionName: peName, securityGroupIds: ["sg-shared", "sg-0ac0e0001"] },
+      { functionName: peName, securityGroupIds: ["sg-shared", "sg-0ac0e001"] },
       { functionName: `langwatch_nlp-${PROJECT}`, securityGroupIds: ["sg-shared"] },
     ]);
     expect([...cache.entries.keys()].toSorted()).toEqual(
@@ -586,10 +591,10 @@ describe("given a project whose private endpoint scope cannot be read", () => {
   /** @scenario "A run whose private endpoint scope cannot be read fails" */
   it("fails the run and creates or moves no function", async () => {
     const placements = NlpLambdaPlacementService.create({
-      modelProviders: {
+      modelProviders: createApiFixture<ModelProviderApi>({
         privateEndpointScopeForProject: () => Promise.reject(new Error("scope read failed")),
-      },
-      networks: readOrganizationNetworks({ org_acme: ["sg-0ac0e0001"] }).networks,
+      }),
+      networks: readOrganizationNetworks({ org_acme: ["sg-0ac0e001"] }).networks,
       sharedSecurityGroupIds: ["sg-shared"],
     });
     const resolve = vi.fn();

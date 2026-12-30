@@ -17,15 +17,15 @@ Feature: A project's function joins its organization's private endpoint network
 
   @unit
   Scenario: A project in an organization with a bound private endpoint runs on its organization's function
-    Given organization "org_acme" is named with "sg-0ac0e0001"
+    Given organization "org_acme" is named with "sg-0ac0e001"
     And "org_acme" has a bound private endpoint
     When the network for project "project_a" of "org_acme" is placed
     Then the function is "langwatch_nlp-project_a-pe" followed by the organization's suffix
-    And its network is "sg-shared" and "sg-0ac0e0001"
+    And its network is "sg-shared" and "sg-0ac0e001"
 
   @unit
   Scenario: A project without a bound private endpoint keeps the shared function
-    Given organization "org_acme" is named with "sg-0ac0e0001"
+    Given organization "org_acme" is named with "sg-0ac0e001"
     And "org_acme" has no bound private endpoint
     When the network for project "project_a" of "org_acme" is placed
     Then the function is "langwatch_nlp-project_a"
@@ -46,7 +46,7 @@ Feature: A project's function joins its organization's private endpoint network
 
   @unit
   Scenario: A malformed entry is dropped and the rest of the map is kept
-    Given the map names "org_acme" with "sg-0ac0e0001" and "org_bad" with "not-a-group"
+    Given the map names "org_acme" with "sg-0ac0e001" and "org_bad" with "not-a-group"
     When the fleet configuration is read
     Then the fleet is configured
     And "org_bad" gets the shared network only, with an error logged
@@ -105,3 +105,43 @@ Feature: A project's function joins its organization's private endpoint network
     When the project starts a run
     Then the run fails
     And no function is created or moved for it
+
+  @unit
+  Scenario: A private endpoint function of a stopped project is stopped too
+    Given the project's plain function is reserved at 0
+    When its organization's function is created or resolved
+    Then the new function is reserved at 0 too
+
+  @unit
+  Scenario: A moved function gets its image in the same run
+    Given a function in another network on an older image
+    When the project's function is resolved
+    Then its network is moved first
+    And its image is moved after the network update has landed
+
+  @unit
+  Scenario: Another pod's network move is accepted once it has landed
+    Given another pod is moving the function to the placement's network
+    When this pod's own move is refused as a conflict
+    Then it waits, reads the function again and answers once the network matches
+    And it still refuses when the function keeps a network its name does not give it
+
+  @unit
+  Scenario: A network over Lambda's five groups keeps the shared function
+    Given the shared groups and the organization's groups together pass five
+    When the network for a project of that organization is placed
+    Then the project keeps the shared function
+    And an error is logged
+
+  @unit
+  Scenario: A group id of a length AWS never gives is dropped
+    Given the map names an organization with "sg-123456789"
+    When the map is read
+    Then that organization gets the shared network only
+
+  @unit
+  Scenario: Resuming a project clears a function whose organization left the map
+    Given a project's private endpoint function is reserved at 0
+    And its organization is no longer in the map
+    When the project is resumed
+    Then that function is cleared too

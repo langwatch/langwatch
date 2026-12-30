@@ -6,6 +6,9 @@
  */
 import {
   CreateFunctionCommand,
+  DeleteFunctionConcurrencyCommand,
+  GetFunctionConcurrencyCommand,
+  PutFunctionConcurrencyCommand,
   TagResourceCommand,
   UpdateFunctionCodeCommand,
   UpdateFunctionConfigurationCommand,
@@ -61,13 +64,30 @@ function resolver(options: {
   /** What TagResource rejects with, when AWS refuses it. */
   rejectTagWith?: Error;
   config?: StudioLambdaConfig;
+  /** Reserved concurrency per function name; a name not listed has no function. */
+  reserved?: Record<string, number | undefined>;
+  /** Reserved concurrency of the plain function on each read, in turn; the last repeats. */
+  plainReads?: readonly (number | undefined)[];
 }) {
   const sent: Sent[] = [];
   let read = 0;
+  let plainRead = 0;
   const lambda = {
     send: (command: { constructor: { name: string }; input: Record<string, unknown> }) => {
       sent.push({ name: command.constructor.name, input: command.input });
       if (command instanceof CreateFunctionCommand) return Promise.resolve(READY);
+      if (command instanceof GetFunctionConcurrencyCommand) {
+        const name = String(command.input.FunctionName);
+        if (options.plainReads && name === "langwatch_nlp-project-1") {
+          const at = Math.min(plainRead, options.plainReads.length - 1);
+          plainRead += 1;
+          return Promise.resolve({ ReservedConcurrentExecutions: options.plainReads[at] });
+        }
+        if (!options.reserved || !(name in options.reserved)) return Promise.reject(new NotFound());
+        return Promise.resolve({ ReservedConcurrentExecutions: options.reserved[name] });
+      }
+      if (command instanceof PutFunctionConcurrencyCommand) return Promise.resolve({});
+      if (command instanceof DeleteFunctionConcurrencyCommand) return Promise.resolve({});
       if (command instanceof UpdateFunctionCodeCommand) return Promise.resolve(READY);
       if (command instanceof TagResourceCommand) {
         return options.rejectTagWith ? Promise.reject(options.rejectTagWith) : Promise.resolve({});
@@ -765,7 +785,7 @@ describe("given pods of two releases serving the same project during a rollout",
 describe("given a placement in an organization's private endpoint network", () => {
   const PLACEMENT = {
     functionName: "langwatch_nlp-project-1-pe0123456789",
-    securityGroupIds: ["sg-1", "sg-0ac0e0001"],
+    securityGroupIds: ["sg-1", "sg-0ac0e001"],
   };
   const ORDERED: StudioLambdaConfig = { ...CONFIG, imageOrder: 1_700_000_200 };
   const deployedIn = (securityGroupIds: readonly string[], tags?: Record<string, string>) => {
@@ -805,6 +825,69 @@ describe("given a placement in an organization's private endpoint network", () =
     });
   });
 
+  describe("when the project's plain function is stopped and its organization's is created", () => {
+    /** @scenario "A private endpoint function of a stopped project is stopped too" */
+    it("creates the organization's function stopped too", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        reserved: { "langwatch_nlp-project-1": 0 },
+      });
+
+      await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      const stop = sent.find((call) => call.name === "PutFunctionConcurrencyCommand");
+      expect(stop?.input).toEqual({
+        FunctionName: PLACEMENT.functionName,
+        ReservedConcurrentExecutions: 0,
+      });
+    });
+
+    it("stops an organization's function that already exists", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: deployedIn(PLACEMENT.securityGroupIds),
+        reserved: { "langwatch_nlp-project-1": 0, [PLACEMENT.functionName]: undefined },
+      });
+
+      await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      expect(sent.find((call) => call.name === "PutFunctionConcurrencyCommand")?.input).toEqual({
+        FunctionName: PLACEMENT.functionName,
+        ReservedConcurrentExecutions: 0,
+      });
+    });
+
+    it("undoes its stop when a resume cleared the plain function meanwhile", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        plainReads: [0, undefined],
+      });
+
+      await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      const names = sent.map((call) => call.name);
+      expect(names.indexOf("DeleteFunctionConcurrencyCommand")).toBeGreaterThan(
+        names.indexOf("PutFunctionConcurrencyCommand"),
+      );
+      expect(sent.find((call) => call.name === "DeleteFunctionConcurrencyCommand")?.input).toEqual({
+        FunctionName: PLACEMENT.functionName,
+      });
+    });
+
+    it("creates it unreserved when the plain function runs or does not exist", async () => {
+      for (const reserved of [{ "langwatch_nlp-project-1": undefined }, {}]) {
+        const { sent, subject } = resolver({
+          reads: [new NotFound(), { Configuration: READY }],
+          reserved,
+        });
+
+        await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+        expect(sent.some((call) => call.name === "PutFunctionConcurrencyCommand")).toBe(false);
+      }
+    });
+  });
+
   describe("when its function sits in another network", () => {
     /** @scenario "A function is created and reconciled with its placed network" */
     it("moves it to the placement's network and waits for it before answering", async () => {
@@ -838,7 +921,7 @@ describe("given a placement in an organization's private endpoint network", () =
     it("compares the network as a set, so an order change writes nothing", async () => {
       const { sent, subject } = resolver({
         config: ORDERED,
-        reads: deployedIn(["sg-0ac0e0001", "sg-1"]),
+        reads: deployedIn(["sg-0ac0e001", "sg-1"]),
       });
 
       await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
@@ -847,14 +930,101 @@ describe("given a placement in an organization's private endpoint network", () =
     });
   });
 
+  describe("when its function sits in another network and runs an older image", () => {
+    /** @scenario "A moved function gets its image in the same run" */
+    it("moves the network, then the image, in one resolution", async () => {
+      const older = { ...ORDERED, imageUri: "registry/nlp:v8" };
+      const moved = {
+        ...READY,
+        Environment: { Variables: buildStudioLambdaEnvironment(ORDERED) },
+        VpcConfig: { SubnetIds: ["subnet-1"], SecurityGroupIds: PLACEMENT.securityGroupIds },
+      };
+      const [first, before] = deployedIn(["sg-1"]);
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: [
+          first,
+          { ...before, Code: { ImageUri: older.imageUri } },
+          { Configuration: moved },
+          {
+            Code: { ImageUri: older.imageUri },
+            Configuration: moved,
+            Tags: { ImageOrder: "1700000200" },
+          },
+          { Configuration: moved },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1", placement: PLACEMENT });
+
+      const names = sent.map((call) => call.name);
+      const networkAt = sent.findIndex(
+        (call) => call.name === "UpdateFunctionConfigurationCommand" && call.input.VpcConfig,
+      );
+      expect(networkAt).toBeGreaterThanOrEqual(0);
+      expect(names.indexOf("UpdateFunctionCodeCommand")).toBeGreaterThan(networkAt);
+    });
+  });
+
+  describe("when another pod's move lands first", () => {
+    /** @scenario "Another pod's network move is accepted once it has landed" */
+    it("answers once the function is in the placement's network", async () => {
+      const landed = {
+        ...READY,
+        VpcConfig: { SubnetIds: ["subnet-1"], SecurityGroupIds: ["sg-1"], VpcId: "vpc-1" },
+      };
+      const { subject } = resolver({
+        config: ORDERED,
+        reads: [...deployedIn(["sg-1", "sg-0ac0e001"]).slice(0, 2), { Configuration: landed }],
+        rejectUpdateWith: Object.assign(new Error("An update is in progress"), {
+          name: "ResourceConflictException",
+        }),
+      });
+
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+      });
+    });
+
+    it("still refuses when the function keeps a network its name does not give it", async () => {
+      const [first, details] = deployedIn(["sg-1", "sg-0ac0e001"]);
+      const stillWide = (details as { Configuration: unknown }).Configuration;
+      for (const name of ["ResourceConflictException", "PreconditionFailedException"]) {
+        const { subject } = resolver({
+          config: ORDERED,
+          reads: [first, details, { Configuration: stillWide }],
+          rejectUpdateWith: Object.assign(new Error("An update is in progress"), { name }),
+        });
+
+        await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow(/network/);
+      }
+    });
+
+    it("accepts a landed move after a revision conflict", async () => {
+      const landed = {
+        ...READY,
+        VpcConfig: { SubnetIds: ["subnet-1"], SecurityGroupIds: ["sg-1"], VpcId: "vpc-1" },
+      };
+      const { subject } = resolver({
+        config: ORDERED,
+        reads: [...deployedIn(["sg-1", "sg-0ac0e001"]).slice(0, 2), { Configuration: landed }],
+        rejectUpdateWith: Object.assign(new Error("revision"), {
+          name: "PreconditionFailedException",
+        }),
+      });
+
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+      });
+    });
+  });
+
   describe("when a plain function carries a network its name does not give it", () => {
     it("refuses to answer when the move is refused", async () => {
       const { subject } = resolver({
         config: ORDERED,
-        reads: deployedIn(["sg-1", "sg-0ac0e0001"]),
-        rejectUpdateWith: Object.assign(new Error("conflict"), {
-          name: "ResourceConflictException",
-        }),
+        reads: deployedIn(["sg-1", "sg-0ac0e001"]),
+        rejectUpdateWith: Object.assign(new Error("denied"), { name: "AccessDeniedException" }),
       });
 
       await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow(/network/);
@@ -866,9 +1036,7 @@ describe("given a placement in an organization's private endpoint network", () =
       const { subject } = resolver({
         config: ORDERED,
         reads: deployedIn(["sg-1"]),
-        rejectUpdateWith: Object.assign(new Error("conflict"), {
-          name: "ResourceConflictException",
-        }),
+        rejectUpdateWith: Object.assign(new Error("denied"), { name: "AccessDeniedException" }),
       });
 
       const resolution = await subject.resolve({ projectId: "project-1", placement: PLACEMENT });

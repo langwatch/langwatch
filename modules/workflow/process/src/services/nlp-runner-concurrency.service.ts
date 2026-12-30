@@ -3,8 +3,8 @@
  * clears only that 0, so a reservation set on purpose survives. Every function a project may run
  * on is covered; one it lacks is skipped, and no fleet answers `configured: false`.
  */
-import type { NlpLambdaFleet } from "../app/workflow.app.ts";
-import { nlpLambdaFunctionName } from "../rules/nlp-lambda-config.rules.ts";
+import type { NlpLambdaFleet, NlpLambdaFunction } from "../app/workflow.app.ts";
+import { NLP_LAMBDA_NAME_PREFIX, nlpLambdaFunctionName } from "../rules/nlp-lambda-config.rules.ts";
 import type { NlpLambdaPlacementService } from "./nlp-lambda-placement.service.ts";
 
 export class NlpRunnerConcurrencyService {
@@ -25,6 +25,19 @@ export class NlpRunnerConcurrencyService {
 
   private functionNames(projectId: string): string[] {
     return this.placements?.candidateNames({ projectId }) ?? [nlpLambdaFunctionName({ projectId })];
+  }
+
+  /** Every function a project has now, so a resume clears one whose organization left the map. */
+  private existingFunctionNames(projectId: string, listed: readonly NlpLambdaFunction[]): string[] {
+    const plain = nlpLambdaFunctionName({ projectId });
+    const own = new RegExp(`^${escapeRegExp(plain)}-pe[0-9a-f]{10}$`);
+
+    return [
+      ...new Set([
+        ...this.functionNames(projectId),
+        ...listed.map((fn) => fn.name).filter((n) => own.test(n)),
+      ]),
+    ];
   }
 
   /** The projects with a function not reserved at 0. */
@@ -82,8 +95,10 @@ export class NlpRunnerConcurrencyService {
     if (!fleet) return { resumed: 0, configured: false };
 
     let resumed = 0;
+    // One listing for the call, however many projects it resumes.
+    const listed = await fleet.listFunctions({ namePrefix: NLP_LAMBDA_NAME_PREFIX });
     for (const projectId of projectIds) {
-      for (const functionName of this.functionNames(projectId)) {
+      for (const functionName of this.existingFunctionNames(projectId, listed)) {
         const current = await fleet.getReservedConcurrency({ functionName });
         if (current.kind !== "reserved" || current.reserved !== 0) continue;
         if (await fleet.clearReservedConcurrency({ functionName })) resumed += 1;
@@ -91,4 +106,8 @@ export class NlpRunnerConcurrencyService {
     }
     return { resumed, configured: true };
   }
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
