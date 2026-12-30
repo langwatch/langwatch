@@ -236,11 +236,13 @@ describe("ModelProviderExecutionService.prepare", () => {
       expect(prepared).toMatchObject({ vertex_credentials: serviceAccount });
     });
 
-    /** @scenario The format of a stored Vertex AI location and project is checked when the provider runs */
-    it.each<Record<string, string>>([
+    const malformedPlaces: Record<string, string>[] = [
       { VERTEXAI_LOCATION: "us central1" },
       { VERTEXAI_PROJECT: "acme/ai" },
-    ])("refuses a stored %j", async (place) => {
+    ];
+
+    /** @scenario The format of a stored Vertex AI location and project is checked when the provider runs */
+    it.each(malformedPlaces)("refuses a stored %j", async (place) => {
       const serviceAccount = JSON.stringify({ type: "service_account" });
 
       await expect(

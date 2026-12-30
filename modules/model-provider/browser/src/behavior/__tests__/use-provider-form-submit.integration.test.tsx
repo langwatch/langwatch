@@ -663,8 +663,7 @@ describe("useProviderFormSubmit()", () => {
       return mockUpdateMutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
     };
 
-    /** @scenario A save that leaves the credential fields as they were keeps the key */
-    it.each<[string, Partial<FormSnapshot>]>([
+    const unchangedCredentialEdits: [string, Partial<FormSnapshot>][] = [
       ["is renamed", { name: "Vertex EU" }],
       [
         "gets another model",
@@ -678,7 +677,10 @@ describe("useProviderFormSubmit()", () => {
         "has its key field emptied",
         { customKeys: { ...shown, GOOGLE_APPLICATION_CREDENTIALS: "" } },
       ],
-    ])("sends no keys when it %s", async (_name, overrides) => {
+    ];
+
+    /** @scenario A save that leaves the credential fields as they were keeps the key */
+    it.each(unchangedCredentialEdits)("sends no keys when it %s", async (_name, overrides) => {
       const payload = await payloadOf(overrides);
 
       expect(payload).toMatchObject({ provider: "vertex_ai" });

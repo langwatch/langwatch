@@ -164,8 +164,7 @@ describe.skipIf(!DB_URL)("a save that leaves the credential fields as they were"
       const customKeys = { ...shown, [secret]: key };
       const customModels = [{ id: model, label: model, type: "chat" }];
 
-      /** @scenario A save that leaves the credential fields as they were keeps the key */
-      it.each<[string, Record<string, unknown>]>([
+      const drawerSaves: [string, Record<string, unknown>][] = [
         ["renames it", { name: "Renamed" }],
         ["changes only its models", { customModels }],
         ["sends the shown fields without the key", { customKeys: shown }],
@@ -181,7 +180,10 @@ describe.skipIf(!DB_URL)("a save that leaves the credential fields as they were"
             customKeys: { ...shown, [secret]: MASKED_KEY_PLACEHOLDER },
           },
         ],
-      ])("keeps the key when the drawer %s", async (_name, input) => {
+      ];
+
+      /** @scenario A save that leaves the credential fields as they were keeps the key */
+      it.each(drawerSaves)("keeps the key when the drawer %s", async (_name, input) => {
         const { id } = await save(provider, { name: "Stored", customKeys });
 
         await save(provider, { id, ...input });
@@ -191,8 +193,7 @@ describe.skipIf(!DB_URL)("a save that leaves the credential fields as they were"
         expect(row).toMatchObject({ name: "Stored", ...input, customKeys });
       });
 
-      /** @scenario A save that leaves the credential fields as they were keeps the key */
-      it.each<[string, Record<string, unknown>]>([
+      const restSaves: [string, Record<string, unknown>][] = [
         ["only its models", { customModels: [model] }],
         ["the shown fields without the key", { customKeys: shown }],
         [
@@ -201,7 +202,10 @@ describe.skipIf(!DB_URL)("a save that leaves the credential fields as they were"
             customKeys: { ...shown, [secret]: MASKED_KEY_PLACEHOLDER },
           },
         ],
-      ])("keeps the key when a REST save sends %s", async (_name, body) => {
+      ];
+
+      /** @scenario A save that leaves the credential fields as they were keeps the key */
+      it.each(restSaves)("keeps the key when a REST save sends %s", async (_name, body) => {
         const { id } = await save(provider, { name: "Stored", customKeys });
 
         const response = await put(provider, body);
