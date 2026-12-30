@@ -50,8 +50,8 @@ is the state key and is never renamed.
 ## The runner
 
 `packages/system-migrations/src/runner.service.ts`: one lease per pass fleet-wide, one claim per organisation (60 s, renewed
-every 20 s), 25 organisations at once, paged by 100. Self-hosted migrates every tenant silently; cloud takes only the
-tenants a migration's `enrolledAutomatically` covers or an operator enrolled. Level-triggered: passes repeat until nothing
+every 20 s), 5 organisations at once per worker (`SYSTEM_MIGRATIONS_TENANT_CONCURRENCY`), paged by 100. Self-hosted
+migrates every tenant silently; cloud takes only the tenants a migration's `enrolledAutomatically` covers or an operator enrolled. Level-triggered: passes repeat until nothing
 advances (`convergence.ts`, at most 25 passes, 5 s apart; a pass that fails to settle logs an error and claims nothing).
 A tenant step settles done only when every eligible tenant has a finished row. Passes run after the upgrade completes
 and hourly on the worker; the Ops > Upgrades page lists held and parked tenants and offers enrolment, a targeted run and rollback

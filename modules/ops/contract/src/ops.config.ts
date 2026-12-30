@@ -54,8 +54,8 @@ export const opsConfig = Config.define((c) => ({
     environmentOneOrTrueSchema,
   ),
   /**
-   * How many organizations or users each worker moves at once in the background data moves after
-   * an upgrade. Zero pauses them; blank keeps the runner's default. Per worker, never fleet-wide.
+   * How many tenants each worker moves at once in the background tenant steps after an upgrade.
+   * Zero pauses them; blank keeps the runner's default. Per worker, never fleet-wide.
    */
   systemMigrationsTenantConcurrency: c.env(
     "SYSTEM_MIGRATIONS_TENANT_CONCURRENCY",

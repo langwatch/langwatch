@@ -264,7 +264,16 @@ export class SystemMigrationPassService {
     const step = (await this.runnableDeclaredSteps()).find(({ id }) => id === migrationName);
     const migrations = step ? this.released({ migrations: [migrationOf(step)], isSaaS }) : [];
     if (!step || migrations.length === 0 || step.tenants === "project") return NO_PASS_SUMMARY;
-    const run = { now: nowInstant, ...this.#pacing, state: declared.state, lease, migrations };
+    const { tenantConcurrency } = this.options;
+    const run = {
+      now: nowInstant,
+      ...this.#pacing,
+      // The runner reads a paused zero as one: an operator asked for this run.
+      ...(tenantConcurrency === undefined ? {} : { tenantConcurrency }),
+      state: declared.state,
+      lease,
+      migrations,
+    };
     if (step.tenants === "user") {
       return new SystemMigrationRunnerService({
         ...run,
