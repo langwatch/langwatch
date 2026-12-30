@@ -1,0 +1,105 @@
+name: dependency-scanners
+
+# Known vulnerabilities in the Go and Python dependencies. A pull request and a
+# push run govulncheck only when Go changed; the weekly run catches advisories
+# published against unchanged code.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.go"
+      - "*/go.mod"
+      - "*/go.sum"
+      - "go.work"
+      - "go.work.sum"
+      - ".github/workflows/dependency-scanners.yml"
+  push:
+    branches: [main]
+    paths:
+      - "**/*.go"
+      - "*/go.mod"
+      - "*/go.sum"
+      - "go.work"
+      - "go.work.sum"
+      - ".github/workflows/dependency-scanners.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-scanners-${{ github.ref }}
+  # A newer commit supersedes an older run, on main too: the newest verdict
+  # covers the commits before it.
+  cancel-in-progress: true
+
+jobs:
+  go-advisories:
+    name: govulncheck (blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+
+      # Fails only when our code calls the vulnerable symbol; the fix is a version
+      # bump. One run per workspace module: there is no root go.mod. v1.8.0 or
+      # newer: v1.1.4 panics on the Go 1.27 standard library.
+      - name: govulncheck
+        env:
+          # Advisories with no fixed version whose code we never run. GO-2026-6911:
+          # mcp-go's client follows redirects with credentials; only bifrost's MCP
+          # manager calls it, and the gateway never builds one (no MCPConfig).
+          # Drop an entry once a fixed version ships.
+          IGNORED: GO-2026-6911
+        run: |
+          rc=0
+          for m in cmd pkg services tools; do
+            echo "==> govulncheck $m"
+            (cd "$m" && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 -format json ./...) > "/tmp/vuln-$m.json" || { rc=1; continue; }
+            called=$(jq -r 'select(.finding) | .finding | select(.trace[0].function != null) | .osv' "/tmp/vuln-$m.json" | sort -u)
+            for id in $called; do
+              if [[ " $IGNORED " == *" $id "* ]]; then
+                echo "ignored $id (see IGNORED above)"
+              else
+                echo "::error::$m calls code affected by $id: https://pkg.go.dev/vuln/$id (run govulncheck ./... in $m for traces)"
+                rc=1
+              fi
+            done
+          done
+          exit "$rc"
+
+  # Weekly only: pip-audit cannot tell whether our code reaches an advisory, so on
+  # a pull request it would name findings its author did not cause.
+  python-advisories:
+    name: pip-audit (report-only)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.12"
+
+      # The step continues on error, so every requirements file is audited.
+      - name: pip-audit
+        continue-on-error: true
+        run: |
+          pip install pip-audit==2.9.0
+          for req in $(git ls-files '*requirements*.txt' 'sdks/python/pyproject.toml' 'services/langevals/pyproject.toml'); do
+            echo "==> $req"
+            pip-audit -r "$req" || true
+          done

@@ -134,26 +134,32 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     Then that filter is declared as an output of the change detector and forced true on non-diff events
 
   # ============================================================================
-  # Dependency scanners are path-gated, secret and SAST scanners are not
+  # Dependency scanners are path-gated, secret scanners are not
   # ============================================================================
 
-  Scenario: A PR with no Go changes does not run the Go advisory scanner
-    When a PR changes no Go source and no Go module manifest
-    Then govulncheck does not run
-    And gitleaks, trufflehog and semgrep still run
+  Scenario: A pull request with no Go changes does not run the Go advisory scanner
+    When a pull request changes no Go source and no Go module manifest
+    Then dependency-scanners.yml does not run govulncheck
+    And gitleaks and trufflehog still run
 
-  Scenario: A PR with no Python manifest changes does not run the Python advisory scanner
-    When a PR changes no requirements file and no pyproject
-    Then pip-audit does not run
-    And gitleaks, trufflehog and semgrep still run
+  Scenario: A Go change runs the Go advisory scanner before and after merge
+    When a pull request or a push to main changes Go source, a Go module manifest or dependency-scanners.yml
+    Then govulncheck runs and a reachable vulnerability fails it
 
-  Scenario: The scheduled scan runs every scanner
+  Scenario: The scheduled scan runs every dependency scanner
+    When the weekly dependency-scanners cron fires
+    Then govulncheck and pip-audit both run regardless of which files changed
+
+  # CodeQL reads TypeScript, Python and workflow files, not SQL.
+  Scenario: The SQL migrations are scanned every week
     When the weekly code-scanners cron fires
-    Then govulncheck and pip-audit both run regardless of which files changed
+    Then semgrep reads every ClickHouse migration
+    And a hard-coded database name fails it
 
-  Scenario: A merge queue entry runs every scanner
-    When a change enters the merge queue
-    Then govulncheck and pip-audit both run regardless of which files changed
+  Scenario: The scan script's own tests run when the script changes
+    When a pull request changes neither the secrets scan script, nor its test, nor code-scanners.yml
+    Then the scoping tests are skipped and gitleaks and trufflehog still scan
+    And a push, a merge queue entry and the weekly run always run the scoping tests
 
   # ============================================================================
   # Safety invariants
