@@ -467,6 +467,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
           financing,
           billing: dependencies.billing,
           featureFlags: dependencies.featureFlags,
+          entitlements: dependencies.entitlements,
           selfHosted: !config.isSaas,
         }),
         isReadAroundStaffOnly: config.isSaas,

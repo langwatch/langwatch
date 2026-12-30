@@ -1329,6 +1329,14 @@ const registry = {
     ],
   },
 
+  pii_names_license_required: {
+    tips: [
+      "Essential hides emails, phone numbers and card numbers without a license",
+      "An organization admin activates an Enterprise license in Settings, then License",
+      "The PII rule was not changed; send it again once the license is active",
+    ],
+    docsPath: "/self-hosting/licensing",
+  },
   pii_names_payment_required: {
     tips: [
       "Rules that already hide names keep working and can still be edited",

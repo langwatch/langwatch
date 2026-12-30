@@ -52,6 +52,8 @@ import {
   ruleMatchesScopeFilter,
 } from "../../model/data-privacy-rule-filter.ts";
 import {
+  isEndOfHidingNames,
+  NAMES_BACK_NEEDS_LICENSE,
   namesBackNote,
   ruleAtScope,
   stopsHidingNames,
@@ -81,6 +83,13 @@ import { PrivacyRulesTable } from "../blocks/privacy-rules-table.tsx";
 import { RemoveRuleConfirmDialog } from "../blocks/remove-rule-confirm-dialog.tsx";
 import { OrganizationPiiLevelSection } from "./organization-pii-level-section.tsx";
 
+/** `scopes` are all the scopes one save writes; just `scope` when absent. */
+type LeavingNoteFor = (change: {
+  scope: PrivacyScopeEntry;
+  scopes?: readonly PrivacyScopeEntry[];
+  after: DataPrivacyConfig["pii"];
+}) => string | null;
+
 export default function DataPrivacyScreen() {
   const host = useDataPrivacyHost();
   // With no project in scope the page reads the organization's own settings.
@@ -95,6 +104,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
   const snapshotQuery = usePrivacySnapshot(anchor);
   const piiRedactionModelOffer = usePiiRedactionModelOffer({
     financing: snapshotQuery.data?.piiModelFinancing,
+    rulesHidingNames: snapshotQuery.data?.rulesHidingNames,
   });
   const paidPii = usePiiFinancingConsent({ snapshot: snapshotQuery.data, host });
 
@@ -167,9 +177,12 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
     credits: host.strictCredits(),
     isOnFreePlan: host.isOnFreePlan(),
   });
-  /** What hiding names again would need, once the scope's rule has these PII settings, or null. */
-  const leavingNoteFor = (scope: PrivacyScopeEntry, after: DataPrivacyConfig["pii"]) =>
-    snapshot && stopsHidingNames({ scope, after, snapshot }) ? backNote : null;
+  /** What hiding names again would need once these scopes' PII settings are `after`, or null. */
+  const leavingNoteFor: LeavingNoteFor = ({ scope, scopes = [scope], after }) => {
+    if (!snapshot || !stopsHidingNames({ scope, after, snapshot })) return null;
+    if (backNote !== NAMES_BACK_NEEDS_LICENSE) return backNote;
+    return isEndOfHidingNames({ scopes, snapshot }) ? backNote : null;
+  };
 
   const openAdd = () => setRuleAddress(PRIVACY_RULE_NEW_VALUE);
   const openEdit = (rule: DataPrivacyRule) => setRuleAddress(privacyRuleAddress(rule));
@@ -248,7 +261,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
         )}
         <RemoveRuleConfirmDialog
           rule={paidPii.question ? null : removal.rule}
-          note={removal.rule ? leavingNoteFor(removal.rule, undefined) : null}
+          note={removal.rule ? leavingNoteFor({ scope: removal.rule, after: undefined }) : null}
           isRemoving={writes.isRemoving}
           onCancel={removal.cancel}
           onConfirm={removal.confirm}
@@ -484,7 +497,7 @@ function PrivacyRuleDrawerMount({
   onSaved: () => void;
   piiRedactionModelOffer: PiiRedactionModelOffer;
   acceptance: ModelAcceptance;
-  leavingNoteFor: (scope: PrivacyScopeEntry, after: DataPrivacyConfig["pii"]) => string | null;
+  leavingNoteFor: LeavingNoteFor;
   onAccept: AcceptPiiRedactionModel;
   /** The page's acceptance in flight, shared with the organization picker. */
   accepting: InFlight;
@@ -499,21 +512,21 @@ function PrivacyRuleDrawerMount({
   const save = useDrawerSave({ host, writes, open, paidPii, onSaved, onClose });
   const [pending, setPending] = usePendingSave(open);
   // The price of Strict and a key reading restricted content each ask first (ADR-208).
-  const stepAt = (scope: PrivacyScopeEntry, config: DataPrivacyConfig) => {
+  const stepAt = (scope: PrivacyScopeEntry, { scopes, config }: PendingSave) => {
     const stored = ruleAtScope({ scope, rules: snapshot.rules });
     return ruleSaveStep({
       offer: piiRedactionModelOffer,
       acceptance,
       credits: host.strictCredits(),
-      leavingNote: leavingNoteFor(scope, config.pii),
+      leavingNote: leavingNoteFor({ scope, scopes, after: config.pii }),
       before: stored?.config,
       wider: widerPiiOf({ scope, stored, snapshot }),
       after: config,
     });
   };
   /** What the first picked scope that asks something asks; Add may replace a stored rule too. */
-  const stepFor = ({ scopes, config }: PendingSave): PiiLevelStep =>
-    scopes.map((scope) => stepAt(scope, config)).find(({ kind }) => kind !== "save") ?? {
+  const stepFor = (asked: PendingSave): PiiLevelStep =>
+    asked.scopes.map((scope) => stepAt(scope, asked)).find(({ kind }) => kind !== "save") ?? {
       kind: "save",
     };
   const keyAskFor = (config: DataPrivacyConfig) =>

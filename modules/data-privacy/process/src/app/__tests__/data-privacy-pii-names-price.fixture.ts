@@ -19,6 +19,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
+import type { DataPrivacyProjectScope } from "../../repositories/data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import {
   PII_REDACTION_MODEL_FLAG,
@@ -26,11 +27,12 @@ import {
 } from "../../rules/pii-redaction-model.rules.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
 
-export const { organizationId, projectId } = dataPrivacyTestGraph;
+export const { organizationId, projectId, teamId } = dataPrivacyTestGraph;
 export const ORGANIZATION: DataPrivacyScope = {
   scopeType: "ORGANIZATION",
   scopeId: organizationId,
 };
+export const TEAM: DataPrivacyScope = { scopeType: "TEAM", scopeId: teamId };
 export const PROJECT: DataPrivacyScope = { scopeType: "PROJECT", scopeId: projectId };
 export const STRICT: DataPrivacyConfig = { pii: { level: "strict" } };
 export const ESSENTIAL: DataPrivacyConfig = { pii: { level: "essential" } };
@@ -42,7 +44,14 @@ export const custom = (...entities: string[]): DataPrivacyConfig => ({
   pii: { level: "custom", entities },
 });
 
-/** An organization on Cloud; `before` holds the rules it had before any price existed. */
+/** Self-hosted without a license the plan is free, and of a type that is not Enterprise. */
+const PLAN_TYPES = { free: "FREE", paid: "GROWTH", enterprise: "ENTERPRISE" } as const;
+type Plan = keyof typeof PLAN_TYPES | "unread";
+
+/**
+ * An organization on Cloud unless self-hosted; `before` holds the rules it had before any price
+ * or license was asked for, and `setPlan` changes the plan it is on.
+ */
 export async function organization({
   accepted = false,
   modelOffered = true,
@@ -50,6 +59,7 @@ export async function organization({
   selfHosted = false,
   payer,
   plan = "unread",
+  placements,
   before = [],
 }: {
   accepted?: boolean;
@@ -58,10 +68,14 @@ export async function organization({
   selfHosted?: boolean;
   /** Who billing says pays; named, prepaid credits are released. */
   payer?: CreditPayer;
-  plan?: "free" | "paid" | "unread";
-  before?: { scope: DataPrivacyScope; config: DataPrivacyConfig }[];
+  plan?: Plan;
+  /** Where each project sits; the one test project when absent. */
+  placements?: DataPrivacyProjectScope[];
+  before?: { scope: DataPrivacyScope; config: DataPrivacyConfig; personalOnly?: boolean }[];
 } = {}) {
+  let planNow = plan;
   const app = await createDataPrivacyTestApp({
+    ...(placements ? { placements } : {}),
     directory: MemoryDataPrivacyDirectoryRepository.create({ scopeOrganizationId: organizationId }),
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
@@ -77,11 +91,12 @@ export async function organization({
       billing: createApiFixture<BillingApi>(
         payer ? { getCreditPayer: async () => ({ payer, balanceNanoUsd: null }) } : {},
       ),
-      entitlements: createApiFixture<EntitlementApi>(
-        plan === "unread"
-          ? {}
-          : { getActivePlan: async () => ({ free: plan === "free" }) as never },
-      ),
+      entitlements: createApiFixture<EntitlementApi>({
+        getActivePlan: async () => {
+          if (planNow === "unread") throw new Error("the plan cannot be read");
+          return { free: planNow === "free", type: PLAN_TYPES[planNow] } as never;
+        },
+      }),
       organizations: createApiFixture<OrganizationApi>({
         isPiiRedactionModelAccepted: async () => accepted,
         getPiiPriceAcceptances: async () => ({
@@ -94,11 +109,14 @@ export async function organization({
     settings: { isSaas: !selfHosted },
   });
   if (keptFree) await app.setPiiModelKeptFree({ organizationId, keptFree: true });
-  for (const { scope, config } of before) {
-    await app.setForScope({ organizationId, scope, personalOnly: false, config });
+  for (const { scope, config, personalOnly = false } of before) {
+    await app.setForScope({ organizationId, scope, personalOnly, config });
   }
   return {
     app,
+    setPlan: (next: Plan) => {
+      planNow = next;
+    },
     save: ({
       config,
       scope = PROJECT,
@@ -114,13 +132,13 @@ export async function organization({
       (await app.listOrganizationRules({ organizationId })).find(
         (rule) => rule.scopeId === scope.scopeId,
       )?.config.pii,
-    storeSpan: async (text: string) => {
+    storeSpan: async (text: string, tenantId: string = projectId) => {
       const span = spanWith(text);
       await app.redactSpan({
         span,
         resource: null,
         piiRedactionLevel: "ESSENTIAL",
-        tenantId: projectId,
+        tenantId,
       });
       return {
         text: span.attributes[0]?.value.stringValue,

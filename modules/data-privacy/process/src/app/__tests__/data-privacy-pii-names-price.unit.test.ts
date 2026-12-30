@@ -184,7 +184,6 @@ describe("given an organization whose admin accepted the price", () => {
 describe("given no price could be accepted", () => {
   /** @scenario "No one is asked for a price that cannot be accepted or does not exist" */
   it.each([
-    { who: "a self-hosted install", setup: { selfHosted: true } },
     {
       who: "a paying organization the model is not offered to",
       setup: { modelOffered: false, plan: "paid" },

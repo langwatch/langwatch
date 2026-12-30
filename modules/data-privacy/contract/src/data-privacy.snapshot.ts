@@ -126,6 +126,11 @@ const dataPrivacySnapshotSchemaDefinition = z
     piiRedactionModelAccepted: z.boolean(),
     /** Whether LangWatch pays for the organization's PII model; absent reads as `none`. */
     piiModelFinancing: piiModelFinancingSchema.optional(),
+    /**
+     * How many rules of the organization hide names, also ones the caller cannot read. Self-hosted
+     * without a license, none may start at 0. Absent for a project with no organization.
+     */
+    rulesHidingNames: z.number().int().nonnegative().optional(),
   })
   .strict();
 export interface DataPrivacySnapshotSchema extends Named<

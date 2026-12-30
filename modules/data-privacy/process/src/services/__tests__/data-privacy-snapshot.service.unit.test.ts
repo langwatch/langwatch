@@ -131,6 +131,22 @@ describe("given an Admins-only rule on project web-app", () => {
   });
 });
 
+describe("given a project rule that hides names", () => {
+  /** @scenario "The self-hosted rule drawer asks for no license once a rule hides names" */
+  it.each(["admin", "member"] as const)("counts it for a project %s", async (role) => {
+    const config = { pii: { level: "strict" as const } };
+
+    const snapshot = await snapshotAs(role, { ...adminsOnlyProjectRule, config });
+
+    expect(dataPrivacySnapshotSchema.parse(snapshot).rulesHidingNames).toBe(1);
+    expect(snapshot.rules).toHaveLength(role === "admin" ? 1 : 0);
+  });
+
+  it("does not count a rule that hides no names", async () => {
+    expect((await snapshotAs("admin")).rulesHidingNames).toBe(0);
+  });
+});
+
 describe("given a rule of a later release that passes this one's limits", () => {
   /** @scenario "The settings page shows a rule read in part as it is enforced" */
   it("lists the rule with every pattern that is enforced", async () => {

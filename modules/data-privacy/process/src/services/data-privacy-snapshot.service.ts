@@ -2,6 +2,7 @@
  * Everything one render of the data-privacy settings page is built from.
  */
 import {
+  hidesNames,
   namedApiKeyIds,
   resolveDataPrivacy,
   type DataPrivacyPolicy,
@@ -197,6 +198,7 @@ export class DataPrivacySnapshotService {
       },
       piiRedactionModelAccepted,
       piiModelFinancing,
+      rulesHidingNames: rows.filter(({ config }) => hidesNames(config.pii)).length,
     };
   }
 

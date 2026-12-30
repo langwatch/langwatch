@@ -1,5 +1,6 @@
 /**
- * The warning before a rule stops hiding names while hiding them again needs the price or credits.
+ * The warning before a rule stops hiding names while hiding them again needs a price, credits, a
+ * plan or a license.
  * Spec: modules/data-privacy/specs/pii-names-need-price.feature
  */
 import {
@@ -21,6 +22,7 @@ const NAMES_STOP_HIDDEN = "Names and places in new traces will no longer be hidd
 export const NAMES_BACK_NEEDS_PRICE = `${NAMES_STOP_HIDDEN} To hide them again, an organization admin has to accept the model's price first.`;
 export const NAMES_BACK_NEEDS_CREDITS = `${NAMES_STOP_HIDDEN} To hide them again, your organization needs credits or a paid plan first.`;
 export const NAMES_BACK_NEEDS_PLAN = `${NAMES_STOP_HIDDEN} To hide them again, your organization needs a paid plan first.`;
+export const NAMES_BACK_NEEDS_LICENSE = `${NAMES_STOP_HIDDEN} To hide them again, this server needs an Enterprise license first.`;
 
 /** What hiding names again would need; null where the way back is open. */
 export function namesBackNote({
@@ -39,6 +41,7 @@ export function namesBackNote({
   if (offer?.kind === "rule-based" && offer.note === "cloud") {
     return isOnFreePlan ? NAMES_BACK_NEEDS_PLAN : null;
   }
+  if (offer?.kind === "rule-based" && offer.note === "licence") return NAMES_BACK_NEEDS_LICENSE;
   return acceptance === "accepted" && credits.kind === "empty" ? NAMES_BACK_NEEDS_CREDITS : null;
 }
 
@@ -71,6 +74,21 @@ export function stopsHidingNames({
   if (!hidesNames(before) || hidesNames(after ?? inherited)) return false;
   const isOrganizationRule = scope.scopeType === "ORGANIZATION" && !scope.personalOnly;
   return isOrganizationRule || !hidesNames(snapshot.effectiveOrganization?.pii);
+}
+
+/**
+ * Whether no rule of the organization hides names once those at `scopes` stop, which is when
+ * self-hosted the way back needs the license. The count covers rules the reader cannot see.
+ */
+export function isEndOfHidingNames({
+  scopes,
+  snapshot: { rules, rulesHidingNames },
+}: {
+  scopes: readonly RuleScope[];
+  snapshot: Pick<DataPrivacySnapshot, "rules" | "rulesHidingNames">;
+}): boolean {
+  const stopping = scopes.filter((scope) => hidesNames(ruleAtScope({ scope, rules })?.config.pii));
+  return rulesHidingNames === stopping.length;
 }
 
 type RuleScope = Readonly<{

@@ -114,7 +114,7 @@ export function changesPiiSettings({
   return piiSettingsKey(before) !== piiSettingsKey(after);
 }
 
-/** Whether a rule hides names or places, which needs a price (pii-names-need-price.feature). */
+/** Whether a rule hides names or places; what that needs: pii-names-need-price.feature. */
 export function hidesNames(
   pii: Pick<NonNullable<PiiSettings>, "level" | "entities"> | undefined,
 ): boolean {

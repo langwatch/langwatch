@@ -5,8 +5,11 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
   organization admin's acceptance of the price of the LangWatch PII Redaction Model, and, where
   prepaid credits are released, credits or a plan with a monthly bill. A rule that already hid names
   without it keeps the check inside LangWatch, free, and can still be edited.
-  Self-hosted no price exists, so nothing is asked. An organization LangWatch pays for is asked as
-  in pii-model-financing.feature.
+  Self-hosted no price exists. An organization where no privacy rule hides names needs an Enterprise
+  license to start; one where any rule does, on the organization, a department, a team or a project,
+  keeps it and may add more rules without a license. An expired license still counts, as for
+  every other Enterprise feature of a self-hosted install. An organization LangWatch pays for is
+  asked as in pii-model-financing.feature.
 
   Rule: Essential never looks for names, places or numbers found by their name
 
@@ -75,7 +78,7 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
 
     @integration
     Scenario: No one is asked for a price that cannot be accepted or does not exist
-      Given a self-hosted install without a licence, a paying organization the model is not offered to, and an organization LangWatch pays for with staff keeping it free
+      Given a paying organization the model is not offered to, and an organization LangWatch pays for with staff keeping it free
       When each saves a new Strict rule
       Then each is stored
 
@@ -122,6 +125,102 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       When a member saves a new Strict rule
       Then the save is refused with pii_names_payment_required, naming free_plan
       And a paying organization, or one whose plan cannot be read, stores the same rule
+
+  Rule: Self-hosted an organization that hides no names needs an Enterprise license to start
+
+    @integration
+    Scenario: Without a license a self-hosted install cannot start hiding names
+      Given a self-hosted install without an Enterprise license, on Essential
+      When a member saves a Strict rule for the organization, a team or a project, or a Custom rule that ticks names or locations
+      Then each save is refused with pii_names_license_required
+      And the stored rules are unchanged, and a Custom rule with neither ticked is saved
+
+    @integration
+    Scenario: An API key cannot start hiding names self-hosted without a license
+      Given a self-hosted install without an Enterprise license, on Essential
+      When an organization key writes a Strict rule, or sets a project's PII level to Strict
+      Then each is refused with pii_names_license_required
+      And asking whether the level can be set is refused the same, writing nothing
+
+    @integration
+    Scenario: A self-hosted rule from before the upgrade keeps hiding names without a license
+      Given a self-hosted install without an Enterprise license
+      And a rule that hides names from before, on the organization, a team or a project
+      When the next trace arrives
+      Then names are hidden in it by the check inside LangWatch
+      And the rule still takes an exception, another setting beside PII, and its own level again
+      And names are hidden in the trace after that
+
+    @integration
+    Scenario: One rule that hides names lets the whole self-hosted organization add more
+      Given a self-hosted install without an Enterprise license
+      And one rule that hides names, on the organization, a department, a team, a project or personal projects only
+      When a member, or an organization key, saves a Strict rule on another scope, also a project added after the upgrade
+      Then it is stored
+
+    @integration
+    Scenario: A project added to a self-hosted organization at Strict hides names
+      Given a self-hosted install without an Enterprise license, its organization at Strict from before
+      When a project is added after the upgrade
+      Then names in its first trace are hidden
+
+    @integration
+    Scenario: Settings that hide no names need no license
+      Given a self-hosted install without an Enterprise license, on Essential
+      When a member saves a rule that drops trace input, or sets PII redaction to Essential or Off
+      Then it is stored
+
+    @integration
+    Scenario: Leaving Strict self-hosted is not final while another rule hides names
+      Given a self-hosted install without an Enterprise license, with two projects at Strict from before
+      When a member sets one to Essential, then saves Strict on it again
+      Then it is stored
+
+    @integration
+    Scenario: Once the last self-hosted rule stops hiding names, the way back needs the license
+      Given a self-hosted install without an Enterprise license, with one project at Strict from before
+      When a member sets it to Essential, or deletes the rule, then saves Strict on any scope
+      Then the last save is refused with pii_names_license_required
+
+    @integration
+    Scenario: With an Enterprise license any new self-hosted rule may hide names
+      Given a self-hosted install with an Enterprise license
+      When a member, and an organization key, save a Strict rule
+      Then each is stored
+
+    @integration
+    Scenario: Losing the license stops no rule that hides names
+      Given a self-hosted install that saved a Strict rule with an Enterprise license
+      When the license is removed
+      Then the rule still takes changes, and names in the next trace are hidden
+
+    @integration
+    Scenario: A license that cannot be read refuses no rule
+      Given a self-hosted install whose plan cannot be read
+      When a member saves a new Strict rule
+      Then it is stored
+
+    @integration
+    Scenario: The self-hosted rule drawer says that hiding names needs the license
+      Given a self-hosted install without an Enterprise license, where no rule hides names
+      When an admin picks Strict, or ticks names under Custom, in the rule drawer
+      Then the drawer says hiding names and places needs an Enterprise license
+      And it links to activating a license, or tells a reader who cannot manage it to ask an admin
+      And a refused save shows the reason and keeps the drawer open
+
+    @integration
+    Scenario: The self-hosted rule drawer asks for no license once a rule hides names
+      Given a self-hosted install without an Enterprise license, where a rule hides names
+      When an admin picks Strict, or ticks names under Custom, for another scope
+      Then the drawer does not say that hiding names needs a license
+      And the same holds where the reader may not see the rule that hides names
+
+    @integration
+    Scenario: Self-hosted without a license the page warns before the last rule stops hiding names
+      Given a self-hosted install without an Enterprise license, with one rule that hides names, on a project
+      When an admin sets the rule to Essential in the drawer, or deletes it
+      Then a warning says names will no longer be hidden and that hiding them again needs an Enterprise license
+      And with an Enterprise license, or while another rule hides names, there is no warning
 
   Rule: The page says so before the save
 
