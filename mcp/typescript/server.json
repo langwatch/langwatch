@@ -25,6 +25,10 @@
           "isSecret": true
         },
         {
+          "name": "LANGWATCH_PROJECT_ID",
+          "description": "The project to work in; needed for a personal API key, which can reach several projects."
+        },
+        {
           "name": "LANGWATCH_ENDPOINT",
           "description": "LangWatch API endpoint, for self-hosted installs.",
           "default": "https://app.langwatch.ai"
