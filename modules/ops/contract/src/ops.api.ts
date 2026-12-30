@@ -696,6 +696,8 @@ export interface OpsApi {
   findSeatSharingChecks(): Promise<SeatSharingCheck[]>;
   /** Runs the seat sharing check over every organization on a paid plan and keeps the result. */
   runSeatSharingCheck(): Promise<void>;
+  /** Emails the admins of organizations on a model that shuts down in 14 days, and in 3 days. */
+  sendModelShutdownMails(): Promise<void>;
   setFeatureFlagEnabled(input: {
     key: string;
     enabled: boolean;

@@ -12,6 +12,9 @@ import { MonitorService } from "../monitor.service.ts";
 const OWN = "openai/gpt-5.4-nano";
 const SAVED = "openai/gpt-6-luna";
 const pinned: MonitorModelRunRow = {
+  monitorId: "monitor_1",
+  name: "Relevancy",
+  hasQuery: false,
   projectId: "project_1",
   evaluatorId: "evaluator_1",
   evaluatorLabel: "production",

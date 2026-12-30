@@ -27,6 +27,10 @@ class RecordingRowRepository extends WorkflowRowRepository {
   countByModel(): Promise<never[]> {
     return Promise.resolve([]);
   }
+
+  findOnModels(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
 }
 
 const copiedDataset = { id: "dataset-copy", name: "Copied set" } as Dataset;

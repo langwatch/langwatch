@@ -17,6 +17,7 @@ const candidateRowsSchema = z.array(
   z.object({ TraceId: chString, OccurredAtMs: chNumber, Conversation: z.string().nullable() }),
 );
 const traceIdRowsSchema = z.array(z.object({ TraceId: chString }));
+const promptIdRowsSchema = z.array(z.object({ PromptId: chString }));
 const totalRowsSchema = z.array(z.object({ Total: chNumber }));
 
 /** A background read: it gives way to a member's page and never holds ClickHouse for long. */
@@ -118,6 +119,28 @@ export class ClickHouseTraceCandidateRepository extends TraceCandidateRepository
       clickhouse_settings: CANDIDATE_SETTINGS,
     });
     return this.candidatesOf({ projectId, rows: await result.json() });
+  }
+
+  async findPromptIds({ projectId, from, to }: TraceCandidateRange): Promise<string[]> {
+    const client = await this.resolveClient(projectId);
+    const result = await client.query({
+      query: `
+        SELECT DISTINCT arrayJoin(
+          JSONExtract(Attributes['langwatch.prompt_ids'], 'Array(String)')
+        ) AS PromptId
+        FROM trace_analytics
+        WHERE TenantId = {tenantId:String}
+          AND OccurredAt >= fromUnixTimestamp64Milli({from:Int64})
+          AND OccurredAt < fromUnixTimestamp64Milli({to:Int64})
+          AND Attributes['langwatch.prompt_ids'] NOT IN ('', '[]')
+          AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+        ORDER BY PromptId
+      `,
+      query_params: { tenantId: projectId, from, to },
+      format: "JSONEachRow",
+      clickhouse_settings: CANDIDATE_SETTINGS,
+    });
+    return promptIdRowsSchema.parse(await result.json()).map(({ PromptId }) => PromptId);
   }
 
   async findThumbsDown({ projectId, from, to, limit }: ThumbsDownTracesInput): Promise<string[]> {

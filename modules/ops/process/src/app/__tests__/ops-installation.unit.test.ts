@@ -20,6 +20,7 @@ import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import type { ExperimentApi } from "@langwatch/experiment-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -46,6 +47,7 @@ import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
+import type { TopicApi } from "@langwatch/topic-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { isMigrationStep } from "@langwatch/upgrade/step";
 import type { UserApi } from "@langwatch/user-contract";
@@ -130,6 +132,8 @@ function process(
       annotation: createApiFixture<AnnotationApi>(),
       monitor: createApiFixture<MonitorApi>(),
       evaluation: createApiFixture<EvaluationApi>(),
+      evaluator: createApiFixture<EvaluatorApi>(),
+      topic: createApiFixture<TopicApi>(),
       experiment: createApiFixture<ExperimentApi>(),
       prompt: createApiFixture<PromptApi>(),
       workflow: createApiFixture<WorkflowApi>(),

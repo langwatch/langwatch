@@ -3,6 +3,7 @@
 /**
  * The stored traces a background job walks, read from `trace_analytics`.
  * @see modules/trace/specs/trace-candidates.feature
+ * @see modules/ops/specs/model-shutdown-mail.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
 import type { TraceCandidatePageInput } from "@langwatch/trace-contract";
@@ -265,6 +266,28 @@ describe.skipIf(!testClickHouseConfigured())("the stored trace listing (real Cli
       expect(listed.map((row) => row.traceId)).toEqual(["kept"]);
       expect(sampled.map((row) => row.traceId)).toEqual(["kept"]);
       expect(await repo.count(range)).toBe(1);
+    });
+  });
+
+  describe("given traces that name the prompts they ran", () => {
+    const projectId = `candidates-prompts-${run}`;
+    const range = { projectId, from: now - DAY_MS, to: now };
+    const naming = (...ids: string[]) => ({ "langwatch.prompt_ids": JSON.stringify(ids) });
+
+    /** @scenario "The prompts a project ran are read from its traces" */
+    it("answers each prompt of the range once", async () => {
+      const at = now - HOUR_MS;
+      await store({
+        tenantId: projectId,
+        traces: [
+          { traceId: "both", at, attributes: naming("greeting", "refund:3") },
+          { traceId: "again", at, attributes: naming("greeting") },
+          { traceId: "none", at },
+          { traceId: "older", at: now - 2 * DAY_MS, attributes: naming("retired") },
+        ],
+      });
+
+      expect(await repo.findPromptIds(range)).toEqual(["greeting", "refund:3"]);
     });
   });
 

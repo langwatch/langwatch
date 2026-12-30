@@ -8,6 +8,7 @@ import {
   type PromptTag,
   type VersionedPrompt as VersionedPromptWire,
   type PromptModelCount,
+  type PromptModelUse,
   type PromptUsageCount,
 } from "@langwatch/prompt-contract";
 import { nowInstant, toDate } from "@langwatch/time";
@@ -286,6 +287,10 @@ export class PromptService {
 
   countByModel(input: { models: readonly string[] }): Promise<PromptModelCount[]> {
     return this.repository.countByModel(input);
+  }
+
+  findOnModels(input: { models: readonly string[] }): Promise<PromptModelUse[]> {
+    return this.repository.findOnModels(input);
   }
 
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<PromptUsageCount> {

@@ -286,6 +286,9 @@ function contractCases(backend: Backend): void {
 
       const projectId = backend.projectId();
       const unlabelled = {
+        monitorId: expect.any(String),
+        name: expect.stringMatching(/^Monitor /),
+        hasQuery: false,
         projectId,
         evaluatorId,
         evaluatorLabel: null,

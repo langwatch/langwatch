@@ -162,6 +162,9 @@ export class MemoryMonitorRepository implements MonitorRepository {
         const saved = evaluator ? { type: evaluator.type, config: evaluator.config } : null;
         return [
           {
+            monitorId: row.id,
+            name: row.name,
+            hasQuery: Boolean(row.query),
             projectId,
             evaluatorId,
             evaluatorLabel,

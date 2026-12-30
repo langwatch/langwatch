@@ -246,7 +246,8 @@ export class PrismaMonitorRepository
     evaluatorIds,
   }: MonitorModelRunQuery): Promise<MonitorModelRunRow[]> {
     return this.database.$queryRaw<MonitorModelRunRow[]>`
-      SELECT m."projectId", m."evaluatorId", m."evaluatorLabel", m."parameters",
+      SELECT m."id" AS "monitorId", m."name", COALESCE(m."query", '') <> '' AS "hasQuery",
+        m."projectId", m."evaluatorId", m."evaluatorLabel", m."parameters",
         m."executionMode"::text AS "executionMode",
         CASE WHEN e."id" IS NOT NULL
           THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"

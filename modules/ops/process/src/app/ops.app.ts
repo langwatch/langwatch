@@ -33,6 +33,7 @@ import {
 } from "@langwatch/enterprise-licensing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type {
   Event,
   RegisteredFoldProjection,
@@ -310,6 +311,7 @@ import type {
   SystemMigrationRunnerDeps,
 } from "@langwatch/system-migrations";
 import { type Instant, nowInstant } from "@langwatch/time";
+import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { SERVING_ROSTER_PRE_ROSTER_GRACE_MS, SERVING_ROSTER_TIMING } from "@langwatch/upgrade/gate";
 import { isTenantMigrationStep } from "@langwatch/upgrade/step";
@@ -390,6 +392,8 @@ import {
   type OrganizationSsoRouting,
 } from "../services/instance-admin.service.ts";
 import { ManagerExplorerService } from "../services/manager-explorer.service.ts";
+import { ModelShutdownMailService } from "../services/model-shutdown-mail.service.ts";
+import { ModelShutdownUseService } from "../services/model-shutdown-use.service.ts";
 import { OldWritersGoneService } from "../services/old-writers-gone.service.ts";
 import { OpsHealthService } from "../services/ops-health.service.ts";
 import { OpsUpgradeService } from "../services/ops-upgrade.service.ts";
@@ -795,6 +799,8 @@ type OpsRuntimeDependencies = Readonly<{
   processFleet: ProcessFleetCollectionService | undefined;
   /** The daily check `ops_seat_sharing` runs; absent where a composition built none. */
   seatSharing: SeatSharingCheckService | undefined;
+  /** The daily email run `ops_model_shutdown_mail` makes; absent where none was built. */
+  modelShutdownMail: ModelShutdownMailService | undefined;
   /** The stranded-group reap `ops_group_queue_reaper` and the operator action run. */
   groupQueueReaper: GroupQueueReaperService;
   /** The orphaned-organization rate; absent where a composition built none. */
@@ -865,6 +871,8 @@ export class OpsModule implements OpsApi {
     annotations: AnnotationApi,
     monitors: MonitorApi,
     evaluations: EvaluationApi,
+    evaluators: EvaluatorApi,
+    topics: TopicApi,
     experiments: ExperimentApi,
     prompts: PromptApi,
     workflows: WorkflowApi,
@@ -1011,6 +1019,17 @@ export class OpsModule implements OpsApi {
       checks: repositories.seatSharingChecks,
       now: () => nowInstant().epochMilliseconds,
     });
+    const modelShutdownMail = ModelShutdownMailService.create({
+      uses: ModelShutdownUseService.create(dependencies),
+      featureFlags: dependencies.featureFlags,
+      organizations: dependencies.organizations,
+      administrators: dependencies.authz,
+      users: dependencies.users,
+      notifications: dependencies.notifications,
+      renderer: ReactEmailMailRenderer.create(),
+      publicBaseUrl: config.publicBaseUrl,
+      now: nowInstant,
+    });
 
     const isCloud = config.isSaas || cloudOps;
     const upgradeDiagnostics = UpgradeDiagnosticsService.create({
@@ -1058,6 +1077,7 @@ export class OpsModule implements OpsApi {
       storageStats,
       processFleet,
       seatSharing,
+      modelShutdownMail,
       signUpHealth: SignUpHealthService.create({
         organizations: dependencies.organizations,
         identity: dependencies.identity,
@@ -1102,6 +1122,7 @@ export class OpsModule implements OpsApi {
     storageStats?: StorageStatsCollectionService;
     processFleet?: ProcessFleetCollectionService;
     seatSharing?: SeatSharingCheckService;
+    modelShutdownMail?: ModelShutdownMailService;
     signUpHealth?: SignUpHealthService;
     platformOperators?: PlatformOperatorsService;
     plusAddressDomainSigning?: PlusAddressDomainSigningService;
@@ -1164,6 +1185,7 @@ export class OpsModule implements OpsApi {
       storageStats: setup.storageStats,
       processFleet: setup.processFleet,
       seatSharing: setup.seatSharing,
+      modelShutdownMail: setup.modelShutdownMail,
       groupQueueReaper: GroupQueueReaperService.create({
         repository: repositories.groupQueueReaper,
         audit: QueueAuditService.create({ auditLog: dependencies.auditLog }),
@@ -2480,6 +2502,13 @@ export class OpsModule implements OpsApi {
     const { seatSharing } = this.#dependencies;
     if (!seatSharing) throw new OpsCapabilityUnavailableError("the seat sharing check");
     return seatSharing;
+  }
+
+  /** One pass of `ops_model_shutdown_mail`: the emails a model shutdown is due for today. */
+  async sendModelShutdownMails(): Promise<void> {
+    const { modelShutdownMail } = this.#dependencies;
+    if (!modelShutdownMail) throw new OpsCapabilityUnavailableError("the model shutdown email");
+    await modelShutdownMail.sendDue();
   }
 
   /** Deletes the queue groups stranded long enough that no dispatch still holds them. */

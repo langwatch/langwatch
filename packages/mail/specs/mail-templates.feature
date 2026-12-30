@@ -260,3 +260,30 @@ Feature: The transactional messages LangWatch sends
     Given an unpaid renewal reached day 21 and the organization moved to the Free plan
     When the paused email is rendered
     Then its button reads "Pay now"
+
+  @unit
+  Scenario: The model shutdown email says what stops, what uses it and where to change it
+    Given one model shuts down on 14 January 2027 and two projects still use it
+    When the email is rendered
+    Then its subject and heading name the model and the day
+    And each online evaluation, workflow, prompt and evaluator is a link to its page
+    And the default model is named with what runs on it, and with the settings page to change it on
+    And it says to publish a workflow again after the change
+
+  @unit
+  Scenario: The model shutdown reminder says so in its subject only
+    When the reminder is rendered
+    Then its subject starts with "Reminder: " and its heading is the one of the first email
+
+  @unit
+  Scenario: The model shutdown email leaves out advice nothing listed needs
+    Given no default model and no workflow is listed
+    When the email is rendered
+    Then it names neither the default model setting nor publishing a workflow again
+
+  @unit
+  Scenario: The model shutdown email says which model each name uses when several shut down
+    Given two models shut down on the same day
+    When the email is rendered
+    Then its subject counts the models
+    And each listed name carries its model, and what is not listed is counted

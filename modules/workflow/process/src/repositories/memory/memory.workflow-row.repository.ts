@@ -7,10 +7,11 @@ import { nowInstant, toDate } from "@langwatch/time";
 import type {
   Workflow,
   WorkflowModelCount,
+  WorkflowModelUse,
   WorkflowUsageCount,
 } from "@langwatch/workflow-contract";
 
-import { countWorkflowsByModel } from "../../rules/workflow-models.rules.ts";
+import { countWorkflowsByModel, findWorkflowsOnModels } from "../../rules/workflow-models.rules.ts";
 import { WorkflowRowRepository, type WorkflowRowDraft } from "../workflow-row.repository.ts";
 import type { WorkflowMemoryStore } from "./workflow-memory.store.ts";
 
@@ -39,7 +40,15 @@ export class WorkflowRowMemoryRepository extends WorkflowRowRepository {
     };
   }
 
-  async countByModel({
+  async countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
+  }): Promise<WorkflowModelCount[]> {
+    return countWorkflowsByModel(await this.findOnModels(input));
+  }
+
+  async findOnModels({
     models,
     pinnedVersionIds,
     publishedOnly = false,
@@ -47,17 +56,17 @@ export class WorkflowRowMemoryRepository extends WorkflowRowRepository {
     models: readonly string[];
     pinnedVersionIds: readonly string[];
     publishedOnly?: boolean;
-  }): Promise<WorkflowModelCount[]> {
+  }): Promise<WorkflowModelUse[]> {
     const pinned = new Set(pinnedVersionIds);
     const versions = [...this.store.versions.values()].flatMap(({ id, workflowId, dsl }) => {
       const workflow = this.store.workflows.get(workflowId);
       if (!workflow || workflow.archivedAt !== null) return [];
-      const { latestVersionId, currentVersionId, publishedId, projectId } = workflow;
+      const { latestVersionId, currentVersionId, publishedId, projectId, name } = workflow;
       const edited = publishedOnly ? [] : [latestVersionId, currentVersionId];
       const runs = pinned.has(id) || [...edited, publishedId].includes(id);
-      return runs ? [{ workflowId, projectId, dsl }] : [];
+      return runs ? [{ workflowId, projectId, name, dsl }] : [];
     });
-    return countWorkflowsByModel({ versions, models });
+    return findWorkflowsOnModels({ versions, models });
   }
 
   create(input: WorkflowRowDraft): Promise<void> {

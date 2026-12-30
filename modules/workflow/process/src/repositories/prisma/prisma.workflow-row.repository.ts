@@ -5,9 +5,13 @@
  */
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import type { WorkflowModelCount, WorkflowUsageCount } from "@langwatch/workflow-contract";
+import type {
+  WorkflowModelCount,
+  WorkflowModelUse,
+  WorkflowUsageCount,
+} from "@langwatch/workflow-contract";
 
-import { countWorkflowsByModel } from "../../rules/workflow-models.rules.ts";
+import { countWorkflowsByModel, findWorkflowsOnModels } from "../../rules/workflow-models.rules.ts";
 import { WorkflowRowRepository, type WorkflowRowDraft } from "../workflow-row.repository.ts";
 
 /** The one table this repository writes, named structurally, and the raw read over versions. */
@@ -25,7 +29,7 @@ export type WorkflowRowDatabase = Pick<PrismaClient, "$queryRaw"> & {
   };
 };
 
-type WorkflowVersionRow = { workflowId: string; projectId: string; dsl: unknown };
+type WorkflowVersionRow = { workflowId: string; projectId: string; name: string; dsl: unknown };
 
 export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
   static create(options: { database: WorkflowRowDatabase }): WorkflowRowPrismaRepository {
@@ -40,11 +44,19 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
     await this.database.workflow.create({ data: input });
   }
 
+  async countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
+  }): Promise<WorkflowModelCount[]> {
+    return countWorkflowsByModel(await this.findOnModels(input));
+  }
+
   /**
    * Reads only the parts of a graph that can name a model, so no dataset leaves the database, and
    * only of the versions that name one of the models anywhere.
    */
-  async countByModel({
+  async findOnModels({
     models,
     pinnedVersionIds,
     publishedOnly = false,
@@ -52,10 +64,10 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
     models: readonly string[];
     pinnedVersionIds: readonly string[];
     publishedOnly?: boolean;
-  }): Promise<WorkflowModelCount[]> {
+  }): Promise<WorkflowModelUse[]> {
     const versions = await this.database.$queryRaw<WorkflowVersionRow[]>`
       WITH run AS (
-        SELECT w."id" AS "workflowId", w."projectId",
+        SELECT w."id" AS "workflowId", w."projectId", w."name",
           unnest(
             CASE WHEN ${publishedOnly} THEN ARRAY[w."publishedId"]
               ELSE ARRAY[w."latestVersionId", w."currentVersionId", w."publishedId"] END
@@ -63,12 +75,12 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
         FROM "Workflow" w
         WHERE w."archivedAt" IS NULL
         UNION
-        SELECT w."id", w."projectId", v."id"
+        SELECT w."id", w."projectId", w."name", v."id"
         FROM "WorkflowVersion" v
         JOIN "Workflow" w ON w."id" = v."workflowId" AND w."archivedAt" IS NULL
         WHERE v."id" = ANY(${[...pinnedVersionIds]}::text[])
       )
-      SELECT run."workflowId", run."projectId", graph."dsl"
+      SELECT run."workflowId", run."projectId", run."name", graph."dsl"
       FROM run
       JOIN "WorkflowVersion" v ON v."id" = run."versionId"
       CROSS JOIN LATERAL (
@@ -96,7 +108,7 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
         SKIP_TENANT_CHECK: true,
       })}
     `;
-    return countWorkflowsByModel({ versions, models });
+    return findWorkflowsOnModels({ versions, models });
   }
 
   async countUsage({

@@ -44,6 +44,6 @@ Anything else topic needs belongs to another module and is reached through its `
 
 ## Who depends on topic
 
-[staff-access](../staff-access/README.md) (as a peer).
+[ops](../ops/README.md), [staff-access](../staff-access/README.md) (as a peer).
 
 <!-- readme:generated:end -->

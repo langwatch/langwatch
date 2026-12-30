@@ -9,6 +9,10 @@ import {
   renderJoinRequestReminderEmail,
 } from "../templates/join-request-emails.tsx";
 import {
+  type ModelShutdownEmailProps,
+  renderModelShutdownEmail,
+} from "../templates/model-shutdown-email.tsx";
+import {
   type MonitorAutoPausedEmailProps,
   renderMonitorAutoPausedEmail,
 } from "../templates/monitor-auto-paused-email.tsx";
@@ -84,6 +88,10 @@ export class ReactEmailMailRenderer extends MailRender {
     input: MonitorQueryRefusedEmailProps,
   ): Promise<{ subject: string; html: string }> {
     return renderMonitorQueryRefusedEmail(input);
+  }
+
+  renderModelShutdown(input: ModelShutdownEmailProps): Promise<{ subject: string; html: string }> {
+    return renderModelShutdownEmail(input);
   }
 
   renderTraceErasureCompleted(

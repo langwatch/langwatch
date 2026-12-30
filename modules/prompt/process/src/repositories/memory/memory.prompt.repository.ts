@@ -11,6 +11,7 @@ import {
   parseLlmConfigVersion,
   parseRuntimeParameters,
   type PromptModelCount,
+  type PromptModelUse,
   type PromptUsageCount,
 } from "@langwatch/prompt-contract";
 import { nowInstant, toDate } from "@langwatch/time";
@@ -74,15 +75,29 @@ export class MemoryLlmConfigRepository extends LlmConfigRepository {
 
   async countByModel({ models }: { models: readonly string[] }): Promise<PromptModelCount[]> {
     const counts = new Map<string, PromptModelCount>();
-    for (const { id, projectId, deletedAt } of this.#state.configs.values()) {
-      if (deletedAt !== null) continue;
-      const named = new Set(this.#servedModels(id));
-      for (const model of models.filter((candidate) => named.has(candidate))) {
-        const key = `${model} ${projectId}`;
-        counts.set(key, { model, projectId, prompts: (counts.get(key)?.prompts ?? 0) + 1 });
-      }
+    for (const { model, projectId } of await this.findOnModels({ models })) {
+      const key = `${model} ${projectId}`;
+      counts.set(key, { model, projectId, prompts: (counts.get(key)?.prompts ?? 0) + 1 });
     }
     return [...counts.values()];
+  }
+
+  async findOnModels({ models }: { models: readonly string[] }): Promise<PromptModelUse[]> {
+    const live = [...this.#state.configs.values()].filter(({ deletedAt }) => deletedAt === null);
+    const uses = live.flatMap((row) => {
+      const named = new Set(this.#servedModels(row.id));
+      const name = deriveDisplayHandle(row, row.projectId, row.organizationId) ?? row.name;
+      return models
+        .filter((model) => named.has(model))
+        .map((model) => ({
+          model,
+          projectId: row.projectId,
+          promptId: row.id,
+          name,
+          isOrganizationWide: row.scope === "ORGANIZATION",
+        }));
+    });
+    return uses.toSorted((a, b) => a.name.localeCompare(b.name));
   }
 
   /** The models of a prompt's latest version and of its tagged ones. */

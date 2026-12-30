@@ -36,6 +36,9 @@
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
+      "path": "../../topic/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
@@ -135,10 +138,13 @@
       "path": "../../experiment/contract/tsconfig.build.json"
     },
     {
-      "path": "../../evaluation/contract/tsconfig.build.json"
+      "path": "../../../packages/eventing/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/eventing/tsconfig.build.json"
+      "path": "../../evaluator/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../evaluation/contract/tsconfig.build.json"
     },
     {
       "path": "../../entitlement/contract/tsconfig.build.json"

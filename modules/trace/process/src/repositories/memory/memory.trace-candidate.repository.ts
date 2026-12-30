@@ -10,6 +10,7 @@ import {
   type TraceCandidateRange,
   type TraceCandidateSampleInput,
 } from "@langwatch/trace-contract";
+import { z } from "zod";
 
 import {
   latestRemovalRows,
@@ -41,6 +42,15 @@ function textAttributesOf(span: SpanInsertData): Record<string, string> {
   return Object.fromEntries(
     Object.entries(span.spanAttributes).map(([key, value]) => [key, String(value)]),
   );
+}
+
+/** The ids a trace carries as a JSON list; one it cannot read names no prompt. */
+function promptIdsOf(text = "[]"): string[] {
+  try {
+    return z.array(z.string()).catch([]).parse(JSON.parse(text));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -93,6 +103,15 @@ export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
       .toSorted(([, left], [, right]) => right.at - left.at)
       .slice(0, limit)
       .map(([traceId]) => traceId);
+  }
+
+  async findPromptIds({ projectId, from, to }: TraceCandidateRange): Promise<string[]> {
+    const removed = this.removedIn(projectId);
+    const ids = this.deps.spans
+      .findByTenants({ tenantIds: [projectId] })
+      .filter(({ traceId, startTimeUnixMs: at }) => !removed.has(traceId) && at >= from && at < to)
+      .flatMap((span) => promptIdsOf(textAttributesOf(span)["langwatch.prompt_ids"]));
+    return [...new Set(ids)].toSorted();
   }
 
   private inRange({ projectId, from, to }: TraceCandidateRange): TraceCandidate[] {

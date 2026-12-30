@@ -26,6 +26,7 @@ import type { UpgradeDiagnosticsService } from "../../features/upgrades/services
 import { MemoryOpsRepositories } from "../../repositories/memory/memory.ops.repositories.ts";
 import type { OpsRepositories } from "../../repositories/ops.repositories.ts";
 import { AdminAccessService } from "../../services/admin-access.service.ts";
+import type { ModelShutdownMailService } from "../../services/model-shutdown-mail.service.ts";
 import type { SeatSharingCheckService } from "../../services/seat-sharing-check.service.ts";
 import {
   OpsModule,
@@ -85,6 +86,7 @@ export type OpsTestAppOptions = Readonly<{
   repositories?: OpsRepositories;
   checkup?: OpsCheckupService;
   seatSharing?: SeatSharingCheckService;
+  modelShutdownMail?: ModelShutdownMailService;
   upgradeDiagnostics?: UpgradeDiagnosticsService;
 }>;
 
@@ -164,6 +166,9 @@ export function createOpsTestApp(options: OpsTestAppOptions = {}): OpsTestApp {
     repositories,
     ...(options.checkup === undefined ? {} : { checkup: options.checkup }),
     ...(options.seatSharing === undefined ? {} : { seatSharing: options.seatSharing }),
+    ...(options.modelShutdownMail === undefined
+      ? {}
+      : { modelShutdownMail: options.modelShutdownMail }),
     ...(options.upgradeDiagnostics === undefined
       ? {}
       : { upgradeDiagnostics: options.upgradeDiagnostics }),

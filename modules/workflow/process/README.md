@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Workflow application.
 
-Peers call these through the token, declared at `../contract/src/workflow.api.ts:211`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/workflow.api.ts:219`; nothing else in this package is public.
 
 #### `executeComponent`
 
@@ -404,6 +404,14 @@ Workflows whose latest, current or published version, or one of `pinnedVersionId
 
 ```typescript
 countByModel(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; publishedOnly?: boolean; }): Promise<WorkflowModelCount[]>;
+```
+
+#### `findOnModels`
+
+The workflows {@link countByModel} counts, each with its name.
+
+```typescript
+findOnModels(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; publishedOnly?: boolean; }): Promise<WorkflowModelUse[]>;
 ```
 
 #### `listRunningRunners`
@@ -951,9 +959,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:545`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:546`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:547`            |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:546`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:547`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:548`            |
 | config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
 | config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
 | config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |

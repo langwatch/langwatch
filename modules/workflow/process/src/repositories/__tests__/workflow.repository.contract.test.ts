@@ -211,6 +211,20 @@ describe.each(backends)("given the $name workflow backend", (backend) => {
         });
       await expect(published([])).resolves.toEqual([]);
       await expect(published(["version_1"])).resolves.toHaveLength(1);
+      await expect(
+        repositories.workflowRows.findOnModels({
+          models: ["openai/gpt-6-luna"],
+          pinnedVersionIds: ["version_1"],
+          publishedOnly: true,
+        }),
+      ).resolves.toEqual([
+        {
+          model: "openai/gpt-6-luna",
+          projectId,
+          workflowId: "workflow_1",
+          name: expect.any(String),
+        },
+      ]);
 
       await repositories.workflows.createVersion({
         id: "version_2",

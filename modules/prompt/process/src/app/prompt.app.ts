@@ -37,6 +37,7 @@ import {
   type PromptRestSyncInput,
   type PlaygroundStreamEvent,
   type PromptModelCount,
+  type PromptModelUse,
   type PromptUsageCount,
   promptConfig,
   type PromptServerConfig,
@@ -428,6 +429,10 @@ export class PromptModule implements PromptApi {
   /** Seeds a new organization's tag catalogue with the built-in tags. */
   countByModel(input: { models: readonly string[] }): Promise<PromptModelCount[]> {
     return this.#dependencies.prompts.countByModel(input);
+  }
+
+  findOnModels(input: { models: readonly string[] }): Promise<PromptModelUse[]> {
+    return this.#dependencies.prompts.findOnModels(input);
   }
 
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<PromptUsageCount> {

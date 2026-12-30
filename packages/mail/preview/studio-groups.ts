@@ -56,6 +56,7 @@ const GROUP_RULES: readonly GroupRule[] = [
       "monitor-auto-paused",
       "automation-query-refused",
       "monitor-query-refused",
+      "model-shutdown",
       "trigger-digest",
     ],
   },

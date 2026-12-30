@@ -197,6 +197,14 @@ export type WorkflowModelCount = Readonly<{
   workflows: number;
 }>;
 
+/** One workflow that runs the model. */
+export type WorkflowModelUse = Readonly<{
+  model: string;
+  projectId: string;
+  workflowId: string;
+  name: string;
+}>;
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
  * many workflows were made, since `since` where one is given, and when the
@@ -478,6 +486,12 @@ export interface WorkflowApi {
     pinnedVersionIds: readonly string[];
     publishedOnly?: boolean;
   }): Promise<WorkflowModelCount[]>;
+  /** The workflows {@link countByModel} counts, each with its name. */
+  findOnModels(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
+  }): Promise<WorkflowModelUse[]>;
 
   // -- suspension (ADR-209) ---------------------------------------------------
 

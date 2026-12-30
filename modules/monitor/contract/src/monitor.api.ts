@@ -69,6 +69,10 @@ export type MonitorPromptConditions = Readonly<{
 
 /** An enabled monitor that runs one of the asked models, or one of the asked evaluators. */
 export type MonitorModelRun = Readonly<{
+  monitorId: string;
+  name: string;
+  /** Whether it judges the rows of a query, which gives it a page of its own. */
+  hasQuery: boolean;
   projectId: string;
   evaluatorId: string | null;
   /** The deploy label it runs its evaluator at; null runs the latest. */

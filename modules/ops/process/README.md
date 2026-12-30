@@ -6,7 +6,7 @@ The server half of [ops](../README.md). Platform administration for every deploy
 
 ## Installation
 
-`defineProcessModule("ops").withRepositories(opsRepositories).withChannels(opsChannels).withApi(OpsModule).withTransports(adminRest, opsBugReportRest, opsClickHouseExplainRest, opsTrpcTransport, opsUpgradeTrpcTransport, opsBugReportTrpcTransport, opsPlusAddressDomainsTrpcTransport, checkupTrpcTransport, checkupRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(usageReportEventing).withEventing(anomalyDetectionEventing).withEventing(storageStatsEventing).withEventing(seatSharingEventing).withEventing(groupQueueReaperEventing).withEventing(upgradeAlertsEventing).withEventing(projectionReplayEventing).withEventing(systemMigrationsEventing).withEventing(platformOperatorSeedEventing).withTasks(…).withMigrations(…).withIdIndexes(…, …)`, `src/ops.module.ts:51`.
+`defineProcessModule("ops").withRepositories(opsRepositories).withChannels(opsChannels).withApi(OpsModule).withTransports(adminRest, opsBugReportRest, opsClickHouseExplainRest, opsTrpcTransport, opsUpgradeTrpcTransport, opsBugReportTrpcTransport, opsPlusAddressDomainsTrpcTransport, checkupTrpcTransport, checkupRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(usageReportEventing).withEventing(anomalyDetectionEventing).withEventing(storageStatsEventing).withEventing(seatSharingEventing).withEventing(modelShutdownMailEventing).withEventing(groupQueueReaperEventing).withEventing(upgradeAlertsEventing).withEventing(projectionReplayEventing).withEventing(systemMigrationsEventing).withEventing(platformOperatorSeedEventing).withTasks(…).withMigrations(…).withIdIndexes(…, …)`, `src/ops.module.ts:52`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -686,6 +686,14 @@ Runs the seat sharing check over every organization on a paid plan and keeps the
 
 ```typescript
 runSeatSharingCheck(): Promise<void>;
+```
+
+#### `sendModelShutdownMails`
+
+Emails the admins of organizations on a model that shuts down in 14 days, and in 3 days.
+
+```typescript
+sendModelShutdownMails(): Promise<void>;
 ```
 
 #### `setFeatureFlagEnabled`
@@ -2715,6 +2723,14 @@ Declared at `src/eventing/ops-group-queue-reaper.pipeline.ts:34`.
 | --------------- | ------------------ | -------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | process manager | `groupQueueReaper` | every 1 h (`GROUP_QUEUE_REAPER_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/ops-group-queue-reaper.pipeline.ts:39` |
 
+### Pipeline `ops_model_shutdown_mail` (aggregate `global`)
+
+Declared at `src/eventing/ops-model-shutdown-mail.pipeline.ts:28`.
+
+| Kind            | Name                | Handles                                                                 | Declared at                                           |
+| --------------- | ------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------- |
+| process manager | `modelShutdownMail` | every 1 h (`WAKE_INTERVAL_MS = 60 * 60 * 1000`); intents `run` (outbox) | `src/eventing/ops-model-shutdown-mail.pipeline.ts:33` |
+
 ### Pipeline `ops_platform_operator_seed` (aggregate `platform_operator_seed`)
 
 Declared at `src/eventing/ops-platform-operator-seed.pipeline.ts:55`. Events: `platformOperatorSeedRecordedEventSchema`.
@@ -2792,12 +2808,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                 | Environment variable                    | Declared at                        |
 | ------ | ------------------------------------ | --------------------------------------- | ---------------------------------- |
-| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:888`           |
-| secret | `slackBugReportsBotToken`            | ≈ `opsSecrets.slackBugReportsBotToken`  | `src/app/ops.app.ts:889`           |
-| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:891`           |
-| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:892`           |
-| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:893`           |
-| secret | `gatewayInternal`                    | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/ops.app.ts:895`           |
+| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:896`           |
+| secret | `slackBugReportsBotToken`            | ≈ `opsSecrets.slackBugReportsBotToken`  | `src/app/ops.app.ts:897`           |
+| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:899`           |
+| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:900`           |
+| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:901`           |
+| secret | `gatewayInternal`                    | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/ops.app.ts:903`           |
 | config | `apiKey`                             | `LANGWATCH_OPS_API_KEY`                 | `../contract/src/ops.config.ts:32` |
 | config | `clickhouseOpsUrl`                   | `CLICKHOUSE_OPS_URL`                    | `../contract/src/ops.config.ts:34` |
 | config | `clickhouseOpsPasswordFile`          | `CLICKHOUSE_OPS_PASSWORD_FILE`          | `../contract/src/ops.config.ts:36` |

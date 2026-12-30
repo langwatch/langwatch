@@ -54,6 +54,7 @@ import {
   type EvaluatorCaller,
   type EvaluatorCreationAllowance,
   type EvaluatorLabel,
+  type EvaluatorOnDefaultModel,
   type EvaluatorVersionRestore,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
@@ -418,6 +419,22 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.#dependencies.evaluators.getAll(input);
+  }
+
+  /** The project's evaluators that name no model of their own. */
+  async findOnDefaultModel(input: { projectId: string }): Promise<EvaluatorOnDefaultModel[]> {
+    const evaluators = await this.getAll(input);
+    return evaluators
+      .map(({ id, name, config }) => {
+        const saved: EvaluatorConfig = { ...Object(config) };
+        return {
+          evaluatorId: id,
+          name,
+          usesChatModel: usesDefaultModel(saved),
+          usesEmbeddingsModel: usesEmbeddingsModel(saved),
+        };
+      })
+      .filter(({ usesChatModel, usesEmbeddingsModel }) => usesChatModel || usesEmbeddingsModel);
   }
 
   /** Every evaluator in the project, with its computed input fields. */

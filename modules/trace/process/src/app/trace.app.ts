@@ -3217,6 +3217,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#candidateRead().findThumbsDown(input);
   }
 
+  async findUsedPromptIds(input: TraceCandidateRange): Promise<string[]> {
+    return this.#candidateRead().findPromptIds(input);
+  }
+
   #candidateRead(): TraceCandidateRepository {
     if (!this.#candidates) {
       throw new TraceCapabilityUnavailableError("this process", "the stored trace listing");
