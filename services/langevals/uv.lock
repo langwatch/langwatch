@@ -2204,7 +2204,7 @@ requires-dist = [
     { name = "langevals-core", editable = "langevals_core" },
     { name = "presidio-analyzer", specifier = ">=2.2.355" },
     { name = "presidio-anonymizer", specifier = ">=2.2.355" },
-    { name = "spacy", specifier = "==3.8.21" },
+    { name = "spacy", specifier = ">=3.7.5,<3.9" },
 ]
 
 [package.metadata.requires-dev]
