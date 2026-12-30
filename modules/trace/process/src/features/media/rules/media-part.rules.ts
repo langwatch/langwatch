@@ -180,7 +180,9 @@ function mediaExtraction(part: unknown, mediaPart: MediaPartShape): MediaPartExt
   if (mediaPart.source.type !== "data") return NO_INLINE_BYTES;
   const { value: base64, mimeType } = mediaPart.source;
   if (typeof base64 !== "string" || typeof mimeType !== "string") return NO_INLINE_BYTES;
-  if (mediaPart.type === "document" && !isReadbackSafe(mimeType)) return NO_INLINE_BYTES;
+  if (mediaPart.type === "document" && !isReadbackSafe(mimeType)) {
+    return isSemConvBlob(part) ? blobDownloadExtraction({ base64, mimeType }) : NO_INLINE_BYTES;
+  }
 
   return {
     kind: "inline",
@@ -188,6 +190,31 @@ function mediaExtraction(part: unknown, mediaPart: MediaPartShape): MediaPartExt
     mediaType: mimeType,
     rewrite: ({ reference }) =>
       rewriteMediaPart({ part, partType: mediaPart.type, reference, mediaType: mimeType }),
+  };
+}
+
+function isSemConvBlob(part: unknown): boolean {
+  return (part as Record<string, unknown>).type === "blob";
+}
+
+/** A GenAI blob document the read path would not show inline, stored as a download. */
+function blobDownloadExtraction({
+  base64,
+  mimeType,
+}: {
+  base64: string;
+  mimeType: string;
+}): MediaPartExtraction {
+  return {
+    kind: "inline",
+    bytes: Buffer.from(base64, "base64"),
+    mediaType: mimeType,
+    rewrite: ({ reference, storedObjectId }) => ({
+      type: "binary",
+      mimeType,
+      id: storedObjectId,
+      url: reference,
+    }),
   };
 }
 

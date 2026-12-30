@@ -31,6 +31,19 @@ Feature: Every supported instrumentation canonicalises to the same span shape
     And a failed tool span keeps its error
 
   @unit
+  Scenario: The AI SDK 7 step span is typed as a chain, not a model call
+    Given spans from AI SDK 7, which wraps each model call and its tools in a step span
+    When a span with gen_ai.operation.name agent_step is canonicalised
+    Then it is typed chain
+    And an embeddings span that names a model stays typed llm
+
+  @unit
+  Scenario: A GenAI blob part adds no text to a message
+    Given an AI SDK 7 user message with a text part and a blob part whose bytes were not stored
+    When the message's text is read
+    Then the text is the text part alone, with no base64 in it
+
+  @unit
   Scenario: A system message later in the conversation stays in the input messages
     Given a chat input that opens with a system prompt and carries a later system turn with retrieved passages
     When the span is canonicalised

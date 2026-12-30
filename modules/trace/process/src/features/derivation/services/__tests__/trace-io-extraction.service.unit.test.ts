@@ -65,6 +65,7 @@ describe("TraceIOExtractionService", () => {
   });
 
   describe("when an AI SDK 7 structured output arrives as a GenAI text part", () => {
+    /** @scenario "AI SDK 7 structured output in a GenAI text part is surfaced as the primary output" */
     it("keeps the JSON answer as the output text", () => {
       const answer = JSON.stringify({ answer: "The conversation went on for the" });
       const span = createTestSpan({

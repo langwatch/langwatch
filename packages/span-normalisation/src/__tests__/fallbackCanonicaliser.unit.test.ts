@@ -40,6 +40,7 @@ describe("FallbackCanonicaliserService", () => {
   });
 
   describe("when an AI SDK 7 step span names its operation", () => {
+    /** @scenario "The AI SDK 7 step span is typed as a chain, not a model call" */
     it("types the step as a chain, not a model call", () => {
       const ctx = createExtractorContext({ [ATTR_KEYS.GEN_AI_OPERATION_NAME]: "agent_step" });
 
@@ -48,6 +49,7 @@ describe("FallbackCanonicaliserService", () => {
       expect(ctx.out[ATTR_KEYS.SPAN_TYPE]).toBe("chain");
     });
 
+    /** @scenario "The AI SDK 7 step span is typed as a chain, not a model call" */
     it("keeps an embeddings span a model call, so its model and cost stay", () => {
       const ctx = createExtractorContext({
         [ATTR_KEYS.GEN_AI_OPERATION_NAME]: "embeddings",

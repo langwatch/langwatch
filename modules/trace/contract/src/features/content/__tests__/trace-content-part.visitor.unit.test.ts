@@ -155,6 +155,52 @@ describe("visitContentPart", () => {
     });
   });
 
+  describe("given a GenAI blob part whose content is a data URL", () => {
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("reads the base64 after the comma", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: "image/png",
+          content: `data:image/png;base64,${PNG_B64}`,
+        }),
+      ).toEqual({
+        branch: "media",
+        type: "image",
+        source: { type: "data", value: PNG_B64, mimeType: "image/png" },
+      });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("takes the media type from the data URL when the part names none", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: null,
+          content: `data:application/pdf;base64,${PNG_B64}`,
+        }),
+      ).toEqual({
+        branch: "media",
+        type: "document",
+        source: { type: "data", value: PNG_B64, mimeType: "application/pdf" },
+      });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("does not read a text file's plain text as media", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: "text/plain",
+          content: "Invoice 42: total due 18.00",
+        }),
+      ).toEqual({ branch: "unknown" });
+    });
+  });
+
   describe("given an OpenTelemetry GenAI uri part", () => {
     /** @scenario A GenAI uri part keeps its hosted URL */
     it("keeps the hosted URL as the source", () => {

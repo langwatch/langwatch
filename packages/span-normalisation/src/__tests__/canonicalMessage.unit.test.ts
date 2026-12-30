@@ -55,6 +55,23 @@ describe("extractMessageContentText", () => {
   });
 });
 
+describe("given an AI SDK 7 message with a GenAI blob part", () => {
+  /** @scenario "A GenAI blob part adds no text to a message" */
+  it("reads the text part alone, with no base64", () => {
+    const messages = [
+      {
+        role: "user",
+        parts: [
+          { type: "text", content: "What does this file say?" },
+          { type: "blob", modality: "image", mime_type: "text/csv", content: "YSxiCjEsMgo=" },
+        ],
+      },
+    ];
+
+    expect(extractLastUserMessageText(messages)).toBe("What does this file say?");
+  });
+});
+
 describe("extractLastUserMessageText", () => {
   describe("when messages contain object-with-numeric-keys content", () => {
     it("extracts text from the last user message", () => {

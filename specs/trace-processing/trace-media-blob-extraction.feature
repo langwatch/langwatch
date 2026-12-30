@@ -260,6 +260,21 @@ Feature: Trace media blob extraction at the ingestion edge
     When the content-part decoder reads it
     Then it resolves to an image part sourced from that URL
 
+  @unit
+  Scenario: A GenAI blob part whose content is a data URL carries the bytes inside it
+    Given a content part {type:"blob", modality:"image", mime_type:"image/png", content:"data:image/png;base64,<base64>"}
+    When the content-part decoder reads it
+    Then it resolves to an image part with inline data of the base64 after the comma
+    And with no mime_type the media type comes from the data URL
+    And a blob whose content is plain text, as AI SDK 7 sends a text file, is not read as media
+
+  @integration
+  Scenario: A GenAI blob document the read path would not show inline is stored as a download
+    Given an OTLP span whose "gen_ai.input.messages" attribute carries a
+      {type:"blob", modality:"image", mime_type:"text/csv", content:"<base64>"} part
+    When the span is ingested through the collector
+    Then the staged part is a binary part referencing "/api/files/{projectId}/{id}" with no inline base64 data
+
   @integration
   Scenario: A GenAI blob part inside an AI SDK 7 span input is externalized before staging
     Given an OTLP span whose "gen_ai.input.messages" attribute carries a

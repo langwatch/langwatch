@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { parseBase64DataUri } from "./trace-content-part.file-decoder.ts";
 import type { ContentSource } from "./trace-content-part.types.ts";
 
 const recordSchema = z.record(z.string(), z.unknown());
@@ -72,6 +73,8 @@ export function convertInlineDataToMediaPart(
 }
 
 /** The GenAI semconv part types that carry media, and the field each one keeps it in. */
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
 const SEMCONV_MEDIA_PARTS = {
   blob: { sourceType: "data", field: "content" },
   uri: { sourceType: "url", field: "uri" },
@@ -81,10 +84,16 @@ const SEMCONV_MEDIA_PARTS = {
 function convertSemConvPartToMediaPart(o: Record<string, unknown>): NormalizedMediaPart | null {
   if (o.type !== "blob" && o.type !== "uri") return null;
   const { sourceType, field } = SEMCONV_MEDIA_PARTS[o.type];
-  const value = o[field];
-  if (typeof value !== "string") return null;
+  const raw = o[field];
+  if (typeof raw !== "string") return null;
 
-  const mimeType = typeof o.mime_type === "string" ? o.mime_type.toLowerCase() : undefined;
+  const dataUri = sourceType === "data" ? parseBase64DataUri(raw) : null;
+  // AI SDK 7 sends a text file's text as the blob content as it is, not as base64.
+  if (sourceType === "data" && !dataUri && !BASE64.test(raw)) return null;
+
+  const value = dataUri?.base64 ?? raw;
+  const partMimeType = typeof o.mime_type === "string" ? o.mime_type.toLowerCase() : undefined;
+  const mimeType = partMimeType || dataUri?.mimeType;
   const modality = typeof o.modality === "string" ? `${o.modality}/` : "";
   return {
     type: mediaKindForMimeType(mimeType || modality),

@@ -86,6 +86,10 @@ const extractTextsFromPart = (part: unknown): string[] => {
   if (typeof part.text === "string") {
     return isReplyTextPart(part) ? [part.text] : [];
   }
+  // A GenAI `blob` part's content is a file's bytes, not text.
+  if (part.type === "blob") {
+    return [];
+  }
   if (typeof part.content === "string") {
     return [part.content];
   }

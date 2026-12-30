@@ -89,8 +89,3 @@ Feature: Trace primary input/output extraction
     And the span has ai.response.object = { "greeting": "Hallo" }
     When the service extracts the primary output
     Then the primary output text is "{\"greeting\":\"Hallo\"}"
-
-  Scenario: AI SDK 7 structured output in a GenAI text part is surfaced as the primary output
-    Given the span has gen_ai.output.messages = [{ "role": "assistant", "parts": [{ "type": "text", "content": "{\"answer\":\"Hallo\"}" }] }]
-    When the service extracts the primary output
-    Then the primary output text is "{\"answer\":\"Hallo\"}"
