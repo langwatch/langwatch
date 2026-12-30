@@ -2847,6 +2847,9 @@ function buildOpsInfrastructure(input: {
         dependencies,
         passRequests,
         ...(input.runListedWork ? { runListedWork: input.runListedWork } : {}),
+        ...(config.systemMigrationsTenantConcurrency === undefined
+          ? {}
+          : { tenantConcurrency: config.systemMigrationsTenantConcurrency }),
         legacyMirror: SystemMigrationLegacyMirrorService.create({
           legacy: repositories.migrationState,
           moves: MOVED_TO_OWNERS,

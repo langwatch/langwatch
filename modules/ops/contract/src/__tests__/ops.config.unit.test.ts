@@ -50,6 +50,22 @@ describe("ops server configuration", () => {
     });
   });
 
+  describe("given a deployment sets how many tenants a worker moves at once", () => {
+    /** @scenario "The migration pace is a whole number from zero to a hundred, or left out" */
+    it("reads the number, zero included, and refuses anything else", () => {
+      const pace = (value: string) =>
+        read({ SYSTEM_MIGRATIONS_TENANT_CONCURRENCY: value }).systemMigrationsTenantConcurrency;
+
+      expect(read({}).systemMigrationsTenantConcurrency).toBeUndefined();
+      expect(pace(" ")).toBeUndefined();
+      expect(pace("0")).toBe(0);
+      expect(pace("3")).toBe(3);
+      for (const refused of ["-1", "1.5", "101", "fast"]) {
+        expect(() => pace(refused)).toThrow(/SYSTEM_MIGRATIONS_TENANT_CONCURRENCY/);
+      }
+    });
+  });
+
   describe("given a deployment does not ask for Cloud admin", () => {
     /** @scenario "Cloud admin is on only when asked for and the licence key matches the release" */
     it("keeps LANGWATCH_CLOUD_OPS off by default", () => {

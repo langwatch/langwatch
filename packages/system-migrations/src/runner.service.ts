@@ -27,10 +27,10 @@ const TENANT_CLAIM_PREFIX = "tenant:";
 const DEFAULT_LEASE_TTL_MS = 60_000;
 /** Renew well inside the TTL so one slow round trip cannot drop the claim. */
 const DEFAULT_LEASE_RENEW_INTERVAL_MS = 20_000;
-/** How many organizations one pass works at once: caps claim heartbeats and
- *  convergence polls, not throughput - each tenant's own claim keeps one
- *  large import from holding the rest of the fleet behind it. */
-const DEFAULT_TENANT_CONCURRENCY = 25;
+/** How many tenants one pass works at once. Every worker runs its own pass on the one database, so
+ *  the fleet moves this many times its workers; each tenant's own claim keeps one large import
+ *  from holding the rest behind it. */
+const DEFAULT_TENANT_CONCURRENCY = 5;
 const DEFAULT_PACING_WAIT_MS = 5_000;
 /** On a queue list, a migration declaring no `pauseWhileQueuedAbove` waits at this many jobs. */
 export const DEFAULT_PAUSE_WHILE_QUEUED_ABOVE = 5_000;
@@ -70,7 +70,7 @@ export type SystemMigrationRunnerDeps = {
   leaseTtlMs?: number;
   /** How often a held claim renews. Must stay well inside the TTL. */
   leaseRenewIntervalMs?: number;
-  /** How many organizations to migrate concurrently. Defaults to 25. */
+  /** How many tenants to migrate concurrently. Defaults to 5. */
   tenantConcurrency?: number;
   /**
    * The group queues' waiting-job count, read before each page a paced migration drives. Omitted,

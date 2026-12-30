@@ -20,7 +20,15 @@ const everyOrganization = {
     cursor === null ? ["org-1", "org-2"] : [],
 };
 
-function declaredPass({ held }: { held: Set<string> }) {
+function declaredPass({
+  held,
+  tenantConcurrency,
+  onMigrate = async () => {},
+}: {
+  held: Set<string>;
+  tenantConcurrency?: number;
+  onMigrate?: (tenantId: string) => Promise<void>;
+}) {
   const step = defineMigrationStep({
     id: STEP,
     kind: "tenant",
@@ -31,11 +39,14 @@ function declaredPass({ held }: { held: Set<string> }) {
     requiresOperatorConfirmation: false,
     runsAutomaticallyOnSelfHosted: true,
     enrolledAutomatically: true,
-    migrateTenant: async ({ tenantId }) =>
-      held.has(tenantId)
+    migrateTenant: async ({ tenantId }) => {
+      await onMigrate(tenantId);
+      return held.has(tenantId)
         ? { status: "migrated", report: null, heldReason: "pending" }
-        : { status: "finalized" },
+        : { status: "finalized" };
+    },
   });
+  const newbornSweep = vi.fn(async () => {});
   const state = MemoryTenantStepStateRepository.create();
   const ledger = MemoryTenantStepLedgerRepository.create();
   const passes = SystemMigrationPassService.create({
@@ -46,14 +57,15 @@ function declaredPass({ held }: { held: Set<string> }) {
       organizationTenants: { ...everyOrganization, pendingFor: () => everyOrganization },
     },
     isSaaS: () => false,
-    newbornSweep: async () => {},
+    newbornSweep,
+    ...(tenantConcurrency === undefined ? {} : { tenantConcurrency }),
     declared: {
       steps: () => [step],
       state,
       settle: TenantStepSettleService.create({ state, ledger }),
     },
   });
-  return { passes, ledger, state };
+  return { passes, ledger, state, newbornSweep };
 }
 
 /** Redis reachable: every claim is granted. Without this the lease has no Redis at all. */
@@ -144,6 +156,58 @@ describe("SystemMigrationPassService's declared tenant steps", () => {
       held.clear();
       await passes.runPass({});
       expect(ledger.isSettled({ id: STEP })).toBe(true);
+    });
+  });
+
+  describe("given a worker allowed one tenant at once", () => {
+    /** @scenario "A worker moves no more tenants at once than its setting allows" */
+    it("starts the next tenant only when the one before it is done", async () => {
+      redisAnswers();
+      const seen: string[] = [];
+      const { passes } = declaredPass({
+        held: new Set(),
+        tenantConcurrency: 1,
+        onMigrate: async (tenantId) => {
+          seen.push(`start ${tenantId}`);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          seen.push(`end ${tenantId}`);
+        },
+      });
+
+      await passes.runPass({});
+
+      expect(seen).toEqual(["start org-1", "end org-1", "start org-2", "end org-2"]);
+    });
+  });
+
+  describe("given a worker allowed zero tenants at once", () => {
+    /** @scenario "Zero tenants at once pauses the passes and leaves the steps pending" */
+    it("moves no tenant, leaves the step pending, and still sweeps newborns", async () => {
+      redisAnswers();
+      const onMigrate = vi.fn(async () => {});
+      const { passes, ledger, newbornSweep } = declaredPass({
+        held: new Set(),
+        tenantConcurrency: 0,
+        onMigrate,
+      });
+
+      const summary = await passes.runPass({});
+
+      expect(onMigrate).not.toHaveBeenCalled();
+      expect(summary.tenantsSeen).toBe(0);
+      expect(ledger.isSettled({ id: STEP })).toBe(false);
+      expect(newbornSweep).toHaveBeenCalledOnce();
+    });
+
+    /** @scenario "An operator's run for one organization still runs while passes are paused" */
+    it("still runs the step for the organization an operator names", async () => {
+      redisAnswers();
+      const onMigrate = vi.fn(async () => {});
+      const { passes } = declaredPass({ held: new Set(), tenantConcurrency: 0, onMigrate });
+
+      await passes.runTargetedPass({ migrationName: STEP, organizationId: "org-1" });
+
+      expect(onMigrate).toHaveBeenCalledExactlyOnceWith("org-1");
     });
   });
 
