@@ -257,9 +257,9 @@ runs:
 
 - a Playground or Workflow run answers that the runner is still starting; the
   run did not start, so try again in a few minutes;
-- an Experiment's rows wait and are tried again on their own for a few
-  minutes; a row that still meets a starting runner after that is recorded as
-  failed, and **Rerun failed** runs it again;
+- an Experiment's rows are tried again on their own while the runner starts;
+  if no row finishes for 15 minutes, the run stops and marks its rows as lost,
+  and **Rerun failed** runs them again;
 - scenario and agent test runs wait up to three minutes for the runner;
 - online evaluations wait and are tried again on their own.
 

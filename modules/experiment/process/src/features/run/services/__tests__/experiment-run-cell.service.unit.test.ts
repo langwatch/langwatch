@@ -559,7 +559,7 @@ describe("ExperimentRunCellService", () => {
 
     describe("when the project's workflow runner is still starting", () => {
       /** @scenario "A queued experiment cell that meets a starting runner is tried again" */
-      it("throws the starting error with its retry hint, so the queue runs the cell again", async () => {
+      it("throws the starting error, so the queue runs the cell again", async () => {
         const { folds, cells } = compose();
         await planned(folds);
         engine.starting.add("target_a");
@@ -567,7 +567,6 @@ describe("ExperimentRunCellService", () => {
         await expect(cells.execute(request(0, 1))).rejects.toMatchObject({
           code: "workflow_runner_starting",
           retryable: true,
-          retryAfterMs: 30_000,
         });
         expect(reported).toEqual([]);
       });
