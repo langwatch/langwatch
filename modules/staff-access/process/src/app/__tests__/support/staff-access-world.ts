@@ -90,6 +90,11 @@ import {
 import { privacyPeer, privacyPeerState } from "./staff-access-privacy-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { storedErrorPeer, storedErrorPeerState } from "./staff-access-stored-error-peers.ts";
+import {
+  projectIdPagePeer,
+  storedRetentionPeer,
+  storedRetentionPeerState,
+} from "./staff-access-stored-retention-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
 
@@ -217,6 +222,7 @@ export function staffAccessWorld({
     platform: platformPeerState(),
     experiments: experimentPeerState(),
     storedErrors: storedErrorPeerState(),
+    storedRetention: storedRetentionPeerState(),
     topics: topicPeerState(),
     /** What models.shutdown_projects read, and which projects are quiet. */
     modelRuns: modelRunState(),
@@ -427,6 +433,7 @@ export function staffAccessWorld({
       `${organizationId}_project`,
     ],
     ...platformPeers.projectNames(state.platform),
+    ...projectIdPagePeer(state.storedRetention),
     ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
 
@@ -535,7 +542,7 @@ export function staffAccessWorld({
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
-      dataRetention: platformPeers.dataRetention(),
+      dataRetention: platformPeers.dataRetention(storedRetentionPeer(state.storedRetention)),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (key, target) => flagReadOf({ state, key, target }),
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],

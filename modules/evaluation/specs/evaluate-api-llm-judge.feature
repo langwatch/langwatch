@@ -29,6 +29,94 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a comparison is called over the evaluate API
     Then the comparison judge answers it, and langevals is not called
 
+  # --- Azure, until the NLP service sends what langevals sends (ADR-292) ---
+
+  @unit
+  Scenario: A check on an Azure model is still answered by langevals
+    Given a project with release_online_evaluations_editor off
+    And a check whose model is on Azure, behind a gateway with its own API version and headers
+    When an LLM judge, a comparison, a RAGAS check but answer relevancy, or a retired check runs
+    Then langevals is asked with the check's own type, data and settings, and the provider's settings
+    And no judge is asked in the app
+
+  @unit
+  Scenario: A check on Azure runs the same for an online evaluation and a draft
+    Given a project with release_online_evaluations_editor off and a judge on an Azure model
+    When it runs as an online evaluation, over the evaluate API and as a draft
+    Then langevals is asked each time
+    And a retired check is prepared with its own settings, not those of the judge it became
+
+  @unit
+  Scenario: A retired check on the project's own Azure model reaches langevals when it can
+    Given a project with release_online_evaluations_editor off whose own model is on Azure
+    When a retired check with no model of its own runs as the judge its id means
+    Then langevals is asked when that judge reads only the input, the output and the contexts
+    But a judge that reads the expected output is asked through judgeStructured
+
+  @unit
+  Scenario: Answer relevancy on an Azure model is judged in the app
+    Given an answer relevancy check on an Azure model, saved or the project's own
+    When it runs with no embeddings model, or one on Azure
+    Then its judge is asked through judgeStructured and langevals is never called
+
+  @unit
+  Scenario: A sentiment check never runs on langevals under its own type
+    Given a sentiment check on an Azure model, which langevals would answer with embeddings only
+    When it runs with or without an embeddings model on Azure
+    Then it runs as the category judge it became, as a saved judge of that prompt does
+
+  @unit
+  Scenario: An Azure address that ends in the v1 route reaches langevals as its resource
+    Given an address on one of Azure's own hosts that ends in /openai or /openai/v1
+    When a judge on that provider runs
+    Then langevals is given the resource without that ending
+    But a gateway, another host and a deployment address are given as they are saved
+
+  @unit
+  Scenario: A saved Azure address with a path reaches langevals as it is saved
+    Given an Azure address that holds a deployment, a whole call or a version
+    And a provider that answers 404 "Resource not found" to the v1 route put behind it
+    When a judge on that provider runs
+    Then langevals is given the address unchanged and the route is never called
+
+  @unit
+  Scenario: A check whose Azure key is missing or refused fails and asks no other model
+    Given a check on an Azure model whose provider has no key, or one that Azure refuses
+    When it runs on langevals
+    Then the run is an error, and no other key and no other provider is used
+
+  @unit
+  Scenario: A check saved without a model asks the project's own Azure model on langevals
+    Given a project with release_online_evaluations_editor off whose own model is on Azure
+    When an online LLM judge or a RAGAS check saved without a model runs
+    Then langevals is asked with the project's model filled in
+
+  @unit
+  Scenario: A saved judge sends langevals the same request after the upgrade moved it
+    Given an LLM judge on Azure that evaluator:move-to-engines and monitor:move-to-queries moved
+    When it runs with release_online_evaluations_editor off
+    Then langevals gets the prompt, settings and fields it got before the move
+    And a retired check saved as a judge goes there too, unless langevals cannot fill its prompt
+
+  @unit
+  Scenario: A retired check whose Azure model is turned off runs on the project's own model
+    Given a retired check saved with a model of an Azure provider that is turned off
+    When it runs as an evaluation or a guardrail
+    Then its judge is asked on the project's own model and langevals is not called
+
+  @unit
+  Scenario: A check langevals cannot answer the same way is judged in the app
+    When a judge runs on Vertex or OpenAI, or on a decision model of Azure
+    Or a judge runs on Azure with the editor on
+    Or a judge on Azure has several messages, examples, files, conditions or a setting langevals does not know
+    Then it is asked through judgeStructured and langevals is never called
+
+  @unit
+  Scenario: A check on Azure is judged in the app where no langevals is set up
+    Given a server that names no langevals service
+    When a judge on an Azure model runs as an evaluation or a guardrail
+    Then it is asked through judgeStructured and langevals is never called
+
   # --- What the caller reads ---
 
   @unit

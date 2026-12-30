@@ -28,7 +28,12 @@ type EvaluationModelJudgeDeps = EvaluationRetiredEvaluatorDeps &
   EvaluationMovedJudgeDeps &
   Readonly<{
     /** Absent on a process that runs no LLM judge. */
-    llmJudge?: Pick<EvaluationLlmJudgeService, "assertModelEnabled" | "judge" | "isOn"> | undefined;
+    llmJudge?:
+      | Pick<
+          EvaluationLlmJudgeService,
+          "assertModelEnabled" | "judge" | "isOn" | "isLangevalsAzure"
+        >
+      | undefined;
   }>;
 
 export class EvaluationModelJudgeService {
@@ -47,6 +52,11 @@ export class EvaluationModelJudgeService {
   /** The judge a run's check asks: one, or none for a check that is not answered here. */
   judgesOf({ evaluatorType, settings }: RunEvaluationParams): RagasJudge[] {
     return ragasJudgesOf({ evaluatorType, settings });
+  }
+
+  /** The run as langevals answers it because its model is on Azure: one, or none (ADR-292). */
+  langevalsRunsOf(run: RunEvaluationParams): Promise<RunEvaluationParams[]> {
+    return this.retired.langevalsRunsOf(run);
   }
 
   /** The run answered by the judge its evaluator's id means (ADR-286), or as it is by any other. */
