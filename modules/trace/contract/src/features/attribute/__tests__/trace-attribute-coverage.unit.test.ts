@@ -21,8 +21,16 @@ describe("attributePatternsCovered", () => {
       "metadata.team",
       "langwatch.metadata.team",
       "ai.telemetry.metadata.team",
+      "ai.settings.context.team",
     ]);
     expect(covered("langwatch.metadata.team")).toContain("metadata.team");
+  });
+
+  /** @scenario "A rule on one spelling of an attribute covers the others" */
+  it("spells a metadata key and a trace's thread as AI SDK 7 runtime context", () => {
+    expect(covered("metadata.tenant")).toContain("ai.settings.context.tenant");
+    expect(covered("ai.settings.context.tenant")).toContain("metadata.tenant");
+    expect(covered("gen_ai.conversation.id")).toContain("ai.settings.context.thread_id");
   });
 
   /** @scenario "A rule on one spelling of an attribute covers the others" */

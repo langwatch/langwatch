@@ -8,7 +8,12 @@ import { ATTR_KEYS } from "@langwatch/span-normalisation";
 import { copiedTraceAttributes, traceAttributeSources } from "./trace-attribute-accumulation.ts";
 
 /** The records a custom metadata key is stored in; the same key in each is one metadata key. */
-const METADATA_RECORDS = ["metadata", "langwatch.metadata", "ai.telemetry.metadata"] as const;
+const METADATA_RECORDS = [
+  "metadata",
+  "langwatch.metadata",
+  "ai.telemetry.metadata",
+  "ai.settings.context",
+] as const;
 
 /** Whose trace it is and its labels: every stored name of one of these holds the same value. */
 const IDENTITY_NAMES: readonly (readonly string[])[] = [
