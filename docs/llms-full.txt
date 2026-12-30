@@ -14341,7 +14341,7 @@ When both routes fail, you get the error of the route that exists, with its `Ret
 
 Embeddings follow the same tables. A query saved with the address is sent on the deployment route only. A deployment name cannot hold `.` or `..` as a part of its path, nor `\`, `?`, `#` or `%`: the call is refused with a `400`. A name with a `/` is only called on a route that takes the name in the body, and a transcription call refuses it.
 
-On a gateway that has no Responses route, `/v1/responses` and `/v1/messages` calls are sent as chat completions. With **Use API Gateway** off they are tried on the Responses route first, and only a `403`, `404`, `405` or a page instead of an answer moves them on.
+On a gateway that has no Responses route, `/v1/responses` and `/v1/messages` calls are sent as chat completions. With **Use API Gateway** off they are tried on the Responses route first, and only a `403`, `404`, `405` or a page instead of an answer moves them on. A `/v1/messages` call to an address that names a deployment goes to that deployment at once.
 
 A `404` with `Resource not found` or `DeploymentNotFound` means the endpoint, the deployment name or the `api-version` is wrong.
 

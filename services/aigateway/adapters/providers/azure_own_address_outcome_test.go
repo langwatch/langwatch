@@ -93,6 +93,9 @@ func dispatchOwn(router *BifrostRouter, req *domain.Request, cred domain.Credent
 	defer func() { _ = stream.Close() }()
 	for stream.Next(context.Background()) {
 	}
+	if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) {
+		return azureAnswerStatus(nil, err), ""
+	}
 	return http.StatusOK, ""
 }
 
@@ -211,6 +214,8 @@ func TestAzureOwnAddress_AnswersWithAnotherContentType(t *testing.T) {
 // @scenario "A long call does not hold up others when its address is pushed out"
 func TestAzureOwnAddress_ALongCallHoldsUpNoOther(t *testing.T) {
 	release, started := make(chan struct{}), make(chan struct{}, 1)
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(body), "wait") {
@@ -239,7 +244,7 @@ func TestAzureOwnAddress_ALongCallHoldsUpNoOther(t *testing.T) {
 		require.NoError(t, call(ctx, "first", "hi"))
 		cancel()
 	}
-	close(release)
+	unblock()
 	require.NoError(t, <-long)
 }
 
