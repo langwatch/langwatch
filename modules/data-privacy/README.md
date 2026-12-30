@@ -95,7 +95,8 @@ Presidio, then Google DLP, instead: read "goes to Presidio" below as that check 
   `PII_CHECKS_PAYER_SINCE` is not skipped without a payer: evaluation answers it with
   `evaluatePiiLocally`, free. `ranPiiChecksBeforePayer` dates a check that names no saved evaluator
   by the organization's usage; that is kept since December 2026, so `release_pii_checks_existing`
-  names an organization whose checks are older. `/v1/pii` has no simple check
+  names an organization whose checks are older. It changes nothing for a saved evaluator, an online
+  evaluation or a guardrail, which have dates of their own. `/v1/pii` has no simple check
   (`specs/pii-existing-checks-keep-running.feature`).
 
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the

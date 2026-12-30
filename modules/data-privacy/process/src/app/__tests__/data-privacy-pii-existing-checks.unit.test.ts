@@ -41,4 +41,23 @@ describe("given an organization that is asked whether it ran PII checks before t
 
     await expect(org.app.ranPiiChecksBeforePayer(PROJECT)).resolves.toBe(true);
   });
+
+  /** @scenario "A new check of an organization an operator named needs a payer all the same" */
+  it.each([
+    { payer: "on the free plan", org: { paid: false }, access: { kind: "plan_required" } },
+    {
+      payer: "with a price that is not accepted",
+      org: { freeListed: true, flags: ["release_pii_checks_need_payer"] },
+      access: { kind: "not_paid", reason: "price_not_accepted" },
+    },
+  ])("still tells a new check $payer what it needs", async ({ org, access }) => {
+    const flags = [...(org.flags ?? []), "release_pii_checks_existing"];
+    const named = await dataPrivacyOverMemory({ ...org, flags });
+
+    await expect(named.app.ranPiiChecksBeforePayer(PROJECT)).resolves.toBe(true);
+    await expect(named.app.getPiiEvaluationAccess(PROJECT)).resolves.toMatchObject(access);
+    await expect(named.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
+      terms: { kind: "not_accepted" },
+    });
+  });
 });

@@ -146,7 +146,7 @@ export class GatewayGuardrailService {
   /**
    * Asked before a key is written, whichever door it came through: a guardrail that detects
    * personal data is attached only where the plan includes it and its price is accepted. One the
-   * key already runs asks nothing.
+   * key already runs asks nothing, nor one whose evaluator is older than the price.
    */
   async assertMayAttach({
     projectId,
@@ -165,7 +165,29 @@ export class GatewayGuardrailService {
     const all = await this.repository.findAll(projectId);
     const guardrails = all.filter(({ id }) => added.has(id));
     const detecting = await this.idsDetectingPii({ projectId, guardrails });
-    if (detecting.size > 0) await this.piiPlan.assertIncluded({ projectId });
+    if (detecting.size === 0) return;
+    const evaluatorIds = new Set(
+      guardrails.filter(({ id }) => detecting.has(id)).map(({ evaluatorId }) => evaluatorId),
+    );
+    await this.piiPlan.assertIncluded({
+      projectId,
+      isOlderThanPrice: () => this.areOlderThanPrice({ projectId, evaluatorIds }),
+    });
+  }
+
+  private async areOlderThanPrice({
+    projectId,
+    evaluatorIds,
+  }: {
+    projectId: string;
+    evaluatorIds: ReadonlySet<string>;
+  }): Promise<boolean> {
+    const older = await Promise.all(
+      [...evaluatorIds].map((evaluatorId) =>
+        this.evaluators.detectedPiiBeforePayer({ projectId, evaluatorId }),
+      ),
+    );
+    return older.every(Boolean);
   }
 
   /** By the version each runs: its own, or that of the online evaluation it was made on. */

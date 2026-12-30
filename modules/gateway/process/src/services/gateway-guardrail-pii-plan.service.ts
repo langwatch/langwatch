@@ -8,7 +8,7 @@ type Privacy = Pick<DataPrivacyApi, "getPiiEvaluationAccess" | "getPiiCheckTerms
 
 /**
  * PII detection is paid, so a guardrail that starts to run it needs the paid plan or the licence,
- * and a price an organization admin accepted.
+ * and an accepted price. Evaluators older than the price run for free where no payer is found.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
 export class GatewayGuardrailPiiPlanService {
@@ -22,8 +22,18 @@ export class GatewayGuardrailPiiPlanService {
    * Access that cannot be read, or a server with no PII model, lets the save through: each check
    * asks again, and charges nothing without them.
    */
-  async assertIncluded({ projectId }: { projectId: string }): Promise<void> {
+  async assertIncluded({
+    projectId,
+    isOlderThanPrice,
+  }: {
+    projectId: string;
+    /** Whether what starts ran PII detection before its price; left out, it is new. */
+    isOlderThanPrice?: () => Promise<boolean>;
+  }): Promise<void> {
     const access = await this.privacy.getPiiEvaluationAccess({ projectId });
+    const isUnpaid =
+      access.kind === "not_paid" || (access.kind === "plan_required" && !access.selfHosted);
+    if (isUnpaid && (await isOlderThanPrice?.())) return;
     if (access.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: access.selfHosted });
     }

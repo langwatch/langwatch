@@ -56,3 +56,11 @@ Feature: PII checks from before the price keep running on the simple check
       Given an organization with no use from before the price, and release_pii_checks_existing on for it
       When it is asked whether it ran checks before the price
       Then the answer is yes
+
+    @unit
+    Scenario: A new check of an organization an operator named needs a payer all the same
+      Given an organization without a payer, and release_pii_checks_existing on for it
+      When it makes a PII evaluator, an online evaluation and a guardrail after the price started
+      Then the online evaluation and the guardrail are asked for the plan or the price, as without the flag
+      And a check by the new evaluator, online evaluation or guardrail runs nothing
+      But its direct API call that names no saved evaluator is answered by the simple check

@@ -24,6 +24,7 @@ const AFTER = START.add({ hours: 1 });
 const detectedPiiBeforePayer: EvaluatorApi["detectedPiiBeforePayer"] = async ({ evaluatorId }) =>
   evaluatorId === "evaluator-older";
 
+const EXISTING_FLAG = "release_pii_checks_existing";
 const FREE_PLAN = { paid: false };
 const DOORS: readonly { door: string; as: Partial<RunEvaluationParams> }[] = [
   { door: "a direct call", as: {} },
@@ -110,7 +111,7 @@ describe.each([
 
   /** @scenario "An online evaluation without a saved evaluator is dated by itself" */
   it("dates an online evaluation without an evaluator by when it was made", async () => {
-    const monitorMade = (at: Temporal.Instant): Partial<RunEvaluationParams> => ({
+    const monitorMade = (at: typeof START): Partial<RunEvaluationParams> => ({
       isGuardrail: true,
       monitor: {
         id: "monitor-1",
@@ -125,6 +126,33 @@ describe.each([
 
     await expect(older.answer).resolves.toMatchObject(SIMPLE_ANSWER);
     await expect(later.answer).resolves.toMatchObject({ status: "skipped" });
+  });
+
+  /** @scenario "A new check of an organization an operator named needs a payer all the same" */
+  it("answers only the direct call of an organization an operator named", async () => {
+    const flags = [...("flags" in organization ? organization.flags : []), EXISTING_FLAG];
+    const named: Organization = { ...organization, flags };
+    const monitor = {
+      id: "monitor-1",
+      isGuardrail: false,
+      isThreadLevel: false,
+      createdAt: AFTER.epochMilliseconds,
+    };
+    const newChecks: Partial<RunEvaluationParams>[] = [
+      { evaluatorId: "evaluator-new" },
+      { evaluatorId: "evaluator-new", monitor },
+      { monitor },
+      { evaluatorId: "evaluator-new", guardrailDirection: "request" },
+    ];
+
+    const direct = await check({ organization: named });
+    await expect(direct.answer).resolves.toMatchObject(SIMPLE_ANSWER);
+    for (const as of newChecks) {
+      const { run, answer } = await check({ organization: named, as });
+      const outcome = await answer.catch((error: unknown) => error);
+      expect(outcome).not.toMatchObject({ status: "processed" });
+      expect(run.modelCalls()).toEqual([]);
+    }
   });
 
   /** @scenario "A check whose age cannot be read is checked, not let through" */

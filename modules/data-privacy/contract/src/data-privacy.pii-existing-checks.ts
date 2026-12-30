@@ -5,7 +5,11 @@
  */
 import { Temporal } from "@langwatch/time";
 
-/** From this moment a new PII check needs a payer. Later than the release only lets more run. */
+/**
+ * From this moment a new PII check needs a payer. Keep it at the day this goes live or the day
+ * `release_pii_checks_need_payer` is switched on, whichever is later: a check made before that
+ * switch may never have been shown its price. A later date only lets more checks run for free.
+ */
 export const PII_CHECKS_PAYER_SINCE = "2027-01-12T00:00:00Z";
 
 /** The moment in epoch ms; infinite for a text that is no moment, so every check is older. */

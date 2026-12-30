@@ -203,6 +203,14 @@ Feature: A gateway guardrail runs an evaluator at a label
       And a guardrail the key already runs, and any other edit of the key, ask nothing
 
     @unit
+    Scenario: A guardrail whose evaluator is older than the price is attached to a key without a payer
+      Given an organization without a payer, and a guardrail whose evaluator detected PII before the price
+      When a virtual key is created with it, or updated to run it again
+      Then the key is saved, and the simple check answers its checks
+      But it is refused together with a guardrail whose evaluator is newer
+      And while the PII model would answer it, until an admin accepted the price
+
+    @unit
     Scenario: The guardrail list says which guardrails detect PII
       Given guardrails on PII detection, on a decision judge, at a label that detects PII and on online evaluations
       When the project's guardrails are listed
