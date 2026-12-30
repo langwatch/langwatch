@@ -30,7 +30,10 @@ export function moveClockOn({ ms }: { ms: number }): void {
   globalThis.Date = MovedDate as DateConstructor;
 }
 
-/** The real clock again; a suite that moved it calls this last in its `afterAll`. */
+/**
+ * The real clock again. A suite that moved it calls this first in its `afterAll`: suites share
+ * a process, so a teardown that fails before it would hand the moved clock to the next file.
+ */
 export function giveClockBack(): void {
   aheadMs = 0;
   globalThis.Date = RealDate;
