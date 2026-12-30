@@ -233,6 +233,33 @@ describe("visitContentPart", () => {
     });
   });
 
+  describe("given an OpenTelemetry GenAI uri part with a space in it", () => {
+    /** @scenario A GenAI uri part keeps its hosted URL */
+    it("keeps the URL exactly as sent", () => {
+      expect(
+        decode({
+          type: "uri",
+          modality: "image",
+          mime_type: "image/png",
+          uri: "https://cdn.example/a b.png",
+        }),
+      ).toMatchObject({ source: { type: "url", value: "https://cdn.example/a b.png" } });
+    });
+  });
+
+  describe("given a GenAI blob part with no media type", () => {
+    /** @scenario A GenAI blob part carries its bytes in its content */
+    it("still reads image base64 as media", () => {
+      expect(
+        decode({ type: "blob", modality: "image", mime_type: null, content: PNG_B64 }),
+      ).toMatchObject({
+        branch: "media",
+        type: "image",
+        source: { type: "data", value: PNG_B64 },
+      });
+    });
+  });
+
   describe("given an OpenTelemetry GenAI uri part", () => {
     /** @scenario A GenAI uri part keeps its hosted URL */
     it("keeps the hosted URL as the source", () => {

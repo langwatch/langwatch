@@ -77,12 +77,12 @@ const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
 /**
  * AI SDK 7 puts a text file's text in a blob's content as it is, so a blob is base64 only when it
- * reads as base64 and, for text or an unnamed type, decodes to valid UTF-8 ("TODO" does not).
+ * reads as base64 and, for a text type, decodes to valid UTF-8 ("TODO" does not).
  */
 function isBlobBase64(raw: string, mimeType: string | undefined): boolean {
   const compact = raw.replace(/\s+/g, "");
   if (compact.length % 4 !== 0 || !BASE64.test(compact)) return false;
-  if (mimeType && !mimeType.startsWith("text/")) return true;
+  if (!mimeType?.startsWith("text/")) return true;
   try {
     UTF8.decode(Uint8Array.from(atob(compact), (c) => c.charCodeAt(0)));
     return true;
@@ -108,7 +108,7 @@ function convertSemConvPartToMediaPart(o: Record<string, unknown>): NormalizedMe
   const partMimeType = typeof o.mime_type === "string" ? o.mime_type.toLowerCase() : undefined;
   if (sourceType === "data" && !dataUri && !isBlobBase64(raw, partMimeType)) return null;
 
-  const value = dataUri?.base64 ?? raw.replace(/\s+/g, "");
+  const value = sourceType === "data" ? (dataUri?.base64 ?? raw.replace(/\s+/g, "")) : raw;
   const mimeType = partMimeType || dataUri?.mimeType;
   const modality = typeof o.modality === "string" ? `${o.modality}/` : "";
   return {
