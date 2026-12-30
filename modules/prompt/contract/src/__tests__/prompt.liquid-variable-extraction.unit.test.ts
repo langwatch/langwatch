@@ -116,4 +116,18 @@ describe("extractLiquidVariables()", () => {
       expect(result.inputVariables).not.toContain("endif");
     });
   });
+
+  describe("when Liquid constructs span multiple lines", () => {
+    it("extracts variables from a multi-line variable expression", () => {
+      const result = extractLiquidVariables("Dear {{\n customer_name\n}}");
+
+      expect(result.inputVariables).toEqual(["customer_name"]);
+    });
+
+    it("extracts condition variables from a multi-line if tag", () => {
+      const result = extractLiquidVariables("{% if tone\n == 'formal' %}Dear{% endif %}");
+
+      expect(result.inputVariables).toEqual(["tone"]);
+    });
+  });
 });

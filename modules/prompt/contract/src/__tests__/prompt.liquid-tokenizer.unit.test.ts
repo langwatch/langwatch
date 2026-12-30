@@ -106,4 +106,15 @@ describe("tokenizeLiquidTemplate()", () => {
       expect(tokens).toEqual([{ type: "plain-text", value: "{{ name" }]);
     });
   });
+
+  describe("when a variable expression spans multiple lines", () => {
+    it("identifies the whole expression as a variable token", () => {
+      const tokens = tokenizeLiquidTemplate("Hello {{\n  customer_name\n}}");
+
+      expect(tokens).toEqual([
+        { type: "plain-text", value: "Hello " },
+        { type: "variable", value: "{{\n  customer_name\n}}" },
+      ]);
+    });
+  });
 });

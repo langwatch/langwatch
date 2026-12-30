@@ -61,7 +61,7 @@ export function tokenizeLiquidTemplate(text: string): LiquidToken[] {
   if (!text) return [];
 
   const tokens: LiquidToken[] = [];
-  const liquidPattern = /(\{%.*?%\}|\{\{.*?\}\})/g;
+  const liquidPattern = /(\{%.*?%\}|\{\{.*?\}\})/gs;
   let lastIndex = 0;
 
   for (let match = liquidPattern.exec(text); match !== null; match = liquidPattern.exec(text)) {
