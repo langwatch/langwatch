@@ -54128,7 +54128,7 @@ keywords: java, arconia, spring boot, spring ai, opentelemetry, langwatch, traci
 ## Prerequisites
 
 - Java 21 or later
-- A Spring Boot 4 application that uses Spring AI 2
+- A Spring Boot 4.2 application that uses Spring AI 2
 - An API key for your model provider
 - A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
 
@@ -54197,13 +54197,39 @@ arconia:
     This content can hold personal data and secrets. Leave the property out to keep it out of the model and tool spans. The span of an HTTP request still holds its path and query string.
   </Warning>
 </Step>
+
+<Step title="Call a model">
+  Every call through Spring AI's `ChatClient` is traced. A minimal controller:
+
+```java
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+class ChatController {
+  private final ChatClient chatClient;
+
+  ChatController(ChatClient.Builder builder) {
+    this.chatClient = builder.build();
+  }
+
+  @GetMapping("/chat")
+  String chat(@RequestParam String message) {
+    return chatClient.prompt().user(message).call().content();
+  }
+}
+```
+
+</Step>
 </Steps>
 
 Keep the default `opentelemetry` flavor. The other flavors write names that belong to other products.
 
 ## Check it worked
 
-Start the application and make a request that calls a model. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
+Start the application and open `/chat?message=Hello`. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
 
 If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`.
 
@@ -54304,11 +54330,15 @@ public class Main {
       OpenAiChatModel model = OpenAiChatModel.builder()
           .apiKey(System.getenv("OPENAI_API_KEY"))
           .modelName("gpt-6-luna")
+          // gpt-6 models only accept function tools on Chat Completions with reasoning off
+          .reasoningEffort("none")
           .build();
 
       Assistant assistant = AiServices.builder(Assistant.class)
           .chatModel(model)
           .tools(new MathTools())
+          // Puts the model name on the spans, so LangWatch can work out the cost
+          .chatRequestTransformer(request -> request.toBuilder().modelName("gpt-6-luna").build())
           .registerListeners(instrumentor.createAiServiceListeners())
           .build();
 
@@ -54319,6 +54349,10 @@ public class Main {
 ```
 
   Closing the tracer provider sends the spans that are still waiting. In a server, create one tracer provider at startup and close it at shutdown.
+
+  <Warning>
+    The spans carry messages, tool input and tool output. They can hold personal data and secrets. See [below](#keep-message-content-out-of-langwatch) to leave them out.
+  </Warning>
 
 </Step>
 </Steps>
@@ -54338,6 +54372,17 @@ OpenAiChatModel model = OpenAiChatModel.builder()
 ```
 
 Use one or the other for each model. With both, every model call is recorded twice.
+
+## Keep message content out of LangWatch
+
+Import `com.arize.instrumentation.TraceConfig` and pass it to `instrument`:
+
+```java
+LangChain4jInstrumentor instrumentor = LangChain4jInstrumentor.instrument(
+    tracerProvider, TraceConfig.builder().hideInputs(true).hideOutputs(true).build());
+```
+
+Names, tool definitions, timings and token counts are still sent.
 
 ## Check it worked
 
@@ -55160,6 +55205,12 @@ keywords: mcp-use, mcp, model context protocol, langchain, python, typescript, l
 
 [mcp-use](https://github.com/mcp-use/mcp-use) connects language models to MCP servers. Its agents run on LangChain and accept LangChain callbacks, so you pass them LangWatch's callback handler.
 
+## Prerequisites
+
+- Node.js, because the examples start a filesystem MCP server with `npx`
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 
@@ -55180,11 +55231,12 @@ npm i langwatch @mcp-use/agent @mcp-use/client langchain @langchain/core @langch
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment:
 
-The examples start a filesystem MCP server with `npx`, so they need Node.js.
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 
 ### Python
@@ -55214,7 +55266,10 @@ async def main(question: str):
     )
     agent = MCPAgent(
         # gpt-6 models only accept function tools on Chat Completions with reasoning off
-        llm=ChatOpenAI(model="gpt-6-luna", reasoning_effort="none"),
+        # use_responses_api=False keeps the token counts in the trace
+        llm=ChatOpenAI(
+            model="gpt-6-luna", reasoning_effort="none", use_responses_api=False
+        ),
         client=client,
         callbacks=[langwatch.get_current_trace().get_langchain_callback()],
     )
@@ -58596,6 +58651,11 @@ LangWatch integrates with [AG2](https://docs.ag2.ai/) through its built-in `Tele
   This page covers AG2 1.0 and later (`import ag2`). If your code has `import autogen`, see [AutoGen](/integration/python/integrations/autogen).
 </Info>
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 <CodeGroup>
@@ -58611,9 +58671,12 @@ uv add langwatch "ag2[openai,tracing]"
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 Call `langwatch.setup()` first, then add `TelemetryMiddleware` to your agent. The middleware uses the tracer provider that LangWatch sets up.
 
@@ -58728,6 +58791,11 @@ keywords: open agent spec, agent spec, oracle, pyagentspec, wayflow, langgraph, 
 ---
 
 [Open Agent Spec](https://github.com/oracle/agent-spec) describes agents in a format that several runtimes can execute, such as LangGraph and WayFlow. The LangGraph, CrewAI and WayFlow runtimes report what an agent does as Agent Spec traces. OpenInference has a span processor that exports those traces over OpenTelemetry, and you point it at LangWatch.
+
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
 
 ## Installation
 
@@ -60945,6 +61013,11 @@ keywords: microsoft agent framework, agent framework, azure, python, opentelemet
 
 [Microsoft Agent Framework](https://github.com/microsoft/agent-framework) builds agents and workflows in Python and .NET. The Python packages create OpenTelemetry spans by themselves, so you only choose where the spans go. This page covers Python.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash
@@ -60953,9 +61026,12 @@ pip install langwatch agent-framework-core agent-framework-openai
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 ```python
 import asyncio
@@ -60981,6 +61057,8 @@ agent = Agent(
     name="WeatherAgent",
     instructions="You answer questions about the weather.",
     tools=[get_weather],
+    # Without this, OpenAI's response id takes the place of a thread id you set
+    default_options={"store": False},
 )
 
 
@@ -68635,6 +68713,11 @@ keywords: assistant-ui, react, chat ui, next.js, vercel ai sdk, langwatch, traci
 
 [assistant-ui](https://github.com/assistant-ui/assistant-ui) is a React library for AI chat interfaces. The model calls run in your server route, so that is where you add LangWatch. This page covers a Next.js route that uses AI SDK 7.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash
@@ -68643,26 +68726,35 @@ npm i langwatch ai @ai-sdk/otel @ai-sdk/openai
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment of the Next.js server, for example in `.env.local`:
+
+```bash .env.local
+OPENAI_API_KEY="your-openai-api-key"
+LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 <Steps>
 <Step title="Start tracing with the server">
 
-Create `instrumentation.ts` at the project root, or in `src/` if your project has that folder:
+Create two files at the project root, or in `src/` if your project has that folder. Next.js runs the first one when the server starts:
 
 ```typescript instrumentation.ts
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-
-  const { OpenTelemetry } = await import("@ai-sdk/otel");
-  const { registerTelemetry } = await import("ai");
-  const { setupObservability } = await import("langwatch/observability/node");
-
-  setupObservability({ serviceName: "<project_name>" });
-  registerTelemetry(new OpenTelemetry());
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./instrumentation.node");
+  }
 }
+```
+
+The second one sets up LangWatch:
+
+```typescript instrumentation.node.ts
+import { OpenTelemetry } from "@ai-sdk/otel";
+import { registerTelemetry } from "ai";
+import { setupObservability } from "langwatch/observability/node";
+
+setupObservability({ serviceName: "<project_name>" });
+registerTelemetry(new OpenTelemetry());
 ```
 
 `registerTelemetry` turns on tracing for every AI SDK call, so the calls need no option of their own.
@@ -68711,7 +68803,7 @@ export async function POST(req: Request) {
 The browser code of your assistant-ui app stays as it is.
 
 <Note>
-  On a serverless platform, a function can stop before a batch of spans is sent. Pass `langwatch: { processorType: "simple" }` to `setupObservability` to send each span as soon as it ends.
+  On a serverless platform, a function can stop before a batch of spans is sent. Pass `langwatch: { processorType: "simple" }` to `setupObservability` to send each span as soon as it ends. The function does not wait for those requests, so the last spans of a response can still be lost.
 </Note>
 
 ## Keep message text out of LangWatch
@@ -68728,7 +68820,9 @@ Token counts and timings are still sent.
 
 Send two messages in the same chat. Then open your project in LangWatch: two new traces appear in the traces list within a few seconds, both with the same thread id. Open one to see the model call with its messages and token usage.
 
-If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the server runs in, and that `instrumentation.ts` is in the right folder.
+Next.js has spans of its own. They appear around the `chat` span, and as small traces for the server start and other requests.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the server runs in, and that both `instrumentation` files are in the right folder.
 
 ## Related
 
@@ -69543,6 +69637,11 @@ keywords: vercel chat sdk, chat sdk, chat bot, slack bot, vercel ai sdk, opentel
 
 [Chat SDK](https://chat-sdk.dev) builds chat bots for Slack, Teams, Discord and other platforms. It creates OpenTelemetry spans for webhooks, handlers and replies. Together with the AI SDK's spans, one LangWatch trace shows the message, the model call and the reply.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash
@@ -69551,9 +69650,12 @@ npm i langwatch chat @chat-adapter/web @chat-adapter/state-memory ai @ai-sdk/ote
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 This script sends one message to a bot through the Web adapter, so you can run it without a messaging account:
 
@@ -69647,6 +69749,11 @@ keywords: voltagent, typescript, agents, opentelemetry, otlp, langwatch, tracing
 
 [VoltAgent](https://github.com/VoltAgent/voltagent) is a TypeScript framework for AI agents. It creates OpenTelemetry spans for agents, model calls and tools, and accepts extra span processors. Add one that sends the spans to LangWatch.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash
@@ -69679,10 +69786,13 @@ const langwatchNames: SpanProcessor = {
       attributes["langwatch.span.type"] = type;
     }
     if (type === "llm") {
-      attributes["gen_ai.request.model"] = attributes["llm.model"];
       attributes["gen_ai.input.messages"] = attributes["llm.messages"];
-      attributes["gen_ai.usage.input_tokens"] = attributes["llm.usage.prompt_tokens"];
-      attributes["gen_ai.usage.output_tokens"] = attributes["llm.usage.completion_tokens"];
+    }
+    if (type === "agent") {
+      // The agent span has the tokens of all model calls, the llm span only those of the last
+      attributes["gen_ai.request.model"] = attributes["ai.model.name"];
+      attributes["gen_ai.usage.input_tokens"] = attributes["usage.prompt_tokens"];
+      attributes["gen_ai.usage.output_tokens"] = attributes["usage.completion_tokens"];
     }
     if (attributes["conversation.id"]) {
       attributes["langwatch.thread.id"] = attributes["conversation.id"];
@@ -69731,6 +69841,8 @@ await observability.shutdown();
 
 VoltAgent has its own attribute names for the model, the token counts and the conversation. The `langwatchNames` processor copies them to names LangWatch reads. Keep it before the exporter in the list.
 
+The model and the token counts show on the agent span, because VoltAgent adds up all model calls there.
+
 With `conversationId`, LangWatch groups the calls of one conversation together. In a server, leave out `observability.shutdown()`: the exporter sends spans in the background.
 
 <Warning>
@@ -69742,6 +69854,8 @@ If your app starts a `VoltAgent` server, pass the same instance there too: `new 
 ## Check it worked
 
 Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `weather-agent` span with its model call, its tool call and VoltAgent's memory steps.
+
+VoltAgent keeps timers running, so the script stays open after it prints the answer. Press Ctrl+C to stop it.
 
 If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the process runs in.
 

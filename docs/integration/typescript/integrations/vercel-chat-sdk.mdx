@@ -7,6 +7,11 @@ keywords: vercel chat sdk, chat sdk, chat bot, slack bot, vercel ai sdk, opentel
 
 [Chat SDK](https://chat-sdk.dev) builds chat bots for Slack, Teams, Discord and other platforms. It creates OpenTelemetry spans for webhooks, handlers and replies. Together with the AI SDK's spans, one LangWatch trace shows the message, the model call and the reply.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash
@@ -15,9 +20,12 @@ npm i langwatch chat @chat-adapter/web @chat-adapter/state-memory ai @ai-sdk/ote
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 This script sends one message to a bot through the Web adapter, so you can run it without a messaging account:
 

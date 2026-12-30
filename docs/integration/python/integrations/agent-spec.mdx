@@ -7,6 +7,11 @@ keywords: open agent spec, agent spec, oracle, pyagentspec, wayflow, langgraph, 
 
 [Open Agent Spec](https://github.com/oracle/agent-spec) describes agents in a format that several runtimes can execute, such as LangGraph and WayFlow. The LangGraph, CrewAI and WayFlow runtimes report what an agent does as Agent Spec traces. OpenInference has a span processor that exports those traces over OpenTelemetry, and you point it at LangWatch.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash

@@ -140,6 +140,7 @@
         "dspy-visualization/custom-optimizer",
         "dspy-visualization/rag-visualization",
         "integration/custom-models",
+        "integration/docker-agent",
         "integration/flowise",
         "integration/openclaw",
         "integration/openrouter-broadcast"

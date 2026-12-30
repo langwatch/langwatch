@@ -7,6 +7,12 @@ keywords: mcp-use, mcp, model context protocol, langchain, python, typescript, l
 
 [mcp-use](https://github.com/mcp-use/mcp-use) connects language models to MCP servers. Its agents run on LangChain and accept LangChain callbacks, so you pass them LangWatch's callback handler.
 
+## Prerequisites
+
+- Node.js, because the examples start a filesystem MCP server with `npx`
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 <Tabs>
@@ -28,11 +34,12 @@ npm i langwatch @mcp-use/agent @mcp-use/client langchain @langchain/core @langch
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment:
 
-The examples start a filesystem MCP server with `npx`, so they need Node.js.
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 <Tabs>
 <Tab title="Python">
@@ -61,7 +68,10 @@ async def main(question: str):
     )
     agent = MCPAgent(
         # gpt-6 models only accept function tools on Chat Completions with reasoning off
-        llm=ChatOpenAI(model="gpt-6-luna", reasoning_effort="none"),
+        # use_responses_api=False keeps the token counts in the trace
+        llm=ChatOpenAI(
+            model="gpt-6-luna", reasoning_effort="none", use_responses_api=False
+        ),
         client=client,
         callbacks=[langwatch.get_current_trace().get_langchain_callback()],
     )

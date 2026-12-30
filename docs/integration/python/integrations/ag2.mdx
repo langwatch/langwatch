@@ -11,6 +11,11 @@ LangWatch integrates with [AG2](https://docs.ag2.ai/) through its built-in `Tele
   This page covers AG2 1.0 and later (`import ag2`). If your code has `import autogen`, see [AutoGen](/integration/python/integrations/autogen).
 </Info>
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 <CodeGroup>
@@ -26,9 +31,12 @@ uv add langwatch "ag2[openai,tracing]"
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 Call `langwatch.setup()` first, then add `TelemetryMiddleware` to your agent. The middleware uses the tracer provider that LangWatch sets up.
 

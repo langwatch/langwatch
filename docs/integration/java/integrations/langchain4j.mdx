@@ -85,11 +85,15 @@ public class Main {
       OpenAiChatModel model = OpenAiChatModel.builder()
           .apiKey(System.getenv("OPENAI_API_KEY"))
           .modelName("gpt-6-luna")
+          // gpt-6 models only accept function tools on Chat Completions with reasoning off
+          .reasoningEffort("none")
           .build();
 
       Assistant assistant = AiServices.builder(Assistant.class)
           .chatModel(model)
           .tools(new MathTools())
+          // Puts the model name on the spans, so LangWatch can work out the cost
+          .chatRequestTransformer(request -> request.toBuilder().modelName("gpt-6-luna").build())
           .registerListeners(instrumentor.createAiServiceListeners())
           .build();
 
@@ -100,6 +104,10 @@ public class Main {
 ```
 
   Closing the tracer provider sends the spans that are still waiting. In a server, create one tracer provider at startup and close it at shutdown.
+
+  <Warning>
+    The spans carry messages, tool input and tool output. They can hold personal data and secrets. See [below](#keep-message-content-out-of-langwatch) to leave them out.
+  </Warning>
 
 </Step>
 </Steps>
@@ -119,6 +127,17 @@ OpenAiChatModel model = OpenAiChatModel.builder()
 ```
 
 Use one or the other for each model. With both, every model call is recorded twice.
+
+## Keep message content out of LangWatch
+
+Import `com.arize.instrumentation.TraceConfig` and pass it to `instrument`:
+
+```java
+LangChain4jInstrumentor instrumentor = LangChain4jInstrumentor.instrument(
+    tracerProvider, TraceConfig.builder().hideInputs(true).hideOutputs(true).build());
+```
+
+Names, tool definitions, timings and token counts are still sent.
 
 ## Check it worked
 

@@ -7,6 +7,11 @@ keywords: voltagent, typescript, agents, opentelemetry, otlp, langwatch, tracing
 
 [VoltAgent](https://github.com/VoltAgent/voltagent) is a TypeScript framework for AI agents. It creates OpenTelemetry spans for agents, model calls and tools, and accepts extra span processors. Add one that sends the spans to LangWatch.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash
@@ -39,10 +44,13 @@ const langwatchNames: SpanProcessor = {
       attributes["langwatch.span.type"] = type;
     }
     if (type === "llm") {
-      attributes["gen_ai.request.model"] = attributes["llm.model"];
       attributes["gen_ai.input.messages"] = attributes["llm.messages"];
-      attributes["gen_ai.usage.input_tokens"] = attributes["llm.usage.prompt_tokens"];
-      attributes["gen_ai.usage.output_tokens"] = attributes["llm.usage.completion_tokens"];
+    }
+    if (type === "agent") {
+      // The agent span has the tokens of all model calls, the llm span only those of the last
+      attributes["gen_ai.request.model"] = attributes["ai.model.name"];
+      attributes["gen_ai.usage.input_tokens"] = attributes["usage.prompt_tokens"];
+      attributes["gen_ai.usage.output_tokens"] = attributes["usage.completion_tokens"];
     }
     if (attributes["conversation.id"]) {
       attributes["langwatch.thread.id"] = attributes["conversation.id"];
@@ -91,6 +99,8 @@ await observability.shutdown();
 
 VoltAgent has its own attribute names for the model, the token counts and the conversation. The `langwatchNames` processor copies them to names LangWatch reads. Keep it before the exporter in the list.
 
+The model and the token counts show on the agent span, because VoltAgent adds up all model calls there.
+
 With `conversationId`, LangWatch groups the calls of one conversation together. In a server, leave out `observability.shutdown()`: the exporter sends spans in the background.
 
 <Warning>
@@ -102,6 +112,8 @@ If your app starts a `VoltAgent` server, pass the same instance there too: `new 
 ## Check it worked
 
 Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `weather-agent` span with its model call, its tool call and VoltAgent's memory steps.
+
+VoltAgent keeps timers running, so the script stays open after it prints the answer. Press Ctrl+C to stop it.
 
 If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the process runs in.
 

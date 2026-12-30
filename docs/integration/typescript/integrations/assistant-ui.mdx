@@ -7,6 +7,11 @@ keywords: assistant-ui, react, chat ui, next.js, vercel ai sdk, langwatch, traci
 
 [assistant-ui](https://github.com/assistant-ui/assistant-ui) is a React library for AI chat interfaces. The model calls run in your server route, so that is where you add LangWatch. This page covers a Next.js route that uses AI SDK 7.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash
@@ -15,26 +20,35 @@ npm i langwatch ai @ai-sdk/otel @ai-sdk/openai
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment of the Next.js server, for example in `.env.local`:
+
+```bash .env.local
+OPENAI_API_KEY="your-openai-api-key"
+LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 <Steps>
 <Step title="Start tracing with the server">
 
-Create `instrumentation.ts` at the project root, or in `src/` if your project has that folder:
+Create two files at the project root, or in `src/` if your project has that folder. Next.js runs the first one when the server starts:
 
 ```typescript instrumentation.ts
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-
-  const { OpenTelemetry } = await import("@ai-sdk/otel");
-  const { registerTelemetry } = await import("ai");
-  const { setupObservability } = await import("langwatch/observability/node");
-
-  setupObservability({ serviceName: "<project_name>" });
-  registerTelemetry(new OpenTelemetry());
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./instrumentation.node");
+  }
 }
+```
+
+The second one sets up LangWatch:
+
+```typescript instrumentation.node.ts
+import { OpenTelemetry } from "@ai-sdk/otel";
+import { registerTelemetry } from "ai";
+import { setupObservability } from "langwatch/observability/node";
+
+setupObservability({ serviceName: "<project_name>" });
+registerTelemetry(new OpenTelemetry());
 ```
 
 `registerTelemetry` turns on tracing for every AI SDK call, so the calls need no option of their own.
@@ -83,7 +97,7 @@ export async function POST(req: Request) {
 The browser code of your assistant-ui app stays as it is.
 
 <Note>
-  On a serverless platform, a function can stop before a batch of spans is sent. Pass `langwatch: { processorType: "simple" }` to `setupObservability` to send each span as soon as it ends.
+  On a serverless platform, a function can stop before a batch of spans is sent. Pass `langwatch: { processorType: "simple" }` to `setupObservability` to send each span as soon as it ends. The function does not wait for those requests, so the last spans of a response can still be lost.
 </Note>
 
 ## Keep message text out of LangWatch
@@ -100,7 +114,9 @@ Token counts and timings are still sent.
 
 Send two messages in the same chat. Then open your project in LangWatch: two new traces appear in the traces list within a few seconds, both with the same thread id. Open one to see the model call with its messages and token usage.
 
-If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the server runs in, and that `instrumentation.ts` is in the right folder.
+Next.js has spans of its own. They appear around the `chat` span, and as small traces for the server start and other requests.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the server runs in, and that both `instrumentation` files are in the right folder.
 
 ## Related
 

@@ -10,7 +10,7 @@ keywords: java, arconia, spring boot, spring ai, opentelemetry, langwatch, traci
 ## Prerequisites
 
 - Java 21 or later
-- A Spring Boot 4 application that uses Spring AI 2
+- A Spring Boot 4.2 application that uses Spring AI 2
 - An API key for your model provider
 - A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
 
@@ -79,13 +79,39 @@ arconia:
     This content can hold personal data and secrets. Leave the property out to keep it out of the model and tool spans. The span of an HTTP request still holds its path and query string.
   </Warning>
 </Step>
+
+<Step title="Call a model">
+  Every call through Spring AI's `ChatClient` is traced. A minimal controller:
+
+```java
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+class ChatController {
+  private final ChatClient chatClient;
+
+  ChatController(ChatClient.Builder builder) {
+    this.chatClient = builder.build();
+  }
+
+  @GetMapping("/chat")
+  String chat(@RequestParam String message) {
+    return chatClient.prompt().user(message).call().content();
+  }
+}
+```
+
+</Step>
 </Steps>
 
 Keep the default `opentelemetry` flavor. The other flavors write names that belong to other products.
 
 ## Check it worked
 
-Start the application and make a request that calls a model. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
+Start the application and open `/chat?message=Hello`. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the request and the model call inside it.
 
 If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends at `/api/otel`.
 

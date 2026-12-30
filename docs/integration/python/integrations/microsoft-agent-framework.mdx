@@ -7,6 +7,11 @@ keywords: microsoft agent framework, agent framework, azure, python, opentelemet
 
 [Microsoft Agent Framework](https://github.com/microsoft/agent-framework) builds agents and workflows in Python and .NET. The Python packages create OpenTelemetry spans by themselves, so you only choose where the spans go. This page covers Python.
 
+## Prerequisites
+
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
 ## Installation
 
 ```bash
@@ -15,9 +20,12 @@ pip install langwatch agent-framework-core agent-framework-openai
 
 ## Usage
 
-<Info>
-  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
-</Info>
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
 
 ```python
 import asyncio
@@ -43,6 +51,8 @@ agent = Agent(
     name="WeatherAgent",
     instructions="You answer questions about the weather.",
     tools=[get_weather],
+    # Without this, OpenAI's response id takes the place of a thread id you set
+    default_options={"store": False},
 )
 
 
