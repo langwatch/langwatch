@@ -18,10 +18,11 @@ import {
   upcomingModelShutdownOf,
 } from "./catalog/model-shutdowns.ts";
 import { isSameGeneration, pickNewestFastChatModel } from "./catalog/model-tiers.ts";
-import { bareModelIdOf, providerModelIdOf } from "./catalog/provider-catalogue-vendors.ts";
+import { providerModelIdOf } from "./catalog/provider-catalogue-vendors.ts";
 import { getStaticModelCostRates } from "./catalog/static-model-costs.ts";
 import { blendedPriceOf, isRankableByPrice } from "./catalog/tier-targets.ts";
 import { findMatchingModelCost } from "./model-cost.ts";
+import { isSameEndpoint, OPENAI_DEFAULT_BASE_URL } from "./model-listing-import.ts";
 import { findModelProviderDefinition, modelProviders } from "./model-provider-registry.ts";
 import type { ModelProviderExecution } from "./model-provider.ts";
 
@@ -45,11 +46,20 @@ function isOwnChatProvider({ provider, row }: { provider: string; row: ProviderR
   return ownFields.some((field) => isSet(row.customKeys?.[field]));
 }
 
-/** Whether the row names an address of the project's own, which decides what it serves. */
+/** The vendors' own addresses, which a row may name as well. */
+const VENDOR_ADDRESSES = [
+  OPENAI_DEFAULT_BASE_URL,
+  "https://api.anthropic.com",
+  "https://api.mistral.ai",
+];
+
+/** Whether the row names an address other than the vendor's, which decides what it serves. */
 function hasOwnAddress(row: Pick<ModelProviderExecution, "customKeys"> | undefined): boolean {
-  return Object.entries(row?.customKeys ?? {}).some(
-    ([key, value]) => isSet(value) && (key.endsWith("_BASE_URL") || key.endsWith("_ENDPOINT")),
-  );
+  return Object.entries(row?.customKeys ?? {}).some(([key, value]) => {
+    if (typeof value !== "string" || !isSet(value)) return false;
+    if (!key.endsWith("_BASE_URL") && !key.endsWith("_ENDPOINT")) return false;
+    return !VENDOR_ADDRESSES.some((address) => isSameEndpoint(value, address));
+  });
 }
 
 /** The catalogue entry of a listed model, on a host the catalogue does not know as well. */
@@ -59,9 +69,8 @@ function catalogueIdOf(model: string): string {
   return findMatchingModelCost(model, getStaticModelCostRates())[0]?.model ?? served;
 }
 
-/** Whether the vendor shut the model down, or does within the notice window. */
-function isEnding(model: string): boolean {
-  const modelId = catalogueIdOf(model);
+/** Whether the model's own vendor shut it down there, or does within the notice window. */
+function isEnding(modelId: string): boolean {
   return modelShutdownOf({ modelId }).isShutDown || upcomingModelShutdownOf({ modelId }).isUpcoming;
 }
 
@@ -107,14 +116,15 @@ function mayJudge(model: string): boolean {
 
 /**
  * The cheapest judge among the models the row lists itself, as an Azure or a Bedrock row does. One
- * its vendor is ending counts only where nothing else is listed: a host keeps its own dates.
+ * that is ending counts only where nothing else can judge.
  */
 function findListedModels({ provider, row }: { provider: string; row: ProviderRow }): string[] {
   const listed = (row.customModels ?? [])
     .filter(({ type }) => type === "chat")
     .map(({ id }) => `${provider}/${id}`)
     .filter(mayJudge);
-  const lasting = listed.filter((model) => !isEnding(model));
+  const providers = { [provider]: row };
+  const lasting = listed.filter((model) => !isEndingFor({ model, providers }));
   const models = lasting.length > 0 ? lasting : listed;
   const cheapest = findCheapestJudgeModel(models);
   if (cheapest.length > 0) return cheapest;
@@ -140,18 +150,25 @@ export function ownChatModelsOf(providers: Readonly<Record<string, ProviderRow>>
   return [...own.flatMap(({ catalogue }) => catalogue), ...own.flatMap(({ listed }) => listed)];
 }
 
-/**
- * Whether a model's provider shut it down, unless the project lists one of that name behind an
- * address of its own, which keeps its own dates.
- */
-export function isShutDownFor({
-  model,
-  providers,
-}: {
+/** A named model, and the rows of the project that may serve it. */
+type NamedModel = Readonly<{
   model: string;
-  providers: Readonly<Record<string, Pick<ModelProviderExecution, "customKeys" | "customModels">>>;
-}): boolean {
-  const row = providers[model.split("/")[0] ?? ""];
-  const isListed = (row?.customModels ?? []).some(({ id }) => id === bareModelIdOf(model));
-  return isShutDownModel(model) && !(isListed && hasOwnAddress(row));
+  providers: Readonly<Record<string, Pick<ModelProviderExecution, "customKeys">>>;
+}>;
+
+/** Whether a model runs behind an address of the project's own, which keeps its own dates. */
+const isAtOwnAddress = ({ model, providers }: NamedModel) =>
+  hasOwnAddress(providers[model.split("/")[0] ?? ""]);
+
+/**
+ * Whether a model's vendor shut it down for the project. The dates are the vendor's own: the same
+ * model on Azure, Bedrock, Vertex AI or an address of the project's own keeps its own.
+ */
+export function isShutDownFor(named: NamedModel): boolean {
+  return isShutDownModel(named.model) && !isAtOwnAddress(named);
+}
+
+/** Whether a model is shut down for the project, or is within the notice window. */
+export function isEndingFor(named: NamedModel): boolean {
+  return isEnding(named.model) && !isAtOwnAddress(named);
 }

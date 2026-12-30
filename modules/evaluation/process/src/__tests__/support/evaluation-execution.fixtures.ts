@@ -335,10 +335,8 @@ export function buildExecutionDeps(
       },
       llmJudge: {
         isOn: async () => true,
-        assertModelEnabled: async () => undefined,
         isLangevalsAzure: async () => false,
-        findOwnChatModels: async () => [],
-        isShutDown: async () => false,
+        chatModelsOf: () => ({ canCall: async () => true, findOwn: async () => [] }),
       },
       modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },
       isSaas: options.selfHostedModel === undefined,

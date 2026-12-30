@@ -36,6 +36,7 @@ import {
   ownBedrock,
   openAiOff,
   ownProxy,
+  ownProxyWithoutList,
   serverOpenAi,
 } from "../../../../__tests__/support/provider-rows.fixtures.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -148,6 +149,7 @@ function setup({
 }) {
   const calls: InstantEvalJudgeCall[] = [];
   const sent: Parameters<JudgeStructured>[0][] = [];
+  const providerReads: string[] = [];
   const judgeStructured: JudgeStructured = async (input) => {
     sent.push(input);
     const usage = {
@@ -215,13 +217,18 @@ function setup({
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       models: createApiFixture<ModelProviderApi>({
-        assertEvaluatorModelEnabled: async ({ model }) => {
+        assertEvaluatorModelEnabled: async ({ model, providers: passed }) => {
+          // The model provider module reads them itself where the caller passes none.
+          if (!passed) providerReads.push(`to check ${model}`);
           const provider = providers[model.split("/")[0] ?? ""];
           if (provider?.enabled || callable.includes(model)) return;
           if (model === projectModel && !provider) return;
           throw new EvaluatorConfigError(`Model ${model} is not enabled`);
         },
-        getExecutionProviders: async () => providers,
+        getExecutionProviders: async () => {
+          providerReads.push("to choose");
+          return providers;
+        },
         judgeStructured,
       }),
       flags: createApiFixture<FeatureFlagApi>({
@@ -266,7 +273,7 @@ function setup({
       settings,
     });
   const instructions = () => calls.map((call) => call.questions[0]?.instructions);
-  return { run, runOnline, calls, sent, instructions };
+  return { run, runOnline, calls, sent, instructions, providerReads };
 }
 
 describe("a run that names a retired evaluator", () => {
@@ -493,18 +500,43 @@ describe("a run that names a retired evaluator", () => {
       },
     );
 
-    it("asks a normal model named as a shut-down one where the project lists its own", async () => {
-      const projectModel = "openai/gpt-5-mini";
-      const { run, sent } = setup({
+    /** @scenario "A default model behind the project's own address keeps its own dates" */
+    it.each([
+      { listed: "lists it", providers: ownProxy },
+      { listed: "lists none", providers: ownProxyWithoutList },
+    ])(
+      "asks a normal model named as a shut-down one where the project's address $listed",
+      async ({ providers }) => {
+        const projectModel = "openai/gpt-5-mini";
+        const { run, sent } = setup({ isSaas: false, judge: notSetUp, projectModel, providers });
+
+        await run();
+
+        expect(sent.map((call) => call.model)).toEqual([projectModel]);
+      },
+    );
+
+    /** @scenario "The project's providers are read once to choose a model" */
+    it.each([
+      { chosen: "the saved one", saved: "anthropic/claude-opus-5-5", projectModel: PROJECT_MODEL },
+      {
+        chosen: "the normal one",
+        saved: "openai/gpt-4",
+        projectModel: "anthropic/claude-opus-5-5",
+      },
+      { chosen: "one of its own provider", saved: "openai/gpt-6-sol", projectModel: PROJECT_MODEL },
+    ])("reads the providers once when it asks $chosen", async ({ saved, projectModel }) => {
+      const { run, sent, providerReads } = setup({
         isSaas: false,
         judge: notSetUp,
         projectModel,
-        providers: ownProxy,
+        providers: { ...openAiOff, ...ownAnthropic },
       });
 
-      await run();
+      await run({ settings: { model: saved } });
 
-      expect(sent.map((call) => call.model)).toEqual([projectModel]);
+      expect(sent.map((call) => call.model?.split("/")[0])).toEqual(["anthropic"]);
+      expect(providerReads).toEqual(["to choose"]);
     });
   });
 

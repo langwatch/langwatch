@@ -506,15 +506,19 @@ describe("a check whose model is on Azure", () => {
     });
 
     /** @scenario "A retired check on the project's own Azure model reaches langevals when it can" */
-    it.each(["ragas/bleu_score", "ragas/rouge_score"])(
-      "judges %s in the app, as langevals reads no expected output",
-      async (evaluatorType) => {
+    it.each(
+      ["ragas/bleu_score", "ragas/rouge_score"].flatMap((evaluatorType) =>
+        [{}, { model: MODEL }].map((settings) => ({ evaluatorType, settings })),
+      ),
+    )(
+      "judges $evaluatorType in the app with settings $settings, as langevals reads no expected output",
+      async ({ evaluatorType, settings }) => {
         const { run, langevals, asked } = setup();
         const data = { ...DATA, expected_output: "Hi" };
 
         await run({
           evaluatorType,
-          settings: {},
+          settings,
           data: { type: "default", data },
         }).catch(() => undefined);
 

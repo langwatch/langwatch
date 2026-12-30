@@ -113,7 +113,7 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge"> &
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled"> &
     NonNullable<EvaluationRetiredEvaluatorDeps["llmJudge"]>;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;
@@ -213,6 +213,8 @@ export type RunEvaluationParams = {
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
+  /** Whether the choice of the judge's model just found that the project can call it. */
+  isModelChecked?: boolean | undefined;
   onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The statement's variables as selected; the LLM judge reads its stable ones here. */
   variables?: Readonly<Record<string, unknown>> | undefined;

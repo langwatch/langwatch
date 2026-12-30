@@ -65,10 +65,12 @@ export const openAiOff = rowsOf({
   openai: { enabled: false, customKeys: { OPENAI_API_KEY: "test-key" } },
 });
 
+const OWN_ADDRESS = { OPENAI_BASE_URL: "https://inference.acme.test/v1" };
+
 /** The project's own address, which serves a model under a name OpenAI shut down. */
 export const ownProxy = rowsOf({
-  openai: {
-    customKeys: { OPENAI_BASE_URL: "https://inference.acme.test/v1" },
-    customModels: [chat("gpt-5-mini")],
-  },
+  openai: { customKeys: OWN_ADDRESS, customModels: [chat("gpt-5-mini")] },
 });
+
+/** The same address, saved with no list of what it serves. */
+export const ownProxyWithoutList = rowsOf({ openai: { customKeys: OWN_ADDRESS } });

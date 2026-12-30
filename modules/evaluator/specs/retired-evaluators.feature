@@ -165,12 +165,27 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And the same holds for a project with no default model at all
 
   @unit
+  Scenario: A default model behind the project's own address keeps its own dates
+    Given a project whose normal evaluator model has the name of one its vendor shut down
+    And the provider is saved with an address of the project's own, with or without that model listed
+    When an older check is evaluated
+    Then the normal model is asked
+
+  @unit
+  Scenario: The project's providers are read once to choose a model
+    Given a project whose saved and normal models cannot be called
+    When a model is chosen for an older check
+    Then the project's providers are read once, however many models are considered
+    And an evaluation reads them once to choose and does not check the chosen model again
+
+  @unit
   Scenario: The model picked for a project is its provider's cheapest current one
     Given a project with one provider switched on with its own key
     When a model is picked for the project
     Then it is the cheapest by the catalogue's prices that takes the tool a judge answers with
     And a model from the catalogue is of the generation of the provider's small model, never an older one
-    And a model that is shut down, or will be within 30 days, is not picked while the provider has another
+    And a model its own vendor shut down, or will within 30 days, is not picked while the provider has another
+    But those dates do not count for a model on Azure, Bedrock, Vertex AI or an address of the project's own
 
   @unit
   Scenario: The model picked for a project is always the same
@@ -307,6 +322,13 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When "ragas/bleu_score", "ragas/rouge_score" or the judge the upgrade saved for one is evaluated
     Then the normal model is asked in our own process, not in langevals
     And it is sent the expected output
+
+  @integration
+  Scenario: An Azure model given to an older check judges it
+    Given a Cloud project with release_online_evaluations_editor off and an Azure model
+    When a BLEU, ROUGE, sentiment, similarity or language detection check is called with that model in its settings
+    Then the judge the check became is asked on that model, and the details name both
+    And langevals is never called by the old id, whose BLEU and ROUGE only compare words
 
   @unit
   Scenario: With no expected output there is nothing to compare

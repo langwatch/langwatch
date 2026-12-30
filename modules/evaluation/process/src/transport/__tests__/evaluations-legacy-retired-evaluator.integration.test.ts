@@ -36,12 +36,13 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
 } from "../../app/__tests__/evaluation.fixture.ts";
+import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -67,6 +68,7 @@ async function doorOver({
   isSaas = true,
   isEditorOn = !isSaas,
   hasAzureKeys = false,
+  hasLangevals = false,
 }: {
   config?: Record<string, unknown>;
   parameters?: Record<string, string>;
@@ -77,6 +79,8 @@ async function doorOver({
   isEditorOn?: boolean;
   /** The project has an Azure Safety provider with its keys. */
   hasAzureKeys?: boolean;
+  /** The deployment names a langevals service, which passes whatever it is asked. */
+  hasLangevals?: boolean;
 } = {}) {
   const asked: string[] = [];
   const evaluators = evaluatorOverMemory({ isSaas });
@@ -118,7 +122,13 @@ async function doorOver({
   const process = await bootInstalledProcess({
     role: "api",
     modules: [installableEvaluation],
-    config: { evaluation: { ...EVALUATION_TEST_CONFIG, isSaas } },
+    config: {
+      evaluation: {
+        ...EVALUATION_TEST_CONFIG,
+        isSaas,
+        ...(hasLangevals ? { langevalsEndpoint: "http://langevals.test" } : {}),
+      },
+    },
     stores: memoryStores(),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
@@ -161,6 +171,10 @@ async function doorOver({
             return { model: PROJECT_MODEL, source: "role_default", scope: "project", feature };
           },
           assertEvaluatorModelEnabled: async () => {},
+          prepareEvaluatorModelEnv: async ({ model }) => ({
+            env: { X_LITELLM_model: model, X_LITELLM_api_base: "https://acme.openai.azure.com" },
+            headers: {},
+          }),
           judgeStructured,
         }),
       }),
@@ -311,6 +325,61 @@ describe("a check saved or called with a model of its own", () => {
       Array.from({ length: 3 }, () => ({ status: "processed", passed: false })),
     );
     expect(asked.map((sent) => sent.split(": ")[0])).toEqual([model, model, PROJECT_MODEL]);
+  });
+});
+
+describe("an older check called with an Azure model, the new editor off", () => {
+  const model = "azure/gpt-6.1-terra";
+  const data = { ...DUTCH_REPLY, expected_output: "Votre commande arrive demain." };
+  const similar = { field: "output", rule: "is_similar_to", value: "It ships tomorrow." };
+
+  /** The langevals evaluators a call reaches, each of which passes. */
+  function langevalsCalls() {
+    const urls: string[] = [];
+    vi.spyOn(MemoryLangevalsChannel.prototype, "post").mockImplementation(async ({ url }) => {
+      urls.push(url);
+      return Response.json([{ status: "processed", passed: true, score: 1, label: "neutral" }]);
+    });
+    onTestFinished(() => void vi.restoreAllMocks());
+    return urls;
+  }
+
+  /** @scenario "An Azure model given to an older check judges it" */
+  it.each(["ragas/bleu_score", "ragas/rouge_score"])(
+    "asks that model whether the texts of %s say the same, and answers passed",
+    async (evaluatorType) => {
+      const urls = langevalsCalls();
+      const { call, asked } = await doorOver({ hasLangevals: true });
+
+      const answered = await call(`evaluations/${evaluatorType}`, { settings: { model }, data });
+
+      expect(answered).toMatchObject({
+        status: "processed",
+        passed: false,
+        details: expect.stringContaining(`Ran as langevals/llm_boolean on ${model}.`),
+      });
+      expect(asked.map((sent) => sent.split(": ")[0])).toEqual([model]);
+      expect(urls).toEqual([]);
+    },
+  );
+
+  /** @scenario "An Azure model given to an older check judges it" */
+  it.each([
+    { id: "langevals/sentiment", settings: {}, judge: "langevals/llm_category" },
+    { id: "langevals/similarity", settings: similar, judge: "langevals/llm_boolean" },
+    { id: LANGUAGE_DETECTION, settings: FRENCH, judge: "langevals/llm_boolean" },
+  ])("sends langevals the judge $id became, on that model", async ({ id, settings, judge }) => {
+    const urls = langevalsCalls();
+    const { call, asked } = await doorOver({ hasLangevals: true });
+
+    const answered = await call(`evaluations/${id}`, { settings: { ...settings, model }, data });
+
+    expect(answered).toMatchObject({
+      status: "processed",
+      details: expect.stringContaining(`Ran as ${judge} on ${model}.`),
+    });
+    expect(urls).toEqual([`http://langevals.test/${judge}/evaluate`]);
+    expect(asked).toEqual([]);
   });
 });
 

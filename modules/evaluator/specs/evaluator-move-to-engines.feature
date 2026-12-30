@@ -50,6 +50,8 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the move runs
     Then the judge names the saved model, whether or not the project has a normal model that runs
     And a saved model the project cannot call gives way to the project's normal model
+    And so does one its vendor ends within 30 days, while the project has a normal model that runs
+    And a check whose online evaluations are saved with different models moves to the normal model
 
   @unit
   Scenario: A language check waits for a model where the project has none

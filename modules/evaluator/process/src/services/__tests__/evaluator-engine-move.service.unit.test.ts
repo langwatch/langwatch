@@ -9,7 +9,7 @@ import {
   templateEvaluatorWriteOf,
 } from "@langwatch/evaluator-contract";
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { rightLanguageTemplate } from "../../features/evaluator-templates/rules/trace-templates.rules.ts";
 import {
@@ -211,6 +211,50 @@ describe("EvaluatorEngineMoveService", () => {
       const row = await repository.findById({ id: "topic", projectId });
       expect(row?.config).toMatchObject({ settings: { model } });
       expect(row?.engine).toMatchObject({ kind: "llm_judge" });
+    });
+
+    /** @scenario "A moved check keeps the model it was saved with" */
+    it.each([
+      { on: "2026-12-30", normalRuns: true, model: PROJECT_MODEL },
+      { on: "2026-12-30", normalRuns: false, model: "anthropic/claude-opus-4-5" },
+      { on: "2026-12-01", normalRuns: true, model: "anthropic/claude-opus-4-5" },
+    ])(
+      "names $model on $on for one that ends on 22 January, the normal model running: $normalRuns",
+      async ({ on, normalRuns, model }) => {
+        vi.useFakeTimers({ now: new Date(`${on}T12:00:00Z`), toFake: ["Date"] });
+        onTestFinished(() => void vi.useRealTimers());
+        const saved = "anthropic/claude-opus-4-5";
+        const { repository, service, create } = setup({
+          callable: [saved],
+          projectModelRuns: normalRuns,
+        });
+        const config = { evaluatorType: "langevals/off_topic", settings: { model: saved } };
+        await create({ id: "topic", config });
+
+        await service.moveToEngines({ projectId, dryRun: false });
+
+        const row = await repository.findById({ id: "topic", projectId });
+        expect(row?.config).toMatchObject({ settings: { model } });
+      },
+    );
+
+    /** @scenario "A moved check keeps the model it was saved with" */
+    it.each([
+      { models: ["anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5-5"], isKept: true },
+      { models: ["anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"], isKept: false },
+    ])("keeps a model of two online evaluations: $isKept", async ({ models, isKept }) => {
+      const { repository, service, create } = setup({ callable: models });
+      await create({ id: "topic", config: { evaluatorType: "langevals/off_topic" } });
+
+      await service.moveToEngines({
+        projectId,
+        dryRun: false,
+        monitorParameters: { topic: models.map((model) => ({ model })) },
+      });
+
+      const row = await repository.findById({ id: "topic", projectId });
+      const model = isKept ? models[0] : PROJECT_MODEL;
+      expect(row?.config).toMatchObject({ settings: { model } });
     });
 
     /** @scenario "A language check waits while the project's normal model cannot run" */

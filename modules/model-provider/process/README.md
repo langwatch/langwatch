@@ -98,10 +98,10 @@ prepareEvaluatorModelEnv(input: ModelProviderEvaluatorModelEnvInput): Promise<Mo
 
 #### `assertEvaluatorModelEnabled`
 
-Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose provider is unconfigured, disabled or does not serve it.
+Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose provider is unconfigured, disabled or does not serve it. A caller that already read the project's `providers` passes them, so that they are not read again.
 
 ```typescript
-assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
+assertEvaluatorModelEnabled(input: { projectId: string; model: string; providers?: Readonly<Record<string, ModelProviderExecution>>; }): Promise<void>;
 ```
 
 #### `generateStructured`

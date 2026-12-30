@@ -13,13 +13,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
-import {
-  isShutDownFor,
-  isShutDownModel,
-  type JudgeUsage,
-  type ModelProviderApi,
-  ownChatModelsOf,
-} from "@langwatch/model-provider-contract";
+import { type JudgeUsage, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -74,6 +68,7 @@ import {
 import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationProjectChatModelsService } from "./evaluation-project-chat-models.service.ts";
 
 /** The feature the judge call names in the spend ledger; the evaluator's own model runs. */
 const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
@@ -210,6 +205,7 @@ export class EvaluationLlmJudgeService {
     onlineEvaluation,
     systemInstructions,
     traceMedia,
+    isModelChecked = false,
   }: {
     projectId: string;
     evaluatorType: string;
@@ -234,6 +230,8 @@ export class EvaluationLlmJudgeService {
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
+    /** Whether the choice of the model just found that the project can call it. */
+    isModelChecked?: boolean | undefined;
   }): Promise<LlmJudgeHere> {
     const reading = runEngineReadingOf({
       engine: monitor?.engine,
@@ -248,7 +246,7 @@ export class EvaluationLlmJudgeService {
       monitor || savedSettings?.model
         ? savedSettings
         : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
-    await this.assertModelEnabled({ projectId, settings });
+    if (!isModelChecked) await this.assertModelEnabled({ projectId, settings });
     if (!monitor) {
       const check = this.refusals.checkCall({ settings, data });
       if (check.kind === "skip") return { kind: "judged", result: check.result };
@@ -299,16 +297,9 @@ export class EvaluationLlmJudgeService {
     return this.refusals.assertModelEnabled(named);
   }
 
-  /** A small chat model of each provider the project switched on with its own key, best first. */
-  async findOwnChatModels({ projectId }: { projectId: string }): Promise<string[]> {
-    return ownChatModelsOf(await this.deps.models.getExecutionProviders({ projectId }));
-  }
-
-  /** Whether a model no longer answers for the project, whose own listed models still do. */
-  async isShutDown({ projectId, model }: { projectId: string; model: string }): Promise<boolean> {
-    if (!isShutDownModel(model)) return false;
-    const providers = await this.deps.models.getExecutionProviders({ projectId });
-    return isShutDownFor({ model, providers });
+  /** The project's chat models, for one choice of the model a judge asks. */
+  chatModelsOf({ projectId }: { projectId: string }): EvaluationProjectChatModelsService {
+    return EvaluationProjectChatModelsService.create({ models: this.deps.models, projectId });
   }
 
   /** The monitor's stable block by digest; none for a draft run or a request with no block. */

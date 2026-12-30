@@ -1,5 +1,6 @@
 /** @see modules/evaluator/specs/retired-evaluators.feature */
 import {
+  isEndingFor,
   isShutDownFor,
   modelProviders,
   type ModelProviderExecution,
@@ -174,10 +175,31 @@ describe("ownChatModelsOf", () => {
     });
 
     /** @scenario "The model picked for a project is its provider's cheapest current one" */
-    it("leaves out a listed model its vendor ends in January, unless it is the only one", () => {
-      expect(pick("azure", ["gpt-4o-mini", "gpt-6.1-terra"])).toEqual(["azure/gpt-6.1-terra"]);
-      expect(pick("azure", ["gpt-4o-mini"])).toEqual(["azure/gpt-4o-mini"]);
+    it("leaves out a listed model its own vendor ends in January, unless it is the only one", () => {
+      const listed = (ids: string[], keys: Row["customKeys"] = {}) => {
+        const customKeys = { OPENAI_API_KEY: "test-key", ...keys };
+        return ownChatModelsOf({ openai: row({ customKeys, customModels: ids.map(chat) }) }).at(-1);
+      };
+      const both = ["gpt-4o-mini", "gpt-6.1-terra"];
+
+      expect(listed(both)).toBe("openai/gpt-6.1-terra");
+      expect(listed(both, { OPENAI_BASE_URL: "https://api.openai.com/v1/" })).toBe(
+        "openai/gpt-6.1-terra",
+      );
+      expect(listed(["gpt-4o-mini"])).toBe("openai/gpt-4o-mini");
+      expect(listed(both, OPENAI_ADDRESS)).toBe("openai/gpt-4o-mini");
     });
+
+    /** @scenario "The model picked for a project is its provider's cheapest current one" */
+    it.each([
+      { provider: "azure", cheap: "gpt-4o-mini", dear: "gpt-6.1-sol" },
+      { provider: "custom", cheap: "openai/gpt-4o-mini", dear: "openai/gpt-6.1-sol" },
+    ])(
+      "keeps the cheap model on $provider, whose dates are its own",
+      ({ provider, cheap, dear }) => {
+        expect(pick(provider, [dear, cheap])).toEqual([`${provider}/${cheap}`]);
+      },
+    );
 
     /** @scenario "The model picked for a project is its provider's cheapest current one" */
     it("takes a model that ends soon where the only other one takes no tools", () => {
@@ -250,12 +272,40 @@ describe("isShutDownFor", () => {
     );
   });
 
-  it("is false for one the project lists behind its own address", () => {
-    const providers = { openai: row({ customKeys: OPENAI_ADDRESS, customModels }) };
+  /** @scenario "A default model behind the project's own address keeps its own dates" */
+  it("is false for one behind the project's own address, listed there or not", () => {
+    for (const listed of [customModels, []]) {
+      const openai = row({ customKeys: OPENAI_ADDRESS, customModels: listed });
 
-    expect(isShutDownFor({ model, providers })).toBe(false);
-    expect(
-      isShutDownFor({ model, providers: { openai: row({ customKeys: OPENAI_ADDRESS }) } }),
-    ).toBe(true);
+      expect(isShutDownFor({ model, providers: { openai } })).toBe(false);
+    }
+  });
+
+  it("is true where the saved address is the vendor's own", () => {
+    const customKeys = { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "https://api.openai.com/v1" };
+
+    expect(isShutDownFor({ model, providers: { openai: row({ customKeys }) } })).toBe(true);
+  });
+});
+
+describe("isEndingFor", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00Z"), toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each<{ model: string; rows: Record<string, Row>; isEnding: boolean }>([
+    { model: "openai/gpt-4o-mini", rows: { openai: OPENAI }, isEnding: true },
+    { model: "openai/gpt-6-luna", rows: { openai: OPENAI }, isEnding: false },
+    { model: "azure/gpt-4o-mini", rows: { azure: AZURE }, isEnding: false },
+    {
+      model: "openai/gpt-4o-mini",
+      rows: { openai: row({ customKeys: OPENAI_ADDRESS }) },
+      isEnding: false,
+    },
+  ])("is $isEnding for $model on its provider", ({ model, rows, isEnding }) => {
+    expect(isEndingFor({ model, providers: rows })).toBe(isEnding);
   });
 });
