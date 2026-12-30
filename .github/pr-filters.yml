@@ -189,6 +189,7 @@ codeql:
   - "enterprise/modules/sso/**"
   - "enterprise/modules/scim/**"
   - ".github/workflows/codeql.yml"
+  - ".github/codeql/**"
   - ".github/workflows/pr.yml"
   - ".github/pr-filters.yml"
 clickhouse-serverless:
