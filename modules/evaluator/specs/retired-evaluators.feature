@@ -157,6 +157,13 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And the same holds when its saved model is shut down, is not served by the project's providers, or is a decision model
 
   @unit
+  Scenario: An older check keeps a shut down model the customer's own address may still serve
+    Given an older check saved on GPT-5, which OpenAI shut down on 11 December 2026
+    When the project's OpenAI provider calls an address that is not OpenAI's, or lists it as a custom model
+    Then the check still asks GPT-5
+    But with OpenAI's own address, or none named, the project's normal evaluator model is asked
+
+  @unit
   Scenario: With the new editor off the project's own decision model still comes first
     Given a Cloud project with the new online evaluation editor off whose Instant Evals run on its own ready decision model
     When an older check saved with another model is evaluated

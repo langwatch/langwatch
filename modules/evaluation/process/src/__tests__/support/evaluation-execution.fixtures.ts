@@ -336,6 +336,7 @@ export function buildExecutionDeps(
       llmJudge: {
         isOn: async () => true,
         assertModelEnabled: async () => undefined,
+        mayServeShutDownModel: async () => false,
         isLangevalsAzure: async () => false,
       },
       modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },

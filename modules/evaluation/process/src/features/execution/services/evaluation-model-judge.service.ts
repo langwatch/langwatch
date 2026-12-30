@@ -26,7 +26,7 @@ type EvaluationModelJudgeDeps = EvaluationRetiredEvaluatorDeps &
     llmJudge?:
       | Pick<
           EvaluationLlmJudgeService,
-          "assertModelEnabled" | "judge" | "isOn" | "isLangevalsAzure"
+          "assertModelEnabled" | "mayServeShutDownModel" | "judge" | "isOn" | "isLangevalsAzure"
         >
       | undefined;
   }>;

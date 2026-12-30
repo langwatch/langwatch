@@ -75,7 +75,10 @@ const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
 const LLM_JUDGE_TIMEOUT_MS = 120_000;
 
 type EvaluationLlmJudgeDeps = Readonly<{
-  models: Pick<ModelProviderApi, "judgeStructured" | "assertEvaluatorModelEnabled">;
+  models: Pick<
+    ModelProviderApi,
+    "judgeStructured" | "assertEvaluatorModelEnabled" | "getExecutionProviders"
+  >;
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
@@ -288,6 +291,11 @@ export class EvaluationLlmJudgeService {
   /** Refuses a model the project did not enable, before it is asked. */
   assertModelEnabled(named: NamedJudgeModel): Promise<void> {
     return this.refusals.assertModelEnabled(named);
+  }
+
+  /** Whether the project's own address or custom model may still answer a shut down model. */
+  mayServeShutDownModel(named: { projectId: string; model: string }): Promise<boolean> {
+    return this.refusals.mayServeShutDownModel(named);
   }
 
   /** The monitor's stable block by digest; none for a draft run or a request with no block. */

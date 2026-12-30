@@ -47,7 +47,10 @@ export type EvaluationRetiredEvaluatorDeps = Readonly<{
    * with. A process without it reads the editor as off.
    */
   llmJudge?:
-    | Pick<EvaluationLlmJudgeService, "isOn" | "assertModelEnabled" | "isLangevalsAzure">
+    | Pick<
+        EvaluationLlmJudgeService,
+        "isOn" | "assertModelEnabled" | "mayServeShutDownModel" | "isLangevalsAzure"
+      >
     | undefined;
   /** Which keys a check that called Azure Content Safety or OpenAI's moderation API has. */
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
@@ -240,10 +243,13 @@ export class EvaluationRetiredEvaluatorService {
     return { kind: "llm_judge", model };
   }
 
-  /** Whether a chat model still answers and one of the project's providers serves it. */
+  /** Whether a chat model may still answer and one of the project's providers serves it. */
   async #canCall({ projectId, model }: { projectId: string; model: string }): Promise<boolean> {
     const { llmJudge } = this.deps;
-    if (!llmJudge || !model || isDecisionModelId(model) || isShutDownModel(model)) return false;
+    if (!llmJudge || !model || isDecisionModelId(model)) return false;
+    if (isShutDownModel(model) && !(await llmJudge.mayServeShutDownModel({ projectId, model }))) {
+      return false;
+    }
     try {
       await llmJudge.assertModelEnabled({ projectId, settings: { model } });
       return true;

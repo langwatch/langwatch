@@ -3,14 +3,19 @@
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import { judgeTextOf } from "@langwatch/evaluator-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  isCustomModelOf,
+  isServedAtOwnAddress,
+  type ModelProviderApi,
+  toSelectableProvider,
+} from "@langwatch/model-provider-contract";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
 import { sentFieldsOf } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import { hasJudgeContent } from "../../../rules/evaluation-llm-judge.rules.ts";
 
 type EvaluationJudgeCallRefusalDeps = Readonly<{
-  models: Pick<ModelProviderApi, "assertEvaluatorModelEnabled">;
+  models: Pick<ModelProviderApi, "assertEvaluatorModelEnabled" | "getExecutionProviders">;
 }>;
 
 /** The project and the settings that name the judge's model. */
@@ -36,6 +41,26 @@ export class EvaluationJudgeCallRefusalService {
     const model = settings?.model;
     if (typeof model !== "string" || !model) return;
     await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
+  }
+
+  /**
+   * Whether a model its vendor shut down may still answer this project: an admin added it as a
+   * custom model, or its provider calls an address that is not the vendor's.
+   */
+  async mayServeShutDownModel({
+    projectId,
+    model,
+  }: {
+    projectId: string;
+    model: string;
+  }): Promise<boolean> {
+    const rows = await this.deps.models.getExecutionProviders({ projectId });
+    const providers = Object.values(rows).map((row) => ({
+      ...toSelectableProvider({ ...row, servedModels: null }),
+      customKeys: row.customKeys,
+    }));
+    const named = { modelId: model, providers };
+    return isCustomModelOf(named) || isServedAtOwnAddress(named);
   }
 
   /**

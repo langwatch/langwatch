@@ -22,6 +22,7 @@ import {
   type BuiltInModel,
   EvaluatorConfigError,
   type ModelProviderApi,
+  type ModelProviderExecution,
 } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -119,11 +120,14 @@ function setup({
   // Cloud projects that asked for LangWatch Instant have the editor; self-hosted runs either way.
   isEditorOn = isSaas,
   callable = [],
+  openai = {},
 }: {
   /** The project has the new online evaluations editor. */
   isEditorOn?: boolean | "unreadable";
   /** The models the project's providers serve, beside its normal model. */
   callable?: string[];
+  /** What the project's OpenAI provider is set up with. */
+  openai?: Partial<Pick<ModelProviderExecution, "customKeys" | "customModels">>;
   /** The project's normal evaluator model, and what it answers the question. */
   projectModel?: string | null;
   isWrongLanguage?: boolean;
@@ -208,6 +212,16 @@ function setup({
           if (model === projectModel || callable.includes(model)) return;
           throw new EvaluatorConfigError(`Model ${model} is not enabled`);
         },
+        getExecutionProviders: async () => ({
+          openai: createApiFixture<ModelProviderExecution>({
+            provider: "openai",
+            enabled: true,
+            customKeys: { OPENAI_API_KEY: "test" },
+            customModels: [],
+            customEmbeddingsModels: [],
+            ...openai,
+          }),
+        }),
         judgeStructured,
       }),
       flags: createApiFixture<FeatureFlagApi>({
@@ -465,6 +479,34 @@ describe("a run that names a retired evaluator", () => {
       expect(sent.map(({ model }) => model)).toEqual([PROJECT_MODEL]);
       expect(calls).toEqual([]);
       expect(result).toMatchObject({ status: "processed" });
+    });
+
+    /** @scenario "An older check keeps a shut down model the customer's own address may still serve" */
+    it.each([
+      {
+        why: "the provider calls the customer's own address",
+        openai: { customKeys: { OPENAI_BASE_URL: "https://llm.acme.example/v1" } },
+        asked: "openai/gpt-5",
+      },
+      {
+        why: "an admin added it as a custom model",
+        openai: {
+          customModels: [{ id: "gpt-5", label: "GPT-5", type: "chat" as const }],
+        },
+        asked: "openai/gpt-5",
+      },
+      {
+        why: "the provider calls OpenAI's own address",
+        openai: { customKeys: { OPENAI_BASE_URL: "https://eu.api.openai.com/v1" } },
+        asked: PROJECT_MODEL,
+      },
+      { why: "the provider names no address", openai: {}, asked: PROJECT_MODEL },
+    ])("asks $asked when $why", async ({ openai, asked }) => {
+      const { run, sent } = setup({ ...editorOff, openai });
+
+      await run({ ...COMPETITOR, settings: { model: "openai/gpt-5" } });
+
+      expect(sent.map(({ model }) => model)).toEqual([asked]);
     });
 
     /** @scenario "With the new editor off the project's own decision model still comes first" */
