@@ -163,6 +163,13 @@ Feature: A project's function joins its organization's private endpoint network
     Then the error reaches the queue, which tries the evaluation again
 
   @unit
+  Scenario: A queued experiment cell that meets a starting runner is tried again
+    Given a project's workflow runner is still starting
+    When a queued experiment run sends a cell's target, workflow or comparison to it
+    Then the cell goes back to the queue, which runs it again after a pause
+    And a cell whose target already ran keeps its result, so nothing runs or is billed twice
+
+  @unit
   Scenario: A queued scenario run that meets a starting runner waits for it
     Given a project's workflow runner is still starting
     When a scenario or agent test run sends its turn to the project's workflow

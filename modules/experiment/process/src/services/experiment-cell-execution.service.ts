@@ -9,12 +9,13 @@ import type { ExecutionCell, EvaluationV3Event } from "@langwatch/experiment-con
 import { createLogger } from "@langwatch/observability";
 import type { VersionedPrompt } from "@langwatch/prompt-contract";
 import { generateOtelTraceId } from "@langwatch/trace-contract";
-import type {
-  ExecutionState,
-  StudioServerEvent,
-  StudioWorkflow,
-  WorkflowApi,
-  WorkflowRunPrincipal,
+import {
+  type ExecutionState,
+  isWorkflowRunnerStarting,
+  type StudioServerEvent,
+  type StudioWorkflow,
+  type WorkflowApi,
+  type WorkflowRunPrincipal,
 } from "@langwatch/workflow-contract";
 
 import {
@@ -60,6 +61,8 @@ type CellEvaluatorContext = {
   isAborted?: () => Promise<boolean>;
   /** The member who started the run; its calls back into LangWatch act as them. */
   principal?: WorkflowRunPrincipal | undefined;
+  /** Nothing billable ran in this job yet: a starting runner sends the cell back to the queue. */
+  retriesWhileStarting?: boolean;
 };
 
 export class ExperimentCellExecutionService {
@@ -199,6 +202,7 @@ export class ExperimentCellExecutionService {
     evaluatorNodeIds: Record<string, string>;
   }): AsyncGenerator<EvaluationV3Event> {
     const { cell, isAborted } = context;
+    let nothingRan = context.retriesWhileStarting === true;
 
     for (const [evaluatorId, evaluatorNodeId] of Object.entries(evaluatorNodeIds)) {
       if (isAborted && (await isAborted())) {
@@ -213,9 +217,11 @@ export class ExperimentCellExecutionService {
       try {
         yield* this.runOneCellEvaluator({ ...context, evaluatorId, evaluatorNodeId });
       } catch (evalError) {
+        if (nothingRan && isWorkflowRunnerStarting(evalError)) throw evalError;
         logger.warn(cellFailureLogOf({ error: evalError, evaluatorId, cell }), "Evaluator failed");
         yield evaluatorErrorResult({ cell, evaluatorId, error: evalError });
       }
+      nothingRan = false;
     }
   }
 
@@ -441,8 +447,9 @@ export class ExperimentCellExecutionService {
 
       let targetOutput: Record<string, unknown> | undefined;
       let targetFailed = false;
+      const targetRanBefore = cell.skipTarget && cell.precomputedTargetOutput !== undefined;
 
-      if (cell.skipTarget && cell.precomputedTargetOutput !== undefined) {
+      if (targetRanBefore) {
         targetOutput = this.precomputedTargetOutput(cell);
       } else {
         const result = yield* this.dispatchTarget({
@@ -483,9 +490,12 @@ export class ExperimentCellExecutionService {
           config: cellConfig,
           isAborted,
           principal,
+          retriesWhileStarting: targetRanBefore,
         });
       }
     } catch (error) {
+      // The target refused before it ran, or an evaluator of a cell whose target ran earlier.
+      if (isWorkflowRunnerStarting(error)) throw error;
       logger.error(cellFailureLogOf({ error, cell }), "Cell execution failed");
       yield mapThrownErrorEvent({ error, rowIndex: cell.rowIndex, targetId: cell.targetId });
     }

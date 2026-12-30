@@ -149,6 +149,8 @@ export class WorkflowResultTooLargeError extends HandledError {
 /** The project's runner in a new network is still starting; the run did not begin. */
 export class WorkflowRunnerStartingError extends HandledError {
   declare readonly code: "workflow_runner_starting";
+  /** Read by the event outbox, so a queued job waits as long before its next try. */
+  readonly retryAfterMs = WORKFLOW_RUNNER_STARTING_RETRY_AFTER_MS;
 
   constructor() {
     super(
