@@ -472,7 +472,7 @@ privateEndpointBindingsForProject(input: { projectId: string; }): Promise<Privat
 
 #### `privateEndpointScopeForProject`
 
-Whether the project's organization has a bound private endpoint, and which organization. With `organizationIds`, any other organization is unbound without reading its bindings.
+Whether the project's organization has a bound private endpoint, and which organization. With `organizationIds`, any other organization is unbound without reading its bindings, and an unbound answer for a listed one names it.
 
 ```typescript
 privateEndpointScopeForProject(input: { projectId: string; organizationIds?: readonly string[] | undefined; }): Promise<PrivateEndpointScope>;
@@ -1083,7 +1083,7 @@ Contract `../contract/src/private-model-endpoint.trpc.ts:21`, router `src/transp
 
 ```typescript
 // privateModelEndpoint.listForOrganization
-// Input: privateModelEndpointOrganizationInputSchema, ../contract/src/private-model-endpoint.ts:353
+// Input: privateModelEndpointOrganizationInputSchema, ../contract/src/private-model-endpoint.ts:356
 interface Input {
   organizationId: string;
 }
@@ -1101,13 +1101,13 @@ type Output = {
 }[];
 
 // privateModelEndpoint.bind
-// Input: privateModelEndpointBindInputSchema, ../contract/src/private-model-endpoint.ts:315
+// Input: privateModelEndpointBindInputSchema, ../contract/src/private-model-endpoint.ts:318
 interface Input {
   organizationId: string;
   endpointId: string;
   hostname: string;
 }
-// Output: privateModelEndpointBindingSchema, ../contract/src/private-model-endpoint.ts:263
+// Output: privateModelEndpointBindingSchema, ../contract/src/private-model-endpoint.ts:266
 interface Output {
   id: string;
   endpointId: string;
@@ -1115,17 +1115,17 @@ interface Output {
 }
 
 // privateModelEndpoint.rebind
-// Input: privateModelEndpointRebindInputSchema, ../contract/src/private-model-endpoint.ts:331
+// Input: privateModelEndpointRebindInputSchema, ../contract/src/private-model-endpoint.ts:334
 interface Input {
   organizationId: string;
   bindingId: string;
   endpointId: string;
   hostname: string;
 }
-type Output = z.infer<typeof privateModelEndpointBindingSchema>; // ../contract/src/private-model-endpoint.ts:263
+type Output = z.infer<typeof privateModelEndpointBindingSchema>; // ../contract/src/private-model-endpoint.ts:266
 
 // privateModelEndpoint.unbind
-// Input: privateModelEndpointUnbindInputSchema, ../contract/src/private-model-endpoint.ts:342
+// Input: privateModelEndpointUnbindInputSchema, ../contract/src/private-model-endpoint.ts:345
 interface Input {
   organizationId: string;
   bindingId: string;
@@ -1136,11 +1136,11 @@ interface Output {
 }
 
 // privateModelEndpoint.listForStaff
-type Input = z.infer<typeof privateModelEndpointOrganizationInputSchema>; // ../contract/src/private-model-endpoint.ts:353
+type Input = z.infer<typeof privateModelEndpointOrganizationInputSchema>; // ../contract/src/private-model-endpoint.ts:356
 // Output: z.array(staffPrivateModelEndpointSchema) (inline, ../contract/src/private-model-endpoint.trpc.ts:42)
 
 // privateModelEndpoint.register
-// Input: privateModelEndpointRegisterInputSchema, ../contract/src/private-model-endpoint.ts:368
+// Input: privateModelEndpointRegisterInputSchema, ../contract/src/private-model-endpoint.ts:371
 interface Input {
   organizationId: string;
   name: string;
@@ -1148,10 +1148,10 @@ interface Input {
   addresses: string[];
   port?: number;
 }
-type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:301
+type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:304
 
 // privateModelEndpoint.update
-// Input: privateModelEndpointUpdateInputSchema, ../contract/src/private-model-endpoint.ts:388
+// Input: privateModelEndpointUpdateInputSchema, ../contract/src/private-model-endpoint.ts:391
 interface Input {
   organizationId: string;
   endpointId: string;
@@ -1160,10 +1160,10 @@ interface Input {
   addresses: string[];
   port: number;
 }
-type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:301
+type Output = z.infer<typeof staffPrivateModelEndpointSchema>; // ../contract/src/private-model-endpoint.ts:304
 
 // privateModelEndpoint.remove
-// Input: privateModelEndpointRemoveInputSchema, ../contract/src/private-model-endpoint.ts:399
+// Input: privateModelEndpointRemoveInputSchema, ../contract/src/private-model-endpoint.ts:402
 interface Input {
   organizationId: string;
   endpointId: string;

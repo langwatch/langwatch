@@ -76111,8 +76111,8 @@ today:
 
 On LangWatch Cloud, the first Playground, Workflow or Experiment run after your
 private endpoint is set up can answer that the workflow runner is still
-starting. Nothing ran; try again in a few minutes. A project that ran nothing
-for a week can answer this once more.
+starting. The run did not start, so try again in a few minutes. A project with
+no runs for a week can answer this once more.
 
 Only the **Custom (OpenAI-compatible)** provider, and providers that take a
 custom base URL such as OpenAI or Anthropic, can use a private endpoint.
