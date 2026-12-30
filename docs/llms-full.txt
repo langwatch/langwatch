@@ -29257,17 +29257,17 @@ Pass your LangWatch API key in the `X-Auth-Token` header. Your API key can be fo
 
 ## Endpoints
 
-| Method  | Path                             | Description                               |
-| ------- | -------------------------------- | ----------------------------------------- |
+| Method  | Path                                | Description                               |
+| ------- | ----------------------------------- | ----------------------------------------- |
 | `POST`  | `/api/v1/traces/search`             | Search traces with filters and pagination |
 | `GET`   | `/api/v1/traces/{traceId}`          | Get full trace details by ID              |
 | `PATCH` | `/api/v1/traces/{traceId}/metadata` | Update trace metadata after creation      |
-| `GET`   | `/api/v1/thread/{id}`               | Get all traces in a thread                |
-| `POST`  | `/api/v1/trace/{id}/share`          | Create a public share link                |
-| `POST`  | `/api/v1/trace/{id}/unshare`        | Remove a public share link                |
+| `GET`   | `/api/thread/{id}`                  | Get all traces in a thread                |
+| `POST`  | `/api/trace/{id}/share`             | Create a public share link                |
+| `POST`  | `/api/trace/{id}/unshare`           | Remove a public share link                |
 
 <Info>
-  The older `/api/v1/trace/search` and `/api/v1/trace/{id}` endpoints still work but are deprecated.
+  The older `/api/trace/search` and `/api/trace/{id}` endpoints still work but are deprecated.
   Migrate to `/api/v1/traces/search` and `/api/v1/traces/{traceId}` for the improved `format` parameter
   and AI-readable digests.
 </Info>
@@ -61697,8 +61697,7 @@ Returns: `LangChainTracer` instance.
 </ParamField>
 
 <ParamField path="share" type="Callable">
-  (Potentially) Generates a shareable link or identifier for this trace. The exact behavior might
-  depend on backend support and configuration. Returns: A string, possibly a URL or an ID.
+  Shares the trace and returns the full URL of its public share page as a string.
 </ParamField>
 
 <ParamField path="unshare" type="Callable">
@@ -76244,7 +76243,7 @@ A Viewer reads. A Member creates and edits project work, sees costs, and manages
 | `update`            | Edit an existing one                                                                               |
 | `delete`            | Delete one                                                                                         |
 | `manage`            | Implies `view`, `create`, `update`, `delete`, `rotate`, `attach` and `detach` on the same resource |
-| `share`             | Create a public share link for a trace                                                             |
+| `share`             | Create a public share link for a trace. Also requires `traces:view`.                                |
 | `rotate`            | Rotate a virtual key                                                                               |
 | `attach`, `detach`  | Attach a guardrail to a virtual key, or detach it                                                  |
 | `viewOtherPersonal` | See the personal virtual keys of other members, for off-boarding                                   |
