@@ -35,7 +35,7 @@ The judge reads the conversation, the test state and, when you turn it on, the a
 The judge and the simulated user receive the run's state, so they know Anna's real order id and total. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
 
 <Note>
-  **Not yet available:** on the code path, passing the state to `scenario.run` needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so it does not run on a published version.
+  **Not yet available:** on the code path, no release of `langwatch-scenario` or `@langwatch/scenario` up to and including 2.0.0 accepts the state in `scenario.run`, and Python 2.0.0 raises a `TypeError` for `state=`. On 2.0.0, put Anna's real order id and total in the scenario description instead: the judge and the simulated user read the description, so the criteria above still hold the agent to the actual data. Check the [Scenario releases](https://github.com/langwatch/scenario/releases) for a later version.
 </Note>
 
 ## Judge from traces, not from claims

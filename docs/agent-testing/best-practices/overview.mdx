@@ -29,7 +29,9 @@ Pick the code path when every scenario change goes through code review anyway. P
 On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
-  **Not yet available:** the code path needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so no published version runs it. The hybrid path runs on TypeScript `langwatch` 3.2.0 or later and Python `langwatch` 2.2.0 or later.
+  **Not yet available:** the code path passes its test data to `scenario.run` as `state` and reports setup and teardown to LangWatch, and no release of `langwatch-scenario` or `@langwatch/scenario` up to and including 2.0.0 does either. On 2.0.0, a test can still create and delete its data around `scenario.run` and put the ids in the scenario description, which the judge and the simulated user read. Check the [Scenario releases](https://github.com/langwatch/scenario/releases) for a later version.
+
+  The hybrid path runs on TypeScript `langwatch` 3.2.0 or later and Python `langwatch` 2.2.0 or later.
 </Note>
 
 ## Why test data makes results repeatable
