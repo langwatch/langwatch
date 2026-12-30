@@ -575,6 +575,7 @@
               "integration/typescript/integrations/vercel-chat-sdk",
               "integration/python/integrations/semantic-kernel",
               "integration/java/integrations/spring-ai",
+              "integration/java/integrations/langchain4j",
               "integration/java/integrations/quarkus-langchain4j",
               "integration/python/integrations/promptflow",
               "integration/python/integrations/instructor",

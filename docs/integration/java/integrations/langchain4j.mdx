@@ -1,0 +1,133 @@
+---
+title: LangChain4j (Java) Integration
+sidebarTitle: LangChain4j
+description: Trace LangChain4j AI services, model calls and tool executions in LangWatch with OpenTelemetry and OpenInference.
+keywords: java, langchain4j, ai services, openinference, opentelemetry, langwatch, tracing, observability
+---
+
+[LangChain4j](https://docs.langchain4j.dev) reports AI service calls, model calls and tool executions to listeners. The OpenInference listeners turn those events into OpenTelemetry spans, and the standard OTLP exporter sends them to LangWatch.
+
+<Tip>
+  With the Quarkus extension, follow [Quarkus LangChain4j](/integration/java/integrations/quarkus-langchain4j) instead: it creates the spans itself.
+</Tip>
+
+## Prerequisites
+
+- Java 17 or later
+- An API key for your model provider
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
+## Setup
+
+<Steps>
+<Step title="Add the dependencies">
+
+```groovy build.gradle
+dependencies {
+  implementation platform("io.opentelemetry:opentelemetry-bom:1.49.0")
+
+  implementation "dev.langchain4j:langchain4j:1.25.1"
+  implementation "dev.langchain4j:langchain4j-open-ai:1.25.1"
+  implementation "com.arize:openinference-instrumentation-langchain4j:0.1.9"
+  implementation "io.opentelemetry:opentelemetry-sdk"
+  implementation "io.opentelemetry:opentelemetry-exporter-otlp"
+}
+```
+
+</Step>
+
+<Step title="Set the environment variables">
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
+
+</Step>
+
+<Step title="Trace an AI service">
+  Send the spans to the LangWatch endpoint over HTTP, then register the listeners on the AI service:
+
+```java Main.java
+import com.arize.instrumentation.langchain4j.LangChain4jInstrumentor;
+import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.model.openai.OpenAiChatModel;
+import dev.langchain4j.service.AiServices;
+import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
+
+public class Main {
+
+  interface Assistant {
+    String chat(String userMessage);
+  }
+
+  static class MathTools {
+    @Tool("Adds two numbers together and returns the sum")
+    public double add(double a, double b) {
+      return a + b;
+    }
+  }
+
+  public static void main(String[] args) {
+    OtlpHttpSpanExporter exporter = OtlpHttpSpanExporter.builder()
+        .setEndpoint("https://app.langwatch.ai/api/otel/v1/traces")
+        .addHeader("Authorization", "Bearer " + System.getenv("LANGWATCH_API_KEY"))
+        .build();
+
+    try (SdkTracerProvider tracerProvider = SdkTracerProvider.builder()
+        .addSpanProcessor(BatchSpanProcessor.builder(exporter).build())
+        .build()) {
+
+      LangChain4jInstrumentor instrumentor = LangChain4jInstrumentor.instrument(tracerProvider);
+
+      OpenAiChatModel model = OpenAiChatModel.builder()
+          .apiKey(System.getenv("OPENAI_API_KEY"))
+          .modelName("gpt-6-luna")
+          .build();
+
+      Assistant assistant = AiServices.builder(Assistant.class)
+          .chatModel(model)
+          .tools(new MathTools())
+          .registerListeners(instrumentor.createAiServiceListeners())
+          .build();
+
+      System.out.println(assistant.chat("What is 45 plus 78?"));
+    }
+  }
+}
+```
+
+  Closing the tracer provider sends the spans that are still waiting. In a server, create one tracer provider at startup and close it at shutdown.
+
+</Step>
+</Steps>
+
+## Trace a model without an AI service
+
+For a `ChatModel` you call directly, add the model listener to the model instead:
+
+```java
+import java.util.List;
+
+OpenAiChatModel model = OpenAiChatModel.builder()
+    .apiKey(System.getenv("OPENAI_API_KEY"))
+    .modelName("gpt-6-luna")
+    .listeners(List.of(instrumentor.createModelListener()))
+    .build();
+```
+
+Use one or the other for each model. With both, every model call is recorded twice.
+
+## Check it worked
+
+Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `AiService.chat` span, its model calls and the call to the `add` tool.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the application runs in, and that the endpoint ends in `/v1/traces`.
+
+## Related
+
+- [OpenTelemetry Integration Guide](/integration/opentelemetry/guide) - The endpoint and headers for any OpenTelemetry exporter
+- [Spring AI](/integration/java/integrations/spring-ai) - The same for Spring AI applications
+- [LangChain4j observability](https://docs.langchain4j.dev/tutorials/observability) - The listeners that LangChain4j offers
