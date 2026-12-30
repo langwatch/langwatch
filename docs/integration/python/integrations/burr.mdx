@@ -1,0 +1,115 @@
+---
+title: Apache Burr Integration
+sidebarTitle: Apache Burr
+description: Send traces from your Apache Burr applications to LangWatch with Burr's OpenTelemetry bridge.
+keywords: apache burr, burr, state machine, agents, python, opentelemetry, langwatch, tracing, observability
+---
+
+[Apache Burr (Incubating)](https://burr.apache.org) is a Python framework that builds agents and chatbots as state machines. It ships an `OpenTelemetryBridge` that opens a span for each run and each action. LangWatch receives those spans over OTLP, and an OpenAI instrumentation adds the model calls inside them.
+
+## Prerequisites
+
+- Python 3.10 or later
+- An OpenAI API key
+- A LangWatch API key scoped to one project, from [Settings > API Keys](https://app.langwatch.ai/settings/api-keys)
+
+## Installation
+
+<CodeGroup>
+```bash pip
+pip install "apache-burr[opentelemetry]" openai openinference-instrumentation-openai opentelemetry-exporter-otlp-proto-http
+```
+
+```bash uv
+uv add "apache-burr[opentelemetry]" openai openinference-instrumentation-openai opentelemetry-exporter-otlp-proto-http
+```
+</CodeGroup>
+
+```bash
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+export OPENAI_API_KEY="your-openai-api-key"
+```
+
+## Usage
+
+Set up the exporter once, before you build the application. Then add `OpenTelemetryBridge` as a hook.
+
+```python
+import os
+
+from burr.core import ApplicationBuilder, State, action
+from burr.integrations.opentelemetry import OpenTelemetryBridge
+from openai import OpenAI
+from openinference.instrumentation import using_session
+from openinference.instrumentation.openai import OpenAIInstrumentor
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+provider = TracerProvider()
+provider.add_span_processor(
+    BatchSpanProcessor(
+        OTLPSpanExporter(
+            endpoint="https://app.langwatch.ai/api/otel/v1/traces",
+            headers={"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"},
+        )
+    )
+)
+trace.set_tracer_provider(provider)
+OpenAIInstrumentor().instrument()
+
+client = OpenAI()
+
+
+@action(reads=["messages"], writes=["messages"])
+def ask(state: State, question: str) -> State:
+    return state.append(messages={"role": "user", "content": question})
+
+
+@action(reads=["messages"], writes=["messages"])
+def answer(state: State) -> State:
+    reply = client.chat.completions.create(
+        model="gpt-6-luna",
+        messages=state["messages"],
+    )
+    text = reply.choices[0].message.content
+    return state.append(messages={"role": "assistant", "content": text})
+
+
+app = (
+    ApplicationBuilder()
+    .with_actions(ask, answer)
+    .with_transitions(("ask", "answer"), ("answer", "ask"))
+    .with_state(messages=[])
+    .with_entrypoint("ask")
+    .with_hooks(OpenTelemetryBridge())
+    .build()
+)
+
+for question in ["What is the capital of France?", "How many people live there?"]:
+    with using_session(app.uid):
+        _, _, state = app.run(halt_after=["answer"], inputs={"question": question})
+    print(state["messages"][-1]["content"])
+```
+
+Each `app.run` becomes one trace, with a span for `ask` and a span for `answer`. The model call sits inside `answer` with its messages, model and token counts. `using_session` puts the application's ID on the model call, so LangWatch groups both questions into one conversation.
+
+### Leave message content out
+
+The OpenAI instrumentation records prompts and answers. Set these variables before you start the script to leave them out:
+
+```bash
+export OPENINFERENCE_HIDE_INPUTS="true"
+export OPENINFERENCE_HIDE_OUTPUTS="true"
+```
+
+## Check it worked
+
+Run the script, then open your project in LangWatch. Two new traces appear in the traces list within a few seconds. If no trace appears, check that `LANGWATCH_API_KEY` is set in the same terminal.
+
+## Related
+
+- [OpenTelemetry Integration Guide](/integration/opentelemetry/guide) - The endpoint and headers for any OpenTelemetry exporter
+- [Python SDK Integration Guide](/integration/python/guide) - Trace Python code with the LangWatch SDK
+- [Burr's tracing guide](https://burr.apache.org/docs/concepts/additional-visibility/) - Add your own spans inside an action
