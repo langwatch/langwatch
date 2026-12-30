@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,8 +19,9 @@ import (
 func (a *App) admitBrokeredCall(
 	ctx context.Context,
 	call *pipeline.Call,
-	session *domain.RealtimeSessionRequest,
+	cred domain.Credential,
 ) (domain.VoiceSlot, error) {
+	session := call.Request.RealtimeSession
 	if session.Broker == "" {
 		return noVoiceSlot{}, nil
 	}
@@ -28,7 +31,7 @@ func (a *App) admitBrokeredCall(
 			"fault":   "gateway",
 		})
 	}
-	if err := a.checkDelegatedModel(ctx, call); err != nil {
+	if err := a.checkDelegatedModel(ctx, call, cred.ProviderID); err != nil {
 		return nil, err
 	}
 	return a.voice.Admit(ctx, session.Kind())
@@ -37,13 +40,37 @@ func (a *App) admitBrokeredCall(
 // checkDelegatedModel holds the backend model of a Live session to the key's
 // model allowlist and policy rules. It spends the same provider key as the
 // session, so naming it in the body must not be a way around either.
-func (a *App) checkDelegatedModel(ctx context.Context, call *pipeline.Call) error {
-	model := domain.LiveDelegatedModel(call.Request.Body)
+func (a *App) checkDelegatedModel(ctx context.Context, call *pipeline.Call, provider domain.ProviderID) error {
+	if call.Request.RealtimeSession.Kind() != domain.RealtimeKindLive {
+		return nil
+	}
+	named, _ := domain.ReadLiveModels(call.Request.Body)
+	rules := liveRules{provider: provider, config: call.Bundle.Config}
+	for _, model := range named.Delegated {
+		if err := a.checkLiveModel(ctx, rules, model); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// liveRules are the key's rules on the provider a Live session runs on.
+type liveRules struct {
+	provider domain.ProviderID
+	config   domain.BundleConfig
+	// own are the names of the model the session started with.
+	own []string
+}
+
+func (a *App) checkLiveModel(ctx context.Context, rules liveRules, model string) error {
+	provider, config := rules.provider, rules.config
+	if provider == domain.ProviderAzure {
+		model = strings.TrimPrefix(model, string(provider)+"/")
+	}
 	if model == "" {
 		return nil
 	}
-	config := call.Bundle.Config
-	if !config.AllowsResolvedModel(domain.ProviderOpenAI, model) {
+	if !config.AllowsResolvedModel(provider, model) {
 		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
 			"message": "model not allowed: " + model + " (the model this session delegates responses to)",
 			"fault":   "customer",
@@ -53,8 +80,52 @@ func (a *App) checkDelegatedModel(ctx context.Context, call *pipeline.Call) erro
 		return nil
 	}
 	return a.policy.CheckModel(ctx, config.PolicyRules, domain.ResolvedModel{
-		ProviderID: domain.ProviderOpenAI,
+		ProviderID: provider,
 		ModelID:    model,
+	})
+}
+
+// liveEventCheck checks the client events of a relayed Live session against
+// the rules its start passed.
+func (a *App) liveEventCheck(call *pipeline.Call, cred domain.Credential) func(context.Context, []byte) error {
+	resolved := resolvedModelID(call.Request)
+	rules := liveRules{provider: cred.ProviderID, config: call.Bundle.Config, own: []string{
+		call.Request.Model, resolved,
+		string(cred.ProviderID) + "/" + resolved,
+		domain.RealtimeWireModel(cred, resolved),
+	}}
+	return func(ctx context.Context, event []byte) error {
+		named, problem := domain.ReadLiveModels(event)
+		if problem != "" {
+			return herr.New(ctx, domain.ErrBadRequest, herr.M{"message": problem, "fault": "customer"})
+		}
+		if err := a.checkEventModels(ctx, rules, named); err != nil {
+			return err
+		}
+		if a.policy == nil || !domain.NamesLiveSession(event) {
+			return nil
+		}
+		return a.policy.Check(ctx, rules.config.PolicyRules, event)
+	}
+}
+
+// checkEventModels checks the models one event names. The session keeps the
+// model it started with, which is the one it is priced by.
+func (a *App) checkEventModels(ctx context.Context, rules liveRules, named domain.LiveModels) error {
+	for _, model := range named.Delegated {
+		if err := a.checkLiveModel(ctx, rules, model); err != nil {
+			return err
+		}
+	}
+	if named.Session == "" || slices.Contains(rules.own, named.Session) {
+		return nil
+	}
+	if err := a.checkLiveModel(ctx, rules, named.Session); err != nil {
+		return err
+	}
+	return herr.New(ctx, domain.ErrBadRequest, herr.M{
+		"message": "a Live session keeps the model it started with: open a new session for " + named.Session,
+		"fault":   "customer",
 	})
 }
 
@@ -90,15 +161,20 @@ func (a *App) voiceRelayTicket(ctx context.Context, call *pipeline.Call, booked 
 	reservation, slot := booked.reservation, booked.slot
 	brokered := brokeredCall(call, booked.cred, &domain.Response{})
 	brokered.EndUserID = customertracebridge.EndUserID(ctx)
+	var checkEvent func(context.Context, []byte) error
+	if brokered.Kind == domain.RealtimeKindLive {
+		checkEvent = a.liveEventCheck(call, booked.cred)
+	}
 	var once sync.Once
 	return &domain.Response{
 		StatusCode: http.StatusSwitchingProtocols,
 		VoiceRelay: &domain.VoiceRelayTicket{
-			Session: brokered,
-			Slot:    slot,
-			Model:   resolvedModelID(call.Request),
-			Body:    call.Request.Body,
-			Opened:  func() { a.metrics.RecordRealtimeMint(string(reservation.Vendor), "minted") },
+			Session:    brokered,
+			Slot:       slot,
+			Model:      resolvedModelID(call.Request),
+			Body:       call.Request.Body,
+			CheckEvent: checkEvent,
+			Opened:     func() { a.metrics.RecordRealtimeMint(string(reservation.Vendor), "minted") },
 			Release: func(ctx context.Context, reason string) {
 				once.Do(func() {
 					a.releaseRealtimeSession(context.WithoutCancel(ctx), reservation, reason)

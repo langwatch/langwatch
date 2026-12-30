@@ -229,6 +229,35 @@ describe("rateSpendNanoUsd", () => {
       expect(costOf("azure/gpt-realtime-translate", hour)).toBe(2_448_000_000);
       expect(costOf("azure/gpt-realtime-whisper", hour)).toBe(1_020_000_000);
     });
+
+    /** @scenario "An Azure Live session is priced at Azure's Data Zone rate" */
+    it("prices OpenAI Live by the hour, also by a deployment's name", () => {
+      const hour = usage({ audio_ms: 3_600_000 });
+      for (const name of ["gpt-live-1", "gpt-live-1.1", "gpt-live-1.2", "gpt-live-1-2-eu"]) {
+        expect(costOf(`azure/${name}`, hour), name).toBe(3_600_000_000);
+      }
+      expect(costOf("openai/gpt-live-1.2", hour)).toBeCloseTo(3_000_000_000, -2);
+      expect(costOf("gpt-live-1.2", hour)).toBe(costOf("openai/gpt-live-1.2", hour));
+      // A response the session delegates to a text deployment on the same resource.
+      const delegated = usage({ input_tokens: 1000, output_tokens: 100 });
+      expect(costOf("azure/gpt-5.5", delegated)).toBeGreaterThan(0);
+      expect(costOf("azure/gpt-5.5", delegated)).toBe(costOf("openai/gpt-5.5", delegated));
+    });
+
+    /** @scenario "An Azure deployment whose name matches no price is marked as unpriced" */
+    it("marks a deployment whose name matches no price", () => {
+      warned.mockClear();
+      const { costNanoUsd, rateVersion } = spendRating.rateSpendNanoUsd({
+        model: "azure/voice-prod",
+        usage: usage({ audio_ms: 60_000 }),
+      });
+      expect(costNanoUsd).toBe(0);
+      expect(rateVersion).toMatch(/^unpriced:/);
+      expect(warned).toHaveBeenCalledWith(
+        expect.objectContaining({ code: NO_RATE_RULE_CODE }),
+        expect.anything(),
+      );
+    });
   });
 
   describe("given an image generation with an image token split", () => {

@@ -69,10 +69,10 @@ type HeldKey struct {
 	Revoked bool
 }
 
-// OpenAILiveSurface is POST /v1/live/sessions, served only by an OpenAI
-// credential: the body is OpenAI's own session declaration.
+// OpenAILiveSurface is /v1/live/sessions, served by an OpenAI credential, and
+// over the WebSocket by an Azure OpenAI one.
 func OpenAILiveSurface() Surface {
-	return Surface{Name: "/v1/live/sessions", Providers: []ProviderID{ProviderOpenAI}}
+	return Surface{Name: "/v1/live/sessions", Providers: []ProviderID{ProviderOpenAI, ProviderAzure}}
 }
 
 // OpenAIRealtimeCallSurface is POST /v1/realtime/calls, served by an OpenAI
@@ -84,7 +84,7 @@ func OpenAIRealtimeCallSurface() Surface {
 // LiveDelegatedModel reads the backend model a Live session delegates its
 // responses to. Empty when the session delegates to the client.
 func LiveDelegatedModel(body []byte) string {
-	return strings.TrimSpace(gjson.GetBytes(body, "session.delegation.responses.model").String())
+	return strings.TrimSpace(gjson.GetBytes(body, liveDelegatedModelField).String())
 }
 
 // ParseRealtimeSocketEvent reads one OpenAI Realtime server event into the

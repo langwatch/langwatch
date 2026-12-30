@@ -173,42 +173,54 @@ func (s voiceSocket) relay(call voicesession.RelayCall) {
 // closeSocket tells an upgraded client why its socket ends: the error as a
 // frame, then a close whose code says whether to try again.
 func (s voiceSocket) closeSocket(client *websocket.Conn, err error) {
+	refusal := s.refusal(err)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.r.Context()), 5*time.Second)
+	_ = client.Write(ctx, websocket.MessageText, refusal.Frame)
+	cancel()
+	_ = client.Close(refusal.Code, refusal.Reason)
+}
+
+// refusal is the error as an upgraded client is told it.
+func (s voiceSocket) refusal(err error) *voicesession.EventRefusal {
 	logWriteError(s.deps.Logger, s.r.Context(), err)
-	body := herr.Body(err)
+	body, status := herr.Body(err), herr.HTTPStatus(err)
 	var upstream *domain.UpstreamError
 	if errors.As(err, &upstream) {
 		body = herr.ErrorBody{Type: string(domain.ErrProviderError), Code: string(domain.ErrProviderError),
-			Message: "the provider refused the session"}
+			Message: "the provider refused the session with status " + strconv.Itoa(upstream.StatusCode)}
+		status = upstream.StatusCode
 	}
 	typeField := "type"
 	if s.errorTypeField != "" {
 		typeField = s.errorTypeField
 	}
 	frame, marshalErr := sonic.Marshal(map[string]any{typeField: "error", "error": body})
-	if marshalErr == nil {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(s.r.Context()), 5*time.Second)
-		_ = client.Write(ctx, websocket.MessageText, frame)
-		cancel()
+	if marshalErr != nil {
+		frame = []byte(`{"` + typeField + `":"error"}`)
 	}
 	code := websocket.StatusPolicyViolation
-	switch status := herr.HTTPStatus(err); {
+	switch {
 	case status == http.StatusServiceUnavailable || status == http.StatusTooManyRequests:
 		code = socketTryAgainLater
 	case status >= http.StatusInternalServerError:
 		code = websocket.StatusInternalError
 	}
-	_ = client.Close(code, body.Code)
+	return &voicesession.EventRefusal{Frame: frame, Code: code, Reason: body.Code}
 }
 
-func bearerHeader(cred domain.Credential) http.Header {
+// openAISocketHeader authenticates a socket on OpenAI or on an Azure OpenAI
+// resource, with the extra headers saved on the Azure provider.
+func openAISocketHeader(cred domain.Credential) http.Header {
 	header := http.Header{}
-	header.Set("Authorization", "Bearer "+cred.APIKey)
+	header.Set(domain.RealtimeAuth(cred))
+	domain.SetAzureExtraHeaders(header, cred)
 	return header
 }
 
 // openAILiveSocketHandler terminates GET /v1/live/sessions with an upgrade.
 // The vendor takes the model in the client's first frame, so that one frame
-// is read here, checked and sent on with the resolved model.
+// is read here, checked and sent on with the resolved model. The models a later
+// event names are checked the same way.
 func openAILiveSocketHandler(deps RouterDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		socket := voiceSocket{deps: deps, w: w, r: r}
@@ -242,12 +254,20 @@ func openAILiveSocketHandler(deps RouterDeps) http.HandlerFunc {
 			socket.closeSocket(client, err)
 			return
 		}
+		cred := ticket.Session.Credential
 		err = deps.VoiceRelay.Relay(w, r, voicesession.RelayCall{
 			Ticket:  ticket,
 			Path:    "/v1/live/sessions",
-			Header:  bearerHeader(ticket.Session.Credential),
+			Header:  openAISocketHeader(cred),
 			Client:  client,
-			Opening: ticket.Body,
+			Opening: domain.WithLiveWireModels(cred, ticket.Body),
+			Rewrite: azureSessionUpdateRewrite(cred, domain.WithLiveWireModels),
+			Check: func(ctx context.Context, frame []byte) *voicesession.EventRefusal {
+				if err := ticket.CheckEvent(ctx, frame); err != nil {
+					return socket.refusal(err)
+				}
+				return nil
+			},
 		})
 		if err != nil {
 			socket.closeSocket(client, err)
@@ -272,6 +292,9 @@ func readLiveStart(ctx context.Context, client *websocket.Conn) ([]byte, error) 
 		return nil, refuse(`the first frame must be {"type":"session.start","session":{...}}`)
 	case root.Get("session.model").String() == "":
 		return nil, refuse("session.model is required in session.start")
+	}
+	if _, problem := domain.ReadLiveModels(frame); problem != "" {
+		return nil, refuse(problem)
 	}
 	return frame, nil
 }
@@ -302,31 +325,31 @@ func openAIRealtimeSocketHandler(deps RouterDeps) http.HandlerFunc {
 		}
 		cred, subprotocols := ticket.Session.Credential, answeredSubprotocols(r)
 		vendorModel := domain.RealtimeWireModel(cred, gjson.GetBytes(ticket.Body, "session.model").String())
-		header := http.Header{}
-		header.Set(domain.RealtimeAuth(cred))
-		domain.SetAzureExtraHeaders(header, cred)
 		socket.relay(voicesession.RelayCall{
 			Ticket:             ticket,
 			Path:               "/v1/realtime",
 			RawQuery:           url.Values{"model": {vendorModel}}.Encode(),
-			Header:             header,
+			Header:             openAISocketHeader(cred),
 			Subprotocols:       subprotocols,
 			ClientSubprotocols: subprotocols,
-			Rewrite:            azureTranscriberRewrite(cred),
+			Rewrite:            azureSessionUpdateRewrite(cred, domain.WithRealtimeWireTranscriber),
 		})
 	}
 }
 
-// azureTranscriberRewrite writes the deployment name of the transcription
-// model into the client's session.update. OpenAI takes the model's own name,
-// so its frames are not read.
-func azureTranscriberRewrite(cred domain.Credential) *voicesession.EventRewrite {
+// azureSessionUpdateRewrite applies wireNames, which writes deployment names
+// for model names, to the client's session.update. OpenAI takes the model's
+// own name, so its frames are not read.
+func azureSessionUpdateRewrite(
+	cred domain.Credential,
+	wireNames func(domain.Credential, []byte) []byte,
+) *voicesession.EventRewrite {
 	if cred.ProviderID != domain.ProviderAzure {
 		return nil
 	}
 	return &voicesession.EventRewrite{
 		EventType: "session.update",
-		Apply:     func(frame []byte) []byte { return domain.WithRealtimeWireTranscriber(cred, frame) },
+		Apply:     func(frame []byte) []byte { return wireNames(cred, frame) },
 	}
 }
 

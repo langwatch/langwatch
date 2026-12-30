@@ -980,7 +980,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When the client upgrades on GET /v1/live/sessions and sends session.start
       Then session.model is resolved and written back into that one frame
       And the vendor socket is opened with no query string
-      And every later frame is relayed untouched
+      And every later frame is relayed as the client wrote it
 
     @unit
     Scenario: A browser opens a Live socket with its key as a subprotocol
@@ -1001,6 +1001,35 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When session.start names a session or delegated model outside the allowlist
       Then the client gets an error frame and close 1008
       And nothing is booked and the provider is not dialed
+
+    # The models a session names are checked against the key's allowed models,
+    # at the start and on every update.
+
+    @unit
+    Scenario: The models a Live session names are checked on every update
+      Given a relayed Live session on OpenAI or on Azure
+      When a client event names a session or delegated model the key's allowed models or policy rules refuse
+      Then the event is not sent to the provider
+      And the client gets the error frame and the close 1008 a refused session.start gets
+      And this holds for text and binary messages of any size, whole or in fragments
+
+    @unit
+    Scenario: A Live session keeps the model it started with
+      # The session is priced by that model.
+      When a client event names another session model
+      Then the event is not sent to the provider, and the client gets an error frame and close 1008
+      And an event that names the session's own model is sent on
+
+    @unit
+    Scenario: A Live event gives each field that names a model once
+      When session.start or a later event repeats a field that names a model
+      Then the client gets the error bad_request and close 1008
+
+    @unit
+    Scenario: A Live event that is not sent on ends the session with its final seconds billed
+      When the gateway does not send a client event on
+      Then it asks the provider to close the session
+      And the seconds the provider states at the close are billed
 
     @unit
     Scenario: An ElevenLabs socket takes the virtual key in a header or the query
@@ -1206,8 +1235,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     # Azure speaks OpenAI's Realtime protocol on the customer's own resource
     # and picks the model by deployment name. The client keeps the same route
-    # and the same virtual key and names the model azure/<deployment>. OpenAI
-    # Live stays on OpenAI: Azure does not serve it.
+    # and the same virtual key and names the model azure/<deployment>.
+    # OpenAI Live on Azure runs over the WebSocket.
 
     @unit
     Scenario: An Azure Realtime socket is dialed on the customer's resource
@@ -1312,6 +1341,77 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When its reports reach the limit at Azure's price
       Then the usage response says the budget is exceeded
       And the key's next request is blocked
+
+    @unit
+    Scenario: An Azure Live socket is dialed on the customer's resource
+      Given a key with an Azure OpenAI credential
+      When the client upgrades on GET /v1/live/sessions and session.start names azure/gpt-live-1.2
+      Then the gateway dials the resource's /openai/v1/live/sessions with no query string and no subprotocol
+      And the handshake carries the key as api-key and no Authorization header
+      And session.model in the first frame is the deployment name, and every other field is as the client wrote it
+
+    @unit
+    Scenario: A Live model named without a provider stays on the OpenAI credential
+      Given a key with an OpenAI and an Azure OpenAI credential
+      When session.start names gpt-live-1.2 with no provider
+      Then the session runs on the OpenAI credential
+
+    @unit
+    Scenario: An Azure Live session cannot delegate to a model the key does not allow
+      # The delegated model runs on the same resource, so it is an Azure model
+      # to the allowlist and the policy rules, whatever OpenAI models are allowed.
+      Given a key that allows azure/gpt-live-1.2 and openai/gpt-5.5
+      When session.start on azure/gpt-live-1.2 delegates responses to gpt-5.5
+      Then the client gets an error frame and close 1008
+      And nothing is booked and the resource is not dialed
+
+    @unit
+    Scenario: An Azure Live session delegates to a deployment on the same resource
+      Given the credential maps the delegated model to a deployment with another name
+      When the session runs a delegated response
+      Then Azure receives the deployment name, also when session.update names the model
+      And the response is recorded under the azure/ id of the model it deploys
+
+    @unit
+    Scenario: An Azure Live session is billed by the seconds Azure states
+      Given Azure echoes the deployment name in session.started
+      When session.closed states the session's seconds
+      Then those seconds are reported under the model the session was booked with
+
+    @unit
+    Scenario: An Azure Live session that states no seconds is billed by the gateway's clock
+      # Azure states a session's seconds about once a minute and at the close, so
+      # silence must neither hide the call from the budget nor leave a dropped
+      # socket free.
+      Given Azure started the session and has stated no seconds for 90 seconds
+      Then the time since the session started is reported, and the key's budget can end the call
+      And a socket that drops before session.closed is billed for the time it was open
+      And a session Azure never started is billed nothing
+
+    @unit
+    Scenario: An Azure Live refusal reaches the client as an error frame and a close
+      # The model is in the first frame, so the client's socket is open already.
+      When Azure refuses the socket because of a limit or for another reason
+      Then the client gets an error frame, then close 1013 for the limit and 1008 for any other refusal
+      And the booking is released
+
+    @unit
+    Scenario: OpenAI Live on Azure runs over the WebSocket
+      When the client POSTs /v1/live/sessions with a model that resolves to an Azure credential
+      Then the answer is 400 and names the WebSocket route
+      And nothing is booked
+      And a model named without a provider runs on OpenAI when the key has an OpenAI credential
+
+    @unit
+    Scenario: An Azure Live session is priced at Azure's Data Zone rate
+      When an hour under azure/gpt-live-1.2 is rated
+      Then it costs 3.60 USD
+      And the same model without the azure/ prefix keeps OpenAI's price
+
+    @unit
+    Scenario: An Azure deployment whose name matches no price is marked as unpriced
+      When a voice session on azure/voice-prod is rated
+      Then it adds no cost, its rate version starts with unpriced, and a warning is logged
 
   # ============================================================
   Rule: What the broker deliberately does not do

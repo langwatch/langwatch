@@ -23,7 +23,8 @@ type Observation struct {
 	ReportKey string
 	// PricedAs is domain.RealtimePricedAsTranscription for input transcription.
 	PricedAs string
-	// Model rates the report under another catalog id. Empty for the session's own.
+	// Model rates the report under another model, by the vendor's name or its
+	// catalog id. Empty for the session's own.
 	Model string
 	Usage domain.Usage
 }
@@ -60,6 +61,7 @@ func (e Event) empty() bool {
 
 // OpenAI Live server events the supervisor reads. Everything else is dropped.
 const (
+	liveEventStarted  = "session.started"
 	liveEventUsage    = "session.usage.updated"
 	liveEventClosed   = "session.closed"
 	liveEventEnvelope = "response.event"
@@ -108,11 +110,13 @@ func ObserveRealtimeEvent(frame []byte) Event {
 	}}
 }
 
-// ObserveLiveEvent reads one OpenAI Live server event: a cumulative duration
-// snapshot, the close, or a delegated Responses completion.
+// ObserveLiveEvent reads one OpenAI Live server event: the start, a cumulative
+// duration snapshot, the close, or a delegated Responses completion.
 func ObserveLiveEvent(frame []byte) Event {
 	root := gjson.ParseBytes(frame)
 	switch root.Get("type").String() {
+	case liveEventStarted:
+		return Event{Started: true}
 	case liveEventUsage:
 		seconds := root.Get("usage.seconds")
 		return Event{Seconds: max(seconds.Float(), 0), HasSeconds: seconds.Exists()}
@@ -143,11 +147,7 @@ func observeDelegatedResponse(event gjson.Result) (Observation, bool) {
 	if id == "" || !usage.IsObject() {
 		return Observation{}, false
 	}
-	observation := Observation{ReportKey: id, Usage: ResponsesUsage(usage)}
-	if model := response.Get("model").String(); model != "" {
-		observation.Model = string(domain.ProviderOpenAI) + "/" + model
-	}
-	return observation, true
+	return Observation{ReportKey: id, Model: response.Get("model").String(), Usage: ResponsesUsage(usage)}, true
 }
 
 // ResponsesUsage maps a Responses API usage object the way the Responses

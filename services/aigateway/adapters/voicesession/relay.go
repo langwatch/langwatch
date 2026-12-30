@@ -72,6 +72,9 @@ type RelayCall struct {
 	// Count reads what one client text frame adds to the session's meter, on
 	// sockets whose vendor reports no usage. Nil counts nothing.
 	Count func(frame []byte) int64
+	// Check judges every client message before it is sent on. One it refuses
+	// ends the call. Nil lets every message through.
+	Check func(ctx context.Context, frame []byte) *EventRefusal
 	// Interaction is set on a Google Live Interactions socket, which names
 	// its events and ends its sessions its own way.
 	Interaction *InteractionCall
@@ -79,6 +82,16 @@ type RelayCall struct {
 	// clientTurnTaken tells a test that a vendor frame is on its way to the client.
 	clientTurnTaken func()
 }
+
+// EventRefusal is how a call ends whose client event is not sent on: the frame
+// that tells the client why, and the close after it.
+type EventRefusal struct {
+	Frame  []byte
+	Code   websocket.StatusCode
+	Reason string
+}
+
+func (e *EventRefusal) Error() string { return "client event refused: " + e.Reason }
 
 // EventRewrite changes the client events of one type, for a vendor that knows
 // something in them by another name.
@@ -317,6 +330,8 @@ type relay struct {
 	clientLeft bool
 	// detached is set when the client said it will come back to the interaction.
 	detached atomic.Bool
+	// refusal is set when a client event was not sent on.
+	refusal *EventRefusal
 	// interactionOver is the vendor pump's own note that Google ended the
 	// interaction. Nothing sent after that is metered, so the relay ends too.
 	interactionOver bool
@@ -398,6 +413,9 @@ func (r *relay) supervise() (string, pumpEnd) {
 // side whose socket failed is the side that closed it.
 func (r *relay) pumpStopped(end pumpEnd) string {
 	r.drain()
+	if errors.As(end.err, &r.refusal) {
+		return ReasonEventRefused
+	}
 	if end.pump == sideVendor {
 		r.vendorUp = false
 	}
@@ -481,13 +499,21 @@ func (r *relay) dismiss(reason string) {
 	code := websocket.StatusCode(domain.RelayClosePolicy)
 	switch reason {
 	case ReasonBudgetExceeded:
-		ctx, cancel := context.WithTimeout(r.clientCtx, r.s.manager.timing.CallTimeout)
-		_ = client.Write(ctx, websocket.MessageText, []byte(r.budgetFrame()))
-		cancel()
+		r.tellClient([]byte(r.budgetFrame()))
+	case ReasonEventRefused:
+		r.tellClient(r.refusal.Frame)
+		code, reason = r.refusal.Code, r.refusal.Reason
 	case ReasonDrain:
 		code, reason = websocket.StatusCode(domain.RelayCloseRestart), "service_restart"
 	}
 	_ = client.Close(code, reason)
+}
+
+// tellClient sends the last frame before the client is closed.
+func (r *relay) tellClient(frame []byte) {
+	ctx, cancel := context.WithTimeout(r.clientCtx, r.s.manager.timing.CallTimeout)
+	defer cancel()
+	_ = r.conns[sideClient].Write(ctx, websocket.MessageText, frame)
 }
 
 func (r *relay) budgetFrame() string {
@@ -661,6 +687,9 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 	frame := buf.Bytes()
 	switch {
 	case from == sideClient:
+		if refusal := r.check(frame); refusal != nil {
+			return from, refusal
+		}
 		r.noteDetach(frame)
 	case r.carriesEvents(message):
 		r.observe(frame)
@@ -669,6 +698,13 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 		return from.other(), err
 	}
 	return from, nil
+}
+
+func (r *relay) check(frame []byte) *EventRefusal {
+	if r.call.Check == nil {
+		return nil
+	}
+	return r.call.Check(r.ctx, frame)
 }
 
 // noteDetach notes a client that leaves an interaction to resume it later.
@@ -688,8 +724,11 @@ func (r *relay) outgoing(message relayMessage, frame []byte) []byte {
 	return r.clientFrame(frame, message.first)
 }
 
-// reads reports whether the relay has to see the whole of a text message.
+// reads reports whether the relay has to see the whole of a message.
 func (r *relay) reads(message relayMessage, head []byte) bool {
+	if message.from == sideClient && r.call.Check != nil {
+		return true
+	}
 	if !r.carriesEvents(message) {
 		return false
 	}
