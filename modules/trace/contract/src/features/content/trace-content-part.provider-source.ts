@@ -72,9 +72,26 @@ export function convertInlineDataToMediaPart(
   };
 }
 
-/** The GenAI semconv part types that carry media, and the field each one keeps it in. */
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
+/**
+ * AI SDK 7 puts a text file's text in a blob's content as it is, so a blob is base64 only when it
+ * reads as base64 and, for text or an unnamed type, decodes to valid UTF-8 ("TODO" does not).
+ */
+function isBlobBase64(raw: string, mimeType: string | undefined): boolean {
+  const compact = raw.replace(/\s+/g, "");
+  if (compact.length % 4 !== 0 || !BASE64.test(compact)) return false;
+  if (mimeType && !mimeType.startsWith("text/")) return true;
+  try {
+    UTF8.decode(Uint8Array.from(atob(compact), (c) => c.charCodeAt(0)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The GenAI semconv part types that carry media, and the field each one keeps it in. */
 const SEMCONV_MEDIA_PARTS = {
   blob: { sourceType: "data", field: "content" },
   uri: { sourceType: "url", field: "uri" },
@@ -88,11 +105,10 @@ function convertSemConvPartToMediaPart(o: Record<string, unknown>): NormalizedMe
   if (typeof raw !== "string") return null;
 
   const dataUri = sourceType === "data" ? parseBase64DataUri(raw) : null;
-  // AI SDK 7 sends a text file's text as the blob content as it is, not as base64.
-  if (sourceType === "data" && !dataUri && !BASE64.test(raw)) return null;
-
-  const value = dataUri?.base64 ?? raw;
   const partMimeType = typeof o.mime_type === "string" ? o.mime_type.toLowerCase() : undefined;
+  if (sourceType === "data" && !dataUri && !isBlobBase64(raw, partMimeType)) return null;
+
+  const value = dataUri?.base64 ?? raw.replace(/\s+/g, "");
   const mimeType = partMimeType || dataUri?.mimeType;
   const modality = typeof o.modality === "string" ? `${o.modality}/` : "";
   return {

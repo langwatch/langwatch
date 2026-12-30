@@ -189,6 +189,38 @@ describe("visitContentPart", () => {
     });
 
     /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("keeps the part's own media type when the data URL names another", () => {
+      expect(
+        decode({
+          type: "blob",
+          modality: "image",
+          mime_type: "image/webp",
+          content: `data:image/png;base64,${PNG_B64}`,
+        }),
+      ).toMatchObject({ source: { type: "data", value: PNG_B64, mimeType: "image/webp" } });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it.each(["TODO", "abc123", "Invoice 42"])(
+      "does not read the plain text %s of a text file as media",
+      (text) => {
+        expect(
+          decode({ type: "blob", modality: "image", mime_type: "text/plain", content: text }),
+        ).toEqual({
+          branch: "unknown",
+        });
+      },
+    );
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
+    it("reads a text file sent as base64, wrapped or not", () => {
+      const base64 = btoa("a,b\n1,2\n");
+      expect(
+        decode({ type: "blob", modality: "image", mime_type: "text/csv", content: `${base64}\n` }),
+      ).toMatchObject({ branch: "media", source: { value: base64, mimeType: "text/csv" } });
+    });
+
+    /** @scenario A GenAI blob part whose content is a data URL carries the bytes inside it */
     it("does not read a text file's plain text as media", () => {
       expect(
         decode({
