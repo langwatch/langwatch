@@ -211,6 +211,7 @@ You can link your prompt to LLM generation traces to track performance and see w
   <Tab title="TypeScript SDK">
     ```typescript tracing.ts
     import { LangWatch, getLangWatchTracer } from "langwatch";
+    import { setupObservability } from "langwatch/observability/node";
     import { openai } from "@ai-sdk/openai";
     import { generateText, registerTelemetry } from "ai";
     import { OpenTelemetry } from "@ai-sdk/otel";
@@ -219,6 +220,9 @@ You can link your prompt to LLM generation traces to track performance and see w
     const langwatch = new LangWatch({
       apiKey: process.env.LANGWATCH_API_KEY
     });
+
+    // Export spans to LangWatch
+    setupObservability({ serviceName: "customer-support" });
 
     // AI SDK 7 emits no spans until an integration is registered.
     // On AI SDK 6 and earlier, pass experimental_telemetry: { isEnabled: true } per call instead.

@@ -181,10 +181,12 @@ When using the Vercel AI SDK, register the OpenTelemetry integration once at
 startup so usage is captured:
 
 ```typescript
+import { setupObservability } from "langwatch/observability/node";
 import { generateText, registerTelemetry } from "ai";
 import { OpenTelemetry } from "@ai-sdk/otel";
 import { openai } from "@ai-sdk/openai";
 
+setupObservability({ serviceName: "<project_name>" });
 registerTelemetry(new OpenTelemetry());
 
 const result = await generateText({

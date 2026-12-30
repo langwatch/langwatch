@@ -65086,7 +65086,7 @@ If your instrumentation already emits any of the signals below, TTFT shows up wi
 | ----------------------------------- | ----------------------------------------------------------------------- |
 | OpenLLMetry / OpenLIT instrumentors | `llm.content.completion.chunk` / `First Token Stream Event` span events |
 | OTel GenAI semconv emitters         | `gen_ai.server.time_to_first_token` span attribute (milliseconds)       |
-| Vercel AI SDK                       | `ai.response.msToFirstChunk` span attribute                             |
+| Vercel AI SDK                       | `ai.response.msToFirstChunk` (AI SDK 6) or `gen_ai.client.operation.time_to_first_chunk` (AI SDK 7, seconds) span attribute |
 | LangWatch SDKs                      | `timestamps.first_token_at` on the span (see below)                     |
 
 When more than one LLM span in a trace reports a TTFT, the trace-level value is the smallest one, the first token the user could have seen.
@@ -70938,6 +70938,10 @@ new LangWatchTraceExporter({ filters: [{ preset: "excludeHttpRequests" }] });
 
 </CodeGroup>
 
+<Note>
+`vercelAIOnly` keeps spans whose scope is `ai` (AI SDK 6) or `gen_ai` (AI SDK 7). `gen_ai` is the generic OpenTelemetry GenAI scope, so other libraries that use it pass the filter too.
+</Note>
+
 ## Custom filters
 
 Use `include` to keep matches; use `exclude` to drop matches. Criteria support:
@@ -70946,9 +70950,11 @@ Use `include` to keep matches; use `exclude` to drop matches. Criteria support:
 - `name`
 
 ```typescript
-// Keep only spans from the 'ai' scope
+// Keep scope 'ai' (AI SDK 6) and 'gen_ai' (AI SDK 7 and other GenAI libraries)
 new LangWatchTraceExporter({
-  filters: [{ include: { instrumentationScopeName: [{ equals: "ai" }] } }],
+  filters: [
+    { include: { instrumentationScopeName: [{ equals: "ai" }, { equals: "gen_ai" }] } },
+  ],
 });
 
 // Drop internal spans by name prefix
@@ -70992,8 +70998,8 @@ Matchers are case-sensitive unless you set `ignoreCase: true`.
 // name starts with chat. OR llm.
 { include: { name: [{ startsWith: "chat." }, { startsWith: "llm." }] } }
 
-// scope is ai AND name starts with chat.
-{ include: { instrumentationScopeName: [{ equals: "ai" }], name: [{ startsWith: "chat." }] } }
+// scope is ai or gen_ai, AND name starts with chat
+{ include: { instrumentationScopeName: [{ equals: "ai" }, { equals: "gen_ai" }], name: [{ startsWith: "chat" }] } }
 ```
 
 ## Pipelines (sequential AND)
@@ -71003,7 +71009,7 @@ Filters run in order; each step narrows the set.
 ```typescript
 new LangWatchTraceExporter({
   filters: [
-    { include: { instrumentationScopeName: [{ equals: "ai" }] } },
+    { include: { instrumentationScopeName: [{ equals: "ai" }, { equals: "gen_ai" }] } },
     { preset: "excludeHttpRequests" },
     { exclude: { name: [{ matches: /test/ }] } },
   ],
@@ -72805,10 +72811,12 @@ When using the Vercel AI SDK, register the OpenTelemetry integration once at
 startup so usage is captured:
 
 ```typescript
+import { setupObservability } from "langwatch/observability/node";
 import { generateText, registerTelemetry } from "ai";
 import { OpenTelemetry } from "@ai-sdk/otel";
 import { openai } from "@ai-sdk/openai";
 
+setupObservability({ serviceName: "<project_name>" });
 registerTelemetry(new OpenTelemetry());
 
 const result = await generateText({
@@ -79352,6 +79360,7 @@ result = customer_support_generation()
 
 ```typescript
 import { LangWatch, getLangWatchTracer } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 import { openai } from "@ai-sdk/openai";
 import { generateText, registerTelemetry } from "ai";
 import { OpenTelemetry } from "@ai-sdk/otel";
@@ -79360,6 +79369,9 @@ import { OpenTelemetry } from "@ai-sdk/otel";
 const langwatch = new LangWatch({
   apiKey: process.env.LANGWATCH_API_KEY,
 });
+
+// Export spans to LangWatch
+setupObservability({ serviceName: "customer-support" });
 
 // AI SDK 7 emits no spans until an integration is registered.
 // On AI SDK 6 and earlier, pass experimental_telemetry: { isEnabled: true } per call instead.
@@ -80615,6 +80627,7 @@ You can link your prompt to LLM generation traces to track performance and see w
 
     ```typescript tracing.ts
     import { LangWatch, getLangWatchTracer } from "langwatch";
+    import { setupObservability } from "langwatch/observability/node";
     import { openai } from "@ai-sdk/openai";
     import { generateText, registerTelemetry } from "ai";
     import { OpenTelemetry } from "@ai-sdk/otel";
@@ -80623,6 +80636,9 @@ You can link your prompt to LLM generation traces to track performance and see w
     const langwatch = new LangWatch({
       apiKey: process.env.LANGWATCH_API_KEY
     });
+
+    // Export spans to LangWatch
+    setupObservability({ serviceName: "customer-support" });
 
     // AI SDK 7 emits no spans until an integration is registered.
     // On AI SDK 6 and earlier, pass experimental_telemetry: { isEnabled: true } per call instead.
