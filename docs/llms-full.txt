@@ -14276,8 +14276,8 @@ Open **Settings > Model Providers**, click **Add Model Provider** and select **A
 | Field                      | Value                                                                                                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AZURE_OPENAI_API_KEY`     | The key of your Azure OpenAI resource.                                                                                                                                    |
-| `AZURE_OPENAI_ENDPOINT`    | The resource endpoint, for example `https://acme-eu.openai.azure.com`.                                                                                                    |
-| `AZURE_OPENAI_API_VERSION` | The `api-version` query parameter. Set a version that serves your models, for example `2025-01-01-preview`. With an older version Azure answers `404 Resource not found`. |
+| `AZURE_OPENAI_ENDPOINT`    | The resource endpoint, for example `https://acme-eu.openai.azure.com`, or the address of a gateway or proxy. See [Endpoint addresses](#endpoint-addresses). |
+| `AZURE_OPENAI_API_VERSION` | The `api-version` sent to a gateway, a proxy or a full deployment address (default `2025-04-01-preview`). A plain Azure resource does not need it. |
 
 Save the row. Every virtual key whose scope can see the row can now dispatch to it, unless the key restricts its providers. See [Virtual keys](/ai-gateway/virtual-keys#create-a-virtual-key).
 
@@ -14288,7 +14288,7 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
   />
 </Frame>
 
-Switch on **Use API Gateway** when your Azure OpenAI traffic goes through Azure API Management. The form then asks for `AZURE_API_GATEWAY_BASE_URL` and an optional `AZURE_API_GATEWAY_VERSION` (default `2024-05-01-preview`) instead of the endpoint.
+Switch on **Use API Gateway** when your Azure OpenAI traffic goes through Azure API Management. The form then asks for `AZURE_API_GATEWAY_BASE_URL` and an optional `AZURE_API_GATEWAY_VERSION` (default `2024-05-01-preview`) instead of the endpoint. A base URL that ends in `/openai/v1` is called without a version.
 
 ## Deployments and model names
 
@@ -14310,7 +14310,40 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   }'
 ```
 
-The gateway sends the request to Azure's v1 API at `<endpoint>/openai/v1/chat/completions`, with the deployment name in the body's `model` field and the key in the `api-key` header. An endpoint copied from the Azure portal with `/openai/v1/` on the end works too: on an Azure resource host the gateway drops that suffix and joins every route to the resource root. An API Management or proxy endpoint is used as written.
+The gateway sends the request to Azure's v1 API at `<endpoint>/openai/v1/chat/completions`, with the deployment name in the body's `model` field and the key in the `api-key` header. An endpoint copied from the Azure portal with `/openai/v1/` on the end works too: on an Azure resource host the gateway drops that suffix and joins every route to the resource root.
+
+## Endpoint addresses
+
+The gateway calls an endpoint by the address you saved:
+
+| Endpoint                                                                                          | Called at                                                                             |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| An Azure resource (`*.openai.azure.com`, `*.cognitiveservices.azure.com`, `*.services.ai.azure.com`) | `/openai/v1/chat/completions`                                                         |
+| Any address ending in `/openai/v1`                                                                | `/openai/v1/chat/completions`                                                         |
+| A deployment address on a gateway or proxy, `.../openai/deployments/<name>`                       | The address as written, then `/chat/completions?api-version=<version>`                |
+| Another API Management or proxy address ending in `/v1`                                           | The address as written, then `/chat/completions`, without a version                   |
+| Another API Management or proxy address                                                           | `/openai/deployments/<deployment>/chat/completions?api-version=<version>`             |
+
+LLM judges, workflows and the Playground also read **Use API Gateway**. With it on, the key is sent as `Authorization: Bearer` (a call to `/openai/v1` still carries it as `api-key`), and a base URL of another kind than the first three rows is called by its path:
+
+| Base URL with **Use API Gateway** on | Called at |
+| --- | --- |
+| Has `/openai/` in its path, or ends in `/openai` | The address as written, then `/deployments/<deployment>/chat/completions?api-version=<version>` |
+| Any other | The address as written, then `/chat/completions?api-version=<version>` |
+
+A path saved after a resource's host is dropped. If it names a deployment, that deployment is called when none has the model's name. A full link such as `.../openai/deployments/<name>/chat/completions?api-version=<version>` works too, and its `api-version` is used.
+
+When an address of the last two kinds, or one of the second table, does not answer the call, `/openai/v1/chat/completions` is tried on it once. A deployment address with **Use API Gateway** on has no second route.
+
+A `200` that is not an API answer, such as a sign-in page, counts as no answer. A rate limit (`429`) or a timeout is returned at once. The route that answered is kept for an hour; when it later answers `404`, that call returns the error and the next one tries both again.
+
+When both routes fail, you get the error of the route that exists, with its `Retry-After`: a rate limit, an overload, a model error or a server error before a `401`, `403`, `404` or `405` of the other route. A `400` of the deployment route that names no error type or code is returned only when the other route fails with the same.
+
+Embeddings follow the same tables. A query saved with the address is sent on the deployment route only. A deployment name cannot hold `.` or `..` as a part of its path, nor `\`, `?`, `#` or `%`: the call is refused with a `400`. A name with a `/` is only called on a route that takes the name in the body, and a transcription call refuses it.
+
+On a gateway that has no Responses route, `/v1/responses` and `/v1/messages` calls are sent as chat completions. With **Use API Gateway** off they are tried on the Responses route first, and only a `403`, `404`, `405` or a page instead of an answer moves them on. A `/v1/messages` call to an address that names a deployment goes to that deployment at once.
+
+A `404` with `Resource not found` or `DeploymentNotFound` means the endpoint, the deployment name or the `api-version` is wrong.
 
 ## Decisions API
 

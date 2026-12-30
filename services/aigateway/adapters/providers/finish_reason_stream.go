@@ -95,7 +95,7 @@ func (r *BifrostRouter) dispatchFinishReasonStream(ctx context.Context, call fin
 func finishReasonStreamRequest(ctx context.Context, call finishReasonCall) (*http.Request, error) {
 	bfCtx, cred, bfReq := call.bfCtx, call.cred, call.bfReq
 	wireReq := *bfReq
-	key := credentialToBifrostKey(cred, bfReq.Provider, nil)
+	key := credentialToBifrostKey(cred, bfReq.Provider)
 	if bfReq.Provider == bfschemas.Bedrock {
 		wireReq.Model = bedrockModelID(bfReq.Model, cred)
 	}
