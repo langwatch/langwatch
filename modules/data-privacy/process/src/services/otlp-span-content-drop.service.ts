@@ -11,7 +11,6 @@ import {
   type ContentCategory,
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
-  stripToolCallsFromConversationJson,
 } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
@@ -19,35 +18,11 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { genAiEventTextKeys, operationNameOf } from "../rules/gen-ai-message-events.rules.ts";
 import { isIndexedDroppedKey } from "../rules/otlp-content-strip.rules.ts";
 import { indexedTurnMatcher } from "../rules/otlp-indexed-turns.rules.ts";
-import {
-  stripListConversations,
-  stripToolCallsFromListValue,
-} from "../rules/otlp-list-conversations.rules.ts";
-import {
-  eventReadingOf,
-  isNumberedMessageRoot,
-  isToolEventKey,
-  type StepKind,
-  stepKindOf,
-  toolCallReadingOf,
-  toolKeysOf,
-} from "../rules/tool-call-positions.rules.ts";
+import { stripListConversations } from "../rules/otlp-list-conversations.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:content-drop");
-
-/** What the policy removes from each attribute list of one span, resolved once per span. */
-type PassRules = Readonly<{
-  droppedKeys: Set<string>;
-  dropMatchers: CompiledAttributeMatcher[];
-  categories: ContentCategory[];
-  systemRoles: ReadonlySet<string>;
-  /** Tool and function turns, removed only from numbered message attributes. */
-  toolRoles: ReadonlySet<string>;
-  dropsTools: boolean;
-  step: StepKind;
-}>;
 
 /** What one strip removed so far, threaded through the two passes. */
 type DropTally = { droppedCount: number; droppedAttributeKeys: Set<string> };
@@ -134,55 +109,50 @@ export class OtlpSpanContentDropService {
     }
 
     const tally: DropTally = { droppedCount: 0, droppedAttributeKeys: new Set<string>() };
-    // System turns also live inside the captured input/output conversation, so strip them from
-    // every surviving chat-message array, before canonicalization can re-derive
-    // gen_ai.system_instructions from one. Tool calls go only where a convention puts them.
-    const { roles, stripToolCalls: dropsTools } = this.policies.rolesDroppedFromChatArrays(policy);
+    // Role-based categories (system, tools) also live inside the captured
+    // input/output conversation, so strip those roles from every surviving
+    // chat-message array. Done before canonicalization can re-derive
+    // gen_ai.system_instructions from a system turn that was left behind.
+    const roleStrip = this.policies.rolesDroppedFromChatArrays(policy);
     const categories = this.policies.droppedCategories(policy);
-    const rules: PassRules = {
-      droppedKeys,
-      dropMatchers,
-      categories,
-      systemRoles: new Set([...roles].filter((role) => role === "system")),
-      toolRoles: new Set([...roles].filter((role) => role !== "system")),
-      dropsTools,
-      // Read before the strip, which may remove the attributes that type the span.
-      step: dropsTools ? this.stepKindOf(span) : "other",
+    const pass = (
+      attributes: OtlpSpan["attributes"],
+      agentKeys: Readonly<Record<string, readonly ContentCategory[]>>,
+    ): OtlpSpan["attributes"] => {
+      const keys = new Set(droppedKeys);
+      for (const [key, gates] of Object.entries(agentKeys)) {
+        if (gates.some((gate) => categories.includes(gate))) keys.add(key);
+      }
+
+      const isInDroppedTurn = indexedTurnMatcher({ attributes, ...roleStrip });
+      const turnsKept = attributes.filter(({ key }) => !isInDroppedTurn(key));
+      tally.droppedCount += attributes.length - turnsKept.length;
+
+      return this.stripRoles(
+        this.stripKeys(turnsKept, { droppedKeys: keys, dropMatchers }, tally),
+        roleStrip,
+        tally,
+      );
     };
 
     const spanName = span.name;
     const operationName = operationNameOf(span);
-    const spanKeys = codingAgentSpanContentKeys({ spanName });
-    span.attributes = this.pass({ attributes: span.attributes, agentKeys: spanKeys, rules, tally });
+    span.attributes = pass(span.attributes, codingAgentSpanContentKeys({ spanName }));
     for (const event of span.events) {
-      const agentKeys = {
+      event.attributes = pass(event.attributes, {
         ...codingAgentSpanEventContentKeys({ spanName, eventName: event.name }),
         ...genAiEventTextKeys({ eventName: event.name, operationName }),
-      };
-      event.attributes = this.pass({
-        attributes: event.attributes,
-        agentKeys,
-        eventName: event.name,
-        rules,
-        tally,
       });
     }
 
     for (const link of span.links) {
-      link.attributes = this.pass({
-        attributes: link.attributes,
-        agentKeys: spanKeys,
-        rules,
-        tally,
-      });
+      link.attributes = pass(link.attributes, codingAgentSpanContentKeys({ spanName }));
     }
 
-    // Tool turns and calls in a list went by position in the pass, as their text does.
     tally.droppedCount += stripListConversations({
       span,
       isChatArrayKey: (key) => this.policies.isChatArrayKey(key),
-      roles: rules.systemRoles,
-      stripToolCalls: false,
+      ...this.policies.rolesDroppedFromChatArrays(policy),
     });
     const droppedKeyList = [...tally.droppedAttributeKeys];
     this.stampMarkers(span, categories, droppedKeyList);
@@ -218,97 +188,10 @@ export class OtlpSpanContentDropService {
     });
   }
 
-  /** One attribute list of the span, its events or its links, without what the policy drops. */
-  private pass({
-    attributes,
-    agentKeys,
-    eventName,
-    rules,
-    tally,
-  }: {
-    attributes: OtlpSpan["attributes"];
-    agentKeys: Readonly<Record<string, readonly ContentCategory[]>>;
-    eventName?: string;
-    rules: PassRules;
-    tally: DropTally;
-  }): OtlpSpan["attributes"] {
-    const { dropsTools, step } = rules;
-    const keys = new Set(rules.droppedKeys);
-    for (const [key, gates] of Object.entries(agentKeys)) {
-      if (gates.some((gate) => rules.categories.includes(gate))) keys.add(key);
-    }
-    if (dropsTools) for (const key of toolKeysOf(step)) keys.add(key);
-
-    const isInSystemTurn = indexedTurnMatcher({
-      attributes,
-      roles: rules.systemRoles,
-      stripToolCalls: false,
-    });
-    const isInToolTurn = indexedTurnMatcher({
-      attributes,
-      roles: rules.toolRoles,
-      stripToolCalls: dropsTools,
-      isChatArrayKey: isNumberedMessageRoot,
-    });
-    const isToolEvent = (key: string) =>
-      dropsTools && eventName !== undefined && isToolEventKey({ eventName, key, step });
-    const turnsKept = attributes.filter(
-      ({ key }) => !isInSystemTurn(key) && !isInToolTurn(key) && !isToolEvent(key),
-    );
-    tally.droppedCount += attributes.length - turnsKept.length;
-
-    const kept = this.stripRoles(
-      this.stripKeys(turnsKept, { droppedKeys: keys, dropMatchers: rules.dropMatchers }, tally),
-      { roles: rules.systemRoles, stripToolCalls: false },
-      tally,
-    );
-
-    return dropsTools ? this.stripToolCalls(kept, { step, eventName }, tally) : kept;
-  }
-
-  /** The step's kind; a span canonicalisation cannot read is no tool and no model step. */
-  private stepKindOf(span: OtlpSpan): StepKind {
-    try {
-      return stepKindOf(span);
-    } catch (error) {
-      logger.warn({ error }, "data-privacy tool drop could not type the span; reading it as plain");
-
-      return "other";
-    }
-  }
-
-  /** Remove tool calls and results from the conversations a convention places on this list. */
-  private stripToolCalls(
-    attributes: OtlpSpan["attributes"],
-    context: { step: StepKind; eventName: string | undefined },
-    tally: DropTally,
-  ): OtlpSpan["attributes"] {
-    return attributes.map((attr) => {
-      const json = attr.value?.stringValue;
-      const reading =
-        context.eventName === undefined
-          ? toolCallReadingOf({ key: attr.key, step: context.step })
-          : eventReadingOf({ eventName: context.eventName, key: attr.key, step: context.step });
-      if (reading === "unread") return attr;
-      if (typeof json !== "string") {
-        const list = stripToolCallsFromListValue({ value: attr.value, reading });
-        tally.droppedCount += list.removed;
-
-        return list.removed === 0 ? attr : { ...attr, value: list.value };
-      }
-
-      const result = stripToolCallsFromConversationJson({ json, reading });
-      if (result.kind === "unchanged") return attr;
-      tally.droppedCount += result.removed;
-
-      return { ...attr, value: { ...attr.value, stringValue: result.json } };
-    });
-  }
-
   /** Remove dropped message roles from every surviving conversation. */
   private stripRoles(
     attributes: OtlpSpan["attributes"],
-    roleStrip: { roles: ReadonlySet<string>; stripToolCalls: boolean },
+    roleStrip: { roles: Set<string>; stripToolCalls: boolean },
     tally: DropTally,
   ): OtlpSpan["attributes"] {
     if (roleStrip.roles.size === 0 && !roleStrip.stripToolCalls) {

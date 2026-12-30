@@ -52,6 +52,8 @@ describe.skipIf(!scratchClickHouseUrl)("repairing every migrated table", () => {
         query: `INSERT INTO ${table} (TenantId, _retention_days) VALUES ('${PROJECT}', 49)`,
       });
     }
+    // A fresh server has no system.part_log until its first flush, and the repair reads it.
+    await client.command({ query: "SYSTEM FLUSH LOGS" });
   }, 240_000);
 
   afterAll(async () => {

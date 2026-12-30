@@ -84,107 +84,12 @@ Feature: Dropping span content a project asked never to store
     When the captured conversation carries tool turns, function turns and assistant tool_calls
     Then all of them are removed and the other turns are kept
 
-  # Tool calls are removed by where they sit, never by what a value looks like (issue 11415).
-  @unit
-  Scenario: A dropped tools category removes the tool parts of every covered format
-    Given a policy dropping tool calls
-    When a span carries tool arguments and results in a covered format, beside ordinary text
-    Then the arguments and the results are gone from the span and its events
-    And the ordinary text beside them stays
-    And every type, key, field and event the docs tables name is removed when it holds a value
-
-  @unit
-  Scenario: A step marked as a tool loses its input and output
-    Given a policy dropping tool calls
-    When a step is marked as a tool by LangWatch, OpenInference, Traceloop, OpenTelemetry or the Vercel AI SDK
-    Then its input, its output and the content of its message events are removed
-    And its name, its type and its timing stay
-
-  @unit
-  Scenario: A tool step's answer event loses its message once
-    Given a tool step with a gen_ai.choice event holding its result in message
-    When the policy drops tool calls, output or both
-    Then the message is removed once and counted once
-    And the event's other fields stay
-
-  @unit
-  Scenario: A model request or answer object loses its tool parts only on a model step
-    Given a policy dropping tool calls
-    When a model step's input or output holds a request or answer object with tool calls
-    Then the tool calls and tool results inside its messages are removed and its text stays
-    And the same object on a step that is not a model step is kept whole
-
-  @unit
-  Scenario: A project's own value shaped like a tool call is kept whole
-    Given a policy dropping tool calls
-    When a step that is neither a tool nor a model step carries its own object shaped like a tool call
-    Then the object is stored exactly as it arrived
-    And a model step's own structured answer or tool definitions are stored exactly as they arrived
-    And JSON a person typed in a message event's text is stored exactly as it arrived
-    And rows of code typed function or class with their content are stored exactly as they arrived
-    And a project's own count named toolInvocations is stored as it arrived
-
-  @unit
-  Scenario: Entries without a role are read as tool items only in a model conversation
-    Given a policy dropping tool calls
-    When a list without roles holds function call items
-    Then they are removed under a model message attribute or on a model step
-    And they are kept under a plain input on any other step
-
-  @unit
-  Scenario: Nothing main removed for tool calls is stored on the branch
-    Given a policy dropping tool calls
-    When main's tool drop and this one run over every covered format and own-data span
-    Then no text main removed is stored, except the own lists main emptied by their shape alone
-
-  @unit
-  Scenario: Generated conversations lose what main removed and keep their root and text
-    Given a policy dropping tool calls
-    And conversations generated from a fixed seed: roles (human, ai, unknown and none included),
-      types, parts, refusals, wrappers, numbered turns and entries that are no message, on model,
-      tool and other steps
-    When main's removal of tool and function turns and this one run over each
-    Then every turn main removes for its tool or function role is removed here too, except a
-      project's own row that carries no message field
-    And the root of a value is never removed or turned into another kind
-    And no text outside a tool part is lost
-
-  @unit
-  Scenario: A step is typed with its parent, as the stored trace types it
-    Given a Mastra model step
-    When it has a parent
-    Then the drop reads it as a model step, as the stored trace does
-
-  @unit
-  Scenario: Captured tool calls leave every format as it arrived
-    Given a policy capturing tool calls
-    When a span carries tool arguments and results in any covered format
-    Then nothing is removed
-
-  @integration
-  Scenario: The privacy rule drawer says which tool call formats Dropped covers
-    Given the privacy rule drawer
-    When tool calls are set to Dropped
-    Then a line names the covered shapes, says other shapes can keep tool values, and links to the docs
-    And the line is not shown for any other choice
-
   @unit
   Scenario: A conversation sent as a list loses the turns it loses as JSON text
     Given a policy dropping system and tool content
     When a span or a span event carries its conversation as an OTLP list of messages
     Then the list loses exactly the turns and tool calls the same conversation loses as JSON text
     And the turns that stay keep their numbers and booleans as sent
-
-  @unit
-  Scenario: A conversation sent as a list loses its tool calls where its text would
-    Given a policy dropping tool calls
-    When a span or a span event carries a covered format as OTLP lists and objects
-    Then it keeps exactly what the same value keeps as JSON text
-    And a repeated role entry naming a tool removes the message, as main's list rule reads it
-    And a repeated tool_calls entry goes with the one it repeats, and numbers stay as sent
-    And every repeated value entry of a wrapper loses its tool turns
-    And an object with many entries of one name is read in one pass
-    And a part nested past the depth limit is kept as sent
 
   @unit
   Scenario: A value that is not a conversation is left untouched
