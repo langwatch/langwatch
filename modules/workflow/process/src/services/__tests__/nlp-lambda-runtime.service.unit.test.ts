@@ -336,7 +336,7 @@ describe("the per-project NLP Lambda runtime", () => {
       expect(resolve).toHaveBeenCalledWith({
         projectId: PROJECT,
         imageUri: NEXT_IMAGE,
-        placement: SHARED_PLACEMENT,
+        placement: expect.objectContaining(SHARED_PLACEMENT),
       });
       expect(JSON.parse(cache.entries.get("lambda_arn:projectA")!.value)).toEqual({
         arn: refreshedArn,
@@ -575,8 +575,14 @@ describe("given a project that moves between organizations", () => {
       `arn:aws:lambda:eu-central-1:1:function:langwatch_nlp-${PROJECT}`,
     );
     expect(resolve.mock.calls.map(([input]) => input.placement)).toEqual([
-      { functionName: peName, securityGroupIds: ["sg-shared", "sg-0ac0e001"] },
-      { functionName: `langwatch_nlp-${PROJECT}`, securityGroupIds: ["sg-shared"] },
+      expect.objectContaining({
+        functionName: peName,
+        securityGroupIds: ["sg-shared", "sg-0ac0e001"],
+      }),
+      expect.objectContaining({
+        functionName: `langwatch_nlp-${PROJECT}`,
+        securityGroupIds: ["sg-shared"],
+      }),
     ]);
     expect([...cache.entries.keys()].toSorted()).toEqual(
       [

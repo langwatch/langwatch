@@ -41,6 +41,10 @@ export type OrganizationNetworkProblem = Readonly<{
 export type NlpLambdaPlacement = Readonly<{
   functionName: string;
   securityGroupIds: readonly string[];
+  /** The project's other functions, whose stop a new one carries (ADR-209). */
+  siblingFunctionNames?: readonly string[] | undefined;
+  /** Groups the map gives an organization and this function must not keep. */
+  foreignSecurityGroupIds?: readonly string[] | undefined;
 }>;
 
 export function organizationNameSuffix(organizationId: string): string {
@@ -106,10 +110,11 @@ export function placeNlpLambda(input: {
   placement: NlpLambdaPlacement;
   problem?: "function_name_too_long" | "too_many_security_groups";
 } {
-  const shared: NlpLambdaPlacement = {
+  const withSurroundings = surroundingsFor(input);
+  const shared = withSurroundings({
     functionName: nlpLambdaFunctionName({ projectId: input.projectId }),
     securityGroupIds: input.sharedSecurityGroupIds,
-  };
+  });
   if (input.scope.kind !== "bound") return { placement: shared };
 
   const suffix = organizationNameSuffix(input.scope.organizationId);
@@ -128,7 +133,26 @@ export function placeNlpLambda(input: {
     return { placement: shared, problem: "too_many_security_groups" };
   }
 
-  return { placement: { functionName, securityGroupIds } };
+  return { placement: withSurroundings({ functionName, securityGroupIds }) };
+}
+
+/** Adds the project's other functions and the organization groups the placement leaves out. */
+function surroundingsFor(input: {
+  projectId: string;
+  networks: OrganizationNetworks;
+}): (
+  placement: Pick<NlpLambdaPlacement, "functionName" | "securityGroupIds">,
+) => NlpLambdaPlacement {
+  const candidates = nlpLambdaCandidateNames(input);
+  const organizationGroups = [...input.networks.values()].flatMap((n) => n.securityGroupIds);
+
+  return (placement) => ({
+    ...placement,
+    siblingFunctionNames: candidates.filter((name) => name !== placement.functionName),
+    foreignSecurityGroupIds: [
+      ...new Set(organizationGroups.filter((g) => !placement.securityGroupIds.includes(g))),
+    ],
+  });
 }
 
 /** Every function a project may run on: the plain one and one per named organization. */

@@ -92,6 +92,13 @@ Feature: A project's function joins its organization's private endpoint network
     And it names no local proxy address or port
 
   @unit
+  Scenario: A provider without a private endpoint that cannot be reached names no private endpoint
+    Given a model call to a provider with no private endpoint, through a local proxy, that does not answer
+    When the call fails
+    Then the reason says it could not connect to the provider
+    And it names neither a private endpoint nor a local proxy address
+
+  @unit
   Scenario: A run whose organization the deployment does not name reads no bindings
     Given the deployment names organization "org_acme"
     When a project of another organization starts a run
@@ -111,6 +118,27 @@ Feature: A project's function joins its organization's private endpoint network
     Given the project's plain function is reserved at 0
     When its organization's function is created or resolved
     Then the new function is reserved at 0 too
+
+  @unit
+  Scenario: A plain function created after a stop on the private endpoint function is stopped too
+    Given the project has only its organization's function, reserved at 0
+    When its plain function is created
+    Then the plain function is reserved at 0 too
+
+  @unit
+  Scenario: A refused move of a group no organization is given leaves the run working
+    Given a plain function that keeps a group the map gives no organization
+    And AWS refuses to move it
+    When the project runs
+    Then the run answers and the image and settings still land
+    And a function that keeps a group the map gives an organization still refuses to answer
+
+  @unit
+  Scenario: The first function in an organization's network is waited for
+    Given a new function in an organization's network that AWS takes minutes to start
+    When the project runs
+    Then the run waits up to five minutes for it
+    And a function in the deployment's own network keeps the usual wait
 
   @unit
   Scenario: A moved function gets its image in the same run

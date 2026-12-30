@@ -986,9 +986,14 @@ describe("given a placement in an organization's private endpoint network", () =
       });
     });
 
-    it("still refuses when the function keeps a network its name does not give it", async () => {
+    it("still refuses when the function keeps an organization's network", async () => {
       const [first, details] = deployedIn(["sg-1", "sg-0ac0e001"]);
       const stillWide = (details as { Configuration: unknown }).Configuration;
+      const plain = {
+        functionName: "langwatch_nlp-project-1",
+        securityGroupIds: ["sg-1"],
+        foreignSecurityGroupIds: ["sg-0ac0e001"],
+      };
       for (const name of ["ResourceConflictException", "PreconditionFailedException"]) {
         const { subject } = resolver({
           config: ORDERED,
@@ -996,7 +1001,9 @@ describe("given a placement in an organization's private endpoint network", () =
           rejectUpdateWith: Object.assign(new Error("An update is in progress"), { name }),
         });
 
-        await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow(/network/);
+        await expect(subject.resolve({ projectId: "project-1", placement: plain })).rejects.toThrow(
+          /network/,
+        );
       }
     });
 
@@ -1020,14 +1027,159 @@ describe("given a placement in an organization's private endpoint network", () =
   });
 
   describe("when a plain function carries a network its name does not give it", () => {
-    it("refuses to answer when the move is refused", async () => {
+    const denied = () => Object.assign(new Error("denied"), { name: "AccessDeniedException" });
+    const plain = {
+      functionName: "langwatch_nlp-project-1",
+      securityGroupIds: ["sg-1"],
+      foreignSecurityGroupIds: ["sg-0ac0e001"],
+    };
+
+    it("refuses to answer when the move is refused and the group is an organization's", async () => {
       const { subject } = resolver({
         config: ORDERED,
         reads: deployedIn(["sg-1", "sg-0ac0e001"]),
-        rejectUpdateWith: Object.assign(new Error("denied"), { name: "AccessDeniedException" }),
+        rejectUpdateWith: denied(),
       });
 
-      await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow(/network/);
+      await expect(subject.resolve({ projectId: "project-1", placement: plain })).rejects.toThrow(
+        /network/,
+      );
+    });
+
+    /** @scenario "A refused move of a group no organization is given leaves the run working" */
+    it("answers and still moves the image when the group is no organization's", async () => {
+      const stale = deployedIn(["sg-1", "sg-0old0001"]).map((read) =>
+        "Code" in read ? { ...read, Code: { ImageUri: "registry/nlp:v8" } } : read,
+      );
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: stale,
+        rejectUpdateWith: denied(),
+      });
+
+      const resolution = await subject.resolve({ projectId: "project-1", placement: plain });
+
+      expect(resolution.unprotected).toBe(true);
+      expect(sent.some((call) => call.name === "UpdateFunctionCodeCommand")).toBe(true);
+    });
+
+    it("answers without a map, as before placement", async () => {
+      const { subject } = resolver({
+        config: ORDERED,
+        reads: deployedIn(["sg-1", "sg-0ac0e001"]),
+        rejectUpdateWith: denied(),
+      });
+
+      await expect(subject.resolve({ projectId: "project-1" })).resolves.toMatchObject({
+        arn: ARN,
+      });
+    });
+  });
+
+  describe("when the project's only function is its organization's and it is stopped", () => {
+    /** @scenario "A plain function created after a stop on the private endpoint function is stopped too" */
+    it("creates the plain function stopped too", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        reserved: { [PLACEMENT.functionName]: 0 },
+      });
+
+      await subject.resolve({
+        projectId: "project-1",
+        placement: {
+          functionName: "langwatch_nlp-project-1",
+          securityGroupIds: ["sg-1"],
+          siblingFunctionNames: [PLACEMENT.functionName],
+        },
+      });
+
+      expect(sent.find((call) => call.name === "PutFunctionConcurrencyCommand")?.input).toEqual({
+        FunctionName: "langwatch_nlp-project-1",
+        ReservedConcurrentExecutions: 0,
+      });
+    });
+  });
+
+  describe("when a plain function exists unstopped beside a stopped organization's one", () => {
+    it("stops it on the next resolution, after a run that failed to carry the stop", async () => {
+      const { sent, subject } = resolver({
+        config: ORDERED,
+        reads: deployedIn(["sg-1"]),
+        reserved: { [PLACEMENT.functionName]: 0, "langwatch_nlp-project-1": undefined },
+      });
+
+      await subject.resolve({
+        projectId: "project-1",
+        placement: {
+          functionName: "langwatch_nlp-project-1",
+          securityGroupIds: ["sg-1"],
+          siblingFunctionNames: [PLACEMENT.functionName],
+        },
+      });
+
+      expect(sent.find((call) => call.name === "PutFunctionConcurrencyCommand")?.input).toEqual({
+        FunctionName: "langwatch_nlp-project-1",
+        ReservedConcurrentExecutions: 0,
+      });
+    });
+
+    it("reads no concurrency for a plain function when the deployment names no organization", async () => {
+      const { sent, subject } = resolver({ config: ORDERED, reads: deployedIn(["sg-1"]) });
+
+      await subject.resolve({
+        projectId: "project-1",
+        placement: {
+          functionName: "langwatch_nlp-project-1",
+          securityGroupIds: ["sg-1"],
+          siblingFunctionNames: [],
+        },
+      });
+
+      expect(sent.some((call) => call.name === "GetFunctionConcurrencyCommand")).toBe(false);
+    });
+  });
+
+  describe("when a new function's network takes minutes to be ready", () => {
+    const pendingFor = (polls: number) => [
+      new NotFound(),
+      ...Array.from({ length: polls }, () => ({ Configuration: { ...READY, State: "Pending" } })),
+      { Configuration: READY },
+    ];
+
+    /** @scenario "The first function in an organization's network is waited for" */
+    it("waits for it in an organization's network", async () => {
+      const { subject } = resolver({ reads: pendingFor(200) });
+
+      await expect(
+        subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
+      ).resolves.toMatchObject({ arn: ARN });
+    });
+
+    it("waits for it when another pod created it moments ago", async () => {
+      const starting = {
+        ...READY,
+        VpcConfig: { ...READY.VpcConfig, SecurityGroupIds: PLACEMENT.securityGroupIds },
+      };
+      const { subject } = resolver({
+        reads: [
+          { Configuration: { ...starting, State: "Pending" } },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: { ...starting, State: "Pending" } },
+          ...Array.from({ length: 200 }, () => ({
+            Configuration: { ...starting, State: "Pending" },
+          })),
+          { Configuration: starting },
+        ],
+      });
+
+      await expect(
+        subject.resolve({ projectId: "project-1", placement: PLACEMENT }),
+      ).resolves.toMatchObject({ arn: ARN });
+    });
+
+    it("keeps the usual window in the deployment's own network", async () => {
+      const { subject } = resolver({ reads: pendingFor(200) });
+
+      await expect(subject.resolve({ projectId: "project-1" })).rejects.toThrow(/poll window/);
     });
   });
 

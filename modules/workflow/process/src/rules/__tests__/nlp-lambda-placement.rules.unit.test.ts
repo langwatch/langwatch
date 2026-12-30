@@ -28,6 +28,31 @@ function networksNaming(raw: unknown) {
 describe("placeNlpLambda", () => {
   const { networks } = networksNaming({ [ACME]: ["sg-0ac0e001"] });
 
+  it("names the project's other functions and the organization groups each must not keep", () => {
+    const two = networksNaming({ [ACME]: ["sg-0ac0e001"], org_rival: ["sg-0bbbe002"] }).networks;
+    const plain = "langwatch_nlp-project_a";
+    const acme = `${plain}-pe${suffixOf(ACME)}`;
+    const rival = `${plain}-pe${suffixOf("org_rival")}`;
+
+    const bound = placeNlpLambda({
+      projectId: "project_a",
+      scope: { kind: "bound", organizationId: ACME },
+      networks: two,
+      sharedSecurityGroupIds: SHARED,
+    }).placement;
+    const unbound = placeNlpLambda({
+      projectId: "project_a",
+      scope: { kind: "unbound" },
+      networks: two,
+      sharedSecurityGroupIds: SHARED,
+    }).placement;
+
+    expect(bound.siblingFunctionNames).toEqual([plain, rival]);
+    expect(bound.foreignSecurityGroupIds).toEqual(["sg-0bbbe002"]);
+    expect(unbound.siblingFunctionNames).toEqual([acme, rival]);
+    expect(unbound.foreignSecurityGroupIds).toEqual(["sg-0ac0e001", "sg-0bbbe002"]);
+  });
+
   /** @scenario "A project in an organization with a bound private endpoint runs on its organization's function" */
   it("puts a project of a named organization with a bound endpoint on its organization's function", () => {
     const placed = placeNlpLambda({
@@ -37,7 +62,7 @@ describe("placeNlpLambda", () => {
       sharedSecurityGroupIds: SHARED,
     });
 
-    expect(placed.placement).toEqual({
+    expect(placed.placement).toMatchObject({
       functionName: `langwatch_nlp-project_a-pe${suffixOf(ACME)}`,
       securityGroupIds: ["sg-shared", "sg-0ac0e001"],
     });
@@ -53,7 +78,7 @@ describe("placeNlpLambda", () => {
       sharedSecurityGroupIds: SHARED,
     });
 
-    expect(placed.placement).toEqual({
+    expect(placed.placement).toMatchObject({
       functionName: "langwatch_nlp-project_a",
       securityGroupIds: ["sg-shared"],
     });
@@ -68,7 +93,7 @@ describe("placeNlpLambda", () => {
       sharedSecurityGroupIds: SHARED,
     });
 
-    expect(placed.placement).toEqual({
+    expect(placed.placement).toMatchObject({
       functionName: "langwatch_nlp-project_b",
       securityGroupIds: ["sg-shared"],
     });
@@ -98,7 +123,7 @@ describe("placeNlpLambda", () => {
       sharedSecurityGroupIds: SHARED,
     });
 
-    expect(placed.placement).toEqual({
+    expect(placed.placement).toMatchObject({
       functionName: `langwatch_nlp-${projectId}`,
       securityGroupIds: ["sg-shared"],
     });
@@ -117,7 +142,7 @@ describe("placeNlpLambda", () => {
       sharedSecurityGroupIds: SHARED,
     });
 
-    expect(placed.placement).toEqual({
+    expect(placed.placement).toMatchObject({
       functionName: "langwatch_nlp-project_a",
       securityGroupIds: ["sg-shared"],
     });
@@ -198,7 +223,7 @@ describe("readOrganizationNetworks", () => {
       sharedSecurityGroupIds: SHARED,
     });
 
-    expect(placed.placement).toEqual({
+    expect(placed.placement).toMatchObject({
       functionName: "langwatch_nlp-project_a",
       securityGroupIds: ["sg-shared"],
     });

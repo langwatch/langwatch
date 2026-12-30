@@ -17,6 +17,7 @@ import {
   UpdateFunctionConfigurationCommand,
   type LambdaClient,
   type FunctionConfiguration,
+  type GetFunctionCommandOutput,
 } from "@aws-sdk/client-lambda";
 import type { Logger } from "@langwatch/observability";
 
@@ -39,6 +40,11 @@ const LOG_GROUP_ROOT = "/aws/lambda/";
 const LOG_RETENTION_DAYS = 365;
 const READY_POLL_ATTEMPTS = 60;
 const READY_POLL_INTERVAL_MS = 500;
+/** A function's first network interface in a new set of groups can take minutes (AWS docs). */
+const NEW_NETWORK_READY_POLL_ATTEMPTS = 300;
+const NEW_NETWORK_READY_POLL_INTERVAL_MS = 1000;
+
+type Patience = "usual" | "new_network";
 
 export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
   static create(options: {
@@ -71,8 +77,10 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       securityGroupIds: this.options.config.securityGroupIds,
     };
     const { functionName } = placement;
+    const patience = this.patienceFor(placement);
     const existing = await this.tryReadConfiguration(functionName);
-    if (existing) await this.carryStop({ functionName, projectId: input.projectId });
+    // On every resolution, so a stop a failed run did not carry lands on the next one.
+    if (existing) await this.carryStop({ placement, projectId: input.projectId });
     const synced = existing
       ? await this.sync({ functionName, existing, projectId: input.projectId, placement })
       : {
@@ -81,7 +89,8 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
           unprotected: false,
         };
 
-    await this.pollUntilReady(functionName);
+    // An upper bound: a retry or another pod may find the first function still starting.
+    await this.pollUntilReady(functionName, patience);
 
     const arn = synced.current.FunctionArn;
     if (!arn) {
@@ -94,6 +103,14 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       imageOrder: synced.imageOrder,
       ...(synced.unprotected ? { unprotected: true } : {}),
     };
+  }
+
+  /** A network with groups beyond the deployment's own may need a new interface. */
+  private patienceFor(placement: NlpLambdaPlacement): Patience {
+    const shared = this.options.config.securityGroupIds;
+    return placement.securityGroupIds.some((group) => !shared.includes(group))
+      ? "new_network"
+      : "usual";
   }
 
   private ownImage(): { imageUri: string; imageOrder: number | undefined } {
@@ -152,27 +169,36 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       return raced;
     }
 
-    await this.carryStop({ functionName, projectId: input.projectId });
+    await this.carryStop({ placement: input.placement, projectId: input.projectId });
     await this.ensureLogGroup(functionName);
 
     return created;
   }
 
-  /** A function beside a stopped plain one is stopped too (ADR-209); safe to repeat. */
-  private async carryStop(input: { functionName: string; projectId: string }): Promise<void> {
+  /** A function beside a stopped one of its project is stopped too (ADR-209); safe to repeat. */
+  private async carryStop(input: {
+    placement: NlpLambdaPlacement;
+    projectId: string;
+  }): Promise<void> {
+    const { functionName } = input.placement;
     const plain = nlpLambdaFunctionName({ projectId: input.projectId });
-    if (input.functionName === plain) return;
-    if (!(await this.stopped(plain))) return;
+    const siblings =
+      input.placement.siblingFunctionNames ?? (functionName === plain ? [] : [plain]);
+    const anyStopped = async () => {
+      for (const sibling of siblings) if (await this.stopped(sibling)) return true;
+      return false;
+    };
+    if (!(await anyStopped())) return;
     await this.options.lambda.send(
       new PutFunctionConcurrencyCommand({
-        FunctionName: input.functionName,
+        FunctionName: functionName,
         ReservedConcurrentExecutions: 0,
       }),
     );
-    // A resume that ran between the read and the write cleared the plain one: undo the write.
-    if (!(await this.stopped(plain))) {
+    // A resume that ran between the read and the write cleared the others: undo the write.
+    if (!(await anyStopped())) {
       await this.options.lambda.send(
-        new DeleteFunctionConcurrencyCommand({ FunctionName: input.functionName }),
+        new DeleteFunctionConcurrencyCommand({ FunctionName: functionName }),
       );
     }
   }
@@ -233,7 +259,6 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     imageOrder: number | undefined;
     unprotected?: boolean;
   }> {
-    const { config } = this.options;
     const read = () =>
       this.options.lambda.send(new GetFunctionCommand({ FunctionName: input.functionName }));
     let details = await read();
@@ -244,16 +269,36 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
       functionName: input.functionName,
       projectId: input.projectId,
       deployed: details.Configuration ?? input.existing,
-      securityGroupIds: input.placement.securityGroupIds,
+      placement: input.placement,
     });
-    if (network === "lacking") return { current, ...this.ownImage(), unprotected: true };
     if (network === "moved") {
       // The rollout checks below read the function as it is after the move.
-      await this.pollUntilReady(input.functionName);
+      await this.pollUntilReady(input.functionName, this.patienceFor(input.placement));
       details = await read();
       current = details.Configuration ?? current;
     }
 
+    const rolled = await this.rollOut({ ...input, details, current });
+    // A move left for the next run still lets the image and the settings land now.
+    return network === "lacking" ? { ...rolled, unprotected: true } : rolled;
+  }
+
+  /** The image and the configuration, unless a newer release or an unreadable order forbids it. */
+  private async rollOut(input: {
+    functionName: string;
+    existing: FunctionConfiguration;
+    projectId: string;
+    details: GetFunctionCommandOutput;
+    current: FunctionConfiguration;
+  }): Promise<{
+    current: FunctionConfiguration;
+    imageUri: string;
+    imageOrder: number | undefined;
+    unprotected?: boolean;
+  }> {
+    const { config } = this.options;
+    const { details } = input;
+    let { current } = input;
     const recorded = recordedImageOrder(details.Tags);
     const left = {
       current,
@@ -336,17 +381,19 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
 
   /**
    * Puts the function in its placement's network. A refused move fails the run when the function
-   * carries a security group its name does not give it, and leaves it for the next run otherwise.
+   * keeps a group the map gives another organization, and leaves it for the next run otherwise.
    */
   private async placeNetwork(input: {
     functionName: string;
     projectId: string;
     deployed: FunctionConfiguration;
-    securityGroupIds: readonly string[];
+    placement: NlpLambdaPlacement;
   }): Promise<"level" | "moved" | "lacking"> {
     const { subnetIds } = this.options.config;
+    const { securityGroupIds } = input.placement;
+    const foreign = input.placement.foreignSecurityGroupIds ?? [];
     const placed = (configuration: FunctionConfiguration | null | undefined) =>
-      sameSet(configuration?.VpcConfig?.SecurityGroupIds ?? [], input.securityGroupIds) &&
+      sameSet(configuration?.VpcConfig?.SecurityGroupIds ?? [], securityGroupIds) &&
       sameSet(configuration?.VpcConfig?.SubnetIds ?? [], subnetIds);
     let deployedGroups = input.deployed.VpcConfig?.SecurityGroupIds ?? [];
     if (placed(input.deployed)) return "level";
@@ -356,7 +403,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
         new UpdateFunctionConfigurationCommand({
           FunctionName: input.functionName,
           RevisionId: input.deployed.RevisionId,
-          VpcConfig: { SubnetIds: [...subnetIds], SecurityGroupIds: [...input.securityGroupIds] },
+          VpcConfig: { SubnetIds: [...subnetIds], SecurityGroupIds: [...securityGroupIds] },
         }),
       );
 
@@ -364,13 +411,12 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     } catch (error) {
       // Another pod's update landed or is landing: judge the network it leaves, not the old read.
       if (isUpdateInProgress(error) || nameOf(error) === "PreconditionFailedException") {
-        await this.pollUntilReady(input.functionName);
+        await this.pollUntilReady(input.functionName, this.patienceFor(input.placement));
         const now = await this.tryReadConfiguration(input.functionName);
         if (placed(now)) return "moved";
         deployedGroups = now?.VpcConfig?.SecurityGroupIds ?? deployedGroups;
       }
-      const carriesOther = deployedGroups.some((group) => !input.securityGroupIds.includes(group));
-      if (carriesOther) {
+      if (deployedGroups.some((group) => foreign.includes(group))) {
         throw new Error(
           `The studio Lambda ${input.functionName} sits in a network its name does not give it, and moving it was refused.`,
           { cause: error },
@@ -518,9 +564,13 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
     }
   }
 
-  private async pollUntilReady(functionName: string): Promise<void> {
+  private async pollUntilReady(functionName: string, patience: Patience = "usual"): Promise<void> {
     const wait = this.options.wait ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
-    for (let attempt = 0; attempt < READY_POLL_ATTEMPTS; attempt += 1) {
+    const [attempts, intervalMs] =
+      patience === "new_network"
+        ? [NEW_NETWORK_READY_POLL_ATTEMPTS, NEW_NETWORK_READY_POLL_INTERVAL_MS]
+        : [READY_POLL_ATTEMPTS, READY_POLL_INTERVAL_MS];
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
       const config = await this.tryReadConfiguration(functionName);
       if (!config) {
         throw new Error(`The studio Lambda ${functionName} disappeared while it was starting.`);
@@ -536,7 +586,7 @@ export class AwsNlpLambdaArnResolverChannel implements NlpLambdaArnResolver {
         );
       }
 
-      await wait(READY_POLL_INTERVAL_MS);
+      await wait(intervalMs);
     }
 
     throw new Error(`The studio Lambda ${functionName} was still not ready after the poll window.`);

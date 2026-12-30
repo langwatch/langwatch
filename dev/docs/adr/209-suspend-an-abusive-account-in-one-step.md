@@ -252,8 +252,10 @@
   in; the account retirement already did that, and the preview shows it under `needsHuman`.
 - A directory sync can add the person back to an organization, but cannot sign them in: the
   account stays retired and held.
-- A runner created after the suspension starts unstopped. Nothing can create one: the account is
-  retired and its keys are revoked.
+- A runner created after the suspension carries the stop of the project's other runners, as long
+  as the deployment still names their organization. A runner whose organization left the map, or
+  was deleted with it, leaves no stop to carry; the account is retired and its keys are revoked,
+  so nothing it controls can start a run.
 - Approval needs one person, as in ADR-202; a second approver is that ADR's follow-up.
 
 ## References

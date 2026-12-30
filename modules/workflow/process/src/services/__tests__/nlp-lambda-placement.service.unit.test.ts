@@ -43,7 +43,7 @@ describe("NlpLambdaPlacementService", () => {
       { [ACME]: ["sg-0ac0e001"] },
     );
 
-    expect(await service.placeFor({ projectId: "project_a" })).toEqual({
+    expect(await service.placeFor({ projectId: "project_a" })).toMatchObject({
       functionName: `langwatch_nlp-project_a-pe${organizationNameSuffix(ACME)}`,
       securityGroupIds: ["sg-shared", "sg-0ac0e001"],
     });
@@ -52,7 +52,7 @@ describe("NlpLambdaPlacementService", () => {
   it("asks nothing when the deployment names no organization", async () => {
     const { service, asked } = placements({}, undefined);
 
-    expect(await service.placeFor({ projectId: "project_a" })).toEqual({
+    expect(await service.placeFor({ projectId: "project_a" })).toMatchObject({
       functionName: "langwatch_nlp-project_a",
       securityGroupIds: ["sg-shared"],
     });
