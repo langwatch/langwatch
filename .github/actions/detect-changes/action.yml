@@ -102,6 +102,9 @@ outputs:
   docs-site:
     description: "'true' if the docs site's content or look changed, or if the event is neither a PR nor a diff-mode push. Used by docs-site.yml to build, browser-test, audit and deploy the site only then; its cheap verify job keeps the wider `relevant` filter."
     value: ${{ steps.filter.outputs.docs-site || steps.sha.outputs.docs-site || steps.force.outputs.docs-site }}
+  site-code:
+    description: "'true' if what builds, styles or types the docs site changed, rather than only its pages, or if the event is neither a PR nor a diff-mode push. Used by docs-site.yml to typecheck and browser-test a pull request."
+    value: ${{ steps.filter.outputs.site-code || steps.sha.outputs.site-code || steps.force.outputs.site-code }}
   docs-app-links:
     description: "'true' if product source that may hold a docs link changed, or if the event is not a PR. Used by docs-ci.yml to run check_structure, which resolves those links against the docs pages."
     value: ${{ steps.filter.outputs.docs-app-links || steps.sha.outputs.docs-app-links || steps.force.outputs.docs-app-links }}
@@ -211,4 +214,5 @@ runs:
         echo "codeql-actions=true" >> "$GITHUB_OUTPUT"
         echo "codeql-python=true" >> "$GITHUB_OUTPUT"
         echo "docs-site=true" >> "$GITHUB_OUTPUT"
+        echo "site-code=true" >> "$GITHUB_OUTPUT"
         echo "docs-app-links=true" >> "$GITHUB_OUTPUT"

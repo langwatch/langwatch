@@ -3,10 +3,11 @@
 # starts no run and still merges. The push to main and the merge queue are not
 # filtered by on.paths; `changes` gates the jobs there.
 #
-# Shape: `changes` gates; `verify` (typecheck, lint, unit tests) and `build` (the
-# site at the root and under /docs, uploaded once) run in parallel; the
-# browser and link checks, and the audit, download the build instead of
-# rebuilding it. On main, `deploy` publishes the /docs build once the checks pass.
+# Shape: `changes` gates; `verify` (typecheck, lint, unit tests) and `build` run
+# in parallel; the link and browser checks, and the audit, download the build.
+# A pull request that changes only content builds the /docs mount and checks its
+# links and search data; one that changes the site's code also runs the browser
+# checks. Main runs everything, and `deploy` publishes the /docs build after it.
 name: docs-site
 
 on:
@@ -68,6 +69,8 @@ jobs:
       actions: read # the last deploy, from this workflow's own runs
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
+      # Always true outside a pull request, so every deploy passes every check.
+      site-code: ${{ github.event_name != 'pull_request' || steps.detect.outputs.site-code }}
       docs-site: ${{ steps.published.outputs.behind != 'true' && steps.site.outputs.docs-site || 'false' }}
     steps:
       # The workspace's Go modules for docsdeploy; the rest of the tree stays out.
@@ -158,6 +161,34 @@ jobs:
               - '.github/actions/setup-pnpm-node/**'
               - '.github/actions/nx-cache/**'
               - '.github/actions/detect-changes/**'
+            # `relevant` without the pages: what can change how the site is typed,
+            # linted, built or behaves, rather than what it says.
+            site-code:
+              - 'apps/docs/**'
+              - 'packages/design-system/**'
+              - 'packages/design-system-internal/**'
+              - 'packages/handled-error/**'
+              - 'packages/observability/**'
+              - 'packages/time/**'
+              - 'packages/vitest-config/**'
+              - 'sdks/typescript/**'
+              - '.github/actions/docs-media-encoders/**'
+              - '.github/actions/playwright-chromium/**'
+              - '.github/actions/apt-ubuntu-sources/**'
+              - 'dev/tests/e2e-stack/**'
+              - 'packages/oxlint-rules/**'
+              - 'packages/architecture-enforcer/oxlint.architecture.jsonc'
+              - 'packages/architecture-enforcer/oxlint-plugin.mjs'
+              - '.oxlintrc*.jsonc'
+              - '.gitattributes'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.github/workflows/docs-site.yml'
+              - 'cmd/docsdeploy/**'
+              - 'tools/docsdeploy/**'
+              - '.github/actions/setup-pnpm-node/**'
+              - '.github/actions/nx-cache/**'
+              - '.github/actions/detect-changes/**'
 
   # Also whenever the site builds: a docs change whose own run was cancelled
   # ships with a later push, and must pass verify on that push first.
@@ -173,18 +204,24 @@ jobs:
       - uses: ./.github/actions/setup-pnpm-node
         with:
           install: "@langwatch/docs-site... @langwatch/architecture-enforcer... @langwatch/workspace"
+      # The unit tests read every page, so a content change runs them; it cannot
+      # change what the typecheck and the lint read.
       # The typecheck's references reach observability, which imports the built
       # SDK, so build it first (the workspace root install brings Nx).
       - uses: ./.github/actions/nx-cache
+        if: needs.changes.outputs.site-code == 'true'
         with:
           suffix: docs-site
       - name: Build the TypeScript SDK
+        if: needs.changes.outputs.site-code == 'true'
         run: pnpm exec nx run langwatch:build --outputStyle=static
       - name: Typecheck the docs app
+        if: needs.changes.outputs.site-code == 'true'
         run: pnpm --filter @langwatch/docs-site typecheck
       # Every rule, the langwatch plugin's app-feature-layout included, over the docs app alone.
       # 0 turns off oxlint's local slot queue on a runner only this job uses.
       - name: Lint the docs app
+        if: needs.changes.outputs.site-code == 'true'
         env:
           LANGWATCH_LINT_SLOTS: "0"
         run: pnpm exec oxlint --quiet --type-aware --config .oxlintrc.jsonc apps/docs
@@ -201,15 +238,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Root: what the browser, performance and link checks read.
-          - mount: root
-            build-args: ""
-            artifact: docs-site
-          # Under /docs: the production address, which the audit reads.
-          - mount: docs
-            build-args: --base-path /docs
-            artifact: docs-site-mounted
+        # docs: the production address, which the links, the audit and the deploy
+        # read. root: what the browser checks and the size budget read.
+        mount: ${{ fromJSON(needs.changes.outputs.site-code == 'true' && '["root","docs"]' || '["docs"]') }}
     name: build (${{ matrix.mount }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -234,7 +265,7 @@ jobs:
         env:
           # Signs the star count read, which GitHub refuses from shared runner addresses.
           GITHUB_TOKEN: ${{ github.token }}
-        run: pnpm --filter @langwatch/docs-site build ${{ matrix.build-args }}
+        run: pnpm --filter @langwatch/docs-site build ${{ matrix.mount == 'docs' && '--base-path /docs' || '' }}
       - name: Enforce the browser size budget
         if: matrix.mount == 'root'
         run: pnpm --filter @langwatch/docs-site size
@@ -243,78 +274,18 @@ jobs:
         run: grep -q '<lastmod>' apps/docs/dist/sitemap.xml
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ matrix.artifact }}
+          name: ${{ matrix.mount == 'docs' && 'docs-site-mounted' || 'docs-site' }}
           path: apps/docs/dist
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
-  check:
+  # What a page's text can break: its links, the URL ledger, and the title,
+  # description, structured data and Markdown export the static audit reads.
+  links:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - check: smoke
-            name: Test the built site
-            script: test:smoke
-            artifact: docs-site
-            browser: true
-          - check: performance
-            name: Test static reading and navigation
-            script: test:performance
-            artifact: docs-site
-            browser: true
-          - check: assets
-            name: Test font swaps, preloads and drawn wheel names
-            script: test:assets
-            artifact: docs-site
-            browser: true
-          - check: agent-controls
-            name: Test agent setup controls, skill actions and the agent wheel
-            script: test:agent-controls
-            artifact: docs-site
-            browser: true
-          - check: code-preference
-            name: Test code language choice, filenames and theme images
-            script: test:code-preference
-            artifact: docs-site
-            browser: true
-          - check: layout
-            name: Test page layout across widths and themes
-            script: test:layout
-            artifact: docs-site
-            browser: true
-          - check: polish
-            name: Test reading polish
-            script: test:polish
-            artifact: docs-site
-            browser: true
-          - check: news
-            name: Test the release strip
-            script: test:news
-            artifact: docs-site
-            browser: true
-          - check: refinement
-            name: Test reading refinements
-            script: test:refinement
-            artifact: docs-site
-            browser: true
-          - check: mount
-            name: Test the docs mount behind haven
-            script: test:mount --out-dir dist --base-path /docs
-            artifact: docs-site-mounted
-            browser: true
-            haven: true
-          - check: links
-            name: Check internal links
-            # The production mount, so the URL ledger is checked at /docs.
-            script: test:links --base-path /docs
-            artifact: docs-site-mounted
-            browser: false
-    name: check (${{ matrix.check }})
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -324,45 +295,98 @@ jobs:
           install: "@langwatch/docs-site..."
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: ${{ matrix.artifact }}
+          name: docs-site-mounted
           path: apps/docs/dist
+      # The production mount, so the URL ledger is checked at /docs.
+      - name: Check internal links
+        run: pnpm --filter @langwatch/docs-site test:links --base-path /docs
+      # Outside a pull request the audit job runs these with Lighthouse.
+      - name: Check search and agent readiness
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: >-
+          pnpm --filter @langwatch/docs-site test:audit
+          --out-dir dist --base-path /docs --static-only
+          --report-dir "$RUNNER_TEMP/docs-audit" --summary "$GITHUB_STEP_SUMMARY"
+
+  # The browser checks, one after another on one runner: each is shorter than the
+  # setup it needs. A failed check does not stop the ones after it.
+  check:
+    needs: [changes, build]
+    if: needs.changes.outputs.site-code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm-node
+        with:
+          install: "@langwatch/docs-site..."
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: docs-site
+          path: apps/docs/dist
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: docs-site-mounted
+          path: apps/docs/node_modules/.cache/haven-docs
       - uses: ./.github/actions/playwright-chromium
-        if: matrix.browser
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: matrix.haven
         with:
           go-version-file: go.work
           cache-dependency-path: "*/go.sum"
       - name: Build haven
-        if: matrix.haven
+        id: ready
         run: |
           go build -o "$RUNNER_TEMP/haven" ./cmd/haven
           echo "DOCS_HAVEN_BINARY=$RUNNER_TEMP/haven" >> "$GITHUB_ENV"
-      - name: ${{ matrix.name }}
-        run: pnpm --filter @langwatch/docs-site ${{ matrix.script }}
+      - name: Test the built site
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:smoke
+      - name: Test static reading and navigation
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:performance
+      - name: Test font swaps, preloads and drawn wheel names
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:assets
+      - name: Test agent setup controls, skill actions and the agent wheel
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:agent-controls
+      - name: Test code language choice, filenames and theme images
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:code-preference
+      - name: Test page layout across widths and themes
+        id: layout
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:layout
       - name: Upload the layout screenshots
-        if: failure() && matrix.check == 'layout'
+        if: ${{ !cancelled() && steps.layout.outcome == 'failure' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: docs-layout-shots
           path: apps/docs/layout-shots
           retention-days: 7
+      - name: Test reading polish
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:polish
+      - name: Test the release strip
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:news
+      - name: Test reading refinements
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:refinement
+      - name: Test the docs mount behind haven
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @langwatch/docs-site test:mount --out-dir node_modules/.cache/haven-docs --base-path /docs
 
-  # Lighthouse on representative pages against budgets, one device per runner
-  # so the two never share a CPU; static search and agent checks run once.
+  # Lighthouse on representative pages against budgets, on main only and never a
+  # gate for the deploy. Mobile, the stricter device; docs-site-lighthouse-all
+  # runs both devices over every page once a week.
   audit:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - form-factor: mobile
-            extra-args: ""
-          - form-factor: desktop
-            extra-args: --skip-static
-    name: audit (${{ matrix.form-factor }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -381,13 +405,12 @@ jobs:
         run: >-
           pnpm --filter @langwatch/docs-site test:audit
           --out-dir dist --base-path /docs
-          --form-factors ${{ matrix.form-factor }} --runs 3 --concurrency 2
-          --report-dir "$RUNNER_TEMP/docs-audit" --summary "$GITHUB_STEP_SUMMARY"
-          --lhr ${{ matrix.extra-args }}
+          --form-factors mobile --runs 3 --concurrency 2
+          --report-dir "$RUNNER_TEMP/docs-audit" --summary "$GITHUB_STEP_SUMMARY" --lhr
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: docs-audit-${{ matrix.form-factor }}
+          name: docs-audit-mobile
           path: ${{ runner.temp }}/docs-audit
           if-no-files-found: ignore
           retention-days: 7
@@ -397,14 +420,15 @@ jobs:
   # on main (langwatch-saas infrastructure/docs-site.tf); until its variables
   # are set, the job is skipped. Spec: specs/ci/docs-deploy.feature
   deploy:
-    needs: [changes, verify, build, check]
+    needs: [changes, verify, build, links, check]
     # Named results, not the implied success(), which a skipped verify turns
-    # false; a failed or cancelled need still stops the deploy.
+    # false; a failed, cancelled or skipped link or browser check stops it.
     if: >-
       !cancelled()
       && needs.changes.result == 'success'
       && (needs.verify.result == 'success' || needs.verify.result == 'skipped')
       && needs.build.result == 'success'
+      && needs.links.result == 'success'
       && needs.check.result == 'success'
       && github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
