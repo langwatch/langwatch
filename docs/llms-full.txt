@@ -14324,7 +14324,7 @@ The gateway calls an endpoint by the address you saved:
 | Another API Management or proxy address ending in `/v1`                                           | The address as written, then `/chat/completions`, without a version                   |
 | Another API Management or proxy address                                                           | `/openai/deployments/<deployment>/chat/completions?api-version=<version>`             |
 
-LLM judges, workflows and the Playground also read **Use API Gateway**. With it on, the key is sent as `Authorization: Bearer`, and a base URL of another kind than the first three rows is called by its path:
+LLM judges, workflows and the Playground also read **Use API Gateway**. With it on, the key is sent as `Authorization: Bearer` (a call to `/openai/v1` still carries it as `api-key`), and a base URL of another kind than the first three rows is called by its path:
 
 | Base URL with **Use API Gateway** on | Called at |
 | --- | --- |
@@ -14333,7 +14333,7 @@ LLM judges, workflows and the Playground also read **Use API Gateway**. With it 
 
 A path saved after a resource's host is dropped. If it names a deployment, that deployment is called when none has the model's name. A full link such as `.../openai/deployments/<name>/chat/completions?api-version=<version>` works too, and its `api-version` is used.
 
-When an address of the last two kinds, or one of the second table, does not answer the call, `/openai/v1/chat/completions` is tried on it once. A `200` that is not an API answer, such as a sign-in page, counts as no answer. A deployment address with **Use API Gateway** on has no second route. A rate limit (`429`) or a timeout is returned at once. The route that answered is kept for an hour.
+When an address of the last two kinds, or one of the second table, does not answer the call, `/openai/v1/chat/completions` is tried on it once. A `200` that is not an API answer, such as a sign-in page, counts as no answer. A deployment address with **Use API Gateway** on has no second route. A rate limit (`429`) or a timeout is returned at once. The route that answered is kept for an hour; when it later answers `404`, that call returns the error and the next one tries both again.
 
 When both routes fail, you get the error of the route that exists, with its `Retry-After`: a rate limit, an overload, a model error or a server error before a `401`, `403`, `404` or `405` of the other route.
 

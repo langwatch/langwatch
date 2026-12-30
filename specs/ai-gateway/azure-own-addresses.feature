@@ -182,6 +182,7 @@ Feature: Azure OpenAI behind an own address
       Given two Azure credentials with different keys on one address
       When the v1 route is kept for the first
       Then the second still starts with the deployment route
+      And so does the first after "Use API Gateway" is turned on or off
 
   Rule: A deployment name never changes the address that is called
 

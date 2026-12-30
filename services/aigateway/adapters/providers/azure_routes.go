@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -137,10 +138,10 @@ func newAzureRouteMemory() *azureRouteMemory {
 	return &azureRouteMemory{routes: routes, now: time.Now}
 }
 
-// azureRouteKey names a deployment on a credential by the address and a hash of
-// the key: every inline credential shares one id.
+// azureRouteKey names a deployment on a credential by the address, the gateway
+// switch and a hash of the key: every inline credential shares one id.
 func azureRouteKey(cred domain.Credential, target azureOwnTarget, op string) string {
-	sum := sha256.Sum256([]byte(target.base + "\x00" + target.wire + "\x00" + op + "\x00" + cred.APIKey))
+	sum := sha256.Sum256([]byte(target.base + "\x00" + target.wire + "\x00" + op + "\x00" + strconv.FormatBool(target.bearer) + "\x00" + cred.APIKey))
 	return hex.EncodeToString(sum[:])
 }
 

@@ -196,6 +196,9 @@ func TestAzureOwnAddress_RouteIsKeptPerCredential(t *testing.T) {
 	assert.Equal(t, first.ID, second.ID, "inline credentials all carry one id")
 	target := azureOwnTarget{base: "https://apim.example.net", wire: "luna"}
 	assert.NotEqual(t, azureRouteKey(first, target, azureChatOp), azureRouteKey(second, target, azureChatOp))
+	switched := target
+	switched.bearer = true
+	assert.NotEqual(t, azureRouteKey(first, target, azureChatOp), azureRouteKey(first, switched, azureChatOp), "nor do the two switch positions")
 	other := target
 	other.wire = "another"
 	assert.NotEqual(t, azureRouteKey(first, target, azureChatOp), azureRouteKey(first, other, azureChatOp), "nor do two deployments")
