@@ -20,6 +20,8 @@ func TestBareAuthorizationKeyIsReported(t *testing.T) {
 		`  Authorization: sk-lw-1234567890`,
 		`  Authorization: ik-lw-1234567890`,
 		`    "Authorization": os.environ["LANGWATCH_API_KEY"],`,
+		`    .addHeader("Authorization", System.getenv("LANGWATCH_API_KEY"))`,
+		`  headers.set('Authorization', apiKey);`,
 	}
 	for _, line := range lines {
 		refs := docsscan.FindBareAuthorizationKeys("docs/page.mdx", "intro\n"+line+"\n")
@@ -47,6 +49,9 @@ func TestAuthorizationWithSchemeIsLeftAlone(t *testing.T) {
 		`authorization, identifier, and existing SSO data migrate cleanly`,
 		`  "X-Auth-Token": "${LANGWATCH_API_KEY}",`,
 		`  Proxy-Authorization: ${PROXY_TOKEN}`,
+		`    .addHeader("Authorization", "Bearer " + System.getenv("LANGWATCH_API_KEY"))`,
+		`Authorization, token handling and retries are covered below.`,
+		"Check the key in `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Xi-Api-Key`.",
 	}
 	for _, line := range lines {
 		if refs := docsscan.FindBareAuthorizationKeys("docs/page.mdx", line); len(refs) != 0 {

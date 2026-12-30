@@ -134,7 +134,8 @@ Feature: Docs structure check
   # snippets are the same examples, so they are read too.
   @unit
   Scenario: An Authorization header that sends a bare key is reported
-    Given a page or an onboarding snippet sets Authorization to a LangWatch key without "Bearer"
+    Given a page, a docs snippet or an onboarding snippet sets Authorization to a LangWatch key without "Bearer",
+      by assignment or by a call such as .addHeader("Authorization", key)
     When docscheck runs
     Then it reports the line
     And the remedy is to write "Bearer" before the key

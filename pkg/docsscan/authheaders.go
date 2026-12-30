@@ -18,8 +18,9 @@ type HeaderRef struct {
 }
 
 // authorizationValue is an Authorization header assignment in YAML, JSON, code
-// or an `OTEL_EXPORTER_OTLP_HEADERS` value, capturing what it is set to.
-var authorizationValue = regexp.MustCompile("(?i)(?:^|[^\\w-])authorization[\"'`]?\\s*[:=]\\s*[\"'`]?(\\S+)")
+// or an `OTEL_EXPORTER_OTLP_HEADERS` value, or a call such as
+// `.addHeader("Authorization", value)`, capturing what it is set to.
+var authorizationValue = regexp.MustCompile("(?i)(?:^|[^\\w-])authorization(?:[\"'`]?\\s*[:=]|[\"']\\s*,)\\s*[\"'`]?(\\S+)")
 
 // authorizationScheme is a value that already names its scheme.
 var authorizationScheme = regexp.MustCompile(`(?i)^(bearer|basic)\b`)

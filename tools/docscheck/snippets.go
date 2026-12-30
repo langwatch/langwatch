@@ -9,13 +9,14 @@ import (
 )
 
 // SnippetRoots hold the setup examples the app's onboarding shows, the same
-// examples as the integration pages.
+// examples as the integration pages, and the docs snippets pages import.
 var SnippetRoots = []string{
 	"modules/onboarding/browser/src/ui/sections/observability/codegen/snippets",
 	"modules/trace/browser/src/ui/sections/onboarding/observability/codegen/snippets",
+	"docs/snippets",
 }
 
-// LoadSnippetAuthorizationKeys reads every onboarding snippet under roots for
+// LoadSnippetAuthorizationKeys reads every snippet under roots for
 // a bare Authorization key. A root the checkout lacks is an error, so a moved
 // folder cannot drop out of the check unseen.
 func LoadSnippetAuthorizationKeys(root string, roots []string) ([]docsscan.HeaderRef, error) {

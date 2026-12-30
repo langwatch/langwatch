@@ -24,6 +24,19 @@ func TestRunReportsABareKeyInAPageAndASnippet(t *testing.T) {
 	}
 }
 
+// @scenario "An Authorization header that sends a bare key is reported"
+func TestRunReportsABareKeyInADocsSnippet(t *testing.T) {
+	root := repoWithSurfaces(t, "import Shared from \"/snippets/shared.mdx\";\n\n<Shared />\n")
+	writeFixture(t, root, map[string]string{
+		"docs/snippets/shared.mdx": "```java\n.addHeader(\"Authorization\", System.getenv(\"LANGWATCH_API_KEY\"))\n```\n",
+	})
+
+	code, out := run(root)
+	if code != 1 || !strings.Contains(out, "bare-authorization-key: docs/snippets/shared.mdx:2") {
+		t.Fatalf("Run() = %d, %q; want the docs snippet reported at its own line", code, out)
+	}
+}
+
 func TestASnippetFolderTheCheckoutLacksIsAnError(t *testing.T) {
 	if _, err := LoadSnippetAuthorizationKeys(t.TempDir(), SnippetRoots); err == nil {
 		t.Fatal("LoadSnippetAuthorizationKeys() read no folders and returned no error")
