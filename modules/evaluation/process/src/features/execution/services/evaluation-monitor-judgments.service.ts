@@ -12,11 +12,9 @@ import {
   type InstantEvalJudgeModel,
   type InstantEvalMonitorJudgementAnswer,
   type InstantEvalMonitorJudgment,
+  type InstantEvalMonitorVerdict,
 } from "@langwatch/instant-eval-contract";
-import type {
-  InstantEvalQuestion,
-  InstantEvalVerdict,
-} from "@langwatch/instant-eval-judge-contract";
+import type { InstantEvalQuestion } from "@langwatch/instant-eval-judge-contract";
 import type { JudgePromptCacheTtl } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -71,7 +69,7 @@ type EvaluationMonitorJudgmentCall = Readonly<{
 /** Not kept: judge as today. Recalled: serve it. Missed: judge, then keep under `judgment`. */
 type EvaluationMonitorRecall =
   | Readonly<{ kind: "not_kept" }>
-  | Readonly<{ kind: "recalled"; verdict: InstantEvalVerdict }>
+  | Readonly<{ kind: "recalled"; verdict: InstantEvalMonitorVerdict }>
   | Readonly<{ kind: "missed"; judgment: InstantEvalMonitorJudgment }>;
 
 const NOT_KEPT: EvaluationMonitorRecall = { kind: "not_kept" };

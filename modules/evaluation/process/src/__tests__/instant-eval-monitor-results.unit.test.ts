@@ -241,6 +241,79 @@ describe("Instant Evals judge on a monitor, with kept results", () => {
 
   describe("given a monitor that already judged a trace", () => {
     describe("when it evaluates the same trace again with the same question and judge", () => {
+      /** @scenario "A recalled monitor verdict retains its original shortening notice" */
+      it("recalls the original fitting evidence without judging or charging again", async () => {
+        const results = MemoryEvaluationInstantEvalResultsChannel.create();
+        const { judgments } = monitorJudgmentsWith({ results });
+        const { handler, calls, costRecorder } = buildInstantEvalMonitor({
+          judge: async () => ({
+            outcome: "judged",
+            judgement: {
+              verdicts: [{ questionId: "judge", probability: 0.9 }],
+              inputTokens: 500,
+              isTextTruncated: true,
+              textFitting: { originalTokens: 900, fittedTokens: 500 },
+            },
+            priceUsd: 0.0004,
+          }),
+          monitorJudgments: judgments,
+        });
+
+        const first = await handler.handle(monitorCommand({ evaluationId: "eval-1" }));
+        const second = await handler.handle(monitorCommand({ evaluationId: "eval-2" }));
+
+        expect(reportedOf(first).details).toContain("900 to about 500 tokens");
+        expect(reportedOf(second)).toMatchObject({
+          status: "processed",
+          passed: true,
+          score: 1,
+          details: reportedOf(first).details,
+          costId: null,
+        });
+        expect(calls).toHaveLength(1);
+        expect(costRecorder.created).toHaveBeenCalledTimes(1);
+      });
+
+      /** @scenario "A recalled monitor verdict retains its original shortening notice" */
+      it.each([
+        { name: "builder only", judgeFitting: undefined },
+        {
+          name: "builder and judge",
+          judgeFitting: { originalTokens: 20_000, fittedTokens: 10_000 },
+        },
+      ])("keeps the combined sizes for $name", async ({ judgeFitting }) => {
+        const results = MemoryEvaluationInstantEvalResultsChannel.create();
+        const { judgments } = monitorJudgmentsWith({ results });
+        const outputText = "the weather report goes on. ".repeat(16_000);
+        const { handler, calls, costRecorder } = buildInstantEvalMonitor({
+          outputText,
+          judge: async () => ({
+            outcome: "judged",
+            judgement: {
+              verdicts: [{ questionId: "judge", probability: 0.9 }],
+              inputTokens: 500,
+              isTextTruncated: judgeFitting !== undefined,
+              ...(judgeFitting ? { textFitting: judgeFitting } : {}),
+            },
+            priceUsd: 0.0004,
+          }),
+          monitorJudgments: judgments,
+        });
+
+        const first = await handler.handle(monitorCommand({ evaluationId: "eval-1" }));
+        const second = await handler.handle(monitorCommand({ evaluationId: "eval-2" }));
+
+        expect(calls[0]?.text.length).toBeLessThan(outputText.length);
+        expect(reportedOf(first).details).toContain("shortened from about");
+        expect(reportedOf(first).details).toContain(
+          judgeFitting ? "to about 10000 tokens" : "tokens before judging",
+        );
+        expect(reportedOf(second).details).toEqual(reportedOf(first).details);
+        expect(reportedOf(second).costId).toBeNull();
+        expect(calls).toHaveLength(1);
+        expect(costRecorder.created).toHaveBeenCalledTimes(1);
+      });
+
       /** @scenario "A monitor's repeat judgment of a trace is recalled, not judged" */
       it("reports the kept verdict without a judge call or a cost row", async () => {
         const results = MemoryEvaluationInstantEvalResultsChannel.create();

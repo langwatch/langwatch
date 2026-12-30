@@ -11,13 +11,13 @@ import type {
   Money,
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { InstantEvalMonitorVerdict } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_SKIP_REASONS,
   type InstantEvalJudgeRefusalCode,
   type InstantEvalJudgeRouting,
   type InstantEvalJudgement,
   type InstantEvalTextFitting,
-  type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
 import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
@@ -57,12 +57,14 @@ export function instantEvalJudgeResult({
 }: {
   judge: InstantEvalJudge;
   judgement: InstantEvalJudgement;
-  priceUsd: number;
+  priceUsd?: number | undefined;
   /** The cut the request builder made before the judge saw the text, if any. */
   fitting?: InstantEvalTextFitting | undefined;
 }): SingleEvaluationResult {
   const result = verdictResultOf({ judge, judgement, priceUsd });
-  if (result.status !== "processed") return billedSkipOf({ result, priceUsd });
+  if (result.status !== "processed") {
+    return priceUsd === undefined ? result : billedSkipOf({ result, priceUsd });
+  }
   const { routing } = judgement;
   const { textFitting } = chainedFittingFieldOf({
     input: fitting,
@@ -89,7 +91,7 @@ export function instantEvalJudgeResult({
  * builder left. Chained, the text went from the builder's original to the judge's fitted size; a
  * single cut is reported as it is.
  */
-function chainedFittingFieldOf({
+export function chainedFittingFieldOf({
   input,
   judge,
 }: {
@@ -123,12 +125,18 @@ export function instantEvalRecalledResultOf({
   verdict,
 }: {
   judge: InstantEvalJudge;
-  verdict: InstantEvalVerdict;
+  verdict: InstantEvalMonitorVerdict;
 }): SingleEvaluationResult {
-  const recalled = { ...verdict, questionId: INSTANT_EVAL_JUDGE_QUESTION_ID };
-  return verdictResultOf({
+  const { textFitting, ...answer } = verdict;
+  const recalled = { ...answer, questionId: INSTANT_EVAL_JUDGE_QUESTION_ID };
+  return instantEvalJudgeResult({
     judge,
-    judgement: { verdicts: [recalled], inputTokens: 0, isTextTruncated: false },
+    judgement: {
+      verdicts: [recalled],
+      inputTokens: 0,
+      isTextTruncated: textFitting !== undefined,
+      ...(textFitting ? { textFitting } : {}),
+    },
   });
 }
 

@@ -308,6 +308,13 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     And no cost row is written for it
 
   @unit
+  Scenario: A recalled monitor verdict retains its original shortening notice
+    Given a monitor judged a trace whose input was shortened
+    When the same trace, question and judge are recalled
+    Then the kept verdict retains its original shortening notice
+    And no judge call or cost row is made for the recall
+
+  @unit
   Scenario: A monitor's missed judgment is judged, then kept under the monitor
     Given a monitor that never judged a trace
     When it evaluates the trace

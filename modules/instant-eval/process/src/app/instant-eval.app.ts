@@ -21,6 +21,7 @@ import {
   type InstantEvalFreeAllowance,
   type InstantEvalMonitorJudgementAnswer,
   type InstantEvalMonitorJudgment,
+  type InstantEvalMonitorVerdict,
   type InstantEvalOptInAccess,
   type SelfHostedJudgeAccess,
   type InstantEvalQueryJudging,
@@ -45,7 +46,6 @@ import {
   type InstantEvalJudgement,
   type InstantEvalLateSpend,
   type InstantEvalQuestion,
-  type InstantEvalVerdict,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -960,7 +960,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
   }
 
   /** A monitor's kept verdict for its judgment (ADR-189 section 5); empty with the flag off. */
-  findMonitorJudgments(input: InstantEvalMonitorJudgment): Promise<InstantEvalVerdict[]> {
+  findMonitorJudgments(input: InstantEvalMonitorJudgment): Promise<InstantEvalMonitorVerdict[]> {
     return this.monitorResults.findJudgments(input);
   }
 

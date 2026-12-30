@@ -185,7 +185,7 @@ countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<I
 A monitor's kept verdict for this trace, question, judge model and mapped texts (ADR-189 section 5), filed under the question asked: at most one. Empty on a miss, and without reading where `release_instant_eval_results` is off.
 
 ```typescript
-findMonitorJudgments(input: InstantEvalMonitorJudgment): Promise<InstantEvalVerdict[]>;
+findMonitorJudgments(input: InstantEvalMonitorJudgment): Promise<InstantEvalMonitorVerdict[]>;
 ```
 
 #### `keepMonitorJudgment`

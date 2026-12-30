@@ -7,7 +7,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 import type { InstantEvalJudge } from "../instant-eval-judge-question.rules.ts";
-import { instantEvalJudgeResult } from "../instant-eval-judge-result.rules.ts";
+import {
+  instantEvalJudgeResult,
+  instantEvalRecalledResultOf,
+} from "../instant-eval-judge-result.rules.ts";
 
 const booleanJudge: InstantEvalJudge = {
   evaluatorType: "langevals/llm_boolean",
@@ -21,6 +24,41 @@ function answered(verdict: Omit<InstantEvalVerdict, "questionId">): InstantEvalJ
     isTextTruncated: false,
   };
 }
+
+describe("instantEvalRecalledResultOf", () => {
+  it("preserves both the notice and machine-readable evidence but not a charge", () => {
+    const result = instantEvalRecalledResultOf({
+      judge: booleanJudge,
+      verdict: {
+        questionId: "judge",
+        probability: 0.82,
+        textFitting: { originalTokens: 170_000, fittedTokens: 13_500 },
+      },
+    });
+
+    expect(result).toMatchObject({
+      passed: true,
+      score: 1,
+      raw_response: { input_fitted: { original_tokens: 170_000, fitted_tokens: 13_500 } },
+    });
+    expect(result.details).toContain("shortened from about 170000 to about 13500 tokens");
+    expect(result).not.toHaveProperty("cost");
+  });
+
+  it("does not invent fitting evidence for a verdict without recorded sizes", () => {
+    const result = instantEvalRecalledResultOf({
+      judge: booleanJudge,
+      verdict: { questionId: "judge", probability: 0.82 },
+    });
+
+    expect(result).toEqual({
+      status: "processed",
+      passed: true,
+      score: 1,
+      details: "Instant Evals: true, 82% confident",
+    });
+  });
+});
 
 describe("instantEvalJudgeResult", () => {
   describe("given a judgement read from a shortened input", () => {

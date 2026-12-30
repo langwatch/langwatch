@@ -27,7 +27,7 @@ export const EVAL_RESULTS_FILLED_MARKER = "__fill_complete__";
 const COPIED_COLUMNS =
   "TenantId, TraceId, SpanId, QuestionHash, Question, Kind, JudgeModel, InputHash, " +
   "JudgedColumn, KeyVersion, Source, SourceId, Status, Score, Label, Probability, " +
-  "Probabilities, Error, OccurredAt, JudgedAt, UpdatedAt, _retention_days";
+  "Probabilities, Error, OccurredAt, JudgedAt, UpdatedAt, _retention_days, InputOriginalTokens, InputFittedTokens";
 
 /** One partition is read whole and streamed; no aggregation holds it in memory. */
 const COPY_SETTINGS = { max_threads: 4, max_execution_time: 600 } as const;

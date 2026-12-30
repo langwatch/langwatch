@@ -4,7 +4,10 @@
  */
 
 import { evalResultsMatchKeyId } from "../../rules/eval-results-key.rules.ts";
-import { pickLatestEvalResult } from "../../rules/eval-results-recall.rules.ts";
+import {
+  evalResultFittingOf,
+  pickLatestEvalResult,
+} from "../../rules/eval-results-recall.rules.ts";
 import { latestTraceEvalResults } from "../../rules/eval-results-trace.rules.ts";
 import { parseProbabilities } from "../clickhouse/clickhouse.instant-eval-judgments.mapper.ts";
 import type {
@@ -123,6 +126,7 @@ function recalledOf(record: EvalResultRecord): RecalledEvalResult {
     label: record.Label === "" ? null : record.Label,
     probability: record.Probability,
     probabilities: parseProbabilities(record.Probabilities),
+    ...evalResultFittingOf(record.InputOriginalTokens, record.InputFittedTokens),
     judgedAt: record.JudgedAt,
     updatedAt: record.UpdatedAt,
   };

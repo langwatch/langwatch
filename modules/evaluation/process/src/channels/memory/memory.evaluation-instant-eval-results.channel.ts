@@ -1,8 +1,8 @@
 import type {
   InstantEvalMonitorJudgementAnswer,
   InstantEvalMonitorJudgment,
+  InstantEvalMonitorVerdict,
 } from "@langwatch/instant-eval-contract";
-import type { InstantEvalVerdict } from "@langwatch/instant-eval-judge-contract";
 
 import type { EvaluationInstantEvalResults } from "../evaluation-instant-eval-results.channel.ts";
 
@@ -18,7 +18,7 @@ interface MemoryInstantEvalResultsCall {
  */
 export class MemoryEvaluationInstantEvalResultsChannel implements EvaluationInstantEvalResults {
   readonly calls: MemoryInstantEvalResultsCall[] = [];
-  private readonly kept = new Map<string, InstantEvalVerdict>();
+  private readonly kept = new Map<string, InstantEvalMonitorVerdict>();
 
   static create(): MemoryEvaluationInstantEvalResultsChannel {
     return new MemoryEvaluationInstantEvalResultsChannel();
@@ -26,7 +26,9 @@ export class MemoryEvaluationInstantEvalResultsChannel implements EvaluationInst
 
   private constructor() {}
 
-  async findMonitorJudgments(input: InstantEvalMonitorJudgment): Promise<InstantEvalVerdict[]> {
+  async findMonitorJudgments(
+    input: InstantEvalMonitorJudgment,
+  ): Promise<InstantEvalMonitorVerdict[]> {
     this.calls.push({ operation: "find", monitorId: input.monitorId });
     const verdict = this.kept.get(keyOf(input));
     return verdict ? [verdict] : [];
@@ -38,7 +40,12 @@ export class MemoryEvaluationInstantEvalResultsChannel implements EvaluationInst
   }: InstantEvalMonitorJudgment & { judgement: InstantEvalMonitorJudgementAnswer }): Promise<void> {
     this.calls.push({ operation: "keep", monitorId: judgment.monitorId });
     const verdict = judgement.verdicts.find((answer) => answer.questionId === judgment.question.id);
-    if (verdict && !judgement.skippedReason) this.kept.set(keyOf(judgment), verdict);
+    if (verdict && !judgement.skippedReason) {
+      this.kept.set(keyOf(judgment), {
+        ...verdict,
+        ...(judgement.textFitting ? { textFitting: judgement.textFitting } : {}),
+      });
+    }
   }
 }
 
