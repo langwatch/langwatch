@@ -20,7 +20,6 @@ import {
 
 import {
   evaluatorErrorResult,
-  evaluatorTargetNoInputsResult,
   noInputsResolvedResult,
 } from "../eventing/experiment-cell-error-events.process.ts";
 import { buildCellWorkflow } from "../eventing/experiment-cell-workflow.process.ts";
@@ -225,31 +224,6 @@ export class ExperimentCellExecutionService {
     }
   }
 
-  /** The dispatch guard for an evaluator COLUMN with nothing mapped. */
-  private *refuseUnmappedColumn({
-    cell,
-    loadedData,
-  }: {
-    cell: ExecutionCell;
-    loadedData: LoadedCellData;
-  }): Generator<EvaluationV3Event, boolean> {
-    const cellEvaluatorInputs = ExperimentEvaluatorInputService.create({
-      loadedEvaluators: loadedData.evaluators,
-    });
-    if (!cellEvaluatorInputs.evaluatorTargetHasNoResolvedInputs({ cell })) {
-      return false;
-    }
-
-    const name = cellEvaluatorInputs.evaluatorTargetDisplayName({ target: cell.targetConfig });
-    logger.info(
-      { rowIndex: cell.rowIndex, targetId: cell.targetId, name },
-      "Evaluator column not dispatched: every input resolved empty",
-    );
-    yield evaluatorTargetNoInputsResult({ cell, name });
-
-    return true;
-  }
-
   /** The precomputed-output branch: skip target execution and reshape the stored value. */
   private precomputedTargetOutput(cell: ExecutionCell): Record<string, unknown> {
     logger.debug(
@@ -427,8 +401,11 @@ export class ExperimentCellExecutionService {
     yield { type: "cell_started", rowIndex: cell.rowIndex, targetId: cell.targetId };
 
     try {
-      const refused = yield* this.refuseUnmappedColumn({ cell, loadedData });
-      if (refused) {
+      const refusals = ExperimentEvaluatorInputService.create({
+        loadedEvaluators: loadedData.evaluators,
+      }).findUnmappedColumnRefusals({ cell });
+      if (refusals.length > 0) {
+        yield* refusals;
         return;
       }
 

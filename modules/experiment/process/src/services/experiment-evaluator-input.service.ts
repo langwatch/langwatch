@@ -9,12 +9,17 @@ import {
   LEGACY_PAIRWISE_EVALUATOR_TYPE,
   toComparisonConfig,
   type CellEvaluatorConfig,
+  type EvaluationV3Event,
   type ExecutionCell,
   type EvaluatorFieldMapping,
   type TargetConfig,
 } from "@langwatch/experiment-contract";
+import { createLogger } from "@langwatch/observability";
 
+import { evaluatorTargetNoInputsResult } from "../eventing/experiment-cell-error-events.process.ts";
 import type { LoadedEvaluators } from "./experiment-execution-data.service.ts";
+
+const logger = createLogger("langwatch:experiment:run-orchestrator");
 
 export class ExperimentEvaluatorInputService {
   static create({
@@ -69,6 +74,19 @@ export class ExperimentEvaluatorInputService {
       | undefined;
 
     return this.catalogFields(dbConfig?.evaluatorType);
+  }
+
+  /** The dispatch guard for an evaluator COLUMN with nothing mapped: its refusal, if any. */
+  findUnmappedColumnRefusals({ cell }: { cell: ExecutionCell }): EvaluationV3Event[] {
+    if (!this.evaluatorTargetHasNoResolvedInputs({ cell })) return [];
+
+    const name = this.evaluatorTargetDisplayName({ target: cell.targetConfig });
+    logger.info(
+      { rowIndex: cell.rowIndex, targetId: cell.targetId, name },
+      "Evaluator column not dispatched: every input resolved empty",
+    );
+
+    return [evaluatorTargetNoInputsResult({ cell, name })];
   }
 
   /** What the row calls the evaluator column that could not run. */
