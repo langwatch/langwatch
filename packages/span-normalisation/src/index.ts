@@ -50,6 +50,7 @@ export {
 export { StrandsCanonicaliserService } from "./strandsCanonicaliser.ts";
 export { TraceloopCanonicaliserService } from "./traceloopCanonicaliser.ts";
 export { UsageRestatementCanonicaliserService } from "./usageRestatementCanonicaliser.ts";
+export { VoltAgentCanonicaliserService } from "./voltagentCanonicaliser.ts";
 export { capPayloadString, DEFAULT_MAX_ATTRIBUTE_VALUE_BYTES } from "./tracePayloadCap.ts";
 export { VercelCanonicaliserService } from "./spanCanonicalisation.ts";
 export { VertexAdkCanonicaliserService } from "./vertex-adk/vertexAdkCanonicaliser.ts";
