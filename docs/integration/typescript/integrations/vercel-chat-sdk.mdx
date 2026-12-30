@@ -1,0 +1,99 @@
+---
+title: Vercel Chat SDK Integration
+sidebarTitle: Vercel Chat SDK
+description: Trace Vercel Chat SDK bots with LangWatch, from the incoming message to the model call and the reply.
+keywords: vercel chat sdk, chat sdk, chat bot, slack bot, vercel ai sdk, opentelemetry, langwatch, tracing, observability
+---
+
+[Chat SDK](https://chat-sdk.dev) builds chat bots for Slack, Teams, Discord and other platforms. It creates OpenTelemetry spans for webhooks, handlers and replies. Together with the AI SDK's spans, one LangWatch trace shows the message, the model call and the reply.
+
+## Installation
+
+```bash
+npm i langwatch chat @chat-adapter/web @chat-adapter/state-memory ai @ai-sdk/otel @ai-sdk/openai @opentelemetry/api
+```
+
+## Usage
+
+<Info>
+  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
+</Info>
+
+This script sends one message to a bot through the Web adapter, so you can run it without a messaging account:
+
+```typescript bot.ts
+import { openai } from "@ai-sdk/openai";
+import { OpenTelemetry as AITelemetry } from "@ai-sdk/otel";
+import { createMemoryState } from "@chat-adapter/state-memory";
+import { createWebAdapter } from "@chat-adapter/web";
+import { trace } from "@opentelemetry/api";
+import { registerTelemetry, streamText } from "ai";
+import { Chat } from "chat";
+import { OpenTelemetry as ChatTelemetry } from "chat/otel";
+import { setupObservability } from "langwatch/observability/node";
+
+setupObservability({ serviceName: "<project_name>" });
+registerTelemetry(new AITelemetry());
+
+const bot = new Chat({
+  userName: "demo",
+  adapters: {
+    web: createWebAdapter({ userName: "demo", getUser: () => ({ id: "local" }) }),
+  },
+  state: createMemoryState(),
+  telemetry: new ChatTelemetry(),
+});
+
+bot.onDirectMessage(async (thread, message) => {
+  trace.getActiveSpan()?.setAttribute("langwatch.thread.id", thread.id);
+
+  const result = streamText({
+    model: openai("gpt-6-luna"),
+    prompt: message.text,
+    abortSignal: thread.signal,
+  });
+  await thread.post(result.fullStream);
+});
+
+const response = await bot.webhooks.web(
+  new Request("http://localhost/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messages: [{ role: "user", parts: [{ type: "text", text: "Hi" }] }],
+    }),
+  }),
+);
+console.log(await response.text());
+await bot.shutdown();
+```
+
+In your own bot, keep your adapters, state and webhook routes. Add three things:
+
+1. Call `setupObservability` and `registerTelemetry` once, when the server starts.
+2. Pass `telemetry: new ChatTelemetry()` to `new Chat`.
+3. Set `langwatch.thread.id` in the handler, so LangWatch groups the messages of one thread into a conversation.
+
+If your server already runs OpenTelemetry, add LangWatch to that setup instead of calling `setupObservability`: see the [OpenTelemetry guide](/integration/opentelemetry/guide).
+
+## Keep message text out of LangWatch
+
+Chat SDK's spans carry no message text. The AI SDK records prompts and answers by default. To leave them out, pass this to `streamText`:
+
+```typescript
+telemetry: { recordInputs: false, recordOutputs: false },
+```
+
+Token counts and timings are still sent.
+
+## Check it worked
+
+Run the script. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see `chat.onDirectMessage` with the model call and `chat.thread.post` inside.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the script runs in. If the model call is missing, check that `registerTelemetry` runs before the first message.
+
+## Related
+
+- [Vercel AI SDK](/integration/typescript/integrations/vercel-ai-sdk) - Trace AI SDK calls outside a bot
+- [Tracking conversations](/integration/typescript/tutorials/tracking-conversations) - How threads work in LangWatch
+- [Chat SDK telemetry](https://chat-sdk.dev/docs/observability/opentelemetry) - The spans and metrics that Chat SDK records

@@ -572,6 +572,7 @@
               "integration/docker-agent",
               "integration/mcp-use",
               "integration/typescript/integrations/assistant-ui",
+              "integration/typescript/integrations/vercel-chat-sdk",
               "integration/python/integrations/semantic-kernel",
               "integration/java/integrations/spring-ai",
               "integration/java/integrations/quarkus-langchain4j",
