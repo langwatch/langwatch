@@ -24,6 +24,7 @@ export function setup({
   isSaas = false,
   flag = "off",
   projectIds = [projectId],
+  deletedProjectIds = [],
   piiAccess = { kind: "available" },
   decisionModels = [],
   column = { kind: "langwatch" },
@@ -35,6 +36,7 @@ export function setup({
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
   projectIds?: string[];
+  deletedProjectIds?: string[];
   /** Whether a project may run the PII model, or a read that fails. */
   piiAccess?: PiiEvaluationAccess | Error;
   /** The decision models a project can pick, the hosted ones first. */
@@ -91,7 +93,11 @@ export function setup({
         throw new EvaluatorConfigError(`Provider ${model.split("/")[0]} is not enabled`);
       },
     }),
-    projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),
+    projects: createApiFixture<ProjectApi>({
+      listIdsByOrganization: async () => [...projectIds, ...deletedProjectIds],
+      findLiveNonGovernanceIdsByOrganization: async ({ includeArchived = false }) =>
+        includeArchived ? [...projectIds, ...deletedProjectIds] : projectIds,
+    }),
     flags: createApiFixture<FeatureFlagApi>({
       resolveEnabledState: async (_flag, target) =>
         typeof flag === "function" ? flag(target.kind === "project" ? target.projectId : "") : flag,

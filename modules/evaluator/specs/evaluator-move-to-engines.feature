@@ -174,6 +174,13 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And with the flag unreadable it is held as pending, retried on its own, the report naming it "editor_flag_unreadable"
 
   @unit
+  Scenario: The engine move skips a deleted project
+    Given an organization with a live project and a deleted one
+    When the step runs for the organization
+    Then the live project's evaluators are moved and the deleted project is not read
+    And the organization is finalized
+
+  @unit
   Scenario: Self-hosted moves every project whatever the flag says
     Given a self-hosted install with release_online_evaluations_editor off
     When the step runs for an organization

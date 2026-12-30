@@ -34,7 +34,8 @@ type Deps = Readonly<{
     EvaluatorRepository,
     "findAll" | "findById" | "findVersion" | "findLabels" | "appendEngineMove"
   >;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  /** Live projects only: a deleted one has no scope left to read a flag or an evaluator in. */
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
@@ -130,7 +131,9 @@ export class EvaluatorEngineMoveService {
     tenantId: string;
     signal?: AbortSignal;
   }): Promise<EngineMoveTenantOutcome> {
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const report: EngineMoveTenantReport = { items: [], held: [] };
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {

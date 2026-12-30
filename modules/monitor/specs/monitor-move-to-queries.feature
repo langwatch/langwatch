@@ -115,6 +115,14 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the report lists the project as held with "editor_flag_unreadable"
     And the step keeps the organization pending, so the next pass asks again
 
+  # A deleted project has no scope left, so reading its flag or evaluators fails the whole step.
+  @unit
+  Scenario: The move skips a deleted project
+    Given an organization with a live project and a deleted one
+    When the move runs for the organization
+    Then only the live project is read and reported
+    And the step that moves retired evaluators skips the deleted project too
+
   @unit
   Scenario: Self-hosted moves whatever the editor flag says
     Given a self-hosted install with release_online_evaluations_editor off
