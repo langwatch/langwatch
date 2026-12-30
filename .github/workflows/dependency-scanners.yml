@@ -31,7 +31,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependency-scanners-${{ github.ref }}
+  # The event is in the group: a push runs no pip-audit, so it must not cancel
+  # the weekly run, which does.
+  group: dependency-scanners-${{ github.event_name }}-${{ github.ref }}
   # A newer commit supersedes an older run, on main too: the newest verdict
   # covers the commits before it.
   cancel-in-progress: true

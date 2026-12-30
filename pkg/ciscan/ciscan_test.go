@@ -95,6 +95,22 @@ func TestLoadAllToleratesWorkflowShorthand(t *testing.T) {
 	}
 }
 
+func TestOnNamesItsEventsInEveryForm(t *testing.T) {
+	for on, want := range map[string][]string{
+		"on: push\n":             {"push"},
+		"on: [push, schedule]\n": {"push", "schedule"},
+		"on:\n  push:\n  schedule:\n    - cron: x\n": {"push", "schedule"},
+	} {
+		root := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(root, "wf.yml"), []byte(on), 0o600))
+
+		workflow, err := ciscan.Load(root, "wf.yml")
+
+		require.NoError(t, err)
+		assert.Equal(t, want, workflow.On.Events, on)
+	}
+}
+
 func TestConcurrencyCancelsInProgress(t *testing.T) {
 	cases := []struct {
 		name  string

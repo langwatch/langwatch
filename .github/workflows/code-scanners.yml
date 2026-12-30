@@ -19,7 +19,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: code-scanners-${{ github.ref }}
+  # The event is in the group: a push scans no migrations, so it must not cancel
+  # the weekly run, which does.
+  group: code-scanners-${{ github.event_name }}-${{ github.ref }}
   # A newer commit supersedes an older run, on main too: the newest verdict
   # covers the commits before it. Image and release builds keep their own rule.
   cancel-in-progress: true
