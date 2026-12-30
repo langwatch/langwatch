@@ -166,6 +166,13 @@ Feature: Azure OpenAI behind an own address
       Then the caller gets the JSON without the mark after one call, and its tokens are counted
 
     @unit
+    Scenario: A chat answer to a Responses call is never passed on as it is
+      Given an address that serves only the deployment route
+      When it answers a Responses call with a chat completion the gateway cannot read at once
+      Then the caller gets a Responses object when only a byte order mark was in the way
+      And the caller gets an error when the answer cannot be read at all
+
+    @unit
     Scenario: Messages calls keep a route of their own
       Given an address that serves /openai/v1/responses and the deployment route
       When /v1/messages calls and chat completions follow each other

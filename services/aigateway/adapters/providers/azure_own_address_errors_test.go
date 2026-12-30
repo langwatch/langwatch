@@ -9,6 +9,7 @@ import (
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -103,4 +104,26 @@ func TestAzureOwnAddress_ByteOrderMark(t *testing.T) {
 		assert.Positive(t, resp.Usage.TotalTokens, "the call is counted")
 		assert.Len(t, paths(), 1)
 	}
+}
+
+// @scenario "A chat answer to a Responses call is never passed on as it is"
+func TestAzureOwnAddress_ResponsesNeverAnswersInChat(t *testing.T) {
+	dispatch := func(answer string) (*domain.Response, error) {
+		address, _ := answeringAddress(t, map[string]ownAnswer{
+			"/deployments/": {status: 200, contentType: "application/json", body: answer}, "/openai/v1/": refusal(404, "404", ""),
+		})
+		req := azureLunaRequest(domain.RequestTypeResponses, `{"model":"gpt-6-luna","input":"Is the sky blue?"}`)
+		return azureRouter(t).Dispatch(context.Background(), req, ownAddressCred(address, nil))
+	}
+
+	resp, err := dispatch(byteOrderMark + azureLunaChatAnswer)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "response", gjson.GetBytes(resp.Body, "object").String())
+	assert.Equal(t, "yes", gjson.GetBytes(resp.Body, "output.0.content.0.text").String())
+	assert.Equal(t, 13, resp.Usage.TotalTokens, "the call is counted")
+
+	resp, err = dispatch(`{"object":"chat.completion","choices":"yes"}`)
+	require.Error(t, err)
+	assert.Nil(t, resp)
 }
