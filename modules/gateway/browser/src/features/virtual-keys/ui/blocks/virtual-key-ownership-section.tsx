@@ -184,7 +184,7 @@ export function VirtualKeyOwnershipSection({
         <SmallLabel>Ownership</SmallLabel>
         <FieldInfoTooltip
           description="Who can see and manage this key, and where its traces and costs land. Project keys belong to one project; personal keys live in your own workspace; team and organization keys are shared with everyone in that team or organization."
-          docHref="/ai-gateway/virtual-keys#creating-a-vk"
+          docHref="/ai-gateway/virtual-keys#ownership-and-scopes"
           testId="vk-ownership-info"
         />
       </HStack>
@@ -312,7 +312,7 @@ export function VirtualKeyOwnershipReadOnly({
         <SmallLabel>Ownership</SmallLabel>
         <FieldInfoTooltip
           description="Scopes control who can see and manage this key. The trace destination is stored on the key, so changing scopes never moves where traces and costs land. Move either through the management API, or revoke this key and create a new one."
-          docHref="/ai-gateway/virtual-keys#creating-a-vk"
+          docHref="/ai-gateway/virtual-keys#ownership-and-scopes"
           testId="vk-ownership-info"
         />
       </HStack>
