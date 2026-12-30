@@ -1533,6 +1533,9 @@ jobs:
           # Each suite gets two vitest workers (patches/vitest@5.0.5.patch), so one
           # at a time left half the cores idle. A heavy suite still runs alone.
           PACKAGE_SUITES_CONCURRENCY: "2"
+          # One Nx call per suite: without its daemon, off by default in CI, each one loads the
+          # plugins and the project graph again, about 11s of CPU before the suite starts.
+          NX_DAEMON: "true"
           # Shard 1 runs the repo-scanning and manifest steps after its suites: about
           # 30s on run 51513550299, so it gets that much less.
           PACKAGE_SUITES_FIRST_SHARD_SECONDS: "30"
@@ -1545,6 +1548,8 @@ jobs:
           TEST_READS_OUT: ${{ runner.temp }}/test-reads
         run: |
           export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require $GITHUB_WORKSPACE/dev/nx/test-reads-hook.cjs"
+          # The restored results bring another runner's daemon state.
+          rm -rf "${NX_WORKSPACE_DATA_DIRECTORY:?}/d"
           go run ./cmd/packagesuites
 
       # The suites that walk the whole tree, uncached and on every change (ADR-150).

@@ -312,6 +312,15 @@ Feature: A package's integration suite runs in CI when it declares one
       When the package suites job runs it
       Then it runs through Nx, so an unchanged suite replays its recorded pass
 
+    # One Nx call per suite. Without the daemon each call starts a process per plugin
+    # and reads the whole project graph again before its suite can start.
+    @unit
+    Scenario: The suites of a shard share one Nx daemon
+      Given the package suites job, where CI turns the Nx daemon off by default
+      When its environment is read
+      Then it turns the daemon on for the suites
+      And it drops the daemon state another runner's results brought along
+
     @unit
     Scenario: An integration or browser suite runs uncached
       Given a package's integration or browser script
