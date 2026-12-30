@@ -31,6 +31,19 @@ Feature: A pull request runs the package suites its change can reach, on the sha
       When the reach is computed
       Then that package is reached and its dependants are not
 
+    # The live suites of the api and the worker upgrade the test database by starting apps/tasks.
+    @unit
+    Scenario: A change to the upgrade program reaches every suite that starts it
+      Given the packages whose tests start the program in apps/tasks
+      When a file of that program changes
+      Then each of them is reached, the api and the worker among them
+
+    @unit
+    Scenario: A change to an API reference page reaches the api's suites
+      Given the api's integration suite reads the API reference pages and docs/docs.json
+      When one of them changes
+      Then the api is reached
+
     @unit
     Scenario: Exported test support reaches the dependants that import it
       Given a package whose manifest exports a file under __tests__

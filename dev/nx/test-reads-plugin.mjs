@@ -87,7 +87,23 @@ export const reads = {
     "modules/staff-access/process/src/features/traces/rules/trace-vocabulary.generated.json",
     "services/{aigateway,nlpgo,langyagent}/**/*.go",
     "pkg/{httpmiddleware,lifecycle,otelsetup}/**/*.go",
+    // Its live suites run the upgrade in apps/tasks, and one holds the API reference pages.
+    "apps/tasks/{package.json,prisma.config.ts}",
+    "apps/tasks/src/**/*",
+    "docs/docs.json",
+    "docs/api-reference/**/*",
+    // Every way a process is started, and what each install exposes.
+    "apps/server/src/services/{langwatch,runtime}.ts",
+    "charts/langwatch/templates/_helpers.tpl",
+    "charts/langwatch/templates/app/*.yaml",
+    "dev/compose.dev*.yml",
+    "dev/scripts/dev-stack.sh",
+    "dev/tests/agentic-e2e/compose.yml",
+    "infra/compose.yml",
+    "infra/docker/Dockerfile",
+    "infra/docker/start.sh",
   ],
+  "@langwatch/worker": ["apps/tasks/{package.json,prisma.config.ts}", "apps/tasks/src/**/*"],
   "@langwatch/staff-access-process": [
     "packages/{eventing,group-queue,upgrade}/src/**/*.ts",
     "modules/evaluation/process/src/features/**/*.ts",
@@ -194,6 +210,7 @@ export const reads = {
     // The installed-list test looks for every browser half, installed or not.
     "modules/*/browser/package.json",
     "enterprise/modules/*/browser/package.json",
+    "feature-map.json",
   ],
   "@langwatch/analytics-browser": [
     "apps/ui/public/images/dashboards/templates/**/*",
