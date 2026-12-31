@@ -67983,10 +67983,10 @@ type PostApiMonitorsBacktestJSONBody struct {
 	// Level What one result is about: trace, conversation or batch. Default: trace.
 	Level *PostApiMonitorsBacktestJSONBodyLevel `json:"level,omitempty"`
 
-	// Limit How many past traces to judge, newest first, 1 to 50.
+	// Limit How many past traces to judge, newest first, 1 to 50. Not read with traceIds, which are all judged.
 	Limit *int `json:"limit,omitempty"`
 
-	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
+	// LimitUsd The spending limit of this request, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end above the limit. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
 	LimitUsd *float32 `json:"limitUsd,omitempty"`
 
 	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
@@ -68103,7 +68103,7 @@ type PostApiMonitorsBacktestDatasetJSONBody struct {
 	// Limit How many rows to judge, from the first, 1 to 50.
 	Limit *int `json:"limit,omitempty"`
 
-	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
+	// LimitUsd The spending limit of this request, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end above the limit. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
 	LimitUsd *float32 `json:"limitUsd,omitempty"`
 
 	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
@@ -68733,10 +68733,10 @@ type PostApiMonitorsTestJSONBody struct {
 	// Level What one result is about: trace, conversation or batch. Default: trace.
 	Level *PostApiMonitorsTestJSONBodyLevel `json:"level,omitempty"`
 
-	// Limit How many traces to judge, newest first, 1 to 50.
+	// Limit How many traces to judge, newest first, 1 to 50. Not read with traceIds, which are all judged. A topic evaluation groups up to 100 texts, whatever the limit.
 	Limit *int `json:"limit,omitempty"`
 
-	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
+	// LimitUsd The spending limit of this request, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end above the limit. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
 	LimitUsd *float32 `json:"limitUsd,omitempty"`
 
 	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.

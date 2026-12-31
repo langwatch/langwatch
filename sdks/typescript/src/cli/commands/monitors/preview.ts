@@ -16,10 +16,39 @@ import {
 import { hiddenTextLines, valueLine } from "./testLines";
 import { refuseWithoutSubject, runMonitorTest } from "./testRun";
 
+/** The most traces one preview lists. */
+const PREVIEW_MAX = 50;
+
+/** The matches the conditions were checked on, when none met them and older ones were not read. */
+const checkedInVain = ({ traces, hasMore, checkedMatches }: MonitorPreview): number | undefined =>
+  traces.length === 0 && hasMore ? checkedMatches : undefined;
+
+const emptyLines = (preview: MonitorPreview): string[] => {
+  const checked = checkedInVain(preview);
+  if (checked === undefined) return ["The query matched no trace in this window."];
+  return [
+    `None of the newest ${checked} traces the query matches met the conditions.`,
+    "Older ones were not checked. Put the condition in the query, or change --only-when.",
+  ];
+};
+
+const moreLines = ({ traces, hasMore, checkedMatches }: MonitorPreview): string[] => {
+  const checked =
+    checkedMatches === undefined || traces.length === 0
+      ? []
+      : [`The conditions were checked on the newest ${checkedMatches} matches.`];
+  if (!hasMore || traces.length === 0) return checked;
+  return traces.length < PREVIEW_MAX
+    ? ["More traces match. Raise --limit to list them.", ...checked]
+    : [
+        `More traces match, and a preview lists ${PREVIEW_MAX} at most. Narrow the query or --days.`,
+        ...checked,
+      ];
+};
+
 const printPreview = (preview: MonitorPreview): void => {
-  if (preview.traces.length === 0) {
-    console.log(chalk.gray("  The query matched no trace in this window."));
-  }
+  const print = (line: string) => console.log(chalk.gray(`  ${line}`));
+  if (preview.traces.length === 0) emptyLines(preview).forEach(print);
   for (const { traceId, conversationId, variables } of preview.traces) {
     const conversation = conversationId
       ? chalk.gray(` (conversation ${sanitizeTerminalText(conversationId)})`)
@@ -29,14 +58,9 @@ const printPreview = (preview: MonitorPreview): void => {
       console.log(`    ${chalk.gray(`${sanitizeTerminalText(name)}:`)} ${valueLine(value)}`);
     }
   }
-  if (preview.hasMore) console.log(chalk.gray("  More traces match. Raise --limit to list them."));
+  moreLines(preview).forEach(print);
   if (preview.cutToDays !== null) {
-    console.log(chalk.gray(`  The project keeps traces for ${preview.cutToDays} days.`));
-  }
-  if (preview.checkedMatches !== undefined) {
-    console.log(
-      chalk.gray(`  The conditions were checked on the newest ${preview.checkedMatches} matches.`),
-    );
+    print(`The project keeps traces for ${preview.cutToDays} days.`);
   }
   for (const line of hiddenTextLines({ ...preview, judged: false })) console.log(line);
 };
@@ -72,8 +96,11 @@ export const previewMonitorCommand = async (
     ...(flags.limit === undefined ? [] : [`--limit ${flags.limit}`]),
     "--limit-usd <usd>",
   ].join(" ");
+  const canWiden = checkedInVain(answer) === undefined;
   const next =
-    answer.traces.length === 0 ? [nextWithoutMatches({ monitorId: monitor?.id, flags })] : [test];
+    answer.traces.length === 0
+      ? [nextWithoutMatches({ monitorId: monitor?.id, flags, canWiden })]
+      : [test];
   return {
     data: {
       ...(monitor ? { monitor: { id: monitor.id, name: monitor.name } } : {}),

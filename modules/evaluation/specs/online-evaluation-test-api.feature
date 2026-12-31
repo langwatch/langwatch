@@ -43,9 +43,9 @@ Feature: Preview, test and backtest an online evaluation over the API
 
   Rule: A test runs the judge under a spending limit
 
-    Judge calls are paid. Over a key an evaluator that can cost money needs limitUsd, the most the
-    request may spend, and the answer says what it cost. A call counts from its start at the
-    highest price seen, or the estimated one. Some costs cannot be read, and then the number of
+    Judge calls are paid. Over a key an evaluator that can cost money needs limitUsd, the
+    spending limit of the request, and the answer says what it cost. A call counts from its start
+    at the highest price seen, or the estimated one, so the total can end above the limit. Some costs cannot be read, and then the number of
     rows is the only cap: those of a workflow, of custom code, of the organization's own decision
     model and of a model with no known price.
 
@@ -66,6 +66,12 @@ Feature: Preview, test and backtest an online evaluation over the API
     Scenario: A key tests a saved evaluator at a version
       When a key sends a query with an evaluator id and a version
       Then the traces are judged with that version of the evaluator
+
+    @integration
+    Scenario: A test runs the evaluator it names, not another on the same workflow
+      Given two saved evaluators that share a workflow, each with its own workflow version
+      When a key tests or backtests an evaluation that uses one of them
+      Then that evaluator's own workflow version runs, as in its online runs
 
     @integration
     Scenario: A test that can cost money is refused without a limit

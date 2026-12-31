@@ -5138,7 +5138,7 @@ function registerMonitorResultCommands(monitorCmd: Command): void {
 }
 
 const MONITOR_LIMIT_USD_HELP =
-  "The most this run may spend, in USD. Needed when the evaluator can cost money. It cannot stop calls that answer no cost, such as a workflow's, custom code's, your own decision model's or a model's with no known price: there only --limit caps the run";
+  "The spending limit of this run, in USD. Needed when the evaluator can cost money. A call can cost more than its estimate, so the total can end above it. It cannot stop calls that answer no cost, such as a workflow's, custom code's, your own decision model's or a model's with no known price: there only the number of rows caps the run";
 
 /** The flags that name what is tested in place of, or beside, a saved online evaluation. */
 function withMonitorSubjectOptions(command: Command): Command {
@@ -5163,7 +5163,10 @@ function withMonitorJudgingOptions(command: Command, rows: { max: string }): Com
   return withMonitorSubjectOptions(command)
     .option("--limit-usd <usd>", MONITOR_LIMIT_USD_HELP)
     .option("--limit <count>", `How many to judge, ${rows.max}`)
-    .option("--trace-ids <ids>", "Judge these traces of the preview, separated by commas")
+    .option(
+      "--trace-ids <ids>",
+      "Judge all of these traces of the preview, whatever --limit says, separated by commas",
+    )
     .option("--conversation-ids <ids>", "At level conversation, the conversations of --trace-ids")
     .option("-f, --format <format>", "Output format: table (default) or json", "table");
 }

@@ -20,10 +20,11 @@ const totalLabel = ({
   totalCostUsd,
   judgeCalls,
   unknownCostCalls,
+  hasLateCosts,
 }: MonitorTestSpending): string => {
   const of = `${calls(judgeCalls)}${limitUsd === null ? "" : `, limit ${usdLabel(limitUsd)}`}`;
   if (totalCostUsd === null) return `unknown (${of})`;
-  if (unknownCostCalls > 0) return `at least ${usdLabel(totalCostUsd)} (${of})`;
+  if (unknownCostCalls > 0 || hasLateCosts) return `at least ${usdLabel(totalCostUsd)} (${of})`;
   return `${usdLabel(totalCostUsd)} (${of})`;
 };
 
@@ -36,7 +37,7 @@ export const spendingLines = (spending: MonitorTestSpending): string[] => {
     ...(unknownCostCalls > 0
       ? [
           warn(
-            `${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown. --limit-usd cannot stop such calls: only --limit, the number of rows, caps them.`,
+            `${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown. --limit-usd cannot stop such calls: only the number of rows caps them, which is --limit, or the ids in --trace-ids.`,
           ),
         ]
       : []),

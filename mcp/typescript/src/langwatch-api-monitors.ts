@@ -249,6 +249,8 @@ export interface MonitorPreview {
   traces: { traceId: string; conversationId?: string; variables: Record<string, unknown> }[];
   hasMore: boolean;
   cutToDays: number | null;
+  /** How many matches the conditions were checked on, when not on all of them. */
+  checkedMatches?: number;
   contentHidden?: true;
 }
 

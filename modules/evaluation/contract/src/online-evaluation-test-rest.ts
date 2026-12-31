@@ -1,6 +1,6 @@
 /**
  * What the REST routes that preview, test and backtest an online evaluation take and answer: a
- * saved evaluation by id, or a query with an evaluator, and the most a paid run may spend.
+ * saved evaluation by id, or a query with an evaluator, and the spending limit of a paid run.
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
  */
 import type { Named } from "@langwatch/module";
@@ -126,7 +126,7 @@ const limitUsd = z
   .max(TEST_LIMIT_MAX_USD)
   .optional()
   .describe(
-    "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.",
+    "The spending limit of this request, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end above the limit. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.",
   );
 
 const windowField = onlineEvaluationTestInputSchema.shape.window.describe(
@@ -178,7 +178,9 @@ const onlineEvaluationRestTestInputSchemaDefinition = z
       .min(1)
       .max(ONLINE_EVALUATION_TEST_MAX_TRACES)
       .default(5)
-      .describe("How many traces to judge, newest first, 1 to 50."),
+      .describe(
+        "How many traces to judge, newest first, 1 to 50. Not read with traceIds, which are all judged. A topic evaluation groups up to 100 texts, whatever the limit.",
+      ),
     window: windowField,
   })
   .strict()
@@ -203,7 +205,9 @@ const onlineEvaluationRestBacktestInputSchemaDefinition = z
       .min(1)
       .max(ONLINE_EVALUATION_TEST_MAX_TRACES)
       .default(20)
-      .describe("How many past traces to judge, newest first, 1 to 50."),
+      .describe(
+        "How many past traces to judge, newest first, 1 to 50. Not read with traceIds, which are all judged.",
+      ),
     window: onlineEvaluationTestInputSchema.shape.window.describe(
       "The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days.",
     ),

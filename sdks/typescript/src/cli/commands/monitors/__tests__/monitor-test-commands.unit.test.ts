@@ -65,11 +65,14 @@ type Body = Record<string, unknown>;
 type Result = { data: Body; table: () => void };
 
 let sent: { path: string; body: Body }[];
+/** Every request, reads included. */
+let requested: string[];
 
 const platform = (routes: Record<string, unknown>) => {
   const answers: Record<string, unknown> = { "/api/v1/monitors/monitor_1": MONITOR, ...routes };
   global.fetch = (async (input: string | URL, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
+    requested.push(`${init?.method ?? "GET"} ${path}`);
     if (init?.method === "POST") sent.push({ path, body: JSON.parse(init.body as string) as Body });
     const body = answers[path];
     return new Response(JSON.stringify(body ?? { code: "not_found" }), {
@@ -101,6 +104,7 @@ const refusalOf = async (run: () => Promise<unknown>): Promise<string> => {
 
 beforeEach(() => {
   sent = [];
+  requested = [];
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.spyOn(process, "exit").mockImplementation(() => {
@@ -136,6 +140,43 @@ describe("previewMonitorCommand()", () => {
     expect((result as Result).data.next).toEqual([
       "langwatch monitor test monitor_1 --limit-usd <usd>",
     ]);
+  });
+
+  /** @scenario A preview that lists its most traces says how to see others */
+  it("asks for a narrower query once --limit cannot be raised", async () => {
+    platform({
+      "/api/v1/monitors/preview": {
+        window: WINDOW,
+        cutToDays: null,
+        traces: Array.from({ length: 50 }, (_, index) => ({ ...trace, traceId: `trace_${index}` })),
+        hasMore: true,
+      },
+    });
+
+    const text = printed(await previewMonitorCommand("monitor_1", { limit: "50" }));
+
+    expect(text).toContain("a preview lists 50 at most. Narrow the query or --days");
+    expect(text).not.toContain("Raise --limit");
+  });
+
+  /** @scenario A preview whose conditions left out every match it checked says so */
+  it("does not say that the query matched nothing", async () => {
+    platform({
+      "/api/v1/monitors/preview": {
+        window: WINDOW,
+        cutToDays: null,
+        traces: [],
+        hasMore: true,
+        checkedMatches: 200,
+      },
+    });
+
+    const result = await previewMonitorCommand("monitor_1", { onlyWhen: VIP });
+    const text = printed(result);
+
+    expect(text).toContain("None of the newest 200 traces the query matches met the conditions");
+    expect(text).not.toContain("matched no trace");
+    expect((result as Result).data.next).toEqual(["langwatch monitor get monitor_1"]);
   });
 
   /** @scenario Preview a query that is not saved */
@@ -424,6 +465,15 @@ describe("testMonitorCommand()", () => {
     expect(text).toContain("--limit-usd cannot stop such calls");
   });
 
+  /** @scenario A test whose last call was still running shows a lower bound */
+  it("says at least while a call's cost is still to come", async () => {
+    platform({ "/api/v1/monitors/test": testAnswer({ hasLateCosts: true }) });
+
+    const text = printed(await testMonitorCommand("monitor_1", { limitUsd: "0.5" }));
+
+    expect(text).toContain("Cost: at least 0.0008 USD (2 judge calls, limit 0.5 USD)");
+  });
+
   /** @scenario A test that stopped at its limit says what was not judged */
   it("names the rows left out and the call still running", async () => {
     platform({
@@ -459,7 +509,7 @@ describe("testMonitorCommand()", () => {
     platform({});
 
     await expect(refusalOf(() => testMonitorCommand(reference, flags))).resolves.toContain(message);
-    expect(sent).toEqual([]);
+    expect(requested).toEqual([]);
   });
 });
 
@@ -542,6 +592,6 @@ describe("backtestMonitorCommand()", () => {
     await expect(refusalOf(() => backtestMonitorCommand("monitor_1", flags))).resolves.toContain(
       message,
     );
-    expect(sent).toEqual([]);
+    expect(requested).toEqual([]);
   });
 });

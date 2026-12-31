@@ -334,6 +334,19 @@ Feature: Online Evaluation Monitor CLI Commands
     And the next command tests it, leaving the spending limit for me to choose
 
   @unit
+  Scenario: A preview that lists its most traces says how to see others
+    Given an online evaluation that picks more than 50 traces
+    When I run "langwatch monitor preview <id> --limit 50"
+    Then I am told to narrow the query or the period, not to raise the limit
+
+  @unit
+  Scenario: A preview whose conditions left out every match it checked says so
+    Given conditions that none of the newest 200 matches meets, and older matches
+    When I preview the online evaluation
+    Then I see how many matches were checked, and not that the query matched nothing
+    And the next command does not widen the period
+
+  @unit
   Scenario: Preview a query that is not saved
     When I run "langwatch monitor preview --query <sql> --evaluator-id <id> --days 3"
     Then the traces that query picks are shown
@@ -357,6 +370,12 @@ Feature: Online Evaluation Monitor CLI Commands
     Given a workflow evaluator that answers no cost
     When I run "langwatch monitor test <id> --limit-usd 0.5"
     Then I see that the cost is unknown and that the limit cannot stop such calls
+
+  @unit
+  Scenario: A test whose last call was still running shows a lower bound
+    Given a test whose request ended before one call answered
+    When I read what it cost
+    Then the total is shown as "at least", because that call's cost is recorded later
 
   @unit
   Scenario: A test that stopped at its limit says what was not judged

@@ -84,13 +84,14 @@ export function judgeTestDraftOf({
   evaluatorId,
 }: Readonly<{ write: JudgeWrite; evaluatorId?: string | undefined }>) {
   const read = write.type === "code" ? readCodeOf(write.config) : undefined;
-  const isSavedJudge = evaluatorId !== undefined && isLlmJudgeEvaluator(write.evaluatorType);
+  const isRead =
+    write.evaluatorType.startsWith("custom/") || isLlmJudgeEvaluator(write.evaluatorType);
   return {
     evaluatorType: write.evaluatorType,
     settings: write.settings,
     engine: write.engine,
     ...(read?.success ? { code: read.data } : {}),
-    ...(isSavedJudge ? { evaluatorId } : {}),
+    ...(evaluatorId !== undefined && isRead ? { evaluatorId } : {}),
   } satisfies EvaluatorTestInput["draft"];
 }
 

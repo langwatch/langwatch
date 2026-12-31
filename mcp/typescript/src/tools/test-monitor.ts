@@ -48,21 +48,22 @@ function usdText(amount: number): string {
 }
 
 function spendingLines(spending: MonitorTestSpending): string[] {
-  const { limitUsd, totalCostUsd, judgeCalls, unknownCostCalls } = spending;
+  const { limitUsd, totalCostUsd, judgeCalls, unknownCostCalls, hasLateCosts } = spending;
   const limit = limitUsd === null ? "" : `, limit ${usdText(limitUsd)}`;
   const known = totalCostUsd === null ? "unknown" : usdText(totalCostUsd);
-  const total = totalCostUsd !== null && unknownCostCalls > 0 ? `at least ${known}` : known;
+  const isPartial = unknownCostCalls > 0 || hasLateCosts;
+  const total = totalCostUsd !== null && isPartial ? `at least ${known}` : known;
   return [
     `- Cost: ${total} (${judgeCalls} judge calls${limit})`,
     ...(unknownCostCalls > 0
       ? [
-          `- ${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown, not zero. limitUsd cannot stop such calls: only limit, the number of rows, caps them.`,
+          `- ${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown, not zero. limitUsd cannot stop such calls: only the number of rows caps them, which is limit, or the ids in traceIds.`,
         ]
       : []),
     ...(spending.stoppedAtLimit
       ? ["- Stopped at limitUsd: the rows marked skipped were not judged."]
       : []),
-    ...(spending.hasLateCosts
+    ...(hasLateCosts
       ? ["- A call was still running when the request ended. Its cost is recorded later."]
       : []),
   ];
@@ -88,13 +89,22 @@ const noRowsText = (spending: MonitorTestSpending): string =>
     ? NO_MATCH
     : ["No row to show for the traces asked for.", ...spendingLines(spending)].join("\n");
 
+/** Matches exist, but the conditions left out every one that was checked. */
+const noneMetTheConditions = (checkedMatches: number): string =>
+  `None of the newest ${checkedMatches} traces the query matches met the conditions. Older ones were not checked. Put the condition in the query, or change the preconditions.`;
+
 /** Handles platform_preview_monitor: the newest traces a query picks. Runs no judge. */
 export async function handlePreviewMonitor(
   params: PreviewMonitorParams,
 ): Promise<MonitorToolResult> {
   if (sendsUnreadConditions(params)) return monitorToolError(CONDITIONS_AT_BATCH);
-  const { traces, hasMore, cutToDays, contentHidden } = await previewMonitor(bodyOf(params));
-  if (traces.length === 0) return monitorToolText(NO_MATCH);
+  const { traces, hasMore, cutToDays, checkedMatches, contentHidden } = await previewMonitor(
+    bodyOf(params),
+  );
+  if (traces.length === 0) {
+    const isCut = hasMore && checkedMatches !== undefined;
+    return monitorToolText(isCut ? noneMetTheConditions(checkedMatches) : NO_MATCH);
+  }
   const lines = traces.flatMap(({ traceId, conversationId, variables }) => [
     `- trace ${traceId}${conversationId ? `, conversation ${conversationId}` : ""}`,
     ...Object.entries(variables).map(([name, value]) => `  ${name}: ${valueText(value)}`),

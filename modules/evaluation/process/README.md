@@ -715,7 +715,7 @@ Answers at `/api/monitors/preview`, `/api/v1/monitors/preview`; also, undocument
 
 ```typescript
 type Body = z.infer<typeof onlineEvaluationRestPreviewInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:165
-type Response = z.infer<typeof onlineEvaluationRestPreviewSchema>; // ../contract/src/online-evaluation-test-rest.ts:304
+type Response = z.infer<typeof onlineEvaluationRestPreviewSchema>; // ../contract/src/online-evaluation-test-rest.ts:308
 ```
 
 #### `POST /test` · `postApiMonitorsTest`
@@ -727,8 +727,8 @@ Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/
 Answers at `/api/monitors/test`, `/api/v1/monitors/test`; also, undocumented, `/api/monitors/2026-08-07/test`, `/api/v1/monitors/2026-08-07/test`, `/api/monitors/latest/test`, `/api/v1/monitors/latest/test`.
 
 ```typescript
-type Body = z.infer<typeof onlineEvaluationRestTestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:192
-type Response = z.infer<typeof onlineEvaluationRestTestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:315
+type Body = z.infer<typeof onlineEvaluationRestTestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:194
+type Response = z.infer<typeof onlineEvaluationRestTestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:319
 ```
 
 #### `POST /backtest` · `postApiMonitorsBacktest`
@@ -740,8 +740,8 @@ Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/
 Answers at `/api/monitors/backtest`, `/api/v1/monitors/backtest`; also, undocumented, `/api/monitors/2026-08-07/backtest`, `/api/v1/monitors/2026-08-07/backtest`, `/api/monitors/latest/backtest`, `/api/v1/monitors/latest/backtest`.
 
 ```typescript
-type Body = z.infer<typeof onlineEvaluationRestBacktestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:219
-type Response = z.infer<typeof onlineEvaluationRestBacktestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:326
+type Body = z.infer<typeof onlineEvaluationRestBacktestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:223
+type Response = z.infer<typeof onlineEvaluationRestBacktestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:330
 ```
 
 #### `POST /backtest/dataset` · `postApiMonitorsBacktestDataset`
@@ -753,8 +753,8 @@ Permission `evaluations:manage and datasets:view and cost:view`. Declared at `sr
 Answers at `/api/monitors/backtest/dataset`, `/api/v1/monitors/backtest/dataset`; also, undocumented, `/api/monitors/2026-08-07/backtest/dataset`, `/api/v1/monitors/2026-08-07/backtest/dataset`, `/api/monitors/latest/backtest/dataset`, `/api/v1/monitors/latest/backtest/dataset`.
 
 ```typescript
-type Body = z.infer<typeof onlineEvaluationRestDatasetBacktestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:256
-type Response = z.infer<typeof onlineEvaluationRestDatasetBacktestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:339
+type Body = z.infer<typeof onlineEvaluationRestDatasetBacktestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:260
+type Response = z.infer<typeof onlineEvaluationRestDatasetBacktestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:343
 ```
 
 ## tRPC transport
@@ -1188,8 +1188,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:455`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:456`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:486`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:487`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:48` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:49` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:50` |

@@ -97,6 +97,9 @@ export const monitorPreviewFields = {
 /** The fields of a run that judges, on top of a preview's. */
 export const monitorTestFields = {
   ...monitorPreviewFields,
+  limit: monitorPreviewFields.limit.describe(
+    "How many of the newest to judge (default: 5, a backtest 20). traceIds are all judged, and a topic test groups up to 100 texts, whatever limit says",
+  ),
   evaluatorId: z
     .string()
     .optional()
@@ -116,7 +119,7 @@ export const monitorTestFields = {
     .max(1000)
     .optional()
     .describe(
-      "The most this call may spend, in USD. Needed when the evaluator can cost money. Ask the user for the amount. It cannot stop calls that answer no cost, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there only limit caps the run.",
+      "The spending limit of this call, in USD. Needed when the evaluator can cost money. Ask the user for the amount. A call can cost more than its estimate, so the total can end above it. It cannot stop calls that answer no cost, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there only the number of rows caps the run.",
     ),
   traceIds: z
     .array(z.string())

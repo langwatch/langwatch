@@ -13,7 +13,7 @@ export interface MonitorTestSubject extends MonitorTestJudge {
   monitorId?: string;
   query?: string;
   level?: string;
-  schedule?: MonitorSchedule;
+  schedule?: MonitorSchedule | null;
   preconditions?: unknown[];
 }
 
@@ -27,7 +27,7 @@ export interface PreviewMonitorBody extends MonitorTestSubject {
 }
 
 export interface TestMonitorBody extends PreviewMonitorBody {
-  /** The most the request may spend, in USD. Needed when the evaluator can cost money. */
+  /** The spending limit, in USD. Needed when the evaluator can cost money. */
   limitUsd?: number;
   traceIds?: string[];
   conversationIds?: string[];
