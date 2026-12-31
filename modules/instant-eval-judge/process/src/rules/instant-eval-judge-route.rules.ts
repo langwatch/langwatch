@@ -565,18 +565,20 @@ export function isInstantEvalJudgeLegStop(error: unknown): boolean {
 }
 
 /**
- * The LLM backends that write a caller's schema: those the `llm_judge` route plan for this text
+ * The LLM backends that write a caller's schema: those the job's route plan for this text
  * reaches (its last step first), then their enabled fallbacks (ADR-004 d3).
  */
 export function instantEvalJudgeCompletionWritersOf({
   table,
+  job,
   text,
 }: {
   table: InstantEvalJudgeRouteTable;
+  job: Exclude<InstantEvalJudgeJob, "search">;
   text: string;
 }): string[] {
   const plan = instantEvalJudgeRoutePlanOf({
-    route: { job: "llm_judge" },
+    route: { job },
     text,
     questions: [{ id: "answer", kind: "boolean", instructions: "" }],
     table,

@@ -29,9 +29,21 @@ Feature: A completion is answered in the caller's JSON schema
   @unit
   Scenario: The LLM that writes the schema is one the model's own llm_judge route reaches
     Given a route table whose llm_judge route escalates to an LLM backend, and a scenario decision backend
-    When a schema that does not fit is asked
+    When a schema that does not fit is asked on Evals
     Then the LLM call goes to the llm_judge route's LLM backend, then its enabled fallbacks
     And never to the scenario decision backend alone
+
+  @unit
+  Scenario: Judge writes the caller's schema on the scenario route
+    Given a route table whose scenario_judge route escalates to an LLM of its own
+    When a schema that does not fit is asked on Judge
+    Then the LLM call goes to the scenario_judge route's LLM, then its enabled fallbacks
+
+  @unit
+  Scenario: A single question on Judge is answered on the llm_judge route
+    Given a schema that fits, so it asks one yes-or-no question, score or category
+    When the completion is asked on Judge and the first answer is unsure
+    Then the llm_judge route's LLM answers it, as on Evals
 
   @unit
   Scenario: With no LLM on the route a schema that does not fit is refused, and nothing is charged
