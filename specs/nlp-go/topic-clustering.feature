@@ -129,6 +129,13 @@ Feature: Topic clustering runs on langevals
     And the refused call is not sent again, and no batch after it is sent
 
   @unit
+  Scenario: A wrong provider address reads like a model that is gone
+    Given a provider address that answers every call with a 404 of its own
+    When a clustering run calls its model
+    Then langevals answers with a 422 carrying the model_provider_model_unavailable code after one call
+    And the settings page asks to check the provider's address too
+
+  @unit
   Scenario: A model the key has no access to is recognised in each provider's words
     Given OpenAI, Anthropic, Bedrock and Vertex each answer 403 in their own words for a model the key may not use
     When a clustering run receives one of those answers

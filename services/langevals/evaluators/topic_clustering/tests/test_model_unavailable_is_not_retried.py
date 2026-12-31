@@ -115,6 +115,23 @@ def test_a_refused_embeddings_batch_is_not_sent_again_one_text_at_a_time(monkeyp
     assert len(calls) == 1
 
 
+# @scenario "A wrong provider address reads like a model that is gone"
+def test_a_404_for_the_address_is_answered_like_one_for_the_model(client, monkeypatch):
+    calls = []
+
+    def wrong_address(*_args, **kwargs):
+        calls.append(kwargs)
+        raise litellm.exceptions.NotFoundError(message="404 page not found", **PROVIDER)
+
+    monkeypatch.setattr(litellm, "embedding", wrong_address)
+
+    response = client.post("/topics/batch_clustering", json=request_body(3))
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "model_provider_model_unavailable"
+    assert len(calls) == 1
+
+
 # @scenario "A model the key has no access to is recognised in each provider's words"
 @pytest.mark.parametrize(
     "message",
