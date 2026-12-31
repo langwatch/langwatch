@@ -236,6 +236,9 @@ describe("given a text checked for names and places in this process", () => {
     ["SURNAME: DOE", "SURNAME: [PERSON]"],
     ["NAME: JOHN LY", "NAME: [PERSON]"],
     ["NAME: JOHN DOE SMITH", "NAME: [PERSON]"],
+    ["NAME: JOHN VAN DER BERG", "NAME: [PERSON]"],
+    ["NAME: JOHN IS INVALID", "NAME: [PERSON] IS INVALID"],
+    ["NAME: JOHN IN THE FIELD", "NAME: [PERSON] IN THE FIELD"],
     ["The FIELD is required", "The FIELD is required"],
     ["NAME: THE FIELD", "NAME: THE FIELD"],
   ])("hides the whole name in capitals after the label in %s", (text, expected) => {

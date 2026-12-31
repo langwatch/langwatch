@@ -124,6 +124,38 @@ function isOrdinaryInCapitals({
 const LONGEST_LABELLED_NAME = 6;
 const LABEL_GAP = /^\s*[:=]\s*$/;
 
+/** Small words inside a surname, as in "van der Berg" and "de la Cruz": no boundary. */
+const NAME_PARTICLES: ReadonlySet<string> = new Set(
+  (
+    "van von der den het de del della dello di da do dos das du des la las los le lo zu zur zum " +
+    "ter ten te t bin ibn el al"
+  ).split(" "),
+);
+
+/** Cues of a word that stands beside a name and is none, so the name ends before it. */
+const BOUNDARY_CUES: ReadonlySet<CueKind> = new Set([
+  "title",
+  "greeting",
+  "named",
+  "speech",
+  "place",
+  "article",
+  "calendar",
+  "term",
+  "company",
+]);
+
+/**
+ * A word that ends the name after a label: the "IS" of "NAME: JOHN IS INVALID" and the "IN" of
+ * "NAME: JOHN IN THE FIELD" are grammar, not part of the name, and no ordinary word after them
+ * is read as the name either. A word some list holds as a name is no boundary: the "SON" of
+ * "NAME: JOHN SON" is a surname, though "son" is a form of "to be" elsewhere.
+ */
+function isNameBoundary(token: NameToken): boolean {
+  if (token.kind !== "o" || NAME_PARTICLES.has(token.lower)) return false;
+  return BE.test(token.lower) || BOUNDARY_CUES.has(token.cue);
+}
+
 /**
  * A word of the name after a form label, "NAME: JOHN DOE": the label says a name follows, so a
  * surname that is also an ordinary word or an abbreviation is read there, though capitals alone
@@ -145,6 +177,7 @@ function isInLabelledName({ tokens, at }: { tokens: readonly NameToken[]; at: nu
   }
   const label = tokens[first - 1];
   if (!label || label.cue !== "named" || !LABEL_GAP.test(tokens[first]?.gap ?? "")) return false;
+  if (tokens.slice(first, at + 1).some(isNameBoundary)) return false;
   return tokens.slice(first, at).some(({ kind }) => "GSg".includes(kind)) || first === at;
 }
 
