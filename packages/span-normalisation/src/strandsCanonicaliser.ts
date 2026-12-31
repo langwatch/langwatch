@@ -29,19 +29,20 @@ const OPERATION_NAMES_SPAN_TYPE_MAP: Record<string, string> = {
 };
 
 /**
- * Extracts content from Strands event attributes, which can be a direct string, an array of
- * content parts, or nested under the `gen_ai.content` attribute.
+ * The fields a GenAI message event may hold its text in, in the order they are read. The data
+ * privacy drop removes the same fields, so a field read here is a field it removes.
  */
-const extractStrandsContent = (eventAttrs: Record<string, unknown>): unknown => {
-  const contentCandidates = [
-    eventAttrs.content,
-    eventAttrs["gen_ai.content"],
-    eventAttrs.message,
-    eventAttrs.text,
-    eventAttrs["gen_ai.prompt.content"],
-  ];
+export const GEN_AI_MESSAGE_TEXT_FIELDS: readonly string[] = [
+  "content",
+  "gen_ai.content",
+  "message",
+  "text",
+  "gen_ai.prompt.content",
+];
 
-  for (const candidate of contentCandidates) {
+/** Content from Strands event attributes: a string, an array of content parts, or nested. */
+const extractStrandsContent = (eventAttrs: Record<string, unknown>): unknown => {
+  for (const candidate of GEN_AI_MESSAGE_TEXT_FIELDS.map((field) => eventAttrs[field])) {
     if (candidate === void 0 || candidate === null) {
       continue;
     }

@@ -344,6 +344,20 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       .map((row) => ({ ...row, config: structuredClone(row.config) }));
   }
 
+  async findIdsHoldingTypes({
+    projectId,
+    ids,
+    evaluatorTypes,
+  }: EvaluatorIdsInput & { evaluatorTypes: readonly string[] }): Promise<string[]> {
+    const holding = this.#versions.filter(
+      (row) =>
+        row.projectId === projectId &&
+        ids.includes(row.evaluatorId) &&
+        evaluatorTypes.includes(String(row.config["evaluatorType"])),
+    );
+    return [...new Set(holding.map(({ evaluatorId }) => evaluatorId))];
+  }
+
   async findVersion(input: EvaluatorVersionLookup): Promise<EvaluatorVersionRecord | undefined> {
     const [found] = (await this.findVersions(input)).filter(
       (row) =>

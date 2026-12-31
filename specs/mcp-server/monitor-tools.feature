@@ -202,9 +202,20 @@ Feature: MCP online evaluation tools
     And it names the tool that tests them
 
   @unit
+  Scenario: Agent previews with conditions no checked match meets
+    Given conditions that none of the newest 200 matches meets, and older matches
+    When the agent calls platform_preview_monitor
+    Then the answer says how many matches were checked, and not that the query matched nothing
+
+  @unit
   Scenario: Agent tests an online evaluation under a spending limit
     When the agent calls platform_test_monitor with a query, an evaluator and limitUsd
     Then the answer has each verdict and what the calls cost beside the limit
+
+  @unit
+  Scenario: Agent tests an online evaluation whose last call was still running
+    When the agent calls platform_test_monitor and the request ends before one call answers
+    Then the total is shown as "at least", because that call's cost is recorded later
 
   @unit
   Scenario: Agent tests traces the query no longer matches

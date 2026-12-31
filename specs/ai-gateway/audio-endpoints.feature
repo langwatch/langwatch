@@ -96,6 +96,22 @@ Feature: Gateway audio endpoints, OpenAI-compatible TTS and STT for OpenAI and E
     And the audio and its filename are unchanged
 
   @unit
+  Scenario: Transcription on an OpenAI regional address works as on OpenAI's default address
+    Given an OpenAI credential whose base URL is "https://eu.api.openai.com/v1"
+    When the client sends languages[], keywords[] and a field the gateway has never heard of
+    Then the request goes to "https://eu.api.openai.com/v1/audio/transcriptions" with every part in the caller's order
+    And a JSON or text body reaches the client unchanged and is metered
+    And with stream "true" the events reach the client unchanged and the usage on transcript.text.done is reported
+
+  @unit
+  Scenario: Only OpenAI's own https hosts count as an OpenAI address for transcription
+    Given an OpenAI credential whose base URL is another server, or only resembles OpenAI's address
+    When the client asks for a transcription
+    Then the gateway treats that address as an OpenAI-compatible server
+    # A different scheme, a port, user info, another path or a look-alike host
+    # such as "api.openai.com.example" makes it another address.
+
+  @unit
   Scenario: A transcript comes back in the response format the caller asked for
     When the client asks for response_format "json", "text", "srt", "vtt" or "verbose_json"
     Then the provider's body and Content-Type reach the client unchanged

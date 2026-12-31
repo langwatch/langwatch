@@ -119,6 +119,7 @@ async function gatewayUnder(terms: Terms) {
         }),
       }),
       billing: createApiFixture({}),
+      retention: createApiFixture({}),
     },
     repositories,
     config: {

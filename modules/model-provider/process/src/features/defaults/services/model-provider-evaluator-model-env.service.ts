@@ -100,8 +100,8 @@ export class ModelProviderEvaluatorModelEnvService {
   }
 
   /** Refuses a judge model the project's providers do not serve, as `prepare` refuses it. */
-  async assertEnabled({ projectId, model }: EvaluatorModelInput): Promise<void> {
-    await this.#providerServing({ projectId, model, embeddings: false });
+  async assertEnabled(input: EvaluatorModelInput): Promise<void> {
+    await this.#providerServing({ ...input, embeddings: false });
   }
 
   /** The model's provider, or the config error an evaluation files as "model not enabled". */
@@ -109,8 +109,10 @@ export class ModelProviderEvaluatorModelEnvService {
     projectId,
     model,
     embeddings,
+    providers,
   }: EvaluatorModelInput & { embeddings: boolean }): Promise<LegacyModelProviderExecution> {
-    const modelProviders = await getProjectModelProviders(this.#modelProviders, projectId);
+    const read = providers ? { getExecutionProviders: async () => providers } : undefined;
+    const modelProviders = await getProjectModelProviders(read ?? this.#modelProviders, projectId);
     const provider = model.split("/")[0]!;
     const modelProvider = modelProviders[provider];
 

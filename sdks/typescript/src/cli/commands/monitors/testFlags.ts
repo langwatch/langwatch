@@ -202,11 +202,14 @@ const WIDER_DAYS = 30;
 export const nextWithoutMatches = ({
   monitorId,
   flags,
+  canWiden = true,
 }: {
   monitorId: string | undefined;
   flags: MonitorTestFlags;
+  /** False when newer matches were all read already, so older days would change nothing. */
+  canWiden?: boolean;
 }): string => {
-  if (Number(flags.days ?? 0) < WIDER_DAYS) {
+  if (canWiden && Number(flags.days ?? 0) < WIDER_DAYS) {
     const subject = `${monitorId ? ` ${monitorId}` : ""}${subjectFlagsText(flags)}`;
     return `langwatch monitor preview${subject} --days ${WIDER_DAYS}`;
   }

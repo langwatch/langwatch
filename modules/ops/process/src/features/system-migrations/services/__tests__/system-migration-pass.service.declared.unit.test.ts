@@ -13,6 +13,7 @@ import { RedisMigrationLeaseRepository } from "../../../../repositories/redis/re
 import { SystemMigrationPassService } from "../system-migration-pass.service.ts";
 
 const STEP = "prompt:seed-default-tags";
+const LATER_STEP = "prompt:seed-later-tags";
 
 const everyOrganization = {
   findTenantIdsAfter: async ({ cursor }: { cursor: string | null }) =>
@@ -62,8 +63,73 @@ function redisAnswers(): void {
   vi.spyOn(RedisMigrationLeaseRepository.prototype, "release").mockResolvedValue();
 }
 
+/** Cloud with no organization enrolled in either step; the second one ships a release later. */
+function cloudPassWithLaterStep() {
+  const migrated: string[] = [];
+  const steps = [STEP, LATER_STEP].map((id) =>
+    defineMigrationStep({
+      id,
+      kind: "tenant",
+      mode: "background",
+      description: "Records which organizations it ran for.",
+      tenants: "organization",
+      title: id,
+      requiresOperatorConfirmation: false,
+      runsAutomaticallyOnSelfHosted: true,
+      enrolledAutomatically: true,
+      migrateTenant: async ({ tenantId }) => {
+        migrated.push(`${id} ${tenantId}`);
+        return { status: "finalized" };
+      },
+    }),
+  );
+  const state = MemoryTenantStepStateRepository.create();
+  const ledger = MemoryTenantStepLedgerRepository.create();
+  const repositories = PostgresOpsRepositories.create({ prisma: prismaDouble({}) });
+  vi.spyOn(
+    repositories.migrationEnrollments,
+    "findEnrolledOrganizationIdsByMigration",
+  ).mockResolvedValue(new Map());
+  const passes = SystemMigrationPassService.create({
+    repositories: {
+      ...repositories,
+      migrationLease: RedisMigrationLeaseRepository.create({ redis: null }),
+      queues: NullQueueRepository.create(),
+      organizationTenants: { ...everyOrganization, pendingFor: () => everyOrganization },
+    },
+    isSaaS: () => true,
+    newbornSweep: async () => {},
+    declared: {
+      steps: () => steps,
+      state,
+      settle: TenantStepSettleService.create({ state, ledger }),
+    },
+  });
+  return { passes, state, migrated };
+}
+
 describe("SystemMigrationPassService's declared tenant steps", () => {
   afterEach(() => vi.restoreAllMocks());
+
+  describe("given Cloud organizations that finished one step before another shipped", () => {
+    /** @scenario "An organization that finished one step still gets a step added later" */
+    it("runs only the later step for them, with no organization enrolled", async () => {
+      redisAnswers();
+      const { passes, state, migrated } = cloudPassWithLaterStep();
+      for (const tenantId of ["org-1", "org-2"]) {
+        await state.upsertRecord({
+          migrationName: STEP,
+          tenantId,
+          status: "finalized",
+          report: null,
+        });
+      }
+
+      await passes.runPass({});
+
+      expect(migrated.toSorted()).toEqual([`${LATER_STEP} org-1`, `${LATER_STEP} org-2`]);
+    });
+  });
 
   describe("given a pass holds one of a declared tenant step's tenants", () => {
     /** @scenario "A migration pass settles the declared tenant steps it drove" */

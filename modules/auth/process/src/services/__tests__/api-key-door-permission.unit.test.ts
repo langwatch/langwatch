@@ -80,7 +80,11 @@ const organizationTokens = new Map<string, OrganizationApiKeyResolution>([
 
 const apiKeys: Pick<
   ApiKeyApi,
-  "findResolvedToken" | "resolveOrganizationToken" | "markUsed" | "getOrgProjects"
+  | "findResolvedToken"
+  | "resolveOrganizationToken"
+  | "markUsed"
+  | "getOrgProjects"
+  | "recordLegacyKeyRefusal"
 > = {
   getOrgProjects: () => Promise.resolve([]),
   findResolvedToken: ({ token }) => Promise.resolve(projectTokens.get(token) ?? null),
@@ -89,6 +93,7 @@ const apiKeys: Pick<
       organizationTokens.get(token) ?? { ok: false, reason: "unusable_credential" as const },
     ),
   markUsed: () => {},
+  recordLegacyKeyRefusal: async () => {},
 };
 
 type Grant = Readonly<{ scopeType: "ORGANIZATION" | "TEAM" | "PROJECT"; scopeId: string }>;

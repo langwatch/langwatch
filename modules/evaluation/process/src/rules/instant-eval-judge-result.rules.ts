@@ -6,6 +6,7 @@
 
 import { INSTANT_EVAL_LIMIT_REACHED_CODE } from "@langwatch/evaluation-contract";
 import type {
+  EvaluationResult,
   EvaluationResultError,
   EvaluationResultSkipped,
   Money,
@@ -63,15 +64,29 @@ export function instantEvalJudgeResult({
 }): SingleEvaluationResult {
   const result = verdictResultOf({ judge, judgement, priceUsd });
   if (result.status !== "processed") return billedSkipOf({ result, priceUsd });
-  const { routing } = judgement;
   const { textFitting } = chainedFittingFieldOf({
     input: fitting,
     judge: judgement.textFitting,
   });
+  return withNoticesOf({ result, routing: judgement.routing, textFitting });
+}
+
+/**
+ * The one place a processed result is told how it was judged: routed, and from a cut input. The
+ * cut is said in words and as numbers; the verdict stands as it was.
+ */
+function withNoticesOf({
+  result,
+  routing,
+  textFitting,
+}: {
+  result: EvaluationResult;
+  routing?: InstantEvalJudgeRouting | undefined;
+  textFitting?: InstantEvalTextFitting | undefined;
+}): EvaluationResult {
   const routed = routing ? `. ${routedLine(routing)}` : "";
   if (!textFitting)
     return routing ? { ...result, details: `${result.details ?? ""}${routed}` } : result;
-  // A cut input is told to the caller, in words and as numbers; the verdict stands as it was.
   return {
     ...result,
     details: `${result.details ?? ""}${routed}. ${fittedLine(textFitting)}`,
@@ -116,20 +131,26 @@ function fittedLine({ originalTokens, fittedTokens }: InstantEvalTextFitting): s
 
 /**
  * A monitor's kept verdict served again (ADR-189 section 5): today's shape, without a cost, since
- * nothing was judged and nothing is billed.
+ * nothing was judged and nothing is billed. The request's own cut is told as on the first result;
+ * a cut the judge made itself is not kept (instant-eval-results.feature).
  */
 export function instantEvalRecalledResultOf({
   judge,
   verdict,
+  fitting,
 }: {
   judge: InstantEvalJudge;
   verdict: InstantEvalVerdict;
+  /** The cut the request builder made to the same text, if any. */
+  fitting?: InstantEvalTextFitting | undefined;
 }): SingleEvaluationResult {
   const recalled = { ...verdict, questionId: INSTANT_EVAL_JUDGE_QUESTION_ID };
-  return verdictResultOf({
+  const result = verdictResultOf({
     judge,
     judgement: { verdicts: [recalled], inputTokens: 0, isTextTruncated: false },
   });
+  if (result.status !== "processed") return result;
+  return withNoticesOf({ result, textFitting: fitting });
 }
 
 /**
@@ -224,6 +245,9 @@ function verdictResultOf({
 export function instantEvalSkipResultOf(
   reason: InstantEvalJudgeSkipReason,
 ): CausedEvaluationResult {
+  if (reason === "nothing_to_judge") {
+    return { status: "skipped", details: "No content to evaluate", reason };
+  }
   if (SKIPPED_REASONS.has(reason)) {
     return {
       status: "skipped",

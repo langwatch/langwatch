@@ -80,6 +80,7 @@ function composed() {
     },
   });
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     evaluators,
     media: judgeFiles(),

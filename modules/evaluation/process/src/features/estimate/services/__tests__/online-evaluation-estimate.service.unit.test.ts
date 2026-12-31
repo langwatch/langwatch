@@ -652,6 +652,22 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.costPerDayUsd).toBeCloseTo(promptTokens * 1e-6 * 200);
     });
 
+    /** @scenario "A draft is priced on the side most sampled traces take" */
+    it("leaves out a condition's side that most sampled traces do not take", async () => {
+      const prompt = `Grade it.{% if v0 %}${"x".repeat(4_000)}{% endif %}`;
+      const tokensWith = async (v0: string) => {
+        const { service } = serviceOf({
+          analytics: analyticsOf({ sampleRows: [{ TraceId: "t1", v0, v1: "y".repeat(400) }] }),
+          plan: planOf([condition("Attributes['team'] = 'support'")], ["CapturedInput", "Models"]),
+        });
+        const engine = { kind: "llm_judge" as const, model: "openai/gpt-5", prompt };
+        return validOf(await service.estimate(inputOf({ engine }), BY)).pricing.tokensPerCall;
+      };
+
+      expect(await tokensWith("")).toBe(Math.ceil(409 / 4) + LLM_JUDGE_FRAMING_TOKENS);
+      expect(await tokensWith("abcd")).toBe(Math.ceil(4_413 / 4) + LLM_JUDGE_FRAMING_TOKENS);
+    });
+
     describe("when the sampled traces hold images and audio clips", () => {
       const refsOf = (...kinds: string[]) =>
         JSON.stringify(kinds.map((kind) => ({ kind, url: `/api/files/project_1/${kind}` })));
@@ -1435,6 +1451,27 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(analytics.counts().filter((sql) => sql.includes("(a = 2)"))).toHaveLength(1);
       expect(analytics.sizings).toHaveLength(1);
       expect(estimate.pricing.sizedFrom).toBe("sample");
+    });
+
+    /** @scenario "A changed filter is sampled again for a prompt with a condition" */
+    it("samples the new filter's traces for a prompt with a condition", async () => {
+      const prompt = `Grade it.{% if v0 %}${"x".repeat(4_000)}{% endif %}`;
+      const engine = { kind: "llm_judge", model: "openai/gpt-5", prompt } as const;
+      const columns = ["CapturedInput", "CapturedOutput"];
+      const first = serviceOf({
+        analytics: analyticsOf({ sampleRows: [{ TraceId: "t1", v0: "hi", v1: "" }] }),
+        plan: planOf([condition("a = 1")], columns),
+      });
+      const again = serviceOf({
+        analytics: analyticsOf({ sampleRows: [{ TraceId: "t2", v0: "", v1: "hi" }] }),
+        cache: first.cache,
+        plan: planOf([condition("a = 2")], columns),
+      });
+      const tokensOf = async ({ service }: typeof first) =>
+        validOf(await service.estimate(inputOf({ engine }), BY)).pricing.tokensPerCall ?? 0;
+
+      expect(await tokensOf(first)).toBeGreaterThan(1_000);
+      expect(await tokensOf(again)).toBeLessThan(1_000);
     });
 
     /** @scenario "A cached count expires after 5 minutes" */

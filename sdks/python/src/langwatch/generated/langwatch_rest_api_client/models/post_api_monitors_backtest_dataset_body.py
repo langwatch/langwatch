@@ -30,11 +30,11 @@ class PostApiMonitorsBacktestDatasetBody:
         evaluator (PostApiMonitorsBacktestDatasetBodyEvaluator | Unset): An evaluator that is not saved, in place of
             evaluatorId.
         expected_column (None | str | Unset): The column with the expected answer. Left out, nothing is compared.
-        limit_usd (float | Unset): The most this request may spend, in USD. Needed for every evaluator that can cost
+        limit_usd (float | Unset): The spending limit of this request, in USD. Needed for every evaluator that can cost
             money. No judge call starts once the calls made and running are expected to go over it. A call can cost more
-            than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such
-            as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there
-            the number of rows is the only cap.
+            than its estimate, and the first call on a dataset or on rows you send has no estimate, so the total can end
+            above the limit. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the
+            organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
         limit (int | Unset): How many rows to judge, from the first, 1 to 50. Default: 20.
     """
 

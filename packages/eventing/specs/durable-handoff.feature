@@ -96,6 +96,13 @@ Feature: Durable hand-off from an append to its lanes
     And the second run stores the same state and applied set as the first
 
   @unit
+  Scenario: A long fold leaves the process to other work in between
+    Given an aggregate whose history takes long to fold
+    When it is rebuilt, or folded again after its row was not found
+    Then other work of the process runs in between
+    And the stored state holds every event once
+
+  @unit
   Scenario: A paged rebuild retries a history that lags behind what the fold applied
     Given a fold that does not depend on event order and can read its history in pages
     And the fold already applied an event the log does not return yet

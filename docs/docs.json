@@ -1268,12 +1268,8 @@
                 "group": "Expected Answer",
                 "pages": [
                   "api-reference/evaluators/exact-match-evaluator",
-                  "api-reference/evaluators/llm-answer-match",
                   "api-reference/evaluators/llm-factual-match",
-                  "api-reference/evaluators/bleu-score",
-                  "api-reference/evaluators/rouge-score",
-                  "api-reference/evaluators/sql-query-equivalence",
-                  "api-reference/evaluators/semantic-similarity-evaluator"
+                  "api-reference/evaluators/sql-query-equivalence"
                 ]
               },
               {
@@ -1302,22 +1298,14 @@
               {
                 "group": "Quality Aspects",
                 "pages": [
-                  "api-reference/evaluators/valid-format-evaluator",
-                  "api-reference/evaluators/off-topic-evaluator",
-                  "api-reference/evaluators/query-resolution"
+                  "api-reference/evaluators/valid-format-evaluator"
                 ]
               },
               {
                 "group": "Safety",
                 "pages": [
-                  "api-reference/evaluators/azure-content-safety",
-                  "api-reference/evaluators/azure-jailbreak-detection",
-                  "api-reference/evaluators/azure-prompt-shield",
-                  "api-reference/evaluators/openai-moderation",
                   "api-reference/evaluators/presidio-pii-detection",
-                  "api-reference/evaluators/competitor-blocklist",
-                  "api-reference/evaluators/competitor-allowlist-check",
-                  "api-reference/evaluators/competitor-llm-check"
+                  "api-reference/evaluators/competitor-blocklist"
                 ]
               }
             ]
@@ -1997,6 +1985,54 @@
     }
   },
   "redirects": [
+    {
+      "source": "/api-reference/evaluators/bleu-score",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/rouge-score",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/azure-content-safety",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/azure-jailbreak-detection",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/azure-prompt-shield",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/openai-moderation",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/off-topic-evaluator",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/competitor-allowlist-check",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/competitor-llm-check",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/query-resolution",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/semantic-similarity-evaluator",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/llm-answer-match",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
     {
       "source": "/api-reference/evaluators/lingua-language-detection",
       "destination": "/evaluations/evaluators/built-in-evaluators"

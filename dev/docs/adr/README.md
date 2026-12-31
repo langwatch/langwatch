@@ -169,7 +169,10 @@ Reusable framework decisions live with their packages:
 | [285](./285-a-gateway-guardrail-names-its-evaluator-and-label.md)                     | A gateway guardrail names its evaluator, label and variables; only fast engines run                                        | Accepted                  |
 | [286](./286-language-detection-asks-a-decision-model.md)                              | Language detection becomes a judge                                                                                         | Accepted                  |
 | [287](./287-exact-checks-run-on-the-code-engine.md)                                   | Exact checks run on the code engine                                                                                        | Proposed                  |
+| [288](./288-the-remaining-langevals-checks-become-judges.md)                          | The remaining langevals checks become judges                                                                               | Accepted                  |
 | [290](./290-langy-fills-in-the-online-evaluation-editor.md)                           | Langy fills in the online evaluation editor, never saves, and tests after a yes to the price                               | Proposed                  |
+| [291](./291-the-comparison-judge-runs-in-typescript.md)                               | The Comparison judge runs in TypeScript                                                                                    | Accepted                  |
+| [292](./292-no-evaluator-falls-back-to-langevals.md)                                  | No LLM judge and no exact check falls back to langevals                                                                    | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

@@ -144,6 +144,16 @@ describe("buildInstantEvalJudgeRequest", () => {
       );
       expect(boolean({}).kind).toBe("nothing_to_judge");
     });
+
+    /** @scenario "A trace without an optional field is still evaluated" */
+    it.each([
+      ["only an empty list of contexts", {}, "nothing_to_judge"],
+      ["a named text that is blank", { named: [{ name: "note", text: "" }] }, "nothing_to_judge"],
+      ["an output that says []", { output: "[]" }, "ask"],
+      ["a conversation", { named: [{ name: "conversation", text: "Hi" }] }, "ask"],
+    ])("reads %s, with no contexts on the trace", (_holds, inputs, kind) => {
+      expect(boolean({ input: "", contexts: ["[]"], ...inputs }).kind).toBe(kind);
+    });
   });
 
   describe("given a boolean judge with a fail-condition prompt", () => {

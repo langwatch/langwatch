@@ -382,6 +382,7 @@ function draftOf({
     settings: judge.settings ?? {},
     engine: judge.engine,
     workflowId: judge.workflowId,
+    ...(judge.evaluatorId === null ? {} : { evaluatorId: judge.evaluatorId }),
     evaluatorVersion,
   };
 }

@@ -41,7 +41,13 @@ export type OnlineEvaluationTestScope = Pick<
 
 /** How the run judges, with what a person would call it. */
 export type OnlineEvaluationTestJudge = ConfiguredJudge &
-  Readonly<{ workflowId: string | null; workflowVersionId: string | null; name: string }>;
+  Readonly<{
+    /** The saved evaluator that judges, null for one the request or the evaluation describes. */
+    evaluatorId: string | null;
+    workflowId: string | null;
+    workflowVersionId: string | null;
+    name: string;
+  }>;
 
 type JudgedBy = Pick<MonitorWithEvaluator, "evaluator" | "checkType" | "parameters">;
 
@@ -116,6 +122,7 @@ export class OnlineEvaluationTestSubjectService {
     const { evaluator } = judgedBy;
     return {
       ...judge,
+      evaluatorId: evaluator?.id ?? null,
       workflowId: evaluator?.workflowId ?? null,
       workflowVersionId: evaluator?.workflowVersionId ?? null,
       name: evaluator?.name ?? judge.resolved.evaluatorType,

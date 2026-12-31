@@ -552,6 +552,24 @@ describe("POST /api/v1/monitors/test", () => {
     expect(judged).toEqual([expect.objectContaining({ evaluatorVersion: 2 })]);
   });
 
+  /** @scenario "A test runs the evaluator it names, not another on the same workflow" */
+  it.each([
+    ["/test", {}],
+    ["/backtest", {}],
+    ["/backtest/dataset", { datasetId: "dataset_1", columns: { input: "question" } }],
+  ])("names the evaluator to the run on %s", async (path, fields) => {
+    const { send, judged } = await mount();
+
+    await send(path, { monitorId: "workflow", limitUsd: 1, ...fields });
+
+    expect(judged).toHaveLength(2);
+    expect(judged).toEqual(
+      judged.map(() =>
+        expect.objectContaining({ workflowId: "workflow_1", evaluatorId: "evaluator_2" }),
+      ),
+    );
+  });
+
   /** @scenario "A test that can cost money is refused without a limit" */
   it("refuses before a trace is read, and says what to send", async () => {
     const { send, statements, judged } = await mount();

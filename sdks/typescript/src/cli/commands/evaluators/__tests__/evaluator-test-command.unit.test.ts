@@ -123,8 +123,8 @@ describe("testEvaluatorCommand()", () => {
     writeFileSync(rowsFile, text);
 
     await testEvaluatorCommand(undefined, {
-      type: "langevals/llm_boolean",
-      settings: '{"prompt":"Is it late?"}',
+      type: "langevals/exact_match",
+      settings: '{"case_sensitive":true}',
       rowsFile,
     });
 
@@ -132,8 +132,8 @@ describe("testEvaluatorCommand()", () => {
       [
         {
           evaluator: {
-            evaluatorType: "langevals/llm_boolean",
-            settings: { prompt: "Is it late?" },
+            evaluatorType: "langevals/exact_match",
+            settings: { case_sensitive: true },
           },
           rows: [LATE, REFUND],
         },

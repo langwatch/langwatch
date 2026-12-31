@@ -20,10 +20,11 @@ const totalLabel = ({
   totalCostUsd,
   judgeCalls,
   unknownCostCalls,
+  hasLateCosts,
 }: MonitorTestSpending): string => {
   const of = `${calls(judgeCalls)}${limitUsd === null ? "" : `, limit ${usdLabel(limitUsd)}`}`;
   if (totalCostUsd === null) return `unknown (${of})`;
-  if (unknownCostCalls > 0) return `at least ${usdLabel(totalCostUsd)} (${of})`;
+  if (unknownCostCalls > 0 || hasLateCosts) return `at least ${usdLabel(totalCostUsd)} (${of})`;
   return `${usdLabel(totalCostUsd)} (${of})`;
 };
 
@@ -31,7 +32,9 @@ const totalLabel = ({
 export const spendingLines = (
   spending: MonitorTestSpending,
   /** What alone limits calls whose cost cannot be read. */
-  { rowCap }: { rowCap: string } = { rowCap: "--limit, the number of rows," },
+  { rowCap }: { rowCap: string } = {
+    rowCap: "the number of rows, which is --limit or the ids in --trace-ids,",
+  },
 ): string[] => {
   const { unknownCostCalls, judgeCalls, stoppedAtLimit, hasLateCosts } = spending;
   const warn = (text: string) => `  ${chalk.yellow(text)}`;

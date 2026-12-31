@@ -13,14 +13,17 @@ const NO_DRAFT_NAMES: ReadonlyMap<string, string> = new Map();
 
 /**
  * The name each row should read with while the correction is being written: what an
- * earlier correction renamed it to, with this session's rename on top.
+ * earlier correction renamed it to, with this session's rename on top. A deleted row
+ * reads as captured; its rename comes back with it.
  */
 function correctedNames({
   basePatch,
   spanDrafts,
+  deletedSpanIds,
 }: {
   basePatch: TraceEditOverlayPatch | null;
   spanDrafts: Record<string, SpanEditDraft>;
+  deletedSpanIds: Set<string>;
 }): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
   for (const span of basePatch?.spans ?? []) {
@@ -29,6 +32,7 @@ function correctedNames({
   for (const [spanId, draft] of Object.entries(spanDrafts)) {
     if (draft.name !== undefined) names.set(spanId, draft.name);
   }
+  for (const spanId of deletedSpanIds) names.delete(spanId);
   return names;
 }
 
@@ -67,8 +71,8 @@ export function useWaterfallEditing(spans: SpanTreeNode[]): {
   }, [isEditing, spans, basePatch, sessionDeleted, restoredSpanIds]);
 
   const draftNames = useMemo(
-    () => (isEditing ? correctedNames({ basePatch, spanDrafts }) : NO_DRAFT_NAMES),
-    [isEditing, basePatch, spanDrafts],
+    () => (isEditing ? correctedNames({ basePatch, spanDrafts, deletedSpanIds }) : NO_DRAFT_NAMES),
+    [isEditing, basePatch, spanDrafts, deletedSpanIds],
   );
 
   const toggleSpanDeleted = useCallback(

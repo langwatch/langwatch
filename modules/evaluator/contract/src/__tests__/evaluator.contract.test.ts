@@ -68,9 +68,8 @@ describe("evaluator contract", () => {
 
   /** @scenario "A fixed model default is kept instead of the project chat model" */
   it("keeps a fixed model default, such as moderation's, instead of the project chat model", () => {
-    const defaults = getEvaluatorDefaultSettings(AVAILABLE_EVALUATORS["openai/moderation"], {
-      defaultModel: "openai/gpt-5",
-    });
+    const [moderation] = findEvaluatorDefinitions("openai/moderation");
+    const defaults = getEvaluatorDefaultSettings(moderation, { defaultModel: "openai/gpt-5" });
 
     expect(defaults.model).toBe("text-moderation-stable");
   });

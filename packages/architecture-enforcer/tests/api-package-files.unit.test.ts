@@ -70,6 +70,8 @@ const TARGET_FILES = new Set([
   "rest/bearer-identity.ts",
   "rest/browser-session.ts",
   "rest/byte-stream.ts",
+  // The address a front-door budget counts: IPv6 by its /64.
+  "rest/caller-address-bucket.ts",
   "rest/cli-token-identity.ts",
   "rest/client-fault-telemetry.ts",
   "rest/confirmation.ts",

@@ -146,13 +146,15 @@ describe("MonitorModule", () => {
   describe("when a partial update names only the check type", () => {
     /** @scenario "A new check type is held to the settings the monitor keeps" */
     it("refuses a type the stored settings do not fit and keeps the monitor", async () => {
-      const { app, repository } = harness();
+      const { app, repository } = harness({}, [
+        { ...existing, parameters: { model: "openai/gpt-5-mini", categories: "billing" } },
+      ]);
 
       await expect(
         app.patch({
           id: "monitor-1",
           projectId: "project-1",
-          changes: { checkType: "openai/moderation" },
+          changes: { checkType: "langevals/llm_category" },
         }),
       ).rejects.toMatchObject({ code: "monitor_check_settings_invalid" });
       await expect(

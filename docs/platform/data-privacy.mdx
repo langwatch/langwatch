@@ -46,7 +46,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span, its events and its links, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
-Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker.
+Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker. A Spring AI prompt log holds the system message beside the prompt, so it is removed whole when Input or System instructions is dropped.
 
 A raw body that has to be cut but cannot be parsed is removed whole. An ordinary application log line keeps its message and its plain `input` and `output` fields, so use a **Dropped** custom attribute for text your own logs carry.
 
@@ -75,7 +75,11 @@ With [overseer access](/platform/rbac#overseer-access) on, an overseer reads ano
 
 ## Custom attributes
 
-Add a row per attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. **Dropped** also applies to log record and metric attributes. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
+Add a row per attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. **Dropped** also applies to log record and metric attributes. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
+
+A **Restricted** row also covers a key inside an attribute whose value is a JSON object: `profile.age` covers `age` in the JSON that `profile` holds. A row on one name of a metadata key, user, thread, customer or label covers its other names, so `metadata.team` covers `langwatch.metadata.team`. A **Dropped** row covers only the keys its pattern matches, not a path inside a JSON value.
+
+A **Restricted** attribute reads the same everywhere for someone outside the audience. The trace view shows a placeholder for its value. [LangWatchQL](/features/langwatchql/common-questions#the-field-is-not-available-to-you) leaves the key out of attribute maps, and refuses a column copied from it. A dashboard filter does not offer its values.
 
 ## PII redaction
 
@@ -93,6 +97,10 @@ Card numbers and Brazilian CPF are checksum-validated before redaction. Strict c
 When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`. Log records and metric points carry no mark.
 
 Where the LangWatch PII Redaction Model does not run, Strict finds names and places with a rule-based check inside LangWatch. A self-hosted operator can send that text to [Presidio](/self-hosting/security#pii-redaction) instead. It does not hide names in every script, for example Hebrew, Japanese, Korean or Thai, and the model finds more. A name inside a file name, a path, a handle or an id can stay.
+
+So can a surname no list holds with no first name, initials or title before it, and a place that is also an ordinary word, such as Reading, unless it is the whole value of a field such as `city`. A place of several words, such as Buenos Aires, can stay wholly or in part in a sentence, and a place in small letters can stay even in such a field.
+
+In text written in capitals, a surname no list holds, such as HOLLISTER, and a surname that is also an everyday word, such as DOE or SNOW, can stay, even after a first name, and the first name can stay with it. A word that can also be a name or a place, such as GRACE, WILL or US, can be hidden.
 
 Under Strict this check also hides a passport, driving licence, identity card, medical record, customer, employee, policy, claim or licence plate number and a SWIFT code, each only straight after the words or the attribute name that name it, as `[PERSONAL_ID_NUMBER]`. The same check hides an IBAN written in groups, and a Dutch citizen service number near a word such as "BSN". [What the rule-based check covers](/self-hosting/security#pii-redaction).
 

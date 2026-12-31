@@ -726,6 +726,21 @@ describe("platform_preview_monitor", () => {
     expect(text).toContain("More traces match");
     expect(text).toContain("platform_test_monitor");
   });
+
+  /** @scenario Agent previews with conditions no checked match meets */
+  it("says how many matches were checked, not that the query matched nothing", async () => {
+    answers["POST /api/v1/monitors/preview"] = () => ({
+      traces: [],
+      hasMore: true,
+      checkedMatches: 200,
+      cutToDays: null,
+    });
+
+    const { text } = await call("platform_preview_monitor", { monitorId: "monitor_1" });
+
+    expect(text).toContain("None of the newest 200 traces the query matches met the conditions");
+    expect(text).not.toContain("matched no trace");
+  });
 });
 
 describe("platform_test_monitor", () => {
@@ -766,6 +781,16 @@ describe("platform_test_monitor", () => {
     expect(text).toContain("Cost: unknown");
     expect(text).toContain("2 of 2 calls answered no cost");
     expect(text).toContain("limitUsd cannot stop such calls");
+  });
+
+  /** @scenario Agent tests an online evaluation whose last call was still running */
+  it("shows the total as a lower bound while a cost is still to come", async () => {
+    answers[TEST] = () => ({ traces: [VERDICT], ...SPENT, hasLateCosts: true });
+
+    const { text } = await call("platform_test_monitor", { monitorId: "monitor_1", limitUsd: 0.5 });
+
+    expect(text).toContain("Cost: at least 0.0008 USD");
+    expect(text).toContain("Its cost is recorded later");
   });
 
   /** @scenario Agent tests traces the query no longer matches */

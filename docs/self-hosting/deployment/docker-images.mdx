@@ -46,7 +46,7 @@ Go service (`nlpgo`) that runs workflows. The image keeps a Python interpreter o
 
 ### langwatch/langevals
 
-Python service providing the built-in evaluator library.
+Python service for trace redaction on Presidio and the older daily topic clustering. The evaluators run in the app and the workers.
 
 |            |                                                                                   |
 | ---------- | --------------------------------------------------------------------------------- |
@@ -56,16 +56,12 @@ Python service providing the built-in evaluator library.
 
 **What it does:**
 
-- LLM-as-a-Judge evaluators (boolean, category, score)
-- RAG evaluators (faithfulness, context precision, context recall, answer relevancy)
-- Safety evaluators (content safety, jailbreak detection, PII detection)
-- Quality evaluators (summarization, query resolution, semantic similarity)
-- Custom evaluators (exact match, BLEU/ROUGE scores, format validation)
+- Redacts traces with Presidio, for the strict level where it runs on Presidio
+- Clusters the topics of projects without an active **Topics** evaluation
 
 <Note>
-  LangEvals calls external LLM providers (OpenAI, Azure OpenAI, Google) to run model-based
-  evaluations. Ensure your evaluator pods have network access to these providers, or configure your
-  own provider credentials via the Helm chart.
+  LangEvals calls external LLM providers (OpenAI, Azure OpenAI, Google) to name and embed topics.
+  Where the daily topic clustering runs, make sure its pods have network access to these providers.
 </Note>
 
 ### Additional Images
@@ -87,8 +83,8 @@ graph LR
     Workers["Workers"] -->|consume jobs| Redis
     Workers -->|write events| CH["ClickHouse<br/>:8123"]
     Workers -->|SSE broadcast| App
-    Workers -->|evaluation requests| Evals["LangEvals<br/>:5562"]
-    Workers -->|NLP tasks| NLP["NLP<br/>:5561"]
+    Workers -->|Presidio redaction| Evals["LangEvals<br/>:5562"]
+    Workers -->|workflows, LLM judges| NLP["NLP<br/>:5561"]
     Evals -->|LLM calls| LLMs["External LLMs"]
     NLP -->|LLM calls| LLMs
     App -->|queries| CH

@@ -77,7 +77,11 @@ export type ApiKeyPermissionReach = "grants" | "organization";
 export type ApiRestCredentialPeers = Readonly<{
   apiKeys: Pick<
     ApiKeyApi,
-    "findResolvedToken" | "resolveOrganizationToken" | "markUsed" | "getOrgProjects"
+    | "findResolvedToken"
+    | "resolveOrganizationToken"
+    | "markUsed"
+    | "getOrgProjects"
+    | "recordLegacyKeyRefusal"
   >;
   authz: Pick<
     AuthzApi,
@@ -97,7 +101,7 @@ export type ApiRestCredentialPeers = Readonly<{
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   logger?: Pick<Logger, "error" | "warn">;
   /** Where legacy key outside-scope and census lines go; the legacy key logger by default. */
-  legacyKeyLogger?: Pick<Logger, "info" | "warn">;
+  legacyKeyLogger?: Pick<Logger, "info" | "warn" | "error">;
   /** Epoch milliseconds the ceiling-refusal window is read against. */
   now?: () => number;
 }>;
@@ -130,6 +134,7 @@ export class ApiRestCredentialsService {
     this.legacyKeys = LegacyProjectKeyScopeService.create({
       authz: peers.authz,
       featureFlags: peers.featureFlags,
+      refusals: peers.apiKeys,
       now: peers.now,
       ...(peers.legacyKeyLogger ? { logger: peers.legacyKeyLogger } : {}),
     });
@@ -200,7 +205,12 @@ export class ApiRestCredentialsService {
     if (projectId !== credential.project.id) return { permitted: false, organizationRole: null };
 
     return {
-      permitted: await this.#projectHolds({ credential, permission, route }),
+      permitted: await this.#projectHolds({
+        credential,
+        permission,
+        route,
+        rememberRefusal: true,
+      }),
       organizationRole: null,
     };
   }
@@ -211,8 +221,10 @@ export class ApiRestCredentialsService {
     permission: AuthzPermission;
     route: string;
     recheck?: boolean | undefined;
+    /** A real route's refusal of a personal project's old key is remembered (project ADR-002). */
+    rememberRefusal?: boolean;
   }): Promise<boolean> {
-    const { credential, permission, route, recheck } = input;
+    const { credential, permission, route, recheck, rememberRefusal } = input;
     if (credential.actsAsPerson) {
       return this.authz.hasProjectPermission({
         userId: credential.actsAsPerson.userId,
@@ -222,7 +234,12 @@ export class ApiRestCredentialsService {
     }
     const { resolved } = credential;
     if (resolved.type === "legacyProjectKey") {
-      return this.legacyKeys.holds({ project: resolved.project, permission, route });
+      return this.legacyKeys.holds({
+        project: resolved.project,
+        permission,
+        route,
+        rememberRefusal,
+      });
     }
     if (resolved.type !== "apiKey") return Promise.resolve(true);
 

@@ -31,7 +31,7 @@ export const OPERATOR = { id: "user_operator" };
 export const REDIS_DB_INDEX = "13";
 export const PII_TYPE = "presidio/pii_detection";
 /** What judges a language check here: the project holds no decision model. */
-export const NORMAL_MODEL = "openai/gpt-5-mini";
+export const NORMAL_MODEL = "openai/gpt-6-luna";
 /** How long the PII check keeps an organization's licence answer, plus a margin. */
 export const LICENCE_ANSWER_KEPT_MS = 62_000;
 /** How long a step waits for the worker's own pass to let the organization go. */
@@ -89,6 +89,27 @@ async function switchOnPii({
       UPDATE "Monitor" SET enabled = true WHERE "projectId" = ${projectId} AND "checkType" = ${PII_TYPE}
     `;
     if (count !== 1) throw new Error("the seed holds no single PII evaluation to switch on");
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+/** The previous release recorded no engine; a save now does, and the move would find it moved. */
+async function clearRecordedEngines({
+  databaseUrl,
+  projectId,
+}: {
+  databaseUrl: string;
+  projectId: string;
+}): Promise<void> {
+  const prisma = new PrismaClient({
+    adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
+  });
+  try {
+    await prisma.$executeRaw`UPDATE "Evaluator" SET engine = NULL WHERE "projectId" = ${projectId}`;
+    await prisma.$executeRaw`
+      UPDATE "EvaluatorVersion" SET engine = NULL WHERE "projectId" = ${projectId}
+    `;
   } finally {
     await prisma.$disconnect();
   }
@@ -275,6 +296,7 @@ export async function seedPreviousRelease({
       parameters: { check_for: "output_matches_language", expected_language: "FR" },
     }),
   };
+  await clearRecordedEngines({ databaseUrl, projectId: project.id });
   return { organizationId: organization.id, projectId: project.id, types, languageChecks };
 }
 

@@ -126,6 +126,10 @@ Each decision carries one label, or none:
      apart by its own row (a reserved name on a system-managed key no person owns), so one whose
      conversation is no longer known is refused, never let through. A workflow run's key is a
      different kind with no panel to ask in, and is not asked.
+   - **A page action in a team turn is the sender's.** The key has no person, so the action runs
+     for the member who sent the turn running now, in that member's own open tab. It needs its
+     permission twice: from the key and from the member. The audit row names the member. With no
+     tab of theirs open, nothing is changed behind it: the turn has the API for that, on its key.
 9. **Every message in a team conversation names its author.** Two or more members can post in
    the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
    and the person mentioned is notified.

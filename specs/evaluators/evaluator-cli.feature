@@ -156,7 +156,7 @@ Feature: Evaluator CLI Commands
 
   @unit
   Scenario: Test an evaluator that is not saved on a file of rows
-    When I run "langwatch evaluator test --type langevals/llm_boolean --settings <json> --rows-file rows.json"
+    When I run "langwatch evaluator test --type langevals/exact_match --settings <json> --rows-file rows.json"
     Then the rows of the file are judged with those settings
     And the request has no spending limit, as I named none
 

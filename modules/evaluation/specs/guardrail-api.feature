@@ -2,7 +2,8 @@ Feature: Any evaluation answers as a guardrail
   `POST /api/guardrails/{evaluator}/evaluate` and an evaluate call with `as_guardrail` gate a live
   request on one boolean. While a project has release_online_evaluations_editor on, the guardrail
   answers within its deadline and passes only content its evaluator judged (ADR-282). With the flag
-  off every call answers as before: see evaluate-door-failure-modes.feature.
+  off every call answers as before: see evaluate-door-failure-modes.feature. A check or a judge the
+  server cannot run never passes, whatever the flag says (ADR-292).
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -38,10 +39,10 @@ Feature: Any evaluation answers as a guardrail
     Then the judge is handed the variable beside the image, and the contexts as they were sent
 
   @unit
-  Scenario: With the flag off a judge outside the app is handed what it always was
+  Scenario: With the flag off a judge still reads the variables its prompt names
     Given a project with release_online_evaluations_editor off
     When a guardrail call sends a variable the judge's prompt names
-    Then langevals is sent the judge's own fields alone
+    Then the judge reads the prompt with the variable filled in
 
   @unit
   Scenario: A judge whose prompt does not name the conversation still reads it
@@ -206,10 +207,18 @@ Feature: Any evaluation answers as a guardrail
 
   @integration
   Scenario: A guardrail whose evaluator gave no verdict does not pass
-    Given an evaluator that answers only a label, with no pass, fail or score
+    Given an evaluator that answers no pass, fail, score or label
     When a guardrail call runs it
     Then it answers passed false with code "evaluator_no_verdict"
     And with the flag off it answers passed true as before
+
+  @integration
+  Scenario: A guardrail on a category evaluator without failing categories passes
+    Given an evaluator that answers only a category, a saved sentiment check included
+    And no category is set to fail
+    When a guardrail call runs it
+    Then it answers passed true with the category as its label
+    But with failing categories set it answers passed false for each of those
 
   @integration
   Scenario: A guardrail whose evaluator answered only a score passes

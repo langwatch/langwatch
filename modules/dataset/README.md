@@ -37,13 +37,14 @@ Anything else dataset needs belongs to another module and is reached through its
 
 ## Peers (static dependencies)
 
-| Name            | Token             | Module                                      |
-| --------------- | ----------------- | ------------------------------------------- |
-| `entitlement`   | `EntitlementApi`  | [entitlement](../entitlement/README.md)     |
-| `permissions`   | `AuthzApi`        | [authz](../authz/README.md)                 |
-| `projects`      | `ProjectApi`      | [project](../project/README.md)             |
-| `storedObjects` | `StoredObjectApi` | [stored-object](../stored-object/README.md) |
-| `users`         | `UserApi`         | [user](../user/README.md)                   |
+| Name            | Token              | Module                                        |
+| --------------- | ------------------ | --------------------------------------------- |
+| `entitlement`   | `EntitlementApi`   | [entitlement](../entitlement/README.md)       |
+| `permissions`   | `AuthzApi`         | [authz](../authz/README.md)                   |
+| `projects`      | `ProjectApi`       | [project](../project/README.md)               |
+| `retention`     | `DataRetentionApi` | [data-retention](../data-retention/README.md) |
+| `storedObjects` | `StoredObjectApi`  | [stored-object](../stored-object/README.md)   |
+| `users`         | `UserApi`          | [user](../user/README.md)                     |
 
 ## Who depends on dataset
 

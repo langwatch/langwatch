@@ -1166,7 +1166,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       systemCreated: "omit", // a billing mark, not something a reader filters on (ADR-266)
       batchStartsAt: "omit", // the batch clock's first window, internal to it (ADR-266)
       evaluatorSince: "omit", // read by a backtest alone, to leave out older verdicts (ADR-244)
-      piiEnabledAt: "omit", // read by the upgrade's move alone (ADR-274)
+      piiEnabledAt: "omit", // no longer read or written (ADR-274)
       piiPriceConfirmedAt: "omit", // no longer read or written (ADR-274)
       preconditionsAfterQuery: "omit", // whether a match answers to the preconditions (ADR-274)
     },
@@ -1207,6 +1207,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       ProjectSlug: { source: "slug" },
       apiKey: "omit", // secret
       legacyApiKeyLastUsedAt: "omit", // operator column for retiring legacy keys
+      legacyApiKeyRefusedAt: "omit", // the owner's notice that the old key was refused
+      legacyApiKeyNoticeClosedAt: "omit", // the owner closed that notice
       apiKeyHash: "omit", // digest of a secret
       lwqlKey: "omit", // secret
       TeamId: { source: "teamId" },

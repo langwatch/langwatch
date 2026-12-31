@@ -58,7 +58,7 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 	}
 	session.SessionID = call.Meta.GatewayRequestID()
 
-	slot, err := a.admitBrokeredCall(ctx, call, session)
+	slot, err := a.admitBrokeredCall(ctx, call, cred)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,23 @@ func (a *App) realtimeCredential(ctx context.Context, call *pipeline.Call) (doma
 			"fault":   "customer",
 		})
 	}
+	if err := checkLiveTransport(ctx, call.Request, creds[0]); err != nil {
+		return domain.Credential{}, err
+	}
 	return creds[0], domain.CheckRealtimeCredential(ctx, creds[0])
+}
+
+// checkLiveTransport refuses a Live session on Azure that asks for WebRTC.
+// OpenAI Live on Azure runs over the WebSocket.
+func checkLiveTransport(ctx context.Context, req *domain.Request, cred domain.Credential) error {
+	session := req.RealtimeSession
+	if session == nil || session.Broker != domain.RealtimeBrokerLive || cred.ProviderID != domain.ProviderAzure {
+		return nil
+	}
+	return herr.New(ctx, domain.ErrBadRequest, herr.M{
+		"message": "OpenAI Live on Azure runs over the WebSocket: open GET /v1/live/sessions",
+		"fault":   "customer",
+	})
 }
 
 // preferOpenAIForBareRealtimeModel keeps a model named without a provider on

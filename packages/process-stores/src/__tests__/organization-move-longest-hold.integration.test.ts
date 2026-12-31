@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { setTimeout as pause } from "node:timers/promises";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
+import { startTestDatabase } from "@langwatch/clickhouse-client/testing";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -60,12 +60,10 @@ describe.skipIf(!isEnabled)("given a hold whose driver never switches", () => {
   }
 
   beforeAll(async () => {
-    const [endpoint] = await startTestClickHouseEndpoints({
+    const endpoint = await startTestDatabase({
       suite: "organization-move-longest-hold",
-      names: [`shared_${randomUUID().slice(0, 8)}`],
       environment: process.env,
     });
-    if (!endpoint) throw new Error("No test database");
     database = endpoint.database;
     clickhouse = createClient({ url: endpoint.url });
     await clickhouse.command({
@@ -96,7 +94,7 @@ describe.skipIf(!isEnabled)("given a hold whose driver never switches", () => {
         .then((status) => response.writeHead(status).end());
     });
     await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
-  }, 60_000);
+  }, 180_000);
 
   afterAll(async () => {
     api.close();

@@ -416,7 +416,7 @@
       "name": "Agent Simulations",
       "description": "Test agents with simulation-based testing using user simulators and judge evaluation",
       "surfaces": {
-        "docs": "https://langwatch.ai/docs/agent-testing/introduction.md"
+        "docs": "https://langwatch.ai/docs/agent-testing/overview.md"
       },
       "children": [
         {
@@ -466,7 +466,7 @@
               "docs": "https://langwatch.ai/scenario/basics/no-code-scenario.md"
             },
             "api": "/api/v1/scenarios",
-            "docs": "https://langwatch.ai/docs/agent-testing/introduction.md"
+            "docs": "https://langwatch.ai/docs/agent-testing/overview.md"
           },
           "sync": null,
           "plannedSync": "bidirectional",
@@ -507,10 +507,10 @@
                 "platform_get_simulation_run"
               ],
               "skill": null,
-              "docs": "https://langwatch.ai/docs/agent-testing/individual-run.md"
+              "docs": "https://langwatch.ai/docs/agent-testing/results.md"
             },
             "api": "/api/v1/simulation-runs",
-            "docs": "https://langwatch.ai/docs/agent-testing/individual-run.md"
+            "docs": "https://langwatch.ai/docs/agent-testing/results.md"
           },
           "sync": null,
           "produces": [

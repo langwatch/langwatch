@@ -42,7 +42,6 @@ import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
-import type { PiiSwitch } from "../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
@@ -222,10 +221,8 @@ export class MonitorService {
 
   async toggle(input: MonitorToggleInput): Promise<{ success: true }> {
     const parsed = monitorToggleInputSchema.parse(input);
-    await this.options.repository.setEnabled({
-      ...parsed,
-      ...(await this.piiSwitch.onToggle(parsed)),
-    });
+    await this.piiSwitch.onToggle(parsed);
+    await this.options.repository.setEnabled(parsed);
 
     return { success: true };
   }
@@ -243,9 +240,7 @@ export class MonitorService {
     await this.checkCreate(input);
   }
 
-  private async checkCreate(
-    input: MonitorCreateInput,
-  ): Promise<{ parsed: MonitorCreateInput; switchedOn: PiiSwitch }> {
+  private async checkCreate(input: MonitorCreateInput): Promise<MonitorCreateInput> {
     const parsed = monitorCreateInputSchema.parse(input);
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
     const evaluator = await this.options.evaluators.getById({
@@ -254,11 +249,12 @@ export class MonitorService {
     });
     await this.parameters.assertWillRun({ evaluator, parameters: parsed.parameters });
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
-    return { parsed, switchedOn: await this.piiSwitch.onCreate({ ...parsed, evaluator }) };
+    await this.piiSwitch.onCreate({ ...parsed, evaluator });
+    return parsed;
   }
 
   async create({ matchPlan, ...input }: Planned<MonitorCreateInput>): Promise<Monitor> {
-    const { parsed, switchedOn } = await this.checkCreate(input);
+    const parsed = await this.checkCreate(input);
     const name = await this.names.firstFree({ projectId: parsed.projectId, name: parsed.name });
     const id = parsed.id ?? this.options.generateId();
 
@@ -266,7 +262,6 @@ export class MonitorService {
       ...parsed,
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
-      ...switchedOn,
       id,
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
@@ -285,7 +280,7 @@ export class MonitorService {
     keepsCheckType,
     read,
     ...input
-  }: MonitorUpdateChecked): Promise<{ parsed: MonitorUpdateInput; switchedOn: PiiSwitch }> {
+  }: MonitorUpdateChecked): Promise<MonitorUpdateInput> {
     const parsed = monitorUpdateInputSchema.parse(input);
     const { evaluatorId, projectId } = parsed;
     if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
@@ -293,12 +288,12 @@ export class MonitorService {
       await this.options.evaluators.getById({ id: evaluatorId, projectId });
     }
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
-    const switchedOn = await this.piiSwitch.onUpdate({
+    await this.piiSwitch.onUpdate({
       ...parsed,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
     });
-    return { parsed, switchedOn };
+    return parsed;
   }
 
   async update({
@@ -311,7 +306,7 @@ export class MonitorService {
     read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
-    const { parsed, switchedOn } = await this.checkUpdate({
+    const parsed = await this.checkUpdate({
       ...input,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
@@ -319,7 +314,6 @@ export class MonitorService {
 
     return this.options.repository.update({
       ...parsed,
-      ...switchedOn,
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
@@ -391,12 +385,11 @@ export class MonitorService {
       experimentId: given.experimentId,
     });
     const parsed = wasOn && !existing?.enabled ? { ...given, enabled: false } : given;
-    const switchedOn = await this.piiSwitch.onPublish({ input: parsed, existing });
+    await this.piiSwitch.onPublish({ input: parsed, existing });
 
     try {
       return await this.options.repository.upsertForExperiment({
         ...parsed,
-        ...switchedOn,
         // A monitor the experiment already owns keeps its id; the generator only
         // answers for the row this call may have to create.
         id: this.options.generateId(),

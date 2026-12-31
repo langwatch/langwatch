@@ -28,6 +28,7 @@ import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rul
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
+  draftSavedEvaluatorOf,
   draftTestTraceOf,
   OUT_OF_TIME,
   TIMED_OUT,
@@ -272,6 +273,7 @@ export class EvaluationDraftBacktestService {
           ...(draft.evaluatorVersion === undefined
             ? {}
             : { evaluatorVersion: draft.evaluatorVersion }),
+          ...draftSavedEvaluatorOf(draft),
           ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
           ...(traceMedia === undefined ? {} : { traceMedia }),
           signal,
