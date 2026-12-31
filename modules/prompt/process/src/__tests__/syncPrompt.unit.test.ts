@@ -347,6 +347,45 @@ describe("PromptService", () => {
         expect(beforeSave.mock.calls).toEqual(row.told.map((prompt) => [prompt]));
       });
 
+      /** @scenario A sync that writes nothing says nothing of the model */
+      it("does not tell it when an unchanged file on a stopped model is behind the server", async () => {
+        vi.spyOn(promptService.reads, "getPromptByIdOrHandle").mockResolvedValue(
+          buildExistingPrompt({ version: 2, model: "openai/gpt-6-luna" }),
+        );
+        const stopped = { ...localConfigData, model: "openai/gpt-5" };
+        vi.spyOn(promptService.repository, "findConfigVersionByNumber").mockResolvedValue({
+          id: "version-1",
+          version: 1,
+          commitMessage: null,
+          authorId: null,
+          configId: "config-1",
+          configData: stopped,
+          schemaVersion: "1.0",
+          runtimeParameters: {},
+          createdAt: new Date(),
+          projectId,
+        });
+        // The file differs from version 2 on the server and not from version 1, its own base.
+        compareConfigContent.mockImplementation((_local: unknown, other: { model: string }) =>
+          other.model === stopped.model
+            ? { isEqual: true }
+            : { isEqual: false, differences: ["model"] },
+        );
+        const beforeSave = vi.fn<() => Promise<void>>();
+
+        const { action } = await promptService.syncPrompt({
+          idOrHandle: "test-prompt",
+          localConfigData: stopped,
+          localVersion: 1,
+          projectId,
+          organizationId,
+          beforeSave,
+        });
+
+        expect(action).toBe("up_to_date");
+        expect(beforeSave).not.toHaveBeenCalled();
+      });
+
       it("writes nothing when the caller refuses", async () => {
         vi.spyOn(promptService.reads, "getPromptByIdOrHandle").mockResolvedValue(saved);
         const update = vi.spyOn(promptService.writes, "updatePrompt");
