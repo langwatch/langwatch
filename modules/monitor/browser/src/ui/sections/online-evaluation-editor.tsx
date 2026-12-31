@@ -97,6 +97,7 @@ import { EditorCrumbs } from "../elements/editor-crumbs.tsx";
 import { LangyLight } from "../elements/langy-light.tsx";
 import { SaveIssues } from "../elements/save-issues.tsx";
 import { SectionRule } from "../elements/section-rule.tsx";
+import { EditorTour } from "./editor-tour.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
 import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 import { SavePiiVersionDialog } from "./save-pii-version-dialog.tsx";
@@ -749,7 +750,7 @@ export function OnlineEvaluationEditor({
   const matched = matchedItemsOf(estimate);
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const piiPrice = usePiiPriceConfirm();
-  useLangyMonitorActions({
+  const isLangyDriving = useLangyMonitorActions({
     projectId,
     origin,
     held,
@@ -974,6 +975,7 @@ export function OnlineEvaluationEditor({
           />
         </Flex>
 
+        <EditorTour isNew={!origin} isLangyDriving={isLangyDriving} />
         <SavePriceDialog projectId={projectId} form={form} origin={origin} asked={piiPrice} />
         {form.keepsEvaluator && origin?.evaluatorId && (
           <VersionDialogs

@@ -130,20 +130,30 @@ async function startTest({
   return { status: "started", traces: listed.traces.length };
 }
 
-function handlersOver(read: ReadEditor): Handlers {
+/** Langy's actions over the open editor; each says that Langy is at work before it starts. */
+function handlersOver({ read, onCall }: { read: ReadEditor; onCall: () => void }): Handlers {
   const payloadOf = (kind: keyof typeof MONITOR_ACTIONS) => MONITOR_ACTIONS[kind].payloadSchema;
   return {
     "monitor.getState": {
       payloadSchema: payloadOf("monitor.getState"),
-      run: () => getState(read),
+      run: () => {
+        onCall();
+        return getState(read);
+      },
     },
     "monitor.update": {
       payloadSchema: payloadOf("monitor.update"),
-      run: (sent: MonitorUpdate, call) => update({ read, sent, arrivedAt: call?.arrivedAt }),
+      run: (sent: MonitorUpdate, call) => {
+        onCall();
+        return update({ read, sent, arrivedAt: call?.arrivedAt });
+      },
     },
     "monitor.preview": {
       payloadSchema: payloadOf("monitor.preview"),
-      run: () => preview(read),
+      run: () => {
+        onCall();
+        return preview(read);
+      },
     },
     [MONITOR_TEST_QUOTE_KIND]: {
       payloadSchema: MONITOR_TEST_STEPS[MONITOR_TEST_QUOTE_KIND].payloadSchema,
@@ -162,14 +172,18 @@ function handlersOver(read: ReadEditor): Handlers {
 
 const NO_ACTIONS: Handlers = {};
 
-/** Answers Langy while the editor is mounted, where the editor is released. */
-export function useLangyMonitorActions(editor: Omit<OpenEditor, "utils">): void {
+/** Answers Langy while the editor is mounted, where it is released; true once Langy called. */
+export function useLangyMonitorActions(editor: Omit<OpenEditor, "utils">): boolean {
   const utils = monitorApi.useUtils();
   const isReleased = useMonitorHost().isEditorEnabled() === true;
   const latest = useRef<OpenEditor>({ ...editor, utils });
   useEffect(() => {
     latest.current = { ...editor, utils };
   });
-  const [handlers] = useState(() => handlersOver(() => latest.current));
+  const [isDriving, setIsDriving] = useState(false);
+  const [handlers] = useState(() =>
+    handlersOver({ read: () => latest.current, onCall: () => setIsDriving(true) }),
+  );
   useRegisterLangyActions(isReleased ? handlers : NO_ACTIONS);
+  return isDriving;
 }
