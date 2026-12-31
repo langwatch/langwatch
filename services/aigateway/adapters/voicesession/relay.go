@@ -94,7 +94,7 @@ type EventRefusal struct {
 func (e *EventRefusal) Error() string { return "client event refused: " + e.Reason }
 
 // EventRewrite changes the client events of one type, for a vendor that knows
-// something in them by another name.
+// something in them by another name. No type means every event.
 type EventRewrite struct {
 	EventType string
 	Apply     func(frame []byte) []byte
@@ -103,15 +103,15 @@ type EventRewrite struct {
 // wants reports whether a client frame has to be read whole. A head that does
 // not show the type yet is.
 func (e *EventRewrite) wants(head []byte) bool {
-	if e == nil {
-		return false
+	if e == nil || e.EventType == "" {
+		return e != nil
 	}
 	eventType := PeekEventType(head[:min(len(head), eventHeadBytes)])
 	return eventType == "" || eventType == e.EventType
 }
 
 func (e *EventRewrite) apply(frame []byte) []byte {
-	if !e.wants(frame) || PeekEventType(frame) != e.EventType {
+	if !e.wants(frame) || (e.EventType != "" && PeekEventType(frame) != e.EventType) {
 		return frame
 	}
 	return e.Apply(frame)
@@ -323,6 +323,9 @@ type relay struct {
 	units    atomic.Int64
 	counter  relayCounter
 	vendorUp bool
+	// vendorEnded is when the vendor's socket ended. The vendor pump sets it,
+	// and serve reads it once the pumps are done.
+	vendorEnded time.Time
 	// sessionOver is set once the vendor said the session ended, after
 	// which its socket dropping is the normal end of the call.
 	sessionOver bool
@@ -370,6 +373,7 @@ func (r *relay) serve() {
 	_ = r.conns[sideClient].CloseNow()
 	_ = r.conns[sideVendor].CloseNow()
 	r.pumps.Wait()
+	s.clock.end(r.vendorEnded)
 	r.drain()
 	r.count(true)
 
@@ -612,6 +616,9 @@ func truncateCloseReason(reason string) string {
 // pump relays messages from one side to the other until either fails.
 func (r *relay) pump(from relaySide) {
 	defer r.pumps.Done()
+	if from == sideVendor {
+		defer func() { r.vendorEnded = time.Now() }()
+	}
 	src := r.conns[from]
 	var buf bytes.Buffer
 	first := true
@@ -765,6 +772,7 @@ func (r *relay) observe(frame []byte) {
 	if event.empty() {
 		return
 	}
+	event.At = time.Now()
 	r.interactionOver = r.interactionOver || (event.Closed && r.s.interaction != nil)
 	select {
 	case r.events <- event:

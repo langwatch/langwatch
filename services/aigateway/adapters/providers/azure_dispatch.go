@@ -135,7 +135,8 @@ func sendAzure[T any](r *BifrostRouter, c azureDispatch, send func() (T, *bfsche
 
 // azureKeptResponsesParams is azureKeptParams for a Messages call, which
 // becomes a chat completion only inside Bifrost: that conversion leaves the user
-// out. A user Azure would refuse for its length is left out on every route.
+// out and the stop sequences among the extra parameters. A user Azure would
+// refuse for its length is left out on every route.
 func azureKeptResponsesParams(params *bfschemas.ResponsesParameters) *bfschemas.ResponsesParameters {
 	if params == nil {
 		return nil
@@ -146,6 +147,9 @@ func azureKeptResponsesParams(params *bfschemas.ResponsesParameters) *bfschemas.
 	}
 	if user := bfopenai.SanitizeUserField(params.User); user != nil {
 		extra["user"] = *user
+	}
+	if stop, ok := params.ExtraParams["stop"]; ok {
+		extra["stop"] = stop
 	}
 	if len(extra) == 0 {
 		return nil

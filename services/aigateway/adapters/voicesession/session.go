@@ -347,7 +347,7 @@ func (s *session) record(event Event) bool {
 		s.meter.Observe(event.Seconds)
 	}
 	if s.Kind == domain.RealtimeKindLive && s.interaction == nil {
-		s.clock.note(event, time.Now())
+		s.clock.note(event, event.readAt())
 		if event.Usage != nil {
 			event.Usage.Model = domain.RealtimeCatalogModel(s.Credential, event.Usage.Model)
 		}

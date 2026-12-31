@@ -12,7 +12,9 @@ import (
 type liveClock struct {
 	startedAt  time.Time
 	lastStated time.Time
-	closed     bool
+	// endedAt is when Azure closed the session or its socket ended.
+	endedAt time.Time
+	closed  bool
 }
 
 func (c *liveClock) note(event Event, now time.Time) {
@@ -22,7 +24,25 @@ func (c *liveClock) note(event Event, now time.Time) {
 	if event.HasSeconds {
 		c.lastStated = now
 	}
+	if event.Closed {
+		c.end(now)
+	}
 	c.closed = c.closed || (event.Closed && event.HasSeconds)
+}
+
+// end stops the clock. The first end counts.
+func (c *liveClock) end(at time.Time) {
+	if c.endedAt.IsZero() {
+		c.endedAt = at
+	}
+}
+
+// seconds is how long the session has run, up to its end.
+func (c *liveClock) seconds(now time.Time) float64 {
+	if !c.endedAt.IsZero() {
+		now = c.endedAt
+	}
+	return now.Sub(c.startedAt).Seconds()
 }
 
 // liveClockRuns reports whether the clock may stand in for the vendor's seconds: Azure
@@ -35,7 +55,7 @@ func (s *session) liveClockRuns() bool {
 // so the key's budget still ends the session.
 func (s *session) checkLiveClock(now time.Time) {
 	if s.liveClockRuns() && now.Sub(s.clock.lastStated) >= s.manager.timing.LiveSilence {
-		s.meter.Observe(now.Sub(s.clock.startedAt).Seconds())
+		s.meter.Estimate(s.clock.seconds(now))
 	}
 }
 
@@ -43,6 +63,6 @@ func (s *session) checkLiveClock(now time.Time) {
 // before Azure stated the final duration.
 func (s *session) settleLiveClock(now time.Time) {
 	if s.liveClockRuns() {
-		s.meter.Observe(now.Sub(s.clock.startedAt).Seconds())
+		s.meter.Estimate(s.clock.seconds(now))
 	}
 }

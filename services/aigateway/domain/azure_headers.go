@@ -1,10 +1,10 @@
 package domain
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
+	"github.com/tidwall/gjson"
 	"golang.org/x/net/http/httpguts"
 )
 
@@ -18,26 +18,26 @@ var azureUnsafeHeaders = map[string]bool{
 }
 
 // AzureExtraHeaders are the extra headers saved on an Azure credential, under
-// their canonical names. Nil for every other provider and for a value that is
-// not a JSON object.
+// their canonical names. Of two spellings of one name the one saved last counts.
+// Nil for every other provider and for a value that is not a JSON object.
 func AzureExtraHeaders(cred Credential) http.Header {
 	raw := cred.Extra["extra_headers"]
 	if cred.ProviderID != ProviderAzure || raw == "" {
 		return nil
 	}
-	var saved map[string]any
-	if json.Unmarshal([]byte(raw), &saved) != nil {
+	saved := gjson.Parse(raw)
+	if !gjson.Valid(raw) || !saved.IsObject() {
 		return nil
 	}
 	headers := http.Header{}
-	for name, value := range saved {
-		text, ok := value.(string)
-		name = http.CanonicalHeaderKey(strings.TrimSpace(name))
-		if !ok || azureUnsafeHeaders[name] || !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(text) {
-			continue
+	saved.ForEach(func(key, value gjson.Result) bool {
+		name, text := http.CanonicalHeaderKey(strings.TrimSpace(key.String())), value.String()
+		if value.Type == gjson.String && !azureUnsafeHeaders[name] &&
+			httpguts.ValidHeaderFieldName(name) && httpguts.ValidHeaderFieldValue(text) {
+			headers.Set(name, text)
 		}
-		headers.Set(name, text)
-	}
+		return true
+	})
 	return headers
 }
 

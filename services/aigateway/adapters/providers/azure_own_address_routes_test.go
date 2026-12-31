@@ -224,6 +224,11 @@ func TestAzureOwnAddress_UnsafeExtraHeaders(t *testing.T) {
 	})
 	assert.Equal(t, http.Header{"X-Team": {"judges"}}, domain.AzureExtraHeaders(cred))
 
+	for range 20 {
+		cred.Extra["extra_headers"] = `{"authorization":"Bearer one","X-Team":"a","Authorization":"Bearer two","x-team":"b"}`
+		assert.Equal(t, http.Header{"Authorization": {"Bearer two"}, "X-Team": {"b"}}, domain.AzureExtraHeaders(cred), "the one saved last counts")
+	}
+
 	cred.Extra["extra_headers"] = "not json"
 	assert.Empty(t, domain.AzureExtraHeaders(cred))
 	assert.Nil(t, azureV1Headers(cred))

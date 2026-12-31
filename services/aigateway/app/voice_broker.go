@@ -34,6 +34,11 @@ func (a *App) admitBrokeredCall(
 	if err := a.checkDelegatedModel(ctx, call, cred.ProviderID); err != nil {
 		return nil, err
 	}
+	if session.Broker == domain.RealtimeBrokerRelay && session.Kind() == domain.RealtimeKindLive {
+		if err := a.checkLiveAddresses(ctx, liveAddressRules(call.Bundle.Config.PolicyRules), call.Request.Body); err != nil {
+			return nil, err
+		}
+	}
 	return a.voice.Admit(ctx, session.Kind())
 }
 
@@ -45,7 +50,18 @@ func (a *App) checkDelegatedModel(ctx context.Context, call *pipeline.Call, prov
 		return nil
 	}
 	named, _ := domain.ReadLiveModels(call.Request.Body)
-	rules := liveRules{provider: provider, config: call.Bundle.Config}
+	return a.checkDelegation(ctx, liveRules{provider: provider, config: call.Bundle.Config}, named)
+}
+
+// checkDelegation checks every model a Live session delegates to. Azure takes a
+// session that delegates to the client or to responses.
+func (a *App) checkDelegation(ctx context.Context, rules liveRules, named domain.LiveModels) error {
+	if named.Decisions && rules.provider == domain.ProviderAzure {
+		return herr.New(ctx, domain.ErrBadRequest, herr.M{
+			"message": "OpenAI Live on Azure delegates to the client or to responses, not to decisions",
+			"fault":   "customer",
+		})
+	}
 	for _, model := range named.Delegated {
 		if err := a.checkLiveModel(ctx, rules, model); err != nil {
 			return err
@@ -94,6 +110,7 @@ func (a *App) liveEventCheck(call *pipeline.Call, cred domain.Credential) func(c
 		string(cred.ProviderID) + "/" + resolved,
 		domain.RealtimeWireModel(cred, resolved),
 	}}
+	addressRules := liveAddressRules(rules.config.PolicyRules)
 	return func(ctx context.Context, event []byte) error {
 		named, problem := domain.ReadLiveModels(event)
 		if problem != "" {
@@ -102,20 +119,47 @@ func (a *App) liveEventCheck(call *pipeline.Call, cred domain.Credential) func(c
 		if err := a.checkEventModels(ctx, rules, named); err != nil {
 			return err
 		}
-		if a.policy == nil || !domain.NamesLiveSession(event) {
+		if a.policy == nil || domain.IsLiveAudio(event) {
 			return nil
 		}
-		return a.policy.Check(ctx, rules.config.PolicyRules, event)
+		if err := a.policy.Check(ctx, rules.config.PolicyRules, event); err != nil {
+			return err
+		}
+		return a.checkLiveAddresses(ctx, addressRules, event)
 	}
+}
+
+// liveAddressRules are the rules with every deny rule on addresses given a second
+// time to ignore capitals. The first one stays: ignoring capitals makes a
+// negated class such as [^A-Z] match less.
+func liveAddressRules(rules []domain.PolicyRule) []domain.PolicyRule {
+	extended := slices.Clone(rules)
+	for _, rule := range rules {
+		if rule.Type == domain.PolicyDeny && rule.Target == domain.PolicyTargetURL {
+			rule.Pattern = "(?i)" + rule.Pattern
+			extended = append(extended, rule)
+		}
+	}
+	return extended
+}
+
+// checkLiveAddresses applies the address rules to the decoded text of a Live
+// client event.
+func (a *App) checkLiveAddresses(ctx context.Context, rules []domain.PolicyRule, event []byte) error {
+	if a.policy == nil || len(rules) == 0 {
+		return nil
+	}
+	if addresses := domain.LiveEventAddresses(event); addresses != nil {
+		return a.policy.Check(ctx, rules, addresses)
+	}
+	return nil
 }
 
 // checkEventModels checks the models one event names. The session keeps the
 // model it started with, which is the one it is priced by.
 func (a *App) checkEventModels(ctx context.Context, rules liveRules, named domain.LiveModels) error {
-	for _, model := range named.Delegated {
-		if err := a.checkLiveModel(ctx, rules, model); err != nil {
-			return err
-		}
+	if err := a.checkDelegation(ctx, rules, named); err != nil {
+		return err
 	}
 	if named.Session == "" || slices.Contains(rules.own, named.Session) {
 		return nil

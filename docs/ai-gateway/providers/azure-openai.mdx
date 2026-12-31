@@ -106,13 +106,31 @@ wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
 ```
 
-[OpenAI Live](/ai-gateway/api/realtime#openai-live-on-azure) on Azure runs over the WebSocket: name `azure/gpt-live-1.2` as the model on `/v1/live/sessions`.
-
 Gateway budgets count the `gpt-realtime` and `gpt-live-1` models, the `gpt-4o` transcription models, `gpt-transcribe` and `gpt-live-transcribe` at Azure's Data Zone prices, which are 10% or more above its Global prices. Other voice models count at OpenAI's price.
 
 LangWatch prices a deployment as the model the provider row maps it to, or as the priced model its name matches, so give each deployment its model's name. A name that matches none counts as zero cost in gateway budgets, and its spend records are marked as unpriced.
 
 Azure counts each response against the deployment's tokens per minute with the whole conversation so far, cached tokens included. Set the limit for the number of calls you run at the same time, not only for new audio.
+
+## OpenAI Live
+
+OpenAI Live on Azure runs over the WebSocket, on an OpenAI Live deployment on your resource. Name the model `azure/<deployment>` in `session.start`, the first frame of the [OpenAI Live socket](/ai-gateway/api/realtime#openai-live-1):
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1/live/sessions" \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
+> {"type":"session.start","session":{"model":"azure/gpt-live-1.2","audio":{"format":{"type":"audio/pcm","rate":24000}}}}
+```
+
+The gateway calls `/openai/v1/live/sessions` on the host of the provider row's endpoint, with the resource's key, and writes the deployment names over the model names. The events are OpenAI's. `session.started` names the deployment, not the model.
+
+- **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential.
+- **Delegated responses.** `session.delegation.responses.model` is a deployment on the same resource. The key has to allow it as an Azure model, for example `azure/gpt-5.5`. A session that delegates to decisions is refused with `bad_request`.
+- **Route.** Use `GET /v1/live/sessions`. A `POST` with an `azure/` model answers `400 bad_request`.
+- **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment in an EU region.
+- **Price.** A session is priced at Azure's Data Zone price, 3.60 USD per hour, also on a Global deployment. The price is found by the model the provider row maps the deployment to, or by the deployment's name: `gpt-live-1-2-eu` is priced, `voice-prod` is not.
+- **Duration.** The seconds Azure states are billed. It states them about once a minute and when the session closes. When Azure states none for 90 seconds, or the WebSocket drops before `session.closed`, the gateway bills the time from the start of the session, up to the drop. Seconds Azure states later replace that time, but seconds already reported stay billed.
+- **Refusals.** The client's socket is already open when Azure refuses. The client gets an error frame and a close: `1013` when the deployment is at its limit, `1008` for another 4xx answer, `1011` for a 5xx answer. For a deployment that does not exist, Azure sends its own `error` event with code `model_not_deployed` and closes the socket.
 
 ## Microsoft decision models
 

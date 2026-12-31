@@ -62,16 +62,20 @@ func WithRealtimeWireTranscriber(cred Credential, body []byte) []byte {
 	return withWireModel(body, realtimeTranscriptionModelField, realtimeWireSecondModel(cred, model))
 }
 
-// WithLiveWireModels writes the vendor's names for the session's model and for
-// the model it delegates to into a Live session declaration or session.update.
-// OpenAI takes both as they are, so its body is returned as it came.
-func WithLiveWireModels(cred Credential, body []byte) []byte {
-	if cred.ProviderID != ProviderAzure {
-		return body
+// WithLiveWireModels writes the vendor's names into a Live client event. The
+// session's model is the booked one by whichever of its names the client gave,
+// and every other model named is one the session delegates to. OpenAI takes the
+// names as they are, so its events are returned as they came.
+func WithLiveWireModels(cred Credential, booked string, event []byte) []byte {
+	if cred.ProviderID != ProviderAzure || !namesField(event, "model") {
+		return event
 	}
-	model := gjson.GetBytes(body, realtimeSessionModelField).String()
-	body = withWireModel(body, realtimeSessionModelField, RealtimeWireModel(cred, model))
-	return withWireModel(body, liveDelegatedModelField, realtimeWireSecondModel(cred, LiveDelegatedModel(body)))
+	event = withWireModel(event, realtimeSessionModelField, RealtimeWireModel(cred, booked))
+	for _, field := range liveDelegatedModelFields {
+		model := strings.TrimSpace(gjson.GetBytes(event, field).String())
+		event = withWireModel(event, field, realtimeWireSecondModel(cred, model))
+	}
+	return event
 }
 
 // withWireModel writes the vendor's name into a field that names a model.

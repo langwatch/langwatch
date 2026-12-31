@@ -295,3 +295,26 @@ func TestAzureOwnAddress_MessagesKeepUserAndCacheKey(t *testing.T) {
 		}
 	}
 }
+
+// @scenario "A Messages call sent as a chat completion keeps its stop sequences"
+func TestAzureOwnAddress_MessagesKeepStopSequences(t *testing.T) {
+	for _, metadata := range []string{"", `"metadata":{"user_id":"user-1"},`} {
+		for _, stream := range []string{"", `"stream":true,`} {
+			address := newOwnAddress(t, "/openai/v1/chat/completions")
+			body := `{` + stream + metadata + `"model":"gpt-6-luna","max_tokens":50,"stop_sequences":["END"],"top_k":5,"messages":[{"role":"user","content":"hi"}]}`
+			req, cred := azureLunaRequest(domain.RequestTypeMessages, body), ownAddressCred(address.srv.URL, nil)
+			if stream == "" {
+				_, err := azureRouter(t).Dispatch(context.Background(), req, cred)
+				require.NoError(t, err)
+			} else {
+				it, err := azureRouter(t).DispatchStream(context.Background(), req, cred)
+				drainOwnStream(t, it, err)
+			}
+			calls := address.taken()
+			sent := gjson.ParseBytes(calls[len(calls)-1].body)
+			assert.JSONEq(t, `["END"]`, sent.Get("stop").Raw, metadata+stream)
+			assert.False(t, sent.Get("top_k").Exists(), "a parameter chat completions do not have is left out")
+			assert.Equal(t, metadata != "", sent.Get("user").Exists())
+		}
+	}
+}

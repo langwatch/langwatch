@@ -173,7 +173,31 @@ func (s voiceSocket) relay(call voicesession.RelayCall) {
 // closeSocket tells an upgraded client why its socket ends: the error as a
 // frame, then a close whose code says whether to try again.
 func (s voiceSocket) closeSocket(client *websocket.Conn, err error) {
+	s.dismiss(client, s.refusal(err))
+}
+
+// closeUndialed tells an upgraded client that the vendor's socket did not open.
+// A request Azure refuses is not one to try again, whatever it was refused for.
+func (s voiceSocket) closeUndialed(client *websocket.Conn, cred domain.Credential, err error) {
 	refusal := s.refusal(err)
+	if cred.ProviderID == domain.ProviderAzure && refusedByVendor(err) {
+		refusal.Code = websocket.StatusPolicyViolation
+	}
+	s.dismiss(client, refusal)
+}
+
+// refusedByVendor reports a dial the vendor answered with a 4xx that is told to
+// the client as a provider error.
+func refusedByVendor(err error) bool {
+	var handled herr.E
+	if !errors.As(err, &handled) || handled.Code != domain.ErrProviderError {
+		return false
+	}
+	status, _ := handled.Meta["upstream_status"].(int)
+	return status >= http.StatusBadRequest && status < http.StatusInternalServerError
+}
+
+func (s voiceSocket) dismiss(client *websocket.Conn, refusal *voicesession.EventRefusal) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.r.Context()), 5*time.Second)
 	_ = client.Write(ctx, websocket.MessageText, refusal.Frame)
 	cancel()
@@ -260,8 +284,10 @@ func openAILiveSocketHandler(deps RouterDeps) http.HandlerFunc {
 			Path:    "/v1/live/sessions",
 			Header:  openAISocketHeader(cred),
 			Client:  client,
-			Opening: domain.WithLiveWireModels(cred, ticket.Body),
-			Rewrite: azureSessionUpdateRewrite(cred, domain.WithLiveWireModels),
+			Opening: domain.WithLiveWireModels(cred, ticket.Model, ticket.Body),
+			Rewrite: &voicesession.EventRewrite{Apply: func(event []byte) []byte {
+				return domain.WithLiveWireModels(cred, ticket.Model, event)
+			}},
 			Check: func(ctx context.Context, frame []byte) *voicesession.EventRefusal {
 				if err := ticket.CheckEvent(ctx, frame); err != nil {
 					return socket.refusal(err)
@@ -270,7 +296,7 @@ func openAILiveSocketHandler(deps RouterDeps) http.HandlerFunc {
 			},
 		})
 		if err != nil {
-			socket.closeSocket(client, err)
+			socket.closeUndialed(client, cred, err)
 		}
 	}
 }
@@ -332,24 +358,21 @@ func openAIRealtimeSocketHandler(deps RouterDeps) http.HandlerFunc {
 			Header:             openAISocketHeader(cred),
 			Subprotocols:       subprotocols,
 			ClientSubprotocols: subprotocols,
-			Rewrite:            azureSessionUpdateRewrite(cred, domain.WithRealtimeWireTranscriber),
+			Rewrite:            azureTranscriberRewrite(cred),
 		})
 	}
 }
 
-// azureSessionUpdateRewrite applies wireNames, which writes deployment names
-// for model names, to the client's session.update. OpenAI takes the model's
-// own name, so its frames are not read.
-func azureSessionUpdateRewrite(
-	cred domain.Credential,
-	wireNames func(domain.Credential, []byte) []byte,
-) *voicesession.EventRewrite {
+// azureTranscriberRewrite writes the deployment name of the transcription model
+// into the client's session.update. OpenAI takes the model's own name, so its
+// frames are not read.
+func azureTranscriberRewrite(cred domain.Credential) *voicesession.EventRewrite {
 	if cred.ProviderID != domain.ProviderAzure {
 		return nil
 	}
 	return &voicesession.EventRewrite{
 		EventType: "session.update",
-		Apply:     func(frame []byte) []byte { return wireNames(cred, frame) },
+		Apply:     func(frame []byte) []byte { return domain.WithRealtimeWireTranscriber(cred, frame) },
 	}
 }
 

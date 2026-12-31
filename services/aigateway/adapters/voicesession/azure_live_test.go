@@ -76,6 +76,25 @@ func TestAzureLiveDelegatedResponseIsReportedUnderTheModelItDeploys(t *testing.T
 	}
 }
 
+// @scenario "An Azure Live session's stated seconds replace the gateway's clock"
+func TestAzureLiveFinalSecondsReplaceTheClock(t *testing.T) {
+	t.Parallel()
+	r := newAzureLiveRig(t, func(o *Options) {
+		o.Timing.LiveSilence, o.Timing.UsageInterval = 10*time.Millisecond, time.Hour
+	})
+	client, vendor := r.dial()
+	send(t, vendor, websocket.MessageText, []byte(azureLiveStarted))
+	readFrame(t, client)
+	r.registry.awaitReports(t, 1)
+	time.Sleep(1200 * time.Millisecond)
+	send(t, vendor, websocket.MessageText, []byte(`{"type":"session.closed","usage":{"seconds":0.9}}`))
+	readFrame(t, client)
+	go func() { _ = vendor.Close(websocket.StatusNormalClosure, "") }()
+	readClose(t, client)
+	r.metrics.awaitEnded(t)
+	assert.InDelta(t, 0.9, reportedSeconds(r.registry.snapshot()), 0.001)
+}
+
 // @scenario "An Azure Live session that states no seconds is billed by the gateway's clock"
 func TestAzureLiveIsBilledByTheClockWhileAzureStatesNothing(t *testing.T) {
 	t.Parallel()
@@ -112,6 +131,43 @@ func TestAzureLiveIsBilledByTheClockWhileAzureStatesNothing(t *testing.T) {
 		seconds := reportedSeconds(r.registry.snapshot())
 		assert.GreaterOrEqual(t, seconds, 0.05)
 		assert.Less(t, seconds, 5.0)
+	})
+
+	t.Run("a client that is slow to close adds no time", func(t *testing.T) {
+		t.Parallel()
+		r := newAzureLiveRig(t, nil)
+		client, vendor := r.dial()
+		send(t, vendor, websocket.MessageText, []byte(azureLiveStarted))
+		readFrame(t, client)
+		require.NoError(t, vendor.CloseNow())
+		// The client reads nothing more, so it does not answer the close.
+		var reports []domain.RealtimeUsageReport
+		require.Eventually(t, func() bool {
+			reports = r.registry.snapshot()
+			return len(reports) > 0 && reports[len(reports)-1].Final
+		}, 20*time.Second, 20*time.Millisecond)
+		require.Greater(t, reports[len(reports)-1].DurationMS, int64(3000), "the client held the call open")
+		assert.Less(t, reportedSeconds(reports), 2.0)
+	})
+
+	t.Run("a session Azure closes without its seconds is billed up to the close", func(t *testing.T) {
+		t.Parallel()
+		for _, closed := range []string{`{"type":"session.closed"}`, `{"type":"session.closed","usage":{"seconds":null}}`} {
+			r := newAzureLiveRig(t, nil)
+			client, vendor := r.dial()
+			send(t, vendor, websocket.MessageText, []byte(azureLiveStarted))
+			readFrame(t, client)
+			time.Sleep(300 * time.Millisecond)
+			send(t, vendor, websocket.MessageText, []byte(closed))
+			readFrame(t, client)
+			time.Sleep(1500 * time.Millisecond)
+			require.NoError(t, vendor.CloseNow())
+			readClose(t, client)
+			r.metrics.awaitEnded(t)
+			billed := reportedSeconds(r.registry.snapshot())
+			assert.Greater(t, billed, 0.2, closed)
+			assert.Less(t, billed, 1.5, closed)
+		}
 	})
 
 	t.Run("a session Azure never started is billed nothing", func(t *testing.T) {

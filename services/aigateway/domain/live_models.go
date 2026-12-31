@@ -3,7 +3,9 @@ package domain
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/tidwall/gjson"
 )
@@ -12,13 +14,15 @@ import (
 type LiveModels struct {
 	Session   string
 	Delegated []string
+	// Decisions is set when the session delegates to a decision model.
+	Decisions bool
 }
 
 // liveFields are the fields of a Live client event that name a model or hold
 // one that does. A nil entry is a value, not an object.
 type liveFields map[string]liveFields
 
-var liveDelegationFields = liveFields{"model": nil, "responses": {"model": nil}}
+var liveDelegationFields = liveFields{"model": nil, "responses": {"model": nil}, "decisions": {"model": nil}}
 
 var liveModelFields = liveFields{
 	"type":       nil,
@@ -28,17 +32,24 @@ var liveModelFields = liveFields{
 	"response":   {"model": nil},
 }
 
+// liveDelegatedModelFields are the fields of liveModelFields that name a model
+// other than the session's own.
+var liveDelegatedModelFields = []string{
+	"model", "session.delegation.model", liveDelegatedModelField, "session.delegation.decisions.model",
+	"delegation.model", "delegation.responses.model", "delegation.decisions.model", "response.model",
+}
+
 // ReadLiveModels reads the models a Live session declaration or client event
 // names. The fields that lead to one have to stand once and be written plainly,
 // so the gateway and the vendor read the same model. The second result says
 // what is wrong with the event, and is empty when nothing is.
 func ReadLiveModels(event []byte) (LiveModels, string) {
 	var models LiveModels
-	if !namesField(event, "model") {
+	if !namesField(event, "model") && !namesField(event, "decisions") {
 		return models, ""
 	}
 	if !json.Valid(event) {
-		return models, "the event is not valid JSON"
+		return models, liveEventNotJSON
 	}
 	if !gjson.ParseBytes(event).IsObject() {
 		return models, "the event is not a JSON object"
@@ -47,8 +58,42 @@ func ReadLiveModels(event []byte) (LiveModels, string) {
 	return models, problem
 }
 
-// NamesLiveSession reports whether a Live client event holds session settings.
-func NamesLiveSession(event []byte) bool { return namesField(event, "session") }
+// IsLiveAudio reports whether a Live client event only appends audio. It has to
+// give its type once and plainly: an event in doubt is not taken for audio.
+func IsLiveAudio(event []byte) bool {
+	return !holdsEncodedLetters(event) && countField(event, "type") == 1 &&
+		gjson.GetBytes(event, "type").String() == "session.input_audio.append"
+}
+
+var webScheme = regexp.MustCompile(`(?i)https?://`)
+
+// LiveEventAddresses are the web addresses in the decoded text of a Live client
+// event, with their schemes in lower case, as a JSON body. Nil when it has none.
+func LiveEventAddresses(event []byte) []byte {
+	if !bytes.Contains(event, []byte("://")) && bytes.IndexByte(event, '\\') < 0 {
+		return nil
+	}
+	var addresses []string
+	decoder := json.NewDecoder(bytes.NewReader(event))
+	for token, err := decoder.Token(); err == nil; token, err = decoder.Token() {
+		text, _ := token.(string)
+		if webScheme.MatchString(text) {
+			addresses = append(addresses, strings.FieldsFunc(webScheme.ReplaceAllStringFunc(text, strings.ToLower), endsAddress)...)
+		}
+	}
+	if len(addresses) == 0 {
+		return nil
+	}
+	var body bytes.Buffer
+	encoder := json.NewEncoder(&body)
+	encoder.SetEscapeHTML(false)
+	if encoder.Encode(map[string][]string{"addresses": addresses}) != nil {
+		return nil
+	}
+	return body.Bytes()
+}
+
+func endsAddress(r rune) bool { return r == '"' || unicode.IsSpace(r) }
 
 const liveEventNotJSON = "the event is not valid JSON"
 
@@ -100,6 +145,9 @@ func (m *LiveModels) take(field string, inner liveFields, next liveField) string
 	if !next.plain {
 		return "write the field " + field + " in plain lowercase letters"
 	}
+	if strings.HasSuffix(field, "delegation.decisions") && string(next.value) != "null" {
+		m.Decisions = true
+	}
 	if inner != nil && gjson.ParseBytes(next.value).IsObject() {
 		return m.read(next.value, inner, field+".")
 	}
@@ -125,19 +173,27 @@ func (m *LiveModels) add(field string, value json.RawMessage) {
 }
 
 // namesField reports whether an event may hold a field of this name. Audio
-// events name none and are the bulk of a call, so they are not parsed.
+// events name no model and are the bulk of a call, so they are not parsed.
 func namesField(event []byte, name string) bool {
-	if bytes.IndexByte(event, 0) >= 0 || bytes.Contains(event, []byte(`\u`)) {
-		return true
-	}
-	quoted := []byte(`"` + name + `"`)
+	return holdsEncodedLetters(event) || countField(event, name) > 0
+}
+
+// holdsEncodedLetters reports an event that may spell a name in another way
+// than letter by letter.
+func holdsEncodedLetters(event []byte) bool {
+	return bytes.IndexByte(event, 0) >= 0 || bytes.Contains(event, []byte(`\u`))
+}
+
+// countField counts the places where the quoted name stands, in any case.
+func countField(event []byte, name string) int {
+	quoted, count := []byte(`"`+name+`"`), 0
 	for rest := event; ; {
 		at := bytes.IndexByte(rest, '"')
 		if at < 0 || len(rest)-at < len(quoted) {
-			return false
+			return count
 		}
 		if bytes.EqualFold(rest[at:at+len(quoted)], quoted) {
-			return true
+			count++
 		}
 		rest = rest[at+1:]
 	}

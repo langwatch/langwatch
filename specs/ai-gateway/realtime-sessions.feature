@@ -1008,10 +1008,38 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     @unit
     Scenario: The models a Live session names are checked on every update
       Given a relayed Live session on OpenAI or on Azure
-      When a client event names a session or delegated model the key's allowed models or policy rules refuse
+      When a client event names a session or delegated model the key's allowed models or model rules refuse
       Then the event is not sent to the provider
       And the client gets the error frame and the close 1008 a refused session.start gets
       And this holds for text and binary messages of any size, whole or in fragments
+
+    @unit
+    Scenario: A Live session that delegates to a decision model names an allowed one
+      When session.start or session.update sets session.delegation.decisions.model
+      Then a model the key does not allow is refused with model_not_allowed
+      And a session on Azure that delegates to decisions is refused with bad_request
+
+    @unit
+    Scenario: Address rules on a Live session read the decoded text of every event
+      Given a policy rule on web addresses
+      When session.start, session.update, response.create or session.context.append holds an address the rule refuses
+      Then it is refused in its plain form, with JSON escapes and with the scheme in capitals
+      And an event whose addresses the rule allows is sent on as it was written
+
+    @unit
+    Scenario: On a Live session, deny rules on addresses ignore capitals
+      Given a deny rule on addresses, written in capitals or in lower case
+      When session.start or a later event holds the address in the other case
+      Then it is refused
+      And an address the rule matches as it is written is refused too
+      And a pattern that does not compile ends in an error
+
+    @unit
+    Scenario: Only an event that is plainly audio is sent on without a check
+      # Audio is the bulk of a call.
+      When an event gives the type session.input_audio.append once and in plain letters
+      Then policy rules are not run on it
+      But an event that gives its type twice, encoded or in another case is checked
 
     @unit
     Scenario: A Live session keeps the model it started with
@@ -1019,6 +1047,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When a client event names another session model
       Then the event is not sent to the provider, and the client gets an error frame and close 1008
       And an event that names the session's own model is sent on
+      And Azure receives the booked deployment, whether the event names the model, its alias or azure/ and the model
 
     @unit
     Scenario: A Live event gives each field that names a model once
@@ -1359,7 +1388,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     @unit
     Scenario: An Azure Live session cannot delegate to a model the key does not allow
       # The delegated model runs on the same resource, so it is an Azure model
-      # to the allowlist and the policy rules, whatever OpenAI models are allowed.
+      # to the allowlist and the model rules, whatever OpenAI models are allowed.
       Given a key that allows azure/gpt-live-1.2 and openai/gpt-5.5
       When session.start on azure/gpt-live-1.2 delegates responses to gpt-5.5
       Then the client gets an error frame and close 1008
@@ -1369,7 +1398,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: An Azure Live session delegates to a deployment on the same resource
       Given the credential maps the delegated model to a deployment with another name
       When the session runs a delegated response
-      Then Azure receives the deployment name, also when session.update names the model
+      Then Azure receives the deployment name, also when a later event names the model
       And the response is recorded under the azure/ id of the model it deploys
 
     @unit
@@ -1380,20 +1409,33 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     @unit
     Scenario: An Azure Live session that states no seconds is billed by the gateway's clock
-      # Azure states a session's seconds about once a minute and at the close, so
+      # Azure states a session's seconds, a number, about once a minute and at the close, so
       # silence must neither hide the call from the budget nor leave a dropped
       # socket free.
       Given Azure started the session and has stated no seconds for 90 seconds
       Then the time since the session started is reported, and the key's budget can end the call
-      And a socket that drops before session.closed is billed for the time it was open
+      And a socket that drops before session.closed is billed up to the moment it dropped
       And a session Azure never started is billed nothing
+
+    @unit
+    Scenario: An Azure Live session's stated seconds replace the gateway's clock
+      Given Azure was silent and the gateway's clock stood in
+      When Azure states fewer seconds than the clock counted
+      Then the session is billed the seconds Azure states
+      And seconds that were already reported stay billed
 
     @unit
     Scenario: An Azure Live refusal reaches the client as an error frame and a close
       # The model is in the first frame, so the client's socket is open already.
       When Azure refuses the socket because of a limit or for another reason
-      Then the client gets an error frame, then close 1013 for the limit and 1008 for any other refusal
+      Then the client gets an error frame, then close 1013 for the limit and 1008 for any other 4xx answer
+      And a 5xx answer closes with 1011
       And the booking is released
+
+    @unit
+    Scenario: An OpenAI Live refusal closes the client's socket with 1011
+      When OpenAI refuses the socket with any status, a limit included
+      Then the client gets an error frame, then close 1011
 
     @unit
     Scenario: OpenAI Live on Azure runs over the WebSocket

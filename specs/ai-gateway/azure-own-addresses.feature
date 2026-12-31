@@ -229,6 +229,12 @@ Feature: Azure OpenAI behind an own address
       Then the address receives the user and the prompt_cache_key a Responses call would carry
 
     @unit
+    Scenario: A Messages call sent as a chat completion keeps its stop sequences
+      Given an address that takes only chat completions
+      When a /v1/messages call with stop_sequences is dispatched, with or without a user id
+      Then the address receives them as stop
+
+    @unit
     Scenario: The settings the NLP service gets decide the address that is called
       Given a provider's address, version, switch and extra headers as the headers of a proxied call
       When the call goes through the NLP service
@@ -242,6 +248,7 @@ Feature: Azure OpenAI behind an own address
       When calls are dispatched on the v1 route and on the deployment route
       Then both carry the extra header
       And both carry the key once under its own header
+      And of two spellings of one header name, the one saved last is sent
 
     @unit
     Scenario: Extra headers that would change the request itself are not sent

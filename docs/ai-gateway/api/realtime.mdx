@@ -207,7 +207,7 @@ The gateway meters this session itself. It attaches to the session's event socke
 
 Your client sends no usage report and does not close the session.
 
-Only the `webrtc` transport is served; any other `transport.type` answers `400 bad_request`. [OpenAI Live on Azure](#openai-live-on-azure) runs over the WebSocket. The model in `session.delegation.responses.model` has to pass the key's allowed models and policy rules, or the request answers `400 model_not_allowed`.
+Only the `webrtc` transport is served; any other `transport.type` answers `400 bad_request`. [OpenAI Live on Azure](/ai-gateway/providers/azure-openai#openai-live) runs over the WebSocket. Every model the session names has to pass the key's allowed models and model rules, or the request answers `400`.
 
 ## WebRTC calls with gateway-side metering
 
@@ -296,13 +296,12 @@ wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
 > {"type":"session.update","session":{"type":"realtime","audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}}}
 ```
 
-The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with the resource's key. The frames are OpenAI's, so a client changes only the model name. `POST /v1/realtime/client_secrets` and `POST /v1/realtime/calls` take an `azure/` model as well. For OpenAI Live, see [OpenAI Live on Azure](#openai-live-on-azure).
+The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with the resource's key. The frames are OpenAI's, so a client changes only the model name. `POST /v1/realtime/client_secrets` and `POST /v1/realtime/calls` take an `azure/` model as well.
 
 - **Deployments.** Deploy the voice model and the transcription model on the same resource, give each deployment the name of its model, and add both names under **Custom Models** on the provider row.
-- **Deployment names and price.** A session is priced under the model the provider row maps the deployment to, or the priced model the deployment's name matches. A name that matches none, such as `voice-prod`, counts as zero cost in gateway budgets.
 - **Transcription.** `session.audio.input.transcription.model` is the name of the transcription deployment, for example `gpt-4o-transcribe` or `gpt-live-transcribe`. Every other session field, `truncation` included, reaches Azure unchanged.
 - **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment on a resource in Sweden Central or France Central.
-- **Price.** Sessions are priced at Azure's Data Zone price for the model, which is higher than its Global price. A voice model without an Azure price in LangWatch is priced as OpenAI's. See [Azure OpenAI](/ai-gateway/providers/azure-openai#realtime-voice).
+- **Price.** Sessions are priced at Azure's Data Zone price for the model. The price is found by the deployment's name or its mapping on the provider row; a name that matches none, such as `voice-prod`, counts as zero cost in gateway budgets. See [Azure OpenAI](/ai-gateway/providers/azure-openai#realtime-voice).
 - **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
 
 | What went wrong | What the client sees |
@@ -310,8 +309,6 @@ The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with th
 | No deployment with that name on the resource | `404` before the upgrade, with Azure's error body when it is JSON |
 | The deployment is at its rate limit when the socket opens | `429` with Azure's error body when it is JSON, and `Retry-After` when Azure sends it |
 | No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
-| Azure drops the connection | Close `1011 provider_connection_lost`. The responses already reported stay billed. |
-| The key's budget is spent | A `budget_exceeded` error frame and close `1008` |
 
 ### OpenAI Live
 
@@ -329,31 +326,13 @@ A browser passes the virtual key as a subprotocol, as on the Realtime socket. Th
 const ws = new WebSocket("wss://gateway.langwatch.ai/v1/live/sessions", ["realtime", `openai-insecure-api-key.${virtualKey}`]);
 ```
 
-The gateway reads that one frame, resolves `session.model`, checks `session.delegation.responses.model` against the allowlist, writes the resolved model back and sends the frame to OpenAI. A first frame that is not `session.start`, names no model, or names a model the key does not allow gets an error frame and close `1008`. The client has 15 seconds to send it.
+The gateway resolves `session.model` in that frame, writes the resolved model back and sends the frame to OpenAI. A first frame that is not `session.start`, names no model, or names a model the key does not allow gets an error frame and close `1008`. The client has 15 seconds to send it.
 
-The models a session names are checked against the key's allowed models and policy rules, at the start and on every update. The session keeps the model it started with. An event the gateway does not send on gets the same error frame and close `1008`, and the session is billed for the seconds it ran.
+Every model a session names is checked against the key's allowed models and model rules, at the start and on every update. The session keeps the model it started with. Address rules read the decoded text of every event except audio, and deny rules on addresses ignore capitals. An event that does not pass gets the same error frame and close, and the session is billed for the seconds it ran.
 
 Duration is reported from OpenAI's cumulative seconds and delegated responses under their own model, as on the WebRTC route. When the client leaves without `session.close`, the gateway sends it, so the final duration is the one OpenAI states.
 
-### OpenAI Live on Azure
-
-OpenAI Live on Azure runs over the WebSocket, on an OpenAI Live deployment on your Azure OpenAI resource. Name the model `azure/<deployment>` in `session.start`:
-
-```bash
-wscat -c "wss://gateway.langwatch.ai/v1/live/sessions" \
-  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
-> {"type":"session.start","session":{"model":"azure/gpt-live-1.2","audio":{"format":{"type":"audio/pcm","rate":24000}}}}
-```
-
-The gateway calls `/openai/v1/live/sessions` on the host of the provider row's endpoint, with the resource's key, and writes the deployment name into `session.model`. The events are OpenAI's. `session.started` names the deployment, not the model.
-
-- **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential.
-- **Delegated responses.** `session.delegation.responses.model` is a deployment on the same resource. The key has to allow it as an Azure model, for example `azure/gpt-5.5`.
-- **Route.** Use `GET /v1/live/sessions`. A `POST` with an `azure/` model answers `400 bad_request`.
-- **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment in an EU region.
-- **Price.** A session is priced at Azure's Data Zone price, 3.60 USD per hour, also on a Global deployment. The price is found by the model the provider row maps the deployment to, or by the deployment's name: `gpt-live-1-2-eu` is priced, `voice-prod` is not. A session without a price counts as zero cost in gateway budgets and is recorded as unpriced.
-- **Duration.** The seconds Azure states are billed. It states them about once a minute and when the session closes. When Azure states none for 90 seconds, or the WebSocket drops before `session.closed`, the gateway bills the time since the session started.
-- **Refusals.** The model is in the first frame, so the client's socket is already open when Azure refuses. The client gets an error frame and a close, `1013` when the deployment is at its limit. For a deployment that does not exist, Azure sends its own `error` event with code `model_not_deployed` and closes the socket.
+For an `azure/` model, see [OpenAI Live on Azure](/ai-gateway/providers/azure-openai#openai-live).
 
 ### Gemini Live Duplex
 
@@ -392,8 +371,8 @@ When the budget is spent the client receives `{"event_type":"error","error":{"co
 
 | Frames | What the gateway does |
 | --- | --- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Exceptions: the first frame of an OpenAI Live or Gemini socket, `interaction.disconnect`, which is read, an OpenAI Live event that names a model, and on Azure a `session.update` that names a transcription or delegated model whose deployment has another name. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model, and `session.started` for the start of an OpenAI Live session. On a Gemini socket Google's status, completed, cancelled, reconnection and error events are read. |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Exceptions: the first frame of an OpenAI Live or Gemini socket, `interaction.disconnect`, OpenAI Live events other than audio, and on Azure events that name a model whose deployment has another name. |
+| Vendor to client | Passed on the same way. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model, and `session.started` for the start of an OpenAI Live session. On a Gemini socket Google's status, completed, cancelled, reconnection and error events are read. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
@@ -423,14 +402,14 @@ Relayed sockets count toward `LW_GATEWAY_VOICE_MAX_SUPERVISED_SESSIONS` and towa
 
 ## Limiting how many calls a key runs at once
 
-Set **max open sessions** on the virtual key. The request-rate limits do not bound voice: one mint is a single request that opens a call billing for as long as it runs, so a key at 60 requests per minute can hold sixty ten-minute calls without tripping anything.
+Set **max open sessions** on the virtual key. The request-rate limits do not bound voice: one mint is a single request that opens a call billing for as long as it runs, so set this cap as well.
 
 A mint over the cap answers `429 realtime_session_limit`, and the refusal is recorded in the spend surface. A slot frees when the session closes. A session older than the longest call a vendor allows stops holding a slot, which matters for OpenAI, whose socket never signals that it closed.
 
 ## What the broker does not do
 
 - **It does not proxy the voice socket of a minted or WebRTC session.** Only the [WebSocket relay](#websocket-relay) carries frames, and it records usage, not content. There is no frame-level tracing. A session minted as a client secret, signed URL or single-use token cannot be ended in progress; a call created on `/v1/live/sessions` or `/v1/realtime/calls` can.
-- **It does not enforce the session's tools.** A hosted agent's tools live at the vendor, and an OpenAI session declares its own.
+- **It does not enforce the key's rules on tools and MCP servers.** A hosted agent's tools live at the vendor, and an OpenAI Live or Realtime session, on OpenAI or on Azure, declares its own.
 - **Guardrails do not run on a voice session.** On a key with guardrails, every voice route says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` (a socket, on its `101`) and on the span. [Guardrails](/ai-gateway/guardrails#requests-that-skip-guardrails) lists the routes and why.
 
 Turn-level transcripts and latency reach LangWatch through the SDK in your own application.
@@ -448,6 +427,6 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_not_allowed` | 400 | The session model, or the model a Live session delegates responses to, is outside the key's allowed models. |
 | `voice_broker_unavailable` | 503 | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`. |
 
-`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).

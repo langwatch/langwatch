@@ -2,7 +2,6 @@ package domain
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -79,12 +78,6 @@ func OpenAILiveSurface() Surface {
 // or Azure OpenAI credential.
 func OpenAIRealtimeCallSurface() Surface {
 	return Surface{Name: "/v1/realtime/calls", Providers: []ProviderID{ProviderOpenAI, ProviderAzure}}
-}
-
-// LiveDelegatedModel reads the backend model a Live session delegates its
-// responses to. Empty when the session delegates to the client.
-func LiveDelegatedModel(body []byte) string {
-	return strings.TrimSpace(gjson.GetBytes(body, liveDelegatedModelField).String())
 }
 
 // ParseRealtimeSocketEvent reads one OpenAI Realtime server event into the

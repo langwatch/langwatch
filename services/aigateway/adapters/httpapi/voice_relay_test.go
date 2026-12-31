@@ -510,12 +510,12 @@ func TestSocketNeedsACredentialOfTheRoutesVendor(t *testing.T) {
 
 // newAzureSocketGateway is a gateway whose key holds an OpenAI credential and
 // an Azure resource, both answered by the fake vendor.
-func newAzureSocketGateway(t *testing.T, world *brokerWorld) *socketGateway {
+func newAzureSocketGateway(t *testing.T, world *brokerWorld, extra ...app.Option) *socketGateway {
 	t.Helper()
 	var g *socketGateway
 	g = newSocketGateway(t, world, func(opts *voicesession.Options) {
 		opts.RelayEndpoint = providers.VoiceRelayEndpoint
-	}, app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+	}, append(extra, app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
 		bundle := testBundle()
 		bundle.Credentials = []domain.Credential{
 			{ID: "cred-openai", ProviderID: domain.ProviderOpenAI, APIKey: "sk-provider-openai", Extra: map[string]string{"base_url": g.vendor.server.URL}},
@@ -531,7 +531,7 @@ func newAzureSocketGateway(t *testing.T, world *brokerWorld) *socketGateway {
 		bundle.Config = world.config
 		bundle.Config.Fallback = domain.FallbackConfig{MaxAttempts: 1}
 		return bundle, nil
-	}}))
+	}}))...)
 	return g
 }
 
@@ -604,6 +604,11 @@ func TestAzureLiveSocketDialsTheResourceByDeployment(t *testing.T) {
 	}
 	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(update("gpt-5.5"))))
 	assert.Equal(t, update("think-prod"), g.vendor.frame())
+	create := func(model string) string {
+		return `{"type":"response.create","response":{"model":"` + model + `"}}`
+	}
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(create("azure/gpt-5.5"))))
+	assert.Equal(t, create("think-prod"), g.vendor.frame())
 
 	g.vendor.mu.Lock()
 	defer g.vendor.mu.Unlock()
@@ -666,7 +671,10 @@ func TestAzureLiveSocketRefusesADelegatedModelAllowedOnOpenAIOnly(t *testing.T) 
 func TestAzureLiveSocketTellsTheClientOfAzuresRefusal(t *testing.T) {
 	t.Parallel()
 	for status, code := range map[int]websocket.StatusCode{
-		http.StatusTooManyRequests: socketTryAgainLater, http.StatusNotFound: websocket.StatusPolicyViolation,
+		http.StatusTooManyRequests: socketTryAgainLater, http.StatusServiceUnavailable: websocket.StatusInternalError,
+		http.StatusBadRequest: websocket.StatusPolicyViolation, http.StatusUnauthorized: websocket.StatusPolicyViolation,
+		http.StatusForbidden: websocket.StatusPolicyViolation, http.StatusNotFound: websocket.StatusPolicyViolation,
+		http.StatusInternalServerError: websocket.StatusInternalError,
 	} {
 		world := &brokerWorld{}
 		g := newAzureSocketGateway(t, world)
@@ -675,12 +683,29 @@ func TestAzureLiveSocketTellsTheClientOfAzuresRefusal(t *testing.T) {
 		frame, err := readSocket(t, client)
 		require.NoError(t, err, status)
 		assert.Equal(t, "provider_error", gjson.Get(frame, "error.code").String(), frame)
-		assert.Contains(t, gjson.Get(frame, "error.message").String(), strconv.Itoa(status))
+		if code != websocket.StatusInternalError && status != http.StatusUnauthorized && status != http.StatusForbidden {
+			assert.Contains(t, gjson.Get(frame, "error.message").String(), strconv.Itoa(status))
+		}
 		_, err = readSocket(t, client)
 		assert.Equal(t, code, websocket.CloseStatus(err), status)
 		world.mu.Lock()
 		assert.Len(t, world.released, 1, "the booking is given back")
 		world.mu.Unlock()
+	}
+}
+
+// @scenario "An OpenAI Live refusal closes the client's socket with 1011"
+func TestOpenAILiveSocketTellsTheClientOfOpenAIsRefusal(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{400, 401, 403, 404, 429, 500, 503} {
+		g := newAzureSocketGateway(t, &brokerWorld{})
+		g.vendor.refuse = func(w http.ResponseWriter) { w.WriteHeader(status) }
+		client := g.startLive(`{"type":"session.start","session":{"model":"gpt-live-1.2"}}`)
+		frame, err := readSocket(t, client)
+		require.NoError(t, err, status)
+		assert.Equal(t, "provider_error", gjson.Get(frame, "error.code").String(), frame)
+		_, err = readSocket(t, client)
+		assert.Equal(t, websocket.StatusInternalError, websocket.CloseStatus(err), status)
 	}
 }
 
