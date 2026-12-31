@@ -39,8 +39,8 @@ export const modelShutdownEmailProps = z.object({
   organizationName: z.string().min(1),
   /** The day in words, such as "14 January 2027". */
   day: z.string().min(1),
-  /** The models that shut down that day, each with the provider that runs it. */
-  models: z.array(z.object({ name: z.string().min(1), provider: z.string().min(1) })).min(1),
+  /** The names of the models that shut down that day. */
+  models: z.array(z.string().min(1)).min(1),
   isReminder: z.boolean(),
   projects: z.array(shutdownProject).min(1),
   /** Projects the email only counts. */
@@ -59,23 +59,12 @@ const inWords = (names: readonly string[]): string =>
 
 const headingOf = ({ models, day }: Pick<ModelShutdownEmailProps, "models" | "day">): string =>
   models.length === 1
-    ? `${models[0]?.name} shuts down on ${day}`
+    ? `${models[0]} shuts down on ${day}`
     : `${models.length} models you use shut down on ${day}`;
 
 export const modelShutdownEmailSubject = (
   props: Pick<ModelShutdownEmailProps, "models" | "day" | "isReminder">,
 ): string => `${props.isReminder ? "Reminder: " : ""}${headingOf(props)}`;
-
-/** "OpenAI no longer answers calls to GPT-5 and GPT-5 Mini", one clause per provider. */
-const refusalsOf = ({ models }: Pick<ModelShutdownEmailProps, "models">): string => {
-  const providers = [...new Set(models.map(({ provider }) => provider))];
-  return providers
-    .map((provider) => {
-      const own = models.filter((model) => model.provider === provider).map(({ name }) => name);
-      return `${provider} no longer answers calls to ${inWords(own)}`;
-    })
-    .join(", and ");
-};
 
 /** "topic clustering and 3 evaluators without their own model use it". */
 const usersOf = ({ hasTopicClustering, evaluators }: DefaultUse): string => {
@@ -171,7 +160,7 @@ export const ModelShutdownEmail = ({
       heading={headingOf({ models, day })}
     >
       <Paragraph>
-        {`From that day, ${refusalsOf({ models })}. These parts of ${organizationName} still use ${hasSeveralModels ? "them" : "it"}:`}
+        {`From that day, calls to ${hasSeveralModels ? "them" : models[0]} fail. These parts of ${organizationName} still use ${hasSeveralModels ? "them" : "it"}:`}
       </Paragraph>
       {projects.map((project) => (
         <ProjectUses
@@ -267,7 +256,7 @@ const claimsTriage: ShutdownProject = {
 const firstMail: ModelShutdownEmailProps = {
   organizationName: "ACME",
   day: "14 January 2027",
-  models: [{ name: MINI, provider: "OpenAI" }],
+  models: [MINI],
   isReminder: false,
   projects: [supportAgent, claimsTriage],
   moreProjects: 0,
@@ -292,10 +281,7 @@ export const modelShutdownEmailTemplate = defineTemplate({
     },
     "several models on one day": {
       ...firstMail,
-      models: [
-        { name: "GPT-4.1", provider: "OpenAI" },
-        { name: MINI, provider: "OpenAI" },
-      ],
+      models: ["GPT-4.1", MINI],
       projects: [
         supportAgent,
         {

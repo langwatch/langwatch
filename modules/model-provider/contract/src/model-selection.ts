@@ -108,18 +108,12 @@ export function shutdownReasonOr({
 const catalogueNameOf = (modelId: string): string =>
   findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? modelId;
 
-/** A shutdown as a sentence names it: the model, who runs it, and the day. */
+/** A shutdown as a sentence names it: the model and the day. */
 export function modelShutdownWordsOf({ modelId, date }: { modelId: string; date: string }): {
   model: string;
-  provider: string;
   day: string;
 } {
-  const provider = modelId.split("/")[0] ?? "";
-  return {
-    model: catalogueNameOf(modelId),
-    provider: findModelProviderDefinition(provider)?.name ?? provider,
-    day: dateInWords(date),
-  };
+  return { model: catalogueNameOf(modelId), day: dateInWords(date) };
 }
 
 /** What to say about a model that shuts down soon: a short mark, and the sentence behind it. */

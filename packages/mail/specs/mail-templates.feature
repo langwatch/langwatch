@@ -266,6 +266,7 @@ Feature: The transactional messages LangWatch sends
     Given one model shuts down on 14 January 2027 and two projects still use it
     When the email is rendered
     Then its subject and heading name the model and the day
+    And its first sentence says that calls to the model fail from that day
     And each online evaluation, workflow, prompt and evaluator is a link to its page
     And the default model is named with what runs on it, and with the settings page to change it on
     And it says to publish a workflow again after the change
@@ -286,4 +287,5 @@ Feature: The transactional messages LangWatch sends
     Given two models shut down on the same day
     When the email is rendered
     Then its subject counts the models
+    And its first sentence says that calls to them fail from that day
     And each listed name carries its model, and what is not listed is counted

@@ -254,7 +254,7 @@ function mailPropsOf({
   return {
     ...draft,
     day: modelShutdownWordsOf({ modelId: "", date }).day,
-    models: models.map(({ model, provider }) => ({ name: model, provider })),
+    models: models.map(({ model }) => model),
     projects,
     moreProjects: uses.length - shown.length,
     ...(hasDefault ? { modelProvidersUrl: `${draft.appUrl}/settings/model-providers` } : {}),

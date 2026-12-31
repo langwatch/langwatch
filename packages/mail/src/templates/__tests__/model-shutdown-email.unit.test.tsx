@@ -19,7 +19,7 @@ async function mailOf(fixture: string) {
 }
 
 /** The two models of the fixtures, as the email names them. */
-const [LARGE = "", MINI = ""] = propsOf("several models on one day").models.map(({ name }) => name);
+const [LARGE = "", MINI = ""] = propsOf("several models on one day").models;
 
 describe("given a model that shuts down", () => {
   describe("when the first email is rendered", () => {
@@ -29,7 +29,7 @@ describe("given a model that shuts down", () => {
 
       expect(subject).toBe(`${MINI} shuts down on 14 January 2027`);
       expect(html).toContain(
-        `From that day, OpenAI no longer answers calls to ${MINI}. These parts of ACME still use it:`,
+        `From that day, calls to ${MINI} fail. These parts of ACME still use it:`,
       );
       expect(html).toContain("(topic clustering and 3 evaluators without their own model use it)");
       expect(text).toContain("pick another model in each one before 14 January. You change");
@@ -70,7 +70,9 @@ describe("given a model that shuts down", () => {
       const { subject, html, text } = await mailOf("several models on one day");
 
       expect(subject).toBe("2 models you use shut down on 14 January 2027");
-      expect(html).toContain(`OpenAI no longer answers calls to ${LARGE} and ${MINI}.`);
+      expect(html).toContain(
+        "From that day, calls to them fail. These parts of ACME still use them:",
+      );
       expect(html).toContain("(1 evaluator without its own model uses it)");
       expect(text).toContain(`(${LARGE}) and 4 more`);
       expect(text).toContain("And 2 more projects.");
