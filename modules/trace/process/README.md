@@ -244,7 +244,7 @@ readConversationContextForViewer(input: { projectId: string; conversationId: str
 ADR-201 §7: the reader's trace ids under its proof, then the owner's spans under its own.
 
 ```typescript
-previewBraid(input: { ownerAuthorization: Authorization; readerAuthorization: Authorization; where?: string | undefined; fromMs: number; /** The braid being edited, which the draft replaces in the count; absent for a new braid. */ braidId?: string | undefined; }): Promise<BraidPreview>;
+previewBraid(input: { /** Who is looking: nothing a data-privacy rule hides from them is answered. */ viewerUserId: string; ownerAuthorization: Authorization; readerAuthorization: Authorization; where?: string | undefined; fromMs: number; /** The braid being edited, which the draft replaces in the count; absent for a new braid. */ braidId?: string | undefined; }): Promise<BraidPreview>;
 ```
 
 #### `readBraidAttributeKeys`
@@ -252,7 +252,7 @@ previewBraid(input: { ownerAuthorization: Authorization; readerAuthorization: Au
 The owner's span attribute keys over the last 7 days, most frequent first.
 
 ```typescript
-readBraidAttributeKeys(input: { authorization: Authorization }): Promise<BraidAttributeKeys>;
+readBraidAttributeKeys(input: { viewerUserId: string; authorization: Authorization; }): Promise<BraidAttributeKeys>;
 ```
 
 #### `readBraidActivity`
@@ -268,7 +268,7 @@ readBraidActivity(input: { projectId: string; authorization: Authorization; brai
 One reader trace, the owner's spans marked by the pair's live braids and the draft.
 
 ```typescript
-readBraidTestTrace(input: { ownerAuthorization: Authorization; readerAuthorization: Authorization; where?: string | undefined; fromMs: number; traceId: string; /** The braid being edited, which the draft replaces; absent for a new braid. */ braidId?: string | undefined; }): Promise<BraidTestTrace>;
+readBraidTestTrace(input: { viewerUserId: string; ownerAuthorization: Authorization; readerAuthorization: Authorization; where?: string | undefined; fromMs: number; traceId: string; /** The braid being edited, which the draft replaces; absent for a new braid. */ braidId?: string | undefined; }): Promise<BraidTestTrace>;
 ```
 
 #### `readSpanDetailForViewer`
@@ -444,7 +444,7 @@ readThreadTraces(input: { projectId: string; threadId: string; protections: unkn
 The named threads' newest traces. `maxTraces` is the ceiling across all of them together; `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed before any span is read, always keeping the newest.
 
 ```typescript
-readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; maxBytesPerThread?: number; }): Promise<Trace[]>;
+readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; /** A person asked by conversation: refused where a rule hides conversations from them. */ isViewerRead?: boolean; maxTraces?: number; maxBytesPerThread?: number; }): Promise<Trace[]>;
 ```
 
 #### `readThreadsTraceIds`
@@ -714,7 +714,7 @@ readTraceEvents(input: { authorization: Authorization; traceId: string; occurred
 #### `readTraceEventRollups`
 
 ```typescript
-readTraceEventRollups(input: { authorization: Authorization; traceIds: string[]; timeRange: { from: number; to: number }; }): Promise<Record<string, TraceEventRollup>>;
+readTraceEventRollups(input: { authorization: Authorization; projectId: string; viewerUserId: string; traceIds: string[]; timeRange: { from: number; to: number }; }): Promise<Record<string, TraceEventRollup>>;
 ```
 
 #### `readSpanTreePage`
@@ -871,14 +871,16 @@ readEvaluations(input: | { projectId: string; traceIds: string[]; protections: u
 
 #### `readTopicCounts`
 
+Both refuse a filter on an attribute a rule hides from whoever holds the proof.
+
 ```typescript
-readTopicCounts(input: TraceLegacyListInput): Promise<unknown>;
+readTopicCounts(input: TraceLegacyListInput & { authorization: Authorization }): Promise<unknown>;
 ```
 
 #### `readCustomersAndLabels`
 
 ```typescript
-readCustomersAndLabels(input: TraceLegacyListInput): Promise<unknown>;
+readCustomersAndLabels(input: TraceLegacyListInput & { authorization: Authorization }): Promise<unknown>;
 ```
 
 #### `translateTraceFilter`
@@ -956,7 +958,7 @@ extractTraceFreeTextTerms(query: string): string[];
 #### `readFieldNames`
 
 ```typescript
-readFieldNames(input: { projectId: string; startDate: number; endDate: number; }): Promise<unknown>;
+readFieldNames(input: { projectId: string; startDate: number; endDate: number; authorization: Authorization; }): Promise<unknown>;
 ```
 
 #### `findPromptStudioSpan`

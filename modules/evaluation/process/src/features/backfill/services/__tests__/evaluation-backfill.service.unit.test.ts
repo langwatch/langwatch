@@ -406,6 +406,39 @@ describe("the preview of an evaluation that keeps its own conditions", () => {
     expect(await harness.judged()).toEqual(["trace-0", "trace-4"]);
   });
 
+  /** @scenario "The preview is refused when a kept condition reads a restricted attribute" */
+  it("refuses the member a rule holds back, before a trace is checked", async () => {
+    const monitor = traceMonitor(
+      keeping({ field: "metadata.user_id", rule: "is", value: "user-1" }),
+    );
+    const previewUnder = async (viewerRules: Parameters<typeof backfillHarness>[0]) => {
+      const harness = backfillHarness({
+        monitor,
+        traces: storedTraces({ count: 4 }),
+        attributesOf: () => ({ "langwatch.user_id": "user-1" }),
+        ...viewerRules,
+      });
+      const preview = await harness.preview(WEEK_AGO).catch((error: unknown) => ({ error }));
+      return { preview, reads: harness.conditionReads.length };
+    };
+    const hiding = (pattern: string) => ({ hiddenAttributes: [{ pattern, visibleTo: "Admins" }] });
+
+    expect(await previewUnder({ viewerRules: hiding("langwatch.user_id") })).toMatchObject({
+      preview: { error: { code: "trace_attribute_values_withheld", httpStatus: 403 } },
+      reads: 0,
+    });
+    expect(
+      await previewUnder({ viewerRules: { ...hiding("*"), policyUnresolved: true } }),
+    ).toMatchObject({
+      preview: { error: { code: "data_privacy_rules_unavailable", httpStatus: 503 } },
+      reads: 0,
+    });
+    expect(await previewUnder({ viewerRules: hiding("acme.*") })).toMatchObject({
+      preview: { toJudge: { count: 4, precision: "exact" } },
+      reads: 4,
+    });
+  });
+
   /** @scenario "The preview of an evaluation with only its query counts every match" */
   it("counts every match when the mark is the only stored condition", async () => {
     const { preconditions } = KEPT;

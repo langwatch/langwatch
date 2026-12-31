@@ -10,6 +10,7 @@ import {
   MANAGEMENT_API_VERSION,
   resolvePersonalCaller,
 } from "@langwatch/api/rest";
+import type { PrincipalRef } from "@langwatch/authorization";
 import {
   CodingAgentApi,
   codingAgentSessionEventsRestParamsSchema,
@@ -56,6 +57,19 @@ export const codingAgentRestCaller = defineMiddlewareContext(
   }),
 );
 
+type RestCredential =
+  | { kind: "legacyProjectKey" }
+  | { kind: "apiKey"; apiKeyId: string }
+  | { kind: "cliAccessToken"; userId: string };
+
+/** Who the attribute rules are asked about; a legacy project key stands for no one. */
+function readerOf(credential: RestCredential): { principal: PrincipalRef | null } {
+  if (credential.kind === "legacyProjectKey") return { principal: null };
+  return credential.kind === "apiKey"
+    ? { principal: { type: "apiKey", id: credential.apiKeyId } }
+    : { principal: { type: "user", id: credential.userId } };
+}
+
 /**
  * One session's event sequence, in time order: every model call with its
  * context and cost, every compaction with its before/after tokens, rate limits,
@@ -70,6 +84,7 @@ export const codingAgentRest = defineRestRouter(CodingAgentApi)
   .withQuery(codingAgentSessionEventsRestQuerySchema)
   .withPermission("traces:view")
   .withOutput(codingAgentSessionEventsRestResponseSchema)
+  .withMiddlewareContext(codingAgentRestCaller)
   .withDocs({
     summary: "List coding agent session events",
     description:
@@ -78,7 +93,14 @@ export const codingAgentRest = defineRestRouter(CodingAgentApi)
       "response's nextCursor to continue; filter with kinds (comma-separated).",
     responses: baseResponses,
   })
-  .handle(({ app, input, scope }) => app.readSessionEventsPage({ ...input, projectId: scope.id }))
+  .handle(({ app, input, scope, authorization }, { credential }) =>
+    app.readSessionEventsPage({
+      ...input,
+      projectId: scope.id,
+      ...readerOf(credential),
+      authorization,
+    }),
+  )
   .build();
 
 /**
@@ -123,7 +145,11 @@ export const codingAgentRollupRest = defineRestRouter(CodingAgentApi)
     });
     const by: CodingAgentCallerScope =
       caller.credential.kind === "legacyProjectKey" || caller.credential.kind === "cliAccessToken"
-        ? { kind: "user", userId: ownerUserId }
+        ? {
+            kind: "user",
+            userId: ownerUserId,
+            viaProjectKey: caller.credential.kind === "legacyProjectKey",
+          }
         : {
             kind: "apiKey",
             apiKeyId: caller.credential.apiKeyId,

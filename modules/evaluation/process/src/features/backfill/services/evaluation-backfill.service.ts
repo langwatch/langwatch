@@ -142,7 +142,7 @@ export class EvaluationBackfillService {
     const storedTraces = await this.deps.traces.countTraceCandidates({ projectId, ...range });
     const { traces, checked } = await this.countedSample({ target, range, storedTraces });
     const found = checked.toJudge.length;
-    const meeting = await this.meetingConditions({ target, ...checked });
+    const meeting = await this.meetingConditions({ target, by, ...checked });
     const { count, precision, isOverLimit } = backfillToJudgeOf({
       found,
       ...meeting,
@@ -313,14 +313,16 @@ export class EvaluationBackfillService {
   /**
    * How many of the matches meet the conditions their runs check after the query, on an even
    * share of them when they are many, and how many of those another version judged. The check
-   * reads what a run reads, not what the member may.
+   * reads the text a run reads, and refuses a condition on an attribute restricted from the member.
    */
   private async meetingConditions({
     target: { monitor },
+    by,
     toJudge,
     judgedByAnotherVersion,
   }: {
     target: BackfillTarget;
+    by: Member;
     toJudge: readonly TraceCandidate[];
     judgedByAnotherVersion: readonly string[];
   }): Promise<{ met: number; checked: number; judgedByAnotherVersion: number }> {
@@ -343,10 +345,18 @@ export class EvaluationBackfillService {
       { length: Math.min(found, DRAFT_PRECONDITION_SCAN) },
       (_, index) => toJudge[Math.floor(index * step)] ?? [],
     ).flat();
+    const { projectId } = monitor;
+    const { hiddenAttributes = [], policyUnresolved = false } =
+      await this.deps.traces.resolveViewerProtections({ projectId, userId: by.id });
     const { ids, checked } = await this.deps.preconditions.pickInTime({
-      projectId: monitor.projectId,
+      projectId,
       preconditions: preconditions as CheckPreconditions,
-      protections: { canSeeCapturedInput: true, canSeeCapturedOutput: true },
+      protections: {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        hiddenAttributes: hiddenAttributes.map(({ pattern }) => pattern),
+        isContentPolicyUnreadable: policyUnresolved,
+      },
       traceIds: traces.map(({ traceId }) => traceId),
       occurredAtMs: new Map(traces.map(({ traceId, occurredAt }) => [traceId, occurredAt])),
     });

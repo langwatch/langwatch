@@ -96,7 +96,7 @@ const sharedSpanTreeNodeSchema = spanTreeNodeSchema.pick({
   // Agent names and the A2A mark are names too, so the shared tree labels them alike.
   agentName: true,
   isA2aCall: true,
-  // `gateTreeCost` nulls per-span spend on the same `cost:view` rule as the
+  // `gateTreeNodes` nulls per-span spend on the same `cost:view` rule as the
   // header.
   cost: true,
   inputTokens: true,

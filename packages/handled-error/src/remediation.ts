@@ -192,6 +192,14 @@ const registry = {
     ],
   },
 
+  // ---- data privacy ----
+  data_privacy_rules_unavailable: {
+    tips: [
+      "Send the same request again in a few seconds; nothing about it has to change",
+      "A read that names no attribute, such as a count without a filter, is still answered",
+    ],
+  },
+
   // ---- data retention ----
   data_retention_billed_through_billing: {
     tips: [

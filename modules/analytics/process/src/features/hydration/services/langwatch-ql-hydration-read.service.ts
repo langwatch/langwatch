@@ -13,6 +13,7 @@ import {
 import { HandledError } from "@langwatch/handled-error";
 import type { ThreadTraceIds, Trace } from "@langwatch/trace-contract";
 
+import { isAttributeOrSourceHidden } from "../../../rules/lwql-hidden-attributes.rules.ts";
 import { langWatchQLDistinctKeys } from "../rules/langwatch-ql-hydration-plan.rules.ts";
 import type { LangWatchQLResolvedCall } from "../rules/langwatch-ql-hydration-plan.rules.ts";
 
@@ -225,7 +226,12 @@ export class LangWatchQLHydrationReadService {
         ),
         Promise.all(
           projectIds.map((projectId) =>
-            this.#readThreadTraceIds({ projectId, threadKeys: threadIdOnlyKeys, signal: stop }),
+            this.#readThreadTraceIds({
+              projectId,
+              threadKeys: threadIdOnlyKeys,
+              protections,
+              signal: stop,
+            }),
           ),
         ),
       ]);
@@ -250,16 +256,23 @@ export class LangWatchQLHydrationReadService {
     }
   }
 
-  /** Ids are keys, not content, so they weigh nothing against the byte budget. */
+  /**
+   * Ids are keys, not content, so they weigh nothing against the byte budget. Which traces a
+   * conversation holds says whose it is, so none are named when its id is hidden.
+   */
   async #readThreadTraceIds({
     projectId,
     threadKeys,
+    protections: { hiddenAttributes = [] },
     signal,
   }: {
     projectId: string;
     threadKeys: readonly string[];
+    protections: LangWatchQLProtections;
     signal: AbortSignal;
   }): Promise<readonly ThreadTraceIds[]> {
+    const attributes = ["gen_ai.conversation.id"];
+    if (isAttributeOrSourceHidden({ attributes, hiddenAttributes })) return [];
     const read: ThreadTraceIds[] = [];
     for (let start = 0; start < threadKeys.length; start += LWQL_HYDRATION_READ_CHUNK.threadKeys) {
       signal.throwIfAborted();

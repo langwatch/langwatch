@@ -9,30 +9,38 @@ import type { Authorization } from "@langwatch/authorization";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type {
-  CategoricalFacetDescriptor,
   CategoricalFacetResult,
   FacetValuesResult,
   Protections,
   SpanAnalyticsFloor,
   TraceListRead,
 } from "@langwatch/trace-contract";
-import { TraceAttributeValuesWithheldError } from "@langwatch/trace-contract";
 
 import type { FacetCatalog, FacetTable } from "#features/facet/rules/trace-facet-registry.rules";
 
 import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
+  restrictedAttributeMatcher,
+  refuseWithheldValues,
+  restrictedFieldMatcher,
+  restrictedValueMatcher,
+  searchTellsHiddenKey,
+} from "../../../rules/trace-field-attributes.rules.ts";
+import {
   facetValuesCacheKey,
   type FacetValuesParams,
 } from "../../../rules/trace-list-cache-key.rules.ts";
 import { TraceTtlCacheService } from "../../../services/trace-ttl-cache.service.ts";
-import {
-  isShownOnTimeline,
-  mayReadAttributeKey,
-} from "../../read/rules/trace-read-redaction.rules.ts";
+import { mayReadAttributeKey } from "../../read/rules/trace-read-redaction.rules.ts";
 import type { TraceTopicNamingService } from "../../topic/services/trace-topic-naming.service.ts";
 import { isExpressionCategorical } from "../rules/trace-facet-classification.rules.ts";
 import { batchedFacetSource } from "../rules/trace-facet-light-twin.rules.ts";
+import {
+  type FacetTopKeys,
+  type FacetTopValues,
+  withoutHiddenEventMetrics,
+  withoutRestrictedNames,
+} from "../rules/trace-facet-visibility.rules.ts";
 
 const facetValuesLogger = createLogger("langwatch:app-layer:traces:trace-list-facet-values");
 
@@ -57,6 +65,14 @@ function canReadCapturedContent(protections: Protections): boolean {
 /** Registry facets whose values are captured text a hidden tools category can be quoting. */
 const TOOL_TEXT_FACET_KEYS: ReadonlySet<string> = new Set(["errorMessage"]);
 
+/** Registry facets whose values are attribute names; the registry's own kind says the same. */
+export const NAME_FACET_KEYS: ReadonlySet<string> = new Set([
+  "metadataKeys",
+  "metadata",
+  "spanAttributeKeys",
+  "eventAttributeKeys",
+]);
+
 /** Whether a viewer may list one attribute's values: by the same key test as the span reads. */
 function mayReadAttributeValues({
   key,
@@ -71,30 +87,6 @@ function mayReadAttributeValues({
     canReadCapturedContent(protections) &&
     mayReadAttributeKey({ key, isEventAttribute: prefix === EVENT_ATTRIBUTE_PREFIX, protections })
   );
-}
-
-type FacetTopValues = CategoricalFacetDescriptor["topValues"];
-
-/**
- * A facet's top values with the event metrics the trace timeline hides from this viewer left out:
- * an event can record a tool's result as a metric.
- */
-function withoutHiddenEventMetrics({
-  topValues,
-  protections,
-}: {
-  topValues: FacetTopValues;
-  protections: Protections;
-}): FacetTopValues {
-  return topValues.map(({ eventMetrics, ...entry }) => {
-    const shown = (eventMetrics ?? []).flatMap(({ key, values }) => {
-      const kept = values.filter(({ value }) =>
-        isShownOnTimeline({ eventName: entry.value, key, value, protections }),
-      );
-      return kept.length > 0 ? [{ key, values: kept }] : [];
-    });
-    return shown.length > 0 ? { ...entry, eventMetrics: shown } : entry;
-  });
 }
 
 function unknownFacetError(
@@ -173,7 +165,7 @@ export class TraceFacetValuesService {
       if (normalized.length > prefix.length) {
         const key = normalized.slice(prefix.length);
         if (!mayReadAttributeValues({ key, prefix, protections })) {
-          throw new TraceAttributeValuesWithheldError(trimmed);
+          refuseWithheldValues({ field: trimmed, protections });
         }
         return normalized;
       }
@@ -186,7 +178,7 @@ export class TraceFacetValuesService {
 
     if (drillableKeys.includes(normalized)) {
       if (TraceFacetValuesService.withholdsFacetValues({ facetKey: normalized, protections })) {
-        throw new TraceAttributeValuesWithheldError(trimmed);
+        refuseWithheldValues({ field: trimmed, protections });
       }
       return normalized;
     }
@@ -205,43 +197,77 @@ export class TraceFacetValuesService {
   }
 
   /**
-   * Whether this viewer may not list a facet's values: an attribute the redactor hides, or a
-   * registry facet of captured text (the trace error, copied from a span that may be a tool call).
+   * Whether this viewer may not list a facet's values: an attribute the redactor hides, a field
+   * read from one, or a registry facet of captured text (the trace error, which may be a tool's).
    */
   static withholdsFacetValues({
     facetKey,
+    search = "",
     protections,
   }: {
     facetKey: string;
+    search?: string | undefined;
     protections: Protections;
   }): boolean {
     const prefix = STORE_ATTRIBUTE_PREFIXES.find((candidate) => facetKey.startsWith(candidate));
     if (prefix !== undefined) {
-      return !mayReadAttributeValues({ key: facetKey.slice(prefix.length), prefix, protections });
+      const key = facetKey.slice(prefix.length);
+      if (!mayReadAttributeValues({ key, prefix, protections })) return true;
+      return searchTellsHiddenKey({ attribute: key, search, protections });
     }
+    if (restrictedFieldMatcher(protections)(facetKey)) return true;
     const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
 
     return toolsHidden && TOOL_TEXT_FACET_KEYS.has(facetKey);
   }
 
-  /** A sidebar payload without the top values and event metrics this viewer may not list. */
+  /** One facet's page of values, without the names a rule hides and the JSON that holds one. */
+  static visibleFacetValues({
+    facetKey,
+    result,
+    protections,
+  }: {
+    facetKey: string;
+    result: FacetValuesResult;
+    protections: Protections;
+  }): FacetValuesResult {
+    const prefix = STORE_ATTRIBUTE_PREFIXES.find((candidate) => facetKey.startsWith(candidate));
+    if (prefix === undefined && !NAME_FACET_KEYS.has(facetKey)) return result;
+    const isRestricted = restrictedAttributeMatcher(protections);
+    const holdsRestricted = restrictedValueMatcher(protections);
+    const values = result.values.filter(({ value }) =>
+      prefix === undefined
+        ? !isRestricted(value)
+        : !holdsRestricted({ attribute: facetKey.slice(prefix.length), value }),
+    );
+    const hidden = result.values.length - values.length;
+    if (hidden === 0) return result;
+    return { ...result, values, totalDistinct: result.totalDistinct - hidden };
+  }
+
+  /** A sidebar payload without the top values, names and event metrics this viewer may not list. */
   static withholdFacetTopValues<
-    R extends { facets: readonly { key: string; topValues?: FacetTopValues }[] },
+    R extends {
+      facets: readonly { key: string; topValues?: FacetTopValues; topKeys?: FacetTopKeys }[];
+    },
   >({ result, protections }: { result: R; protections: Protections }): R {
     const withheld = result.facets.filter((facet) =>
       TraceFacetValuesService.withholdsFacetValues({ facetKey: facet.key, protections }),
     );
     const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
-    if (withheld.length === 0 && !toolsHidden) return result;
+    const hasRules = Boolean(protections.hiddenAttributes?.length);
+    if (withheld.length === 0 && !toolsHidden && !hasRules) return result;
 
     return {
       ...result,
-      facets: result.facets.map((facet) => {
-        if (!facet.topValues) return facet;
-        if (withheld.includes(facet)) return { ...facet, topValues: [], totalDistinct: 0 };
-        if (!toolsHidden) return facet;
+      facets: result.facets.flatMap((facet) => {
+        if (facet.topKeys) return [withoutRestrictedNames({ facet, protections })];
+        // A range has no empty form: its bounds are values, so a withheld one is left out.
+        if (!facet.topValues) return withheld.includes(facet) ? [] : [facet];
+        if (withheld.includes(facet)) return [{ ...facet, topValues: [], totalDistinct: 0 }];
+        if (!toolsHidden && !hasRules) return [facet];
         const topValues = withoutHiddenEventMetrics({ topValues: facet.topValues, protections });
-        return { ...facet, topValues };
+        return [{ ...facet, topValues }];
       }),
     };
   }

@@ -41,7 +41,7 @@ const ATTRIBUTES = {
   "metadata.salary_band": "restricted-band",
   "acme.payroll.amount": "restricted-amount",
   "langwatch.metadata.salary_band": "restricted-spelling",
-  profile: '{"age":"restricted-age","city":"Utrecht"}',
+  profile: '\n\t{"age":"restricted-age","city":"Utrecht"}',
   review: '{"\\u0061ge":"restricted-escape"}',
   notes: '{"message":"open","language":"en"}',
   "metadata.channel": "web",
@@ -271,7 +271,7 @@ describe("given attributes a rule restricts to one group and one key", () => {
     /** @scenario "A rule on a key nested in an attribute's JSON withholds that attribute" */
     /** @scenario "A nested key is compared as a whole key" */
     it.each([
-      ["the key as written", "profile", ""],
+      ["the key as written, after a line break", "profile", ""],
       ["the key written with an escape", "review", ""],
       ["other keys that contain its name", "notes", ATTRIBUTES.notes],
     ] as const)("reads an attribute whose JSON holds %s", async (_case, attribute, open) => {

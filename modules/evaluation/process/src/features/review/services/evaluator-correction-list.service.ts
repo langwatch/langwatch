@@ -12,7 +12,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import { keptExampleOf, type JudgeExample } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
-import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationInputs, type TraceApi } from "@langwatch/trace-contract";
 
 import { exampleVariablesOf } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationService } from "../../../services/evaluation.service.ts";
@@ -40,7 +40,7 @@ export class EvaluatorCorrectionListService {
 
   private constructor(private readonly deps: EvaluatorCorrectionListDeps) {}
 
-  /** None for a caller who may not read the traces' content: an example copies it. */
+  /** None for a caller who may not read what the evaluators were given: an example copies it. */
   async getCorrections(
     { projectId, evaluatorId }: EvaluatorCorrectionsInput,
     by: Readonly<{ id: string }>,
@@ -52,7 +52,7 @@ export class EvaluatorCorrectionListService {
       this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
       this.deps.monitors.findByEvaluator({ projectId, evaluatorId }),
     ]);
-    if (monitors.length === 0 || !canReadEvaluationContent(protections)) return NONE;
+    if (monitors.length === 0 || !canReadEvaluationInputs(protections)) return NONE;
     const newest = await this.deps.annotations.list({
       projectId,
       anchor: "all",

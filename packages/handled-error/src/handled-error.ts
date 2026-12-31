@@ -407,6 +407,8 @@ export const TRANSIENT_REFUSAL_CODES = [
   // A dropped connection shows its code; the raw error stays a logged reason (Alex 2026-10-11).
   "clickhouse_unavailable",
   "connect_credential_pending",
+  // A read that depends on a privacy rule says "try again", never "restricted from you".
+  "data_privacy_rules_unavailable",
   // A paid judgement whose charge could not be recorded: the caller retries (ADR-174 decision 8).
   "instant_eval_spend_not_recorded",
   // Passing (a pushed key map catching up) or lasting (not set up); `retryable` says which.

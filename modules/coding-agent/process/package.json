@@ -35,6 +35,7 @@
     "@langwatch/clickhouse-client": "workspace:*",
     "@langwatch/clickhouse-markers": "workspace:*",
     "@langwatch/coding-agent-contract": "workspace:*",
+    "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/data-retention-contract": "workspace:*",
     "@langwatch/enterprise-governance-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",
@@ -62,7 +63,6 @@
   },
   "devDependencies": {
     "@langwatch/clickhouse-migrations": "workspace:*",
-    "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/metric-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",

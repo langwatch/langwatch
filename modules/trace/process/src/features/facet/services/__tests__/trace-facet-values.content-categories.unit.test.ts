@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { TraceTopicNamingService } from "../../../topic/services/trace-topic-naming.service.ts";
 import { CLICKHOUSE_FACET_CATALOG } from "../../repositories/clickhouse/clickhouse.trace-facet-registry.mapper.ts";
-import { TraceFacetValuesService } from "../trace-facet-values.service.ts";
+import { NAME_FACET_KEYS, TraceFacetValuesService } from "../trace-facet-values.service.ts";
 
 const visible: CategoryVisibility = { canSee: true, restrictVisibleTo: null };
 const hidden: CategoryVisibility = { canSee: false, restrictVisibleTo: "Admins" };
@@ -220,6 +220,48 @@ describe("given the sidebar's facet payload", () => {
         }),
       ).toBe(false);
     });
+  });
+});
+
+describe("given the sidebar's prompt versions, listed as a range", () => {
+  const payload = {
+    facets: [
+      {
+        key: "promptVersion",
+        kind: "range" as const,
+        label: "Prompt version",
+        group: "trace" as const,
+        min: 1,
+        max: 7,
+      },
+    ],
+    pending: false,
+  };
+  const readUnder = (pattern: string) =>
+    TraceFacetValuesService.withholdFacetTopValues({
+      result: payload,
+      protections: {
+        ...protectionsFor(visible),
+        hiddenAttributes: [{ pattern, visibleTo: "Admins" }],
+      },
+    });
+
+  /** @scenario "The filters offer no value or name of a restricted attribute" */
+  it("leaves the range out under a rule on the version, and keeps it under another", () => {
+    expect(readUnder("langwatch.prompt.version.number").facets).toEqual([]);
+    expect(readUnder("acme.*").facets).toEqual(payload.facets);
+  });
+});
+
+describe("given the facets that list attribute names", () => {
+  /** @scenario "The filters offer no value or name of a restricted attribute" */
+  it("knows every one the catalogue holds", () => {
+    const listed = CLICKHOUSE_FACET_CATALOG.registry
+      .filter(({ kind }) => kind === "dynamic_keys")
+      .map(({ key }) => key);
+
+    expect(listed.filter((key) => !NAME_FACET_KEYS.has(key))).toEqual([]);
+    expect(listed).not.toEqual([]);
   });
 });
 

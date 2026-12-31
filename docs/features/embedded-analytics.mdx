@@ -62,6 +62,8 @@ Send the option's value (`field` in the filter options), not the label shown in 
 
 `metadata.value` needs its metadata key, and `events.metrics.value` needs its event type and metric key. Sent as a plain list, they are refused with the code `analytics_filter_key_required` and an example of the nested shape. An unknown filter field is refused too, with the list of accepted fields.
 
+A query that groups by, filters by or takes a number from an attribute that a [data privacy rule](/platform/data-privacy#custom-attributes) restricts from the API key is refused with a 403 and the code `analytics_attribute_restricted`, which names the fields.
+
 ## Screenshots on how to get the JSON data.
 
 On the right menu button above the graph you will see the **Show API** menu link. Click that and a modal will then popup.

@@ -95,8 +95,10 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("getCustomersAndLabels")
     .withPermission("traces:view")
-    .handle(async ({ app, input }) =>
-      customersAndLabelsResultSchema.parse(await app.readCustomersAndLabels(input)),
+    .handle(async ({ app, input, authorization }) =>
+      customersAndLabelsResultSchema.parse(
+        await app.readCustomersAndLabels({ ...input, authorization }),
+      ),
     )
 
     .procedure("getTracesByThreadId")
@@ -185,6 +187,7 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
         projectId,
         threadIds,
         protections,
+        isViewerRead: true,
         withEditOverlay: input.withEditOverlay,
       });
     })
@@ -220,12 +223,13 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("getFieldNames")
     .withPermission("traces:view")
-    .handle(async ({ app, input }) =>
+    .handle(async ({ app, input, authorization }) =>
       distinctFieldNamesResultSchema.parse(
         await app.readFieldNames({
           projectId: input.projectId,
           startDate: input.startDate,
           endDate: input.endDate,
+          authorization,
         }),
       ),
     )
@@ -333,9 +337,11 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("listEvents")
     .withPermission("traces:view")
-    .handle(({ app, input, authorization }) =>
+    .handle(({ app, input, actor, authorization }) =>
       app.readTraceEventRollups({
         authorization,
+        projectId: input.projectId,
+        viewerUserId: actor.id,
         traceIds: input.traceIds,
         timeRange: input.timeRange,
       }),
@@ -372,9 +378,14 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("suggest")
     .withPermission("traces:view")
-    .handle(async ({ app, input, authorization }) => {
+    .handle(async ({ app, input, actor, authorization }) => {
       const values = await app.readSuggestions({
         authorization,
+        protections: await app.resolveViewerProtections({
+          projectId: input.projectId,
+          userId: actor.id,
+          authorization,
+        }),
         field: input.field,
         prefix: input.prefix,
         limit: input.limit,
@@ -686,8 +697,9 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
     .withEntitlement("enterprise", braids)
     .withPermission("traces:view", { via: "projectId" })
     .withPermission("traces:view", { via: "projectId", field: "readerProjectId" })
-    .handle(({ app, input, authorizations }) =>
+    .handle(({ app, input, actor, authorizations }) =>
       app.previewBraid({
+        viewerUserId: actor.id,
         ownerAuthorization: authorizations.projectId,
         readerAuthorization: authorizations.readerProjectId,
         where: input.where,
@@ -699,7 +711,9 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
     .procedure("braidAttributeKeys")
     .withEntitlement("enterprise", braids)
     .withPermission("traces:view")
-    .handle(({ app, authorization }) => app.readBraidAttributeKeys({ authorization }))
+    .handle(({ app, actor, authorization }) =>
+      app.readBraidAttributeKeys({ viewerUserId: actor.id, authorization }),
+    )
 
     .procedure("braidActivity")
     .withEntitlement("enterprise", braids)
@@ -716,8 +730,9 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
     .withEntitlement("enterprise", braids)
     .withPermission("traces:view", { via: "projectId" })
     .withPermission("traces:view", { via: "projectId", field: "readerProjectId" })
-    .handle(({ app, input, authorizations }) =>
+    .handle(({ app, input, actor, authorizations }) =>
       app.readBraidTestTrace({
+        viewerUserId: actor.id,
         ownerAuthorization: authorizations.projectId,
         readerAuthorization: authorizations.readerProjectId,
         where: input.where,

@@ -206,6 +206,7 @@ beforeAll(async () => {
       }),
       assertBraidsReleased: async () => {},
     },
+    protectionsOf: async () => ({}),
   });
   const old = now - EIGHT_DAYS_MS;
   const spanRows = [
@@ -258,6 +259,7 @@ afterAll(async () => {
 });
 
 const proofs = () => ({
+  viewerUserId: "user_ana",
   ownerAuthorization: ownProof({ projectId: owner }),
   readerAuthorization: ownProof({ projectId: reader }),
 });
@@ -308,6 +310,7 @@ describe.skipIf(!clickHouseConfigured)("braid reads against ClickHouse", () => {
 
   describe("when the reader already sees spans from the owner through a live braid", () => {
     const pairProofs = () => ({
+      viewerUserId: "user_ana",
       ownerAuthorization: ownProof({ projectId: pair.owner }),
       readerAuthorization: braidedProof({
         projectId: pair.reader,
@@ -436,6 +439,7 @@ describe.skipIf(!clickHouseConfigured)("braid reads against ClickHouse", () => {
     /** @scenario "The condition editor offers the owner's attribute keys" */
     it("returns the owner's keys most frequent first, leaving LangWatch's reserved keys out", async () => {
       const { keys } = await service.attributeKeys({
+        viewerUserId: "user_ana",
         authorization: ownProof({ projectId: owner }),
       });
 

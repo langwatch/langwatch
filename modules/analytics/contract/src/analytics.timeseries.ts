@@ -344,4 +344,6 @@ export interface AnalyticsTimeseriesReadOptions {
    * inside their grants' windows; without one the series reads its own project as the platform.
    */
   readonly authorization?: Authorization;
+  /** For a read with no proof whose groups people read: refuse what the project restricts. */
+  readonly isShownToPeople?: boolean;
 }

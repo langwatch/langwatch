@@ -73,6 +73,17 @@ import {
   isKnownSafeAttribute,
   redactedPlaceholder,
 } from "./trace-attribute-redaction.rules.ts";
+import {
+  AGENT_NAME_ATTRIBUTES,
+  CONVERSATION_ATTRIBUTE,
+  PROMPT_ATTRIBUTES,
+  PROMPT_VERSION_ATTRIBUTES,
+  restrictedAttributeMatcher,
+  shownEventName,
+  TOOL_NAME_ATTRIBUTES,
+  VENDOR_ATTRIBUTES,
+  withoutRestrictedAttributes,
+} from "./trace-field-attributes.rules.ts";
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -713,7 +724,7 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
 }): void {
   // Span-detail events carry their own attribute records (list-item events
   // do not, hence the localized cast instead of a constraint field).
-  const { events } = dto as { events?: { attributes?: Record<string, unknown> }[] };
+  const { events } = dto as { events?: ContentCarriers["events"] };
   const hasEventAttributes = events?.some((event) => event.attributes) === true;
   const hasOpenParams = redacted.params != null && !isProtectedSpan;
   if (!redacted.attributes && !hasOpenParams && !hasEventAttributes) return;
@@ -743,35 +754,62 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   );
 }
 
-/** The fields copied out of one attribute, and what each reads as when a rule hides it. */
-const COPIED_FIELDS = [
-  { field: "conversationId", attribute: "gen_ai.conversation.id", hidden: null },
-  { field: "userId", attribute: "langwatch.user_id", hidden: null },
-  { field: "serviceName", attribute: "service.name", hidden: "" },
-  { field: "models", attribute: "metadata.model", hidden: [] },
-  { field: "model", attribute: "metadata.model", hidden: null },
-] as const;
+/** The fields copied out of an attribute, and what each reads as when a rule hides it. */
+const COPIED_FIELDS: readonly { field: string; attributes: readonly string[]; hidden: unknown }[] =
+  [
+    { field: "conversationId", attributes: [CONVERSATION_ATTRIBUTE], hidden: null },
+    { field: "userId", attributes: ["langwatch.user_id"], hidden: null },
+    { field: "serviceName", attributes: ["service.name"], hidden: "" },
+    { field: "origin", attributes: ["langwatch.origin"], hidden: "" },
+    { field: "scenarioRunId", attributes: ["scenario.run_id"], hidden: null },
+    { field: "models", attributes: ["metadata.model"], hidden: [] },
+    { field: "model", attributes: ["metadata.model"], hidden: null },
+    { field: "primaryModel", attributes: ["metadata.model"], hidden: "" },
+    { field: "vendor", attributes: VENDOR_ATTRIBUTES, hidden: null },
+    { field: "toolName", attributes: TOOL_NAME_ATTRIBUTES, hidden: null },
+    { field: "agentName", attributes: AGENT_NAME_ATTRIBUTES, hidden: null },
+    { field: "type", attributes: ["langwatch.span.type"], hidden: "span" },
+    { field: "rootSpanType", attributes: ["langwatch.span.type"], hidden: null },
+    { field: "selectedPromptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
+    { field: "lastUsedPromptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
+    {
+      field: "lastUsedPromptVersionId",
+      attributes: [...PROMPT_ATTRIBUTES, "langwatch.prompt.version.id"],
+      hidden: null,
+    },
+    { field: "lastUsedPromptVersionNumber", attributes: PROMPT_VERSION_ATTRIBUTES, hidden: null },
+    // A row of the trace list.
+    { field: "labels", attributes: ["langwatch.labels"], hidden: [] },
+    { field: "promptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
+    { field: "promptVersionNumber", attributes: PROMPT_VERSION_ATTRIBUTES, hidden: null },
+  ];
 
-/**
- * A copied field is left out rather than replaced, as the app links by its value. A session row,
- * which has no trace id, keeps the conversation it is grouped by.
- */
+/** A copied field is left out rather than replaced, as the app links by its value. */
 function hideCopiedFields({
   redacted,
   protections,
 }: {
   redacted: Record<string, unknown>;
-  protections: V2Protections;
+  protections: Pick<V2Protections, "hiddenAttributes">;
 }): void {
-  const matchers = compileAttributePatterns(
-    (protections.hiddenAttributes ?? []).map((rule) => rule.pattern),
-  );
-  if (matchers.length === 0) return;
-  for (const { field, attribute, hidden } of COPIED_FIELDS) {
-    if (field === "conversationId" && redacted.traceId === undefined) continue;
-    const isHidden = matchesAnyAttributePattern(attribute, matchers);
-    if (isHidden && redacted[field] !== undefined) redacted[field] = hidden;
+  if (!protections.hiddenAttributes?.length) return;
+  const isRestricted = restrictedAttributeMatcher(protections);
+  for (const { field, attributes, hidden } of COPIED_FIELDS) {
+    if (redacted[field] !== undefined && attributes.some(isRestricted)) redacted[field] = hidden;
   }
+}
+
+/** A row that carries no captured text, without the fields copied from a restricted attribute. */
+export function withoutRestrictedCopies<T extends object>({
+  row,
+  protections,
+}: {
+  row: T;
+  protections: Pick<V2Protections, "hiddenAttributes">;
+}): T {
+  const shown = { ...row };
+  hideCopiedFields({ redacted: shown as Record<string, unknown>, protections });
+  return shown;
 }
 
 /**
@@ -903,7 +941,11 @@ function redactV2Dto<T extends RedactableV2Dto>({
   redactHiddenAttributes({ redacted, dto, protections, contentPrivacy, isProtectedSpan });
   stripHiddenTurnsFromCarriers({ redacted, roles, stripToolCalls, contentPrivacy });
   const carriers = redacted as T & V2RedactionFlags & ContentCarriers;
-  if (carriers.events) carriers.events = carriers.events.map(spanEventContentGate({ protections }));
+  if (carriers.events) {
+    const { events: stored } = dto as ContentCarriers;
+    const gated = carriers.events.map(spanEventContentGate({ protections }));
+    carriers.events = withShownNames({ events: gated, stored, protections });
+  }
   hideToolContentForViewer({ carriers, protections, isProtectedSpan, shownSteps });
 
   return redacted;
@@ -914,6 +956,24 @@ type ContentCarriers = {
   error?: unknown;
   events?: { name?: string; attributes?: Record<string, unknown> }[];
 };
+
+/** Gated events, each named as the viewer may read it: the gate knows it by its stored name. */
+function withShownNames({
+  events,
+  stored = [],
+  protections,
+}: {
+  events: NonNullable<ContentCarriers["events"]>;
+  stored: ContentCarriers["events"];
+  protections: V2Protections;
+}): NonNullable<ContentCarriers["events"]> {
+  return events.map((event, index) => {
+    if (event.name === undefined) return event;
+    const attributes = stored[index]?.attributes;
+    const name = shownEventName({ name: event.name, attributes, protections });
+    return name === event.name ? event : { ...event, name };
+  });
+}
 
 /**
  * Under a hidden tools category a trace's text and error read the audience placeholder, as they may
@@ -1027,25 +1087,32 @@ export function toConversationContextTurn({
   totalTokens: number;
   totalCost: number | null;
 } {
-  const { input, output, inputRedacted, outputRedacted, inputVisibleTo, outputVisibleTo } =
-    redactV2Content(
-      {
-        traceId: t.traceId,
-        timestamp: t.timestamp,
-        name: t.traceName || t.name,
-        rootSpanType: t.rootSpanType ?? null,
-        status: t.status,
-        input: t.input ?? null,
-        output: t.output ?? null,
-      },
-      protections,
-      contentPrivacy,
-    );
+  const {
+    input,
+    output,
+    rootSpanType,
+    inputRedacted,
+    outputRedacted,
+    inputVisibleTo,
+    outputVisibleTo,
+  } = redactV2Content(
+    {
+      traceId: t.traceId,
+      timestamp: t.timestamp,
+      name: t.traceName || t.name,
+      rootSpanType: t.rootSpanType ?? null,
+      status: t.status,
+      input: t.input ?? null,
+      output: t.output ?? null,
+    },
+    protections,
+    contentPrivacy,
+  );
   return {
     traceId: t.traceId,
     timestamp: t.timestamp,
     name: t.traceName || t.name,
-    rootSpanType: t.rootSpanType ?? null,
+    rootSpanType,
     status: t.status,
     input,
     output,
@@ -1306,8 +1373,13 @@ export function redactTraceLogContent({
   const shouldHideBody =
     row.body.length > 0 && row.body !== eventName && !canSeeCategory(bodyCategory, protections);
 
+  // A body that repeats the event's name is a copy of it, so the rule on the name hides both.
+  const isNameHidden = restrictedAttributeMatcher(protections)(LOG_EVENT_NAME_ATTR);
+  const body = isNameHidden && row.body === eventName ? "" : row.body;
+  const shownOf = (attributes: TraceLogRecordDto["attributes"]) =>
+    withoutRestrictedAttributes({ attributes, protections });
   if (hiddenKeys.length === 0 && hiddenDerivedKeys.length === 0 && !shouldHideBody) {
-    return row;
+    return { ...row, body, attributes: shownOf(row.attributes) };
   }
 
   const attributes = { ...row.attributes };
@@ -1324,8 +1396,8 @@ export function redactTraceLogContent({
 
   return {
     ...row,
-    body: shouldHideBody ? "" : row.body,
-    attributes,
+    body: shouldHideBody ? "" : body,
+    attributes: shownOf(attributes),
     bodyRedacted: true,
     bodyVisibleTo: formatVisibleToLabel(hiddenCategories, protections),
   };

@@ -1,4 +1,4 @@
-import type { Authorization } from "@langwatch/authorization";
+import type { Authorization, PrincipalRef } from "@langwatch/authorization";
 import { moduleApi } from "@langwatch/module";
 import type { TraceSessionGroupsInput, TracesSessionsPage } from "@langwatch/trace-contract";
 
@@ -29,7 +29,12 @@ import type {
 } from "./coding-agent.ts";
 
 export type CodingAgentCallerScope =
-  | { readonly kind: "user"; readonly userId: string }
+  | {
+      readonly kind: "user";
+      readonly userId: string;
+      /** The project's own key reads for its owner; privacy rules then know no reader. */
+      readonly viaProjectKey?: boolean;
+    }
   | { readonly kind: "apiKey"; readonly apiKeyId: string; readonly userId: string | null };
 
 /** Who a viewer-scoped read is answered for. */
@@ -81,10 +86,11 @@ export interface CodingAgentApi {
     input: { projectId: string; traceId: string; authorization: Authorization },
     by: CodingAgentViewer,
   ): Promise<CodingAgentSession | null>;
-  findLastTurnOfSession(input: {
-    projectId: string;
-    sessionId: string;
-  }): Promise<CodingAgentSessionLastTurn | null>;
+  /** One session's newest stored trace; refused where a rule hides session ids from the viewer. */
+  findLastTurnForViewer(
+    input: { projectId: string; sessionId: string; authorization: Authorization },
+    by: CodingAgentViewer,
+  ): Promise<CodingAgentSessionLastTurn | null>;
   readTranscriptForViewer(input: {
     projectId: string;
     traceId: string;
@@ -99,12 +105,19 @@ export interface CodingAgentApi {
     events: CodingAgentSessionEvent[];
     nextCursor: CodingAgentSessionCursor | null;
   }>;
-  /** A session's events page: the window checked, the opaque cursor decoded and re-encoded. */
+  /** A session's events page as the credential may read it, its opaque cursor decoded. */
   readSessionEventsPage(
-    input: CodingAgentSessionEventsPageInput,
+    input: CodingAgentSessionEventsPageInput & {
+      principal: PrincipalRef | null;
+      authorization: Authorization;
+    },
   ): Promise<CodingAgentSessionEventsPage>;
   getUsageTotals(input: CodingAgentUsageTotalsInput): Promise<CodingAgentUsageTotals>;
-  listRecent(input: CodingAgentRecentSessionsInput): Promise<CodingAgentSession[]>;
+  /** The project's recent sessions, without the values restricted from this viewer. */
+  listRecentForViewer(
+    input: CodingAgentRecentSessionsInput & { authorization: Authorization },
+    by: CodingAgentViewer,
+  ): Promise<CodingAgentSession[]>;
   /**
    * The Sessions screen's rows, cut to what this viewer may see (title under
    * content visibility, cost under `cost:view`), read through the route's

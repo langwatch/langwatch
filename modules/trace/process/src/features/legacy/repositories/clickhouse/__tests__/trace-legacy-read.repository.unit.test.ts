@@ -737,6 +737,31 @@ describe("TraceLegacyReadClickHouseRepository", () => {
         expect(mockClickHouseQuery).not.toHaveBeenCalled();
       });
 
+      /** @scenario "Free text does not look in captured text under an attribute rule" */
+      it("searches names alone when an attribute rule hides something from the user", async () => {
+        setupMocksForQueryTest();
+
+        const service = mappedLegacyRead({
+          resolveClickHouseClient: testResolveClickHouseClient,
+          traceCanonicalisation,
+        });
+
+        await service.listAllTracesForProject(
+          { ...baseInput, query: "hello" } as GetAllTracesForProjectInput,
+          {
+            canSeeCapturedInput: true,
+            canSeeCapturedOutput: true,
+            hiddenAttributes: [{ pattern: "acme.band", visibleTo: "Admins" }],
+          },
+          { ownRead: OWN_READ },
+        );
+
+        const countCall = mockClickHouseQuery.mock.calls[0]!;
+        expect(countCall[0].query).toContain("lower(ifNull(ts.TraceName, '')) LIKE");
+        expect(countCall[0].query).not.toContain("ComputedInput");
+        expect(countCall[0].query).not.toContain("ComputedOutput");
+      });
+
       it("searches only output when input is hidden", async () => {
         setupMocksForQueryTest();
 

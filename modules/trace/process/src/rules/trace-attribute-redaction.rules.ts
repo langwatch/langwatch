@@ -6,6 +6,7 @@ import {
   CONTENT_KEY_CATALOG,
   type ContentCategory,
   matchesAnyAttributePattern,
+  patternReachesInside,
 } from "@langwatch/data-privacy-contract";
 import type { CategoryVisibility, Protections } from "@langwatch/trace-contract";
 
@@ -31,11 +32,33 @@ export function redactedPlaceholder(visibleTo: string): string {
   return `[REDACTED] (visible to ${visibleTo})`;
 }
 
+/** Node's raw JSON values, which the compiler's own library does not type yet. */
+declare global {
+  interface JSON {
+    parse(
+      text: string,
+      reviver: (key: string, value: unknown, context: { source?: string }) => unknown,
+    ): unknown;
+    rawJSON(text: string): unknown;
+    isRawJSON(value: unknown): boolean;
+  }
+}
+
+/** The value a JSON text holds, each number it cannot represent exactly kept as written. */
+function parseJsonExactly(text: string): unknown {
+  return JSON.parse(text, (_key, value, { source }) =>
+    typeof value === "number" && source !== undefined && String(value) !== source
+      ? JSON.rawJSON(source)
+      : value,
+  );
+}
+
 /** A plain record; class instances (Date, Map, ...) are values. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
+  if (JSON.isRawJSON(value)) return false;
 
   // Span params are unflattened into bare records, which may carry a null
   // prototype; class instances (Date, Map, ...) stay leaves.
@@ -76,6 +99,37 @@ function redactMatched({
   );
 }
 
+/**
+ * A JSON object held as text, without the keys a rule hides in it; any other value as it is. An
+ * object that cannot be walked, nested too deep for one, is hidden whole.
+ */
+function redactJsonText({
+  marker,
+  matchers,
+  value,
+  path,
+}: {
+  marker?: string;
+  matchers: readonly HiddenMatcher[];
+  value: unknown;
+  path: string;
+}): unknown {
+  if (typeof value !== "string" || !value.trimStart().startsWith("{")) return value;
+  const reaching = matchers.find(({ pattern }) =>
+    patternReachesInside({ pattern, attribute: path }),
+  );
+  if (!reaching) return value;
+  try {
+    const node = parseJsonExactly(value);
+    if (!isPlainObject(node)) return value;
+    const inside = redactNode({ marker, matchers, node, prefix: path });
+    return inside.changed ? JSON.stringify(inside.value) : value;
+  } catch (error) {
+    if (error instanceof SyntaxError) return value;
+    return marker ?? redactedPlaceholder(reaching.visibleTo);
+  }
+}
+
 function redactNode({
   marker,
   matchers,
@@ -88,27 +142,30 @@ function redactNode({
   prefix: string;
 }): RedactionResult {
   let changed = false;
-  const next: Record<string, unknown> = {};
+  // Entries, not a record: a key named `__proto__` would be lost when written to one.
+  const next: [key: string, value: unknown][] = [];
   for (const [key, value] of Object.entries(node)) {
     const path = prefix ? `${prefix}.${key}` : key;
     const hiddenBy = matchers.find((matcher) => matcher.regex.test(path));
     if (hiddenBy) {
-      next[key] = redactMatched({ marker, matchers, rule: hiddenBy, value, path });
+      next.push([key, redactMatched({ marker, matchers, rule: hiddenBy, value, path })]);
       changed = true;
       continue;
     }
 
     if (isPlainObject(value)) {
       const child = redactNode({ marker, matchers, node: value, prefix: path });
-      next[key] = child.value;
+      next.push([key, child.value]);
       changed = changed || child.changed;
       continue;
     }
 
-    next[key] = value;
+    const shown = redactJsonText({ marker, matchers, value, path });
+    next.push([key, shown]);
+    changed = changed || shown !== value;
   }
 
-  return changed ? { value: next, changed } : { value: node, changed };
+  return changed ? { value: Object.fromEntries(next), changed } : { value: node, changed };
 }
 
 /**

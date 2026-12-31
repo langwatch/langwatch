@@ -131,6 +131,12 @@ Feature: People review what an online evaluation answered
     And their correction makes no example
 
   @unit
+  Scenario: A person an attribute is restricted from reads no judged text
+    Given a person who may read inputs, outputs and tool calls, but not every attribute
+    When they open the examples of a judge, or add their correction as an example
+    Then they get no judged text, which can quote the attribute, and no example is made
+
+  @unit
   Scenario: Reading a result under review, or making an example, asks to read annotations
     When a person opens a result to review, or adds a correction as an example
     Then it asks for annotations:view, as reading the correction itself does

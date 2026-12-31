@@ -2,13 +2,29 @@
  * Trace counts traces per topic id; topic names the buckets.
  * Spec: modules/topic/specs/topic-read-surface.feature.
  */
+import { sealAuthorization } from "@langwatch/authorization";
 import type { Topic } from "@langwatch/topic-contract";
 import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 
 import { TopicCountsService } from "../topic-counts.service.ts";
 
-const FILTER = { projectId: "project_1", startDate: 1, endDate: 2, filters: {} };
+const VIEWER = { type: "user", id: "user_1" } as const;
+const AUTHORIZATION = sealAuthorization({
+  actor: VIEWER,
+  principal: VIEWER,
+  scope: { organizationId: "organization_1" },
+  grants: [{ projectId: "project_1", permissions: ["traces:view"], via: [], kind: "own" }],
+  expiresAt: Date.now() + 60_000,
+  purpose: { kind: "route", route: "test" },
+});
+const FILTER = {
+  projectId: "project_1",
+  startDate: 1,
+  endDate: 2,
+  filters: {},
+  authorization: AUTHORIZATION,
+};
 
 function topic(id: string, name: string, parentId: string | null = null): Topic {
   return { id, name, parentId } as Topic;

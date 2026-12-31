@@ -30,6 +30,12 @@ import {
   isKnownSafeAttribute,
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { shownEventName } from "../../../rules/trace-field-attributes.rules.ts";
+import {
+  redactRestrictedEvent,
+  redactRestrictedMetadata,
+  redactRestrictedSpanFields,
+} from "../../../rules/trace-legacy-fields.rules.ts";
 import { MAX_SPANS_PER_TRACE } from "../../../rules/trace-span-read-limits.rules.ts";
 import { declaresToolStep, keepToolMark } from "../../../rules/trace-tool-step.rules.ts";
 import { openMixedTurns } from "../../claude-code/rules/claude-code-mixed-turn.rules.ts";
@@ -520,6 +526,10 @@ export function mayReadAttributeKey({
 }): boolean {
   const redact = createSpanAttributeRedactor({ protections, showsMessages: false });
   if (redact({ [key]: PROBE })[key] !== PROBE) return false;
+  // A rule on a key inside the attribute's JSON hides its values, since they hold that key.
+  if (protections.hiddenAttributes?.some(({ pattern }) => pattern.startsWith(`${key}.`))) {
+    return false;
+  }
   const tools = hiddenCategoryAudience({ protections, category: "tools" });
 
   return !tools.hidden || !isEventAttribute || protections.canSeeCapturedInput === true;
@@ -617,11 +627,12 @@ export const applySpanProtections = ({
     isModelStep,
   })(redactObject(span.params as Record<string, unknown> | null | undefined, redactions));
 
+  const shownSpan = redactRestrictedSpanFields({ span, protections });
   const transformed = {
-    ...span,
-    ...(toolsAudience.hidden && "contexts" in span
+    ...shownSpan,
+    ...(toolsAudience.hidden && "contexts" in shownSpan
       ? {
-          contexts: span.contexts.map((chunk) =>
+          contexts: shownSpan.contexts.map((chunk) =>
             protectRagChunk({
               chunk,
               isToolCall,
@@ -673,16 +684,24 @@ function feedbackVotesOf<V>({
   );
 }
 
-/**
- * Applies redaction protections to an event, preserving event_type and timestamps. Redacts
- * event_details when input is not visible; a hidden tools category leaves only a feedback vote
- * of the metrics, which have no text to hold a placeholder.
- */
+/** One event as this viewer may read it, the viewer's custom rules on top. */
 export function applyEventProtections(
   event: Event,
   protections: Protections,
   redactions: Set<string>,
 ): Event {
+  return redactRestrictedEvent({
+    event: protectEvent(event, protections, redactions),
+    protections,
+  });
+}
+
+/**
+ * Applies redaction protections to an event, preserving event_type and timestamps. Redacts
+ * event_details when input is not visible; a hidden tools category leaves only a feedback vote
+ * of the metrics, which have no text to hold a placeholder.
+ */
+function protectEvent(event: Event, protections: Protections, redactions: Set<string>): Event {
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
   const metrics = toolsAudience.hidden
     ? feedbackVotesOf({ eventName: event.event_type, values: event.metrics })
@@ -765,15 +784,18 @@ export const applyDerivedTraceEventProtections = (
     Object.fromEntries(Object.keys(attrs).map((key) => [key, "[REDACTED]"]));
   const gate = spanEventContentGate({ protections });
 
-  return events.map((event) => {
-    const beyondCutoff = cutoffMs != null && event.timestamp < cutoffMs;
+  return events.map((stored) => {
+    const name = shownEventName({ ...stored, protections });
+    const beyondCutoff = cutoffMs != null && stored.timestamp < cutoffMs;
     if (!contentVisible || beyondCutoff) {
-      return { ...event, attributes: blank(event.attributes) };
+      return { ...stored, name, attributes: blank(stored.attributes) };
     }
-    const gated = gate(event);
+    // The gate knows an event by its stored name, which a rule may hide from the viewer.
+    const gated = gate(stored);
 
     return {
       ...gated,
+      name,
       attributes:
         createAttributeRedactor({ hidden: protections.hiddenAttributes })(gated.attributes) ??
         gated.attributes,
@@ -1094,11 +1116,18 @@ function protectedMetadata(
   const metadata = metadataWithShownMediaRefs(refs);
   const redact = createAttributeRedactor({ hidden: hiddenAttributeRules(protections) });
   const tools = hiddenCategoryAudience({ protections, category: "tools" });
-  if (!tools.hidden) return redact(metadata);
+  const shown = redactRestrictedMetadata({ metadata: redact(metadata), protections });
+  // A list field stays a list to every reader, whichever rule replaced its value.
+  for (const [key, value] of Object.entries(metadata)) {
+    const isDocumentedList = DOCUMENTED_METADATA_KEYS.has(key) && Array.isArray(value);
+    if (isDocumentedList && typeof shown[key] === "string") shown[key] = [shown[key]];
+  }
+  if (!tools.hidden) return shown;
 
-  return redact(
-    hideCustomMetadata({ metadata, placeholder: redactedPlaceholder(tools.visibleTo) }),
-  );
+  return hideCustomMetadata({
+    metadata: shown,
+    placeholder: redactedPlaceholder(tools.visibleTo),
+  });
 }
 
 /**

@@ -2,6 +2,8 @@ import { ListTable } from "@langwatch/design-system/list-table";
 import { type EmptyNext, NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Pagination } from "@langwatch/design-system/pagination";
 import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { explainHandledError } from "@langwatch/handled-error/presentation";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { SquareTerminal } from "lucide-react";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -69,9 +71,10 @@ export function SessionsTable({
   }
 
   if (sessionsQuery.isError) {
+    const refusal = readHandledError(sessionsQuery.error);
     return (
       <Text fontSize="sm" color="fg.error">
-        Couldn&apos;t load sessions
+        Couldn&apos;t load sessions{refusal ? `. ${explainHandledError(refusal).description}` : ""}
       </Text>
     );
   }

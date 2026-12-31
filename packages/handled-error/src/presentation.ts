@@ -568,7 +568,7 @@ const presentations = {
   trace_attribute_values_withheld: {
     title: "Attribute values withheld",
     describe: () =>
-      "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
+      "This project hides captured input or output from you, or restricts this attribute to an audience you are not in. Search, filter or group by another field, or ask a project admin for access.",
   },
   trace_edit_changed_meanwhile: {
     title: "Someone else changed this correction",
@@ -4549,6 +4549,11 @@ const presentations = {
     describe: () =>
       "Open the chart on the group project to see it, or set the report or alert up on a member project.",
   },
+  analytics_attribute_restricted: {
+    title: "This chart uses a restricted attribute",
+    describe: () =>
+      "A data privacy rule restricts something this chart reads to other people. Choose another field, or ask an organization admin for access.",
+  },
   analytics_filter_key_required: {
     title: "This filter needs a key",
     describe: (error) =>
@@ -5383,6 +5388,11 @@ const presentations = {
     describe: (error) =>
       safeProse(str(error, "reason", "")) ||
       "One of its patterns was rejected — it is unsafe, or it matches far more than it should. Check the custom patterns and exceptions, then try again.",
+  },
+  data_privacy_rules_unavailable: {
+    title: "Privacy rules could not be read",
+    describe: () =>
+      "This project's data privacy rules could not be read just now, so this is not shown. Try again in a moment.",
   },
   data_privacy_department_scope_unavailable: {
     title: "Departments can't carry a privacy rule",

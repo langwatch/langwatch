@@ -14,6 +14,13 @@ import {
   type TracesSessionsPage,
 } from "@langwatch/trace-contract";
 
+import {
+  type IsAttributeRestricted,
+  isFieldRestricted,
+  withoutRestrictedFields,
+} from "../rules/coding-agent-restricted-fields.rules.ts";
+import { visibilityOf } from "../rules/coding-agent-viewer-visibility.rules.ts";
+
 /** The session reads the Sessions lens enrichment is drawn from. */
 export interface CodingAgentSessionGroupsSessions {
   findBySessionId(input: CodingAgentSessionLookupInput): Promise<CodingAgentSession | null>;
@@ -66,10 +73,23 @@ export class CodingAgentSessionGroupsReadService {
     const protections = await this.traces.resolveViewerProtections({
       projectId: request.projectId,
       userId: viewerUserId,
+      authorization: request.authorization,
     });
+    const { isRestricted } = visibilityOf(protections);
     const page = await this.traces.readSessionGroups({ ...request, protections });
-    const enrichments = await this.enrich({ projectId: request.projectId, rows: page.sessions });
-    await this.linkPullRequests({ projectId: request.projectId, rows: page.sessions, enrichments });
+    const enrichments = await this.enrich({
+      projectId: request.projectId,
+      rows: page.sessions,
+      isRestricted,
+    });
+    // A pull request found without one of its restricted parts would still tell that part.
+    if (!isFieldRestricted({ field: "pullRequests", isRestricted })) {
+      await this.linkPullRequests({
+        projectId: request.projectId,
+        rows: page.sessions,
+        enrichments,
+      });
+    }
 
     const cutoffMs = protections.visibilityCutoffMs ?? null;
     const sessions = page.sessions.map((session, index) => {
@@ -93,9 +113,11 @@ export class CodingAgentSessionGroupsReadService {
   private async enrich({
     projectId,
     rows,
+    isRestricted,
   }: {
     projectId: string;
     rows: SessionGroupsPageRow[];
+    isRestricted: IsAttributeRestricted;
   }): Promise<(SessionGroupCodingAgentDto | null)[]> {
     const results: (SessionGroupCodingAgentDto | null)[] = [];
     for (let i = 0; i < rows.length; i += ENRICHMENT_CONCURRENCY) {
@@ -108,7 +130,11 @@ export class CodingAgentSessionGroupsReadService {
               sessionId: row.conversationId,
               startedAtMs: row.startedAtMs,
             })
-            .then((session) => (session ? enrichmentOf(session) : null))
+            .then((session) =>
+              session
+                ? enrichmentOf(withoutRestrictedFields({ row: session, isRestricted }))
+                : null,
+            )
             .catch(() => null),
         ),
       );

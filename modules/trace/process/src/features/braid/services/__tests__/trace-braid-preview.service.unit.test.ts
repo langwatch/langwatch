@@ -70,6 +70,9 @@ function serviceOver({
   released = true,
   heldTraceIds = undefined as string[] | undefined,
   readerStartMs = 1,
+  hiddenFromOwner = [] as string[],
+  policyUnresolved = false,
+  attributeKeys = [] as string[],
 } = {}) {
   const held = heldTraceIds ?? traceIds;
   const reads: TraceBraidReadsRepository = MemoryNullTraceBraidReadsRepository.create();
@@ -87,6 +90,9 @@ function serviceOver({
       unsigned: 3,
       exampleTraceId,
     }),
+    findAttributeKeys: vi
+      .spyOn(reads, "findAttributeKeys")
+      .mockResolvedValue(attributeKeys.map((key) => ({ key, spanCount: 1 }))),
     findOwnerSpansMarked: vi.spyOn(reads, "findOwnerSpansMarked").mockResolvedValue([]),
     countOwnerBraidActivity: vi
       .spyOn(reads, "countOwnerBraidActivity")
@@ -120,12 +126,20 @@ function serviceOver({
         if (!released) throw new BraidsNotEnabledError();
       },
     },
+    protectionsOf: async ({ projectId }) => ({
+      hiddenAttributes:
+        projectId === OWNER
+          ? hiddenFromOwner.map((pattern) => ({ pattern, visibleTo: "Admins" }))
+          : [],
+      policyUnresolved,
+    }),
     now: () => NOW,
   });
   return { service, reads: spies, readerSpans };
 }
 
 const proofs = {
+  viewerUserId: "user_ana",
   ownerAuthorization: ownProof({ projectId: OWNER }),
   readerAuthorization: ownProof({ projectId: READER }),
 };
@@ -184,7 +198,10 @@ describe("TraceBraidPreviewService", () => {
         [
           service.preview({ ...proofs, where: "", fromMs: 0 }),
           service.testTrace({ ...proofs, where: "", fromMs: 0, traceId: "trace-1" }),
-          service.attributeKeys({ authorization: proofs.ownerAuthorization }),
+          service.attributeKeys({
+            viewerUserId: "user_ana",
+            authorization: proofs.ownerAuthorization,
+          }),
           service.activity({
             projectId: OWNER,
             authorization: proofs.ownerAuthorization,
@@ -346,6 +363,7 @@ describe("TraceBraidPreviewService", () => {
       const { service, reads } = serviceOver({ traceIds: ["t1", "t2"] });
 
       const preview = await service.preview({
+        viewerUserId: "user_ana",
         ownerAuthorization: proofs.ownerAuthorization,
         readerAuthorization: readerWithBraids,
         where: 'attributes["team"] == "billing"',
@@ -377,6 +395,7 @@ describe("TraceBraidPreviewService", () => {
         const { service, reads } = serviceOver({ traceIds: ["t1"] });
 
         const preview = await service.preview({
+          viewerUserId: "user_ana",
           ownerAuthorization: proofs.ownerAuthorization,
           readerAuthorization: readerWithBraids,
           where: "",
@@ -408,6 +427,7 @@ describe("TraceBraidPreviewService", () => {
       ]);
 
       const tested = await service.testTrace({
+        viewerUserId: "user_ana",
         ownerAuthorization: proofs.ownerAuthorization,
         readerAuthorization: readerWithBraids,
         where: 'attributes["team"] == "billing"',
@@ -436,6 +456,7 @@ describe("TraceBraidPreviewService", () => {
       const { service, reads } = serviceOver();
 
       await service.testTrace({
+        viewerUserId: "user_ana",
         ownerAuthorization: proofs.ownerAuthorization,
         readerAuthorization: readerWithBraids,
         where: "",
@@ -497,6 +518,7 @@ describe("TraceBraidPreviewService", () => {
       ]);
 
       const preview = await service.preview({
+        viewerUserId: "user_ana",
         ownerAuthorization: proofs.ownerAuthorization,
         readerAuthorization: braidedProof({
           projectId: READER,
@@ -528,6 +550,86 @@ describe("TraceBraidPreviewService", () => {
       expect(preview.example).toBeNull();
       expect(readerSpans).not.toHaveBeenCalled();
       expect(reads.findOwnerSpansMarked).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a rule restricts an attribute of the owner's project from the viewer", () => {
+    const where = 'attributes["orchestrator"] == "web"';
+    const WITHHELD = { code: "trace_attribute_values_withheld", httpStatus: 403 };
+
+    /** @scenario "The braid dialog answers nothing by a restricted attribute" */
+    it("refuses a condition on it in the preview and the test trace, and reads nothing", async () => {
+      const { service, reads, readerSpans } = serviceOver({ hiddenFromOwner: ["orchestrator"] });
+      const ask = { ...proofs, where, fromMs: 0 };
+
+      await expect(service.preview(ask)).rejects.toMatchObject(WITHHELD);
+      await expect(service.testTrace({ ...ask, traceId: "t1" })).rejects.toMatchObject(WITHHELD);
+      expect(reads.findReaderTraceIds).not.toHaveBeenCalled();
+      expect(readerSpans).not.toHaveBeenCalled();
+      await expect(
+        service.preview({ ...ask, where: 'attributes["team"] == "a"' }),
+      ).resolves.toEqual(expect.objectContaining({ refusal: null }));
+    });
+
+    /** @scenario "The braid dialog answers nothing by a restricted attribute" */
+    it("refuses an equality with JSON that holds a restricted key, and counts other JSON", async () => {
+      const { service, reads } = serviceOver({ hiddenFromOwner: ["profile.age"] });
+      const preview = (json: string) =>
+        service.preview({
+          ...proofs,
+          where: `attributes["profile"] == ${JSON.stringify(json)}`,
+          fromMs: 0,
+        });
+
+      await expect(preview('{"age":42}')).rejects.toMatchObject(WITHHELD);
+      expect(reads.findReaderTraceIds).not.toHaveBeenCalled();
+      await expect(preview('{"city":"Utrecht"}')).resolves.toMatchObject({ refusal: null });
+    });
+
+    /** @scenario "The braid dialog answers nothing by a restricted attribute" */
+    it("does not offer its name", async () => {
+      const { service } = serviceOver({
+        hiddenFromOwner: ["acme.*"],
+        attributeKeys: ["acme.band", "team"],
+      });
+
+      const { keys } = await service.attributeKeys({
+        viewerUserId: "user_ana",
+        authorization: proofs.ownerAuthorization,
+      });
+
+      expect(keys).toEqual([{ key: "team", spanCount: 1 }]);
+    });
+
+    /** @scenario "A read refused by privacy rules that cannot be read may be retried" */
+    it("refuses the names for now while the rules cannot be read, and answers none as none", async () => {
+      const namesOver = (attributeKeys: string[]) =>
+        serviceOver({
+          hiddenFromOwner: ["*"],
+          policyUnresolved: true,
+          attributeKeys,
+        }).service.attributeKeys({
+          viewerUserId: "user_ana",
+          authorization: proofs.ownerAuthorization,
+        });
+
+      await expect(namesOver(["team"])).rejects.toMatchObject({
+        code: "data_privacy_rules_unavailable",
+        httpStatus: 503,
+      });
+      await expect(namesOver([])).resolves.toEqual({ keys: [] });
+    });
+
+    /** @scenario "The braid dialog answers nothing by a restricted attribute" */
+    it("shows the owner's spans of a test trace without what is copied from it", async () => {
+      const { service, reads } = serviceOver({ hiddenFromOwner: ["metadata.model"] });
+      reads.findOwnerSpansMarked.mockResolvedValue([
+        { ...ownerSpan("o-1", 3), model: "model-1", braided: true },
+      ]);
+
+      const { nodes } = await service.testTrace({ ...proofs, where: "", fromMs: 0, traceId: "t1" });
+
+      expect(nodes.find((node) => node.spanId === "o-1")?.model).toBeNull();
     });
   });
 

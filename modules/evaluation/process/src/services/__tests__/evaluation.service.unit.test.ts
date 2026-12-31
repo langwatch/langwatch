@@ -108,6 +108,10 @@ const withTools = (canSee: boolean): Protections => ({
   },
 });
 const TOOLS_HIDDEN = withTools(false);
+const ATTRIBUTE_HIDDEN: Protections = {
+  ...VISIBLE,
+  hiddenAttributes: [{ pattern: "acme.*", visibleTo: "Admins" }],
+};
 const TOOLS_VISIBLE = withTools(true);
 const INPUTS_QUERY = { projectId: "project_1", evaluationId: "evaluation_1", userId: "user_1" };
 
@@ -374,12 +378,13 @@ describe("EvaluationService", () => {
     });
   });
 
-  describe("given a viewer who may read input and output but not tool calls", () => {
+  describe("given a viewer who may read input and output but not all the rest", () => {
     /** @scenario "A viewer who cannot see tool calls is answered no inputs" */
-    it("answers no inputs without reading or resolving them", async () => {
-      const { evaluation, findInputs, inputResolution } = inputsHarness({
-        protections: TOOLS_HIDDEN,
-      });
+    it.each([
+      ["tool calls", TOOLS_HIDDEN],
+      ["an attribute", ATTRIBUTE_HIDDEN],
+    ])("answers no inputs without reading them, with %s hidden", async (_, protections) => {
+      const { evaluation, findInputs, inputResolution } = inputsHarness({ protections });
 
       await expect(
         evaluation.findInputs({

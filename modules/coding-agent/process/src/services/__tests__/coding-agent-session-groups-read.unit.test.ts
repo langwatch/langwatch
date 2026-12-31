@@ -146,6 +146,7 @@ describe("CodingAgentSessionGroupsReadService", () => {
       expect(resolveViewerProtections).toHaveBeenCalledWith({
         projectId: PROJECT_ID,
         userId: VIEWER,
+        authorization: expect.anything(),
       });
       expect(readSessionGroups).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -297,6 +298,62 @@ describe("CodingAgentSessionGroupsReadService", () => {
       expect(codingAgent?.title).toBe(teaserOf(title));
       expect(codingAgent?.title).not.toBe(title);
       expect(codingAgent).toMatchObject({ repositoryOwner: "acme", gitBranch: "feat/git-context" });
+    });
+  });
+
+  describe("given a rule on the branch and the title", () => {
+    /** @scenario "The Sessions lens leaves out the fields copied from a restricted attribute" */
+    it("shows neither, and asks for no pull request by the branch", async () => {
+      const { read, linkTraceSessionsToPullRequests } = harness({
+        rows: [pageRow()],
+        sessions: {
+          "session-a": sessionRow({
+            title: "Fix the flaky test",
+            repositoryOwner: "acme",
+            gitBranch: "feat/git-context",
+            modelCalls: 4,
+          }),
+        },
+        protections: {
+          ...FULL_VIEW,
+          hiddenAttributes: [
+            { pattern: "vcs.ref.head.name", visibleTo: "Admins" },
+            { pattern: "langwatch.session.title", visibleTo: "Admins" },
+          ],
+        },
+      });
+
+      const codingAgent = (await read()).sessions[0]?.codingAgent;
+
+      expect(codingAgent).toMatchObject({
+        title: null,
+        gitBranch: null,
+        repositoryOwner: "acme",
+        modelCalls: 4,
+        pullRequest: null,
+      });
+      expect(linkTraceSessionsToPullRequests).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The Sessions lens leaves out the fields copied from a restricted attribute" */
+    it("asks for no pull request under a rule on the repository's host alone", async () => {
+      const { read, linkTraceSessionsToPullRequests } = harness({
+        rows: [pageRow()],
+        sessions: {
+          "session-a": sessionRow({ repositoryHost: "github.com", gitBranch: "feat/git-context" }),
+        },
+        protections: {
+          ...FULL_VIEW,
+          hiddenAttributes: [{ pattern: "vcs.repository.host", visibleTo: "Admins" }],
+        },
+      });
+
+      expect((await read()).sessions[0]?.codingAgent).toMatchObject({
+        repositoryHost: null,
+        gitBranch: "feat/git-context",
+        pullRequest: null,
+      });
+      expect(linkTraceSessionsToPullRequests).not.toHaveBeenCalled();
     });
   });
 

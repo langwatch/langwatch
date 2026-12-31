@@ -13,6 +13,8 @@ export type CodingAgentScopeCaller =
       readonly userId: string;
       /** The operator acting as this user; null when nobody is, left out when not known. */
       readonly impersonatorId?: string | null;
+      /** Read with the project's own key: its scope is the owner's, its reader is unknown. */
+      readonly viaProjectKey?: boolean;
     }
   | { readonly kind: "apiKey"; readonly apiKeyId: string; readonly userId: string | null };
 

@@ -1002,6 +1002,25 @@ describe("OnlineEvaluationResultsService", () => {
       expect(JSON.stringify(results)).not.toContain(fakeKey);
     });
 
+    /** @scenario "A latest result names no conversation when its id is restricted" */
+    it("reads the verdict without the conversation under a rule on its id", async () => {
+      const readUnder = async (pattern: string) => {
+        const { service } = await serviceOver({
+          monitors: [monitor({ id: "judge" })],
+          runs: [run({ evaluatorId: "judge", passed: true, conversationId: "thread-1" })],
+          content: { ...SEES_CONTENT, hiddenAttributes: [{ pattern, visibleTo: "Admins" }] },
+        });
+        const window = { start: NOW_MS - DAY_MS, end: NOW_MS };
+        const query = { projectId: PROJECT, monitorId: "judge", ...window };
+        return (await service.listLatestResults(query)).results;
+      };
+
+      expect(await readUnder("gen_ai.conversation.id")).toMatchObject([
+        { passed: true, conversationId: null },
+      ]);
+      expect(await readUnder("acme.*")).toMatchObject([{ conversationId: "thread-1" }]);
+    });
+
     /** @scenario "A caller who may not read captured content or tool calls reads no details" */
     it.each(HIDDEN_CASES)("reads verdicts, not text, with %s hidden", async (_, content) => {
       const { service } = await serviceOver({

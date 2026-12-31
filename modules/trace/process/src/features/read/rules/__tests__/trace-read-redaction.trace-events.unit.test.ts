@@ -245,3 +245,54 @@ describe("given spans that recorded content in events of their own", () => {
     });
   });
 });
+
+describe("given a rule on the type of an event", () => {
+  /** @scenario "A tracked event's name is hidden by a rule on its type" */
+  it("hides the name copied from the type, and keeps the name of any other event", () => {
+    const [tracked, other] = applyDerivedTraceEventProtections(
+      [
+        {
+          spanId: "app-span",
+          timestamp: 1_000,
+          name: "refund_asked",
+          attributes: { "event.type": "refund_asked" },
+        },
+        { spanId: "app-span", timestamp: 2_000, name: "exception", attributes: {} },
+      ],
+      {
+        ...protectionsWithTools(visible),
+        hiddenAttributes: [{ pattern: "event.type", visibleTo: "Admins" }],
+      },
+    );
+
+    expect(tracked).toMatchObject({
+      name: PLACEHOLDER,
+      attributes: { "event.type": PLACEHOLDER },
+    });
+    expect(other?.name).toBe("exception");
+  });
+
+  /** @scenario "Evaluation span events withhold their content from a viewer who cannot see tool calls" */
+  it("withholds an evaluation event's content when a rule hides its name too", () => {
+    const [event] = applyDerivedTraceEventProtections(
+      [
+        {
+          spanId: "app-span",
+          timestamp: 1_000,
+          name: "gen_ai.evaluation.result",
+          attributes: {
+            "event.type": "gen_ai.evaluation.result",
+            "gen_ai.evaluation.explanation": "The balance is 9120 euros.",
+          },
+        },
+      ],
+      {
+        ...protectionsWithTools(hiddenFromDave),
+        hiddenAttributes: [{ pattern: "event.type", visibleTo: "Admins" }],
+      },
+    );
+
+    expect(event?.name).toBe(PLACEHOLDER);
+    expect(JSON.stringify(event)).not.toContain("9120");
+  });
+});

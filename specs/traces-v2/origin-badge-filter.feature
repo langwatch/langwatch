@@ -33,7 +33,7 @@ Feature: Origin badge click to filter
   @unit
   Scenario: A row with no origin is not a filter affordance
     Given a trace row with no origin value
-    Then its origin cell renders a plain badge with no filter action
+    Then its origin cell shows a dash with no filter action
 
 # Langy's own turns trace into the customer's project (ADR-061), stamped with
 # origin "langy". They are not the customer's traffic: on a fresh guided

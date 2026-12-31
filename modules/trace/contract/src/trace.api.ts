@@ -389,6 +389,8 @@ export interface TraceApi
   }): Promise<TracesConversationContext>;
   /** ADR-201 §7: the reader's trace ids under its proof, then the owner's spans under its own. */
   previewBraid(input: {
+    /** Who is looking: nothing a data-privacy rule hides from them is answered. */
+    viewerUserId: string;
     ownerAuthorization: Authorization;
     readerAuthorization: Authorization;
     where?: string | undefined;
@@ -397,7 +399,10 @@ export interface TraceApi
     braidId?: string | undefined;
   }): Promise<BraidPreview>;
   /** The owner's span attribute keys over the last 7 days, most frequent first. */
-  readBraidAttributeKeys(input: { authorization: Authorization }): Promise<BraidAttributeKeys>;
+  readBraidAttributeKeys(input: {
+    viewerUserId: string;
+    authorization: Authorization;
+  }): Promise<BraidAttributeKeys>;
   /** Each of the project's braids' spans in the last 24 hours, under the project's own proof. */
   readBraidActivity(input: {
     projectId: string;
@@ -406,6 +411,7 @@ export interface TraceApi
   }): Promise<BraidActivity>;
   /** One reader trace, the owner's spans marked by the pair's live braids and the draft. */
   readBraidTestTrace(input: {
+    viewerUserId: string;
     ownerAuthorization: Authorization;
     readerAuthorization: Authorization;
     where?: string | undefined;
@@ -541,6 +547,8 @@ export interface TraceApi
     threadIds: string[];
     protections: unknown;
     withEditOverlay?: boolean;
+    /** A person asked by conversation: refused where a rule hides conversations from them. */
+    isViewerRead?: boolean;
     maxTraces?: number;
     maxBytesPerThread?: number;
   }): Promise<Trace[]>;
@@ -767,6 +775,8 @@ export interface TraceApi
   }): Promise<DerivedTraceEvent[]>;
   readTraceEventRollups(input: {
     authorization: Authorization;
+    projectId: string;
+    viewerUserId: string;
     traceIds: string[];
     timeRange: { from: number; to: number };
   }): Promise<Record<string, TraceEventRollup>>;
@@ -911,8 +921,11 @@ export interface TraceApi
           viewerUserId: string;
         },
   ): Promise<Record<string, unknown[]>>;
-  readTopicCounts(input: TraceLegacyListInput): Promise<unknown>;
-  readCustomersAndLabels(input: TraceLegacyListInput): Promise<unknown>;
+  /** Both refuse a filter on an attribute a rule hides from whoever holds the proof. */
+  readTopicCounts(input: TraceLegacyListInput & { authorization: Authorization }): Promise<unknown>;
+  readCustomersAndLabels(
+    input: TraceLegacyListInput & { authorization: Authorization },
+  ): Promise<unknown>;
   /**
    * The trace query language's free-text filter, compiled to a parameterized
    * ClickHouse WHERE fragment. Null for an empty query; throws `FilterParseError`
@@ -991,6 +1004,7 @@ export interface TraceApi
     projectId: string;
     startDate: number;
     endDate: number;
+    authorization: Authorization;
   }): Promise<unknown>;
   findPromptStudioSpan(input: {
     projectId: string;

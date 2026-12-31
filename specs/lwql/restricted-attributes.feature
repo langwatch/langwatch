@@ -80,6 +80,12 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       And a column copied from another attribute is still read
 
     @unit
+    Scenario: A conversation's traces are not named when its id is restricted
+      Given a rule on the conversation id
+      When a member outside its audience asks thread_traces for the traces of a conversation
+      Then no trace id is read or answered
+
+    @unit
     Scenario: Every catalogue column that holds attributes is covered
       Then each string map, each column of attribute names, and each column named for attributes or a stored payload, is left without the restricted keys or withheld
 
@@ -141,3 +147,80 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       When a member outside the rule's audience opens the metadata key picker, or the values of a key that holds JSON
       Then the names of restricted keys are not offered
       And neither are the JSON values that hold a restricted key
+
+  Rule: A chart is not grouped, filtered or measured by a restricted attribute
+
+    @unit
+    Scenario: A chart grouped by a restricted attribute is refused
+      When a member outside the rule's audience opens a chart grouped by the user, thread, customer, label, model or span type the rule restricts
+      Then the chart is refused, saying it uses a restricted attribute
+      And a chart without that grouping is answered
+
+    @unit
+    Scenario: A chart filtered by a restricted attribute is refused
+      When a member outside the rule's audience opens a chart, a list of documents or feedback, or a filter picker narrowed by a restricted attribute
+      Then it is refused, saying it uses a restricted attribute
+
+    @unit
+    Scenario: A chart that leaves out an origin is refused when the origin is restricted
+      When a member outside the rule's audience opens a chart that leaves out the traces of an origin
+      Then the chart is refused, saying it uses a restricted attribute
+      And a chart that leaves out only Langy's own traces, as the charts page asks, is answered
+
+    @unit
+    Scenario: A chart counts the same with and without Langy's traces when the origin is restricted
+      When a member outside the rule's audience opens a chart, asking to leave Langy's own traces out or not
+      Then both leave them out, so the two counts cannot be compared
+
+    @unit
+    Scenario: The privacy rules are read once for a chart, and only when it needs them
+      When a member opens a chart grouped by an attribute
+      Then the project's rules are read once
+      And they are not read for a chart that reads no attribute and leaves out Langy's own traces
+
+    @unit
+    Scenario: A chart measured by a restricted attribute is refused
+      When a member outside the rule's audience opens a chart measured by a value taken from the attribute, or counted for one type of event under a rule on the event type
+      Then the chart is refused, saying it uses a restricted attribute
+
+    @unit
+    Scenario: The documents an app used are refused when a rule hides them
+      Given a rule on the retrieved documents, on captured input or output, or on tool calls
+      When a member outside its audience opens the list of the documents used most
+      Then the list is refused, saying it uses restricted documents
+
+    @unit
+    Scenario: A chart refused while the policy cannot be read may be read again
+      Given the data privacy policy cannot be read
+      When a member, or an API key, opens a chart grouped or filtered by an attribute, or the list of the documents used most
+      Then it is refused for now, saying the rules could not be read, and the caller may try again
+      And a chart that reads no attribute is answered
+
+    @unit
+    Scenario: A chart of an aggregate project follows the rules of every project it reads
+      Given an aggregate project, and a rule on one of the projects it reads
+      When a chart of the aggregate is read with an API key outside the rule's audience
+      Then the chart is refused, as it is for a member
+
+    @unit
+    Scenario: A chart that names no value of a restricted attribute is answered
+      When a member outside the rule's audience counts the users, or leaves the filter on a restricted attribute empty
+      Then the chart is answered
+      And an average of a restricted event score is refused
+
+    @unit
+    Scenario: A chart read with an API key follows the rule's audience
+      When a chart is read with the API key the rule names, and with another
+      Then only the named key is answered
+
+    @unit
+    Scenario: A scheduled read is refused only when its groups are shown to people
+      When a chart grouped by a restricted attribute is read for no one member
+      Then it is answered
+      And it is refused when its groups are shown to people
+
+    @unit
+    Scenario: Feedback is listed without its restricted details
+      When a member outside the rule's audience lists the feedback left on messages
+      Then the restricted details and scores are left out
+      And the type of the event reads as redacted when a rule restricts it

@@ -931,6 +931,7 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     When "dave" opens the trace's event timeline in the drawer or on its share page, or a span's detail
     Then each evaluation event's inputs, details, explanation and error text are withheld
     And its name, score, verdict and label, and the event's span and time, are still shown
+    And its content stays withheld when a rule hides the event's name as well
     And a viewer who can see tool calls reads every evaluation event in full
 
   @unit
@@ -1119,3 +1120,134 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     And a text whose source its caller cannot name
     When that text is prepared for a message whose reader is unknown
     Then it reads as the caller's marker
+
+  @unit
+  Scenario: A search narrowed by a restricted attribute is refused
+    Given a rule restricts an attribute from the viewer
+    When the viewer filters or groups a search by a field read from that attribute
+    Then the search is refused as withheld attribute values
+    And a search that names no restricted attribute is answered
+
+  @unit
+  Scenario: Conversations are not listed when their id is restricted
+    Given a rule restricts the conversation id from the viewer
+    When the viewer lists conversations or opens the traces of one
+    Then the read is refused as withheld attribute values
+
+  @unit
+  Scenario: The filters offer no value or name of a restricted attribute
+    Given a rule restricts an attribute from the viewer
+    When the viewer reads the values, the names or the suggestions the filters offer
+    Then none of them comes from that attribute
+    And those of other attributes are offered
+
+  @unit
+  Scenario: The filters offer no value that holds a restricted key
+    Given an attribute whose values are JSON objects
+    And a rule on one key inside them
+    When the viewer lists the values of that attribute
+    Then the list is refused when the rule names the attribute
+    And under a rule that starts with a wildcard the values that hold the key are left out
+    And a search for the start of such a value finds none
+
+  @unit
+  Scenario: A filter on a field read from a restricted attribute matches nothing
+    Given a rule restricts the user, the conversation or the model from the viewer
+    When the viewer searches by that field
+    Then the filter matches nothing
+    And so does a filter on an attribute whose JSON holds a restricted key
+    And a filter on another field still applies
+
+  @unit
+  Scenario: A trace's metadata hides a restricted attribute under its short name
+    Given a rule restricts an attribute that trace metadata holds under a short name
+    When the viewer reads the trace
+    Then that metadata field is redacted and the others are unchanged
+
+  @unit
+  Scenario: A span and an event leave out what is copied from a restricted attribute
+    Given a rule restricts the model, the span type or an event's detail or metric
+    When the viewer reads the trace's spans and events
+    Then the copies are left out or redacted and the other fields are unchanged
+
+  @unit
+  Scenario: A key inside a JSON attribute is hidden by a rule on that key
+    Given an attribute that holds JSON text, with or without white space before it
+    And a rule on one key inside it
+    When the viewer reads the attribute
+    Then that key is redacted and the others are unchanged
+
+  @unit
+  Scenario: An evaluation's inputs are withheld from a viewer an attribute is restricted from
+    Given an evaluation whose inputs may quote any attribute of the trace
+    And a rule restricts an attribute from the viewer
+    When the viewer reads the trace's evaluations
+    Then the inputs are left out
+    And the score, the verdict and the details are shown
+
+  @unit
+  Scenario: A captured log record leaves out a restricted attribute
+    Given a rule restricts an attribute from the viewer
+    When the viewer reads a trace's log records
+    Then that attribute is left out and the others are unchanged
+    And a record's text that only repeats its restricted name is left out too
+
+  @unit
+  Scenario: Hiding a key inside a JSON attribute keeps the numbers beside it as written
+    Given an attribute that holds JSON text with a number too large to hold exactly
+    And a rule on another key inside it
+    When the viewer reads the attribute
+    Then the number has every digit it was captured with
+
+  @unit
+  Scenario: A JSON attribute too deep to read by key is hidden whole
+    Given an attribute that holds JSON text nested thousands of levels deep
+    And a rule on a key inside it
+    When the viewer reads the attribute
+    Then the whole value is redacted
+
+  @unit
+  Scenario: A tracked event's name is hidden by a rule on its type
+    Given a rule restricts the event type from the viewer
+    When the viewer reads an event named by its type, or the event names of a trace
+    Then no name taken from the type is shown and the events are still counted
+    And an event that is not named by its type keeps its name
+
+  @unit
+  Scenario: An export narrowed by a restricted attribute is refused
+    Given a rule restricts an attribute from the viewer
+    When the viewer counts or downloads an export filtered by a field read from that attribute
+    Then it is refused as withheld attribute values
+    And an export that names no restricted attribute is answered
+
+  @unit
+  Scenario: Free text does not look in captured text under an attribute rule
+    Given a rule restricts an attribute, which captured text may quote, from the viewer
+    When the viewer searches traces by free text over REST
+    Then only trace and span names are searched
+
+  @unit
+  Scenario: The prompt playground opens a span without its restricted attributes
+    Given a rule restricts the model, the prompt or a variable from the viewer
+    When the viewer opens the span in the prompt playground
+    Then what is read from that attribute is left out and the rest is loaded
+
+  @unit
+  Scenario: The braid dialog answers nothing by a restricted attribute
+    Given a rule restricts an attribute from the viewer in the owner's project
+    When the viewer writes a braid condition on it, lists the attribute names or opens a test trace
+    Then the condition is refused as withheld attribute values
+    And the name is not offered, and the spans show nothing copied from it
+
+  @unit
+  Scenario: A read refused by privacy rules that cannot be read may be retried
+    Given the project's privacy rules cannot be read
+    When the viewer searches by a field of an attribute, or lists conversations or braid attribute names
+    Then the refusal says the rules cannot be read right now, as a temporary fault
+    And it does not say that a rule restricts the attribute
+
+  @integration
+  Scenario: The traces page shows no origin when it is restricted
+    Given a rule restricts the origin from the viewer
+    When the viewer reads the traces table or opens a trace
+    Then the origin cell is empty and the trace shows no origin chip

@@ -192,6 +192,7 @@ export class OnlineEvaluationEstimateService {
       conditions: countedConditions(plan.conditions),
       now: this.deps.now?.() ?? nowInstant(),
     };
+    this.#conditions.refuseRestricted({ run, preconditions: input.preconditions });
     const traffic = await this.#traffic(run);
     const counted = await this.#matched({ run, tracesLastDay: traffic });
     const isCached = counted.cached;

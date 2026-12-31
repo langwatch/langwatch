@@ -6,7 +6,9 @@ import {
 } from "@langwatch/trace-contract";
 import type { z } from "zod";
 
-type TopicCountsInput = z.infer<typeof traceFilterInputSchema>;
+/** The filter, and the proof of whoever reads the counts under it. */
+export type TopicCountsInput = z.infer<typeof traceFilterInputSchema> &
+  Pick<Parameters<TraceApi["readTopicCounts"]>[0], "authorization">;
 type Bucket = { key: string; count: number };
 
 /**

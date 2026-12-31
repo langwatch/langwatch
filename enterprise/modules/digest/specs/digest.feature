@@ -179,6 +179,12 @@ Feature: Weekly digest emails
     Then it shows exactly those numbers, the change on the week before's traces
     And each project's week is read once however many members are sent to
 
+  @unit
+  Scenario: The traces email names no model the project restricts
+    Given a data privacy rule restricts the model attribute of a project
+    When a member's traces email is built
+    Then it shows the project's counts and no model
+
   @integration
   Scenario: An email counts only the live, shared or own projects the recipient may view
     Given an organization with a project, another member's personal project, an archived project and a governance project

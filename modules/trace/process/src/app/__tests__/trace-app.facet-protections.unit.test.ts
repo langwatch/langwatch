@@ -7,6 +7,7 @@ import type { Project, ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   type CategoryVisibility,
+  type FacetValuesResult,
   type Protections,
   type TraceListRead,
   traceFacetsQuerySchema,
@@ -26,6 +27,24 @@ const PROOF = ownProof({ projectId: PROJECT_ID });
 const TIME_RANGE = { from: 1_000, to: 2_000 };
 const TOOL_ERROR_TEXT = "acct 4471 missing";
 const ERROR_VALUES = { values: [{ value: TOOL_ERROR_TEXT, count: 1 }], totalDistinct: 1 };
+const METADATA_KEYS = {
+  values: [
+    { value: "metadata.salary_band", count: 1 },
+    { value: "region", count: 1 },
+  ],
+  totalDistinct: 12,
+};
+const PROFILES = {
+  values: [
+    { value: '{"age":42}', count: 1 },
+    { value: '{"city":"Utrecht"}', count: 1 },
+  ],
+  totalDistinct: 2,
+};
+const FACET_VALUES: Readonly<Record<string, FacetValuesResult>> = {
+  metadataKeys: METADATA_KEYS,
+  "attribute.profile": PROFILES,
+};
 const ERROR_FACET = {
   key: "errorMessage",
   kind: "categorical" as const,
@@ -66,7 +85,7 @@ function appFor(protections: Protections) {
     traces: {
       list: createApiFixture<TracesListReader>(
         {
-          getFacetValues: async () => ERROR_VALUES,
+          getFacetValues: async ({ facetKey }) => FACET_VALUES[facetKey] ?? ERROR_VALUES,
           resolveFacetKey: (input) => facetValues.resolveFacetKey(input),
           getDiscover: async () => ({ facets: [ERROR_FACET], pending: false }),
           getFacets: async () => [ERROR_FACET],
@@ -181,5 +200,85 @@ describe("given a REST facet read that names one field", () => {
     it.each(UNLISTED_FIELDS)("lists %s", async (field) => {
       expect(JSON.stringify(await readField({ field, tools: visible }))).toContain(TOOL_ERROR_TEXT);
     });
+  });
+});
+
+describe("given a REST facet read that names a field copied from an attribute", () => {
+  const readUnderRule = (field: string) =>
+    appFor({
+      ...protectionsFor(visible),
+      hiddenAttributes: [{ pattern: "langwatch.user_id", visibleTo: "Admins" }],
+    }).readTraceFacetsForApiKey({
+      projectId: PROJECT_ID,
+      authorization: PROOF,
+      principal: null,
+      query: traceFacetsQuerySchema.parse({ field }),
+    });
+
+  /** @scenario "The filters offer no value or name of a restricted attribute" */
+  it("refuses the field a rule hides and lists another", async () => {
+    await expect(readUnderRule("user")).rejects.toMatchObject({
+      code: "trace_attribute_values_withheld",
+    });
+    await expect(readUnderRule("customer")).resolves.toMatchObject({ total: 1 });
+  });
+});
+
+describe("given a page of the names of a trace's metadata", () => {
+  const readNames = (pattern: string) =>
+    appFor(protectionsFor(visible)).readFacetValues({
+      authorization: PROOF,
+      protections: { ...protectionsFor(visible), hiddenAttributes: [{ pattern, visibleTo: "x" }] },
+      timeRange: TIME_RANGE,
+      facetKey: "metadataKeys",
+      limit: 20,
+      offset: 0,
+    });
+
+  /** @scenario "The filters offer no value or name of a restricted attribute" */
+  it("leaves out the restricted name, and counts the names it does not show", async () => {
+    await expect(readNames("metadata.salary_band")).resolves.toEqual({
+      values: [{ value: "region", count: 1 }],
+      totalDistinct: 11,
+    });
+    await expect(readNames("acme.*")).resolves.toEqual(METADATA_KEYS);
+  });
+});
+
+describe("given a facet of an attribute whose values are JSON objects", () => {
+  const readProfiles = ({ pattern, prefix }: { pattern: string; prefix?: string }) =>
+    appFor({
+      ...protectionsFor(visible),
+      hiddenAttributes: [{ pattern, visibleTo: "Admins" }],
+    }).readTraceFacetsForApiKey({
+      projectId: PROJECT_ID,
+      authorization: PROOF,
+      principal: null,
+      query: traceFacetsQuerySchema.parse({
+        field: "trace.attribute.profile",
+        ...(prefix !== undefined && { prefix }),
+      }),
+    });
+
+  /** @scenario "The filters offer no value that holds a restricted key" */
+  it("refuses it under a rule on a key inside it", async () => {
+    await expect(readProfiles({ pattern: "profile.age" })).rejects.toMatchObject({
+      code: "trace_attribute_values_withheld",
+    });
+    await expect(readProfiles({ pattern: "profiles.age" })).resolves.toMatchObject({ total: 2 });
+  });
+
+  /** @scenario "The filters offer no value that holds a restricted key" */
+  it("leaves out the values a wildcard rule reaches into, and finds none by their text", async () => {
+    await expect(readProfiles({ pattern: "*.age" })).resolves.toMatchObject({
+      values: [{ value: '{"city":"Utrecht"}', count: 1 }],
+      total: 1,
+    });
+    for (const prefix of ['{"age":4', '%"age":4']) {
+      await expect(readProfiles({ pattern: "*.age", prefix })).resolves.toMatchObject({
+        values: [],
+        total: 0,
+      });
+    }
   });
 });

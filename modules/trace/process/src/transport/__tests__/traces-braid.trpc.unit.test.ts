@@ -79,6 +79,7 @@ describe("the braid dialog's trace reads", () => {
       await expect(caller.braidPreview(draft)).resolves.toEqual(previewed);
 
       const call = app.previewBraid.mock.calls[0]?.[0];
+      expect(call?.viewerUserId).toBe("user_ana");
       expect(call?.ownerAuthorization).toBeDefined();
       expect(call?.readerAuthorization).toBeDefined();
       expect(call?.ownerAuthorization).not.toBe(call?.readerAuthorization);

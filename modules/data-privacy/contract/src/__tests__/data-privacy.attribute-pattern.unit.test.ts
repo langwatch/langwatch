@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   compileAttributePattern,
   compileAttributePatterns,
+  createAttributeNameMatcher,
   matchesAnyAttributePattern,
+  patternReachesInside,
 } from "../data-privacy.attribute-pattern.ts";
 
 describe("compileAttributePattern", () => {
@@ -55,5 +57,27 @@ describe("matchesAnyAttributePattern", () => {
     expect(matchesAnyAttributePattern("a.b", matchers)).toBe(true);
     expect(matchesAnyAttributePattern("c.d.e", matchers)).toBe(true);
     expect(matchesAnyAttributePattern("z", matchers)).toBe(false);
+  });
+});
+
+describe("patternReachesInside", () => {
+  it("tells a pattern that can match a key inside an attribute from one that cannot", () => {
+    const reaches = (pattern: string) => patternReachesInside({ pattern, attribute: "profile" });
+
+    expect(["profile.age", "profile.*", "prof*", "*.age"].filter(reaches)).toHaveLength(4);
+    expect(["profile", "profiles.age", "acme.*"].filter(reaches)).toEqual([]);
+  });
+});
+
+describe("createAttributeNameMatcher", () => {
+  it("matches an attribute by its own name, a wildcard or the record it is nested in", () => {
+    const matches = createAttributeNameMatcher(["acme.plan", "profile.*"]);
+
+    expect(["acme.plan", "acme.plan.tier", "profile.age"].filter(matches)).toHaveLength(3);
+    expect(["acme", "acme.planned", "profile"].filter(matches)).toEqual([]);
+  });
+
+  it("matches nothing without patterns", () => {
+    expect(createAttributeNameMatcher([])("acme.plan")).toBe(false);
   });
 });

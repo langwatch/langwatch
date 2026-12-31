@@ -11,7 +11,10 @@ import type {
   AnalyticsTimeseriesResult,
   AnalyticsTopDocumentsResult,
 } from "@langwatch/analytics-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import {
+  PLATFORM_DEFAULT_DATA_PRIVACY,
+  type DataPrivacyApi,
+} from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi, FeatureFlagTarget } from "@langwatch/feature-flag-contract";
@@ -21,15 +24,13 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import {
-  analyticsProof,
-  analyticsTestAuthz,
-} from "../../repositories/__tests__/analytics-proof.fixture.ts";
+import { analyticsProof } from "../../repositories/__tests__/analytics-proof.fixture.ts";
 import {
   AnalyticsRepository,
   type AnalyticsTimeseriesQuery,
 } from "../../repositories/analytics.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
+import { authzGranting } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import { AnalyticsModule } from "../analytics.app.ts";
 import { analyticsTestSecrets } from "./analytics-secrets.fixture.ts";
 
@@ -84,8 +85,16 @@ async function harness(tripwireOn: boolean, { kind = "application" }: { kind?: s
           return Promise.resolve(key === TRIPWIRE_FLAG && tripwireOn);
         },
       }),
-      authz: analyticsTestAuthz(),
-      dataPrivacy: createApiFixture<DataPrivacyApi>(),
+      authz: authzGranting({
+        grants: () => true,
+        overrides: {
+          authorizeInternal: async ({ projectId }) => analyticsProof({ projectId }),
+        },
+      }).authz,
+      dataPrivacy: createApiFixture<DataPrivacyApi>({
+        getResolvedForProject: async () => PLATFORM_DEFAULT_DATA_PRIVACY,
+        getResolvedForProjects: async () => PLATFORM_DEFAULT_DATA_PRIVACY,
+      }),
       projects: createApiFixture<ProjectApi>({
         findById: (id) => Promise.resolve({ id, kind } as Project),
       }),

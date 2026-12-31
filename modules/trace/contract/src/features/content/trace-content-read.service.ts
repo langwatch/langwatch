@@ -74,6 +74,7 @@ export type TraceReadThreadsTracesInput = {
   threadIds: string[];
   protections: unknown;
   withEditOverlay?: boolean;
+  isViewerRead?: boolean;
   maxTraces?: number;
   maxBytesPerThread?: number;
 };

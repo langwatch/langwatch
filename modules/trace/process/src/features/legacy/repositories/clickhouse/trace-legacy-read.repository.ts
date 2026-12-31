@@ -425,12 +425,18 @@ function buildSearchFilter({
   protections: Protections;
 }): string {
   if (!effectiveQuery) return "";
+  // Captured text can quote an attribute: under a rule that hides one, it is not searched.
+  const searchesContent = !protections.hiddenAttributes?.length;
   // Trace/span names are operation names, not captured content, so free text must reach
   // them too — alongside, not instead of, the I/O columns. `searchQuery` is already
   // lowercased and LIKE-escaped, so `lower(...)` on each side is the whole contract.
   const searchableColumns = [
-    ...(protections.canSeeCapturedInput !== false ? ["lower(ifNull(ts.ComputedInput, ''))"] : []),
-    ...(protections.canSeeCapturedOutput !== false ? ["lower(ifNull(ts.ComputedOutput, ''))"] : []),
+    ...(searchesContent && protections.canSeeCapturedInput !== false
+      ? ["lower(ifNull(ts.ComputedInput, ''))"]
+      : []),
+    ...(searchesContent && protections.canSeeCapturedOutput !== false
+      ? ["lower(ifNull(ts.ComputedOutput, ''))"]
+      : []),
     "lower(ifNull(ts.TraceName, ''))",
   ];
 

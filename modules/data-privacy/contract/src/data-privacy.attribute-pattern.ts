@@ -25,6 +25,31 @@ export function compileAttributePatterns(patterns: string[]): CompiledAttributeM
   }));
 }
 
+/** Whether any pattern matches an attribute, or a record the attribute is nested in. */
+export function createAttributeNameMatcher(patterns: readonly string[]): (name: string) => boolean {
+  const matchers = compileAttributePatterns([...patterns]);
+  if (matchers.length === 0) return () => false;
+  return (name) => {
+    const parts = name.split(".");
+    return parts.some((_, index) =>
+      matchesAnyAttributePattern(parts.slice(0, index + 1).join("."), matchers),
+    );
+  };
+}
+
+/** Whether a pattern can match a key inside the JSON object an attribute holds. */
+export function patternReachesInside({
+  pattern,
+  attribute,
+}: {
+  pattern: string;
+  attribute: string;
+}): boolean {
+  const [head = ""] = pattern.split("*");
+  const record = `${attribute}.`;
+  return head.startsWith(record) || (pattern.includes("*") && record.startsWith(head));
+}
+
 export function matchesAnyAttributePattern(
   key: string,
   matchers: CompiledAttributeMatcher[],

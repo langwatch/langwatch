@@ -180,8 +180,11 @@ function harness({
   droppedCategories = [],
   keptDays = 0,
   canSeeContent = true,
+  hiddenAttributes = [],
   files = {},
 }: {
+  /** The attributes a data-privacy rule restricts from the member. */
+  hiddenAttributes?: string[];
   /** Whether the member may read the traces' captured input and output. */
   canSeeContent?: boolean;
   /** The files of each trace's input and output, or a store that cannot give a trace. */
@@ -222,6 +225,7 @@ function harness({
       protections: {
         canSeeCapturedInput: canSeeContent,
         canSeeCapturedOutput: canSeeContent,
+        hiddenAttributes,
         catalogue: { permissions: [] },
       },
     }),
@@ -1752,6 +1756,40 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     });
 
     expect(listedIds(result)).toEqual(["trace-a", "trace-b", "trace-c"]);
+  });
+
+  /** @scenario "A condition on a restricted attribute is refused" */
+  it("refuses a preview and a test before a match is read, also when none matches", async () => {
+    const restricted: typeof preconditions = [
+      { field: "metadata.user_id", rule: "is", value: "user-1" },
+    ];
+    const WITHHELD = { code: "trace_attribute_values_withheld" };
+    const matches: Record<string, Record<string, unknown>>[] = [traces, {}];
+
+    for (const matched of matches) {
+      const { service, keyPasses, runs } = harness({
+        traces: matched,
+        hiddenAttributes: ["langwatch.user_id"],
+      });
+      const preview = { ...previewOf(), preconditions: restricted };
+      const test = inputOf({ preconditions: restricted });
+
+      await expect(service.preview({ input: preview, by: USER })).rejects.toMatchObject(WITHHELD);
+      await expect(service.test({ input: test, by: USER })).rejects.toMatchObject(WITHHELD);
+      expect(keyPasses).toEqual([]);
+      expect(runs).toEqual([]);
+    }
+  });
+
+  /** @scenario "A batch is tested without the kept conditions, as it runs" */
+  it("does not refuse a batch for a condition it leaves out", async () => {
+    const { service } = harness({ traces, hiddenAttributes: ["langwatch.user_id"] });
+    const input = inputOf({
+      level: "batch",
+      preconditions: [{ field: "metadata.user_id", rule: "is", value: "user-1" }],
+    });
+
+    expect(listedIds(await service.test({ input, by: USER }))).toHaveLength(3);
   });
 
   /** @scenario "A condition on text the member may not read lists nothing it would reveal" */

@@ -13,7 +13,10 @@ import type {
 } from "@langwatch/analytics-contract";
 import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
 import type { Actor } from "@langwatch/authorization";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import {
+  PLATFORM_DEFAULT_DATA_PRIVACY,
+  type DataPrivacyApi,
+} from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -26,12 +29,13 @@ import { describe, expect, it } from "vitest";
 
 import { analyticsTestSecrets } from "../../app/__tests__/analytics-secrets.fixture.ts";
 import { AnalyticsModule } from "../../app/analytics.app.ts";
-import { analyticsTestAuthz } from "../../repositories/__tests__/analytics-proof.fixture.ts";
+import { analyticsProof } from "../../repositories/__tests__/analytics-proof.fixture.ts";
 import {
   AnalyticsRepository,
   type AnalyticsTimeseriesQuery,
 } from "../../repositories/analytics.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
+import { authzGranting } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import { analyticsLegacyRest } from "../analytics-legacy.rest.ts";
 import { analyticsRest } from "../analytics.rest.ts";
 
@@ -77,8 +81,16 @@ async function doors() {
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: () => Promise.resolve(false),
       }),
-      authz: analyticsTestAuthz(),
-      dataPrivacy: createApiFixture<DataPrivacyApi>(),
+      authz: authzGranting({
+        grants: () => true,
+        overrides: {
+          authorizeInternal: async ({ projectId }) => analyticsProof({ projectId }),
+        },
+      }).authz,
+      dataPrivacy: createApiFixture<DataPrivacyApi>({
+        getResolvedForProject: async () => PLATFORM_DEFAULT_DATA_PRIVACY,
+        getResolvedForProjects: async () => PLATFORM_DEFAULT_DATA_PRIVACY,
+      }),
       projects: createApiFixture<ProjectApi>({
         findById: (id) => Promise.resolve({ id, kind: "application" } as Project),
       }),

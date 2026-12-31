@@ -53,6 +53,12 @@ const USER = ["langwatch.user_id", "user.id", "enduser.id"];
 const MODEL = ["metadata.model", "model"];
 const PROMPT = ["langwatch.prompt.id", "langwatch.prompt.handle", "langwatch.prompt.selected.id"];
 const TOOL = ["tool.name", "tool_name", "gen_ai.tool.name"];
+const ERROR = ["error.type", "exception.type", "error_type"];
+const TITLE = [
+  "langwatch.session.title",
+  "langwatch.session.title_fallback",
+  "langwatch.session.name",
+];
 const REPOSITORY = ["project.repo"];
 const BRANCH = ["vcs.ref.head.name"];
 
@@ -71,7 +77,8 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   ThreadId: CONVERSATION,
   SessionId: CONVERSATION,
   ProviderConversationId: CONVERSATION,
-  ParentSessionId: ["parent_session_id"],
+  ParentSessionId: ["parent_session_id", ...CONVERSATION],
+  IsFork: ["is_fork"],
   Labels: ["langwatch.labels", "metadata.labels"],
   ServiceName: ["service.name"],
   Origin: ["langwatch.origin"],
@@ -82,7 +89,8 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   UnpricedModels: MODEL,
   TargetName: MODEL,
   SpanType: ["langwatch.span.type"],
-  ErrorType: ["error.type", "exception.type", "error_type"],
+  ErrorType: ERROR,
+  ErrorTypes: ERROR,
   SelectedPromptId: PROMPT,
   LastUsedPromptId: PROMPT,
   LastUsedPromptVersionId: [...PROMPT, "langwatch.prompt.version.id"],
@@ -93,6 +101,8 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   ProviderEventKind: ["event.name"],
   ActionName: TOOL,
   ToolName: TOOL,
+  ToolCounts: TOOL,
+  ToolDurationMs: TOOL,
   ToolUseId: ["tool_use_id", "gen_ai.tool.call.id"],
   McpServers: ["mcp_server.name", "mcp_server", "mcp_server_name", "server_name", "plugin.name"],
   McpTools: ["mcp_tool.name"],
@@ -102,7 +112,8 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   LanguagesEdited: ["language"],
   RefusalCategories: ["category"],
   PermissionMode: ["to_mode"],
-  Title: ["langwatch.session.title", "langwatch.session.title_fallback", "langwatch.session.name"],
+  Title: TITLE,
+  TitleSource: TITLE,
   AgentVersion: ["app.version", "service.version"],
   TerminalType: ["terminal.type"],
   Entrypoint: ["app.entrypoint"],
@@ -115,12 +126,14 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   AgentType: ["agent_type", "subagent_type", "query_source"],
   SubAgentTypes: ["agent_type", "subagent_type", "query_source"],
   CompactionTrigger: ["trigger"],
+  CompactionTriggers: ["trigger"],
   PrecomputeReuse: ["precompute_reuse"],
   Speed: ["speed"],
   StatusCode: ["status_code"],
   Success: ["success"],
   ProviderEventSequence: ["event.sequence"],
-  AccountId: ["langwatch.account.id"],
+  EventSequence: ["event.sequence"],
+  AccountId: ["langwatch.account.id", "user.account_uuid", "user.account_id"],
   AccountName: ["langwatch.account.name"],
   AccountSource: ["langwatch.account.source"],
   AccountUsageWindow: ["langwatch.account.usage.window"],
@@ -283,7 +296,7 @@ function filteredMapSql({
   }));
   if (nested.length > 0) {
     // Only an object a rule can reach into is read for its keys.
-    const isRead = `startsWith(trimLeft(v), '{') AND (${nested.map(({ reaches }) => reaches).join(" OR ")})`;
+    const isRead = `match(v, '^\\\\s*\\\\{') AND (${nested.map(({ reaches }) => reaches).join(" OR ")})`;
     const strings = `extractAll(if(${isRead}, v, ''), ${clickHouseLiteral(JSON_STRING)})`;
     const matches = nested.map(
       ({ reaches, keyPattern }) => `(${reaches} AND match(s, ${keyPattern}))`,

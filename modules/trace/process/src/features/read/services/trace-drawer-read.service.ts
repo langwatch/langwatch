@@ -236,7 +236,7 @@ export class TraceDrawerReadService {
     });
     return {
       ...page,
-      nodes: await this.#owners.gateTreeCost({
+      nodes: await this.#owners.gateTreeNodes({
         viewerUserId,
         nodes: page.nodes,
         reader: protections,
@@ -254,7 +254,7 @@ export class TraceDrawerReadService {
       authorization,
       canSeeCosts: true,
     });
-    return this.#owners.gateTreeCost({ viewerUserId, nodes, reader: protections });
+    return this.#owners.gateTreeNodes({ viewerUserId, nodes, reader: protections });
   }
 
   async spanTree(input: TraceDrawerReadInput): Promise<SpanTreeNode[]> {
@@ -265,7 +265,7 @@ export class TraceDrawerReadService {
       occurredAtMs: input.occurredAtMs,
       reads: "spans",
     });
-    return this.#owners.gateTreeCost({
+    return this.#owners.gateTreeNodes({
       viewerUserId: input.viewerUserId,
       nodes: rows.map(mapLegacySpanSummaryToTreeNode),
       reader: protections,

@@ -66,9 +66,10 @@ export interface TraceSearchRouterDeps {
     isLangyAvailable: boolean;
     isInstantEvalAvailable: boolean;
   }) => Promise<SearchRouteDecision>;
-  /** Evaluator and event names on the project, for the context line. */
+  /** Evaluator and event names the viewer may list, for the context line. */
   listKnownSignals: (input: {
     authorization: Authorization;
+    protections: Protections;
     timeRange: { from: number; to: number };
   }) => Promise<KnownProjectSignals>;
   /** Counts a decision. Never metered. */
@@ -428,12 +429,11 @@ export class TraceSearchRouterService {
     });
   }
 
-  private async knownSignals(
-    input: RouteSearchInput & { authorization: Authorization },
-  ): Promise<KnownProjectSignals> {
+  private async knownSignals(input: RouteSearchRequest): Promise<KnownProjectSignals> {
     try {
       return await this.deps.listKnownSignals({
         authorization: input.authorization,
+        protections: input.protections,
         timeRange: input.timeRange,
       });
     } catch (error) {

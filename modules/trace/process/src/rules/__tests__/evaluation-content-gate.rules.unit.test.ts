@@ -122,6 +122,23 @@ describe("gateEvaluationContent", () => {
     });
   });
 
+  describe("when an attribute is restricted from the viewer", () => {
+    /** @scenario "An evaluation's inputs are withheld from a viewer an attribute is restricted from" */
+    it("leaves out the inputs only", () => {
+      const protections: Protections = {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: categories(true),
+        hiddenAttributes: [{ pattern: "acme.plan", visibleTo: "Admins" }],
+      };
+
+      expect(gateEvaluationContent({ evaluation: run, protections })).toEqual({
+        ...run,
+        inputs: null,
+      });
+    });
+  });
+
   describe("when a retried run recorded its last attempt's error", () => {
     const retried = { ...run, lastAttemptError: "timed out reading 'my card number'" };
 

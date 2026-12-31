@@ -33,6 +33,7 @@ import {
   type DraftReadBounds,
   type DraftTestTraceInput,
 } from "../../../rules/evaluation-draft-test.rules.ts";
+import { checkedConditionsOf } from "../../../rules/evaluation-restricted-conditions.rules.ts";
 import {
   DRAFT_PRECONDITION_SCAN,
   type EvaluationDraftPreconditionService,
@@ -155,8 +156,8 @@ export class EvaluationDraftTraceReadService {
       this.readOf({ projectId, level, query, schedule, asked, userId, hasMappings }),
     );
     const sql = query;
-    // A batch item is judged without the conditions, as the runtime judges it (ADR-274).
-    const conditions = level === "batch" ? [] : (preconditions ?? []);
+    const { protections } = read.caller;
+    const conditions = checkedConditionsOf({ level, preconditions, protections });
     const want = conditions.length > 0 ? Math.max(limit + 1, DRAFT_PRECONDITION_SCAN) : limit + 1;
     const found: MatchedIds =
       wanted === undefined

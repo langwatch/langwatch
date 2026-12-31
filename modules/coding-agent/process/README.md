@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`CodingAgentApi`)
 
-Peers call these through the token, declared at `../contract/src/coding-agent.api.ts:77`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/coding-agent.api.ts:82`; nothing else in this package is public.
 
 #### `findBySessionId`
 
@@ -28,10 +28,12 @@ The session one trace belongs to, its name blanked unless the viewer may read co
 findSessionForTraceForViewer(input: { projectId: string; traceId: string; authorization: Authorization }, by: CodingAgentViewer): Promise<CodingAgentSession | null>;
 ```
 
-#### `findLastTurnOfSession`
+#### `findLastTurnForViewer`
+
+One session's newest stored trace; refused where a rule hides session ids from the viewer.
 
 ```typescript
-findLastTurnOfSession(input: { projectId: string; sessionId: string; }): Promise<CodingAgentSessionLastTurn | null>;
+findLastTurnForViewer(input: { projectId: string; sessionId: string; authorization: Authorization }, by: CodingAgentViewer): Promise<CodingAgentSessionLastTurn | null>;
 ```
 
 #### `readTranscriptForViewer`
@@ -54,10 +56,10 @@ getSessionEvents(input: CodingAgentSessionEventsInput): Promise<{ events: Coding
 
 #### `readSessionEventsPage`
 
-A session's events page: the window checked, the opaque cursor decoded and re-encoded.
+A session's events page as the credential may read it, its opaque cursor decoded.
 
 ```typescript
-readSessionEventsPage(input: CodingAgentSessionEventsPageInput): Promise<CodingAgentSessionEventsPage>;
+readSessionEventsPage(input: CodingAgentSessionEventsPageInput & { principal: PrincipalRef | null; authorization: Authorization; }): Promise<CodingAgentSessionEventsPage>;
 ```
 
 #### `getUsageTotals`
@@ -66,10 +68,12 @@ readSessionEventsPage(input: CodingAgentSessionEventsPageInput): Promise<CodingA
 getUsageTotals(input: CodingAgentUsageTotalsInput): Promise<CodingAgentUsageTotals>;
 ```
 
-#### `listRecent`
+#### `listRecentForViewer`
+
+The project's recent sessions, without the values restricted from this viewer.
 
 ```typescript
-listRecent(input: CodingAgentRecentSessionsInput): Promise<CodingAgentSession[]>;
+listRecentForViewer(input: CodingAgentRecentSessionsInput & { authorization: Authorization }, by: CodingAgentViewer): Promise<CodingAgentSession[]>;
 ```
 
 #### `listForProject`
@@ -195,7 +199,7 @@ type Response = z.infer<typeof pullRequestUsageResponseSchema>; // src/rules/pul
 
 |             |                                                  |
 | ----------- | ------------------------------------------------ |
-| Declared at | `src/transport/coding-agent.rest.ts:64`          |
+| Declared at | `src/transport/coding-agent.rest.ts:78`          |
 | Base URL    | `/api/coding-agent`, twin `/api/v1/coding-agent` |
 | Addressing  | dated                                            |
 | Credential  | project                                          |
@@ -205,7 +209,7 @@ type Response = z.infer<typeof pullRequestUsageResponseSchema>; // src/rules/pul
 
 List coding agent session events
 
-Permission `traces:view`. Declared at `src/transport/coding-agent.rest.ts:68`.
+Permission `traces:view`. Declared at `src/transport/coding-agent.rest.ts:82`.
 
 Answers at `/api/coding-agent/sessions/:sessionId/events`, `/api/v1/coding-agent/sessions/:sessionId/events`; also, undocumented, `/api/coding-agent/2026-08-07/sessions/:sessionId/events`, `/api/v1/coding-agent/2026-08-07/sessions/:sessionId/events`, `/api/coding-agent/latest/sessions/:sessionId/events`, `/api/v1/coding-agent/latest/sessions/:sessionId/events`.
 
@@ -227,18 +231,18 @@ type Response = z.infer<typeof codingAgentSessionEventsRestResponseSchema>; // .
 
 ### `codingAgentRollupRest`
 
-|             |                                         |
-| ----------- | --------------------------------------- |
-| Declared at | `src/transport/coding-agent.rest.ts:89` |
-| Base URL    | none: each route's path is its address  |
-| Addressing  | literal                                 |
-| Credential  | project                                 |
+|             |                                          |
+| ----------- | ---------------------------------------- |
+| Declared at | `src/transport/coding-agent.rest.ts:111` |
+| Base URL    | none: each route's path is its address   |
+| Addressing  | literal                                  |
+| Credential  | project                                  |
 
 #### `GET /api/coding-agent/pull-request-usage` · `getApiCodingAgentPullRequestUsage`
 
 Get pull request coding agent usage
 
-Permission `traces:view`. Declared at `src/transport/coding-agent.rest.ts:95`.
+Permission `traces:view`. Declared at `src/transport/coding-agent.rest.ts:117`.
 
 Answers at `/api/coding-agent/pull-request-usage`.
 
@@ -408,8 +412,8 @@ Declared at `src/eventing/coding-agent-trace-erasure.pipeline.ts:209`. Events: `
 
 | Kind   | Leaf                    | Environment variable               | Declared at                                |
 | ------ | ----------------------- | ---------------------------------- | ------------------------------------------ |
-| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:165`          |
-| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:166`          |
+| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:176`          |
+| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:177`          |
 | config | `foldCacheTtlSeconds`   | `LANGWATCH_FOLD_CACHE_TTL_SECONDS` | `../contract/src/coding-agent.config.ts:4` |
 
 <!-- readme:generated:end -->

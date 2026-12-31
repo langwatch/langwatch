@@ -62,6 +62,7 @@ describe("Feature: The corrections an evaluator's editor picks examples from", (
     it.each([
       { hidden: "the text", access: { readsContent: false } },
       { hidden: "tool calls alone", access: { readsTools: false } },
+      { hidden: "an attribute", access: { hiddenAttributes: ["acme.*"] } },
     ])("answers none to a person who may not see $hidden", async ({ access }) => {
       const { corrections, correctionLists } = setUpReviews({ runs, ...access });
       await corrections.correct(correctionOf("a"), ANN);

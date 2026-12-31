@@ -126,6 +126,8 @@ type Setup = {
   readsContent?: boolean;
   /** Whether the person may see tool calls, which a judged text can quote. */
   readsTools?: boolean;
+  /** Attributes a rule restricts from the reader. */
+  hiddenAttributes?: string[];
   /** Whether an example cannot be brought in line with its correction right now. */
   followFails?: boolean;
   sample?: ReviewBatchItem[];
@@ -149,6 +151,7 @@ export function setUpReviews({
   editorOn = true,
   readsContent = true,
   readsTools = true,
+  hiddenAttributes = [],
   followFails = false,
   sample = itemsOf(40),
   runningVersion = 3,
@@ -210,6 +213,7 @@ export function setUpReviews({
         system: { canSee: true, restrictVisibleTo: null },
         tools: { canSee: readsTools, restrictVisibleTo: null },
       },
+      hiddenAttributes: hiddenAttributes.map((pattern) => ({ pattern, visibleTo: "Admins" })),
     }),
   });
   const names = new Map([

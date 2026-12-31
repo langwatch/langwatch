@@ -14,6 +14,7 @@ import type {
 } from "@langwatch/trace-contract";
 
 import { enrichTracesWithEvaluations } from "../../../rules/trace-evaluation-mapping.rules.ts";
+import { refuseRestrictedFilters } from "../../../rules/trace-field-attributes.rules.ts";
 import type { TraceFilterWhere } from "../../../rules/trace-filter-hidden-origins.rules.ts";
 // The PORT rather than the concrete legacy service: the export reads one
 // method, and typing it at the port lets a process hand over whatever it
@@ -94,6 +95,7 @@ export class TraceExportService {
     protections: Protections;
     authorization: Authorization;
   }): Promise<number> {
+    refuseRestrictedFilters({ query: request, protections });
     const result = await this.traceService.getAllTracesForProject(
       {
         projectId: request.projectId,
@@ -132,6 +134,7 @@ export class TraceExportService {
     protections: Protections;
     authorization: Authorization;
   }): AsyncGenerator<{ chunk: string; progress: ExportProgress }> {
+    refuseRestrictedFilters({ query: request, protections });
     logger.info(
       { projectId: request.projectId, mode: request.mode, format: request.format },
       "Starting trace export",

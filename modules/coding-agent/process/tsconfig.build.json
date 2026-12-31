@@ -69,6 +69,9 @@
       "path": "../../data-retention/contract/tsconfig.build.json"
     },
     {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "../contract/tsconfig.build.json"
     },
     {
@@ -98,7 +101,6 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-migrations",
-        "@langwatch/data-privacy-contract",
         "@langwatch/group-queue",
         "@langwatch/metric-process",
         "@langwatch/module",

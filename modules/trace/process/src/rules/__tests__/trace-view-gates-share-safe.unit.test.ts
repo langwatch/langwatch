@@ -15,7 +15,7 @@ import {
   gateHeaderCost,
   gateResources,
   gateSessionCost,
-  gateTreeCost,
+  gateTreeNodes,
 } from "../trace-view-gates.rules.ts";
 
 /**
@@ -56,7 +56,7 @@ describe("sharedTrace share-safe gates", () => {
           { spanId: "a", cost: 0.1 },
           { spanId: "b", cost: null },
         ] as SpanTreeNode[];
-        const out = gateTreeCost({ nodes, protections: anonProtections });
+        const out = gateTreeNodes({ nodes, protections: anonProtections });
         expect(out.map((n) => n.cost)).toEqual([null, null]);
       });
     });
@@ -177,7 +177,7 @@ describe("sharedTrace share-safe gates", () => {
 
     it("leaves span-tree cost untouched", () => {
       const nodes = [{ spanId: "a", cost: 0.1 }] as SpanTreeNode[];
-      expect(gateTreeCost({ nodes, protections: memberProtections })[0]?.cost).toBe(0.1);
+      expect(gateTreeNodes({ nodes, protections: memberProtections })[0]?.cost).toBe(0.1);
     });
 
     it("leaves Sessions lens spend untouched", () => {

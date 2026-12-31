@@ -15,6 +15,12 @@ import {
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
+  restrictedAttributeMatcher,
+  VENDOR_ATTRIBUTES,
+  withoutRestrictedAttributes,
+} from "../../../rules/trace-field-attributes.rules.ts";
+import { MODEL_NAMES } from "../../../rules/trace-legacy-fields.rules.ts";
+import {
   parseLLMSpanMessages,
   systemPromptFieldOfLlmSpan,
 } from "../../conversation/rules/trace-llm-span-messages.rules.ts";
@@ -85,14 +91,50 @@ export function derivePromptStudioSpan({
     return undefined;
   }
 
-  const result = extractPromptStudioData({ row, redact: messageRedactorFor({ row, protections }) });
+  const result = extractPromptStudioData({
+    row: withoutRestrictedValues({ row, protections }),
+    redact: messageRedactorFor({ row, protections }),
+  });
 
   // The SDK sets the prompt reference on sibling spans (Prompt.compile, PromptApiService.get)
   if (!result.promptHandle) {
-    applyAncestorPromptReference({ result, row, rows });
+    const shownRows = rows.map((other) => withoutRestrictedValues({ row: other, protections }));
+    applyAncestorPromptReference({ result, row, rows: shownRows });
   }
 
   return protectPromptStudioSpan({ span: result, protections });
+}
+
+/** What names a model or a vendor on a stored row; a rule on one of the names hides them all. */
+const STORED_FIELDS: readonly { names: readonly string[]; stored: readonly string[] }[] = [
+  {
+    names: MODEL_NAMES,
+    stored: ["gen_ai.response.model", "gen_ai.request.model", "llm.model"],
+  },
+  { names: VENDOR_ATTRIBUTES, stored: VENDOR_ATTRIBUTES },
+];
+
+/** A row without the attributes a rule hides, before anything is read out of them. */
+function withoutRestrictedValues({
+  row,
+  protections,
+}: {
+  row: PromptStudioSpanRow;
+  protections: Protections;
+}): PromptStudioSpanRow {
+  if (!protections.hiddenAttributes?.length) return row;
+  const isRestricted = restrictedAttributeMatcher(protections);
+  const hidden = STORED_FIELDS.flatMap(({ names, stored }) =>
+    names.some(isRestricted) ? stored : [],
+  );
+  const shown = Object.entries(row.SpanAttributes).filter(([key]) => !hidden.includes(key));
+  return {
+    ...row,
+    SpanAttributes: withoutRestrictedAttributes({
+      attributes: Object.fromEntries(shown),
+      protections,
+    }),
+  };
 }
 
 type RedactAttributes = (attributes: Record<string, unknown>) => Record<string, unknown>;

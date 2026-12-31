@@ -4,6 +4,7 @@ import {
   type AnalyticsSeries,
   type AnalyticsTimeseriesBucket,
   buildSeriesName,
+  isAnalyticsAttributeRestricted,
 } from "@langwatch/analytics-contract";
 
 import {
@@ -156,29 +157,15 @@ export class DigestTraceReadService {
     }
   }
 
-  /** `[start, end)` of the week: analytics' `endDate` is exclusive, so the next week starts where this ends. */
-  #window({ projectId, isoWeek }: { projectId: string; isoWeek: string }) {
-    const startDate = weekStartOf(isoWeek);
-    return {
-      projectId,
-      startDate,
-      endDate: startDate + WEEK_MS,
-      timeZone: "UTC",
-      timeScale: "full" as const,
-      shouldSkipPreviousPeriod: true,
-      filters: {},
-    };
-  }
-
   async #readTraces(input: { projectId: string; isoWeek: string }): Promise<number> {
     const result = await this.#limited(() =>
-      this.deps.analytics.getTimeseries({ ...this.#window(input), series: TRACES_ONLY }),
+      this.deps.analytics.getTimeseries({ ...windowOf(input), series: TRACES_ONLY }),
     );
     return numberAt(result.currentPeriod[0], TRACES_NAME);
   }
 
   async #readWeek(input: { projectId: string; isoWeek: string }): Promise<TraceWeek> {
-    const window = this.#window(input);
+    const window = windowOf(input);
     const totals = (
       await this.#limited(() =>
         this.deps.analytics.getTimeseries({ ...window, series: TOTAL_SERIES }),
@@ -186,15 +173,6 @@ export class DigestTraceReadService {
     ).currentPeriod[0];
     const read = (key: TotalKey) => numberAt(totals, TOTAL_NAME[key]);
     if (!read("traces")) return NO_TRACES;
-    const grouped = (
-      await this.#limited(() =>
-        this.deps.analytics.getTimeseries({
-          ...window,
-          series: TRACES_ONLY,
-          groupBy: MODEL_GROUP,
-        }),
-      )
-    ).currentPeriod[0]?.[MODEL_GROUP];
     return {
       traces: read("traces"),
       errors: read("errors"),
@@ -202,9 +180,39 @@ export class DigestTraceReadService {
       costUsd: read("costUsd"),
       p50Ms: read("p50Ms"),
       p95Ms: read("p95Ms"),
-      models: modelsOf(grouped),
+      models: await this.#readModels(window),
     };
   }
+
+  /** The traces per model; none where the project restricts the model from its members. */
+  async #readModels(window: ReturnType<typeof windowOf>) {
+    try {
+      const { currentPeriod } = await this.#limited(() =>
+        this.deps.analytics.getTimeseries(
+          { ...window, series: TRACES_ONLY, groupBy: MODEL_GROUP },
+          { isShownToPeople: true },
+        ),
+      );
+      return modelsOf(currentPeriod[0]?.[MODEL_GROUP]);
+    } catch (error) {
+      if (isAnalyticsAttributeRestricted(error)) return {};
+      throw error;
+    }
+  }
+}
+
+/** `[start, end)` of the week: analytics' `endDate` is exclusive, so weeks do not overlap. */
+function windowOf({ projectId, isoWeek }: { projectId: string; isoWeek: string }) {
+  const startDate = weekStartOf(isoWeek);
+  return {
+    projectId,
+    startDate,
+    endDate: startDate + WEEK_MS,
+    timeZone: "UTC",
+    timeScale: "full" as const,
+    shouldSkipPreviousPeriod: true,
+    filters: {},
+  };
 }
 
 function modelsOf(grouped: unknown): Record<string, number> {

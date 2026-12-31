@@ -17,6 +17,7 @@ import type { CellDef } from "../../types.ts";
  * label cells. See specs/traces-v2/origin-badge-filter.feature
  */
 function renderOrigin(row: TraceListItem, size: "sm" | "xs") {
+  if (!row.origin) return dash;
   const label = originLabel(row.origin);
   const palette = originColorPalette(row.origin);
   const badge = (
@@ -31,7 +32,6 @@ function renderOrigin(row: TraceListItem, size: "sm" | "xs") {
       {label}
     </Badge>
   );
-  if (!row.origin) return badge;
   return (
     <FilterChip
       onFilter={() => useFilterStore.getState().toggleFacet("origin", row.origin)}

@@ -145,6 +145,36 @@ describe("TraceExportService hides what the Explorer hides", () => {
   });
 });
 
+describe("TraceExportService answers nothing by a restricted attribute", () => {
+  /** @scenario "An export narrowed by a restricted attribute is refused" */
+  it("refuses the count and the download, and reads nothing", async () => {
+    const { traceService, optionsSeen } = buildOptionsCapturingTraceService();
+    const service = TraceExportService.create({
+      authorizeOwnRead: async () => authorization,
+      compileFilter: hiddenOriginsOnly,
+      traceService,
+    });
+    const asked = (pattern: string) => ({
+      request: buildExportRequest({ filters: { "metadata.user_id": ["user-1"] } }),
+      protections: { ...protections, hiddenAttributes: [{ pattern, visibleTo: "Admins" }] },
+      authorization,
+    });
+    const download = async (pattern: string) => {
+      const chunks = [];
+      for await (const chunk of service.exportTraces(asked(pattern))) chunks.push(chunk);
+      return chunks.length;
+    };
+    const WITHHELD = { code: "trace_attribute_values_withheld" };
+
+    await expect(service.getTotalCount(asked("langwatch.user_id"))).rejects.toMatchObject(WITHHELD);
+    await expect(download("langwatch.user_id")).rejects.toMatchObject(WITHHELD);
+    expect(optionsSeen).toEqual([]);
+
+    await service.getTotalCount(asked("acme.*"));
+    await expect(download("acme.*")).resolves.toBeGreaterThan(0);
+  });
+});
+
 describe("TraceExportService hides what the over-plan state withholds", () => {
   /** @scenario "A trace list answers only the count of traces recorded after the cutoff" */
   it("ends the count and every batch just before the cutoff", async () => {

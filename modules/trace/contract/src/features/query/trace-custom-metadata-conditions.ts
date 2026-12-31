@@ -21,6 +21,12 @@ const storedKeys = (key: string) => {
   };
 };
 
+/** Every attribute a custom metadata filter on this key is compared with. */
+export const customMetadataKeyNames = (key: string): readonly string[] => {
+  const { bare, canonical, lw } = storedKeys(key);
+  return [bare, canonical, lw];
+};
+
 /**
  * Custom metadata sits under `metadata.{key}`, `langwatch.metadata.{key}` or a bare `{key}`;
  * trace search and analytics all filter through these builders, so they match the same

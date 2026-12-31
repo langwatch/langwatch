@@ -327,6 +327,28 @@ export class TraceAttributeValuesWithheldError extends HandledError {
   }
 }
 
+/**
+ * A read that depends on an attribute rule while the project's rules could not be read. Refused for
+ * now rather than by a rule, so the same read may be sent again.
+ */
+export class DataPrivacyRulesUnavailableError extends HandledError {
+  declare readonly code: "data_privacy_rules_unavailable";
+
+  constructor() {
+    super(
+      "data_privacy_rules_unavailable",
+      "The project's data privacy rules could not be read, so this is not shown. Try again in a moment.",
+      {
+        httpStatus: 503,
+        fault: "platform",
+        retryable: true,
+        ...remediation("data_privacy_rules_unavailable"),
+      },
+    );
+    this.name = "DataPrivacyRulesUnavailableError";
+  }
+}
+
 /** A correction field a refused save names; never a value, never an attribute key. */
 export type TraceEditHiddenValueField = TraceEditSpanField | TraceEditTraceField;
 

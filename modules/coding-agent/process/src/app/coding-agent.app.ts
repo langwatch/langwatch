@@ -1,5 +1,5 @@
 import { AuditLogApi } from "@langwatch/audit-log-contract";
-import type { Authorization } from "@langwatch/authorization";
+import type { Authorization, PrincipalRef } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
   type CodingAgentSessionLookupInput,
@@ -60,6 +60,10 @@ import {
   type CodingAgentProjectMilestonesDefinition,
 } from "../eventing/coding-agent-project-milestones.pipeline.ts";
 import type { CodingAgentTraceErasurePipeline } from "../eventing/coding-agent-trace-erasure.pipeline.ts";
+import {
+  CodingAgentPullRequestVisibilityService,
+  showsPullRequests,
+} from "../features/pull-requests/services/coding-agent-pull-request-visibility.service.ts";
 import type { CodingAgentRepositories } from "../repositories/coding-agent.repositories.ts";
 import {
   gatePullRequestSessionTitles,
@@ -69,9 +73,16 @@ import {
 } from "../rules/coding-agent-gates.rules.ts";
 import { repositoryKeyOfWith } from "../rules/coding-agent-repository-key.rules.ts";
 import {
+  isFieldRestricted,
+  refuseRestrictedSessions,
+  withoutRestrictedFields,
+  withoutRestrictedModels,
+} from "../rules/coding-agent-restricted-fields.rules.ts";
+import {
   encodeSessionCursor,
   readSessionCursor,
 } from "../rules/coding-agent-session-cursor.rules.ts";
+import type { CodingAgentViewerVisibility } from "../rules/coding-agent-viewer-visibility.rules.ts";
 import { CodingAgentCallerScopeService } from "../services/coding-agent-caller-scope.service.ts";
 import { SystemCodingAgentClockService } from "../services/coding-agent-clock.service.ts";
 import { CodingAgentCommandDispatcherService } from "../services/coding-agent-command-dispatcher.service.ts";
@@ -261,12 +272,14 @@ export class CodingAgentModule implements CodingAgentApi {
         commands,
       }),
     }).build();
+    const visibility = CodingAgentViewerVisibilityService.create({ traces: dependencies.traces });
     return new CodingAgentModule({
       codingAgents: service,
       github: dependencies.github,
       traces: dependencies.traces,
       scope,
-      visibility: CodingAgentViewerVisibilityService.create({ traces: dependencies.traces }),
+      visibility,
+      pullRequestVisibility: CodingAgentPullRequestVisibilityService.create({ visibility }),
       sessionGroups: CodingAgentSessionGroupsReadService.create({
         traces: dependencies.traces,
         sessions: service,
@@ -289,6 +302,7 @@ export class CodingAgentModule implements CodingAgentApi {
   readonly #traces: TraceApi;
   readonly #scope: CodingAgentScopeReads;
   readonly #visibility: CodingAgentViewerVisibilityReader;
+  readonly #pullRequestVisibility: CodingAgentPullRequestVisibilityService;
   readonly #sessionGroups: CodingAgentSessionGroupsReadService;
   readonly #auditLog: Pick<AuditLogApi, "record">;
   readonly #processing: CodingAgentProcessingPipeline;
@@ -303,6 +317,7 @@ export class CodingAgentModule implements CodingAgentApi {
     traces,
     scope,
     visibility,
+    pullRequestVisibility,
     sessionGroups,
     auditLog,
     processing,
@@ -316,6 +331,7 @@ export class CodingAgentModule implements CodingAgentApi {
     traces: TraceApi;
     scope: CodingAgentScopeReads;
     visibility: CodingAgentViewerVisibilityReader;
+    pullRequestVisibility: CodingAgentPullRequestVisibilityService;
     sessionGroups: CodingAgentSessionGroupsReadService;
     auditLog: Pick<AuditLogApi, "record">;
     processing: CodingAgentProcessingPipeline;
@@ -329,6 +345,7 @@ export class CodingAgentModule implements CodingAgentApi {
     this.#traces = traces;
     this.#scope = scope;
     this.#visibility = visibility;
+    this.#pullRequestVisibility = pullRequestVisibility;
     this.#sessionGroups = sessionGroups;
     this.#auditLog = auditLog;
     this.#processing = processing;
@@ -383,7 +400,7 @@ export class CodingAgentModule implements CodingAgentApi {
     return this.#codingAgents.findBySessionId(input);
   }
 
-  /** The session one trace belongs to; its name follows content visibility, as on the list. */
+  /** The session one trace belongs to, as this viewer may read it. */
   async findSessionForTraceForViewer(
     input: { projectId: string; traceId: string; authorization: Authorization },
     by: CodingAgentViewer,
@@ -401,17 +418,20 @@ export class CodingAgentModule implements CodingAgentApi {
     ]);
 
     if (session === null) return null;
-    return gateSessionTitle({
-      session,
-      canReadCapturedContent: visibility.canReadCapturedContent,
-    });
+    return visibleSession({ session, visibility });
   }
 
-  findLastTurnOfSession(input: {
-    projectId: string;
-    sessionId: string;
-  }): Promise<CodingAgentSessionLastTurn | null> {
-    return this.#codingAgents.findLastTurnOfSession(input);
+  /** The newest stored trace of one session, refused where a rule hides session ids. */
+  async findLastTurnForViewer(
+    input: { projectId: string; sessionId: string; authorization: Authorization },
+    by: CodingAgentViewer,
+  ): Promise<CodingAgentSessionLastTurn | null> {
+    const { projectId, sessionId, authorization } = input;
+    refuseRestrictedSessions(
+      await this.#visibility.readVisibility({ userId: by.id, projectId, authorization }),
+    );
+
+    return this.#codingAgents.findLastTurnOfSession({ projectId, sessionId });
   }
 
   /** Port of main's `traces.codingAgentTranscript`: trace redacts for the viewer, then builds. */
@@ -446,14 +466,27 @@ export class CodingAgentModule implements CodingAgentApi {
     return this.#codingAgents.getSessionEvents(input);
   }
 
-  /** The REST door's events page: both window bounds or neither, and an opaque cursor both ways. */
+  /**
+   * The REST door's events page, as its credential may read it: both window bounds or neither, and
+   * an opaque cursor both ways.
+   */
   async readSessionEventsPage(
-    input: CodingAgentSessionEventsPageInput,
+    input: CodingAgentSessionEventsPageInput & {
+      principal: PrincipalRef | null;
+      authorization: Authorization;
+    },
   ): Promise<CodingAgentSessionEventsPage> {
     // Half a window would silently widen the read past what the caller asked for.
     if ((input.from === undefined) !== (input.to === undefined)) {
       throw new ValidationError("from and to must be supplied together");
     }
+    const visibility = await this.#visibility.readCredentialVisibility({
+      projectId: input.projectId,
+      principal: input.principal,
+      authorization: input.authorization,
+    });
+    refuseRestrictedSessions(visibility);
+    const { isRestricted } = visibility;
     const { events, nextCursor } = await this.getSessionEvents({
       projectId: input.projectId,
       sessionId: input.sessionId,
@@ -465,7 +498,10 @@ export class CodingAgentModule implements CodingAgentApi {
       cursor: input.cursor !== undefined ? decodableCursor(input.cursor) : undefined,
       limit: input.limit,
     });
-    return { events, nextCursor: nextCursor ? encodeSessionCursor(nextCursor) : null };
+    return {
+      events: events.map((row) => withoutRestrictedFields({ row, isRestricted })),
+      nextCursor: nextCursor ? encodeSessionCursor(nextCursor) : null,
+    };
   }
 
   /** The project's "at a glance" totals over a window. */
@@ -489,9 +525,21 @@ export class CodingAgentModule implements CodingAgentApi {
     return this.#codingAgents.findDailySessionCounts(input);
   }
 
-  /** The project's recent sessions in a window, newest first. */
-  listRecent(input: CodingAgentRecentSessionsInput): Promise<CodingAgentSession[]> {
-    return this.#codingAgents.listRecent(input);
+  /** The project's recent sessions in a window, newest first, as this viewer may read them. */
+  async listRecentForViewer(
+    input: CodingAgentRecentSessionsInput & { authorization: Authorization },
+    by: CodingAgentViewer,
+  ): Promise<CodingAgentSession[]> {
+    const { authorization, ...window } = input;
+    const visibility = await this.#visibility.readVisibility({
+      userId: by.id,
+      projectId: input.projectId,
+      authorization,
+    });
+    refuseRestrictedSessions(visibility);
+    const sessions = await this.#codingAgents.listRecent(window);
+
+    return sessions.map((session) => visibleSession({ session, visibility }));
   }
 
   /**
@@ -508,12 +556,14 @@ export class CodingAgentModule implements CodingAgentApi {
       projectId: input.projectId,
       authorization: input.authorization,
     });
+    refuseRestrictedSessions(visibility);
+    const { isRestricted } = visibility;
     const rows = await this.#codingAgents.listForProject(input);
 
     return gateSessionListCost({
       rows: gateSessionListTitles({
-        rows,
-        canReadCapturedContent: visibility.canReadCapturedContent,
+        rows: rows.map((row) => withoutRestrictedFields({ row, isRestricted })),
+        canReadCapturedContent: visibility.canReadTitles,
       }),
       canSeeCosts: visibility.canSeeCosts,
     });
@@ -555,17 +605,11 @@ export class CodingAgentModule implements CodingAgentApi {
     by: CodingAgentScopeCaller,
   ): Promise<{ usage: CodingAgentPullRequestUsage; organizationId: string }> {
     const organizationId = await this.requireOrganizationFor(pullRequest);
-    const scope = await this.#scope.resolveCallerProjectScope({
-      caller: by,
-      organizationId,
-    });
-    const usage = await this.#codingAgents.getPullRequestUsage({
-      organizationId,
-      repositoryHost: pullRequest.repositoryHost,
-      repositoryFullName: pullRequest.repositoryFullName,
-      prNumber: pullRequest.prNumber,
-      ...scope,
-    });
+    const { repositoryHost, repositoryFullName, prNumber } = pullRequest;
+    const usage = await this.getOrganizationPullRequestUsage(
+      { organizationId, repositoryHost, repositoryFullName, prNumber },
+      by,
+    );
     return { usage, organizationId };
   }
 
@@ -583,13 +627,29 @@ export class CodingAgentModule implements CodingAgentApi {
       caller: by,
       organizationId: pullRequest.organizationId,
     });
-    return this.#codingAgents.getPullRequestUsage({
-      organizationId: pullRequest.organizationId,
-      repositoryHost: pullRequest.repositoryHost,
-      repositoryFullName: pullRequest.repositoryFullName,
-      prNumber: pullRequest.prNumber,
-      ...scope,
+    const { organizationId, repositoryHost, repositoryFullName, prNumber } = pullRequest;
+    const { answer, visibilityOf } = await this.#pullRequestVisibility.read({
+      caller: by,
+      scope,
+      readUsage: (projects) =>
+        this.#codingAgents.getPullRequestUsage({
+          organizationId,
+          repositoryHost,
+          repositoryFullName,
+          prNumber,
+          ...projects,
+        }),
+      projectIdsOf: ({ rows }) => rows.map(({ projectId }) => projectId),
     });
+
+    return {
+      ...answer,
+      ...withoutRestrictedModels({
+        rows: answer.rows,
+        modelBreakdown: answer.modelBreakdown,
+        hidesModels: modelsHiddenBy(visibilityOf),
+      }),
+    };
   }
 
   /**
@@ -602,26 +662,47 @@ export class CodingAgentModule implements CodingAgentApi {
     by: CodingAgentCaller,
   ): Promise<CodingAgentPullRequestDetail> {
     const organizationId = await this.requireOrganizationFor(pullRequest);
-    const scope = await this.#scope.resolveCallerProjectScope({
-      caller: { kind: "user", userId: by.id, impersonatorId: by.impersonatorId ?? null },
-      organizationId,
+    const caller = scopeCallerOf(by);
+    const scope = await this.#scope.resolveCallerProjectScope({ caller, organizationId });
+    const { answer: detail, visibilityOf } = await this.#pullRequestVisibility.read({
+      caller,
+      scope,
+      readUsage: (projects) =>
+        this.#codingAgents.getPullRequestDetail({
+          organizationId,
+          repositoryHost: pullRequest.repositoryHost,
+          repositoryFullName: pullRequest.repositoryFullName,
+          prNumber: pullRequest.prNumber,
+          ...projects,
+        }),
+      projectIdsOf: ({ contributors, sessions }) =>
+        [...contributors, ...sessions].map(({ projectId }) => projectId),
     });
-    const detail = await this.#codingAgents.getPullRequestDetail({
-      organizationId,
-      repositoryHost: pullRequest.repositoryHost,
-      repositoryFullName: pullRequest.repositoryFullName,
-      prNumber: pullRequest.prNumber,
-      ...scope,
+    const { rows: contributors, modelBreakdown } = withoutRestrictedModels({
+      rows: detail.contributors,
+      modelBreakdown: detail.modelBreakdown,
+      hidesModels: modelsHiddenBy(visibilityOf),
     });
+    // A session whose id is restricted cannot be listed; the totals still count it.
+    const sessions = detail.sessions.filter(
+      ({ projectId }) =>
+        !isFieldRestricted({
+          field: "sessionId",
+          isRestricted: visibilityOf(projectId).isRestricted,
+        }),
+    );
 
     return {
       ...detail,
+      contributors,
+      modelBreakdown,
       sessions: gatePullRequestSessionTitles({
-        sessions: detail.sessions,
-        contentProjectIds: await this.contentProjectIdsFor({
-          userId: by.id,
-          projectIds: detail.sessions.map((session) => session.projectId),
-        }),
+        sessions,
+        contentProjectIds: new Set(
+          sessions
+            .map(({ projectId }) => projectId)
+            .filter((projectId) => visibilityOf(projectId).canReadTitles),
+        ),
       }),
     };
   }
@@ -631,19 +712,42 @@ export class CodingAgentModule implements CodingAgentApi {
     input: { projectId: string },
     by: CodingAgentCaller,
   ): Promise<CodingAgentPersonalPullRequestUsage & { connection: CodingAgentGithubConnection }> {
-    const organizationId = await this.#scope.findOrganizationForProject(input.projectId);
+    const { projectId } = input;
+    const caller = scopeCallerOf(by);
+    const organizationId = await this.#scope.findOrganizationForProject(projectId);
+    const connection = await this.githubConnection(organizationId);
+    if (!(await this.#pullRequestVisibility.canReadProject({ caller, projectId }))) {
+      return { rows: [], unlinked: [], connection };
+    }
     const scope = organizationId
-      ? await this.#scope.resolveCallerProjectScope({
-          caller: { kind: "user", userId: by.id, impersonatorId: by.impersonatorId ?? null },
-          organizationId,
-        })
+      ? await this.#scope.resolveCallerProjectScope({ caller, organizationId })
       : emptyCallerScope();
-
-    const usage = await this.#codingAgents.getForPersonalProject({
-      projectId: input.projectId,
-      ...scope,
+    const { answer, visibilityOf } = await this.#pullRequestVisibility.read({
+      caller,
+      scope,
+      readUsage: (projects) => this.#codingAgents.getForPersonalProject({ projectId, ...projects }),
+      projectIdsOf: ({ rows }) => [
+        projectId,
+        ...rows.flatMap((row) => row.contributorsSummary.map((one) => one.projectId)),
+      ],
     });
-    return { ...usage, connection: await this.githubConnection(organizationId) };
+    // Its rules are read again beside the rows, and may hide or miss what they showed before.
+    if (!showsPullRequests(visibilityOf(projectId))) {
+      return { rows: [], unlinked: [], connection };
+    }
+    const hidesModels = modelsHiddenBy(visibilityOf);
+
+    return {
+      rows: answer.rows.map((row) =>
+        row.contributorsSummary.some((one) => hidesModels(one.projectId))
+          ? { ...row, modelBreakdown: [] }
+          : row,
+      ),
+      unlinked: answer.unlinked.map((branch) =>
+        hidesModels(projectId) ? { ...branch, modelBreakdown: [] } : branch,
+      ),
+      connection,
+    };
   }
 
   /**
@@ -664,33 +768,6 @@ export class CodingAgentModule implements CodingAgentApi {
     };
   }
 
-  /**
-   * Which of these projects the reader may read the captured content of, once
-   * per distinct project and only for those that contributed a session. One
-   * whose visibility cannot be resolved is absent, which hides its titles.
-   */
-  private async contentProjectIdsFor({
-    userId,
-    projectIds,
-  }: {
-    userId: string;
-    projectIds: readonly string[];
-  }): Promise<ReadonlySet<string>> {
-    const distinct = [...new Set(projectIds)];
-    const visible = await Promise.all(
-      distinct.map(async (projectId) => {
-        try {
-          const visibility = await this.#visibility.readVisibility({ userId, projectId });
-          return visibility.canReadCapturedContent ? projectId : null;
-        } catch {
-          return null;
-        }
-      }),
-    );
-
-    return new Set(visible.filter((projectId) => projectId !== null));
-  }
-
   /** Resolves a pull-request project's organization or preserves the old error. */
   private async requireOrganizationFor(pullRequest: CodingAgentPullRequestRef): Promise<string> {
     const organizationId = await this.#scope.findOrganizationForProject(pullRequest.projectId);
@@ -708,6 +785,32 @@ function decodableCursor(raw: string): CodingAgentSessionCursor {
   if (!read.decodable) throw new ValidationError("cursor is not decodable");
   return read.cursor;
 }
+
+/** One session as its viewer may read it: no restricted field, and its name only with content. */
+function visibleSession({
+  session,
+  visibility,
+}: {
+  session: CodingAgentSession;
+  visibility: CodingAgentViewerVisibility;
+}): CodingAgentSession {
+  return gateSessionTitle({
+    session: withoutRestrictedFields({ row: session, isRestricted: visibility.isRestricted }),
+    canReadCapturedContent: visibility.canReadTitles,
+  });
+}
+
+/** Whether a project's rules hide which models its sessions ran on. */
+const modelsHiddenBy =
+  (visibilityOf: (projectId: string) => CodingAgentViewerVisibility) =>
+  (projectId: string): boolean =>
+    isFieldRestricted({ field: "models", isRestricted: visibilityOf(projectId).isRestricted });
+
+const scopeCallerOf = ({ id, impersonatorId }: CodingAgentCaller): CodingAgentScopeCaller => ({
+  kind: "user",
+  userId: id,
+  impersonatorId: impersonatorId ?? null,
+});
 
 /** Nothing readable, nothing priceable, nobody named. */
 function emptyCallerScope(): CodingAgentCallerScope {

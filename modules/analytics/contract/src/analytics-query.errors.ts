@@ -156,6 +156,27 @@ export class AggregateUnattendedReadError extends HandledError {
   }
 }
 
+/** A chart grouped, filtered or measured by an attribute restricted from its reader. */
+export class AnalyticsRestrictedAttributeError extends HandledError {
+  declare readonly code: "analytics_attribute_restricted";
+
+  constructor({ fields }: { fields: readonly string[] }) {
+    super(
+      "analytics_attribute_restricted",
+      "This chart uses an attribute that a data privacy rule restricts from you.",
+      { httpStatus: 403, fault: "customer", meta: { fields } },
+    );
+    this.name = "AnalyticsRestrictedAttributeError";
+  }
+}
+
+/** Reads the code, since the error may have crossed a process boundary. */
+export function isAnalyticsAttributeRestricted(error: unknown): boolean {
+  return (
+    error instanceof Object && "code" in error && error.code === "analytics_attribute_restricted"
+  );
+}
+
 /** A boolean filter value the query cannot apply, as the refusal reports it. */
 const analyticsFilterValueRefusalSchema = z.object({
   filterField: z.string(),
