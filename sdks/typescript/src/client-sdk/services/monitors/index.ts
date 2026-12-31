@@ -27,9 +27,7 @@ export {
   type MonitorTemplateSpanName,
 } from "./monitors-api.service";
 export type {
-  BacktestMonitorOnDatasetBody,
-  MonitorBacktest,
-  MonitorDatasetBacktest,
+  MonitorDatasetTest,
   MonitorPreview,
   MonitorTestJudge,
   MonitorTestResult,
@@ -39,4 +37,5 @@ export type {
   MonitorTestWindow,
   PreviewMonitorBody,
   TestMonitorBody,
+  TestMonitorOnDatasetBody,
 } from "./monitor-tests.types";

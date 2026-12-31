@@ -95,14 +95,17 @@ def sync_detailed(
     | PostApiMonitorsTestResponse403
     | PostApiMonitorsTestResponse404
 ]:
-    """Test an online evaluation on recent traces
+    """Test an online evaluation on your traces
 
      Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its
-    query picks. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer
-    says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit
-    cannot stop them: those of a workflow, of custom code, of the organization's own decision model and
-    of a model with no known price. Nothing is saved as an evaluation result. Sending the request again
-    judges and pays again, so do not retry it blindly after a lost connection.
+    query picks. With `monitorId` each answer is set beside the one that evaluation stored for the
+    trace, in `previous` and `agrees`. Judge calls are paid, so an evaluator that can cost money needs
+    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in
+    `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the
+    organization's own decision model and of a model with no known price. A topic evaluation groups up
+    to 100 texts in one go, which the limit cannot stop either. Nothing is saved as an evaluation
+    result. Sending the request again judges and pays again, so do not retry it blindly after a lost
+    connection.
 
     Args:
         body (PostApiMonitorsTestBody):
@@ -137,14 +140,17 @@ def sync(
     | PostApiMonitorsTestResponse404
     | None
 ):
-    """Test an online evaluation on recent traces
+    """Test an online evaluation on your traces
 
      Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its
-    query picks. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer
-    says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit
-    cannot stop them: those of a workflow, of custom code, of the organization's own decision model and
-    of a model with no known price. Nothing is saved as an evaluation result. Sending the request again
-    judges and pays again, so do not retry it blindly after a lost connection.
+    query picks. With `monitorId` each answer is set beside the one that evaluation stored for the
+    trace, in `previous` and `agrees`. Judge calls are paid, so an evaluator that can cost money needs
+    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in
+    `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the
+    organization's own decision model and of a model with no known price. A topic evaluation groups up
+    to 100 texts in one go, which the limit cannot stop either. Nothing is saved as an evaluation
+    result. Sending the request again judges and pays again, so do not retry it blindly after a lost
+    connection.
 
     Args:
         body (PostApiMonitorsTestBody):
@@ -173,14 +179,17 @@ async def asyncio_detailed(
     | PostApiMonitorsTestResponse403
     | PostApiMonitorsTestResponse404
 ]:
-    """Test an online evaluation on recent traces
+    """Test an online evaluation on your traces
 
      Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its
-    query picks. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer
-    says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit
-    cannot stop them: those of a workflow, of custom code, of the organization's own decision model and
-    of a model with no known price. Nothing is saved as an evaluation result. Sending the request again
-    judges and pays again, so do not retry it blindly after a lost connection.
+    query picks. With `monitorId` each answer is set beside the one that evaluation stored for the
+    trace, in `previous` and `agrees`. Judge calls are paid, so an evaluator that can cost money needs
+    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in
+    `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the
+    organization's own decision model and of a model with no known price. A topic evaluation groups up
+    to 100 texts in one go, which the limit cannot stop either. Nothing is saved as an evaluation
+    result. Sending the request again judges and pays again, so do not retry it blindly after a lost
+    connection.
 
     Args:
         body (PostApiMonitorsTestBody):
@@ -213,14 +222,17 @@ async def asyncio(
     | PostApiMonitorsTestResponse404
     | None
 ):
-    """Test an online evaluation on recent traces
+    """Test an online evaluation on your traces
 
      Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its
-    query picks. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer
-    says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit
-    cannot stop them: those of a workflow, of custom code, of the organization's own decision model and
-    of a model with no known price. Nothing is saved as an evaluation result. Sending the request again
-    judges and pays again, so do not retry it blindly after a lost connection.
+    query picks. With `monitorId` each answer is set beside the one that evaluation stored for the
+    trace, in `previous` and `agrees`. Judge calls are paid, so an evaluator that can cost money needs
+    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in
+    `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the
+    organization's own decision model and of a model with no known price. A topic evaluation groups up
+    to 100 texts in one go, which the limit cannot stop either. Nothing is saved as an evaluation
+    result. Sending the request again judges and pays again, so do not retry it blindly after a lost
+    connection.
 
     Args:
         body (PostApiMonitorsTestBody):

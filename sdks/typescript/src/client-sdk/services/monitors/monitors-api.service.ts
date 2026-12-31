@@ -7,13 +7,12 @@ import { resolveEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
 import type {
-  BacktestMonitorOnDatasetBody,
-  MonitorBacktest,
-  MonitorDatasetBacktest,
+  MonitorDatasetTest,
   MonitorPreview,
   MonitorTestResult,
   PreviewMonitorBody,
   TestMonitorBody,
+  TestMonitorOnDatasetBody,
 } from "./monitor-tests.types";
 
 /** The levels an online evaluation runs at; `thread` is the older name of `conversation`. */
@@ -442,7 +441,10 @@ export class MonitorsApiService {
     });
   }
 
-  /** Judges matching traces and stores no result. Paid: a repeated call is a new paid run. */
+  /**
+   * Judges matching traces and stores no result; with `monitorId` beside the stored results.
+   * Paid: a repeated call is a new paid run.
+   */
   async test(body: TestMonitorBody): Promise<MonitorTestResult> {
     return this.request<MonitorTestResult>("/api/v1/monitors/test", {
       method: "POST",
@@ -450,17 +452,9 @@ export class MonitorsApiService {
     });
   }
 
-  /** Judges past traces beside the saved results. Paid: a repeated call is a new paid run. */
-  async backtest(body: TestMonitorBody): Promise<MonitorBacktest> {
-    return this.request<MonitorBacktest>("/api/v1/monitors/backtest", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-  }
-
-  /** Judges a dataset's rows beside their expected answers. Paid, as `backtest` is. */
-  async backtestOnDataset(body: BacktestMonitorOnDatasetBody): Promise<MonitorDatasetBacktest> {
-    return this.request<MonitorDatasetBacktest>("/api/v1/monitors/backtest/dataset", {
+  /** Judges a dataset's rows beside their expected answers. Paid, as `test` is. */
+  async testOnDataset(body: TestMonitorOnDatasetBody): Promise<MonitorDatasetTest> {
+    return this.request<MonitorDatasetTest>("/api/v1/monitors/test/dataset", {
       method: "POST",
       body: JSON.stringify(body),
     });

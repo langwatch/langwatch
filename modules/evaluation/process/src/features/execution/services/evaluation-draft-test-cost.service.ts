@@ -4,6 +4,7 @@ import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
+import { billedCostOf } from "../../../rules/evaluation-execution-result.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 
 const logger = createLogger("langwatch:evaluation:draft-test");
@@ -23,7 +24,10 @@ function judgedItemOf({
   return { dataset_id: row.datasetId, dataset_row_id: row.rowId };
 }
 
-/** The call's cost row; one that cannot be written is logged, and the verdict still answers. */
+/**
+ * The call's cost row, also for one that failed after it was charged. A row that cannot be written
+ * is logged, and the verdict still answers.
+ */
 export async function recordDraftTestCost({
   costs,
   projectId,
@@ -42,8 +46,9 @@ export async function recordDraftTestCost({
   row?: Readonly<{ datasetId?: string; rowId: string }>;
   result: SingleEvaluationResult;
 }): Promise<void> {
-  const cost = result.status === "error" ? null : result.cost;
-  if (!cost || !(cost.amount > 0)) return;
+  const billed = billedCostOf(result);
+  if (billed.kind === "unbilled" || !(billed.cost.amount > 0)) return;
+  const { amount, currency } = billed.cost;
   try {
     await costs.recordEntry({
       id: generate(COST_ID_RESOURCE).toString(),
@@ -52,8 +57,8 @@ export async function recordDraftTestCost({
       costName: draft.evaluatorType,
       referenceType: "PROJECT",
       referenceId: projectId,
-      amount: cost.amount,
-      currency: cost.currency,
+      amount,
+      currency,
       extraInfo: { ...judgedItemOf({ traceId, row }), user_id: userId },
     });
   } catch (error) {

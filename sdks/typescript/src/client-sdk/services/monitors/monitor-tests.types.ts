@@ -21,7 +21,7 @@ export interface MonitorTestSubject extends MonitorTestJudge {
 export type MonitorTestWindow = { days: number } | { from: string; to: string };
 
 export interface PreviewMonitorBody extends MonitorTestSubject {
-  /** 1 to 50. Left out, a preview and a test read 5 and a backtest 20. */
+  /** 1 to 50. Left out, a preview and a test read 5. */
   limit?: number;
   window?: MonitorTestWindow;
 }
@@ -30,16 +30,18 @@ export interface TestMonitorBody extends PreviewMonitorBody {
   /** The spending limit, in USD. Needed when the evaluator can cost money. */
   limitUsd?: number;
   traceIds?: string[];
+  /** Goes with `traceIds`. */
   conversationIds?: string[];
 }
 
-export interface BacktestMonitorOnDatasetBody extends MonitorTestJudge {
+export interface TestMonitorOnDatasetBody extends MonitorTestJudge {
   monitorId?: string;
   datasetId: string;
   /** The dataset column each variable reads, by variable name. */
   columns: Record<string, string>;
   expectedColumn?: string;
   limitUsd?: number;
+  /** 1 to 50. Left out, 20 rows are judged. */
   limit?: number;
 }
 
@@ -55,7 +57,7 @@ export interface MonitorTestVerdict {
   costUsd: number | null;
 }
 
-/** What a test or backtest spent. */
+/** What a test spent. */
 export interface MonitorTestSpending {
   limitUsd: number | null;
   /** Null when no call's cost could be read. */
@@ -79,31 +81,31 @@ export interface MonitorPreview {
   contentHidden?: true;
 }
 
-export interface MonitorTestResult extends MonitorTestSpending {
-  window: { from: string; to: string };
-  traces: (MonitorTestVerdict & { traceId: string; conversationId?: string })[];
-  hasMore: boolean;
-}
-
 interface MonitorAgreement {
   matched: number;
   compared: number;
 }
 
-export interface MonitorBacktest extends MonitorTestSpending {
+type MonitorStoredVerdict = Pick<
+  MonitorTestVerdict,
+  "status" | "passed" | "score" | "label" | "details"
+>;
+
+export interface MonitorTestResult extends MonitorTestSpending {
   window: { from: string; to: string };
-  rows: (MonitorTestVerdict & {
+  traces: (MonitorTestVerdict & {
     traceId: string;
     conversationId?: string;
-    /** The verdict the saved evaluation stored for the trace, if any. */
-    previous: Pick<MonitorTestVerdict, "status" | "passed" | "score" | "label"> | null;
-    agrees: boolean | null;
+    /** What the saved evaluation stored for the trace, if anything. Absent without `monitorId`. */
+    previous?: MonitorStoredVerdict | null;
+    agrees?: boolean | null;
   })[];
   hasMore: boolean;
-  agreement: MonitorAgreement;
+  /** Absent without `monitorId`, for topics, and when the stored results could not be read. */
+  agreement?: MonitorAgreement;
 }
 
-export interface MonitorDatasetBacktest extends MonitorTestSpending {
+export interface MonitorDatasetTest extends MonitorTestSpending {
   rows: (MonitorTestVerdict & {
     rowId: string;
     expected: string | null;

@@ -93,7 +93,7 @@ Feature: Test an unsaved evaluator on rows
   @unit
   Scenario: A topic clustering evaluator cannot be tested on rows
     When the member tests a topic clustering evaluator on rows
-    Then the test is refused with online_evaluation_backtest_topics_unsupported
+    Then the test is refused with online_evaluation_test_topics_unsupported
 
   @unit
   Scenario: A test on rows is refused while the editor is off for the project

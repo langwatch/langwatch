@@ -178,13 +178,14 @@ describe("OnlineEvaluationSpendingGate", () => {
       costPerCallUsd: null,
     });
 
+    const failure = new Error("no answer");
     const failed = gate.run<string>({
-      call: () => Promise.reject(new Error("no answer")),
+      call: () => Promise.reject(failure),
       costOf: () => UNKNOWN,
       refused: (reason) => reason,
     });
 
-    await expect(failed).rejects.toThrow("no answer");
+    await expect(failed).rejects.toBe(failure);
     expect(gate.totals()).toMatchObject({ unknownCostCalls: 1, hasLateCosts: false });
   });
 });

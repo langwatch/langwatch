@@ -8,6 +8,7 @@ from attrs import define as _attrs_define
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.post_api_monitors_test_response_200_agreement import PostApiMonitorsTestResponse200Agreement
     from ..models.post_api_monitors_test_response_200_traces_item import PostApiMonitorsTestResponse200TracesItem
     from ..models.post_api_monitors_test_response_200_window import PostApiMonitorsTestResponse200Window
 
@@ -30,6 +31,9 @@ class PostApiMonitorsTestResponse200:
         judge_calls (int): How many judge calls were started.
         unknown_cost_calls (int): Calls that may have cost money and answered no cost. They are not in totalCostUsd.
         stopped_at_limit (bool): Whether rows were left unjudged, as skipped, because of limitUsd.
+        agreement (PostApiMonitorsTestResponse200Agreement | Unset): With monitorId: how many answers match the ones the
+            saved evaluation stored for the same traces, of those that could be compared. Left out without monitorId, for
+            topics, and when the stored answers could not be read.
         content_hidden (bool | Unset): true when the project hides captured content from this key.
     """
 
@@ -42,6 +46,7 @@ class PostApiMonitorsTestResponse200:
     judge_calls: int
     unknown_cost_calls: int
     stopped_at_limit: bool
+    agreement: PostApiMonitorsTestResponse200Agreement | Unset = UNSET
     content_hidden: bool | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -68,6 +73,10 @@ class PostApiMonitorsTestResponse200:
 
         stopped_at_limit = self.stopped_at_limit
 
+        agreement: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.agreement, Unset):
+            agreement = self.agreement.to_dict()
+
         content_hidden = self.content_hidden
 
         field_dict: dict[str, Any] = {}
@@ -85,6 +94,8 @@ class PostApiMonitorsTestResponse200:
                 "stoppedAtLimit": stopped_at_limit,
             }
         )
+        if agreement is not UNSET:
+            field_dict["agreement"] = agreement
         if content_hidden is not UNSET:
             field_dict["contentHidden"] = content_hidden
 
@@ -92,6 +103,7 @@ class PostApiMonitorsTestResponse200:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.post_api_monitors_test_response_200_agreement import PostApiMonitorsTestResponse200Agreement
         from ..models.post_api_monitors_test_response_200_traces_item import PostApiMonitorsTestResponse200TracesItem
         from ..models.post_api_monitors_test_response_200_window import PostApiMonitorsTestResponse200Window
 
@@ -129,6 +141,13 @@ class PostApiMonitorsTestResponse200:
 
         stopped_at_limit = d.pop("stoppedAtLimit")
 
+        _agreement = d.pop("agreement", UNSET)
+        agreement: PostApiMonitorsTestResponse200Agreement | Unset
+        if isinstance(_agreement, Unset):
+            agreement = UNSET
+        else:
+            agreement = PostApiMonitorsTestResponse200Agreement.from_dict(_agreement)
+
         content_hidden = d.pop("contentHidden", UNSET)
 
         post_api_monitors_test_response_200 = cls(
@@ -141,6 +160,7 @@ class PostApiMonitorsTestResponse200:
             judge_calls=judge_calls,
             unknown_cost_calls=unknown_cost_calls,
             stopped_at_limit=stopped_at_limit,
+            agreement=agreement,
             content_hidden=content_hidden,
         )
 

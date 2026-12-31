@@ -6,11 +6,11 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestDatasetResponse200RowsItemVariables")
+T = TypeVar("T", bound="PostApiMonitorsTestDatasetResponse200RowsItemVariables")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestDatasetResponse200RowsItemVariables:
+class PostApiMonitorsTestDatasetResponse200RowsItemVariables:
     """ """
 
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -25,10 +25,10 @@ class PostApiMonitorsBacktestDatasetResponse200RowsItemVariables:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        post_api_monitors_backtest_dataset_response_200_rows_item_variables = cls()
+        post_api_monitors_test_dataset_response_200_rows_item_variables = cls()
 
-        post_api_monitors_backtest_dataset_response_200_rows_item_variables.additional_properties = d
-        return post_api_monitors_backtest_dataset_response_200_rows_item_variables
+        post_api_monitors_test_dataset_response_200_rows_item_variables.additional_properties = d
+        return post_api_monitors_test_dataset_response_200_rows_item_variables
 
     @property
     def additional_keys(self) -> list[str]:

@@ -8,43 +8,44 @@ from attrs import define as _attrs_define
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.post_api_monitors_backtest_dataset_body_columns import PostApiMonitorsBacktestDatasetBodyColumns
-    from ..models.post_api_monitors_backtest_dataset_body_evaluator import PostApiMonitorsBacktestDatasetBodyEvaluator
+    from ..models.post_api_monitors_test_dataset_body_columns import PostApiMonitorsTestDatasetBodyColumns
+    from ..models.post_api_monitors_test_dataset_body_evaluator import PostApiMonitorsTestDatasetBodyEvaluator
 
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestDatasetBody")
+T = TypeVar("T", bound="PostApiMonitorsTestDatasetBody")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestDatasetBody:
+class PostApiMonitorsTestDatasetBody:
     """
     Attributes:
         dataset_id (str): The dataset's id or slug.
-        columns (PostApiMonitorsBacktestDatasetBodyColumns): The dataset column each of the evaluator's variables reads,
-            by variable name.
+        columns (PostApiMonitorsTestDatasetBodyColumns): The dataset column each of the evaluator's variables reads, by
+            variable name.
         monitor_id (str | Unset): A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change
             what is tested; nothing is saved.
         evaluator_id (str | Unset): A saved evaluator, in place of the online evaluation's own.
         evaluator_label (str | Unset): The evaluator's deploy label to run. Default: its latest version.
         evaluator_version (int | Unset): The evaluator's version to run, in place of a label.
-        evaluator (PostApiMonitorsBacktestDatasetBodyEvaluator | Unset): An evaluator that is not saved, in place of
+        evaluator (PostApiMonitorsTestDatasetBodyEvaluator | Unset): An evaluator that is not saved, in place of
             evaluatorId.
         expected_column (None | str | Unset): The column with the expected answer. Left out, nothing is compared.
         limit_usd (float | Unset): The spending limit of this request, in USD. Needed for every evaluator that can cost
             money. No judge call starts once the calls made and running are expected to go over it. A call can cost more
             than its estimate, and the first call on a dataset has no estimate, so the total can end above the limit. It
-            cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own
-            decision model's or a model's with no known price: there the number of rows is the only cap.
+            cannot stop a topic evaluation, which groups up to 100 texts in one go, nor calls whose cost LangWatch cannot
+            read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known
+            price: there the number of rows is the only cap.
         limit (int | Unset): How many rows to judge, from the first, 1 to 50. Default: 20.
     """
 
     dataset_id: str
-    columns: PostApiMonitorsBacktestDatasetBodyColumns
+    columns: PostApiMonitorsTestDatasetBodyColumns
     monitor_id: str | Unset = UNSET
     evaluator_id: str | Unset = UNSET
     evaluator_label: str | Unset = UNSET
     evaluator_version: int | Unset = UNSET
-    evaluator: PostApiMonitorsBacktestDatasetBodyEvaluator | Unset = UNSET
+    evaluator: PostApiMonitorsTestDatasetBodyEvaluator | Unset = UNSET
     expected_column: None | str | Unset = UNSET
     limit_usd: float | Unset = UNSET
     limit: int | Unset = 20
@@ -105,15 +106,13 @@ class PostApiMonitorsBacktestDatasetBody:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.post_api_monitors_backtest_dataset_body_columns import PostApiMonitorsBacktestDatasetBodyColumns
-        from ..models.post_api_monitors_backtest_dataset_body_evaluator import (
-            PostApiMonitorsBacktestDatasetBodyEvaluator,
-        )
+        from ..models.post_api_monitors_test_dataset_body_columns import PostApiMonitorsTestDatasetBodyColumns
+        from ..models.post_api_monitors_test_dataset_body_evaluator import PostApiMonitorsTestDatasetBodyEvaluator
 
         d = dict(src_dict)
         dataset_id = d.pop("datasetId")
 
-        columns = PostApiMonitorsBacktestDatasetBodyColumns.from_dict(d.pop("columns"))
+        columns = PostApiMonitorsTestDatasetBodyColumns.from_dict(d.pop("columns"))
 
         monitor_id = d.pop("monitorId", UNSET)
 
@@ -124,11 +123,11 @@ class PostApiMonitorsBacktestDatasetBody:
         evaluator_version = d.pop("evaluatorVersion", UNSET)
 
         _evaluator = d.pop("evaluator", UNSET)
-        evaluator: PostApiMonitorsBacktestDatasetBodyEvaluator | Unset
+        evaluator: PostApiMonitorsTestDatasetBodyEvaluator | Unset
         if isinstance(_evaluator, Unset):
             evaluator = UNSET
         else:
-            evaluator = PostApiMonitorsBacktestDatasetBodyEvaluator.from_dict(_evaluator)
+            evaluator = PostApiMonitorsTestDatasetBodyEvaluator.from_dict(_evaluator)
 
         def _parse_expected_column(data: object) -> None | str | Unset:
             if data is None:
@@ -143,7 +142,7 @@ class PostApiMonitorsBacktestDatasetBody:
 
         limit = d.pop("limit", UNSET)
 
-        post_api_monitors_backtest_dataset_body = cls(
+        post_api_monitors_test_dataset_body = cls(
             dataset_id=dataset_id,
             columns=columns,
             monitor_id=monitor_id,
@@ -156,4 +155,4 @@ class PostApiMonitorsBacktestDatasetBody:
             limit=limit,
         )
 
-        return post_api_monitors_backtest_dataset_body
+        return post_api_monitors_test_dataset_body

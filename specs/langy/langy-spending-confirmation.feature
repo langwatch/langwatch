@@ -344,6 +344,13 @@ Feature: Langy asks before it switches on something that spends
     Then a card asks "Run another version of the workflow for evaluator "Order check"?"
 
   @unit
+  Scenario: A click does not cover a workflow version published since
+    Given an evaluator on a workflow that follows its published version
+    And the person clicked Yes on a card about the evaluator, or about an online evaluation it judges
+    When another version of the workflow is published and Langy sends the same request
+    Then what the click covered is no longer what runs, so a card asks again
+
+  @unit
   Scenario: A click does not cover online evaluations that came to use the evaluator since
     Given the person clicked Yes on a card that says 1 online evaluation uses the evaluator
     And another online evaluation uses it now instead

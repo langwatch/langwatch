@@ -291,7 +291,7 @@ describe("given the Backtest tab", () => {
 
   /** @scenario "Backtest says why a run failed and offers Retry" */
   it("names a dataset that was not found and runs again on Retry", async () => {
-    store.refusal = "online_evaluation_backtest_dataset_not_found";
+    store.refusal = "online_evaluation_test_dataset_not_found";
     renderPane();
     await pickDataset();
     await user().click(screen.getByTestId("run-backtest"));

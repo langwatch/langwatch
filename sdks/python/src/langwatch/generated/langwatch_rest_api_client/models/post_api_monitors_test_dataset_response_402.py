@@ -7,11 +7,11 @@ from attrs import define as _attrs_define
 
 from ..types import UNSET, Unset
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestDatasetResponse403")
+T = TypeVar("T", bound="PostApiMonitorsTestDatasetResponse402")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestDatasetResponse403:
+class PostApiMonitorsTestDatasetResponse402:
     """
     Attributes:
         error (str):
@@ -45,9 +45,9 @@ class PostApiMonitorsBacktestDatasetResponse403:
 
         message = d.pop("message", UNSET)
 
-        post_api_monitors_backtest_dataset_response_403 = cls(
+        post_api_monitors_test_dataset_response_402 = cls(
             error=error,
             message=message,
         )
 
-        return post_api_monitors_backtest_dataset_response_403
+        return post_api_monitors_test_dataset_response_402

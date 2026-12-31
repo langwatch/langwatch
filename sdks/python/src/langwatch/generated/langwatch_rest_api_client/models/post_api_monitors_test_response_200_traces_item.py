@@ -11,6 +11,9 @@ from ..models.post_api_monitors_test_response_200_traces_item_status import (
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.post_api_monitors_test_response_200_traces_item_previous_type_0 import (
+        PostApiMonitorsTestResponse200TracesItemPreviousType0,
+    )
     from ..models.post_api_monitors_test_response_200_traces_item_variables import (
         PostApiMonitorsTestResponse200TracesItemVariables,
     )
@@ -32,6 +35,8 @@ class PostApiMonitorsTestResponse200TracesItem:
         details (None | str):
         cost_usd (float | None):
         conversation_id (str | Unset):
+        previous (None | PostApiMonitorsTestResponse200TracesItemPreviousType0 | Unset):
+        agrees (bool | None | Unset):
     """
 
     trace_id: str
@@ -43,8 +48,14 @@ class PostApiMonitorsTestResponse200TracesItem:
     details: None | str
     cost_usd: float | None
     conversation_id: str | Unset = UNSET
+    previous: None | PostApiMonitorsTestResponse200TracesItemPreviousType0 | Unset = UNSET
+    agrees: bool | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.post_api_monitors_test_response_200_traces_item_previous_type_0 import (
+            PostApiMonitorsTestResponse200TracesItemPreviousType0,
+        )
+
         trace_id = self.trace_id
 
         variables = self.variables.to_dict()
@@ -68,6 +79,20 @@ class PostApiMonitorsTestResponse200TracesItem:
 
         conversation_id = self.conversation_id
 
+        previous: dict[str, Any] | None | Unset
+        if isinstance(self.previous, Unset):
+            previous = UNSET
+        elif isinstance(self.previous, PostApiMonitorsTestResponse200TracesItemPreviousType0):
+            previous = self.previous.to_dict()
+        else:
+            previous = self.previous
+
+        agrees: bool | None | Unset
+        if isinstance(self.agrees, Unset):
+            agrees = UNSET
+        else:
+            agrees = self.agrees
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -84,11 +109,18 @@ class PostApiMonitorsTestResponse200TracesItem:
         )
         if conversation_id is not UNSET:
             field_dict["conversationId"] = conversation_id
+        if previous is not UNSET:
+            field_dict["previous"] = previous
+        if agrees is not UNSET:
+            field_dict["agrees"] = agrees
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.post_api_monitors_test_response_200_traces_item_previous_type_0 import (
+            PostApiMonitorsTestResponse200TracesItemPreviousType0,
+        )
         from ..models.post_api_monitors_test_response_200_traces_item_variables import (
             PostApiMonitorsTestResponse200TracesItemVariables,
         )
@@ -137,6 +169,32 @@ class PostApiMonitorsTestResponse200TracesItem:
 
         conversation_id = d.pop("conversationId", UNSET)
 
+        def _parse_previous(data: object) -> None | PostApiMonitorsTestResponse200TracesItemPreviousType0 | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                previous_type_0 = PostApiMonitorsTestResponse200TracesItemPreviousType0.from_dict(data)
+
+                return previous_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PostApiMonitorsTestResponse200TracesItemPreviousType0 | Unset, data)
+
+        previous = _parse_previous(d.pop("previous", UNSET))
+
+        def _parse_agrees(data: object) -> bool | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(bool | None | Unset, data)
+
+        agrees = _parse_agrees(d.pop("agrees", UNSET))
+
         post_api_monitors_test_response_200_traces_item = cls(
             trace_id=trace_id,
             variables=variables,
@@ -147,6 +205,8 @@ class PostApiMonitorsTestResponse200TracesItem:
             details=details,
             cost_usd=cost_usd,
             conversation_id=conversation_id,
+            previous=previous,
+            agrees=agrees,
         )
 
         return post_api_monitors_test_response_200_traces_item

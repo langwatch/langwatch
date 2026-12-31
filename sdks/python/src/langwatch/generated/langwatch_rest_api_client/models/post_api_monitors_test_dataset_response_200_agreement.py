@@ -5,11 +5,11 @@ from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestResponse200Agreement")
+T = TypeVar("T", bound="PostApiMonitorsTestDatasetResponse200Agreement")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestResponse200Agreement:
+class PostApiMonitorsTestDatasetResponse200Agreement:
     """
     Attributes:
         matched (int):
@@ -42,9 +42,9 @@ class PostApiMonitorsBacktestResponse200Agreement:
 
         compared = d.pop("compared")
 
-        post_api_monitors_backtest_response_200_agreement = cls(
+        post_api_monitors_test_dataset_response_200_agreement = cls(
             matched=matched,
             compared=compared,
         )
 
-        return post_api_monitors_backtest_response_200_agreement
+        return post_api_monitors_test_dataset_response_200_agreement

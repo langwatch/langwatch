@@ -459,8 +459,6 @@
 /api-reference/model-providers/update-organization
 /api-reference/monitors
 /api-reference/monitors/action-toggle
-/api-reference/monitors/backtest-an-online-evaluation-on-a-dataset
-/api-reference/monitors/backtest-an-online-evaluation-on-past-traces
 /api-reference/monitors/check-a-query
 /api-reference/monitors/count-what-a-query-matches
 /api-reference/monitors/create-monitors
@@ -476,7 +474,8 @@
 /api-reference/monitors/read-a-topic-evaluation-s-topics
 /api-reference/monitors/read-an-online-evaluation-s-results
 /api-reference/monitors/read-every-online-evaluation-s-week
-/api-reference/monitors/test-an-online-evaluation-on-recent-traces
+/api-reference/monitors/test-an-online-evaluation-on-a-dataset
+/api-reference/monitors/test-an-online-evaluation-on-your-traces
 /api-reference/monitors/turn-on-templates
 /api-reference/monitors/update-monitors
 /api-reference/organization

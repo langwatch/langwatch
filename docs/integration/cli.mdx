@@ -623,7 +623,7 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 ### Online evaluations
 
 <Note>
-  `monitor list --results`, `monitor results`, `batches`, `topics`, `preview`, `test` and `backtest` need `langwatch` 3.6.0 or later.
+  `monitor list --results`, `monitor results`, `batches`, `topics`, `preview` and `test` need `langwatch` 3.6.0 or later.
 </Note>
 
 ```bash
@@ -637,7 +637,7 @@ langwatch monitor results <id> --failed
 
 `check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges.
 
-`preview` lists the traces a query picks, at no cost. `test` judges them and `backtest` compares the verdicts with stored results or a dataset's expected answers. Neither stores a result. The judge calls are paid, so an evaluator that can cost money needs `--limit-usd`, and running the command again pays again.
+`preview` lists the traces a query picks, at no cost. `test` judges them and compares a saved online evaluation's answers with the results it stored. With `--dataset` it judges a dataset and compares with the expected answers. Neither command stores a result. The judge calls are paid, so an evaluator that can cost money needs `--limit-usd`, and running the command again pays again.
 
 `results` shows the pass rate or score, the runs, the cost and the most frequent errors and skips. For the verdicts that failed, use `--failed`: it lists each failed result with its trace and the judge's explanation. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 

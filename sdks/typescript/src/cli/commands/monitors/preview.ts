@@ -25,7 +25,7 @@ const checkedInVain = ({ traces, hasMore, checkedMatches }: MonitorPreview): num
 
 const emptyLines = (preview: MonitorPreview): string[] => {
   const checked = checkedInVain(preview);
-  if (checked === undefined) return ["The query matched no trace in this window."];
+  if (checked === undefined) return ["No traces met the query and the conditions in this window."];
   return [
     `None of the newest ${checked} traces the query matches met the conditions.`,
     "Older ones were not checked. Put the condition in the query, or change --only-when.",
@@ -71,7 +71,10 @@ const printPreview = (preview: MonitorPreview): void => {
  */
 export const previewMonitorCommand = async (
   reference: string | undefined,
-  flags: Omit<MonitorTestFlags, "limitUsd" | "traceIds" | "conversationIds">,
+  flags: Omit<
+    MonitorTestFlags,
+    "limitUsd" | "traceIds" | "conversationIds" | "dataset" | "column" | "expected"
+  >,
 ): Promise<CommandResult | void> => {
   refuseWithoutSubject({ reference, flags, needsQuery: true, needsJudge: false });
   const { limit } = readTestLimits({ limit: flags.limit });

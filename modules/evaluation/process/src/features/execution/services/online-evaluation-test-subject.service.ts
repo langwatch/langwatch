@@ -96,8 +96,7 @@ export class OnlineEvaluationTestSubjectService {
     if (level === "batch" && subject.preconditions !== undefined) {
       assertNoConditions(subject.preconditions);
     }
-    const [kept] = findKeptPreconditions(saved);
-    const preconditions = subject.preconditions ?? kept;
+    const preconditions = subject.preconditions ?? findKeptPreconditions(saved)[0];
     return {
       query,
       level: level === "thread" ? "conversation" : level,

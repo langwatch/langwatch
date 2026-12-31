@@ -1,7 +1,7 @@
 from enum import Enum
 
 
-class PostApiMonitorsBacktestResponse200RowsItemPreviousType0Status(str, Enum):
+class PostApiMonitorsTestDatasetResponse200RowsItemStatus(str, Enum):
     ERROR = "error"
     PROCESSED = "processed"
     SKIPPED = "skipped"

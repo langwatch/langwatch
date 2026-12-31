@@ -1,5 +1,5 @@
 /**
- * Seeing which traces an online evaluation picks, testing its judge on them and a short backtest,
+ * Seeing which traces an online evaluation picks, and testing its judge on them or on a dataset,
  * for a caller with an API key: the page's own runs, under a spending limit.
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
  */
@@ -15,10 +15,8 @@ import {
 import {
   EvaluationApi,
   type OnlineEvaluationPaidTest,
-  onlineEvaluationRestBacktestInputSchema,
-  onlineEvaluationRestBacktestResultSchema,
-  onlineEvaluationRestDatasetBacktestInputSchema,
-  onlineEvaluationRestDatasetBacktestResultSchema,
+  onlineEvaluationRestDatasetTestInputSchema,
+  onlineEvaluationRestDatasetTestResultSchema,
   onlineEvaluationRestPreviewInputSchema,
   onlineEvaluationRestPreviewSchema,
   onlineEvaluationRestTestInputSchema,
@@ -37,7 +35,7 @@ const refusals = documentedResponses({
 });
 
 const SPENDING =
-  "Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.";
+  "Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. A topic evaluation groups up to 100 texts in one go, which the limit cannot stop either. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.";
 
 /** What the card says of a paid run, and what its Yes covers. */
 function cardOf(start: OnlineEvaluationPaidTest): RestSpendingStart {
@@ -54,19 +52,14 @@ const refuseUncovered =
  * Asks the person before Langy's key starts a run that can cost money, with what it judges and
  * its limit. A run that costs nothing, or that would be refused, asks nothing.
  */
-function runSpends({
-  action,
-  body,
-}: {
-  action: "test" | "backtest";
-  body: Readonly<{ parse(input: unknown): OnlineEvaluationTestSpendingRequest["input"] }>;
-}): RestSpendingConfirmation<EvaluationApi> {
+function runSpends(
+  body: Readonly<{ parse(input: unknown): OnlineEvaluationTestSpendingRequest["input"] }>,
+): RestSpendingConfirmation<EvaluationApi> {
   return {
     resource: "online evaluation",
-    action,
+    action: "test",
     starts: async ({ app, projectId, input }) => {
-      const asked = { projectId, action, input: body.parse(input) };
-      const start = await app.previewKeyTestSpending(asked);
+      const start = await app.previewKeyTestSpending({ projectId, input: body.parse(input) });
       return start.isPaid ? cardOf(start) : null;
     },
   };
@@ -116,14 +109,14 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   .withPermission(["evaluations:manage", "traces:view", "cost:view"])
   .keepsRecords()
   .spends()
-  .confirmsSpending(runSpends({ action: "test", body: onlineEvaluationRestTestInputSchema }))
+  .confirmsSpending(runSpends(onlineEvaluationRestTestInputSchema))
   .runsCode()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationRestTestResultSchema)
   .withDocs({
     tags: ["Monitors"],
-    summary: "Test an online evaluation on recent traces",
-    description: `Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its query picks. ${SPENDING}`,
+    summary: "Test an online evaluation on your traces",
+    description: `Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its query picks. With \`monitorId\` each answer is set beside the one that evaluation stored for the trace, in \`previous\` and \`agrees\`. ${SPENDING}`,
     responses: refusals,
   })
   .handle(({ app, input, scope, signal, assertSpendingCovered }, credential) =>
@@ -136,64 +129,29 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
     }),
   )
 
-  .post("/backtest", "postApiMonitorsBacktest")
-  .withAudit("monitors.backtest")
+  .post("/test/dataset", "postApiMonitorsTestDataset")
+  .withAudit("monitors.test")
   .withSharedPath({
     owner: "monitor",
     reason: "evaluation runs the judge of an online evaluation, and monitor cannot depend on it",
     deprecate: "move under a namespace evaluation owns in the next API version",
   })
-  .withInput(onlineEvaluationRestBacktestInputSchema)
-  .withPermission(["evaluations:manage", "traces:view", "cost:view"])
-  .keepsRecords()
-  .spends()
-  .confirmsSpending(
-    runSpends({ action: "backtest", body: onlineEvaluationRestBacktestInputSchema }),
-  )
-  .runsCode()
-  .withMiddlewareContext(onlineEvaluationReaderCredential)
-  .withOutput(onlineEvaluationRestBacktestResultSchema)
-  .withDocs({
-    tags: ["Monitors"],
-    summary: "Backtest an online evaluation on past traces",
-    description: `Run the judge on up to 50 past traces and, with \`monitorId\`, compare each answer with the one that evaluation stored for the trace. ${SPENDING}`,
-    responses: refusals,
-  })
-  .handle(({ app, input, scope, signal, assertSpendingCovered }, credential) =>
-    app.backtestOnlineEvaluationForKey({
-      projectId: scope.id,
-      input,
-      by: { credential },
-      signal,
-      onStart: refuseUncovered(assertSpendingCovered),
-    }),
-  )
-
-  .post("/backtest/dataset", "postApiMonitorsBacktestDataset")
-  .withAudit("monitors.backtest")
-  .withSharedPath({
-    owner: "monitor",
-    reason: "evaluation runs the judge of an online evaluation, and monitor cannot depend on it",
-    deprecate: "move under a namespace evaluation owns in the next API version",
-  })
-  .withInput(onlineEvaluationRestDatasetBacktestInputSchema)
+  .withInput(onlineEvaluationRestDatasetTestInputSchema)
   .withPermission(["evaluations:manage", "datasets:view", "cost:view"])
   .keepsRecords()
   .spends()
-  .confirmsSpending(
-    runSpends({ action: "backtest", body: onlineEvaluationRestDatasetBacktestInputSchema }),
-  )
+  .confirmsSpending(runSpends(onlineEvaluationRestDatasetTestInputSchema))
   .runsCode()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
-  .withOutput(onlineEvaluationRestDatasetBacktestResultSchema)
+  .withOutput(onlineEvaluationRestDatasetTestResultSchema)
   .withDocs({
     tags: ["Monitors"],
-    summary: "Backtest an online evaluation on a dataset",
+    summary: "Test an online evaluation on a dataset",
     description: `Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one. ${SPENDING}`,
     responses: refusals,
   })
   .handle(({ app, input, scope, signal, assertSpendingCovered }, credential) =>
-    app.backtestOnlineEvaluationOnDatasetForKey({
+    app.testOnlineEvaluationOnDatasetForKey({
       projectId: scope.id,
       input,
       by: { credential },

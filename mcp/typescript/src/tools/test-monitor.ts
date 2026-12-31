@@ -1,11 +1,10 @@
 import {
-  backtestMonitor,
-  backtestMonitorOnDataset,
   type MonitorPreviewBody,
   type MonitorTestBody,
   type MonitorTestSpending,
   previewMonitor,
   testMonitor,
+  testMonitorOnDataset,
 } from "../langwatch-api-monitors.ts";
 import { monitorToolError, monitorToolText, type MonitorToolResult } from "./create-monitor.ts";
 import { verdictOf } from "./get-monitor-results.ts";
@@ -21,8 +20,8 @@ const VALUE_SHOWN = 300;
 
 /** The tool's parameters: the request's fields, with the last days as a number. */
 type PreviewMonitorParams = Omit<MonitorPreviewBody, "window"> & { days?: number };
-type TestMonitorParams = Omit<MonitorTestBody, "window"> & { days?: number };
-type BacktestMonitorParams = TestMonitorParams & {
+type TestOnTracesParams = Omit<MonitorTestBody, "window"> & { days?: number };
+type TestMonitorParams = TestOnTracesParams & {
   datasetId?: string;
   columns?: Record<string, string>;
   expectedColumn?: string;
@@ -81,7 +80,7 @@ const sendsUnreadConditions = ({ level, preconditions }: MonitorPreviewBody): bo
 const detailsOf = (details: string | null): string => (details ? `: ${valueText(details)}` : "");
 
 const NO_MATCH =
-  "The query matched no trace in this window, so nothing was judged. Raise days, or check the query with platform_check_monitor_query.";
+  "No traces met the query and the conditions in this window, so nothing was judged. Raise days, or check the query with platform_check_monitor_query.";
 
 /** What to say when no row came back. Grouping the window into topics may still have cost. */
 const noRowsText = (spending: MonitorTestSpending): string =>
@@ -121,25 +120,6 @@ export async function handlePreviewMonitor(
   );
 }
 
-/** Handles platform_test_monitor: the judge on the newest matches, storing no result. */
-export async function handleTestMonitor(
-  params: TestMonitorParams,
-  signal?: AbortSignal,
-): Promise<MonitorToolResult> {
-  if (sendsUnreadConditions(params)) return monitorToolError(CONDITIONS_AT_BATCH);
-  const result = await testMonitor(bodyOf(params), signal);
-  if (result.traces.length === 0) return monitorToolText(noRowsText(result));
-  return monitorToolText(
-    [
-      "Judged, and stored no result:",
-      ...result.traces.map(
-        (trace) => `- ${verdictOf(trace)}, trace ${trace.traceId}${detailsOf(trace.details)}`,
-      ),
-      ...traceRunLines(result),
-    ].join("\n"),
-  );
-}
-
 const agreementLine = (
   { matched, compared }: { matched: number; compared: number },
   comparedWith: string,
@@ -148,21 +128,24 @@ const agreementLine = (
     ? `- Agreement: no ${comparedWith} to compare with`
     : `- Agreement: ${matched} of ${compared} match the ${comparedWith}`;
 
-async function backtestOnTraces(
-  params: TestMonitorParams,
+async function testOnTraces(
+  params: TestOnTracesParams,
   signal: AbortSignal | undefined,
 ): Promise<MonitorToolResult> {
   if (sendsUnreadConditions(params)) return monitorToolError(CONDITIONS_AT_BATCH);
-  const result = await backtestMonitor(bodyOf(params), signal);
-  if (result.rows.length === 0) return monitorToolText(noRowsText(result));
+  if (params.conversationIds !== undefined && params.traceIds === undefined) {
+    return monitorToolError("conversationIds needs traceIds. Nothing was judged.");
+  }
+  const result = await testMonitor(bodyOf(params), signal);
+  if (result.traces.length === 0) return monitorToolText(noRowsText(result));
   return monitorToolText(
     [
-      "Judged past traces, and stored no result:",
-      ...result.rows.map((row) => {
-        const stored = row.previous ? ` (stored: ${verdictOf(row.previous)})` : "";
-        return `- ${verdictOf(row)}${stored}, trace ${row.traceId}${detailsOf(row.details)}`;
+      "Judged, and stored no result:",
+      ...result.traces.map((trace) => {
+        const stored = trace.previous ? ` (stored: ${verdictOf(trace.previous)})` : "";
+        return `- ${verdictOf(trace)}${stored}, trace ${trace.traceId}${detailsOf(trace.details)}`;
       }),
-      agreementLine(result.agreement, "stored results"),
+      ...(result.agreement ? [agreementLine(result.agreement, "stored results")] : []),
       ...traceRunLines(result),
     ].join("\n"),
   );
@@ -176,20 +159,20 @@ const TRACE_FIELDS = [
   "days",
   "traceIds",
   "conversationIds",
-] as const satisfies readonly (keyof BacktestMonitorParams)[];
+] as const satisfies readonly (keyof TestMonitorParams)[];
 
 /**
- * Handles platform_backtest_monitor: past traces beside the results the saved evaluation stored,
- * or, with datasetId, a dataset's rows beside their expected answers.
+ * Handles platform_test_monitor: the judge on the newest matches, beside the results a saved
+ * evaluation stored, or, with datasetId, on a dataset's rows beside their expected answers.
  */
-export async function handleBacktestMonitor(
-  params: BacktestMonitorParams,
+export async function handleTestMonitor(
+  params: TestMonitorParams,
   signal?: AbortSignal,
 ): Promise<MonitorToolResult> {
   const { datasetId, columns, expectedColumn, ...onTraces } = params;
   if (datasetId === undefined) {
     if (columns === undefined && expectedColumn === undefined) {
-      return backtestOnTraces(onTraces, signal);
+      return testOnTraces(onTraces, signal);
     }
     return monitorToolError("columns and expectedColumn need datasetId. Nothing was judged.");
   }
@@ -206,7 +189,7 @@ export async function handleBacktestMonitor(
   }
   const { monitorId, evaluatorId, evaluatorLabel, evaluatorVersion, evaluator } = params;
   const { limit, limitUsd } = params;
-  const result = await backtestMonitorOnDataset(
+  const result = await testMonitorOnDataset(
     {
       monitorId,
       evaluatorId,

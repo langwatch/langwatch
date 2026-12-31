@@ -1,16 +1,15 @@
 import {
-  OnlineEvaluationBacktestTopicsUnsupportedError,
+  OnlineEvaluationTestTopicsUnsupportedError,
   type OnlineEvaluationKeyRequest,
-  type OnlineEvaluationRestBacktestInput,
-  type OnlineEvaluationRestBacktestResult,
-  type OnlineEvaluationRestDatasetBacktestInput,
-  type OnlineEvaluationRestDatasetBacktestResult,
+  type OnlineEvaluationRestDatasetTestInput,
+  type OnlineEvaluationRestDatasetTestResult,
   type OnlineEvaluationRestPreview,
   type OnlineEvaluationRestPreviewInput,
   type OnlineEvaluationRestSpending,
   type OnlineEvaluationRestTestInput,
   type OnlineEvaluationRestTestResult,
   type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestResult,
   type OnlineEvaluationTestSpendingRequest,
   type OnlineEvaluationTestStart,
   OnlineEvaluationTestUnavailableError,
@@ -18,8 +17,10 @@ import {
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { canReadEvaluationContent } from "@langwatch/trace-contract";
 
+import { backtestTallyOf } from "../../../rules/evaluation-backtest.rules.ts";
 import { DRAFT_TOPIC_TEST_TRACES } from "../../../rules/evaluation-draft-test.rules.ts";
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
+import type { ConfiguredJudge } from "../../../services/evaluation-configured-judge.service.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type {
@@ -29,12 +30,15 @@ import type {
 } from "./online-evaluation-key-runner.service.ts";
 import { OnlineEvaluationSpendingGate } from "./online-evaluation-spending-gate.service.ts";
 import type {
+  OnlineEvaluationTestRunJudge,
+  OnlineEvaluationTestRunJudgeService,
+} from "./online-evaluation-test-run-judge.service.ts";
+import type {
   OnlineEvaluationTestAllowance,
   OnlineEvaluationTestLimit,
   OnlineEvaluationTestSpendingService,
 } from "./online-evaluation-test-spending.service.ts";
 import type {
-  OnlineEvaluationTestJudge,
   OnlineEvaluationTestScope,
   OnlineEvaluationTestSubject,
   OnlineEvaluationTestSubjectService,
@@ -49,19 +53,19 @@ type OnlineEvaluationKeyTestDeps = Readonly<{
   flag: Pick<EvaluationEditorFlagService, "isOn">;
   readers: Pick<OnlineEvaluationReaderService, "protectionsOf">;
   subjects: OnlineEvaluationTestSubjectService;
+  runJudges: OnlineEvaluationTestRunJudgeService;
   spending: OnlineEvaluationTestSpendingService;
   runner: OnlineEvaluationKeyRunnerService;
 }>;
 
 type RunInput = OnlineEvaluationTestSpendingRequest["input"];
-type RunAction = OnlineEvaluationTestSpendingRequest["action"];
 
 /** What a run was asked to judge, with what, and on which traces. */
 type AskedRun = Readonly<{
   input: RunInput;
   saved: MonitorWithEvaluator | undefined;
   scope: OnlineEvaluationTestScope;
-  judge: OnlineEvaluationTestJudge;
+  judge: OnlineEvaluationTestRunJudge;
 }>;
 
 /** What a paid run needs before its first read: the draft, its allowance and the bound runs. */
@@ -72,7 +76,7 @@ type PaidRun = Readonly<{
 }>;
 
 /**
- * Previews, tests and backtests an online evaluation for an API key, on the page's own services.
+ * Previews and tests an online evaluation for an API key, on the page's own services.
  * A run that can cost money names its limit, and the answer says what it cost. Nothing is stored
  * as an evaluation result; each priced call is an EVALUATION_TEST cost row.
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
@@ -129,8 +133,8 @@ export class OnlineEvaluationKeyTestService {
     request: OnlineEvaluationKeyRequest<OnlineEvaluationRestTestInput>,
   ): Promise<OnlineEvaluationRestTestResult> {
     const { projectId, by } = request;
-    const { limit, window, traceIds, conversationIds } = request.input;
-    const { draft, allowance, runs } = await this.open({ request, action: "test" });
+    const { limit, window, traceIds, conversationIds, monitorId } = request.input;
+    const { draft, allowance, runs } = await this.open(request);
     const result = await runs.tests.test({
       input: {
         projectId,
@@ -139,40 +143,21 @@ export class OnlineEvaluationKeyTestService {
         ...windowOf({ window, level: draft.level }),
         ...(traceIds === undefined ? {} : { traceIds }),
         ...(conversationIds === undefined ? {} : { conversationIds }),
+        ...(monitorId === undefined ? {} : { monitorId }),
       },
       by: runs.by,
     });
-    return { ...result, ...(await this.spendingOf({ projectId, by, allowance })) };
+    const agreement = agreementOf(result);
+    return { ...result, ...agreement, ...(await this.spendingOf({ projectId, by, allowance })) };
   }
 
-  async backtest(
-    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestBacktestInput>,
-  ): Promise<OnlineEvaluationRestBacktestResult> {
-    const { projectId, by } = request;
-    const { limit, window = { days: 7 }, traceIds, conversationIds, monitorId } = request.input;
-    const { draft, allowance, runs } = await this.open({ request, action: "backtest" });
-    const result = await runs.traceBacktests.backtest({
-      input: {
-        projectId,
-        draft,
-        limit,
-        window,
-        monitorId: monitorId ?? null,
-        ...(traceIds === undefined ? {} : { traceIds }),
-        ...(conversationIds === undefined ? {} : { conversationIds }),
-      },
-      by: runs.by,
-    });
-    return { ...result, ...(await this.spendingOf({ projectId, by, allowance })) };
-  }
-
-  async backtestOnDataset(
-    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetBacktestInput>,
-  ): Promise<OnlineEvaluationRestDatasetBacktestResult> {
+  async testOnDataset(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetTestInput>,
+  ): Promise<OnlineEvaluationRestDatasetTestResult> {
     const { projectId, by } = request;
     const { datasetId, columns, expectedColumn, limit } = request.input;
-    const { draft, allowance, runs } = await this.open({ request, action: "backtest" });
-    const result = await runs.datasetBacktests.backtest({
+    const { draft, allowance, runs } = await this.open(request);
+    const result = await runs.datasetTests.backtest({
       input: { projectId, draft, datasetId, columns, expectedColumn, limit },
       by: runs.by,
     });
@@ -182,10 +167,9 @@ export class OnlineEvaluationKeyTestService {
   /** What a paid run would start, refused as the run would be. */
   async startOf({
     projectId,
-    action,
     input,
   }: OnlineEvaluationTestSpendingRequest): Promise<OnlineEvaluationTestStart> {
-    const asked = await this.read({ projectId, action, input });
+    const asked = await this.read({ projectId, input });
     const { saved, judge } = asked;
     const { limitUsd } = input;
     const limit = await this.deps.spending.limitOf({
@@ -198,35 +182,30 @@ export class OnlineEvaluationKeyTestService {
   }
 
   /** What the request names, read in the order its refusals are answered. */
-  private async read({
-    projectId,
-    action,
-    input,
-  }: OnlineEvaluationTestSpendingRequest): Promise<AskedRun> {
-    const { subjects } = this.deps;
+  private async read({ projectId, input }: OnlineEvaluationTestSpendingRequest): Promise<AskedRun> {
+    const { subjects, runJudges } = this.deps;
     await this.assertOn(projectId);
     const subject: OnlineEvaluationTestSubject = input;
     const [saved] = await subjects.findSaved({ projectId, subject });
     const scope = readsTraces(input) ? subjects.scopeOf({ subject, saved }) : UNREAD_SCOPE;
     const judge = await subjects.judgeOf({ projectId, subject, saved });
-    // Only a test groups a window into topics, so a yes to any other run would buy a refusal.
-    const cannotGroup = !readsTraces(input) || (action === "backtest" && scope.level === "batch");
-    if (cannotGroup && isTopicClusteringEngine(judge.engine)) {
-      throw new OnlineEvaluationBacktestTopicsUnsupportedError();
+    // Topics are found in a window of traces, so a yes to a dataset's rows would buy a refusal.
+    if (!readsTraces(input) && isTopicClusteringEngine(judge.engine)) {
+      throw new OnlineEvaluationTestTopicsUnsupportedError();
     }
-    return { input, saved, scope, judge };
+    return { input, saved, scope, judge: await runJudges.asItRuns({ projectId, judge }) };
   }
 
   /** Everything that can refuse a paid run, asked before any trace or row is read. */
   private async open({
-    request: { projectId, input, by, signal, onStart },
-    action,
-  }: {
-    request: OnlineEvaluationKeyRequest<RunInput>;
-    action: RunAction;
-  }): Promise<PaidRun> {
+    projectId,
+    input,
+    by,
+    signal,
+    onStart,
+  }: OnlineEvaluationKeyRequest<RunInput>): Promise<PaidRun> {
     const { spending, runner } = this.deps;
-    const asked = await this.read({ projectId, action, input });
+    const asked = await this.read({ projectId, input });
     const { saved, scope, judge } = asked;
     const { limitUsd } = input;
     const allowance = await spending.allow({
@@ -289,9 +268,7 @@ function windowOf({
 }
 
 /** Whether the run reads the traces of a query; a dataset's rows need none. */
-function readsTraces(
-  input: RunInput,
-): input is OnlineEvaluationRestTestInput | OnlineEvaluationRestBacktestInput {
+function readsTraces(input: RunInput): input is OnlineEvaluationRestTestInput {
   return !("datasetId" in input);
 }
 
@@ -304,8 +281,7 @@ function startOf({
   limit: OnlineEvaluationTestLimit;
 }): OnlineEvaluationTestStart {
   if (!limit.isPaid) return limit;
-  const { resolved, engine, settings, workflowId, workflowVersionId } = judge;
-  const { evaluatorType, evaluatorVersion } = resolved;
+  const { workflowId, workflowVersionId, standIns } = judge;
   return {
     ...limit,
     ...(saved === undefined
@@ -314,9 +290,31 @@ function startOf({
     most: mostJudged({ input, judge }),
     runsOn: {
       ...(readsTraces(input) ? { scope } : {}),
-      judge: { evaluatorType, evaluatorVersion, engine, settings, workflowId, workflowVersionId },
+      judge: {
+        ...judgedWithOf(judge),
+        workflowId,
+        workflowVersionId,
+        ...(standIns.length === 0 ? {} : { standIns: standIns.map(judgedWithOf) }),
+      },
     },
   };
+}
+
+/** What decides how a judge answers and what a call of it costs. */
+function judgedWithOf({
+  resolved: { evaluatorType, evaluatorVersion },
+  engine,
+  settings,
+}: ConfiguredJudge): Readonly<Record<string, unknown>> {
+  return { evaluatorType, evaluatorVersion, engine, settings };
+}
+
+/** How many answers match the stored ones; empty when none was set beside them. */
+function agreementOf({
+  traces,
+}: OnlineEvaluationTestResult): Pick<OnlineEvaluationRestTestResult, "agreement"> {
+  const compared = traces.flatMap(({ agrees }) => (agrees === undefined ? [] : [agrees]));
+  return compared.length === 0 ? {} : { agreement: backtestTallyOf(compared) };
 }
 
 /** The most a run judges, in words. Traces picked by id are all judged, whatever the limit. */
@@ -325,7 +323,7 @@ function mostJudged({
   judge,
 }: {
   input: RunInput;
-  judge: OnlineEvaluationTestJudge;
+  judge: OnlineEvaluationTestRunJudge;
 }): string {
   if ("datasetId" in input) return counted({ count: input.limit, noun: "dataset row" });
   if (isTopicClusteringEngine(judge.engine)) {
@@ -348,7 +346,7 @@ function draftOf({
   judge,
 }: {
   scope: OnlineEvaluationTestScope;
-  judge: OnlineEvaluationTestJudge;
+  judge: OnlineEvaluationTestRunJudge;
 }): Draft {
   const { evaluatorType, evaluatorVersion } = judge.resolved;
   return {

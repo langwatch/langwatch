@@ -8,24 +8,24 @@ from attrs import define as _attrs_define
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.post_api_monitors_backtest_dataset_response_200_agreement import (
-        PostApiMonitorsBacktestDatasetResponse200Agreement,
+    from ..models.post_api_monitors_test_dataset_response_200_agreement import (
+        PostApiMonitorsTestDatasetResponse200Agreement,
     )
-    from ..models.post_api_monitors_backtest_dataset_response_200_rows_item import (
-        PostApiMonitorsBacktestDatasetResponse200RowsItem,
+    from ..models.post_api_monitors_test_dataset_response_200_rows_item import (
+        PostApiMonitorsTestDatasetResponse200RowsItem,
     )
 
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestDatasetResponse200")
+T = TypeVar("T", bound="PostApiMonitorsTestDatasetResponse200")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestDatasetResponse200:
+class PostApiMonitorsTestDatasetResponse200:
     """
     Attributes:
-        rows (list[PostApiMonitorsBacktestDatasetResponse200RowsItem]):
+        rows (list[PostApiMonitorsTestDatasetResponse200RowsItem]):
         row_count (int):
-        agreement (PostApiMonitorsBacktestDatasetResponse200Agreement):
+        agreement (PostApiMonitorsTestDatasetResponse200Agreement):
         total_cost_usd (float | None): What the calls that answered cost, in USD. null when no call's cost could be
             read; with some unread, unknownCostCalls counts them.
         has_late_costs (bool): Whether a call was still running when the 60 seconds of the request ended. Its cost is
@@ -37,9 +37,9 @@ class PostApiMonitorsBacktestDatasetResponse200:
         content_hidden (bool | Unset): true when the project hides captured content from this key.
     """
 
-    rows: list[PostApiMonitorsBacktestDatasetResponse200RowsItem]
+    rows: list[PostApiMonitorsTestDatasetResponse200RowsItem]
     row_count: int
-    agreement: PostApiMonitorsBacktestDatasetResponse200Agreement
+    agreement: PostApiMonitorsTestDatasetResponse200Agreement
     total_cost_usd: float | None
     has_late_costs: bool
     limit_usd: float | None
@@ -96,24 +96,24 @@ class PostApiMonitorsBacktestDatasetResponse200:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.post_api_monitors_backtest_dataset_response_200_agreement import (
-            PostApiMonitorsBacktestDatasetResponse200Agreement,
+        from ..models.post_api_monitors_test_dataset_response_200_agreement import (
+            PostApiMonitorsTestDatasetResponse200Agreement,
         )
-        from ..models.post_api_monitors_backtest_dataset_response_200_rows_item import (
-            PostApiMonitorsBacktestDatasetResponse200RowsItem,
+        from ..models.post_api_monitors_test_dataset_response_200_rows_item import (
+            PostApiMonitorsTestDatasetResponse200RowsItem,
         )
 
         d = dict(src_dict)
         rows = []
         _rows = d.pop("rows")
         for rows_item_data in _rows:
-            rows_item = PostApiMonitorsBacktestDatasetResponse200RowsItem.from_dict(rows_item_data)
+            rows_item = PostApiMonitorsTestDatasetResponse200RowsItem.from_dict(rows_item_data)
 
             rows.append(rows_item)
 
         row_count = d.pop("rowCount")
 
-        agreement = PostApiMonitorsBacktestDatasetResponse200Agreement.from_dict(d.pop("agreement"))
+        agreement = PostApiMonitorsTestDatasetResponse200Agreement.from_dict(d.pop("agreement"))
 
         def _parse_total_cost_usd(data: object) -> float | None:
             if data is None:
@@ -139,7 +139,7 @@ class PostApiMonitorsBacktestDatasetResponse200:
 
         content_hidden = d.pop("contentHidden", UNSET)
 
-        post_api_monitors_backtest_dataset_response_200 = cls(
+        post_api_monitors_test_dataset_response_200 = cls(
             rows=rows,
             row_count=row_count,
             agreement=agreement,
@@ -152,4 +152,4 @@ class PostApiMonitorsBacktestDatasetResponse200:
             content_hidden=content_hidden,
         )
 
-        return post_api_monitors_backtest_dataset_response_200
+        return post_api_monitors_test_dataset_response_200

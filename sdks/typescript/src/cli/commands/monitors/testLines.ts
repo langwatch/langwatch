@@ -68,7 +68,7 @@ export const hiddenTextLines = ({
 /** What to say when no row came back. Grouping the window into topics may still have cost. */
 export const noRowsMessage = ({ judgeCalls }: MonitorTestSpending): string =>
   judgeCalls === 0
-    ? "  The query matched no trace in this window, so nothing was judged."
+    ? "  No traces met the query and the conditions in this window, so nothing was judged."
     : "  No row to show for the traces asked for.";
 
 /** One variable's value on one line, cut to what a terminal shows. */
@@ -79,6 +79,23 @@ export const valueLine = (value: unknown): string => {
     .replaceAll(/\s+/g, " ")
     .trim();
   return text.length > VALUE_SHOWN ? `${text.slice(0, VALUE_SHOWN)}...` : text;
+};
+
+/** How many verdicts match what they are set beside, e.g. "stored results". */
+export const agreementLine = ({
+  matched,
+  compared,
+  comparedWith,
+}: {
+  matched: number;
+  compared: number;
+  comparedWith: string;
+}): string => {
+  const agreement =
+    compared === 0
+      ? `no ${comparedWith} to compare with`
+      : `${matched} of ${compared} match the ${comparedWith}`;
+  return `  ${chalk.gray("Agreement:")} ${agreement}`;
 };
 
 export const agreesLabel = (agrees: boolean | null): string => {

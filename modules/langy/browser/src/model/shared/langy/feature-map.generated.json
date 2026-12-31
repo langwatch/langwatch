@@ -304,7 +304,6 @@
                 "monitor check-query",
                 "monitor preview",
                 "monitor test",
-                "monitor backtest",
                 "monitor create",
                 "monitor update",
                 "monitor delete"
@@ -320,7 +319,6 @@
                 "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
                 "monitor preview": "langwatch monitor preview <id> -o json",
                 "monitor test": "langwatch monitor test <id> --limit-usd <usd> -o json",
-                "monitor backtest": "langwatch monitor backtest <id> --days 7 --limit-usd <usd> -o json",
                 "monitor create": "langwatch monitor create \"Request solved\" --evaluator-id <id> --level conversation --query-file conversations.sql",
                 "monitor update": "langwatch monitor update <id> --enabled false",
                 "monitor delete": "langwatch monitor delete <id>"
@@ -339,7 +337,6 @@
                 "platform_check_monitor_query",
                 "platform_preview_monitor",
                 "platform_test_monitor",
-                "platform_backtest_monitor",
                 "platform_create_monitor",
                 "platform_update_monitor",
                 "platform_delete_monitor"

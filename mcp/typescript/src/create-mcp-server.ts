@@ -2545,39 +2545,12 @@ function registerMonitorTools(server: McpServer): void {
 
   server.tool(
     "platform_test_monitor",
-    `Judge the newest traces an online evaluation picks, before it is saved or turned on, and answer each verdict and what it cost. Preview first with platform_preview_monitor. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
+    `Judge the newest of your traces an online evaluation picks, before it is saved or turned on, and answer each verdict and what it cost. With monitorId, each verdict is compared with the result that evaluation stored. With datasetId, judge a dataset and compare with its expected answers. Preview your traces first with platform_preview_monitor. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
     monitorTestFields,
     withToolLogging("platform_test_monitor", async (params, extra) => {
       requireApiKey();
       const { handleTestMonitor } = await import("./tools/test-monitor.ts");
       return handleTestMonitor(params, extra.signal);
-    }),
-  );
-
-  server.tool(
-    "platform_backtest_monitor",
-    `Judge past traces and compare each verdict with the result the online evaluation stored, or, with datasetId, judge a dataset's rows and compare with their expected answers. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
-    {
-      ...monitorTestFields,
-      datasetId: z
-        .string()
-        .optional()
-        .describe("Judge this dataset's rows in place of traces: its id or slug"),
-      columns: z
-        .record(z.string(), z.string())
-        .optional()
-        .describe(
-          'With datasetId, the column each variable of the evaluator reads, e.g. {"input":"question"}',
-        ),
-      expectedColumn: z
-        .string()
-        .optional()
-        .describe("With datasetId, the column with the expected answer"),
-    },
-    withToolLogging("platform_backtest_monitor", async (params, extra) => {
-      requireApiKey();
-      const { handleBacktestMonitor } = await import("./tools/test-monitor.ts");
-      return handleBacktestMonitor(params, extra.signal);
     }),
   );
 

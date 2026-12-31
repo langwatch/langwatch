@@ -237,7 +237,7 @@ export interface MonitorTestBody extends MonitorPreviewBody {
   conversationIds?: string[];
 }
 
-export interface MonitorDatasetBacktestBody extends MonitorTestJudge {
+export interface MonitorDatasetTestBody extends MonitorTestJudge {
   datasetId: string;
   columns: Record<string, string>;
   expectedColumn?: string;
@@ -270,19 +270,17 @@ export interface MonitorTestSpending {
 }
 
 export interface MonitorTestResult extends MonitorTestSpending {
-  traces: (MonitorTestVerdict & { traceId: string })[];
-}
-
-export interface MonitorBacktest extends MonitorTestSpending {
-  rows: (MonitorTestVerdict & {
+  traces: (MonitorTestVerdict & {
     traceId: string;
-    previous: MonitorVerdict | null;
-    agrees: boolean | null;
+    /** What the saved evaluation stored for the trace; absent without `monitorId`. */
+    previous?: MonitorVerdict | null;
+    agrees?: boolean | null;
   })[];
-  agreement: { matched: number; compared: number };
+  /** Absent without `monitorId`, for topics, and when the stored results could not be read. */
+  agreement?: { matched: number; compared: number };
 }
 
-export interface MonitorDatasetBacktest extends MonitorTestSpending {
+export interface MonitorDatasetTest extends MonitorTestSpending {
   rows: (MonitorTestVerdict & {
     rowId: string;
     expected: string | null;
@@ -308,22 +306,14 @@ export async function testMonitor(
   }) as Promise<MonitorTestResult>;
 }
 
-export async function backtestMonitor(
-  body: MonitorTestBody,
+/** Paid, as `testMonitor` is. */
+export async function testMonitorOnDataset(
+  body: MonitorDatasetTestBody,
   signal?: AbortSignal,
-): Promise<MonitorBacktest> {
-  return makeRequest("POST", "/api/v1/monitors/backtest", body, {
+): Promise<MonitorDatasetTest> {
+  return makeRequest("POST", "/api/v1/monitors/test/dataset", body, {
     signal,
-  }) as Promise<MonitorBacktest>;
-}
-
-export async function backtestMonitorOnDataset(
-  body: MonitorDatasetBacktestBody,
-  signal?: AbortSignal,
-): Promise<MonitorDatasetBacktest> {
-  return makeRequest("POST", "/api/v1/monitors/backtest/dataset", body, {
-    signal,
-  }) as Promise<MonitorDatasetBacktest>;
+  }) as Promise<MonitorDatasetTest>;
 }
 
 /** One read of an online evaluation, with the query parameters that are set. */

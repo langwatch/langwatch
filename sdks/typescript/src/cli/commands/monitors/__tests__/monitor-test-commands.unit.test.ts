@@ -23,7 +23,6 @@ vi.mock("ora", () => ({
 }));
 
 import { applyOutputContext, resolveOutputOptions } from "../../../utils/output";
-import { backtestMonitorCommand } from "../backtest";
 import { previewMonitorCommand } from "../preview";
 import { testMonitorCommand } from "../test";
 
@@ -177,7 +176,7 @@ describe("previewMonitorCommand()", () => {
     const text = printed(result);
 
     expect(text).toContain("None of the newest 200 traces the query matches met the conditions");
-    expect(text).not.toContain("matched no trace");
+    expect(text).not.toContain("No traces met");
     expect((result as Result).data.next).toEqual(["langwatch monitor get monitor_1"]);
   });
 
@@ -266,7 +265,7 @@ describe("testMonitorCommand()", () => {
     expect((result as Result).data).toMatchObject({
       monitor: { id: "monitor_1", name: "Angry customers" },
       totalCostUsd: 0.0008,
-      next: [`langwatch monitor backtest monitor_1 --query '${QUERY}' --days 30 --limit-usd <usd>`],
+      next: [],
     });
   });
 
@@ -354,7 +353,7 @@ describe("testMonitorCommand()", () => {
     const previewed = await previewMonitorCommand(reference, flags);
     const tested = await testMonitorCommand(reference, { ...flags, limitUsd: "0.5" });
 
-    expect(printed(previewed)).toContain("The query matched no trace");
+    expect(printed(previewed)).toContain("No traces met the query and the conditions");
     expect(printed(tested)).toContain("so nothing was judged");
     expect((previewed as Result).data.next).toEqual([next]);
     expect((tested as Result).data.next).toEqual([next]);
@@ -377,7 +376,6 @@ describe("testMonitorCommand()", () => {
 
   /** @scenario Text the project hides from the key is named in a test */
   it("says the judge did not read the hidden text", async () => {
-    const backtest = { rows: [], agreement: { matched: 0, compared: 0 }, contentHidden: true };
     platform({
       "/api/v1/monitors/preview-traces": {
         window: WINDOW,
@@ -387,8 +385,13 @@ describe("testMonitorCommand()", () => {
         contentHidden: true,
       },
       "/api/v1/monitors/test": testAnswer({ contentHidden: true }),
-      "/api/v1/monitors/backtest": { ...testAnswer({}), ...backtest },
-      "/api/v1/monitors/backtest/dataset": { ...SPENT, ...backtest, rowCount: 0 },
+      "/api/v1/monitors/test/dataset": {
+        ...SPENT,
+        rows: [],
+        rowCount: 0,
+        agreement: { matched: 0, compared: 0 },
+        contentHidden: true,
+      },
     });
     const paid = { limitUsd: "0.5" };
     const onDataset = { ...paid, dataset: "answers", column: ["input=question"] };
@@ -397,21 +400,20 @@ describe("testMonitorCommand()", () => {
     const unread = `${hidden} and the judge did not read it.`;
     expect(printed(await previewMonitorCommand("monitor_1", {}))).toContain(`${hidden}.`);
     expect(printed(await testMonitorCommand("monitor_1", paid))).toContain(unread);
-    expect(printed(await backtestMonitorCommand("monitor_1", paid))).toContain(unread);
-    expect(printed(await backtestMonitorCommand("monitor_1", onDataset))).not.toContain(
+    expect(printed(await testMonitorCommand("monitor_1", onDataset))).not.toContain(
       "hides captured content",
     );
   });
 
   /** @scenario Conditions of a test */
   it("sends the conditions and keeps them in the next command", async () => {
-    platform({ "/api/v1/monitors/test": testAnswer({}) });
+    platform({ "/api/v1/monitors/test": testAnswer({ traces: [], judgeCalls: 0 }) });
 
     const result = await testMonitorCommand("monitor_1", { onlyWhen: VIP, limitUsd: "0.5" });
 
     expect(sent[0]?.body).toMatchObject({ preconditions: JSON.parse(VIP) as unknown });
     expect((result as Result).data.next).toEqual([
-      `langwatch monitor backtest monitor_1 --only-when '${VIP}' --limit-usd <usd>`,
+      `langwatch monitor preview monitor_1 --only-when '${VIP}' --days 30`,
     ]);
   });
 
@@ -420,19 +422,16 @@ describe("testMonitorCommand()", () => {
     const traceId = "trace\u001b[2J 1";
     const row = { ...VERDICT, traceId, previous: null, agrees: false };
     platform({
-      "/api/v1/monitors/test": testAnswer({ traces: [row] }),
-      "/api/v1/monitors/backtest": {
-        ...testAnswer({}),
-        rows: [row],
+      "/api/v1/monitors/test": testAnswer({
+        traces: [row],
         agreement: { matched: 0, compared: 1 },
-      },
+      }),
     });
 
-    const tested = printed(await testMonitorCommand("monitor_1", { limitUsd: "0.5" }));
-    const backtested = printed(await backtestMonitorCommand("monitor_1", { limitUsd: "0.5" }));
+    const text = printed(await testMonitorCommand("monitor_1", { limitUsd: "0.5" }));
 
-    expect(tested + backtested).not.toContain("\u001b");
-    expect(backtested).toMatch(/langwatch trace get '[^']+'/);
+    expect(text).not.toContain("\u001b");
+    expect(text).toMatch(/langwatch trace get '[^']+'/);
   });
 
   /** @scenario A test without a spending limit is left to the platform to refuse */
@@ -504,6 +503,7 @@ describe("testMonitorCommand()", () => {
     ["monitor_1", { limit: "51" }, "--limit must be a whole number from 1 to 50"],
     ["monitor_1", { traceIds: "," }, "--trace-ids names no id"],
     ["monitor_1", { conversationIds: "" }, "--conversation-ids names no id"],
+    ["monitor_1", { conversationIds: "thread_1" }, "--conversation-ids needs --trace-ids"],
     ["monitor_1", { level: "batch", onlyWhen: VIP }, "--only-when is not read at batch level"],
     ["monitor_1", { settings: "{}" }, "--settings needs --evaluator-type"],
     ["monitor_1", { evaluatorType: "a/b", settings: "[1]" }, "--settings must be a JSON object"],
@@ -515,8 +515,8 @@ describe("testMonitorCommand()", () => {
   });
 });
 
-describe("backtestMonitorCommand()", () => {
-  /** @scenario Backtest an online evaluation on past traces */
+describe("testMonitorCommand() beside earlier answers", () => {
+  /** @scenario A test sets each verdict beside the stored one */
   it("sets each verdict beside the stored one and opens the first that differs", async () => {
     const row = {
       ...VERDICT,
@@ -525,16 +525,16 @@ describe("backtestMonitorCommand()", () => {
       agrees: false,
     };
     platform({
-      "/api/v1/monitors/backtest": {
+      "/api/v1/monitors/test": {
         window: WINDOW,
-        rows: [row],
+        traces: [{ ...VERDICT, traceId: "trace_0", previous: null, agrees: null }, row],
         hasMore: false,
         agreement: { matched: 0, compared: 1 },
         ...SPENT,
       },
     });
 
-    const result = await backtestMonitorCommand("monitor_1", { days: "14", limitUsd: "0.5" });
+    const result = await testMonitorCommand("monitor_1", { days: "14", limitUsd: "0.5" });
     const text = printed(result);
 
     expect(sent[0]?.body).toEqual({
@@ -542,15 +542,51 @@ describe("backtestMonitorCommand()", () => {
       limitUsd: 0.5,
       window: { days: 14 },
     });
+    expect(text).toMatch(/fail +- +- +trace_0/);
     expect(text).toMatch(/fail +pass +no +trace_1/);
     expect(text).toContain("0 of 1 match the stored results");
     expect((result as Result).data.next).toEqual(["langwatch trace get trace_1"]);
   });
 
-  /** @scenario Backtest a judge on a dataset */
+  /** @scenario A test whose stored results could not be read shows the verdicts alone */
+  it("shows no comparison when the answer has none", async () => {
+    platform({ "/api/v1/monitors/test": testAnswer({}) });
+
+    const text = printed(await testMonitorCommand("monitor_1", { limitUsd: "0.5" }));
+
+    expect(text).toContain("trace_1");
+    expect(text).not.toContain("Stored");
+    expect(text).not.toContain("Agreement:");
+  });
+
+  /** @scenario A paid test that failed on the server is not simply retried */
+  it.each([
+    [500, true],
+    [502, true],
+    [400, false],
+  ])("warns of a second paid run after a %s: %s", async (status, warns) => {
+    platform({});
+    const reads = global.fetch;
+    global.fetch = (async (input: string | URL, init?: RequestInit) =>
+      init?.method === "POST"
+        ? new Response(JSON.stringify({ code: "internal_error", message: "It broke" }), { status })
+        : reads(input, init)) as typeof fetch;
+    await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
+
+    await expect(testMonitorCommand("monitor_1", { limitUsd: "0.5" })).rejects.toThrow(
+      ProcessExitError,
+    );
+    await applyOutputContext(resolveOutputOptions({}, {}));
+
+    const shown = String(vi.mocked(console.log).mock.calls[0]![0]);
+    expect(shown.includes("is a new paid run")).toBe(warns);
+    expect(shown.includes("Retry the command")).toBe(!warns);
+  });
+
+  /** @scenario Test a judge on a dataset */
   it("sends the columns and sets each verdict beside the expected answer", async () => {
     platform({
-      "/api/v1/monitors/backtest/dataset": {
+      "/api/v1/monitors/test/dataset": {
         rows: [{ ...VERDICT, rowId: "row_1", expected: "false", agrees: true }],
         rowCount: 1,
         agreement: { matched: 1, compared: 1 },
@@ -558,7 +594,7 @@ describe("backtestMonitorCommand()", () => {
       },
     });
 
-    const result = await backtestMonitorCommand(undefined, {
+    const result = await testMonitorCommand(undefined, {
       dataset: "answers",
       column: ["input=question", "output = answer"],
       expected: "verdict",
@@ -567,7 +603,7 @@ describe("backtestMonitorCommand()", () => {
     });
 
     expect(sent[0]).toEqual({
-      path: "/api/v1/monitors/backtest/dataset",
+      path: "/api/v1/monitors/test/dataset",
       body: {
         evaluatorId: "evaluator_1",
         datasetId: "answers",
@@ -591,7 +627,7 @@ describe("backtestMonitorCommand()", () => {
   ])("refuses %o", async (flags, message) => {
     platform({});
 
-    await expect(refusalOf(() => backtestMonitorCommand("monitor_1", flags))).resolves.toContain(
+    await expect(refusalOf(() => testMonitorCommand("monitor_1", flags))).resolves.toContain(
       message,
     );
     expect(requested).toEqual([]);

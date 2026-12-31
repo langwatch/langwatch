@@ -1,6 +1,6 @@
 /**
- * What the REST routes that preview, test and backtest an online evaluation take and answer: a
- * saved evaluation by id, or a query with an evaluator, and the spending limit of a paid run.
+ * What the REST routes that preview and test an online evaluation take and answer: a saved
+ * evaluation by id, or a query with an evaluator, and the spending limit of a paid run.
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
  */
 import type { Named } from "@langwatch/module";
@@ -14,7 +14,6 @@ import {
   onlineEvaluationTestInputSchema,
   onlineEvaluationTestPreviewSchema,
   onlineEvaluationTestResultSchema,
-  onlineEvaluationTraceBacktestResultSchema,
 } from "./evaluation-trpc.schemas.ts";
 
 const draftShape = onlineEvaluationTestInputSchema.shape.draft.shape;
@@ -126,7 +125,7 @@ const limitUsd = z
   .max(TEST_LIMIT_MAX_USD)
   .optional()
   .describe(
-    "The spending limit of this request, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end above the limit. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.",
+    "The spending limit of this request, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end above the limit. It cannot stop a topic evaluation, which groups up to 100 texts in one go, nor calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.",
   );
 
 const windowField = onlineEvaluationTestInputSchema.shape.window.describe(
@@ -138,7 +137,7 @@ const tracesShape = {
     "Judge these traces of the preview in place of the latest matches. One the query does not match is left out.",
   ),
   conversationIds: onlineEvaluationTestInputSchema.shape.conversationIds.describe(
-    "At conversation level, the conversations of the traces in traceIds.",
+    "At conversation level, the conversations of the traces in traceIds, which it goes with.",
   ),
 };
 
@@ -184,9 +183,15 @@ const onlineEvaluationRestTestInputSchemaDefinition = z
     window: windowField,
   })
   .strict()
-  .superRefine((body, ctx) =>
-    refuseUnclearSubject({ body, ctx, needsQuery: true, needsJudge: true }),
-  );
+  .superRefine((body, ctx) => {
+    refuseUnclearSubject({ body, ctx, needsQuery: true, needsJudge: true });
+    if (body.conversationIds === undefined || body.traceIds !== undefined) return;
+    ctx.addIssue({
+      code: "custom",
+      path: ["conversationIds"],
+      message: "Send traceIds with conversationIds. On its own it picks nothing.",
+    });
+  });
 export interface OnlineEvaluationRestTestInputSchema extends Named<
   typeof onlineEvaluationRestTestInputSchemaDefinition
 > {}
@@ -194,39 +199,8 @@ export const onlineEvaluationRestTestInputSchema: OnlineEvaluationRestTestInputS
   onlineEvaluationRestTestInputSchemaDefinition;
 export type OnlineEvaluationRestTestInput = z.infer<typeof onlineEvaluationRestTestInputSchema>;
 
-const onlineEvaluationRestBacktestInputSchemaDefinition = z
-  .object({
-    ...subjectShape,
-    ...tracesShape,
-    limitUsd,
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(ONLINE_EVALUATION_TEST_MAX_TRACES)
-      .default(20)
-      .describe(
-        "How many past traces to judge, newest first, 1 to 50. Not read with traceIds, which are all judged.",
-      ),
-    window: onlineEvaluationTestInputSchema.shape.window.describe(
-      "The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days.",
-    ),
-  })
-  .strict()
-  .superRefine((body, ctx) =>
-    refuseUnclearSubject({ body, ctx, needsQuery: true, needsJudge: true }),
-  );
-export interface OnlineEvaluationRestBacktestInputSchema extends Named<
-  typeof onlineEvaluationRestBacktestInputSchemaDefinition
-> {}
-export const onlineEvaluationRestBacktestInputSchema: OnlineEvaluationRestBacktestInputSchema =
-  onlineEvaluationRestBacktestInputSchemaDefinition;
-export type OnlineEvaluationRestBacktestInput = z.infer<
-  typeof onlineEvaluationRestBacktestInputSchema
->;
-
 const datasetShape = onlineEvaluationBacktestInputSchema.shape;
-const onlineEvaluationRestDatasetBacktestInputSchemaDefinition = z
+const onlineEvaluationRestDatasetTestInputSchemaDefinition = z
   .object({
     monitorId: subjectShape.monitorId,
     evaluatorId: subjectShape.evaluatorId,
@@ -253,13 +227,13 @@ const onlineEvaluationRestDatasetBacktestInputSchemaDefinition = z
   .superRefine((body, ctx) =>
     refuseUnclearSubject({ body, ctx, needsQuery: false, needsJudge: true }),
   );
-export interface OnlineEvaluationRestDatasetBacktestInputSchema extends Named<
-  typeof onlineEvaluationRestDatasetBacktestInputSchemaDefinition
+export interface OnlineEvaluationRestDatasetTestInputSchema extends Named<
+  typeof onlineEvaluationRestDatasetTestInputSchemaDefinition
 > {}
-export const onlineEvaluationRestDatasetBacktestInputSchema: OnlineEvaluationRestDatasetBacktestInputSchema =
-  onlineEvaluationRestDatasetBacktestInputSchemaDefinition;
-export type OnlineEvaluationRestDatasetBacktestInput = z.infer<
-  typeof onlineEvaluationRestDatasetBacktestInputSchema
+export const onlineEvaluationRestDatasetTestInputSchema: OnlineEvaluationRestDatasetTestInputSchema =
+  onlineEvaluationRestDatasetTestInputSchemaDefinition;
+export type OnlineEvaluationRestDatasetTestInput = z.infer<
+  typeof onlineEvaluationRestDatasetTestInputSchema
 >;
 
 /** Set when the project's captured content is hidden from the key. */
@@ -310,6 +284,11 @@ export type OnlineEvaluationRestPreview = z.infer<typeof onlineEvaluationRestPre
 
 const onlineEvaluationRestTestResultSchemaDefinition = z.object({
   ...onlineEvaluationTestResultSchema.shape,
+  agreement: onlineEvaluationBacktestResultSchema.shape.agreement
+    .optional()
+    .describe(
+      "With monitorId: how many answers match the ones the saved evaluation stored for the same traces, of those that could be compared. Left out without monitorId, for topics, and when the stored answers could not be read.",
+    ),
   ...spendingShape,
 });
 export interface OnlineEvaluationRestTestResultSchema extends Named<
@@ -319,28 +298,15 @@ export const onlineEvaluationRestTestResultSchema: OnlineEvaluationRestTestResul
   onlineEvaluationRestTestResultSchemaDefinition;
 export type OnlineEvaluationRestTestResult = z.infer<typeof onlineEvaluationRestTestResultSchema>;
 
-const onlineEvaluationRestBacktestResultSchemaDefinition = z.object({
-  ...onlineEvaluationTraceBacktestResultSchema.shape,
-  ...spendingShape,
-});
-export interface OnlineEvaluationRestBacktestResultSchema extends Named<
-  typeof onlineEvaluationRestBacktestResultSchemaDefinition
-> {}
-export const onlineEvaluationRestBacktestResultSchema: OnlineEvaluationRestBacktestResultSchema =
-  onlineEvaluationRestBacktestResultSchemaDefinition;
-export type OnlineEvaluationRestBacktestResult = z.infer<
-  typeof onlineEvaluationRestBacktestResultSchema
->;
-
-const onlineEvaluationRestDatasetBacktestResultSchemaDefinition = z.object({
+const onlineEvaluationRestDatasetTestResultSchemaDefinition = z.object({
   ...onlineEvaluationBacktestResultSchema.shape,
   ...spendingShape,
 });
-export interface OnlineEvaluationRestDatasetBacktestResultSchema extends Named<
-  typeof onlineEvaluationRestDatasetBacktestResultSchemaDefinition
+export interface OnlineEvaluationRestDatasetTestResultSchema extends Named<
+  typeof onlineEvaluationRestDatasetTestResultSchemaDefinition
 > {}
-export const onlineEvaluationRestDatasetBacktestResultSchema: OnlineEvaluationRestDatasetBacktestResultSchema =
-  onlineEvaluationRestDatasetBacktestResultSchemaDefinition;
-export type OnlineEvaluationRestDatasetBacktestResult = z.infer<
-  typeof onlineEvaluationRestDatasetBacktestResultSchema
+export const onlineEvaluationRestDatasetTestResultSchema: OnlineEvaluationRestDatasetTestResultSchema =
+  onlineEvaluationRestDatasetTestResultSchemaDefinition;
+export type OnlineEvaluationRestDatasetTestResult = z.infer<
+  typeof onlineEvaluationRestDatasetTestResultSchema
 >;

@@ -9,13 +9,24 @@ import { nextLines, verdictLabel } from "./resultLines";
 import {
   type MonitorTestFlags,
   nextWithoutMatches,
+  quoted,
   readPickedTraces,
   readSubject,
   readTestLimits,
   readWindow,
+  refuseMixedFlags,
   subjectFlagsText,
 } from "./testFlags";
-import { hiddenTextLines, noRowsMessage, spendingLines, usdLabel, valueLine } from "./testLines";
+import {
+  agreementLine,
+  agreesLabel,
+  hiddenTextLines,
+  noRowsMessage,
+  spendingLines,
+  usdLabel,
+  valueLine,
+} from "./testLines";
+import { testOnDataset } from "./testOnDataset";
 import { refuseWithoutSubject, runMonitorTest } from "./testRun";
 
 const TOPICS_TYPE = "langwatch/topic_clustering";
@@ -34,56 +45,58 @@ const costOf = ({
 };
 
 const printTest = (answer: MonitorTestResult): void => {
+  const isCompared = answer.agreement !== undefined;
   formatTable({
     data: answer.traces.map((trace) => ({
       Result: verdictLabel(trace),
+      Stored: trace.previous ? verdictLabel(trace.previous) : "-",
+      Same: agreesLabel(trace.agrees ?? null),
       Trace: sanitizeTerminalText(trace.traceId),
       Cost: costOf({ trace, limitUsd: answer.limitUsd }),
       Details: valueLine(trace.details ?? ""),
     })),
-    headers: ["Result", "Trace", "Cost", "Details"],
+    headers: ["Result", ...(isCompared ? ["Stored", "Same"] : []), "Trace", "Cost", "Details"],
     colorMap: { Trace: chalk.green },
     emptyMessage: noRowsMessage(answer),
   });
+  const agreement = answer.agreement
+    ? [agreementLine({ ...answer.agreement, comparedWith: "stored results" })]
+    : [];
   const hidden = hiddenTextLines({ ...answer, judged: true });
-  for (const line of [...spendingLines(answer), ...hidden]) console.log(line);
+  for (const line of [...agreement, ...spendingLines(answer), ...hidden]) console.log(line);
 };
 
 /**
- * What carries on from the verdicts. A backtest compares with what a saved evaluation stored, and
- * takes no topics; a query of its own is saved next, when `monitor create` takes its evaluator.
+ * What carries on from the verdicts: the first trace that differs from its stored result, or the
+ * topics. A query of its own is saved next, when "monitor create" takes its evaluator.
  */
 const nextWithVerdicts = ({
   monitor,
+  answer,
   flags,
 }: {
   monitor: MonitorRow | undefined;
+  answer: MonitorTestResult;
   flags: MonitorTestFlags;
 }): string[] => {
-  const subject = subjectFlagsText(flags);
-  const { evaluatorId, evaluatorType, evaluatorVersion, days } = flags;
+  const { evaluatorId, evaluatorType, evaluatorVersion } = flags;
   if (monitor === undefined) {
     const canCreate =
       evaluatorId !== undefined && evaluatorType === undefined && evaluatorVersion === undefined;
-    return canCreate ? [`langwatch monitor create <name>${subject}`] : [];
+    return canCreate ? [`langwatch monitor create <name>${subjectFlagsText(flags)}`] : [];
   }
-  if (evaluatorType === TOPICS_TYPE) return [];
   const isOwnJudge = evaluatorId === undefined && evaluatorType === undefined;
   if (isOwnJudge && monitor.checkType === TOPICS_TYPE) {
     return [`langwatch monitor topics ${monitor.id}`];
   }
-  const period = days === undefined ? "" : ` --days ${days}`;
-  return [`langwatch monitor backtest ${monitor.id}${subject}${period} --limit-usd <usd>`];
+  const differs = answer.traces.find(({ agrees }) => agrees === false);
+  return differs ? [`langwatch trace get ${quoted(sanitizeTerminalText(differs.traceId))}`] : [];
 };
 
-/**
- * Judges the newest traces a saved online evaluation or a query picks, and stores no result. The
- * calls are paid: the spending limit is the caller's to choose, so it is never filled in here.
- */
-export const testMonitorCommand = async (
+const testOnTraces = async (
   reference: string | undefined,
   flags: MonitorTestFlags,
-): Promise<CommandResult | void> => {
+): Promise<CommandResult> => {
   refuseWithoutSubject({ reference, flags, needsQuery: true, needsJudge: true });
   const body = {
     ...readSubject(flags),
@@ -95,12 +108,13 @@ export const testMonitorCommand = async (
     reference,
     doing: "Judging the traces it picks",
     action: "test the online evaluation",
+    isPaid: true,
     run: ({ service, saved }) => service.test({ ...saved, ...body }),
   });
   const next =
     answer.traces.length === 0
       ? [nextWithoutMatches({ monitorId: monitor?.id, flags })]
-      : nextWithVerdicts({ monitor, flags });
+      : nextWithVerdicts({ monitor, answer, flags });
   return {
     data: {
       ...(monitor ? { monitor: { id: monitor.id, name: monitor.name } } : {}),
@@ -114,4 +128,20 @@ export const testMonitorCommand = async (
       console.log();
     },
   };
+};
+
+/**
+ * Judges the newest traces a saved online evaluation or a query picks, beside the results a saved
+ * one stored, or a dataset's rows beside their expected answers. Stores no result. The calls are
+ * paid: the spending limit is the caller's to choose, so it is never filled in here.
+ */
+export const testMonitorCommand = async (
+  reference: string | undefined,
+  flags: MonitorTestFlags,
+): Promise<CommandResult | void> => {
+  refuseMixedFlags(flags);
+  const { dataset } = flags;
+  return dataset === undefined
+    ? testOnTraces(reference, flags)
+    : testOnDataset(reference, { ...flags, dataset });
 };
