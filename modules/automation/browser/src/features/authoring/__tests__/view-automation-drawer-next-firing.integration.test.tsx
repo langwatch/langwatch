@@ -88,7 +88,12 @@ describe("ViewAutomationDrawer next firing", () => {
           filterQuery: null,
           active: false,
         };
-        viewDrawerState.nextFiring = { kind: "paused", subject: "schedule", pausedReason: null };
+        viewDrawerState.nextFiring = {
+          kind: "paused",
+          subject: "schedule",
+          pausedReason: null,
+          pausedAt: null,
+        };
         renderDrawer();
 
         expect(screen.getByText("Nothing, while this report is paused")).toBeDefined();
@@ -102,7 +107,12 @@ describe("ViewAutomationDrawer next firing", () => {
     describe("when the drawer renders", () => {
       it("does not claim it is still being checked", () => {
         viewDrawerState.trigger = { ...GRAPH_ALERT_ROW, active: false };
-        viewDrawerState.nextFiring = { kind: "paused", subject: "alert", pausedReason: null };
+        viewDrawerState.nextFiring = {
+          kind: "paused",
+          subject: "alert",
+          pausedReason: null,
+          pausedAt: null,
+        };
         renderDrawer();
 
         expect(screen.getByText("Nothing, while this automation is paused")).toBeDefined();
@@ -119,11 +129,45 @@ describe("ViewAutomationDrawer next firing", () => {
           kind: "paused",
           subject: "automation",
           pausedReason: "runaway_volume",
+          pausedAt: null,
         };
         renderDrawer();
 
         expect(screen.getByText("Nothing, while this automation is paused")).toBeDefined();
         expect(screen.getByText(/matched almost every trace in the project/)).toBeDefined();
+      });
+    });
+  });
+
+  describe("given an automation the privacy settings paused", () => {
+    describe("when the drawer renders", () => {
+      /** @scenario "The drawer says from when a paused automation stopped" */
+      it("says since when, why and how to switch it back on", () => {
+        const pausedAt = "2026-12-24T09:00:00.000Z";
+        viewDrawerState.trigger = {
+          ...TRACE_AUTOMATION_ROW,
+          active: false,
+          pausedReason: "query_refused:output",
+        };
+        viewDrawerState.nextFiring = {
+          kind: "paused",
+          subject: "automation",
+          pausedReason: "query_refused:output",
+          pausedAt,
+        };
+        renderDrawer();
+
+        const at = new Intl.DateTimeFormat(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }).format(new Date(pausedAt));
+        expect(screen.getByText("Nothing: it stopped on")).toBeDefined();
+        expect(screen.getByText(at)).toBeDefined();
+        expect(
+          screen.getByText(
+            "Paused: this query reads trace output, which your privacy settings hide from automations. Change the query or the privacy rule, then switch it back on. Traces from then on were not acted on.",
+          ),
+        ).toBeDefined();
       });
     });
   });
@@ -136,6 +180,7 @@ describe("ViewAutomationDrawer next firing", () => {
         kind: "paused",
         subject: "automation",
         pausedReason: "owner_must_save",
+        pausedAt: null,
       };
       renderDrawer();
 

@@ -1,5 +1,9 @@
 /** @see modules/experiment/specs/experiment-dataset-evaluation.feature */
-import type { EvaluationApi, EvaluationMonitorSummary } from "@langwatch/evaluation-contract";
+import {
+  type EvaluationApi,
+  type EvaluationMonitorSummary,
+  EvaluatorExecutionError,
+} from "@langwatch/evaluation-contract";
 import type { Experiment } from "@langwatch/experiment-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -163,6 +167,20 @@ describe("given an evaluator that gives no score or verdict", () => {
     });
   });
 
+  /** @scenario "A comparison over the API that failed halfway still records what it paid" */
+  it("records what a failed evaluation had already paid", async () => {
+    const error = new EvaluatorExecutionError("The judge model could not be reached");
+    error.spentUsd = 0.002;
+    const { service, calls } = datasetEvaluation({ runEvaluator: () => Promise.reject(error) });
+
+    await service.evaluate(INPUT);
+
+    expect(Object.fromEntries(calls)).toMatchObject({
+      recordEvaluationCost: { amount: 0.002, currency: "USD" },
+      recordDatasetEvaluationRow: { status: "error", cost: 0.002 },
+    });
+  });
+
   /** @scenario "A dataset evaluation with no score or verdict stores both as empty" */
   it("stores an errored evaluation with no score and no verdict", async () => {
     const { service, calls } = datasetEvaluation({
@@ -177,6 +195,56 @@ describe("given an evaluator that gives no score or verdict", () => {
       status: "error",
       score: null,
       passed: null,
+    });
+  });
+});
+
+describe("given a monitor whose saved judge was moved from an older check", () => {
+  const monitorOf = (checkType: string) =>
+    ({
+      id: "monitor-1",
+      checkType,
+      parameters: {},
+      evaluatorId: "evaluator-1",
+      evaluatorVersion: 2,
+    }) as EvaluationMonitorSummary;
+
+  /** @scenario "Every run of a saved moved check keeps its required fields" */
+  it("names the judge and its version to the run, and no other evaluator", async () => {
+    const runOf = async (checkType: string) => {
+      const { service, calls } = datasetEvaluation({
+        findMonitorBySlug: async () => monitorOf(checkType),
+      });
+      await service.evaluate({ ...INPUT, data: { output: "a", expected_output: "b" } });
+      return Object.fromEntries(calls)["runEvaluator"];
+    };
+
+    expect(await runOf("langevals/llm_boolean")).toMatchObject({
+      evaluatorId: "evaluator-1",
+      evaluatorVersion: 2,
+    });
+    expect(await runOf("langevals/exact_match")).not.toHaveProperty("evaluatorId");
+  });
+});
+
+describe("given an entry with a field only the judge's prompt names", () => {
+  /** @scenario "A dataset evaluation fills the judge's prompt as the evaluate API does" */
+  it("hands the run that field beside the canonical ones", async () => {
+    const { service, calls } = datasetEvaluation();
+
+    await service.evaluate({
+      ...INPUT,
+      evaluation: "langevals/llm_boolean",
+      data: { ...INPUT.data, policy: "Refunds take 5 days" },
+    });
+
+    expect(Object.fromEntries(calls).runEvaluator).toMatchObject({
+      evaluatorType: "langevals/llm_boolean",
+      data: {
+        type: "default",
+        data: { input: "hi", output: "hello" },
+        placeholders: { policy: "Refunds take 5 days" },
+      },
     });
   });
 });

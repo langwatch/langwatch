@@ -129,6 +129,10 @@ class HostServiceProjectHomeHost extends ProjectHomeHost {
     this.navigateOf(to, options);
   }
 
+  override isDashboardsEnabled(): boolean | undefined {
+    return this.featureFlagOf(FrontendFlags.release_dashboards);
+  }
+
   override returnTo(): string | undefined {
     return this.returnTo_;
   }
@@ -161,6 +165,7 @@ export default function ProjectHomeHostMount({ children }: { children?: ReactNod
   const projectName = scopeProject?.name;
   const projectSlug = scopeProject?.slug;
   const projectKind = scopeProject?.kind;
+  const isPersonal = scopeTeam?.isPersonal;
   const organizationId = scopeOrg?.id;
   const organizationName = scopeOrg?.name;
   const actorId = actor?.id;
@@ -189,6 +194,7 @@ export default function ProjectHomeHostMount({ children }: { children?: ReactNod
                 slug: projectSlug ?? "",
                 firstMessage,
                 ...(projectKind !== void 0 ? { kind: projectKind } : {}),
+                ...(isPersonal !== void 0 ? { isPersonal } : {}),
               }
             : void 0,
         organization:
@@ -221,6 +227,7 @@ export default function ProjectHomeHostMount({ children }: { children?: ReactNod
       projectName,
       projectSlug,
       projectKind,
+      isPersonal,
       firstMessage,
       organizationId,
       organizationName,

@@ -1,6 +1,11 @@
-import { PRIVACY_PII_INCOMPLETE_MARKER_ATTR } from "@langwatch/data-privacy-contract";
+import {
+  PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
+  type ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { OtlpKeyValue, OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
+import { redactAttributeInTurns } from "@langwatch/redaction/pii";
 
+import { nestedValueOf, redactNestedValueNative } from "./otlp-span-nested-values.rules.ts";
 import type { ScopedText } from "./pii-model-scope.rules.ts";
 import { maskNationalIdsInText } from "./pii-national-id-findings.rules.ts";
 import { type BudgetedText, storedTextOf } from "./pii-redaction-budget.rules.ts";
@@ -22,9 +27,42 @@ export function maskSpanNationalIds(span: OtlpSpan, resource: OtlpResource | nul
     if (typeof value === "string" && value.length > 0) {
       attr.value.stringValue = maskNationalIdsInText(value);
     }
+    for (const nested of nestedValueOf(attr).texts) {
+      nested.write(maskNationalIdsInText(nested.text));
+    }
   }
   if (typeof span.status?.message === "string" && span.status.message.length > 0) {
     span.status.message = maskNationalIdsInText(span.status.message);
+  }
+}
+
+/** The in-process secrets and essential-PII pass over one attribute set, in place. */
+export async function redactKeyValuesNative({
+  attributes,
+  policy,
+  compiled,
+}: {
+  attributes: readonly OtlpKeyValue[];
+  policy: ResolvedDataPrivacy;
+  compiled: {
+    secrets: readonly RegExp[] | undefined;
+    piiExceptions: readonly RegExp[] | undefined;
+  };
+}): Promise<void> {
+  for (const attr of attributes) {
+    if (attr.value.arrayValue || attr.value.kvlistValue) {
+      await redactNestedValueNative({ attribute: attr, policy, compiled });
+    }
+    const value = attr.value.stringValue;
+    if (typeof value !== "string" || value.length === 0) continue;
+    const { text } = await redactAttributeInTurns({
+      key: attr.key,
+      value,
+      policy,
+      compiledSecretPatterns: compiled.secrets,
+      compiledPiiExceptions: compiled.piiExceptions,
+    });
+    if (text !== value) attr.value.stringValue = text;
   }
 }
 
@@ -33,7 +71,10 @@ export function maskSpanNationalIds(span: OtlpSpan, resource: OtlpResource | nul
  * can surface it. Names/locations may remain in the content.
  */
 export function markPiiAnalysisIncomplete(span: OtlpSpan): void {
-  if (span.attributes.some((a) => a.key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR)) return;
+  const isMarker = ({ key }: { key: string }) => key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR;
+  // The read path reads a string only, so a sender's own value of another type is replaced.
+  if (span.attributes.some((a) => isMarker(a) && a.value.stringValue)) return;
+  span.attributes = span.attributes.filter((a) => !isMarker(a));
   span.attributes.push({
     key: PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
     value: { stringValue: "strict" },

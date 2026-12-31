@@ -6,6 +6,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import type { EvaluatorModelEnvService } from "../../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import {
@@ -13,9 +14,8 @@ import {
   type EvaluationExecutionDeps,
 } from "../evaluation-execution.service.ts";
 
-// A real, non-native builtin evaluator with no required fields, so the fixed
-// trace's default input/output pass straight through.
-const BUILTIN_EVALUATOR = "openai/moderation";
+// An LLM judge has no required fields, so the fixed trace's input and output are enough.
+const BUILTIN_EVALUATOR = "langevals/llm_boolean";
 
 function buildTrace(overrides: Partial<Trace> = {}): Trace {
   return {
@@ -58,6 +58,7 @@ function buildService(
   const langevalsClient = { evaluate };
 
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     traces,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -80,7 +81,11 @@ function buildService(
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -88,8 +93,9 @@ function buildService(
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
+    comparisons: createApiFixture(),
     privacy: createApiFixture<DataPrivacyApi>(),
+    media: judgeFiles(),
   };
 
   return { service: EvaluationExecutionService.create(deps), resolveForEvaluator, evaluate };

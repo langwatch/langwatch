@@ -7,7 +7,7 @@
  */
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,13 +21,25 @@ const DAY_ONE = Date.UTC(2026, 11, 7, 23, 0);
 const { state, calls } = vi.hoisted(() => ({
   state: {
     monitor: null as Record<string, unknown> | null,
+    terms: { kind: "charged", pausedUntil: null } as {
+      kind: string;
+      monthlyMaximumNanoUsd?: number;
+      usedNanoUsd?: number;
+      pausedUntil: number | null;
+    },
     monitorError: null as unknown,
+    weekLastRunAt: null as number | null,
     results: null as Record<string, unknown> | null,
+    /** What the last year answers; null answers it as any other window. */
+    yearResults: null as Record<string, unknown> | null,
     resultsError: null as unknown,
     experiments: [] as { id: string; slug: string; workbenchState: unknown }[],
     experimentsPending: false,
     experimentsError: null as unknown,
     toggleError: null as unknown,
+    /** Why the PII model cannot run here; null when it can. */
+    piiUnavailable: null as Record<string, unknown> | null,
+    piiRead: "ready" as "ready" | "loading" | "error",
     latest: null as { results: Record<string, unknown>[] } | null,
     latestError: null as unknown,
     /** The organization's plan as `plan.getActivePlan` answers it; null while unread. */
@@ -36,8 +48,10 @@ const { state, calls } = vi.hoisted(() => ({
   },
   calls: {
     latestRefetch: vi.fn(),
+    piiRefetch: vi.fn(),
     resultsQuery: vi.fn(),
     toggle: vi.fn(),
+    accept: vi.fn(),
     written: vi.fn(),
     monitorRefetch: vi.fn(),
     resultsRefetch: vi.fn(),
@@ -46,12 +60,27 @@ const { state, calls } = vi.hoisted(() => ({
 }));
 
 type Query = { useQuery: (input: unknown, options: { enabled: boolean }) => unknown };
-type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
+type Written = {
+  setData: (input: unknown, update: (held: unknown) => unknown) => void;
+  invalidate: () => void;
+};
 /** The slice of the monitor client the details page calls, and nothing more. */
 type DetailsClient = {
-  useUtils: () => { monitors: { getAllForProject: Written; getById: Written } };
+  useUtils: () => {
+    monitors: {
+      getAllForProject: Written;
+      getById: Written;
+      getPiiCheckTerms: { invalidate: () => void; setData: () => void };
+    };
+    evaluations: {
+      getOnlineEvaluationBackfill: { invalidate: () => void };
+      availableEvaluators: { invalidate: () => void };
+    };
+  };
   monitors: {
     getById: { useQuery: () => unknown };
+    getPiiCheckTerms: Query;
+    acceptPiiChecksPrice: { useMutation: () => unknown };
     toggle: {
       useMutation: (options: {
         onSuccess: (result: unknown, input: unknown) => void;
@@ -61,17 +90,25 @@ type DetailsClient = {
   };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
+  currency: { billedCurrency: Query; detectCurrency: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationTopics: Query;
     listOnlineEvaluationLatestResults: Query;
+    availableEvaluators: Query;
   };
 };
 
 /** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
 const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
+  invalidate: () => {},
   setData: (input, update) => calls.written(name, input, update(held)),
 });
+
+vi.mock("../../../behavior/use-online-evaluation-backfill.ts", () => ({
+  useOnlineEvaluationBackfill: () => ({ state: { data: undefined }, start: {}, stop: {} }),
+}));
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: createApiFixture<DetailsClient>(
@@ -86,6 +123,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
             ],
           }),
           getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
+          getPiiCheckTerms: { invalidate: () => {}, setData: () => {} },
+        },
+        evaluations: {
+          getOnlineEvaluationBackfill: { invalidate: () => {} },
+          availableEvaluators: { invalidate: () => {} },
         },
       }),
       monitors: createApiFixture<DetailsClient["monitors"]>(
@@ -97,6 +139,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
               isError: !!state.monitorError,
               refetch: calls.monitorRefetch,
             }),
+          },
+          getPiiCheckTerms: {
+            useQuery: (_input, options) => ({
+              data: options.enabled ? state.terms : undefined,
+              isError: false,
+            }),
+          },
+          acceptPiiChecksPrice: {
+            useMutation: () => ({ isPending: false, mutateAsync: async () => calls.accept() }),
           },
           toggle: {
             useMutation: (options) => ({
@@ -115,12 +166,26 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           getActivePlan: {
             useQuery: (_input, options) => ({
               data:
-                options.enabled && state.planFree !== null ? { free: state.planFree } : undefined,
+                options.enabled && state.planFree !== null
+                  ? {
+                      free: state.planFree,
+                      type: state.planFree ? "FREE" : "GROWTH_SEAT_USD_MONTHLY",
+                    }
+                  : undefined,
               isError: options.enabled && state.planFailed,
             }),
           },
         },
         "monitorApi.plan",
+      ),
+      currency: createApiFixture<DetailsClient["currency"]>(
+        {
+          billedCurrency: { useQuery: () => ({ data: undefined, isError: false }) },
+          detectCurrency: {
+            useQuery: () => ({ data: { currency: "USD" }, isError: false, refetch: () => {} }),
+          },
+        },
+        "monitorApi.currency",
       ),
       experiments: createApiFixture<DetailsClient["experiments"]>(
         {
@@ -140,8 +205,25 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       ),
       evaluations: createApiFixture<DetailsClient["evaluations"]>(
         {
+          listOnlineEvaluationSummaries: {
+            useQuery: () => ({
+              data: {
+                evaluations: [{ monitorId: "mon_judge", lastRunAt: state.weekLastRunAt }],
+              },
+            }),
+          },
           listOnlineEvaluationTopics: {
             useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
+          },
+          availableEvaluators: {
+            useQuery: () => ({
+              data:
+                state.piiRead === "ready"
+                  ? { "presidio/pii_detection": { unavailable: state.piiUnavailable ?? undefined } }
+                  : undefined,
+              isError: state.piiRead === "error",
+              refetch: calls.piiRefetch,
+            }),
           },
           listOnlineEvaluationLatestResults: {
             useQuery: (_input, options) => ({
@@ -154,8 +236,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           getOnlineEvaluationResults: {
             useQuery: (input, options) => {
               if (options.enabled) calls.resultsQuery(input);
+              const { start, end } = input as { start: number; end: number };
+              const isYear = end - start === 365 * 24 * 60 * 60 * 1000;
+              const results = (isYear ? state.yearResults : null) ?? state.results;
               return {
-                data: options.enabled && !state.resultsError ? state.results : undefined,
+                data: options.enabled && !state.resultsError ? results : undefined,
                 error: options.enabled ? state.resultsError : null,
                 isError: options.enabled && !!state.resultsError,
                 isLoading: false,
@@ -268,6 +353,8 @@ afterAll(() => vi.restoreAllMocks());
 beforeEach(() => {
   state.monitor = monitor();
   state.monitorError = null;
+  state.weekLastRunAt = Date.now();
+  state.yearResults = null;
   state.results = versionedResults();
   state.resultsError = null;
   state.experiments = [];
@@ -310,6 +397,20 @@ describe("given an online evaluation with results", () => {
       ).toBeInTheDocument();
     });
 
+    /** @scenario "A long name on the details page is cut beside the engine and level" */
+    it("keeps the link back, the name, the engine and the level on one line that shrinks", () => {
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+      const heading = screen.getByRole("heading", { level: 1, name: "Refund within policy" });
+      expect(getComputedStyle(heading).textOverflow).toBe("ellipsis");
+      expect(getComputedStyle(heading).overflow).toBe("hidden");
+      const line = heading.parentElement as HTMLElement;
+      expect(getComputedStyle(line).minWidth).toMatch(/^0/);
+      expect(line).toContainElement(screen.getByRole("link", { name: /Online evaluations/ }));
+      expect(line).toContainElement(screen.getByTestId("monitor-details-facts"));
+      expect(line).not.toContainElement(screen.getByTestId("monitor-details-status"));
+    });
+
     /** @scenario The details page has one header row with the name, engine, level, status and Edit */
     it("puts everything about the evaluation in one header row, its name once", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
@@ -334,21 +435,78 @@ describe("given an online evaluation with results", () => {
       expect(screen.queryByRole("navigation", { name: "Online evaluation pages" })).toBeNull();
     });
 
+    describe("when its traces stopped coming", () => {
+      const openOn = (day: string, options: Parameters<typeof host>[0] = {}) => {
+        vi.useFakeTimers({ toFake: ["Date"], now: new Date(day) });
+        return renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host(options));
+      };
+      afterEach(() => vi.useRealTimers());
+
+      /** @scenario An evaluation whose traces stopped coming says since when */
+      it("says since when it judged nothing, and nothing while it still runs", () => {
+        state.weekLastRunAt = Date.parse("2026-12-14T10:00:00Z");
+        const { unmount } = openOn("2026-12-14T12:00:00Z");
+        expect(screen.queryByTestId("results-quiet")).toBeNull();
+        unmount();
+
+        openOn("2026-12-18T10:00:00Z");
+        expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 14 Dec");
+      });
+
+      /** @scenario An evaluation whose traces stopped coming says since when */
+      it("says the same in every window when it last ran before this week", async () => {
+        state.weekLastRunAt = null;
+        state.yearResults = versionedResults();
+        state.results = { ...versionedResults(), totals: totals({ skipped: 4 }), versions: [] };
+        openOn("2026-12-30T10:00:00Z");
+        expect(screen.getByTestId("results-empty")).toBeInTheDocument();
+        for (const window of ["24 hours", "30 days", "7 days"]) {
+          await userEvent.click(screen.getByText(window));
+          expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 14 Dec");
+        }
+      });
+
+      /** @scenario An evaluation whose traces stopped coming says since when */
+      it("goes by its last run over an older window from a link, not by the window's", () => {
+        state.weekLastRunAt = Date.parse("2026-12-26T10:00:00Z");
+        const query = { startDate: "2026-12-07T23:00:00Z", endDate: "2026-12-14T23:00:00Z" };
+        openOn("2026-12-30T10:00:00Z", { query });
+        expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 26 Dec");
+      });
+
+      /** @scenario An evaluation whose traces stopped coming says since when */
+      it("names no day when it never ran in the last year", () => {
+        state.weekLastRunAt = null;
+        state.yearResults = { ...versionedResults(), versions: [] };
+        openOn("2026-12-30T10:00:00Z");
+        expect(screen.queryByTestId("results-quiet")).toBeNull();
+      });
+    });
+
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */
-    it("shows pass rate, runs and cost, marks v8 on the chart and gives each version a row", () => {
+    it("shows pass rate, runs and cost, marks v8 on the chart and gives each version its result and cost", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
+      expect(screen.getByText("By evaluator version")).toBeInTheDocument();
+      const versions = screen.getByTestId("results-version-v7").closest("table")!;
+      const headers = within(versions).getAllByRole("columnheader");
+      expect(headers.map(({ textContent }) => textContent)).toEqual([
+        "Evaluator version",
+        "Ran",
+        "Result",
+        "Cost",
+      ]);
       expect(screen.getByTestId("results-headline")).toHaveTextContent("Pass rate85%");
       expect(screen.getByTestId("results-runs")).toHaveTextContent("140");
       expect(screen.getByTestId("results-cost")).toHaveTextContent("$2.80");
       const marker = within(screen.getByTestId("results-chart")).getByTestId("daily-bar-marker");
       expect(marker).toHaveTextContent("v8");
       expect(within(marker.parentElement!).getByTestId("daily-bar")).toHaveAttribute(
-        "title",
+        "aria-label",
         expect.stringMatching(/^Fri 11 Dec: /),
       );
       const v7 = screen.getByTestId("results-version-v7");
-      expect(v7).toHaveTextContent("60");
+      expect(within(v7).getAllByRole("cell")).toHaveLength(4);
       expect(v7).toHaveTextContent("95% pass, 3 of 60 failed");
       expect(v7).toHaveTextContent("$1.20");
       const v8 = screen.getByTestId("results-version-v8");
@@ -446,8 +604,8 @@ describe("given an evaluation that scored from 0 to 1", () => {
 
     const bars = within(screen.getByTestId("results-score-spread")).getAllByTestId("daily-bar");
     expect(bars).toHaveLength(10);
-    expect(bars[0]).toHaveAttribute("title", "0 to 0.10: 1 scores");
-    expect(bars[9]).toHaveAttribute("title", "0.90 to 1: 10 scores");
+    expect(bars[0]).toHaveAttribute("aria-label", "0 to 0.10: 1 scores");
+    expect(bars[9]).toHaveAttribute("aria-label", "0.90 to 1: 10 scores");
   });
 });
 
@@ -559,6 +717,9 @@ describe("given an evaluation that did not run in the window", () => {
     expect(headline).toHaveTextContent("Matched");
     expect(headline).toHaveTextContent("17");
     expect(headline).toHaveTextContent("of 850 traces, 2%");
+    expect(screen.getByTestId("results-pass-rate")).toHaveTextContent(
+      "Pass rate98%17 of 850 failed",
+    );
     expect(screen.getByTestId("results-cost")).toHaveTextContent("$0.00");
   });
 
@@ -667,7 +828,7 @@ describe("given a version whose first day only errored", () => {
     const marker = within(screen.getByTestId("results-chart")).getByTestId("daily-bar-marker");
     expect(marker).toHaveTextContent("v8");
     expect(within(marker.parentElement!).getByTestId("daily-bar")).toHaveAttribute(
-      "title",
+      "aria-label",
       expect.stringMatching(/^Sat 12 Dec: /),
     );
   });
@@ -695,6 +856,187 @@ describe("given the viewer pauses the evaluation on its details page", () => {
       { projectId: "proj-1", id: "mon_judge" },
       { id: "mon_judge", enabled: false },
     );
+  });
+});
+
+describe("given PII detection that is switched off", () => {
+  beforeEach(() => {
+    state.monitor = monitor({
+      enabled: false,
+      checkType: "presidio/pii_detection",
+      evaluator: null,
+    });
+    state.piiUnavailable = null;
+    state.piiRead = "ready";
+    state.terms = { kind: "charged", pausedUntil: null };
+    calls.accept.mockReset();
+  });
+
+  const switchOn = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    await user.click(screen.getByRole("checkbox", { name: "Resume Refund within policy" }));
+    return screen.findByTestId("pii-price-dialog");
+  };
+
+  /** @scenario "Switching PII detection on shows its price first" */
+  it("shows the price, and switches it on only once confirmed", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+    expect(calls.toggle).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Switch on" }));
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: true,
+    });
+  });
+
+  /** @scenario "A PII guardrail that is off says what that means" */
+  it("says a guardrail that is off lets everything through, on the page and not in the dialog", async () => {
+    const line = "Off. This guardrail checks nothing and lets everything through.";
+    state.monitor = { ...state.monitor, executionMode: "AS_GUARDRAIL" };
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(screen.getByTestId("pii-guardrail-off")).toHaveTextContent(line);
+    expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
+  });
+
+  /** @scenario "A PII guardrail that is off says what that means" */
+  it("does not say it of an evaluation that is off", async () => {
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(screen.queryByTestId("pii-guardrail-off")).not.toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
+  });
+
+  /** @scenario "PII detection that is on with no accepted price offers the price again" */
+  it("offers the price of one that is on, and an admin's yes accepts it", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = { ...state.monitor, enabled: true };
+    state.terms = {
+      kind: "not_accepted",
+      monthlyMaximumNanoUsd: 100_000_000_000,
+      pausedUntil: null,
+    };
+    const grants = new Set(["evaluations:view", "evaluations:manage", "organization:manage"]);
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ grants }));
+
+    await user.click(screen.getByTestId("pii-confirm-price"));
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
+
+    await waitFor(() => expect(calls.accept).toHaveBeenCalledOnce());
+    expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "PII checks paused at the monthly maximum say until when" */
+  it.each([
+    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    {
+      mode: "AS_GUARDRAIL",
+      says: "Until then this guardrail checks nothing and lets everything through.",
+    },
+  ])("says when a $mode check starts again and what happens until then", ({ mode, says }) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: mode };
+    state.terms = {
+      kind: "charged",
+      monthlyMaximumNanoUsd: 100_000_000_000,
+      usedNanoUsd: 100_400_000_000,
+      pausedUntil: Date.UTC(2027, 0, 1, 12),
+    };
+    state.planFree = false;
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({
+        scope: { organizationId: "org-1" },
+        grants: new Set(["evaluations:view", "cost:view", "organization:view"]),
+      }),
+    );
+
+    expect(screen.getByTestId("pii-maximum-reached")).toHaveTextContent(
+      `Your organization used $100.40 of its $100 monthly maximum for PII checks. They start again on 1 January. ${says}`,
+    );
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it.each([
+    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    {
+      mode: "AS_GUARDRAIL",
+      says: "Until then this guardrail checks nothing and lets everything through.",
+    },
+  ])("says the server has no PII model, and what a $mode check does until then", (given) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: given.mode };
+    state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(
+      `The model is not set up. Set its address. ${given.says}`,
+    );
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it("says the organization needs a paid plan and to upgrade, with no price to confirm", () => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE" };
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(
+      "PII detection needs a paid plan. Upgrade your plan to use it. Traces until then are not checked.",
+    );
+    expect(screen.queryByTestId("pii-confirm-price")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it("does not say it of one that is off", () => {
+    state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.queryByTestId("pii-cannot-run")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "The dialog waits until the server says whether PII detection can run" */
+  it("keeps the button busy while the plan is read, so a click switches nothing on", async () => {
+    state.piiRead = "loading";
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    await user.click(within(dialog).getByTestId("pii-switch-on"));
+
+    expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog waits until the server says whether PII detection can run" */
+  it("says the read failed and offers to try again, with no button to switch it on", async () => {
+    state.piiRead = "error";
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    expect(dialog).toHaveTextContent("Couldn't check PII detection");
+    expect(within(dialog).queryByTestId("pii-switch-on")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(calls.piiRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "The dialog says why PII detection cannot be switched on" */
+  it("says it needs a paid plan, with no button to switch it on", async () => {
+    state.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(dialog).toHaveTextContent("PII detection needs a paid plan.");
+    expect(dialog).not.toHaveTextContent("Upgrade your plan");
+    expect(within(dialog).queryByRole("button", { name: "Switch on" })).not.toBeInTheDocument();
   });
 });
 
@@ -750,8 +1092,8 @@ describe("given an evaluation not published from an experiment", () => {
     expect(screen.getByRole("checkbox", { name: "Pause Refund within policy" })).toBeDisabled();
   });
 
-  /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
-  it("opens a conversation-level evaluation set up before queries in the drawer", async () => {
+  /** @scenario Edit on the details page opens an evaluation set up before the editor there too */
+  it("opens one set up before queries in the editor, not the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitor = monitor({ ...editable, level: "thread", query: null });
     const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
@@ -759,10 +1101,8 @@ describe("given an evaluation not published from an experiment", () => {
 
     await user.click(screen.getByTestId("monitor-details-edit"));
 
-    expect(fake.overlays).toEqual([
-      { drawer: "onlineEvaluation", params: { monitorId: "mon_judge" } },
-    ]);
-    expect(fake.navigations).toEqual([]);
+    expect(fake.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
+    expect(fake.overlays).toEqual([]);
   });
 });
 
@@ -950,6 +1290,31 @@ describe("given an online evaluation that paused itself", () => {
     const notice = screen.getByTestId("monitor-auto-paused-notice");
     expect(notice).toHaveTextContent("This online evaluation paused itself");
     expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
+  });
+
+  /** @scenario "The online evaluation page says the privacy settings stopped it, and since when" */
+  it("says what the privacy settings hide, since when, and turns it back on", async () => {
+    state.monitor = monitor({
+      enabled: false,
+      autoPausedAt: new Date(DAY_ONE),
+      autoPausedCause: "monitor_query_refused",
+      autoPausedReason:
+        "This online evaluation reads trace output, which your privacy settings hide from online evaluations.",
+    });
+    const user = userEvent.setup();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const notice = screen.getByTestId("monitor-auto-paused-notice");
+    expect(notice).toHaveTextContent("Paused: your privacy settings hide what it reads");
+    expect(notice).toHaveTextContent(
+      /reads trace output, .* Traces from around \d+ \w+, \d\d:\d\d on were not judged\./,
+    );
+    expect(notice).toHaveTextContent("Change what it reads or the privacy rule");
+    await user.click(within(notice).getByRole("button", { name: "Turn back on" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "mon_judge", enabled: true }),
+    );
   });
 
   it("shows no notice for an evaluation turned off by hand", () => {

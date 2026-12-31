@@ -39,8 +39,11 @@ type Plan struct {
 	Shard       Shard
 	Concurrency int
 	WeightOf    func(*Unit) float64
-	Groups      [][]*Unit
-	Walls       []float64
+	// Units are what the split places, and FirstShardSeconds what shard 1 starts with.
+	Units             []*Unit
+	FirstShardSeconds float64
+	Groups            [][]*Unit
+	Walls             []float64
 }
 
 // Inputs are what Prepare reads besides the files under Root.
@@ -92,8 +95,9 @@ func balance(in Inputs, plan *Plan, splits []Split) (*Plan, error) {
 		return nil, refuse("::error::" + err.Error())
 	}
 	plan.Concurrency = concurrency
-	units := UnitsFor(plan.Reached, splits, plan.Excluded)
-	plan.Groups, plan.Walls = BalanceByWallTime(units, plan.WeightOf, Sharding{Concurrency: concurrency, Total: plan.Shard.Total, FirstShardSeconds: firstShardSeconds})
+	plan.FirstShardSeconds = firstShardSeconds
+	plan.Units = UnitsFor(plan.Reached, splits, plan.Excluded)
+	plan.Groups, plan.Walls = BalanceByWallTime(plan.Units, plan.WeightOf, Sharding{Concurrency: concurrency, Total: plan.Shard.Total, FirstShardSeconds: firstShardSeconds})
 	return plan, nil
 }
 
@@ -137,7 +141,7 @@ func discoverWorkspace(in Inputs) ([]Package, map[string]string, error) {
 		return nil, nil, err
 	}
 	lines = append(lines, unrunLines(unrun)...)
-	lines = append(lines, UnrunElsewhere(entries, in.Root)...)
+	lines = append(lines, UnrunElsewhere(entries, discovered, in.Root)...)
 	excluded := Exclude(discovered, entries)
 	lines = append(lines, Unjudged(discovered, excluded, func(pkg *Package, script string) string { return ManifestScript(in.Root, pkg, script) })...)
 	if len(lines) > 0 {

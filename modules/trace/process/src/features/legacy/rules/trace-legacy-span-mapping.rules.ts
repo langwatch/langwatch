@@ -14,6 +14,7 @@ import {
   spanTypesSchema,
 } from "@langwatch/trace-contract";
 
+import { keepToolMark, mayHoldUnmarkedResult } from "../../../rules/trace-tool-step.rules.ts";
 import { computeSpanCost } from "../../span/rules/trace-span-cost-matching.rules.ts";
 import {
   extractContexts,
@@ -156,11 +157,13 @@ export function mapNormalizedSpanToSpan(normalizedSpan: NormalizedSpan): Span {
   const input = extractInput(normalizedSpan.spanAttributes);
   const output = extractOutput(normalizedSpan.spanAttributes);
 
+  const type = readableSpanType(normalizedSpan.spanAttributes["langwatch.span.type"]);
+
   const baseSpan: BaseSpan = {
     span_id: normalizedSpan.spanId,
     parent_id: normalizedSpan.parentSpanId,
     trace_id: normalizedSpan.traceId,
-    type: readableSpanType(normalizedSpan.spanAttributes["langwatch.span.type"]),
+    type,
     name: normalizedSpan.name,
     input: input === null ? null : toReadableSpanIo(input),
     output: output === null ? null : toReadableSpanIo(output),
@@ -172,7 +175,14 @@ export function mapNormalizedSpanToSpan(normalizedSpan: NormalizedSpan): Span {
     }),
     timestamps,
     metrics: extractMetrics(normalizedSpan.spanAttributes),
-    params: unflattenDotNotation(normalizedSpan.spanAttributes),
+    params: keepToolMark({
+      from: normalizedSpan.spanAttributes,
+      to: unflattenDotNotation(normalizedSpan.spanAttributes),
+      isToolStep: mayHoldUnmarkedResult({
+        scopeName: normalizedSpan.instrumentationScope.name,
+        type,
+      }),
+    }),
   };
 
   // Add LLM-specific fields

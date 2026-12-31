@@ -64,6 +64,18 @@ func (env ShapeEnv) parse(text string) {
 	}
 }
 
+// EvaluatorListFile is the product's own list of evaluator types; each type needs a case in evaluators.json.
+const EvaluatorListFile = "modules/evaluator/contract/src/evaluators.catalogue.ts"
+
+// RetiredEvaluatorListFile holds the types no longer listed that a saved evaluator can still name; each needs a case too.
+const RetiredEvaluatorListFile = "modules/evaluator/contract/src/evaluators.ts"
+
+// RetiredRowsFiles hold the other retired types, one named row each and a table of types to rows at the end.
+var RetiredRowsFiles = []string{
+	"modules/evaluator/contract/src/retired-evaluators.ragas.ts",
+	"modules/evaluator/contract/src/retired-evaluators.langevals.ts",
+}
+
 // StepDeclarationGlobs are the repo paths that declare migration steps, the ones coverage.json
 // must cover. ciguard's upgradelab-trigger guard holds go-ci's filters to this same list.
 var StepDeclarationGlobs = []string{

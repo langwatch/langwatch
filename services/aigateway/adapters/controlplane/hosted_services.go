@@ -22,9 +22,10 @@ const (
 	// hostedServiceMaxResponseBytes bounds what one answer may carry back. A
 	// judgement is a few hundred bytes per question.
 	hostedServiceMaxResponseBytes = 4 << 20
-	// hostedModelsTimeout bounds a LangWatch models call, above the door's
-	// own 75 s limit, so the door answers (and names any charge) first.
-	hostedModelsTimeout = 90 * time.Second
+	// hostedJudgementTimeout bounds a call that waits on a judgement: a LangWatch
+	// models call or a Connect classification. It is above the models door's own
+	// 75 s limit, so the door answers (and names any charge) first.
+	hostedJudgementTimeout = 90 * time.Second
 )
 
 // hostedServiceEnvelope is what the control plane receives: who the gateway
@@ -97,13 +98,13 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 	}, nil
 }
 
-// postHosted posts a hosted call. A models call skips the pooled client's
-// 10 s limit, which a long text or a routed judgement can pass.
+// postHosted posts a hosted call. A call that waits on a judgement skips the
+// pooled client's 10 s limit, which a long text or a fallback can pass.
 func (c *Client) postHosted(ctx context.Context, op domain.HostedServiceOperation, sent signedRequest) (*http.Response, error) {
-	if !op.LangWatchModels() {
+	if !op.LangWatchModels() && op != domain.HostedInstantEvalsClassify {
 		return c.signedPostVia(ctx, c.client, sent)
 	}
-	ctx, cancel := context.WithTimeout(ctx, hostedModelsTimeout)
+	ctx, cancel := context.WithTimeout(ctx, hostedJudgementTimeout)
 	resp, err := c.signedPostVia(ctx, c.pollClient, sent)
 	if err != nil {
 		cancel()
@@ -125,12 +126,12 @@ func (b cancelOnClose) Close() error {
 }
 
 // unansweredMeta is the message of a models call with no answer: the door may
-// still have charged it, so the caller checks usage before retrying.
+// have charged it or may once a model answers, and a retry is a second call.
 func unansweredMeta(op domain.HostedServiceOperation) herr.M {
 	if !op.LangWatchModels() {
 		return nil
 	}
-	return herr.M{"message": "LangWatch models did not answer in time; the call may still have been charged, so check usage before retrying"}
+	return herr.M{"message": "LangWatch models did not answer in time; the call may already have been charged, or may be in the next few minutes, and a retry is charged separately"}
 }
 
 // isChargedModelsRefusal reports a models door 5xx that names what the call

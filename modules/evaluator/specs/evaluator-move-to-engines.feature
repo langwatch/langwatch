@@ -25,14 +25,97 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the move runs
     Then a new version keeps the same config and stores the specialised engine naming the type
 
-  # --- What stays ---
+  @unit
+  Scenario: A language detection evaluator becomes the right language question
+    Given a "lingua/language_detection" evaluator
+    When the move runs
+    Then a new version is a yes or no question on a decision model, failing on true
+    And with no expected language it is saved as a new evaluator of the "Replies in the right language" template is
+    And with an expected language the question asks for that language
+    And its history line says it moved to a decision model question, or to the LLM judge where that is what it became
+    And a second move changes nothing
 
   @unit
-  Scenario: Language detection needs no move
-    Given a "lingua/language_detection" evaluator, with any settings
+  Scenario: A moved language check names a model the install can run
+    When the move runs on a language detection evaluator
+    Then with an own decision model set for Instant Evals it names that model
+    And otherwise on the hosted product it names LangWatch Instant
+    And on a self-hosted install it names the project's first own decision model
+    And with no decision model of its own it is an LLM judge on the project's normal model, asking the same question and failing on true
+
+  @unit
+  Scenario: A moved check keeps the model it was saved with
+    Given a self-hosted install whose project has no decision model of its own
+    And a retired evaluator saved with a model the project can call
     When the move runs
-    Then nothing is written and the report does not list it
-    # It runs in nlpgo under its own type and settings (ADR-281), as native evaluators do.
+    Then the judge names the saved model, whether or not the project has a normal model that runs
+    And a saved model the project cannot call gives way to the project's normal model
+    And so does one its vendor ends within 30 days, unless the normal model that runs ends no later
+    And a check whose online evaluations are saved with different models moves to the normal model
+
+  @unit
+  Scenario: A language check waits for a model where the project has none
+    Given a self-hosted install whose project has no decision model and no normal model
+    When the move runs on its language detection evaluator
+    Then the evaluator is left with reason "judge_model_unavailable" and nothing is written
+    And the organization ends migrated with no hold, the reason in its report
+    And a later run moves it once the project has a model
+
+  @unit
+  Scenario: A language check waits while the project's normal model cannot run
+    Given a self-hosted install whose project has no decision model
+    And a normal model whose provider is switched off
+    When the move runs on its language detection evaluator
+    Then the evaluator is left with reason "judge_model_unavailable" and nothing is written
+    And no model of another provider is saved for it, although a call by the old id may run on one
+    And a later run moves it once the provider is on
+
+  @unit
+  Scenario: A language check keeps the settings its runs read
+    Given language detection evaluators with their settings at the top level of the config
+    And others with no settings of their own, whose online evaluations name the language
+    When the move runs
+    Then the first ask for the language at the top level
+    And the others are left with reason "settings_on_monitor" until a pass that reads the online evaluations
+    And that pass asks for the language they name
+    And where they name different languages the evaluator is left with reason "monitor_settings_differ"
+
+  @unit
+  Scenario: Language checks move in an organization that finished the engine move before
+    Given an organization that finished `evaluator:move-to-engines` on an earlier release
+    When the step `monitor:move-retired-evaluators` runs
+    Then each language detection evaluator is moved, and its online evaluations name the judge
+    And no other evaluator and no query is written
+    And an online evaluation that was off stays off, its evaluator moved too
+    And on Cloud a project whose editor flag is off is held
+    And a second pass writes nothing
+
+  @unit
+  Scenario: The checks of a retired service become a question on a decision model
+    Given evaluators of the ids ADR-288 retires
+    When the move runs
+    Then each gets one new version that asks what its settings said, on the engine its answers need
+    And an off topic check becomes a category question with its topics and "other"
+    And two online evaluations that set different topics on one evaluator leave it with reason "monitor_settings_differ"
+
+  @unit
+  Scenario: A check that never judged is not switched on by the move
+    Given an "azure/" evaluator in a project with no Azure Safety keys
+    And an "openai/moderation" evaluator on the hosted product, or on an install with no OpenAI key
+    When the move runs
+    Then the evaluator is left with reason "never_judged" and nothing is written
+    And its online evaluations are switched off
+    And one pinned to an older version that judges stays on
+    And with the keys there it moves like the others, and its online evaluations stay as they were
+    And the organization is finalized
+
+  @unit
+  Scenario: The later retired checks move in an organization that finished the earlier step
+    Given an organization that finished "monitor:move-retired-evaluators" on an earlier release
+    When the step "monitor:move-dropped-evaluators" runs
+    Then its evaluators of the ids retired since are moved, and their online evaluations name the judge
+
+  # --- What stays ---
 
   @unit
   Scenario: PII detection stays where the install cannot run the PII model
@@ -47,11 +130,10 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
   Scenario: Evaluators without an exact LangWatch engine are left with a reason
     Given evaluators of other langevals types
     When the move runs
-    Then "ragas/*" checks are left with "ragas_port_pending"
-    And "azure/*" checks and "openai/moderation" are left with "billing_would_change"
-    And "langevals/exact_match", "langevals/basic", "langevals/valid_format", "ragas/bleu_score" and "ragas/rouge_score" are left with "no_exact_engine"
+    Then "langevals/exact_match", "langevals/basic" and "langevals/valid_format" are left with "no_exact_engine"
     And any other langevals type is left with "no_move_defined"
-    And code, workflow, native, query and language detection evaluators are not reported
+    And RAGAS checks, which run on LangWatch under their own ids, are not reported
+    And code, workflow, native and query evaluators are not reported
 
   # --- Labels ---
 
@@ -85,6 +167,13 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And of two passes that prepared the same move, only the first writes a version and moves labels
 
   # --- The tenant step ---
+
+  @unit
+  Scenario: The evaluator module declares the move as an organization tenant step
+    When the worker collects the installed migration steps
+    Then evaluator:move-to-engines is a background tenant step on the organization axis
+    And it runs automatically for every organization, on self-hosted and on Cloud
+    And it waits until no process of an older release is running
 
   @unit
   Scenario: Cloud holds a project until its editor flag is on

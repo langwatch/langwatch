@@ -1,9 +1,8 @@
+import { SYNTHETIC_TRACE_SPAN_NAMES } from "../../trace.constants.ts";
 import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 import { isStorableSpanTimeMs } from "./span-storability.ts";
 import type { LogTraceContribution } from "./trace-log-contribution.ts";
-
-const SYNTHETIC_SPAN_NAMES: ReadonlySet<string> = new Set(["langwatch.track_event"]);
 
 /**
  * Accumulates trace-level timing from individual spans: the earliest
@@ -21,7 +20,7 @@ export function accumulateSpanTiming({
   totalDurationMs: number;
 } {
   const hasMeasurableWindow =
-    !SYNTHETIC_SPAN_NAMES.has(span.name) &&
+    !SYNTHETIC_TRACE_SPAN_NAMES.has(span.name) &&
     isStorableSpanTimeMs(span.startTimeUnixMs) &&
     isStorableSpanTimeMs(span.endTimeUnixMs);
   if (!hasMeasurableWindow) {

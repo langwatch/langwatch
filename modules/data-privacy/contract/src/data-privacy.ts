@@ -1,6 +1,12 @@
 import type { Named } from "@langwatch/module";
-import { REDACTION_MARKER_ENTITIES, SECRET_MARKER_ENTITY } from "@langwatch/redaction/markers";
+import {
+  NAMED_ID_MARKER_ENTITY,
+  REDACTION_MARKER_ENTITIES,
+  SECRET_MARKER_ENTITY,
+} from "@langwatch/redaction/markers";
 import { z } from "zod";
+
+import { type PiiReadAround, piiReadAroundSchema } from "./data-privacy.pii-read-around.ts";
 
 export const DATA_PRIVACY_FEATURE_ID = "data-privacy" as const;
 export const CONTENT_CATEGORIES = ["input", "output", "system", "tools"] as const;
@@ -16,7 +22,9 @@ export const DATA_PRIVACY_SCOPE_TYPES = ["ORGANIZATION", "DEPARTMENT", "TEAM", "
 export type DataPrivacyScopeType = (typeof DATA_PRIVACY_SCOPE_TYPES)[number];
 
 const VALID_PII_ENTITIES = new Set(
-  [...REDACTION_MARKER_ENTITIES].filter((entity) => entity !== SECRET_MARKER_ENTITY),
+  [...REDACTION_MARKER_ENTITIES].filter(
+    (entity) => entity !== SECRET_MARKER_ENTITY && entity !== NAMED_ID_MARKER_ENTITY,
+  ),
 );
 
 const audienceSchemaDefinition = z
@@ -88,9 +96,18 @@ const dataPrivacyConfigSchemaDefinition = z
           .array(z.enum(CONTENT_CATEGORIES))
           .max(CONTENT_CATEGORIES.length)
           .optional(),
+        /** The model reads only the text around these patterns (ADR-278); Strict only. */
+        readAround: piiReadAroundSchema.optional(),
       })
       .strict()
       .superRefine((pii, ctx) => {
+        if (pii.readAround && pii.level !== "strict") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Reading around patterns needs the strict PII level",
+            path: ["readAround"],
+          });
+        }
         if (pii.level === "custom" && (!pii.entities || pii.entities.length === 0)) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
@@ -190,6 +207,7 @@ const resolvedDataPrivacySchemaDefinition = z
         /** Absent when every text goes to the model whole, as with no field rule. */
         fields: z.array(z.string()).optional(),
         skipCategories: z.array(z.enum(CONTENT_CATEGORIES)).optional(),
+        readAround: piiReadAroundSchema.optional(),
       })
       .strict(),
     secrets: z.object({ enabled: z.boolean(), customPatterns: z.array(z.string()) }).strict(),
@@ -324,8 +342,11 @@ export const piiRedactionOutcomeCountSchema: PiiRedactionOutcomeCountSchema =
   piiRedactionOutcomeCountSchemaDefinition;
 export type PiiRedactionOutcomeCount = z.infer<typeof piiRedactionOutcomeCountSchema>;
 
-/** What a PII redaction model batch was for: a Strict span on ingest, or one evaluator check. */
-export const PII_REDACTION_USES = ["trace_masking", "evaluator"] as const;
+/**
+ * What a PII redaction model batch was for: a Strict span on ingest, one evaluator check, one
+ * guardrail check, or one /v1/pii call.
+ */
+export const PII_REDACTION_USES = ["trace_masking", "evaluator", "guardrail", "gateway"] as const;
 export type PiiRedactionUse = (typeof PII_REDACTION_USES)[number];
 
 /**
@@ -361,6 +382,13 @@ export type PiiRedactionUsageCount = z.infer<typeof piiRedactionUsageCountSchema
 /** The outcomes of a batch the model answered; every other outcome is a fallback reason. */
 export const PII_REDACTION_MODEL_ANSWERED_OUTCOMES: readonly string[] = ["ok", "held"];
 
+/** The fallback reasons of a batch that never goes to Presidio: stopped, or masked in-process. */
+export const PII_REDACTION_MODEL_NO_PRESIDIO_OUTCOMES: readonly string[] = [
+  "financing_capped",
+  "daily_limit",
+  "daily_spend_unread",
+];
+
 // Which texts of a project's Strict pass reach the PII redaction model, read and set by staff
 // access for one organization (ADR-202, pii-model-field-scope.feature).
 /** The tiers a staff write may name, relative to the project; a department takes no rule. */
@@ -374,6 +402,8 @@ const piiModelScopeSchemaDefinition = z
     level: z.enum(PII_LEVELS),
     fields: z.array(z.string()),
     skipCategories: z.array(z.enum(CONTENT_CATEGORIES)),
+    /** Absent when the model reads whole texts. */
+    readAround: piiReadAroundSchema.optional(),
     /** Null when no rule sets PII and the platform default applies. */
     setAt: z.enum(DATA_PRIVACY_SCOPE_TYPES).nullable(),
     /** Whether that rule is the tier's personal-projects-only rule. */
@@ -394,4 +424,6 @@ export type PiiModelScopeWrite = Readonly<{
   /** Empty clears the field rule, so every text goes to the model whole again. */
   fields: readonly string[];
   skipCategories: readonly ContentCategory[];
+  /** Left out, the rule keeps the one it has; null takes it away. */
+  readAround?: PiiReadAround | null | undefined;
 }>;

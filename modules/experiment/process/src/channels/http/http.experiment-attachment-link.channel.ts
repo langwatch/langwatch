@@ -8,6 +8,7 @@ import {
   type EgressTlsPolicy,
   type FencedFetchOptions,
   fetchValidatedDestination,
+  redactUrlForLog,
   type SsrfUrlValidator,
   type SsrfValidationResult,
 } from "@langwatch/egress";
@@ -109,7 +110,7 @@ export class HttpExperimentAttachmentLinkChannel implements ExperimentAttachment
         response.headers.get("content-type")?.split(";")[0]?.trim() || "application/octet-stream";
       if (columnType === "image" && !mediaType.startsWith("image/")) {
         logger.warn(
-          { url, mediaType },
+          { url: redactUrlForLog(url), mediaType },
           "Image column address answered with something other than a picture",
         );
         throw new DatasetAttachmentUnavailableError(name);

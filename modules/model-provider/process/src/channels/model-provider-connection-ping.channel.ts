@@ -28,7 +28,7 @@ export abstract class ModelProviderConnectionPing {
 }
 
 /** The address a resolved model executes against when no NLP engine is configured. */
-const UNCONFIGURED_EXECUTION_PROXY = "http://nlp-engine-not-configured.invalid";
+export const UNCONFIGURED_EXECUTION_PROXY = "http://nlp-engine-not-configured.invalid";
 
 /** Where nlpgo answers the execution proxy, once an engine address is named. */
 const EXECUTION_PROXY_PATH = "/go/proxy/v1";

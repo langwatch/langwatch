@@ -331,6 +331,7 @@ export function toChartQueryErrorPayload(error: unknown): ChartQueryError {
     retryable?: unknown;
     missingGates?: unknown;
     hint?: unknown;
+    ignoresTimeRange?: unknown;
   };
   const missingGates = Array.isArray(shaped.missingGates)
     ? shaped.missingGates.filter((gate): gate is string => typeof gate === "string")
@@ -342,6 +343,7 @@ export function toChartQueryErrorPayload(error: unknown): ChartQueryError {
     ...(shaped.retryable === true ? { retryable: true } : {}),
     ...(missingGates.length > 0 ? { missingGates } : {}),
     ...(typeof shaped.hint === "string" ? { hint: shaped.hint } : {}),
+    ...(shaped.ignoresTimeRange === true ? { ignoresTimeRange: true } : {}),
   };
 }
 

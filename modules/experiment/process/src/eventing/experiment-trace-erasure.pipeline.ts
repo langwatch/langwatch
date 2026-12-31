@@ -10,6 +10,7 @@ import {
   EventUtils,
   type EventingSetup,
   type Projection,
+  type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
 /**
@@ -25,6 +26,7 @@ import {
   EXPERIMENT_TRACE_ROWS_ERASED_EVENT_TYPE,
 } from "@langwatch/experiment-contract";
 import {
+  TRACE_ERASURE_OWNER_DELAY_MS,
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
   type TraceErasureTracesMarkedEventData,
   traceErasureTracesMarkedEventDataSchema,
@@ -74,8 +76,9 @@ type ExperimentTraceRowsEraseFailedEvent = z.infer<
 >;
 
 /**
- * The runs an erasure attempt found, kept before it erases any event: a run without an experiment
- * has no row, so once its events naming the trace are gone only this fact names it for a retry.
+ * What an erasure attempt found, kept before it erases any event: a run without an experiment has
+ * no row and a verdict names no trace, so once events are gone only this fact names the run and
+ * the verdicts for a retry.
  */
 export const experimentTraceRunsFoundEventSchema = z.object({
   ...EventSchema.shape,
@@ -87,11 +90,15 @@ export const experimentTraceRunsFoundEventSchema = z.object({
     chunkIndex: z.number().int().nonnegative(),
     /** Aggregate ids of the run pipeline; never a trace's content. */
     runKeys: z.array(z.string().min(1)).min(1),
+    /** By run, the ids of the verdict events to erase; a fact stored without them has none. */
+    verdicts: z
+      .array(z.object({ runKey: z.string().min(1), eventIds: z.array(z.string().min(1)) }))
+      .optional(),
   }),
 });
 export type ExperimentTraceRunsFoundEvent = z.infer<typeof experimentTraceRunsFoundEventSchema>;
 
-/** One event per attempt that found a run no earlier attempt recorded. */
+/** One event per attempt that found a run or a verdict no earlier attempt recorded. */
 export function experimentTraceRunsFound(
   data: ExperimentTraceRunsFoundEvent["data"],
 ): ExperimentTraceRunsFoundEvent {
@@ -195,8 +202,10 @@ export type ExperimentTraceErasurePipeline = StaticPipelineDefinition<
 
 export function buildExperimentTraceErasurePipeline({
   eraseMarkedTraces,
+  retention,
 }: {
   eraseMarkedTraces: (input: ExperimentMarkedTraceErasure) => Promise<void>;
+  retention: RetentionPolicyResolver;
 }): ExperimentTraceErasurePipeline {
   return definePipeline({
     name: EXPERIMENT_TRACE_ERASURE_PIPELINE_NAME,
@@ -207,11 +216,13 @@ export function buildExperimentTraceErasurePipeline({
       experimentTraceRowsErasedEventSchema,
       experimentTraceRowsEraseFailedEventSchema,
     ])
+    .withRetention(retention)
     .withCommand("recordTraceRowsErased", RecordExperimentTraceRowsErasedCommand)
     .withCommand("recordTraceRowsEraseFailed", RecordExperimentTraceRowsEraseFailedCommand)
     .withPeerSubscriber("eraseTraceRows", {
       eventType: TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
       data: traceErasureTracesMarkedEventDataSchema,
+      options: { delay: TRACE_ERASURE_OWNER_DELAY_MS },
       handle: (marked, context) =>
         eraseMarkedTraces({
           marked,

@@ -4,13 +4,12 @@ import {
   EVALUATOR_SEEDED_LABELS,
   EVALUATOR_LATEST_LABEL,
   EvaluatorDeployedLabelProtectedError,
-  EvaluatorLabelInvalidError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
   EvaluatorVersionSelectorConflictError,
-  checkEvaluatorLabel,
   evaluatorSchema,
   parseEvaluatorAddress,
+  retiredEvaluatorTypes,
   type Evaluator,
   type EvaluatorCaller,
   type EvaluatorLabel,
@@ -25,6 +24,8 @@ import type {
   EvaluatorRepository,
   EvaluatorVersionRecord,
 } from "../repositories/evaluator.repository.ts";
+import { evaluatorAtVersion } from "../rules/evaluator-at-version.rules.ts";
+import { retiredTypesMovedFrom } from "../rules/evaluator-moved-from.rules.ts";
 
 /** An evaluator as a version holds it; `pinned` is the version selected, null for the head. */
 type ResolvedEvaluatorVersion = { evaluator: Evaluator; pinned: number | null };
@@ -87,6 +88,51 @@ export class EvaluatorVersionService {
     };
   }
 
+  /** Those of the evaluators worth asking what they were moved from: one read for a whole list. */
+  async findIdsMaybeMoved({
+    projectId,
+    evaluators,
+  }: {
+    projectId: string;
+    evaluators: readonly Evaluator[];
+  }): Promise<string[]> {
+    if (evaluators.length === 0) return [];
+    const copies = evaluators.filter(({ copiedFromEvaluatorId }) => copiedFromEvaluatorId);
+    const held = await this.#deps.repository.findIdsHoldingTypes({
+      projectId,
+      ids: evaluators.map(({ id }) => id),
+      evaluatorTypes: retiredEvaluatorTypes(),
+    });
+    return [...copies.map(({ id }) => id), ...held];
+  }
+
+  /** The retired type the evaluator was moved from; a copy without one asks its source. */
+  async findRetiredTypes({
+    projectId,
+    evaluatorId,
+    version = null,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    version?: number | null | undefined;
+  }): Promise<string[]> {
+    const { repository } = this.#deps;
+    const seen = new Set<string>();
+    let evaluator = await repository.findById({ id: evaluatorId, projectId });
+    let upTo = version;
+    while (evaluator && !seen.has(evaluator.id)) {
+      seen.add(evaluator.id);
+      const scope = { projectId: evaluator.projectId, evaluatorId: evaluator.id };
+      const versions = await repository.findVersions(scope);
+      const types = retiredTypesMovedFrom({ versions, upTo });
+      if (types.length > 0) return types;
+      const sourceId: string | null | undefined = evaluator.copiedFromEvaluatorId;
+      evaluator = sourceId ? await repository.findByIdAcrossProjects(sourceId) : undefined;
+      upTo = null;
+    }
+    return [];
+  }
+
   /**
    * The evaluator at a label or version, from `?label=`/`?version=` or the `idOrSlug:label`
    * address. `bySlug` lets the address name a slug, as the evaluation API does.
@@ -145,16 +191,7 @@ export class EvaluatorVersionService {
       evaluatorId: evaluator.id,
     });
     if (!latest) return { ...evaluator, version: null };
-    return evaluatorSchema.parse({
-      ...evaluator,
-      name: latest.name,
-      type: latest.type,
-      config: latest.config,
-      engine: latest.engine,
-      workflowId: latest.workflowId,
-      workflowVersionId: latest.workflowVersionId,
-      version: latest.version,
-    });
+    return evaluatorAtVersion({ evaluator, row: latest });
   }
 
   async #atLabel(input: { evaluator: Evaluator; label: string }): Promise<Evaluator | null> {
@@ -171,64 +208,7 @@ export class EvaluatorVersionService {
       versionId: label.versionId,
     });
     if (!row) return null;
-    return evaluatorSchema.parse({
-      ...input.evaluator,
-      name: row.name,
-      type: row.type,
-      config: row.config,
-      engine: row.engine,
-      workflowId: row.workflowId,
-      workflowVersionId: row.workflowVersionId,
-      version: row.version,
-    });
-  }
-
-  async assignLabel(input: {
-    projectId: string;
-    evaluatorId: string;
-    label: string;
-    version: number;
-    caller?: EvaluatorCaller;
-  }): Promise<EvaluatorLabel> {
-    const check = checkEvaluatorLabel(input.label);
-    if (!check.valid) {
-      throw new EvaluatorLabelInvalidError({ label: input.label, reason: check.reason });
-    }
-    await this.#require({ id: input.evaluatorId, projectId: input.projectId });
-    const row = await this.#deps.repository.findVersion({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-      version: input.version,
-    });
-    if (!row) {
-      throw new EvaluatorVersionNotFoundError({
-        evaluatorId: input.evaluatorId,
-        version: input.version,
-      });
-    }
-    const { evaluatorId: _evaluatorId, ...label } = await this.#deps.repository.assignLabel({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-      label: input.label,
-      versionId: row.id,
-      actorId: input.caller?.type === "user" ? input.caller.id : null,
-    });
-    return { ...label, updatedAt: toDate(label.updatedAt) };
-  }
-
-  async removeLabel(input: {
-    projectId: string;
-    evaluatorId: string;
-    label: string;
-  }): Promise<void> {
-    await this.#require({ id: input.evaluatorId, projectId: input.projectId });
-    const removed = await this.#deps.repository.removeLabel(input);
-    if (!removed) {
-      throw new EvaluatorVersionNotFoundError({
-        evaluatorId: input.evaluatorId,
-        label: input.label,
-      });
-    }
+    return evaluatorAtVersion({ evaluator: input.evaluator, row });
   }
 
   /** The latest number and the labels of each evaluator, for list rows. */

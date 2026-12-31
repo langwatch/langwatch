@@ -15,6 +15,7 @@ import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../../features/execution/services/evaluation-guardrail-check.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { judgeFiles } from "./judge-files.fixtures.ts";
 
 function unreachable(what: string): () => never {
   return () => {
@@ -26,11 +27,17 @@ function unreachable(what: string): () => never {
 export function instantEvalGuardrailCheckOver({
   judges,
   costs = [],
+  isHostedOff = false,
 }: {
   judges: Pick<InstantEvalJudgeApi, "judge">;
   costs?: EvaluationCostRecord[];
+  /** LangWatch's hosted models are switched off for the organization. */
+  isHostedOff?: boolean;
 }): Pick<EvaluationApi, "checkGuardrail"> {
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
+    isSaas: true,
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {
@@ -47,18 +54,21 @@ export function instantEvalGuardrailCheckOver({
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: { run: unreachable("a workflow") },
     judges: { ...judges, routedSearchCall: async () => ({ outcome: "unrouted" }) },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
-      isHostedOff: async () => false,
+      isHostedOff: async () => isHostedOff,
     },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({
       results: MemoryEvaluationInstantEvalResultsChannel.create(),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
     }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
   const check = EvaluationGuardrailCheckService.create({

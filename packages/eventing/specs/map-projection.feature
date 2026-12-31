@@ -24,3 +24,18 @@ Feature: Map Projections
     When they are dispatched to the simple projection queue
     Then events are processed independently and potentially in parallel
     And no cross-event ordering is guaranteed or required
+
+  @unit
+  Scenario: A batch checks its redeliveries with one read of the log's keys
+    Given a map projection that skips events whose idempotency key an earlier event holds
+    When a batch of events of several aggregates is mapped
+    Then the log is asked once who first held each key, and no event payload is read
+    And an event whose key an earlier event holds is skipped
+    And an event whose key only a later copy holds is still mapped
+
+  @unit @integration
+  Scenario: The log answers the first event it accepted under each key
+    Given a log holding two events under one key, and other keys and tenants
+    When the first holders of some keys are asked for
+    Then each key answers its earliest event of that tenant and aggregate
+    And a key the log does not hold is left out

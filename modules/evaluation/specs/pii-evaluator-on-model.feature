@@ -6,9 +6,10 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
   ADR-213. The evaluation module asks data-privacy's `evaluatePiiOnModel` for each
   `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
-  on Cloud, billed per character at the PII rate (ADR-201), a licensed one self-hosted, or one on
-  the PII redaction free list, at no charge. Every other organization is refused with an upgrade error. Presidio never answers a
-  check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
+  on Cloud, billed per character at the PII rate (ADR-201), or a licensed one self-hosted. An
+  organization on the free plan is refused with an upgrade error. Presidio never answers a check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
+  On a deployment with no model, every check is skipped with the reason and a guardrail lets the text
+  through.
 
   Rule: A paid organization's check runs on the model and is billed
 
@@ -45,35 +46,42 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the model answers the check
       And the call is recorded at price zero
 
-  Rule: An organization on the PII redaction free list runs the evaluator at no charge
+  Rule: A check with no payer is skipped
 
-    Organizations that used the PII evaluator before it moved to the model keep it through the same
-    list that makes Strict redaction free, read once a minute per organization.
-
-    @unit
-    Scenario: A free-listed organization without a paid plan runs the PII evaluator at price zero
-      Given a Cloud organization on the free plan that is on the release_pii_redaction_model_free list
-      When the PII evaluator checks a text of 40 characters
-      Then the model answers the check
-      And the call is recorded with its 40 characters at price zero
+    Who pays is data-privacy's answer (modules/data-privacy/specs/pii-checks-need-a-payer.feature).
 
     @unit
-    Scenario: A free-listed organization on a paid plan is not charged for the PII evaluator
-      Given a Cloud organization on a paid plan that is on the release_pii_redaction_model_free list
+    Scenario: A check with no payer is skipped with the reason
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
       When the PII evaluator checks a text
-      Then the call is recorded at price zero
+      Then the evaluation is skipped, neither an error nor a pass
+      And its details say an admin can accept the price in Settings, Data privacy
 
     @unit
-    Scenario: A free-listed organization sees the PII evaluator as available
-      Given a Cloud organization on the free plan that is on the release_pii_redaction_model_free list
-      When the evaluator picker asks whether the PII evaluator runs
-      Then data-privacy answers that it is available
+    Scenario: A guardrail check with no payer is a skip, counted as a guardrail
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
+      When its PII guardrail checks a request
+      Then the guardrail gets a skipped result, which lets the text through unchecked
+      And staff see it counted as a guardrail
 
     @unit
-    Scenario: The free list is read once a minute for an organization's evaluator checks
-      Given a Cloud organization on the release_pii_redaction_model_free list
-      When the PII evaluator checks two texts within a minute
-      Then the free list is read once
+    Scenario: A check with no payer stays skipped on text that was already redacted
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
+      When its PII check reads a text that holds a redaction marker
+      Then the evaluation is still skipped with the reason, not failed for the marker
+
+    @unit
+    Scenario: The picker says how to turn the PII evaluator on
+      Given an organization with no payer for PII checks
+      When the evaluator picker lists the PII evaluator
+      Then it is unavailable, with the reason and a link to Data privacy
+      And where the plan cannot be charged yet, with a link to contact us
+
+    @integration
+    Scenario: A disabled PII evaluator card links to where it is turned on
+      Given an evaluator picker where the PII evaluator is unavailable with a link
+      When the member looks at its card
+      Then it says why and links there, and cannot be picked
 
   Rule: An organization without a paid plan is told to upgrade
 
@@ -89,6 +97,14 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a self-hosted organization without an Enterprise licence
       When the PII evaluator checks a text
       Then the check is refused with the code pii_model_plan_required
+
+    @unit
+    Scenario: An online PII evaluation without the plan is skipped, not failed
+      Given an online PII evaluation of an organization without the paid plan or the Enterprise licence
+      When it runs for a trace
+      Then the run is skipped, says what PII detection needs and carries the reason "pii_model_plan_required"
+      And it never counts toward the monitor's error rate, so it does not pause the evaluation
+      And a backfill can still judge that trace once the organization has the plan
 
     @unit
     Scenario: The refusal reaches the caller instead of a Presidio result
@@ -258,8 +274,21 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then data-privacy answers that the check failed as not configured
 
     @unit
+    Scenario: A check with no payer names why, so a backfill can judge its trace later
+      Given PII detection whose price is not accepted, cannot be charged or needs a paid plan
+      When it checks a text
+      Then the skip carries its own reason, and a backfill counts the trace as not judged
+
+    @unit
+    Scenario: An online PII evaluation on a deployment without the model is skipped, not failed
+      Given a deployment that names no PII model, with or without the licence
+      When an online PII evaluation runs on a trace
+      Then it is skipped, saying the PII model is not set up, and it never counts as an error
+      And a backfill can still judge that trace once the model is there
+
+    @unit
     Scenario: A failed check ends the evaluation in error status
-      Given data-privacy answers that the check failed
+      Given data-privacy answers that the check of a model that is set up failed
       When the evaluation runs
       Then the result has the error status and names the reason
       And langevals is not called
@@ -270,31 +299,88 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A PII guardrail on the evaluate API never passes a text it could not check
+  Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it cannot run
 
     The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
-    judge outage does not block the caller's traffic. A PII check that did not run has not read the
-    text, so letting it through would leak exactly what the guardrail is there to stop.
+    judge outage does not block the caller's traffic. A PII check whose model failed has not read the
+    text, so letting it through would leak exactly what the guardrail is there to stop. One that
+    cannot run at all is skipped instead: a price that was never accepted, or a model that was never
+    set up, must not stop the caller's traffic.
 
     @integration
-    Scenario: A PII guardrail on a deployment without the model does not pass
-      Given a self-hosted deployment that names no PII model
-      When the guardrails API checks a text with PII detection
-      Then the answer has the error status and passed is false
-      And the details say the deployment has no PII model configured
+    Scenario: A PII guardrail on a deployment without the model lets text through
+      Given a self-hosted deployment that names no PII model, with or without the licence
+      When the guardrails API or the gateway checks a text with PII detection
+      Then the answer is skipped with passed true, with the editor flag on or off
+      And the details say the PII model is not set up on this server
 
     @integration
-    Scenario: A PII guardrail refused for its plan does not pass
-      Given a self-hosted organization without an Enterprise licence
+    Scenario: A PII guardrail whose model fails still blocks
+      Given a deployment whose PII model is set up and does not answer
       When the guardrails API checks a text with PII detection
-      Then the answer has the error status and passed is false
-      And the details say PII detection needs an Enterprise licence
+      Then the answer has the error status and passed is false, with the editor flag on or off
+
+    @integration
+    Scenario: A PII guardrail that is not paid for lets text through
+      Given an organization without the paid plan or the licence, or whose PII checks have no payer
+      When the guardrails API or the gateway checks a text with PII detection
+      Then the answer is skipped with passed true, with the editor flag on or off
+      And the details say what PII detection needs
+      And a direct evaluate call outside a guardrail still fails with pii_model_plan_required
+
+    @integration
+    Scenario: A switched-off PII guardrail lets text through
+      Given a saved PII evaluator whose only guardrail is switched off, and an online evaluation of it that is on
+      When the guardrails API is called with the guardrail's slug or with "evaluators/" and the evaluator's
+      Then the answer is skipped with passed true, whatever the text and with the editor flag on or off
+      And nothing runs and nothing is billed
+
+    @integration
+    Scenario: A PII evaluator with a guardrail still on runs
+      Given a saved PII evaluator with one guardrail on and one off, or with none
+      When the guardrails API is called with the evaluator's slug
+      Then the evaluator runs
+
+    @integration
+    Scenario: A switched-off guardrail is judged by the evaluator it runs now
+      Given a switched-off guardrail whose evaluator was changed since, from PII detection to an LLM judge or the other way round
+      When the gateway asks whether it lets text through
+      Then it does only when the evaluator is PII detection now
+
+    @integration
+    Scenario: Another evaluator called by its slug ignores its switched-off guardrails
+      Given a saved evaluator that is not PII detection, whose only guardrail is switched off
+      When the guardrails API is called with the evaluator's slug
+      Then the evaluator runs
 
     @integration
     Scenario: Another evaluator's guardrail that errors still passes
       Given an exact match guardrail whose evaluator errors
       When the guardrails API runs it
       Then the answer has the error status and passed is true
+
+    @integration
+    Scenario: A guardrail whose evaluator ran out of time does not pass
+      Given a guardrail that is not PII detection and whose evaluator timed out
+      When the guardrails API runs it, whatever release_online_evaluations_editor says
+      Then the answer has the error status and passed is false
+      And an evaluator whose judge already asked its second model is not run again
+      And it stays not passed when its cost cannot be recorded
+
+    @unit
+    Scenario: A guardrail whose request timed out does not pass in the Python SDK
+      Given the evaluate API answers 504 or the request runs out of time, on any of its tries
+      And a later try fails, or answers with the error status
+      When the Python SDK runs any evaluator as a guardrail
+      Then the result has the error status and passed is false
+      And a later try that judged the text keeps its own verdict
+
+    @unit
+    Scenario: A guardrail whose request timed out is not recorded as passed by the TypeScript SDK
+      Given the evaluate API answers 504 or the request runs out of time
+      When the TypeScript SDK runs any evaluator as a guardrail
+      Then the call throws
+      And the guardrail span records the error status with passed false
 
     @unit
     Scenario: A PII guardrail whose request fails does not pass in the Python SDK
@@ -544,7 +630,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a paid organization, and an evaluation whose input and output are 45 characters
       When the evaluation runs
       Then its result carries a cost in USD of 45 characters at the PII model's rate per character
-      And on the free list or self-hosted its cost is 0, the price the meter records
+      And self-hosted its cost is 0, the price the meter records
 
     @unit
     Scenario: A PII charge the meter could not record is not reported as a cost

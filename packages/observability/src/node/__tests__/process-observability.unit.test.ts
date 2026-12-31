@@ -18,6 +18,7 @@ vi.mock("../profiling.ts", () => ({
   startProfiling: (options: Record<string, unknown>) => startProfiling(options),
 }));
 
+import { AiErrorSpanProcessor } from "../ai-error-spans.ts";
 import { createProcessObservability, UnexportedSpanProcessor } from "../process-observability.ts";
 import { processTelemetry } from "../process-telemetry.ts";
 import type { TelemetrySecret, TelemetrySettings } from "../telemetry-settings.ts";
@@ -165,8 +166,10 @@ describe("given a process composing telemetry from its declared slice", () => {
 
       const options = sdkOptions();
       expect(options.langwatch).toBe("disabled");
-      expect(options.spanProcessors).toHaveLength(1);
-      expect(options.spanProcessors?.[0]).not.toBeInstanceOf(UnexportedSpanProcessor);
+      // The content of an AI error leaves the span before the exporting processor reads it.
+      expect(options.spanProcessors).toHaveLength(2);
+      expect(options.spanProcessors?.[0]).toBeInstanceOf(AiErrorSpanProcessor);
+      expect(options.spanProcessors?.[1]).not.toBeInstanceOf(UnexportedSpanProcessor);
     });
 
     /** @scenario "The headers reach the exporter through the resolver" */

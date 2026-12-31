@@ -42,6 +42,13 @@ function isRetryableAiFailure(error: unknown): boolean {
   return true;
 }
 
+/** The HTTP status the provider answered; none when no answer came. */
+function readProviderStatus(error: unknown): { providerStatus?: number } {
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  if (!APICallError.isInstance(cause) || cause.statusCode === undefined) return {};
+  return { providerStatus: cause.statusCode };
+}
+
 /**
  * The provider's own words. The SDK reads only `error.message`; Bedrock and Mistral answer
  * `{"message": ...}`, which it reports as the bare HTTP status text.
@@ -55,16 +62,60 @@ function readFailureMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const filterVerdictsSchema = z.object({
+  error: z.object({
+    innererror: z.object({
+      content_filter_result: z.record(z.string(), z.unknown()),
+    }),
+  }),
+});
+
+const firedFilterSchema = z.union([
+  z.object({ filtered: z.literal(true) }),
+  z.object({ detected: z.literal(true) }),
+]);
+
+/** The filters a refusal is logged as naming; any other name in the answer is free text. */
+const FILTER_NAMES: ReadonlySet<string> = new Set([
+  "custom_blocklists",
+  "hate",
+  "indirect_attack",
+  "jailbreak",
+  "personally_identifiable_information",
+  "profanity",
+  "protected_material_code",
+  "protected_material_text",
+  "self_harm",
+  "sexual",
+  "task_adherence",
+  "violence",
+]);
+
+/** The names of the filters that fired, never the body: it is the provider's free text. */
+function firedFiltersOf(body: string): string[] {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const verdicts = filterVerdictsSchema.safeParse(answer);
+  if (!verdicts.success) return [];
+  return Object.entries(verdicts.data.error.innererror.content_filter_result)
+    .filter(([name, verdict]) => FILTER_NAMES.has(name) && firedFilterSchema.validate(verdict))
+    .map(([name]) => name);
+}
+
 /** Whether the provider's content filter refused the input: Azure answers 400 `content_filter`. */
 function readContentFilterRefusal(
   error: unknown,
-): { filtered: true; providerResponse: string } | { filtered: false } {
+): { filtered: true; filters: string[] } | { filtered: false } {
   const cause = RetryError.isInstance(error) ? error.lastError : error;
   if (!APICallError.isInstance(cause) || cause.statusCode !== 400) return { filtered: false };
   const body = cause.responseBody ?? "";
 
   return /"code"\s*:\s*"content_filter"/.test(body)
-    ? { filtered: true, providerResponse: body }
+    ? { filtered: true, filters: firedFiltersOf(body) }
     : { filtered: false };
 }
 
@@ -95,13 +146,8 @@ export class AiCallFailureService {
       const message = readFailureMessage(err);
       const refusal = readContentFilterRefusal(err);
       if (refusal.filtered) {
-        // The body says which filter fired; the request body would repeat the refused text.
         logger.warn(
-          {
-            featureKey: feature.key,
-            role: feature.role,
-            providerResponse: refusal.providerResponse,
-          },
+          { featureKey: feature.key, role: feature.role, ...ranModel, filters: refusal.filters },
           "AI call filtered",
         );
         throw new AiContentFilteredError({
@@ -112,10 +158,9 @@ export class AiCallFailureService {
         });
       }
       const retryable = isRetryableAiFailure(err);
-      // The provider's own words are diagnostic, not copy: they go in the log
-      // line, correlated by trace id, and nowhere a customer can read them.
+      // The logger keeps the facts of an AI SDK error and drops what was asked and answered.
       logger.error(
-        { featureKey: feature.key, role: feature.role, retryable, err },
+        { featureKey: feature.key, role: feature.role, ...ranModel, retryable, err },
         "AI call failed",
       );
       // Truncate: `originalErrorMessage` still travels on the legacy tRPC
@@ -129,6 +174,7 @@ export class AiCallFailureService {
         originalErrorMessage: firstLine,
         retryable,
         ...ranModel,
+        ...readProviderStatus(err),
         // Only a handled cause carries a code worth keeping; a raw one is already logged above.
         ...(HandledError.isHandled(err) ? { reasons: [err] } : {}),
       });

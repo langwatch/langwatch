@@ -13,10 +13,13 @@ import { clickHouseSqlParser, type SqlAstNode } from "./langwatch-ql-parser.rule
 import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
 import { assertSafeIdentifier, clickHouseLiteral } from "./langwatch-ql-sql-literal.rules.ts";
 import { METADATA_FIELDS } from "./langwatch-ql-validation-shape.rules.ts";
+import { floorSitesOf, floorStatementFacts, getSpan } from "./lwql-dedup-floor.rules.ts";
+import { attributeReplacements } from "./lwql-hidden-attributes.rules.ts";
 
 /**
  * The strictest protections across a readable project set: a content category or a catalogue
- * permission is offered only when every project in the set grants it; an empty set offers nothing.
+ * permission is offered only when every project in the set grants it, and an attribute hidden in
+ * one is hidden in the whole read; an empty set offers nothing.
  * @see specs/lwql/api.feature — the query door redacts to the strictest protection
  */
 export function strictestLangWatchQLProtections(
@@ -25,15 +28,23 @@ export function strictestLangWatchQLProtections(
   type Category = "canSeeCosts" | "canSeeCapturedInput" | "canSeeCapturedOutput";
   const everyProjectGrants = (category: Category): boolean =>
     perProject.length > 0 && perProject.every((protections) => protections[category] === true);
+  const everyProjectShowsTools =
+    perProject.length > 0 &&
+    perProject.every((protections) => protections.contentCategories?.tools?.canSee !== false);
   const [first, ...rest] = perProject;
   const permissions = (first?.catalogue.permissions ?? []).filter((permission) =>
     rest.every((protections) => protections.catalogue.permissions.includes(permission)),
   );
+  const hiddenAttributes = [
+    ...new Set(perProject.flatMap((protections) => protections.hiddenAttributes ?? [])),
+  ];
 
   return {
     canSeeCosts: everyProjectGrants("canSeeCosts"),
     canSeeCapturedInput: everyProjectGrants("canSeeCapturedInput"),
     canSeeCapturedOutput: everyProjectGrants("canSeeCapturedOutput"),
+    contentCategories: { tools: { canSee: everyProjectShowsTools } },
+    ...(hiddenAttributes.length > 0 ? { hiddenAttributes } : {}),
     catalogue: { permissions },
   };
 }
@@ -88,22 +99,19 @@ function findWithNames(statements: readonly SqlAstNode[]): ReadonlySet<string> {
 }
 
 /**
- * Refuses a `WITH` name spelt like a catalogued view on a read the member windows narrow: names
- * are gathered statement-wide, so one in a subquery would hide the view a sibling reads. A plain
- * project's row policy bounds it alone, so there such a name stays the `WITH`.
+ * Refuses a `WITH` name spelt like one of `views`, those the scope rewrites: names are gathered
+ * statement-wide, so one in a subquery would hide the view a sibling reads. A view read as
+ * written is bounded by its row policy alone, so there such a name stays the `WITH`.
  * @throws {LangWatchQLShadowedViewError} naming the views shadowed.
  */
 function assertNoShadowedView({
   withNames,
   views,
-  windows,
 }: {
   withNames: ReadonlySet<string>;
-  views: readonly LangWatchQLViewDefinition[];
-  windows: ReadonlyMap<string, string> | undefined;
+  views: Iterable<LangWatchQLViewDefinition>;
 }): void {
-  if (windows === undefined) return;
-  const shadowed = views
+  const shadowed = [...views]
     .map((view) => view.name.toLowerCase())
     .filter((name) => withNames.has(name));
   if (shadowed.length > 0) throw new LangWatchQLShadowedViewError({ names: shadowed });
@@ -393,9 +401,137 @@ export function isScopingWindow(window: Readonly<{ fromMs: number }>): boolean {
 }
 
 /**
- * `sql` with each catalogued view it reads kept to the members inside their grants' windows, and
- * a view outside `views` reading nothing (ADR-177 v4.14). It adds no origin condition: a statement
- * is kept to its sources only where its SQL reads the sources parameter (analytics ADR-003).
+ * The statement's own constant time bounds on each view it reads, by where the view is written:
+ * repeated inside the subquery that replaces it, so the floor and the scan are bounded as before.
+ */
+function boundsByReference({
+  sql,
+  database,
+  statements,
+  views,
+}: {
+  sql: string;
+  database: string;
+  statements: readonly SqlAstNode[];
+  views: readonly LangWatchQLViewDefinition[];
+}): ReadonlyMap<number, readonly string[]> {
+  const facts = floorStatementFacts({ sql, database, statements });
+  const columnsOf = new Map(
+    views.map((view) => [
+      qualifyTableName({ table: view.name, defaultDatabase: database }),
+      new Set(view.columns.map(({ name }) => name)),
+    ]),
+  );
+  const sites = collectNodes(statements, "SelectQuery", []).flatMap((select) =>
+    floorSitesOf({ select, facts }),
+  );
+  return new Map(
+    sites.map(({ table, qualified, bounds, upperBounds }) => {
+      const conditionsOf = (sides: typeof bounds, operator: ">=" | "<=") =>
+        [...sides]
+          .filter(([column]) => columnsOf.get(qualified)?.has(column))
+          .flatMap(([column, nodes]) =>
+            nodes.map((node) => {
+              const { start, end } = getSpan(node);
+              return `${String(table.name)}.${column} ${operator} (${sql.slice(start, end)})`;
+            }),
+          );
+      return [
+        getSpan(table).start,
+        [...conditionsOf(bounds, ">="), ...conditionsOf(upperBounds, "<=")],
+      ];
+    }),
+  );
+}
+
+/** How many tables of a statement have their columns renamed by position (`AS t (a, b)`). */
+function countPositionalAliases(statements: readonly SqlAstNode[]): number {
+  return collectNodes(statements, "TableExpression", []).filter(
+    ({ column_aliases }) => column_aliases !== undefined,
+  ).length;
+}
+
+/**
+ * Refuses a rewrite that would give a view's columns names by position: ClickHouse takes such a
+ * list on a subquery, not on a view, so the statement would read columns the walk never saw.
+ * @throws {LangWatchQLTableModifierError} naming the modifier written.
+ */
+function assertNoPositionalAliases({
+  statements,
+  scoped,
+}: {
+  statements: readonly SqlAstNode[];
+  scoped: string;
+}): void {
+  const parsed = clickHouseSqlParser.parse(scoped);
+  const written = countPositionalAliases(statements);
+  if (parsed.ok && countPositionalAliases(parsed.statements) === written) return;
+  throw new LangWatchQLTableModifierError({ modifiers: ["column aliases"] });
+}
+
+/** How one written view is cut: its star's `REPLACE`, and the conditions put around it. */
+interface ViewCut {
+  readonly reference: ViewReference;
+  readonly replacement: string;
+  readonly conditions: readonly string[];
+}
+
+/** Each written view the member windows or the hidden attributes cut, and how. */
+function viewCuts({
+  sql,
+  database,
+  statements,
+  references,
+  windows,
+  replacements,
+}: {
+  sql: string;
+  database: string;
+  statements: readonly SqlAstNode[];
+  references: readonly ViewReference[];
+  windows: ReadonlyMap<string, string> | undefined;
+  replacements: ReadonlyMap<LangWatchQLViewDefinition, string>;
+}): ViewCut[] {
+  const replaced = [...replacements.keys()];
+  const bounds =
+    replaced.length === 0
+      ? undefined
+      : boundsByReference({ sql, database, statements, views: replaced });
+  const replacementOf = new Map(
+    [...replacements].map(([view, replacement]) => [
+      qualifyTableName({ table: view.name, defaultDatabase: database }),
+      replacement,
+    ]),
+  );
+  return references.flatMap((reference) => {
+    const window = windows && [windows.get(reference.qualified) ?? NO_ROWS];
+    const replacement = replacementOf.get(reference.qualified);
+    if (replacement === undefined) {
+      return window ? [{ reference, replacement: "", conditions: window }] : [];
+    }
+    const own = bounds?.get(reference.start) ?? [];
+    return [{ reference, replacement, conditions: [...(window ?? []), ...own] }];
+  });
+}
+
+/** `sql` with each cut view read through a subquery of its own, under the name it had. */
+function applyCuts({ sql, cuts }: { sql: string; cuts: readonly ViewCut[] }): string {
+  let scoped = sql;
+  for (const { reference, replacement, conditions } of cuts) {
+    const written = sql.slice(reference.start, reference.end);
+    const alias = reference.impliedAlias === undefined ? "" : ` AS ${reference.impliedAlias}`;
+    const where = conditions.length === 0 ? "" : ` WHERE ${conditions.join(" AND ")}`;
+    scoped =
+      `${scoped.slice(0, reference.start)}(SELECT *${replacement} FROM ${written}${where})${alias}` +
+      scoped.slice(reference.end);
+  }
+  return scoped;
+}
+
+/**
+ * `sql` with each view kept to the members inside their grants' windows, a view outside `views`
+ * reading nothing (ADR-177 v4.14), and each attribute map without the caller's hidden attributes.
+ * No origin condition is added: only SQL that reads the sources parameter cuts by it (ADR-003).
  */
 export function scopeLangWatchQL({
   sql,
@@ -404,6 +540,7 @@ export function scopeLangWatchQL({
   timeWindow,
   memberWindows: requestedWindows,
   projectIds,
+  hiddenAttributes = [],
 }: {
   sql: string;
   /** Where unqualified view names resolve. */
@@ -421,6 +558,8 @@ export function scopeLangWatchQL({
    * window is dropped and the windows are taken not to cover the projects: the read is rewritten.
    */
   projectIds?: readonly string[];
+  /** The attribute patterns a data-privacy rule hides from the caller. */
+  hiddenAttributes?: readonly string[] | undefined;
 }): string {
   // The service drops these too; dropping them here means no caller widens the key set.
   const memberWindows =
@@ -433,7 +572,7 @@ export function scopeLangWatchQL({
     memberWindows !== undefined &&
     (memberWindows.some((window) => window.from > 0) ||
       !windowsCoverProjects({ memberWindows, projectIds }));
-  if (!isWindowed) {
+  if (!isWindowed && hiddenAttributes.length === 0) {
     assertNoUnsupportedTableModifiers({ sql, views, database });
     return sql;
   }
@@ -447,29 +586,22 @@ export function scopeLangWatchQL({
     isWindowed && memberWindows
       ? buildWindowPredicates({ views, database, memberWindows, timeWindow })
       : undefined;
-  const withNames = findWithNames(parsed.statements);
-  assertNoShadowedView({ withNames, views, windows });
-  const references = findViewReferences({ statements: parsed.statements, database, withNames });
-  const rewrites = references.flatMap((reference) => {
-    const window =
-      windows === undefined ? undefined : (windows.get(reference.qualified) ?? NO_ROWS);
-    return window === undefined ? [] : [{ reference, predicate: window }];
-  });
+  const { statements } = parsed;
+  const replacements = attributeReplacements({ statements, views, hiddenAttributes });
+  const withNames = findWithNames(statements);
+  assertNoShadowedView({ withNames, views: windows ? views : replacements.keys() });
+  const references = findViewReferences({ statements, database, withNames });
+  const cuts = viewCuts({ sql, database, statements, references, windows, replacements });
   assertNoTableModifiers({
-    statements: parsed.statements,
+    statements,
     references: [
-      ...rewrites.map(({ reference }) => reference),
+      ...cuts.map(({ reference }) => reference),
       ...postgresReferences({ references, views, database }),
     ],
   });
-  let scoped = sql;
-  for (const { reference, predicate } of rewrites) {
-    const written = sql.slice(reference.start, reference.end);
-    const alias = reference.impliedAlias === undefined ? "" : ` AS ${reference.impliedAlias}`;
-    scoped =
-      `${scoped.slice(0, reference.start)}(SELECT * FROM ${written} WHERE ${predicate})${alias}` +
-      scoped.slice(reference.end);
-  }
+  if (cuts.length === 0) return sql;
+  const scoped = applyCuts({ sql, cuts });
+  assertNoPositionalAliases({ statements, scoped });
   return scoped;
 }
 

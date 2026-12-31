@@ -1,7 +1,7 @@
 /** The online evaluations move over memory, shared by its unit suites. */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import { realStatementDescriber } from "@langwatch/analytics-process/testing";
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { type EvaluatorApi, isRetiredEvaluatorType } from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { monitorSchema, type Monitor, type MonitorMoveItem } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -61,18 +61,26 @@ export async function harness(
     repository?: (memory: MemoryMonitorRepository) => MonitorRepository;
     /** Whether a project may run the PII model, or a read that fails; available unless said. */
     piiAccess?: NonNullable<Parameters<typeof evaluatorOverMemory>[0]>["piiAccess"];
+    /** Whether the project has its Azure Safety keys. */
+    azureSafety?: boolean;
   } = {},
 ) {
-  const real = evaluatorOverMemory(input.piiAccess ? { piiAccess: input.piiAccess } : {});
+  const real = evaluatorOverMemory({
+    ...(input.piiAccess ? { piiAccess: input.piiAccess } : {}),
+    ...(input.azureSafety ? { azureSafety: input.azureSafety } : {}),
+  });
   for (const [id, config] of Object.entries(input.evaluators ?? {})) {
+    const isRetired = isRetiredEvaluatorType(String(config["evaluatorType"]));
     await real.create({
       id,
       projectId: PROJECT,
       name: id,
       type: "evaluator",
-      config,
+      config: isRetired ? JUDGE : config,
       caller: CALLER,
     });
+    // Only an earlier release could create one that names a retired id.
+    if (isRetired) await real.update({ id, projectId: PROJECT, data: { config }, caller: CALLER });
   }
   const evaluatorApi = input.evaluatorApi ? input.evaluatorApi(real) : real;
   const memory = MemoryMonitorRepository.create({

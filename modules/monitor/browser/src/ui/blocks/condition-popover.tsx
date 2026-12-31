@@ -3,14 +3,14 @@
  * add link. Done prints the words back to a condition; Remove drops it.
  */
 import { Popover } from "@langwatch/design-system/popover";
+import {
+  type ConditionScope,
+  parseConditionWords,
+  printCondition,
+  type QueryCondition,
+} from "@langwatch/monitor-contract/draft";
 import { useState, type ReactElement } from "react";
 
-import {
-  conditionWords,
-  printCondition,
-  type ConditionScope,
-  type QueryCondition,
-} from "../../model/online-evaluation-query-words.ts";
 import { ConditionForm } from "./condition-form.tsx";
 
 export function ConditionPopover({
@@ -31,7 +31,7 @@ export function ConditionPopover({
   onRemove?: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const words = condition ? conditionWords(condition) : undefined;
+  const words = condition ? parseConditionWords(condition) : undefined;
 
   return (
     <Popover.Root

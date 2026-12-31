@@ -92,6 +92,8 @@ export const computeCost = (input: {
   cacheCreation1hTokens: number;
   inputAudioTokens: number;
   outputAudioTokens: number;
+  /** The part of `cacheReadTokens` that was audio, read at its own rate where one is known. */
+  cacheReadAudioTokens?: number;
   // Image tokens, billed at their own rates by the token-priced image
   // models. DISJOINT from `inputTokens` / `outputTokens`, the same
   // exclusive split as the audio buckets, so each token prices once. There
@@ -125,6 +127,7 @@ export const computeCost = (input: {
     !!rate.cacheCreation1hCostPerToken ||
     !!rate.inputAudioCostPerToken ||
     !!rate.outputAudioCostPerToken ||
+    !!rate.cacheReadAudioCostPerToken ||
     !!rate.inputImageCostPerToken ||
     !!rate.outputImageCostPerToken ||
     !!rate.webSearchCostPerQuery;
@@ -135,6 +138,13 @@ export const computeCost = (input: {
   const inputAudioRate = rate.inputAudioCostPerToken ?? inputRate;
   const outputAudioRate = rate.outputAudioCostPerToken ?? outputRate;
   const cacheReadRate = rate.cacheReadCostPerToken ?? inputRate;
+  // Cached audio on a model with no cache rate at all is audio like any other.
+  const cacheReadAudioRate =
+    rate.cacheReadAudioCostPerToken ?? rate.cacheReadCostPerToken ?? inputAudioRate;
+  const cacheReadAudio = Math.min(
+    Math.max(0, input.cacheReadAudioTokens ?? 0),
+    input.cacheReadTokens,
+  );
   const cacheCreationRate = rate.cacheCreationCostPerToken ?? inputRate;
   const cacheCreation1hRate = rate.cacheCreation1hCostPerToken ?? cacheCreationRate;
 
@@ -161,7 +171,8 @@ export const computeCost = (input: {
     input.outputAudioTokens * outputAudioRate +
     (input.inputImageTokens ?? 0) * (rate.inputImageCostPerToken ?? 0) +
     (input.outputImageTokens ?? 0) * (rate.outputImageCostPerToken ?? 0) +
-    input.cacheReadTokens * cacheReadRate +
+    (input.cacheReadTokens - cacheReadAudio) * cacheReadRate +
+    cacheReadAudio * cacheReadAudioRate +
     cacheWrite1h * cacheCreation1hRate +
     (cacheWriteTotal - cacheWrite1h) * cacheCreationRate +
     (input.inputCharacters ?? 0) * characterRate +
@@ -651,6 +662,11 @@ export function customRateAttributesOf({
       ? {}
       : { [ATTR.customCacheCreation1hRate]: matched.cacheCreation1hCostPerToken }),
   };
+}
+
+/** The input audio tokens of one call, as the attribute the price cascade reads. */
+export function inputAudioUsageAttributesOf(tokens: number): Record<string, number> {
+  return tokens > 0 ? { [ATTR.inputAudioTokens]: tokens } : {};
 }
 
 /** The cache quantities of one call, as the attributes the price cascade reads. */

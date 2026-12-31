@@ -1,4 +1,5 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -21,8 +22,10 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -54,8 +57,12 @@ function process(
         getExecutionProviders: async () => ({}),
       }),
       "feature-flag": createApiFixture<FeatureFlagApi>(),
-      evaluator: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+      evaluator: createApiFixture<EvaluatorApi>({
+        augmentResult: ({ result }) => result,
+        executeNative: async () => ({ status: "processed", passed: true, score: 1 }),
+      }),
       monitor: createApiFixture<MonitorApi>(),
+      "stored-object": createApiFixture<StoredObjectApi>(),
       dataset: createApiFixture<DatasetApi>(),
       "instant-eval-judge": createApiFixture<InstantEvalJudgeApi>(),
       analytics: createApiFixture<AnalyticsApi>(),
@@ -64,6 +71,8 @@ function process(
       notification: createApiFixture<NotificationService>(),
       "data-privacy": createApiFixture<DataPrivacyApi>(),
       entitlement: createApiFixture<EntitlementApi>(),
+      annotation: createApiFixture<AnnotationApi>(),
+      user: createApiFixture<UserApi>(),
       "data-retention": createApiFixture<DataRetentionApi>({
         getPlatformDefaultRetentionDays: () => 30,
         getResolvedForProject: async () => RETAINED,
@@ -156,7 +165,7 @@ describe("given a process that installs the evaluation feature", () => {
             settings: {},
           });
 
-          expect(["processed", "skipped", "error"]).toContain(result.status);
+          expect(result).toMatchObject({ status: "processed", passed: true });
         } finally {
           await runtime.stop();
         }
@@ -192,6 +201,7 @@ describe("given a process that installs the evaluation feature", () => {
           userId: "user-1",
         });
         expect(readTracesWithSpans).toHaveBeenCalledWith({
+          allowsRecentCopy: true,
           projectId: "project-1",
           traceIds: ["trace-1"],
           protections: viewer,

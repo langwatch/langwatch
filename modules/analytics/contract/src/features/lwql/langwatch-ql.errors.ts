@@ -137,7 +137,7 @@ export class LangWatchQLUnknownIdentifierError extends HandledError {
 /**
  * ClickHouse refused the statement as written (an aggregate in WHERE, a type clash) for a
  * reason the static validator cannot see. The fault is the caller's SQL: a 400, never a 500.
- * The refusal echoes the query, so it rides in `reasons` for the logs only.
+ * The refusal echoes the query, so it rides in `reasons`, which logs state by facts.
  */
 export class LangWatchQLInvalidQueryError extends HandledError {
   declare readonly code: "lwql_invalid_query";

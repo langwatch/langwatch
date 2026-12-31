@@ -272,7 +272,7 @@ function scaledScoreTextOf({
   score: number;
   evaluatorType: string | null | undefined;
 }): string | null {
-  const scale = evaluationScoreScaleOf(evaluatorType);
+  const scale = evaluationScoreScaleOf({ evaluatorType });
   if (scale?.kind === "count") return countWordsOf({ count: score, noun: scale.noun });
   return formatEvalScoreText(score);
 }

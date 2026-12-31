@@ -44,7 +44,7 @@ type Procedures = Api["dataPrivacy"];
 export type ActivePlanReading = {
   isLoading: boolean;
   isError: boolean;
-  data?: { type: string };
+  data?: { type: string; free: boolean };
   refetch: () => Promise<unknown>;
 };
 
@@ -52,10 +52,11 @@ export const api = {
   snapshot: undefined as DataPrivacySnapshot | undefined,
   invalidate: vi.fn(async () => undefined),
   setForScope: vi.fn(async (_input: unknown) => undefined),
+  removeForScope: vi.fn(async (_input: unknown) => undefined),
   activePlan: vi.fn((): ActivePlanReading => ({
     isLoading: false,
     isError: false,
-    data: { type: "FREE" },
+    data: { type: "FREE", free: true },
     refetch: async () => ({}),
   })),
   acceptPiiRedactionModel: vi.fn(async (_input: unknown) => undefined),
@@ -72,7 +73,7 @@ export function fakeDataPrivacyApi(): Api {
         useMutation: (() => ({ mutateAsync: api.setForScope, isPending: false })) as never,
       }),
       removeForScope: createApiFixture<Procedures["removeForScope"]>({
-        useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
+        useMutation: (() => ({ mutateAsync: api.removeForScope, isPending: false })) as never,
       }),
       getOrganizationSnapshot: createApiFixture<Procedures["getOrganizationSnapshot"]>({
         useQuery: (() => ({ data: undefined, isLoading: false })) as never,
@@ -125,6 +126,7 @@ export function snapshotWith({
   canWriteOrganization = true,
   accepted = true,
   organizationId = "org-1",
+  financing,
 }: {
   level?: PiiLevel;
   entities?: string[];
@@ -134,6 +136,8 @@ export function snapshotWith({
   accepted?: boolean;
   /** The organization the shown project belongs to. */
   organizationId?: string;
+  /** Whether LangWatch pays the model for the organization, and what it would pay. */
+  financing?: DataPrivacySnapshot["piiModelFinancing"];
 } = {}): DataPrivacySnapshot {
   return {
     projectId: "proj-1",
@@ -151,6 +155,7 @@ export function snapshotWith({
     effectiveOrganization: resolved(level, entities),
     rules,
     piiRedactionModelAccepted: accepted,
+    piiModelFinancing: financing,
   };
 }
 
@@ -181,6 +186,7 @@ export class TestPrivacyHost extends DataPrivacyHostApi {
       mayManageLicence: boolean;
       billingCurrency?: PrivacyBillingCurrencyReading;
       strictCredits?: PrivacyStrictCredits;
+      isOnFreePlan?: boolean;
     } = {
       licence: "enterprise",
       mayManageLicence: true,
@@ -198,6 +204,10 @@ export class TestPrivacyHost extends DataPrivacyHostApi {
 
   override strictCredits(): PrivacyStrictCredits {
     return this.plan.strictCredits ?? NOT_SHOWN_CREDITS;
+  }
+
+  override isOnFreePlan(): boolean {
+    return this.plan.isOnFreePlan ?? false;
   }
 
   billingCurrency(): PrivacyBillingCurrencyReading {
@@ -262,6 +272,7 @@ export function renderScreen({
   mayManageLicence = true,
   billingCurrency = "USD",
   strictCredits = NOT_SHOWN_CREDITS,
+  isOnFreePlan = false,
   query = {},
 }: {
   screenElement: ReactElement;
@@ -275,6 +286,7 @@ export function renderScreen({
   billingCurrency?: PrivacyBillingCurrencyReading;
   /** Who pays for Strict, as billing answers it while prepaid credits are released. */
   strictCredits?: PrivacyStrictCredits;
+  isOnFreePlan?: boolean;
   query?: Record<string, string>;
 }) {
   const host = new TestPrivacyHost(query, {
@@ -282,6 +294,7 @@ export function renderScreen({
     mayManageLicence,
     billingCurrency,
     strictCredits,
+    isOnFreePlan,
   });
   let mounted = host;
   const flagsAnswering = (answers: Readonly<Record<string, boolean>>): UiFlags => ({
@@ -319,6 +332,7 @@ export function renderScreen({
       mayManageLicence,
       billingCurrency: answered,
       strictCredits,
+      isOnFreePlan,
     });
     result.rerender(tree());
   };

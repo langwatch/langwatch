@@ -20,43 +20,33 @@ import {
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
 import {
-  AVAILABLE_EVALUATORS,
+  findEvaluatorDefinitions,
   isLlmJudgeEvaluator,
-  type EvaluatorTypes,
+  promptVariablesOf,
 } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
-import type { Protections, Trace } from "@langwatch/trace-contract";
+import type { Trace } from "@langwatch/trace-contract";
 
-import type {
-  DataForEvaluation,
-  EvaluationExecutionDeps,
-} from "../features/execution/services/evaluation-execution.service.ts";
+import type { EvaluationExecutionDeps } from "../features/execution/services/evaluation-execution.service.ts";
 import {
   canonicalMappingsOf,
+  type DataForEvaluation,
   evaluatorDataOfVariables,
 } from "../rules/evaluation-dispatch.rules.ts";
+import {
+  fieldsNeededBy,
+  isEmptyValue,
+  unmappedFieldMessageOf,
+} from "../rules/evaluation-empty-field.rules.ts";
+import {
+  INTERNAL_PROTECTIONS,
+  type ReadProtections,
+} from "../rules/evaluation-read-protections.rules.ts";
 import { EVALUATION_THREAD_READ_MAX_BYTES } from "../rules/evaluation-render-budget.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
 } from "../rules/evaluation-thread-mapping-service.rules.ts";
-import {
-  findUnavailability,
-  unavailableEvaluatorMessage,
-} from "../rules/evaluator-availability-service.rules.ts";
-
-// Evaluations need full access to trace data — no user-facing redaction.
-/** The three redactions a trace read honours. */
-type ReadProtections = Pick<
-  Protections,
-  "canSeeCosts" | "canSeeCapturedInput" | "canSeeCapturedOutput"
->;
-
-const INTERNAL_PROTECTIONS: ReadProtections = {
-  canSeeCosts: true,
-  canSeeCapturedInput: true,
-  canSeeCapturedOutput: true,
-};
 
 /**
  * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
@@ -66,33 +56,13 @@ function placeholdersOf(values: Record<string, unknown> | undefined) {
   return values ? { placeholders: values } : {};
 }
 
-/** Fields that hold a list; a mapping serialises an empty one as the text `[]`. */
-const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts", "conversation"]);
-
 /**
- * Whether a field has no value. A mapping serialises a null source as the text `null`, so that
- * reads empty; other JSON text in a text field such as output is a value.
+ * A field as the check reads it, a missing or null one as the empty text. A mapping writes a null
+ * source as the text `null`; from the trace's own input or output that text is what was said.
  */
-function isEmptyValue({ field, value }: { field: string; value: unknown }): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === "string") {
-    const text = value.trim();
-    return text === "" || text === "null" || (LIST_FIELDS.has(field) && text === "[]");
-  }
-  return Array.isArray(value) && value.length === 0;
-}
-
-/** The required or mapped fields this trace has no value for. */
-function emptyReadFieldsOf({
-  required,
-  mapped,
-  data,
-}: {
-  required: readonly string[];
-  mapped: readonly string[];
-  data: Record<string, unknown>;
-}): string[] {
-  return [...required, ...mapped].filter((field) => isEmptyValue({ field, value: data[field] }));
+function givenValueOf({ value, source }: { value: unknown; source: string | undefined }): unknown {
+  const isNullSource = value === "null" && source !== "input" && source !== "output";
+  return isNullSource ? "" : (value ?? "");
 }
 
 export class EvaluationDataService {
@@ -144,6 +114,8 @@ export class EvaluationDataService {
     protections?: ReadProtections;
     /** Tokens the AI-readable trace and thread sources are rendered under. */
     renderBudgetTokens: number;
+    /** The judge's own text, which may name a mapped field its type does not declare. */
+    prompt?: string;
   }): Promise<DataForEvaluation> {
     const {
       evaluatorType,
@@ -162,7 +134,7 @@ export class EvaluationDataService {
     const mappings = effectiveEvaluatorMappings({
       mappings: params.mappings,
       level: isThreadLevel ? "thread" : "trace",
-      isBuiltIn: evaluatorType in AVAILABLE_EVALUATORS,
+      isBuiltIn: findEvaluatorDefinitions(evaluatorType).length > 0,
       readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
     });
 
@@ -180,34 +152,42 @@ export class EvaluationDataService {
       return { type: "custom", data: { ...params.upstream, ...data } };
     }
 
-    const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
+    const [evaluator] = findEvaluatorDefinitions(evaluatorType);
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
 
-    this.assertInstalled(evaluatorType);
-
-    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
-    const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
-    // A required field nothing maps fails every trace alike: a setup error the user can see.
+    const declared = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const mapped = Object.keys(mappings.mapping);
-    const unmapped = evaluator.requiredFields.find((field) => !mapped.includes(field));
-    if (unmapped) {
-      throw new EvaluatorConfigError(
-        `${unmapped} is required for ${evaluator.name} evaluator, map it in the online evaluation`,
-        { meta: { evaluatorType, field: unmapped } },
-      );
+    const prompt = isLlmJudgeEvaluator(evaluatorType) ? (params.prompt ?? "") : "";
+    // A judge's own prompt may name a mapped field its type does not declare; it may be empty.
+    const named = promptVariablesOf(prompt).filter(
+      (field) => mapped.includes(field) && !declared.includes(field),
+    );
+    const fields = [...declared, ...named];
+    const sourceOf = (field: string) => mappings.mapping[field]?.source;
+    const filtered = Object.fromEntries(
+      fields.map((field) => [field, givenValueOf({ value: data[field], source: sourceOf(field) })]),
+    );
+    const field = evaluator.requiredFields.find((required) => !mapped.includes(required));
+    if (field) {
+      const message = unmappedFieldMessageOf({ field, name: evaluator.name });
+      throw new EvaluatorConfigError(message, { meta: { evaluatorType, field } });
     }
-    // A mapped field empty on this trace is skipped: a verdict on half the data reads as bad
-    // quality. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
-    const [empty] = emptyReadFieldsOf({
-      required: evaluator.requiredFields,
-      mapped: Object.keys(params.mappings?.mapping ?? {}).filter((field) => fields.includes(field)),
-      data: filtered,
-    });
+    // Only a field the check gives no verdict without skips the trace; any other may be empty.
+    // Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
+    const empty = fieldsNeededBy(evaluatorType).find((field) =>
+      isEmptyValue({ field, value: filtered[field], source: sourceOf(field) }),
+    );
     if (empty) throw new EvaluatorMissingFieldError(empty, evaluator.name, { onTrace: true });
 
-    return { type: "default", data: filtered, ...placeholdersOf(params.upstream) };
+    const unmapped = promptVariablesOf(prompt).filter((name) => !mapped.includes(name));
+    return {
+      type: "default",
+      data: filtered,
+      ...placeholdersOf(params.upstream),
+      ...(unmapped.length === 0 ? {} : { unmapped }),
+    };
   }
 
   /** The statement's variables as the evaluator reads them; a selected empty string stays one. */
@@ -218,25 +198,8 @@ export class EvaluationDataService {
     evaluatorType: string;
     variables: Record<string, unknown>;
   }): DataForEvaluation {
-    if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
     const built = evaluatorDataOfVariables({ evaluatorType, variables });
     return built.type === "default" ? { ...built, ...placeholdersOf(variables) } : built;
-  }
-
-  /**
-   * An evaluator this install skipped is not a broken one: say which it is and how to get it,
-   * rather than letting the request reach an evaluator service with no route and a bare 404.
-   */
-  private assertInstalled(evaluatorType: string): void {
-    const unavailable = findUnavailability({
-      evaluatorType,
-      environment: this.deps.installEnvironment,
-    });
-    if (unavailable) {
-      throw new EvaluatorConfigError(unavailableEvaluatorMessage({ unavailability: unavailable }), {
-        meta: { evaluatorType },
-      });
-    }
   }
 
   private async buildTraceData({

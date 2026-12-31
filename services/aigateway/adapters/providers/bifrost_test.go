@@ -13,9 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -61,7 +58,7 @@ func TestRawResponseFromBifrostError_UnmarshalFailure(t *testing.T) {
 		},
 	}
 
-	raw, ok := rawResponseFromBifrostError(berr, domain.RequestTypeResponses)
+	raw, ok := rawResponseFromBifrostError(berr, domain.RequestTypeResponses, webSearchSteps{})
 	if !ok {
 		t.Fatalf("rawResponseFromBifrostError returned ok=false despite populated RawResponse")
 	}
@@ -343,7 +340,7 @@ func TestExtractResponsesUsage_CacheTokens(t *testing.T) {
 			},
 		},
 	}
-	u := extractResponsesUsage(resp)
+	u := extractResponsesUsage(resp, webSearchSteps{})
 	if u.CacheReadTokens != 37127 || u.CacheCreationTokens != 14 {
 		t.Fatalf("cache tokens: want read=37127 write=14, got read=%d write=%d", u.CacheReadTokens, u.CacheCreationTokens)
 	}
@@ -548,7 +545,7 @@ func TestCredentialToBifrostKey_BedrockHonorsAWSStyleKeys(t *testing.T) {
 			"aws_region_name":       "us-east-1",
 		},
 	}
-	k := credentialToBifrostKey(cred, bfschemas.Bedrock, nil)
+	k := credentialToBifrostKey(cred, bfschemas.Bedrock)
 	if k.BedrockKeyConfig == nil {
 		t.Fatal("BedrockKeyConfig is nil")
 	}
@@ -616,7 +613,7 @@ func TestCredentialToBifrostKey_VLLM(t *testing.T) {
 		ProviderID: domain.ProviderCustom,
 		Extra:      map[string]string{"base_url": "http://llm-server:8000/v1"},
 	}
-	key := credentialToBifrostKey(cred, bfschemas.VLLM, nil)
+	key := credentialToBifrostKey(cred, bfschemas.VLLM)
 
 	if key.VLLMKeyConfig == nil {
 		t.Fatal("VLLMKeyConfig is nil: vLLM keys require a per-key URL")
@@ -640,7 +637,7 @@ func TestCredentialToBifrostKey_DeepSeekDefaultsBaseURL(t *testing.T) {
 		ID:         "mp-ds",
 		ProviderID: domain.ProviderDeepSeek,
 		APIKey:     "sk-ds",
-	}, bfschemas.VLLM, nil)
+	}, bfschemas.VLLM)
 
 	if key.VLLMKeyConfig == nil {
 		t.Fatal("VLLMKeyConfig is nil: vLLM keys require a per-key URL")
@@ -663,7 +660,7 @@ func TestCredentialToBifrostKey_DoublewordDefaultsBaseURL(t *testing.T) {
 		ID:         "mp-dw",
 		ProviderID: domain.ProviderDoubleword,
 		APIKey:     "sk-dw",
-	}, bfschemas.VLLM, nil)
+	}, bfschemas.VLLM)
 
 	if key.VLLMKeyConfig == nil {
 		t.Fatal("VLLMKeyConfig is nil: vLLM keys require a per-key URL")
@@ -686,7 +683,7 @@ func TestCredentialToBifrostKey_DoublewordKeepsExplicitBaseURL(t *testing.T) {
 		ProviderID: domain.ProviderDoubleword,
 		APIKey:     "sk-dw",
 		Extra:      map[string]string{"base_url": "https://api.eu.doubleword.ai/v1"},
-	}, bfschemas.VLLM, nil)
+	}, bfschemas.VLLM)
 
 	if got := key.VLLMKeyConfig.URL.Val; got != "https://api.eu.doubleword.ai" {
 		t.Fatalf("VLLMKeyConfig.URL = %q, want the configured endpoint", got)
@@ -712,7 +709,7 @@ func TestCredentialToBifrostKey_Azure_EndpointFromApiBase(t *testing.T) {
 		Extra:         map[string]string{"api_base": "https://acme.openai.azure.com"},
 		DeploymentMap: map[string]string{"gpt-5-mini": "gpt-5-mini"},
 	}
-	key := credentialToBifrostKey(cred, bfschemas.Azure, nil)
+	key := credentialToBifrostKey(cred, bfschemas.Azure)
 
 	if key.AzureKeyConfig == nil {
 		t.Fatal("AzureKeyConfig is nil: Azure keys require an endpoint config")
@@ -740,7 +737,7 @@ func TestCredentialToBifrostKey_Azure_EndpointAndDeploymentsMapToKey(t *testing.
 		Extra:         map[string]string{"api_base": "https://acme.openai.azure.com"},
 		DeploymentMap: map[string]string{"gpt-5-mini": "gpt5mini-deploy"},
 	}
-	key := credentialToBifrostKey(cred, bfschemas.Azure, nil)
+	key := credentialToBifrostKey(cred, bfschemas.Azure)
 
 	if key.AzureKeyConfig == nil {
 		t.Fatal("AzureKeyConfig is nil: Azure keys require an endpoint config")
@@ -751,42 +748,6 @@ func TestCredentialToBifrostKey_Azure_EndpointAndDeploymentsMapToKey(t *testing.
 	if got := key.Aliases.Resolve("gpt-5-mini"); got != "gpt5mini-deploy" {
 		t.Fatalf("Aliases.Resolve(gpt-5-mini) = %q, want the mapped deployment; "+
 			"v1.5 resolves model->deployment via Key.Aliases", got)
-	}
-}
-
-// A caller-supplied api_version (still sent by the control plane, see
-// config_wire.go) is dropped by bifrost v1.5 (no per-key api-version field),
-// but must not panic and must not block the rest of the key build — and the
-// drop must be observable via a warning log, so a customer's pinned version
-// silently ignored is at least visible in logs.
-func TestCredentialToBifrostKey_Azure_APIVersionOverrideWarnsAndIsDropped(t *testing.T) {
-	core, logs := observer.New(zapcore.WarnLevel)
-	logger := zap.New(core)
-
-	cred := domain.Credential{
-		ID:         "mp-azure",
-		ProviderID: domain.ProviderAzure,
-		APIKey:     "az-key",
-		Extra: map[string]string{
-			"api_base":    "https://acme.openai.azure.com",
-			"api_version": "2023-05-15",
-		},
-	}
-	key := credentialToBifrostKey(cred, bfschemas.Azure, logger)
-
-	if key.AzureKeyConfig == nil {
-		t.Fatal("AzureKeyConfig is nil: Azure keys require an endpoint config")
-	}
-	if got := key.AzureKeyConfig.Endpoint.Val; got != "https://acme.openai.azure.com" {
-		t.Fatalf("AzureKeyConfig.Endpoint = %q, want the api_base endpoint even with api_version set", got)
-	}
-
-	entries := logs.FilterMessage("azure api_version override is ignored: bifrost sets api-version itself").All()
-	if len(entries) != 1 {
-		t.Fatalf("want 1 warning about the dropped api_version override, got %d", len(entries))
-	}
-	if got := entries[0].ContextMap()["api_version"]; got != "2023-05-15" {
-		t.Fatalf("warning api_version field = %v, want 2023-05-15", got)
 	}
 }
 

@@ -19,12 +19,31 @@ import type { JudgeContentPart, JudgeMessage } from "@langwatch/model-provider-c
 import { z } from "zod";
 
 import {
+  LLM_JUDGE_DEFAULT_MAX_TOKENS,
   type LlmJudgeContent,
   llmJudgeFittedContentOf,
   llmJudgeFittedStableOf,
+  llmJudgeFittedVariablesOf,
   llmJudgeOmissionNoteOf,
   llmJudgeTokenBudgetOf,
+  type LlmJudgeVariable,
+  llmJudgeVariablesNoteOf,
 } from "./evaluation-llm-judge-budget.rules.ts";
+import {
+  llmJudgeListResultOf,
+  llmJudgeListSchemaOf,
+  type LlmJudgeListSettings,
+  llmJudgeListSettingsOf,
+  type LlmJudgeListVerdict,
+} from "./evaluation-llm-judge-list.rules.ts";
+import {
+  isLlmJudgeReadWhole,
+  llmJudgeSentDataOf,
+  llmJudgeSettingsSkipOf,
+  type LlmJudgeSkipSettings,
+  llmJudgeSkipSettingsOf,
+  llmJudgeWholeSkipOf,
+} from "./evaluation-llm-judge-skip.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The legacy judge type of each result, whose catalogue defaults an unset setting reads. */
@@ -41,6 +60,14 @@ const REASONING = z
     "A short justification, written before the answer: the condition the instructions give, the evidence in the content that settles it (quote the values or name the tool result), and the answer that follows.",
   );
 
+// A score judge asks in langevals llm_score's words too, so one evaluator keeps its scores.
+const SCORE_REASONING = z
+  .string()
+  .describe(
+    "A short justification, written before the score: the parts of the task, the evidence in the content for each (quote the values or name the tool result), and how they combine into the final score",
+  );
+const SCORE_VALUE = "your final score for the task";
+
 // A category judge asks in langevals llm_category's words: the same evidence on long agent
 // transcripts got other labels with the pass/fail wording and the category list in the system turn.
 const CATEGORY_REASONING = z
@@ -49,7 +76,7 @@ const CATEGORY_REASONING = z
     "A short justification, written before the label: the evidence in the content that decides the category (quote the values or name the tool result)",
   );
 const CATEGORY_LABEL = "the final decision of the category for the message";
-const CATEGORY_SYSTEM_SUFFIX = ". Always output a valid json for the function call";
+const TOOL_CALL_SUFFIX = ". Always output a valid json for the function call";
 
 // The field is `result`, not `passed`: customer prompts often state a fail condition, and a
 // judge asked "did it pass" flips their polarity (ported from langevals llm_boolean).
@@ -73,9 +100,14 @@ export type LlmJudgeSettings = {
   max: number | undefined;
   /** The evaluator's max tokens for the whole call; unset reads as langevals' default. */
   maxTokens: number | undefined;
+  /** The temperature the evaluator names; unset, the call asks for a deterministic verdict. */
+  temperature: number | undefined;
+  /** The reasoning effort the evaluator names, for a model that always reasons. */
+  reasoningEffort: string | undefined;
   /** The judge's messages, in place of its prompt; the system ones make `prompt`. */
   messages?: LlmJudgeMessage[] | undefined;
-};
+} & LlmJudgeSkipSettings &
+  LlmJudgeListSettings;
 
 function defaultOf({
   resultType,
@@ -90,6 +122,13 @@ function defaultOf({
   return settings?.[key]?.default;
 }
 
+/** The model the evaluator catalogue lists for a judge, as langevals runs an unset one. */
+export function getLlmJudgeCatalogueModel(resultType: EvaluatorJudgeResultType): string {
+  const model = defaultOf({ resultType, key: "model" });
+  if (typeof model !== "string") throw new Error(`The ${resultType} judge lists no default model`);
+  return model;
+}
+
 function categoriesOf(value: unknown): LlmJudgeCategory[] {
   if (!Array.isArray(value)) return [];
   const names = new Set(judgeCategoryNamesOf({ categories: value }));
@@ -100,8 +139,11 @@ function categoriesOf(value: unknown): LlmJudgeCategory[] {
   });
 }
 
-/** The saved messages with text; none, and the judge reads its prompt. */
-function findMessagesWithText(value: unknown): LlmJudgeMessage[] {
+/**
+ * The saved messages with text, each its role and text alone; none, and the judge reads its
+ * prompt. Every way a judge is called reads them through this one shape.
+ */
+export function findLlmJudgeMessages(value: unknown): LlmJudgeMessage[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item: unknown): LlmJudgeMessage[] => {
     const { role, content } = (item ?? {}) as { role?: unknown; content?: unknown };
@@ -109,6 +151,18 @@ function findMessagesWithText(value: unknown): LlmJudgeMessage[] {
     if (role !== "system" && role !== "user" && role !== "assistant") return [];
     return [{ role, content }];
   });
+}
+
+/** The settings that are numbers, each unset when the evaluator saved anything else. */
+function numberSettingsOf(
+  settings: Record<string, unknown> | undefined,
+): Pick<LlmJudgeSettings, "min" | "max" | "maxTokens" | "temperature"> {
+  return {
+    min: typeof settings?.min === "number" ? settings.min : void 0,
+    max: typeof settings?.max === "number" ? settings.max : void 0,
+    maxTokens: typeof settings?.max_tokens === "number" ? settings.max_tokens : void 0,
+    temperature: typeof settings?.temperature === "number" ? settings.temperature : void 0,
+  };
 }
 
 /** The judge settings of a run: the evaluator's own, else the catalogue default of each. */
@@ -123,7 +177,7 @@ export function llmJudgeSettingsOf({
   const saved = categoriesOf(settings?.categories);
   const fallback = defaultOf({ resultType, key: "prompt" });
   const defaultPrompt = typeof fallback === "string" ? fallback : "";
-  const withText = findMessagesWithText(settings?.messages);
+  const withText = findLlmJudgeMessages(settings?.messages);
   const messages = withText.length > 0 ? withText : undefined;
   const systemText = messages
     ?.flatMap((message) => (message.role === "system" ? [message.content] : []))
@@ -137,9 +191,11 @@ export function llmJudgeSettingsOf({
       resultType !== "category" || Array.isArray(settings?.categories)
         ? saved
         : categoriesOf(defaultOf({ resultType, key: "categories" })),
-    min: typeof settings?.min === "number" ? settings.min : void 0,
-    max: typeof settings?.max === "number" ? settings.max : void 0,
-    maxTokens: typeof settings?.max_tokens === "number" ? settings.max_tokens : void 0,
+    ...numberSettingsOf(settings),
+    ...llmJudgeSkipSettingsOf(settings),
+    ...(resultType === "score" ? llmJudgeListSettingsOf(settings) : {}),
+    reasoningEffort:
+      typeof settings?.reasoning_effort === "string" ? settings.reasoning_effort : void 0,
   };
 }
 
@@ -148,9 +204,21 @@ const CONTENT_KEYS = ["input", "output", "contexts"] as const;
 type ContentKey = (typeof CONTENT_KEYS)[number];
 
 /** The content fields the prompt names: their text goes into the task instead of a section. */
-function namedContentOf(prompt: string): Set<ContentKey> {
+export function namedContentOf(prompt: string): Set<ContentKey> {
   const names = new Set([...prompt.matchAll(PLACEHOLDER)].map((match) => match[1]));
   return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
+}
+
+/** The fields a judge reads, first the ones it is sent first: its files are labelled in order. */
+export function llmJudgeFieldNamesOf({
+  prompt,
+  stableVariables = [],
+}: {
+  prompt: string;
+  stableVariables?: readonly string[] | undefined;
+}): string[] {
+  const named = [...prompt.matchAll(PLACEHOLDER)].map(([, name]) => name ?? "");
+  return [...new Set([...stableVariables, ...CONTENT_KEYS, ...named])];
 }
 
 /** How many times the template names a content field, each of which sends its text. */
@@ -166,6 +234,22 @@ function hasNamedVariableText({ prompt, data }: { prompt: string; data: Record<s
   });
 }
 
+/** The variables the prompt names beside the content that this run carries, with their uses. */
+function namedVariablesOf({
+  prompt,
+  values,
+}: {
+  prompt: string;
+  values: Record<string, string>;
+}): LlmJudgeVariable[] {
+  const uses = new Map<string, number>();
+  for (const [, name] of prompt.matchAll(PLACEHOLDER)) {
+    if (!name || (CONTENT_KEYS as readonly string[]).includes(name)) continue;
+    if (values[name] && Object.hasOwn(values, name)) uses.set(name, (uses.get(name) ?? 0) + 1);
+  }
+  return [...uses].map(([name, count]) => ({ name, text: values[name] ?? "", uses: count }));
+}
+
 /** `{{name}}` in the prompt filled with the value of that name; unknown names stay. */
 function filledPrompt({
   prompt,
@@ -179,11 +263,53 @@ function filledPrompt({
   );
 }
 
+/** Said first, so the filled copy in the user turn is not read as something to judge itself. */
+const FILLED_BELOW =
+  "You are the judge. The user's message repeats the instructions below with the content filled in: judge that content.";
+
+/**
+ * The prompt as the system turn repeats it: a name reads as a pointer to the user turn, the same on
+ * every run. Some models judged the bare `{{output}}` in place of the content.
+ */
+function pointedPrompt(prompt: string): string {
+  const pointed = prompt.replace(
+    PLACEHOLDER,
+    (_whole, name: string) => `the ${name.replace(/[_.]+/g, " ").trim()} below`,
+  );
+  return pointed === prompt ? prompt : `${FILLED_BELOW}\n\n${pointed}`;
+}
+
 function contextsTextOf(contexts: readonly string[]): string {
   return contexts.map((context, index) => `${index + 1}. ${context}`).join("\n");
 }
 
-/** The text of every mapped name, the content ones as fitted, so each is counted once. */
+/** The content fields this run maps, as fitted. */
+function contentValuesOf({
+  data,
+  content,
+}: {
+  data: Record<string, unknown>;
+  content: LlmJudgeContent;
+}): Record<string, string> {
+  return {
+    ...(Object.hasOwn(data, "input") ? { input: content.input } : {}),
+    ...(Object.hasOwn(data, "output") ? { output: content.output } : {}),
+    ...(Object.hasOwn(data, "contexts") ? { contexts: contextsTextOf(content.contexts) } : {}),
+  };
+}
+
+/** The fields an evaluator reads, which a prompt may name on a run that has no value for them. */
+const NO_FIELD_VALUES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(CONTENT_KEYS.map((key) => [key, ""])),
+  conversation: "",
+  expected_output: "",
+  expected_contexts: "",
+};
+
+/**
+ * The text of every mapped name, the content ones as fitted, so each is counted once. A field the
+ * run has no value for is empty; a name that is no field and not mapped stays as it was typed.
+ */
 function placeholderValuesOf({
   data,
   content,
@@ -191,15 +317,12 @@ function placeholderValuesOf({
   data: Record<string, unknown>;
   content: LlmJudgeContent;
 }): Record<string, string> {
-  const values: Record<string, string> = {};
+  const values: Record<string, string> = { ...NO_FIELD_VALUES };
   for (const [name, value] of Object.entries(data)) {
     if (value === undefined || value === null) values[name] = "";
     else values[name] = typeof value === "string" ? value : JSON.stringify(value);
   }
-  if (Object.hasOwn(data, "input")) values.input = content.input;
-  if (Object.hasOwn(data, "output")) values.output = content.output;
-  if (Object.hasOwn(data, "contexts")) values.contexts = contextsTextOf(content.contexts);
-  return values;
+  return { ...values, ...contentValuesOf({ data, content }) };
 }
 
 function categoryList(categories: readonly LlmJudgeCategory[]): string {
@@ -240,6 +363,19 @@ function textOf(value: unknown): string {
 function contentOf(data: Record<string, unknown>): LlmJudgeContent {
   const contexts = (toLangevalsContexts(data.contexts) ?? []).filter((text) => text.trim());
   return { input: textOf(data.input), output: textOf(data.output), contexts };
+}
+
+/** Whether a call has an input, an output, a context or the conversation its prompt names. */
+export function hasJudgeContent({
+  prompt,
+  data,
+}: {
+  prompt: string;
+  data: Record<string, unknown>;
+}): boolean {
+  if (!isBlankContent(contentOf(data))) return true;
+  const { conversation } = data;
+  return hasNamedVariableText({ prompt, data: { conversation } });
 }
 
 /** The sections of the content the prompt does not name, in langevals' order. */
@@ -298,10 +434,8 @@ export function llmJudgeVerdictSchemaOf({
   }
   if (resultType === "score") {
     return z.object({
-      reasoning: REASONING,
-      score: z
-        .preprocess(numberFromNumericText, z.number())
-        .describe("The final score the instructions ask for."),
+      reasoning: SCORE_REASONING,
+      score: z.preprocess(numberFromNumericText, z.number()).describe(SCORE_VALUE),
     });
   }
   const names = categories.map((category) => category.name);
@@ -314,11 +448,15 @@ export function llmJudgeVerdictSchemaOf({
   });
 }
 
-/** What the verdict tool answers, by result type. */
-export type LlmJudgeVerdict =
+/** What the verdict tool answers with one verdict, by result type. */
+export type LlmJudgeSingleVerdict =
   | { reasoning: string; result: boolean }
   | { reasoning: string; score: number }
   | { reasoning: string; label: string };
+
+export type LlmJudgeVerdict = LlmJudgeSingleVerdict | LlmJudgeListVerdict;
+
+type LlmJudgeSkip = { kind: "skip"; details: string; reason?: EvaluatorFailureCause };
 
 /** One judge call, or why there is nothing to ask. */
 export type LlmJudgeRequest =
@@ -332,25 +470,24 @@ export type LlmJudgeRequest =
       /** The stable block as sent, which a cache marker covers; empty when there is none. */
       stableText: string;
     }
-  | { kind: "skip"; details: string; reason?: EvaluatorFailureCause };
+  | LlmJudgeSkip;
 
-/** The system turn: the instructions, or a category judge's prompt alone (the task lists them). */
+/** The system turn: the prompt pointing at the content, and what the result type asks. */
 function systemOf({
   resultType,
   settings,
-  instructions,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
-  instructions: string;
 }): string {
-  if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`;
-  if (resultType === "category") return `${settings.prompt}${CATEGORY_SYSTEM_SUFFIX}`;
-  return instructions;
+  const prompt = pointedPrompt(settings.prompt);
+  if (resultType === "pass_fail") return `${prompt}\n\n${RESULT_FRAMING}`;
+  if (resultType === "category") return `${prompt}${TOOL_CALL_SUFFIX}`;
+  return `${prompt}${TOOL_CALL_SUFFIX}${scoreRangeLine(settings)}`;
 }
 
 /** Every text the judge's template holds: its messages, or its prompt. */
-function templateOf(settings: LlmJudgeSettings): string {
+export function llmJudgeTemplateOf(settings: LlmJudgeSettings): string {
   return settings.messages?.map((message) => message.content).join("\n\n") ?? settings.prompt;
 }
 
@@ -372,24 +509,26 @@ function messagesSystemOf({
 }): string {
   const instructions = taskOf({ resultType, settings, values }).trim();
   if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`.trim();
-  if (resultType === "category") return `${instructions}${CATEGORY_SYSTEM_SUFFIX}`;
+  if (resultType === "category") return `${instructions}${TOOL_CALL_SUFFIX}`;
   return instructions;
 }
 
 /**
  * A messages judge's turns, filled, in order. The content the messages do not name opens the
- * last user turn; after a last assistant message a user turn asks for the verdict.
+ * last user turn, after the files; after a last assistant message a user turn asks for the verdict.
  */
 function messageTurnsOf({
   messages,
   values,
   sections,
   stablePart,
+  mediaParts,
 }: {
   messages: readonly LlmJudgeMessage[];
   values: Record<string, string>;
   sections: string;
   stablePart: JudgeContentPart[];
+  mediaParts: readonly JudgeContentPart[];
 }): JudgeMessage[] {
   const turns = messages.flatMap((message) =>
     message.role === "system"
@@ -403,7 +542,8 @@ function messageTurnsOf({
   return turns.map((turn, index): JudgeMessage => {
     if (turn.role === "assistant") return { role: "assistant", content: turn.text };
     const stable = index === firstUser ? stablePart : [];
-    return { role: "user", content: [...stable, { type: "text", text: turn.text }] };
+    const files = index === turns.length - 1 ? mediaParts : [];
+    return { role: "user", content: [...stable, ...files, { type: "text", text: turn.text }] };
   });
 }
 
@@ -435,19 +575,79 @@ function stableContextTextOf(stable: readonly { name: string; text: string }[]):
   return [STABLE_CONTEXT_HEADING, ...sections].join("\n\n");
 }
 
-/** What the turns after the system one say before the content fills them, for the budget. */
-function unfilledTurnsOf({
+/** The prompt's names but the content's, filled with what fits, or why no variable fits. */
+function fittedValuesOf({
   resultType,
   settings,
+  data,
+  content,
+  budget,
+  system,
+  stableText,
+  pointers,
+  judgeable,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: LlmJudgeSettings;
+  data: Record<string, unknown>;
+  content: LlmJudgeContent;
+  budget: number;
+  /** A prompt judge's system turn, which never holds the trace's own text. */
+  system: string;
+  stableText: string;
+  pointers: Record<string, string>;
+  /** Whether the run has text to judge when none of its variables fits. */
+  judgeable: boolean;
+}): { kind: "fitted"; values: Record<string, string>; note: string } | LlmJudgeSkip {
+  const blank: LlmJudgeContent = { input: "", output: "", contexts: [] };
+  const mapped = placeholderValuesOf({ data, content: blank });
+  const template = llmJudgeTemplateOf(settings);
+  const variables = namedVariablesOf({ prompt: template, values: mapped });
+  const names = new Set(variables.map(({ name }) => name));
+  const others = {
+    ...Object.fromEntries(Object.entries(mapped).filter(([name]) => !names.has(name))),
+    ...pointers,
+  };
+  const fitted = llmJudgeFittedVariablesOf({
+    variables,
+    content,
+    budget,
+    reservedTexts: [
+      stableText,
+      ...unfilledTextsOf({ resultType, settings, system, values: others }),
+    ],
+    usesOf: (key) => usesIn({ template, key }),
+  });
+  if (!judgeable && fitted.sent.length === 0) {
+    const details = `The maximum of ${budget} tokens leaves no room for the content`;
+    return { kind: "skip", details, reason: "evaluator_input_too_large" };
+  }
+  const sent = Object.fromEntries(fitted.sent.map(({ name, text }) => [name, text]));
+  return {
+    kind: "fitted",
+    values: { ...others, ...sent },
+    note: llmJudgeVariablesNoteOf({ ...fitted, budget }),
+  };
+}
+
+/** The system turn and the turns after it before the content fills them, for the budget. */
+function unfilledTextsOf({
+  resultType,
+  settings,
+  system,
   values,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
+  system: string;
   values: Record<string, string>;
-}): string {
-  return settings.messages
-    ? filledPrompt({ prompt: turnsTemplateOf(settings.messages), values })
-    : taskOf({ resultType, settings, values });
+}): string[] {
+  const { messages } = settings;
+  if (!messages) return [system, taskOf({ resultType, settings, values })];
+  return [
+    messagesSystemOf({ resultType, settings, values }),
+    filledPrompt({ prompt: turnsTemplateOf(messages), values }),
+  ];
 }
 
 /** The system turn and the turns after it, with the stable text a cached prefix ends on. */
@@ -459,6 +659,7 @@ function askedTurnsOf({
   blankValues,
   sections,
   stableText,
+  mediaParts,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
@@ -468,6 +669,7 @@ function askedTurnsOf({
   blankValues: Record<string, string>;
   sections: string;
   stableText: string;
+  mediaParts: readonly JudgeContentPart[];
 }): { system: string; messages: JudgeMessage[]; stableText: string } {
   const { messages } = settings;
   const filled = messages ? messagesSystemOf({ resultType, settings, values }) : system;
@@ -481,10 +683,77 @@ function askedTurnsOf({
   return {
     system: filled,
     messages: messages
-      ? messageTurnsOf({ messages, values, sections, stablePart })
-      : promptTurnsOf({ resultType, settings, values, sections, stablePart }),
+      ? messageTurnsOf({ messages, values, sections, stablePart, mediaParts })
+      : promptTurnsOf({ resultType, settings, values, sections, stablePart, mediaParts }),
     stableText: isPrefixStable ? stableText : "",
   };
+}
+
+function requestSchemaOf({
+  resultType,
+  settings: { scoreFromList, skipDontKnow, categories },
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: LlmJudgeSettings;
+}): z.ZodType<LlmJudgeVerdict> {
+  if (scoreFromList) return llmJudgeListSchemaOf({ scoreFromList, skipDontKnow });
+  return llmJudgeVerdictSchemaOf({ resultType, categories });
+}
+
+/** What the call may hold: a judge that skips long content sends all of the rest, uncut. */
+function requestBudgetOf({
+  settings: { maxTokens, skipOverMaxTokens, model },
+  mediaTokens,
+}: {
+  settings: LlmJudgeSettings;
+  mediaTokens: number | undefined;
+}): number {
+  return llmJudgeTokenBudgetOf({
+    maxTokens: skipOverMaxTokens ? (maxTokens ?? 0) + LLM_JUDGE_DEFAULT_MAX_TOKENS : maxTokens,
+    model,
+    mediaTokens,
+  });
+}
+
+/** The system turn before the content fills it. */
+function unfilledSystemOf({
+  resultType,
+  settings,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: LlmJudgeSettings;
+}): string {
+  return settings.messages
+    ? messagesSystemOf({ resultType, settings })
+    : systemOf({ resultType, settings });
+}
+
+/** The stable sections as sent: whole for a judge that reads all or nothing, else cut to fit. */
+function sentStableOf({
+  sections,
+  settings,
+  system,
+  instructions,
+  budget,
+  perTraceContent,
+}: {
+  sections: { name: string; text: string }[];
+  settings: LlmJudgeSettings;
+  system: string;
+  instructions: string;
+  budget: number;
+  perTraceContent: boolean;
+}): { name: string; text: string }[] {
+  // Content read whole is measured with the rest of the request, never cut to a share of its own.
+  if (isLlmJudgeReadWhole(settings)) return sections;
+  // A messages judge's system turn already holds its instructions; its other turns do not.
+  const asked = settings.messages ? turnsTemplateOf(settings.messages) : instructions;
+  return llmJudgeFittedStableOf({
+    sections,
+    budget,
+    reservedTexts: [system, asked],
+    perTraceContent,
+  });
 }
 
 /**
@@ -495,9 +764,10 @@ function askedTurnsOf({
 export function llmJudgeRequestOf({
   resultType,
   settings,
-  data,
+  data: given,
   stableVariables = [],
   contextOnly = [],
+  media,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
@@ -506,26 +776,36 @@ export function llmJudgeRequestOf({
   stableVariables?: readonly string[] | undefined;
   /** Stable variables that are context only: with nothing else, the run has nothing to judge. */
   contextOnly?: readonly string[] | undefined;
+  /** The images and audio the text names by label, and the tokens they take. */
+  media?: Readonly<{ parts: readonly JudgeContentPart[]; tokens: number }> | undefined;
 }): LlmJudgeRequest {
   if (resultType === "category" && settings.categories.length === 0) {
     return { kind: "skip", details: "The category judge lists no categories to answer with" };
   }
   const instructions = taskOf({ resultType, settings });
-  const template = templateOf(settings);
-  const system = settings.messages
-    ? messagesSystemOf({ resultType, settings })
-    : systemOf({ resultType, settings, instructions });
-  const budget = llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model });
+  const template = llmJudgeTemplateOf(settings);
+  const data = llmJudgeSentDataOf({ settings, prompt: template, data: given });
+  const refused = llmJudgeSettingsSkipOf({
+    settings,
+    prompt: template,
+    data: given,
+    sent: data,
+    stableVariables,
+  });
+  if (refused.kind === "skip") return refused;
+  const system = unfilledSystemOf({ resultType, settings });
+  const budget = requestBudgetOf({ settings, mediaTokens: media?.tokens });
   const stableSections = stableOf({ data, stableVariables });
   const sectionNames = new Set(stableSections.map(({ name }) => name));
   const traceContent = contentOf(
     Object.fromEntries(Object.entries(data).filter(([name]) => !sectionNames.has(name))),
   );
-  const stable = llmJudgeFittedStableOf({
+  const stable = sentStableOf({
     sections: stableSections,
+    settings,
+    system,
+    instructions,
     budget,
-    // A messages judge's system turn already holds its instructions; its other turns do not.
-    reservedTexts: [system, settings.messages ? turnsTemplateOf(settings.messages) : instructions],
     perTraceContent: !isBlankContent(traceContent),
   });
   const stableNames = new Set(stable.map(({ name }) => name));
@@ -533,10 +813,10 @@ export function llmJudgeRequestOf({
     Object.entries(data).filter(([name]) => !stableNames.has(name)),
   );
   const content = contentOf(perTrace);
-  const judgeable =
-    stable.some(({ name }) => !contextOnly.includes(name)) ||
-    hasNamedVariableText({ prompt: template, data: perTrace });
-  if (isBlankContent(content) && !judgeable) {
+  const hasContent = !isBlankContent(content);
+  const stableJudgeable = stable.some(({ name }) => !contextOnly.includes(name));
+  const judgeable = stableJudgeable || hasNamedVariableText({ prompt: template, data: perTrace });
+  if (!hasContent && !judgeable) {
     return nothingToJudgeOf({
       isStableDropped: stableSections.some(({ name }) => !contextOnly.includes(name)),
       budget,
@@ -547,22 +827,37 @@ export function llmJudgeRequestOf({
   const pointers = Object.fromEntries(
     stable.map(({ name }) => [name, `"${name}" in the stable context above`]),
   );
-  const blank: LlmJudgeContent = { input: "", output: "", contexts: [] };
-  const blankValues = { ...placeholderValuesOf({ data: perTrace, content: blank }), ...pointers };
-  const unfilled = unfilledTurnsOf({ resultType, settings, values: blankValues });
-  const systemTurn = settings.messages
-    ? messagesSystemOf({ resultType, settings, values: blankValues })
-    : system;
+  const filled = fittedValuesOf({
+    resultType,
+    settings,
+    system,
+    data: perTrace,
+    content,
+    budget,
+    stableText,
+    pointers,
+    judgeable: hasContent || stableJudgeable,
+  });
+  if (filled.kind === "skip") return filled;
   const fitted = llmJudgeFittedContentOf({
     content,
     budget,
-    reservedTexts: [systemTurn, stableText, unfilled],
+    reservedTexts: [
+      stableText,
+      ...unfilledTextsOf({ resultType, settings, system, values: filled.values }),
+    ],
     usesOf: (key) => usesIn({ template, key }),
   });
   if (fitted.kind === "skip") return fitted;
+  const whole = llmJudgeWholeSkipOf({
+    isReadWhole: isLlmJudgeReadWhole(settings),
+    budget,
+    isCut: fitted.omittedTokens > 0 || filled.note !== "",
+  });
+  if (whole.kind === "skip") return whole;
   const values = {
-    ...placeholderValuesOf({ data: perTrace, content: fitted.content }),
-    ...pointers,
+    ...filled.values,
+    ...contentValuesOf({ data: perTrace, content: fitted.content }),
   };
   const sections = sectionsOf({ content: fitted.content, named });
   const asked = askedTurnsOf({
@@ -570,16 +865,21 @@ export function llmJudgeRequestOf({
     settings,
     system,
     values,
-    blankValues,
+    blankValues: filled.values,
     sections,
     stableText,
+    mediaParts: media?.parts ?? [],
   });
+  const notes = [
+    ...(fitted.omittedTokens > 0 ? [llmJudgeOmissionNoteOf(fitted)] : []),
+    filled.note,
+  ].filter(Boolean);
 
   return {
     kind: "ask",
     ...asked,
-    schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
-    ...(fitted.omittedTokens > 0 ? { note: llmJudgeOmissionNoteOf(fitted) } : {}),
+    schema: requestSchemaOf({ resultType, settings }),
+    ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   };
 }
 
@@ -616,16 +916,18 @@ function promptTurnsOf({
   values,
   sections,
   stablePart,
+  mediaParts,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
   values: Record<string, string>;
   sections: string;
   stablePart: JudgeContentPart[];
+  mediaParts: readonly JudgeContentPart[];
 }): JudgeMessage[] {
   const task = taskOf({ resultType, settings, values });
   const text = sections ? `${sections}\n\n# Task\n${task}` : `# Task\n${task}`;
-  return [{ role: "user", content: [...stablePart, { type: "text", text }] }];
+  return [{ role: "user", content: [...stablePart, ...mediaParts, { type: "text", text }] }];
 }
 
 /** The verdict fields of a result, which the failing answers decide. */
@@ -671,13 +973,22 @@ export function llmJudgeResultOf({
   verdict,
   costUsd,
   note,
+  list = {},
 }: {
   engine: EvaluatorJudgeEngine;
   verdict: LlmJudgeVerdict;
   costUsd: number | null;
   note?: string | undefined;
+  /** How a list judge's verdict is scored, with the run's own fields. */
+  list?: Pick<LlmJudgeListSettings, "scoreFromList"> & { data?: Record<string, unknown> };
 }): SingleEvaluationResult {
   const cost = costUsd === null ? {} : { cost: { amount: costUsd, currency: "USD" } };
+  if ("items" in verdict || "contexts" in verdict) {
+    const { scoreFromList = "share", data = {} } = list;
+    const result = llmJudgeListResultOf({ scoreFromList, verdict, data });
+    // The call was paid for whatever its list came to, so a skip or an error keeps its cost too.
+    return { ...result, ...cost, details: [result.details, note].filter(Boolean).join("\n\n") };
+  }
   const details = note ? `${verdict.reasoning}\n\n${note}` : verdict.reasoning;
   const base = { status: "processed" as const, details, ...cost };
   if ("result" in verdict) {

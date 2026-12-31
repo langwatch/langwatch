@@ -474,6 +474,20 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     };
   }
 
+  async findCurrentTurnId({
+    projectId,
+    conversationId: ConversationId,
+  }: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<string | null> {
+    const row = await this.prisma.langyConversationProjection.findFirst({
+      where: { projectId, ConversationId, ArchivedAt: null },
+      select: { CurrentTurnId: true },
+    });
+    return row?.CurrentTurnId ?? null;
+  }
+
   async hasAdmittedTurn({
     projectId,
     conversationId,

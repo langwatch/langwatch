@@ -180,6 +180,26 @@ describe("given release_online_evaluations_editor is on", () => {
     expect(rowOf("Refund check: alert on fail")).toHaveTextContent("Paused with the evaluation");
   });
 
+  /** @scenario "The list says why the privacy settings paused an automation" */
+  it.each([true, false])("says why privacy settings paused it, flag on: %s", async (flagOn) => {
+    triggers.rows = [{ ...TRACE_TRIGGER, active: false, pausedReason: "query_refused:output" }];
+    openList({ flagOn });
+
+    // The flag-on list also writes "Paused" in the status column; only the badge is focusable.
+    const badge = within(rowOf("Costly traces"))
+      .getAllByText("Paused")
+      .find((element) => element.tabIndex === 0);
+    await userEvent.hover(badge!);
+
+    expect(
+      (
+        await screen.findAllByText(
+          "Paused: this query reads trace output, which your privacy settings hide from automations. Change the query or the privacy rule, then switch it back on.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
   /** @scenario "OH06 The owner reads that an automation is held" */
   it.each([true, false])("reads a held automation as held, flag on: %s", (flagOn) => {
     triggers.rows = [{ ...TRACE_TRIGGER, heldForOwner: true }];

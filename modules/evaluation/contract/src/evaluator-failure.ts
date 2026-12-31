@@ -1,6 +1,8 @@
 import {
   CODE_ENGINE_ERROR_TYPES,
   CODE_EVALUATOR_ERROR_TYPE,
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
   WORKFLOW_ERROR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { z } from "zod";
@@ -31,7 +33,9 @@ export type EvaluatorFailureKind = z.infer<typeof evaluatorFailureKindSchema>;
 export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_credential_invalid",
   "evaluator_model_disabled",
+  "evaluator_hosted_models_off",
   "evaluator_model_retired",
+  "evaluator_address_not_found",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
   "evaluator_instant_evals_limit_reached",
@@ -44,6 +48,8 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_timeout",
   "evaluator_provider_unavailable",
   "evaluator_internal_error",
+  "evaluator_busy",
+  "evaluator_cannot_run",
   "evaluator_not_found",
   "evaluator_trace_not_evaluatable",
   "evaluator_error",
@@ -104,9 +110,42 @@ type CauseRule = Readonly<{
   /** RE2 and JavaScript alike, over the lowercased message; the first rule that matches wins. */
   pattern: string;
   hint: string;
+  /** One reason among several for its cause: only its own text is read as it. */
+  isSpecific?: true;
 }>;
 
+/** A workflow evaluator's error on a server with no engine to run it. */
+export const WORKFLOW_CANNOT_RUN_TEXT =
+  "A workflow needs the NLP service, and this LangWatch server runs without it. Ask whoever runs the server to add the NLP service.";
+
 const CAUSE_RULES: readonly CauseRule[] = [
+  {
+    // The code sandbox had no turn free, so the code never started.
+    cause: "evaluator_busy",
+    kind: "evaluator_error",
+    pattern: "too many code evaluators are running at once",
+    hint: "Too many code evaluators are running at once. Try again in a moment.",
+  },
+  {
+    // A judge's model call goes to the NLP service, whose name is unset or known nowhere (ADR-292).
+    cause: "evaluator_cannot_run",
+    kind: "evaluator_error",
+    pattern:
+      "nlp service is needed for llm judges|nlp-engine-not-configured|cannot connect to api: getaddrinfo enotfound",
+    hint: "The NLP service is needed for LLM judges, and this LangWatch server runs without it. Ask whoever runs the server to add the NLP service.",
+  },
+  {
+    cause: "evaluator_cannot_run",
+    kind: "evaluator_error",
+    pattern: escapedForPattern(WORKFLOW_CANNOT_RUN_TEXT.toLowerCase()),
+    hint: WORKFLOW_CANNOT_RUN_TEXT,
+  },
+  ...Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS).map((hint): CauseRule => ({
+    cause: "evaluator_cannot_run",
+    kind: "evaluator_error",
+    pattern: escapedForPattern(hint.toLowerCase()),
+    hint,
+  })),
   {
     cause: "evaluator_input_too_large",
     kind: "evaluator_error",
@@ -117,8 +156,9 @@ const CAUSE_RULES: readonly CauseRule[] = [
   {
     cause: "evaluator_missing_field",
     kind: "evaluator_error",
-    pattern: " is required for .* evaluator|this trace has no |no content to evaluate",
-    hint: "A field the evaluator reads is empty or not mapped on this trace. Map it in the online evaluation, or leave it out of the evaluator.",
+    pattern:
+      " is required for .* evaluator|this trace has no |no content to evaluate|is empty or not mapped",
+    hint: "A field the evaluator reads is empty or not mapped. Map it, or leave it out of the evaluator.",
   },
   {
     cause: "evaluator_output_format",
@@ -143,6 +183,14 @@ const CAUSE_RULES: readonly CauseRule[] = [
     kind: "evaluator_error",
     pattern: "is not evaluatable",
     hint: "This trace has nothing the evaluator can read.",
+  },
+  {
+    // LangWatch's hosted models, off or limited for the organization: no project setting lifts it.
+    cause: "evaluator_hosted_models_off",
+    kind: "evaluator_error",
+    pattern:
+      "instant_eval_hosted_(?:disabled|classifier_only)|hosted models are switched off for|is kept on langwatch instant",
+    hint: "LangWatch's hosted models are switched off or limited for your organization. Use a model of your own for this evaluator, or contact LangWatch.",
   },
   {
     // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
@@ -173,11 +221,34 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "The evaluator's model or its provider is not enabled for this project. Enable it in Settings > Model Providers, or pick another model for the evaluator.",
   },
   {
+    // A bare 404, from any provider's address.
+    cause: "evaluator_address_not_found",
+    kind: "evaluator_error",
+    pattern: "404 page not found|(?:^|: )not found$",
+    hint: "Nothing was found at the address the evaluator's model was called on. Check the provider's address and the model's name in Settings > Model Providers.",
+    isSpecific: true,
+  },
+  {
+    // Azure's own words for a wrong endpoint, version or deployment.
+    cause: "evaluator_address_not_found",
+    kind: "evaluator_error",
+    pattern: "resource not found|deploymentnotfound|api deployment [^.]{0,60}does not exist",
+    hint: "Nothing was found at the address the evaluator's model was called on. Check the endpoint, the deployment name and the API version in Settings > Model Providers.",
+  },
+  {
     cause: "evaluator_model_retired",
     kind: "evaluator_error",
     pattern:
       "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found|model identifier is invalid|invalid model\\b|(?:^|error: )model: \\S+$",
     hint: "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
+  },
+  {
+    // The gateway's own words for a provider saved without a key (`configProblemMessage`).
+    cause: "evaluator_credential_invalid",
+    kind: "evaluator_credential_invalid",
+    pattern: "model provider has no api key saved",
+    hint: "The evaluator's model provider has no API key saved. Add the API key in Settings > Model Providers.",
+    isSpecific: true,
   },
   {
     cause: "evaluator_credential_invalid",
@@ -231,6 +302,22 @@ function escapedForPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Our own refusal of a run without a field; one of an online evaluation ends by saying so. */
+const REQUIRED_FIELD =
+  /^(\w{1,64}) is required for .+ evaluator(, map it in the online evaluation)?$/;
+/** The sentence that names the field, as `missingFieldHintOf` writes it. */
+const NAMED_FIELD_HINT =
+  /^The evaluator needs "\w+", which is empty or not mapped\. Map it(?: in the online evaluation)?, or leave it out of the evaluator\.$/;
+
+/** The hint with the field named, where the message names one: once written, it stays as it is. */
+function missingFieldHintOf({ message, hint }: { message: string; hint: string }): string {
+  if (NAMED_FIELD_HINT.test(message)) return message;
+  const [, field, isOnline] = REQUIRED_FIELD.exec(message) ?? [];
+  if (!field) return hint;
+  const where = isOnline ? " in the online evaluation" : "";
+  return `The evaluator needs "${field}", which is empty or not mapped. Map it${where}, or leave it out of the evaluator.`;
+}
+
 /** Each rule matches its own hint first, so a stored hint reads back as its cause. */
 const COMPILED_RULES = CAUSE_RULES.map((rule) => ({
   ...rule,
@@ -245,7 +332,9 @@ export const EVALUATOR_FAILURE_CAUSE_PATTERNS: readonly (readonly [
 
 /** The plain sentence a cause is shown as, safe for anyone to read. */
 export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
-  return CAUSE_RULES.find((rule) => rule.cause === cause)?.hint ?? FALLBACK_HINT;
+  return (
+    CAUSE_RULES.find((rule) => rule.cause === cause && !rule.isSpecific)?.hint ?? FALLBACK_HINT
+  );
 }
 
 /**
@@ -254,6 +343,7 @@ export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
  */
 export function parseEvaluatorFailureHint(hint: unknown): EvaluatorFailureCause | undefined {
   if (hint === FALLBACK_HINT) return "evaluator_error";
+  if (typeof hint === "string" && NAMED_FIELD_HINT.test(hint)) return "evaluator_missing_field";
   return CAUSE_RULES.find((rule) => rule.hint === hint)?.cause;
 }
 
@@ -341,12 +431,17 @@ export function providerErrorTextOf({
 const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([
   ...Object.values(CODE_ENGINE_ERROR_TYPES).map((type) => [type, "evaluator_error"] as const),
   [CODE_ENGINE_ERROR_TYPES.timeout, "evaluator_timeout"],
+  [CODE_ENGINE_ERROR_TYPES.busy, "evaluator_busy"],
   [CODE_EVALUATOR_ERROR_TYPE, "evaluator_error"],
+  [EXACT_CHECK_ENGINE_UNAVAILABLE, "evaluator_cannot_run"],
   [WORKFLOW_ERROR_TYPE, "evaluator_error"],
+  ["model_not_configured", "evaluator_model_disabled"],
   ["classifier_not_configured", "evaluator_model_disabled"],
   ["classifier_key_invalid", "evaluator_credential_invalid"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
+  ["classifier_hosted_limit_reached", "evaluator_internal_error"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
+  ["classifier_timed_out", "evaluator_timeout"],
   ["classifier_input_too_large", "evaluator_input_too_large"],
   ["classifier_failed", "evaluator_error"],
   ["query_cost_ceiling", "evaluator_error"],
@@ -366,6 +461,9 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["pii_model_error", "evaluator_error"],
   ["pii_model_routing_error", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
+  ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_unreadable", "evaluator_error"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
   [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],
 ]);
@@ -432,6 +530,21 @@ function deriveCauseRule(text: string): (typeof COMPILED_RULES)[number] | undefi
   return COMPILED_RULES.find(({ regex }) => regex.test(lowered));
 }
 
+/** The cause's rule, by the text where a cause has a hint for each thing that can be missing. */
+function deriveRuleOfCause({
+  cause,
+  message,
+}: {
+  cause: EvaluatorFailureCause;
+  message: string;
+}): (typeof COMPILED_RULES)[number] | undefined {
+  const rules = COMPILED_RULES.filter((rule) => rule.cause === cause);
+  return (
+    rules.find(({ regex }) => regex.test(message.toLowerCase())) ??
+    rules.find((rule) => !rule.isSpecific)
+  );
+}
+
 /** The named failure of an error message, with its message made safe. */
 export function evaluatorFailureOf(
   details: string | null | undefined,
@@ -439,7 +552,7 @@ export function evaluatorFailureOf(
 ): EvaluatorFailure {
   const message = redactSecretFragments(details?.trim() ?? "");
   const rule = known
-    ? COMPILED_RULES.find(({ cause }) => cause === known)
+    ? deriveRuleOfCause({ cause: known, message })
     : // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
       (deriveCauseRule(message) ?? deriveCauseRule(plainErrorLineOf(details)));
   if (!rule) {
@@ -451,7 +564,10 @@ export function evaluatorFailureOf(
     };
   }
 
-  return { cause: rule.cause, kind: rule.kind, hint: rule.hint, message: message || rule.hint };
+  const { cause, kind } = rule;
+  const hint =
+    cause === "evaluator_missing_field" ? missingFieldHintOf({ message, ...rule }) : rule.hint;
+  return { cause, kind, hint, message: message || hint };
 }
 
 /**
@@ -504,20 +620,9 @@ export function safeEvaluatorResult<
   return result;
 }
 
-/** A thrown error as a log may hold it: its message and stack with no key text. */
-export function redactedErrorOf(error: unknown): { message: string; stack?: string } {
-  if (!(error instanceof Error)) {
-    const message =
-      typeof error === "object" && error !== null && "message" in error ? error.message : undefined;
-    return {
-      message: redactSecretFragments(typeof message === "string" ? message : String(error)),
-    };
-  }
-
-  return {
-    message: redactSecretFragments(error.message),
-    ...(error.stack && { stack: redactSecretFragments(error.stack) }),
-  };
+/** Whether an error's text holds a key, so a log line must not carry it. */
+export function holdsKeyText(text: string): boolean {
+  return redactSecretFragments(text) !== text;
 }
 
 /**

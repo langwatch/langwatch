@@ -8,7 +8,7 @@
 import { defaultCliKeyPermissions } from "@langwatch/api-key-contract";
 import { CreateProjectDrawerToken } from "@langwatch/organization-client";
 import { nowInstant } from "@langwatch/time";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -506,6 +506,48 @@ describe("given Laze asked to connect a project", () => {
       ).toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(cliWording);
     });
+  });
+});
+
+describe("given a new sign-up whose approved code the CLI has already used up", () => {
+  /** @scenario a new sign-up is not told that the approved code is unrecognised */
+  it("keeps the success message and reports no unrecognised code", async () => {
+    const user = userEvent.setup();
+    state.bindings = [{ scopeType: "ORGANIZATION", scopeId: "org-1", role: "ADMIN" }];
+    const { rerender } = renderWithApiKeyHost(<CliAuthScreen />, hostFor());
+    await confirmCode(user);
+    await waitFor(() =>
+      expect(screen.getByTestId("selected-scopes")).toHaveTextContent("ORGANIZATION:org-1"),
+    );
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("You're signed in!")).toBeInTheDocument();
+
+    // A new account's data reloading rebuilds the host; by now the code is spent.
+    rerender(
+      <ApiKeyHostProvider value={hostFor({ lookup: { outcome: "unknown" } })}>
+        <CliAuthScreen />
+      </ApiKeyHostProvider>,
+    );
+    await act(async () => {});
+
+    expect(screen.queryByText(/was not recognised/)).toBeNull();
+    expect(screen.getByText("You're signed in!")).toBeInTheDocument();
+  });
+});
+
+describe("given a code that is lost before this page approved it", () => {
+  /** @scenario a code lost before approval is still reported */
+  it("says the code was not recognised", async () => {
+    const { rerender } = renderWithApiKeyHost(<CliAuthScreen />, hostFor());
+    expect(await screen.findByRole("button", { name: "Confirm" })).toBeInTheDocument();
+
+    rerender(
+      <ApiKeyHostProvider value={hostFor({ lookup: { outcome: "unknown" } })}>
+        <CliAuthScreen />
+      </ApiKeyHostProvider>,
+    );
+
+    expect(await screen.findByText(/Code "WDJB-MJHT" was not recognised/)).toBeInTheDocument();
   });
 });
 

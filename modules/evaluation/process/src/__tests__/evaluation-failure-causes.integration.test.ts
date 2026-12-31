@@ -41,6 +41,7 @@ import {
   TestCostRecorder,
 } from "./support/evaluation-execution.fixtures.ts";
 import { notKeptMonitorJudgments, reportedOf } from "./support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "./support/judge-files.fixtures.ts";
 import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
@@ -109,6 +110,9 @@ const TRACE: Trace = {
 /** The real execution service, whose engines fail the way each monitor's does in production. */
 function executionService(): EvaluationExecutionService {
   return EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
+    isSaas: true,
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {
@@ -141,7 +145,11 @@ function executionService(): EvaluationExecutionService {
       }),
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -149,7 +157,6 @@ function executionService(): EvaluationExecutionService {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
 }

@@ -49,7 +49,7 @@ import type {
   TranslateInput,
   TranslateOutput,
 } from "./model-provider.ts";
-import type { BuiltInModel } from "./model-selection.ts";
+import type { BuiltInModel, DecisionModelChoice } from "./model-selection.ts";
 import type {
   LangevalsModelCall,
   OrganizationPrivateModelEndpoint,
@@ -307,6 +307,16 @@ export interface ModelProviderApi {
   prepareEvaluatorModelEnv(
     input: ModelProviderEvaluatorModelEnvInput,
   ): Promise<ModelProviderEvaluatorModelEnv>;
+  /**
+   * Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose
+   * provider is unconfigured, disabled or does not serve it. A caller that already read the
+   * project's `providers` passes them, so that they are not read again.
+   */
+  assertEvaluatorModelEnabled(input: {
+    projectId: string;
+    model: string;
+    providers?: Readonly<Record<string, ModelProviderExecution>>;
+  }): Promise<void>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
   /**
@@ -405,7 +415,9 @@ export interface ModelProviderApi {
     model?: string;
   }): Promise<DecisionModelResolution>;
   /** The decision models this project may be offered, hosted first; see `resolveDecisionModel`. */
-  listDecisionModelsForProject(input: { projectId: string }): Promise<readonly BuiltInModel[]>;
+  listDecisionModelsForProject(input: {
+    projectId: string;
+  }): Promise<readonly DecisionModelChoice[]>;
   /**
    * The decision models a Default models config on these scopes may hold, hosted first: an own
    * one only when it runs from every scope's own chain. Scopes outside the project's

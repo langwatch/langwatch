@@ -106,7 +106,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the command asks for permission
       And the reason says what it does is not known before it runs
       And the same text in single quotes, or in a here-document with a plain quoted delimiter, is read as it is written
-      And a wildcard that is a whole word, starts with a dash or follows an empty string asks for git and for a read-only command that has options which write or run a program
+      And a word that starts with a wildcard asks for git and for a read-only command that has options which write or run a program, while ./*.ts runs
       And wc -l *.ts, du -sh *.log and ls *.py still run
 
     # Only a command whose whole text fits a small plain grammar runs without a
@@ -116,18 +116,21 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy runs a command outside the plain forms, such as an unquoted or unusual here-document delimiter, a here-string, a comment, a lone ampersand, a subshell, or a quoted string holding a dollar, a backquote or a nested quote
       Then the command asks for permission, under a session grant too
       And the reason says it uses shell syntax outside the plain forms that run without asking
-      And a here-document with a plain quoted delimiter, a line continued with a backslash after a space, and printf with a leading dash still run
-      And a very long line is decided at once
+      And a here-document with a plain quoted delimiter, a line continued with a backslash after a space, an output copy such as 2>&1, brackets or letters outside ASCII inside a path, and printf with a leading dash still run
+      And 2>&1 is read as one redirect, so a session grant never covers a word after it
+      And after the refusals, a line over 4,000 characters, 50 parts, 50 wildcards or 5,000 matches of its wildcards asks at once under any grant, and skip mode runs it
+      And a card frame cuts text longer than the platform takes and says how many characters are not shown, while the terminal prints the whole line
 
     # Git runs without a card by subcommand and by option: each subcommand names
     # the options it runs with, so an option git adds later asks until it is named.
     @unit
     Scenario: A git option that is not named for its subcommand asks
-      When Langy runs an ordinary git subcommand or a read-only command with an option that is not named for it, a shortened long option, a git option before the subcommand that is not named, or a value starting with a dash where git takes a value
+      When Langy runs an ordinary git subcommand or a read-only command with an option that is not named for it, a shortened long option, a --no- form that is not itself on the list, a bundle of short options with a letter that is not a listed flag, a git option before the subcommand that is not named, or a value starting with a dash where git takes a value
       Then the command asks for permission
-      And the session grant names the subcommand and the exact set of options that are not named, so it does not cover a line that adds another
+      And the session grant names the destructive form, the exact set of options that are not named and a repository in a folder together, and the card says each of them, so a grant missing one of them asks
       And git config reads its options only up to the first operand
       And git commit -F with a file in the folder, git stash list --format and git shortlog -sn still run at once
+      And a value joined to an option runs at once, except for tree, which asks when the value holds a letter
 
     @unit
     Scenario: Setting a git config value asks and reading one runs
@@ -141,13 +144,62 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the command asks for permission
       And an option that reads a list of file names from a file asks as well
 
+    # A command that runs without a card uses this machine's programs and reads
+    # the folder's files as they are when it is decided.
+    @unit
+    Scenario: A command without a card uses the machine's own programs
+      Given the PATH names a directory of the folder, such as node_modules/.bin
+      When Langy runs a command that needs no card
+      Then the command finds its programs outside the folder
+      And a command I answered on the card finds them the way my own shell does
+      And asking the version or the place of a program the folder provides asks for permission
+      And pnpm, yarn and cargo ask for their version too, because the folder chooses which one answers
+      And a command whose program, as the PATH finds it, is a link to a file in the folder asks for permission, env itself included
+
+    @unit
+    Scenario: A wildcard that can lead outside the folder asks
+      When Langy reads files with a wildcard the rules cannot follow to its end
+      Then the command asks for permission
+      And a wildcard with a match that leads outside the folder is refused in every mode, as that path is
+      And a wildcard whose matches are all inside the folder runs at once
+      And a segment that starts with a dot is also tried against the current and the parent folder, for git operands too
+      And a ? matches one character or one byte, a name that cannot be read as text asks, and a segment with more than three stars asks
+
+    @unit
+    Scenario: A file a git command on the same line may replace asks
+      When Langy reads a file on the same line as a git command that is not one that never changes a file, before it, after it or piped with it
+      Then the command asks for permission
+      And a read beside git status, log, show, diff, rev-parse, ls-files, ls-remote, branch --list, tag --list, stash list, stash show or remote -v still runs at once
+
+    @unit
+    Scenario: Reading whole folders or ignored files through git or diff asks
+      When Langy runs diff on anything but two written paths that are plain files, runs git diff where git finds no work tree or after a step that changes the folder, gives git diff two existing paths of which one is a folder or a wildcard the shell expands in any word, adds or stashes ignored files, or shows a secret file kept in git
+      Then the command asks for permission
+      And diff of two files, stashing untracked files and showing any other file in git run at once
+
+    @unit
+    Scenario: Printing text and reading the date run at once
+      When Langy runs a printf without a written format that only prints, or a date that sets the clock
+      Then the command asks for permission
+      And printf with a written format, and date with a format, run at once
+
+    @unit
+    Scenario: A commit message file is judged like any file Langy reads
+      When Langy commits with a message file that may hold secrets, or a wildcard that could match one
+      Then the command asks for permission
+      And a message file that resolves outside the folder is refused
+      And any other message file in the folder runs at once
+
     @unit
     Scenario: Writing under the git directory asks
       When Langy writes or edits a file under .git, by that path in any letter case or through a link that resolves there
       Then the write asks for permission
       And a write inside a bare repository kept in the folder asks as well
       And reading a file there runs as before, except the config, which may hold secrets
-      And a git command that names a path under .git, such as git mv into it, asks as well
+      And a git command that names a path under .git asks as well
+      And git mv, git worktree add and a git command that changes files with a wildcard always ask
+      And the session grant names the git directory when a wildcard matches a path in it
+      And a fetch from a bare repository kept in the folder names the folder, not a write in its git directory
       And writing .gitattributes, .gitignore or a file under .husky runs at once
 
     # A hook is a program the folder holds, and an edit runs without a card.
@@ -159,9 +211,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then it runs with the repository's hooks turned off
       And a folder laid out as a bare repository is not read as one unless git is pointed at it
       And an ext:: remote is refused
-      And a repository kept in a folder of this machine is not reached, whatever name the remote has
+      And a repository kept in a folder of this machine is not reached, whatever name the remote has, and a remote url written as a wildcard asks as such a folder
       And a command I answered on the card runs the way my own git runs it
-      And so does every run a session grant covers, and every run while permission checks are off
+      And so does every run a session grant covers, and every command while permission checks are off, a plain commit included
       And a command started in the background keeps the hooks turned off
 
     @unit
@@ -266,6 +318,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy runs it with the same first argument
       Then the command runs without a card
       And the same command with a different first argument still asks
+      And a shell or interpreter that gets code on its line or from its input is allowed only as that exact command, its input included, and a wider grant never covers it
+      And when any part of a line is allowed only as that exact command, the session grant holds that exact line alone, with no pattern for its other parts
+      And a shell or interpreter counts anywhere with a code option or lone dash before its own first operand, and with fed input only as the command or behind a program that runs a command, so a search that names a program keeps its session grant
 
     @unit
     Scenario: Interpreter aliases share one grant
@@ -437,6 +492,22 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy reads, edits or lists a path outside the folder, by a relative parent path, an absolute path, a home path or a symlink that resolves outside
       Then the call is refused
       And the pushback names the folder that is allowed
+      And a link that cannot be followed is refused the same way when its text leads outside and the step opens it
+      And a step that keeps a link as it is, like ls, stat or git, keeps its answer for such a link
+      And a link that cannot be followed is judged by the place it leads to, so it is never answered more loosely than that place written directly
+      And a write through a link that loops or cannot be read is refused, and a read of it asks
+      And the words of a simple brace list are judged like the words written out
+      And a write goes to the place that was decided on, and is refused when that place changed since
+      And a call allowed on a card is judged again before it runs: refused when it would now be refused, or when it would now ask another question or reach another place, so Langy asks again
+      And a link's text is followed step by step, a link before a parent step included
+      And a second reading of a word refuses only when it is, or goes through, a link in the folder that leads outside: a value stuck to an option, a key and value part, a piece of a range or brace list, every word of the command line inside a command or process substitution or backquotes (nested ones too, up to eight deep), an output operand, a file a sed or awk script writes and a file git opens
+      And a word whose second readings hold no such link keeps the answer it had before
+      And a command line inside a substitution that asks for administrator rights is refused, as on a plain line
+      And every word a brace list or a range writes out, up to 1000, is judged before any refusal; a longer list is refused when its folder holds a link that leads outside
+      And a command that keeps a link as it is keeps its answer for a wildcard, unless it is told to open a file or follows links
+      And every command judges a match that goes through a link or a parent step before its last step, or ends in a slash
+      And git keeps a link as it is, except in a file it opens itself and in its path variables
+      And a wildcard with a parent step is followed like any other, from where the folder really is
 
     @unit
     Scenario: A command that changes directory outside the folder is refused
@@ -495,6 +566,8 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy reads an environment file, a private key or a credentials file inside the folder
       Then a permission card is rendered
       And the card says the file may hold secrets
+      And the name counts in any letter case, and through a wildcard that matches it
+      And a link counts by the file behind it, a link that cannot be followed or read asks, a command that follows links while it walks a folder asks, a search leaves such files out, a word after -- counts as a path, and a read that prints a file after a folder change other than one plain cd asks
 
     @unit
     Scenario: The credentials write says it writes

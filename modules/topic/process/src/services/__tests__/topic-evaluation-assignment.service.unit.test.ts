@@ -219,7 +219,7 @@ describe("TopicEvaluationAssignmentService", () => {
   describe("when a result names no topic", () => {
     /** @scenario "Results that name no topic leave the trace as it is" */
     it("labels no trace", async () => {
-      const h = await harness();
+      const h = await harness({ kept: ["Billing"] });
 
       for (const overrides of [
         { label: "Other" },
@@ -233,6 +233,18 @@ describe("TopicEvaluationAssignmentService", () => {
       ]) {
         await h.service.assign(result(overrides));
       }
+
+      expect(h.assigned).toEqual([]);
+      expect(h.recorded).toEqual([]);
+    });
+  });
+
+  describe("when an audit result names a topic", () => {
+    /** @scenario "An audit result assigns no topic" */
+    it("labels no trace, where an ordinary result would", async () => {
+      const h = await harness({ kept: ["Billing"] });
+
+      await h.service.assign(result({ origin: "audit" }));
 
       expect(h.assigned).toEqual([]);
       expect(h.recorded).toEqual([]);

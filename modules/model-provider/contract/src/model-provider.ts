@@ -118,6 +118,8 @@ const modelProviderExecutionSchemaDefinition = modelProviderSchema
     disabledByDefault: z.boolean().optional(),
     isSystem: z.boolean(),
     embeddingsUnsupported: z.boolean(),
+    /** The address in the server's settings that calls go to, where the row saves none. */
+    serverAddress: z.string().optional(),
   })
   .strict();
 export interface ModelProviderExecutionSchema extends Named<
@@ -759,6 +761,8 @@ const modelCostRateSchemaDefinition = z
     cacheCreation1hCostPerToken: z.number().optional(),
     inputAudioCostPerToken: z.number().optional(),
     outputAudioCostPerToken: z.number().optional(),
+    /** Audio read back from the prompt cache; unset, it prices at `cacheReadCostPerToken`. */
+    cacheReadAudioCostPerToken: z.number().optional(),
     // Per-token rates for image tokens on the token-billed image models. OpenAI bills gpt-image
     // output image tokens at $30 to $40 per million against $5 for text input, so an image
     // priced off a flat token total comes out a fraction of what it cost. The counts these
@@ -982,6 +986,8 @@ export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readon
    * is given; an explicit `temperature` wins. None where the model refuses one or is unknown.
    */
   deterministic?: boolean;
+  /** Sent only to an OpenAI model that always reasons and lists it; elsewhere it is left out. */
+  reasoningEffort?: string;
   /**
    * Prompt caching (ADR-249). `key` groups the calls that share a prefix where the provider routes
    * by one (OpenAI's `prompt_cache_key`). With `ttl`, the prefix up to the part marked

@@ -20,16 +20,15 @@ import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory
 import { EvaluationExecutionIntentService } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
-import type {
-  EvaluationJudgeRouting,
-  EvaluationPlanReader,
-} from "../../features/execution/services/evaluation-judging.service.ts";
+import type { EvaluationPlanReader } from "../../features/execution/services/evaluation-judge-refusal.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
+import type { EvaluationJudgeRouting } from "../../services/evaluation-judge-route.service.ts";
 import {
   buildExecutionDeps,
   buildMonitor,
   TestCostRecorder,
 } from "./evaluation-execution.fixtures.ts";
+import { judgeFiles } from "./judge-files.fixtures.ts";
 
 export const INSTANT_EVAL_MONITOR_PROJECT_ID = "project-evaluation-test";
 
@@ -50,17 +49,19 @@ function traceOf({
   projectId,
   traceId,
   threadId,
+  output = "it ships tomorrow",
 }: {
   projectId: string;
   traceId: string;
   threadId?: string;
+  output?: string;
 }): Trace {
   return {
     trace_id: traceId,
     project_id: projectId,
     metadata: threadId === undefined ? {} : { thread_id: threadId },
     input: { value: "where is my order?" },
-    output: { value: "it ships tomorrow" },
+    output: { value: output },
     timestamps: { started_at: 0, inserted_at: 0, updated_at: 0 },
     spans: [],
   };
@@ -79,6 +80,7 @@ export function buildInstantEvalMonitor({
   plans,
   traceId = "trace-evaluation-test",
   level = "trace",
+  output,
 }: {
   judge: Judge;
   monitorJudgments?: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
@@ -89,6 +91,8 @@ export function buildInstantEvalMonitor({
   traceId?: string;
   /** A thread-level monitor reads its trace's thread, rendered as one conversation. */
   level?: "trace" | "thread";
+  /** The trace's output, the text its judge reads; a short reply by default. */
+  output?: string;
 }) {
   const calls: InstantEvalJudgeCall[] = [];
   const traceRead = () =>
@@ -96,8 +100,12 @@ export function buildInstantEvalMonitor({
       projectId: INSTANT_EVAL_MONITOR_PROJECT_ID,
       traceId,
       ...(level === "thread" ? { threadId: "thread-evaluation-test" } : {}),
+      ...(output === undefined ? {} : { output }),
     });
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
+    isSaas: true,
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {
@@ -135,12 +143,15 @@ export function buildInstantEvalMonitor({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting,
     monitorJudgments,
     projects,
     ...(plans ? { plans } : {}),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
   const costRecorder = new TestCostRecorder();

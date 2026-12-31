@@ -154,7 +154,7 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
   });
 
   describe("when they arrive for an hour at 5,000 characters a second", () => {
-    /** @scenario "A process given more long text than it can clear sends the rest to Presidio early" */
+    /** @scenario "A process given more long text than it can clear sends the rest to the fallback early" */
     it(
       "falls behind and sends the spans it cannot clear to Presidio, most before any call",
       async () => {
@@ -365,7 +365,7 @@ describe("given one process and a burst of more long text than it clears in 15 m
   };
 
   describe("when 20 spans of 300,000 characters and one of 1,000,000 arrive together", () => {
-    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to Presidio" */
+    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to the fallback" */
     it(
       "answers the oldest within their deadline and sheds the rest before any call",
       async () => {
@@ -393,7 +393,7 @@ describe("given one process and a burst of more long text than it clears in 15 m
   });
 
   describe("when 29 spans of 100,000 characters arrive together and one more ten minutes later", () => {
-    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to Presidio" */
+    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to the fallback" */
     it(
       "answers most of them within their deadline and sheds the rest before any call",
       async () => {

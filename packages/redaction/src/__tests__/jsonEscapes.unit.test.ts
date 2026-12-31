@@ -2,7 +2,7 @@
  * Spec: specs/data-privacy/redaction-json-escapes.feature. The expected text is what the same
  * engine makes of the decoded string, so JSON text and plain text cannot drift apart.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { redactStringNative } from "../contentRedaction.ts";
 import {
@@ -10,6 +10,7 @@ import {
   findEssentialPii,
   redactEssentialPiiInText,
 } from "../essentialPii.ts";
+import { TextScan } from "../jsonEscapes.ts";
 import { ESSENTIAL_PII_ENTITIES, NATIONAL_ID_PII_ENTITIES } from "../piiEntities.ts";
 import { BUILTIN_SECRET_RULES, detectSecretsInText, redactSecretsInText } from "../secrets.ts";
 import { redactReportText } from "../sessionReport.ts";
@@ -182,6 +183,8 @@ function timesSlower({
 
 /** A made-up key that ends in a digit. */
 const KEY = `${"xWeQJKUFkrW5"}JNVZmDG6`;
+
+const GITHUB = `ghp_${"a1B2c3D4e5F6".repeat(3)}`;
 
 /** The built-in passes over JSON text, with one custom secret pattern. */
 const redactSecretsAndPii = ({
@@ -884,6 +887,84 @@ describe("redaction of JSON text", () => {
       });
     });
 
+    /** @scenario "A custom pattern that runs to the end of the line hides no other value" */
+    it("masks what follows a custom pattern that runs to the end of the line", () => {
+      const line = `key acme-12345678 for ada@example.com, 415 555 0134, token ${GITHUB} end`;
+      const texts = [
+        line,
+        `${line} [WARN] end`,
+        JSON.stringify({ content: `x\n${line}` }),
+        JSON.stringify({ a: "acme-12345678", token: GITHUB, user: "bob" }),
+      ];
+      const policy = {
+        pii: { level: "essential", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: [] },
+      } as const;
+      const compiledSecretPatterns = [/acme-.*/g];
+      const stored = texts.map(
+        (text) => redactStringNative({ text, policy, compiledSecretPatterns }).text,
+      );
+
+      for (const text of stored) expect(text).not.toMatch(/12345678|ada@|415 555|ghp_/);
+      for (const text of stored.slice(2)) expect(() => JSON.parse(text)).not.toThrow();
+    });
+
+    /** @scenario "Exceptions and the choice of data types hold in JSON text" */
+    it.each([
+      [`${GITHUB}:ops@acme.com`, "[SECRET]:ops@acme.com"],
+      [`x\n${GITHUB}:ops@acme.com`, "x\n[SECRET]:ops@acme.com"],
+    ])("stores %j with an exception for the company's own addresses", (content, stored) => {
+      const { text } = redactStringNative({
+        text: JSON.stringify({ content }),
+        policy: {
+          pii: { level: "essential", entities: [], exceptPatterns: [] },
+          secrets: { enabled: true, customPatterns: [] },
+        },
+        compiledPiiExceptions: compilePiiExceptPatterns([String.raw`.*@acme\.com`]),
+      });
+
+      expect(JSON.parse(text)).toEqual({ content: stored });
+    });
+
+    /** @scenario "Text with nothing to redact is stored as sent" */
+    it("keeps a count in groups of three at the start of a line", () => {
+      const text = "380 081 729 591 bytes free";
+
+      expect(redactEssentialPiiInText({ text })).toEqual({ text, redactedCount: 0 });
+    });
+
+    /** @scenario "A card number is left to an IBAN only when its country has such IBANs" */
+    it.each([
+      ["DE24 4111 1111 1111 1111 17", "DE24 4111 1111 1111 1111 17"],
+      ["ZZ54 4111 1111 1111 1111 17", "ZZ54 [CREDIT_CARD] 17"],
+      ["FR64 4111 1111 1111 1111 17", "FR64 [CREDIT_CARD] 17"],
+      ["DE24-4111-1111-1111-1111-17", "DE24-4111-1111-1111-1111-17"],
+      ["FR64-4111-1111-1111-1111-17", "FR64-[CREDIT_CARD]-17"],
+    ])("stores an excepted %s as %s", (value, stored) => {
+      const text = JSON.stringify({ content: `x\n${value}\nend` });
+      const exceptPatterns = compilePiiExceptPatterns(["(DE|ZZ|FR).*"]);
+
+      expect(JSON.parse(redactEssentialPiiInText({ text, exceptPatterns }).text)).toEqual({
+        content: `x\n${stored}\nend`,
+      });
+      const withoutEscape = JSON.stringify({ content: value });
+      expect(redactEssentialPiiInText({ text: withoutEscape, exceptPatterns }).text).toBe(
+        withoutEscape,
+      );
+    });
+
+    /** @scenario "A card number is left to an IBAN only when its country has such IBANs" */
+    it.each(["ZZ54 4111 1111 1111 1111 17", "ZZ22 3704 0044 0532 0130 00"])(
+      "redacts all of %s without an exception",
+      (value) => {
+        const text = JSON.stringify({ content: `x\n${value}\nend` });
+
+        expect(JSON.parse(redactEssentialPiiInText({ text }).text)).toEqual({
+          content: "x\n[IBAN_CODE]\nend",
+        });
+      },
+    );
+
     /** @scenario "Exceptions and the choice of data types hold in JSON text" */
     it("keeps an excepted card number right after a key that ends in digits", () => {
       const { text } = redactStringNative({
@@ -988,6 +1069,9 @@ describe("redaction of JSON text", () => {
       ["unclosed quotes", "", '"a\\n\n', ""],
       ["escaped quotes that open nothing", '"', '\\"', "\n"],
       ["numbers", "[", "4111111111111111,", "1]"],
+      ["carriage returns", "", "\r", ""],
+      ["line separators", "", "\u2028", ""],
+      ["email addresses as names", '{"a":1', ',"ada@example.com":1', "}"],
     ])("finishes on %s", RUNAWAY, (_label, before, chunk, after) => {
       const textOf = (share: number) => `${before}${fill({ chunk, share })}${after}`;
       const redact = (text: string) => {
@@ -1025,6 +1109,35 @@ describe("redaction of JSON text", () => {
       expect(timesSlower({ textOf, redact: redactingWith(pattern) })).toBeLessThan(
         MOST_TIMES_SLOWER,
       );
+    });
+
+    /** @scenario "A field of many megabytes is scanned for credentials in line with its length" */
+    it("finishes on a field of megabytes with a credential in every part", RUNAWAY, () => {
+      const [, key] = CREDENTIALS[3]!;
+      const line = String.raw`a line of text, \n`;
+      const part = `${line.repeat(8_000)} ${key} `;
+      const textOf = (share: number) => `{"c":"${part.repeat(40 * share)}"}`;
+
+      expect(secrets(textOf(1))).not.toContain(key);
+      expect(timesSlower({ textOf, redact: secrets })).toBeLessThan(MOST_TIMES_SLOWER);
+    });
+
+    /** @scenario "A field of many megabytes is scanned for credentials in line with its length" */
+    it("cuts a text into its slices once for all rules that share them", () => {
+      const scan = new TextScan("abcdefgh");
+      const windowsOf = vi.fn(() => [
+        { from: 0, to: 4 },
+        { from: 4, to: 8 },
+      ]);
+      const mark = () => "[SECRET]";
+      scan.replace([
+        { regex: /cdef/g, replacementOf: mark, windowsOf },
+        { regex: /defg/g, replacementOf: mark, windowsOf },
+        { regex: /bcdefg/g, replacementOf: mark },
+      ]);
+
+      expect(windowsOf).toHaveBeenCalledTimes(1);
+      expect(scan.redacted()).toBe("a[SECRET]h");
     });
 
     it("masks every card number in a long list", () => {

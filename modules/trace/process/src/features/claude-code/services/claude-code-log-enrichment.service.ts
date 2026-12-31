@@ -66,7 +66,7 @@ export class ClaudeCodeLogEnrichmentService<
         {
           tenantId,
           traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Claude Code log enrichment skipped: failed to read trace logs",
       );
@@ -105,7 +105,7 @@ export class ClaudeCodeLogEnrichmentService<
         {
           tenantId,
           traceCount: joinable.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Claude Code log enrichment skipped: failed to read the batch's trace logs",
       );

@@ -12,6 +12,7 @@ import {
   type ExperimentRunPlan,
   experimentRunPlanSchema,
   type ExperimentRunTargetCell,
+  targetsInScope,
 } from "@langwatch/experiment-contract";
 import type { VersionedPrompt } from "@langwatch/prompt-contract";
 
@@ -116,7 +117,10 @@ export class ExperimentRunPlanService {
     });
   }
 
-  /** Phase 2 from the configuration alone; an evaluator re-run judges no comparison, as main's. */
+  /**
+   * Phase 2 from the configuration alone. An evaluator re-run judges no comparison, and a run of
+   * named columns judges only the comparisons they are in: the others have no output to read.
+   */
   private comparisonCells({
     request,
     datasetRows,
@@ -136,8 +140,14 @@ export class ExperimentRunPlanService {
       rowCount: datasetRows.length,
     });
 
+    const named = targetsInScope(scope);
+
     return this.comparisonPlan
       .buildComparisonSet({ state, datasetRows, scopedRowIndices })
+      .filter(
+        ({ targetId, cfg }) =>
+          named.length === 0 || [targetId, ...cfg.variants].some((id) => named.includes(id)),
+      )
       .flatMap((comparison) =>
         comparison.rowIndices.map((rowIndex) => ({
           rowIndex,

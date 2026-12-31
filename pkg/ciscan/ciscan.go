@@ -145,21 +145,44 @@ type Job struct {
 	TimeoutMinutes any               `yaml:"timeout-minutes"`
 	Permissions    Permissions       `yaml:"permissions"`
 	Env            map[string]string `yaml:"env"`
+	Concurrency    yaml.Node         `yaml:"concurrency"`
 	// Services names the job's service containers; their settings are not modeled.
 	Services map[string]yaml.Node `yaml:"services"`
+	Strategy Strategy             `yaml:"strategy"`
+	Defaults Defaults             `yaml:"defaults"`
 	Steps    []Step               `yaml:"steps"`
 }
 
-// PullRequest is the `on.pull_request` trigger and the event types that fire
-// it.
-type PullRequest struct {
-	Types []string `yaml:"types"`
+// Strategy is a job's strategy block. The matrix is a mapping of lists and
+// expressions, or one expression, so it stays a yaml.Node.
+type Strategy struct {
+	Matrix yaml.Node `yaml:"matrix"`
 }
 
-// On models the workflow `on:` triggers the guards read. Only pull_request is
-// modeled, because that is the trigger whose event types a guard asserts.
+// Defaults is a job's defaults block.
+type Defaults struct {
+	Run struct {
+		// WorkingDirectory is where a step runs that names no directory itself.
+		WorkingDirectory string `yaml:"working-directory"`
+	} `yaml:"run"`
+}
+
+// PullRequest is the `on.pull_request` trigger, the event types that fire it
+// and the paths that start it.
+type PullRequest struct {
+	Types []string `yaml:"types"`
+	Paths []string `yaml:"paths"`
+}
+
+// Push is the `on.push` trigger and the paths that start it.
+type Push struct {
+	Paths []string `yaml:"paths"`
+}
+
+// On models the workflow `on:` triggers the guards read.
 type On struct {
 	PullRequest PullRequest `yaml:"pull_request"`
+	Push        Push        `yaml:"push"`
 }
 
 // UnmarshalYAML decodes the mapping form of `on:` and tolerates GitHub's

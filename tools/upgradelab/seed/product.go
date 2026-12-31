@@ -201,6 +201,42 @@ type organization struct {
 type project struct{ ID, Slug string }
 
 func (seeder *Seeder) prepare(ctx context.Context) error {
+	if err := seeder.makeProject(ctx); err != nil {
+		return err
+	}
+	return seeder.ingestTrace(ctx)
+}
+
+// Onboard signs in, makes an organization with one project, and mints a project key: what a release that no
+// longer shows a project's own key needs before anything is seeded through its API.
+func (seeder *Seeder) Onboard(ctx context.Context) error {
+	if err := seeder.signIn(ctx); err != nil {
+		return err
+	}
+	if err := seeder.makeProject(ctx); err != nil {
+		return err
+	}
+	return seeder.mintKey(ctx)
+}
+
+// mintKey makes a service key with full access to the seed project.
+func (seeder *Seeder) mintKey(ctx context.Context) error {
+	var minted struct{ Token string }
+	binding := projectScope(seeder.Context)
+	binding["role"] = "ADMIN"
+	input := map[string]any{"organizationId": seeder.Context.OrganizationID, "name": seeder.Context.Label, "keyType": "service",
+		"permissionMode": "all", "bindings": []any{binding}}
+	if err := seeder.trpc(ctx, trpcCall{mutation: true, path: "apiKey.create", input: input, out: &minted}); err != nil {
+		return err
+	}
+	if minted.Token == "" {
+		return errors.New("apiKey.create answered no token")
+	}
+	seeder.Context.APIKey = minted.Token
+	return nil
+}
+
+func (seeder *Seeder) makeProject(ctx context.Context) error {
 	var created struct{ OrganizationID, ProjectSlug string }
 	input := map[string]string{"orgName": "Rehearsal " + seeder.input.Label, "projectName": "rehearsal " + seeder.input.Label}
 	if err := seeder.trpc(ctx, trpcCall{mutation: true, path: "onboarding.initializeOrganization", input: input, out: &created}); err != nil {
@@ -215,7 +251,7 @@ func (seeder *Seeder) prepare(ctx context.Context) error {
 		return errors.New("organization.getAll lists no project")
 	}
 	seeder.Context.TeamID, seeder.Context.ProjectSlug = teamOf(organizations, seeder.Context.ProjectID)
-	return seeder.ingestTrace(ctx)
+	return nil
 }
 
 // teamOf is the team holding the project, and the project's slug.
@@ -272,19 +308,30 @@ func projectIn(organizations []organization, slug string) string {
 	return projects[0].ID
 }
 
-func (seeder *Seeder) ingestTrace(ctx context.Context) error {
+// takeKey reads the project's own key, or mints one on a release that no longer shows it.
+func (seeder *Seeder) takeKey(ctx context.Context) error {
+	if seeder.PlainWire {
+		return seeder.mintKey(ctx)
+	}
 	var key struct{ APIKey string }
 	if err := seeder.trpc(ctx, trpcCall{path: "project.getProjectAPIKey", input: projectInput(seeder.Context), out: &key}); err != nil {
 		return err
 	}
 	seeder.Context.APIKey = key.APIKey
+	return nil
+}
+
+func (seeder *Seeder) ingestTrace(ctx context.Context) error {
+	if err := seeder.takeKey(ctx); err != nil {
+		return err
+	}
 	seeder.Context.TraceID = "rehearsal-" + randomHex()
 	now := time.Now().UnixMilli()
 	span := map[string]any{"type": "span", "span_id": "span-" + randomHex(), "name": "rehearsal seed",
 		"input":      map[string]string{"type": "text", "value": "seeded before the upgrade"},
 		"timestamps": map[string]int64{"started_at": now - 1000, "finished_at": now}}
 	body := map[string]any{"trace_id": seeder.Context.TraceID, "spans": []any{span}}
-	_, _, err := seeder.send(ctx, wireCall{what: "POST /api/collector", method: http.MethodPost, path: "/api/collector", body: body, header: http.Header{"X-Auth-Token": {key.APIKey}}})
+	_, _, err := seeder.send(ctx, wireCall{what: "POST /api/collector", method: http.MethodPost, path: "/api/collector", body: body, header: http.Header{"X-Auth-Token": {seeder.Context.APIKey}}})
 	return err
 }
 

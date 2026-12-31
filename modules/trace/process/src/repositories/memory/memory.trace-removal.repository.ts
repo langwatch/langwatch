@@ -52,18 +52,46 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
   async findErasedTraceIds({
     tenantId,
     traceIds,
+    markedBy = Number.POSITIVE_INFINITY,
   }: {
     tenantId: string;
     traceIds: readonly string[];
+    markedBy?: number;
   }): Promise<Set<string>> {
     const wanted = new Set(traceIds);
     return new Set(
       this.rows
         .filter(
-          (row) => row.tenantId === tenantId && row.state === "deleted" && wanted.has(row.traceId),
+          (row) =>
+            row.tenantId === tenantId &&
+            row.state === "deleted" &&
+            row.updatedAt <= markedBy &&
+            wanted.has(row.traceId),
         )
         .map((row) => row.traceId),
     );
+  }
+
+  async findErasedPage({
+    tenantId,
+    afterTraceId,
+    limit,
+  }: {
+    tenantId: string;
+    afterTraceId: string;
+    limit: number;
+  }): Promise<{ traceId: string; requestId: string }[]> {
+    const latest = new Map(
+      this.rows
+        .filter((row) => row.tenantId === tenantId && row.state === "deleted")
+        .toSorted((a, b) => a.updatedAt - b.updatedAt)
+        .map((row) => [row.traceId, row.requestId]),
+    );
+    return [...latest]
+      .map(([traceId, requestId]) => ({ traceId, requestId }))
+      .filter(({ traceId }) => traceId > afterTraceId)
+      .toSorted((a, b) => (a.traceId < b.traceId ? -1 : 1))
+      .slice(0, limit);
   }
 
   async findOccurredAt({
@@ -113,21 +141,69 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
     });
   }
 
+  async countTracesBetween({
+    tenantId,
+    fromOccurredAt,
+    toOccurredAt,
+  }: {
+    tenantId: string;
+    fromOccurredAt: number;
+    toOccurredAt: number;
+  }): Promise<number> {
+    const within = this.traces.filter(
+      (trace) =>
+        trace.tenantId === tenantId &&
+        trace.occurredAt >= fromOccurredAt &&
+        trace.occurredAt <= toOccurredAt,
+    );
+    return new Set(within.map((trace) => trace.traceId)).size;
+  }
+
+  async countMarkedBy({
+    tenantId,
+    requestIds,
+  }: {
+    tenantId: string;
+    requestIds: readonly string[];
+  }): Promise<number> {
+    const marked = requestIds.flatMap((requestId) => [...this.markedBy({ tenantId, requestId })]);
+    return new Set(marked).size;
+  }
+
   async findTraceIdsByUserId({
     tenantId,
     userId,
     afterTraceId,
     limit,
+    requestId,
   }: {
     tenantId: string;
     userId: string;
     afterTraceId: string;
     limit: number;
+    requestId: string;
   }): Promise<string[]> {
+    const marked = this.markedBy({ tenantId, requestId });
     const ids = this.traces
-      .filter((trace) => trace.tenantId === tenantId && trace.userId === userId)
+      .filter(
+        (trace) =>
+          trace.tenantId === tenantId && trace.userId === userId && !marked.has(trace.traceId),
+      )
       .map((trace) => trace.traceId)
       .filter((traceId) => traceId > afterTraceId);
     return [...new Set(ids)].toSorted().slice(0, limit);
+  }
+
+  private markedBy({
+    tenantId,
+    requestId,
+  }: {
+    tenantId: string;
+    requestId: string | undefined;
+  }): Set<string> {
+    const marked = this.rows.filter(
+      (row) => row.tenantId === tenantId && row.requestId === requestId && row.state === "deleted",
+    );
+    return new Set(marked.map((row) => row.traceId));
   }
 }

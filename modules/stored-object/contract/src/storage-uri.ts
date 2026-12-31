@@ -121,29 +121,3 @@ export function redactStoredObjectStorageUri(uri: string): string {
     return "<unredactable-uri>";
   }
 }
-
-const STORAGE_URI_IN_TEXT = /\b(?:s3|azure-blob|gs|file):\/\/[^\s'"]+/gi;
-const AUTHORIZATION_MATERIAL_IN_TEXT =
-  /\b(Bearer|SharedKey|SharedKeyLite)\s+[A-Za-z0-9\-._~+/=:]{20,}/gi;
-const CREDENTIAL_FIELD_IN_TEXT =
-  /\b(access_token|id_token|refresh_token|client_assertion|assertion|client_secret)\b("?)(\s*[=:]\s*)("?)[A-Za-z0-9\-._~+/=]{20,}("?)/gi;
-const XML_ASSERTION_IN_TEXT =
-  /<(AuthenticationErrorDetail|assertion|client_assertion)\b[^>]*>[\s\S]*?<\/\1>/gi;
-
-export function redactStoredObjectStorageUrisInText(text: string): string {
-  return text.replace(STORAGE_URI_IN_TEXT, (uri) => redactStoredObjectStorageUri(uri));
-}
-
-export function redactStoredObjectAuthorizationMaterial(text: string): string {
-  return text
-    .replace(AUTHORIZATION_MATERIAL_IN_TEXT, (_match, scheme: string) => `${scheme} ***`)
-    .replace(CREDENTIAL_FIELD_IN_TEXT, (_match, ...captures: string[]) => {
-      const [field, keyQuote, separator, openQuote, closeQuote] = captures;
-      return `${field}${keyQuote}${separator}${openQuote}***${closeQuote}`;
-    })
-    .replace(XML_ASSERTION_IN_TEXT, (_match, tag: string) => `<${tag}>***</${tag}>`);
-}
-
-export function redactStoredObjectStorageErrorText(text: string): string {
-  return redactStoredObjectAuthorizationMaterial(redactStoredObjectStorageUrisInText(text));
-}

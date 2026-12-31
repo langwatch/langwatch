@@ -162,15 +162,25 @@ function run(
   });
 }
 
+/**
+ * The environment of the pack's own vitest: none of this run's vitest settings but the transform
+ * directory. Without it the child removes node_modules/.vitest-cache, which in CI the suites
+ * beside this one read from (ADR-196).
+ */
+export function packEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      ([key]) =>
+        key === "VITEST_FS_MODULE_CACHE_DIR" ||
+        (!key.startsWith("VITEST") && key !== "LANGWATCH_API_KEY"),
+    ),
+  );
+}
+
 /** Runs the TypeScript pack on the real scenario SDK with a stub model (fixtures/owasp-e2e). */
 export async function runTypescriptPack({ config, verdict }: PackRunInput): Promise<PackRun> {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "owasp-ts-e2e-"));
   const outputFile = path.join(outDir, "report.json");
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => !key.startsWith("VITEST") && key !== "LANGWATCH_API_KEY",
-    ),
-  );
   try {
     const vitest = await run(
       path.join(skillsRoot, "node_modules", ".bin", "vitest"),
@@ -187,7 +197,7 @@ export async function runTypescriptPack({ config, verdict }: PackRunInput): Prom
         cwd: outDir,
         // CI forces colour, which splits the error text the tests match with escape codes.
         env: {
-          ...env,
+          ...packEnvironment(process.env),
           FORCE_COLOR: "0",
           NO_COLOR: "1",
           OWASP_E2E_CONFIG: config,

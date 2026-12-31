@@ -22,10 +22,12 @@ function harness({
   listCosts = async () => [],
   failOnCall,
   reportsUsage = true,
+  isNlpServiceMissing = false,
 }: {
   listCosts?: () => Promise<never[]>;
   failOnCall?: number;
   reportsUsage?: boolean;
+  isNlpServiceMissing?: boolean;
 } = {}) {
   let inFlight = 0;
   let mostInFlight = 0;
@@ -59,6 +61,7 @@ function harness({
     },
     aiCallFailures: AiCallFailureService.create(),
     costRules: { listCosts },
+    isNlpServiceMissing,
     metering: {
       recordEmbeddings: async ({ call, tokens }) => {
         metered.push({ call, tokens });
@@ -136,6 +139,20 @@ describe("ModelProviderEmbeddingService", () => {
     expect(tokens).toBeGreaterThanOrEqual(4 * 300);
     const [rate] = findMatchingModelCost(MODEL, getStaticModelCostRates());
     expect(failure.costUsd).toBeCloseTo(tokens * (rate?.inputCostPerToken ?? 0), 12);
+  });
+
+  /** @scenario "A topics evaluation on a server without the NLP service fails with the reason" */
+  it("names the missing NLP service and sends no text", async () => {
+    const { service, calls } = harness({ isNlpServiceMissing: true });
+
+    await expect(
+      service.embed({ projectId: "project_1", featureKey: FEATURE, texts: textsOf(12) }),
+    ).rejects.toMatchObject({
+      code: "evaluator_config_error",
+      message: expect.stringContaining("The NLP service is needed for topic clustering"),
+      meta: { reason: "nlp_service_not_configured", featureKey: FEATURE },
+    });
+    expect(calls()).toBe(0);
   });
 
   /** @scenario "Embeddings a provider reports no usage for are counted from their text" */

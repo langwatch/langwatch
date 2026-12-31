@@ -188,7 +188,7 @@ function admission({
     costEnrichment: { enrich: async (span) => enrich(span) },
     tokenEstimation: { estimate: async () => undefined },
     contentDrop: {
-      drop: async ({ span }) => {
+      drop: async (span) => {
         drop(span);
         return { droppedCount: 0, droppedCategories: [] };
       },

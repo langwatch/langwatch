@@ -20,6 +20,7 @@ export type NextFiringSubject = Pick<
   | "traceDebounceMs"
   | "active"
   | "pausedReason"
+  | "pausedAt"
 > &
   Partial<Pick<Trigger, "query" | "matchPlan" | "actionParams">>;
 
@@ -47,6 +48,7 @@ export function describeNextFiring({
       kind: "paused",
       subject: pausedSubjectOf(trigger),
       pausedReason: trigger.pausedReason,
+      pausedAt: trigger.pausedAt,
     };
   }
   if (isReport) {

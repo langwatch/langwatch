@@ -56,13 +56,15 @@ const reportTenantsSchema = z.object({
   skippedTenants: z.array(tenantId).catch([]),
   pendingErasureCheck: owedCheck.nullable().catch(null),
   unroutableErasureChecks: z.array(owedCheck).catch([]),
+  keptByTenant: z.array(z.object({ tenantId, rows: z.number().int() })).catch([]),
 });
 
-/** The tenants a step's own checkpoint names: where it is, whom it skipped, whose check it owes. */
+/** The tenants a checkpoint names: where it is, whom it skipped or kept, whose check it owes. */
 export function findReportTenants(report: unknown): UnplacedStepTenant[] {
   const parsed = reportTenantsSchema.safeParse(report);
   if (!parsed.success) return [];
-  const { inTenant, skippedTenants, pendingErasureCheck, unroutableErasureChecks } = parsed.data;
+  const { inTenant, skippedTenants, pendingErasureCheck, unroutableErasureChecks, keptByTenant } =
+    parsed.data;
   const owedRows = new Map<string, number>();
   for (const check of [
     ...(pendingErasureCheck ? [pendingErasureCheck] : []),
@@ -76,6 +78,10 @@ export function findReportTenants(report: unknown): UnplacedStepTenant[] {
       counts: { rows },
     })),
     ...[...new Set(skippedTenants)].map((id) => namedTenant({ tenantId: id, state: "skipped" })),
+    ...keptByTenant.map(({ tenantId: id, rows }) => ({
+      ...namedTenant({ tenantId: id, state: "kept" }),
+      counts: { rows },
+    })),
   ];
 }
 

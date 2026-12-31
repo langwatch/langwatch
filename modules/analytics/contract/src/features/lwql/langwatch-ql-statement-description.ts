@@ -1,3 +1,4 @@
+import type { RestCredentialPrincipal } from "@langwatch/authorization";
 /**
  * What a LangWatchQL statement says, read once by the analytics module's own parser: the view it
  * reads, the top-level AND chain of its WHERE as conditions, and its projection. A consumer
@@ -84,6 +85,8 @@ const langWatchQLStatementIssueSchemaDefinition = z
     code: z.string(),
     message: z.string(),
     at: z.object({ line: z.number(), column: z.number() }).strict().optional(),
+    /** What the project lacks to read it: `input`, `output` or a permission; absent otherwise. */
+    missingGates: z.array(z.string()).optional(),
   })
   .strict();
 export interface LangWatchQLStatementIssueSchema extends Named<
@@ -131,3 +134,8 @@ export interface LangWatchQLStatementDescriptionSchema extends Named<
 export const langWatchQLStatementDescriptionSchema: LangWatchQLStatementDescriptionSchema =
   langWatchQLStatementDescriptionSchemaDefinition;
 export type LangWatchQLStatementDescription = z.infer<typeof langWatchQLStatementDescriptionSchema>;
+
+/** Who saves a statement a background job then runs as the project: a member or a credential. */
+export type LangWatchQLStatementSaver =
+  | Readonly<{ userId: string }>
+  | Readonly<{ credential: RestCredentialPrincipal }>;

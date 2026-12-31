@@ -34,6 +34,10 @@ export const INDEFINITE_EVENT_TYPES = [
   "lw.experiment.trace_rows_erase_failed",
   "lw.evaluation.trace_rows_erased",
   "lw.evaluation.trace_rows_erase_failed",
+  "lw.coding_agent.trace_rows_erased",
+  "lw.coding_agent.trace_rows_erase_failed",
+  "lw.scenario.trace_rows_erased",
+  "lw.scenario.trace_rows_erase_failed",
 ] as const;
 
 /**
@@ -47,6 +51,8 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   log: "traces",
   metric: "traces",
   coding_agent_session: "traces",
+  // The sessions an erasure found, for its retries; its erased and failed facts never expire.
+  coding_agent_trace_erasure: "traces",
   evaluation: "traces",
   trace_collector_evaluation: "traces",
   langy_conversation: "traces",
@@ -74,6 +80,8 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   simulation_run: "scenarios",
   simulation_set: "scenarios",
   suite_run: "scenarios",
+  // The runs an erasure found, for its retries; its erased and failed facts never expire.
+  scenario_trace_erasure: "scenarios",
   // Everything else: lifecycle, configuration, billing, authz, identity, governance, meters.
   agent: "indefinite",
   agent_stop: "indefinite",
@@ -88,8 +96,6 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   analytics_trace_erasure: "indefinite",
   instant_eval_trace_erasure: "indefinite",
   log_trace_erasure: "indefinite",
-  coding_agent_trace_erasure: "indefinite",
-  scenario_trace_erasure: "indefinite",
   governance_trace_erasure: "indefinite",
   automation_trace_erasure: "indefinite",
   gateway_trace_erasure: "indefinite",
@@ -148,6 +154,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   sso_connection: "indefinite",
   sso_sign_in_provider: "indefinite",
   staff_access_request: "indefinite",
+  stripe_event: "indefinite",
   system_migration_pass: "indefinite",
   user: "indefinite",
   user_account: "indefinite",
@@ -155,6 +162,17 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   workflow: "indefinite",
   workflow_provider_usage: "indefinite",
 };
+
+/**
+ * Aggregate types whose events live a period their own pipeline states, whatever the setting of
+ * the project; a count compares them with no setting, and a repair never raises them.
+ */
+export const FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE = {
+  // A send belongs to an organization, which has no setting, and only outlives its week.
+  digest_send: 49,
+  // A card, its tombstone and its events (ADR-228).
+  signup_card: 90,
+} as const satisfies Readonly<Record<string, number>>;
 
 /**
  * Classifies one `event_log` row for retention, checked in order: event-type prefix, the

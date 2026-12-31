@@ -24,6 +24,7 @@ import {
   RecordEvaluationLifecycleCompletedCommand,
   RecordEvaluationRanCommand,
   RecordMonitorErrorRateExceededCommand,
+  RecordMonitorQueryRefusedCommand,
   RecordOnlineEvaluationCappedCommand,
   RecordOnlineEvaluationResumedCommand,
   RecordTraceRowsErasedCommand,
@@ -33,6 +34,7 @@ import {
   evaluationBatchWindowSettledEventSchema,
   evaluationLifecycleCompletedEventSchema,
   evaluationMonitorErrorRateExceededEventSchema,
+  evaluationMonitorQueryRefusedEventSchema,
   evaluationOnlineEvaluationCappedEventSchema,
   evaluationOnlineEvaluationResumedEventSchema,
   evaluationRanEventSchema,
@@ -43,6 +45,7 @@ import {
   type RecordEvaluationLifecycleCompletedCommandData,
   type RecordEvaluationRanCommandData,
   type RecordMonitorErrorRateExceededCommandData,
+  type RecordMonitorQueryRefusedCommandData,
   type RecordOnlineEvaluationCappedCommandData,
   type RecordOnlineEvaluationResumedCommandData,
   type RecordTraceRowsErasedCommandData,
@@ -61,6 +64,7 @@ export type EvaluationLifecyclePipeline = StaticPipelineDefinition<
       name: "recordMonitorErrorRateExceeded";
       payload: RecordMonitorErrorRateExceededCommandData;
     }
+  | { name: "recordMonitorQueryRefused"; payload: RecordMonitorQueryRefusedCommandData }
   | { name: "recordOnlineEvaluationCapped"; payload: RecordOnlineEvaluationCappedCommandData }
   | { name: "recordOnlineEvaluationResumed"; payload: RecordOnlineEvaluationResumedCommandData }
   | { name: "recordTraceRowsErased"; payload: RecordTraceRowsErasedCommandData }
@@ -88,6 +92,7 @@ export function buildEvaluationLifecyclePipeline(
       evaluationRanEventSchema,
       evaluationLifecycleCompletedEventSchema,
       evaluationMonitorErrorRateExceededEventSchema,
+      evaluationMonitorQueryRefusedEventSchema,
       evaluationOnlineEvaluationCappedEventSchema,
       evaluationOnlineEvaluationResumedEventSchema,
       evaluationTraceRowsErasedEventSchema,
@@ -97,6 +102,7 @@ export function buildEvaluationLifecyclePipeline(
     .withCommand("recordEvaluationRan", RecordEvaluationRanCommand)
     .withCommand("recordEvaluationLifecycleCompleted", RecordEvaluationLifecycleCompletedCommand)
     .withCommand("recordMonitorErrorRateExceeded", RecordMonitorErrorRateExceededCommand)
+    .withCommand("recordMonitorQueryRefused", RecordMonitorQueryRefusedCommand)
     .withCommand("recordOnlineEvaluationCapped", RecordOnlineEvaluationCappedCommand)
     .withCommand("recordOnlineEvaluationResumed", RecordOnlineEvaluationResumedCommand)
     .withCommand("recordTraceRowsErased", RecordTraceRowsErasedCommand)

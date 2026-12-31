@@ -33,6 +33,10 @@ import {
   type DraftReadBounds,
   type DraftTestTraceInput,
 } from "../../../rules/evaluation-draft-test.rules.ts";
+import {
+  DRAFT_PRECONDITION_SCAN,
+  type EvaluationDraftPreconditionService,
+} from "./evaluation-draft-precondition.service.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
 import {
   canReadMappings,
@@ -58,8 +62,10 @@ export type EvaluationDraftTraceReadDeps = Readonly<{
     | "hydrateLangWatchQLTextPage"
     | "assertLangWatchQLWithinBounds"
   >;
+  /** Which matches the draft's kept conditions let through, as a live run decides it. */
+  preconditions: Pick<EvaluationDraftPreconditionService, "pick">;
   /** Builds the input of a query without variables from the draft's own mappings (ADR-274). */
-  execution: Pick<EvaluationExecutionService, "readInputs">;
+  execution: Pick<EvaluationExecutionService, "readInputs" | "readTraceMedia">;
   /** What the member may read, and whether they hold `cost:view`, as trace reads decide it. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
   /** How long the project keeps traces, which a picked window is cut to. */
@@ -79,6 +85,14 @@ type DraftRead = Readonly<{
 /** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
 type MatchedTraces = Omit<OnlineEvaluationTestPreview, "traces"> &
   Readonly<{ traces: DraftTestTraceInput[]; tooLarge: ReadonlySet<string> }>;
+
+/** Matched trace ids, whether rows were left unread, and each trace's conversation. */
+type MatchedIds = Readonly<{
+  ids: string[];
+  more: boolean;
+  conversations: Map<string, string>;
+  checkedMatches?: number;
+}>;
 
 /**
  * Reads the traces an unsaved online evaluation's query matches, with the variables it selects, as
@@ -106,8 +120,10 @@ export class EvaluationDraftTraceReadService {
     conversationIds: wantedConversations,
     sampleIncludes = [],
     schedule,
+    preconditions,
     window: asked,
     mapped,
+    mediaFor,
     userId,
     signal,
   }: {
@@ -115,6 +131,7 @@ export class EvaluationDraftTraceReadService {
     level: Draft["level"];
     query: string;
     schedule?: Draft["schedule"];
+    preconditions?: Draft["preconditions"];
     limit: number;
     traceIds?: readonly string[];
     conversationIds?: readonly string[];
@@ -123,6 +140,8 @@ export class EvaluationDraftTraceReadService {
     /** The picked window in place of the level's own: the last 7 days, or a batch's period. */
     window?: OnlineEvaluationTestWindow;
     mapped: DraftMappings | undefined;
+    /** The evaluator that judges the traces read, whose files it is then given (ADR-238). */
+    mediaFor?: string;
     userId: string;
     signal: AbortSignal;
   }): Promise<MatchedTraces> {
@@ -136,29 +155,39 @@ export class EvaluationDraftTraceReadService {
       this.readOf({ projectId, level, query, schedule, asked, userId, hasMappings }),
     );
     const sql = query;
-    const matched =
+    // A batch item is judged without the conditions, as the runtime judges it (ADR-274).
+    const conditions = level === "batch" ? [] : (preconditions ?? []);
+    const want = conditions.length > 0 ? Math.max(limit + 1, DRAFT_PRECONDITION_SCAN) : limit + 1;
+    const found: MatchedIds =
       wanted === undefined
         ? await bounded(
             this.pickedTraceIds({
               read,
               sql,
-              want: limit + 1,
+              want,
               signal,
               byConversation: draftReadsByConversation({ level, query }),
               isNewestFirst: asked !== undefined,
             }),
           )
-        : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
+        : { ids: [...new Set(wanted)], more: false, conversations: new Map() };
+    const keep = wanted === undefined ? limit + 1 : undefined;
+    const matched = await bounded(
+      this.meetingConditions({ found, read, conditions, want, keep, signal }),
+    );
     const traceIds =
       wanted === undefined
         ? draftSampleOf({ ids: matched.ids, limit, includes: sampleIncludes })
         : matched.ids;
     const window = { from: isoOf(read.shown.fromMs), to: isoOf(read.shown.toMs) };
-    const { cutToDays } = read;
-    const hasMore = matched.ids.length > traceIds.length || matched.more;
-    if (traceIds.length === 0) {
-      return { window, cutToDays, traces: [], hasMore, tooLarge: new Set() };
-    }
+    const { checkedMatches } = matched;
+    const listing = {
+      window,
+      cutToDays: read.cutToDays,
+      hasMore: matched.ids.length > traceIds.length || matched.more,
+      ...(checkedMatches === undefined ? {} : { checkedMatches }),
+    };
+    if (traceIds.length === 0) return { ...listing, traces: [], tooLarge: new Set() };
 
     const { byTrace, tooLarge } = await this.pageRowsOf({
       read,
@@ -187,10 +216,11 @@ export class EvaluationDraftTraceReadService {
         level,
         mapped,
         hasVariables: read.plan.variables.length > 0,
+        mediaFor,
         traces,
       }),
     );
-    return { window, cutToDays, traces: built, hasMore, tooLarge };
+    return { ...listing, traces: built, tooLarge };
   }
 
   /**
@@ -245,6 +275,36 @@ export class EvaluationDraftTraceReadService {
       pending = missing;
     }
     return { byTrace, tooLarge: new Set() };
+  }
+
+  /** The found traces the conditions let through, up to `keep`; `more` if some went unread. */
+  private async meetingConditions({
+    found,
+    read,
+    conditions,
+    want,
+    keep,
+    signal,
+  }: {
+    found: MatchedIds;
+    read: DraftRead;
+    conditions: NonNullable<Draft["preconditions"]>;
+    want: number;
+    keep: number | undefined;
+    signal: AbortSignal;
+  }): Promise<MatchedIds> {
+    if (conditions.length === 0) return found;
+    const { ids, checked } = await this.deps.preconditions.pick({
+      projectId: read.caller.project.id,
+      preconditions: conditions,
+      protections: read.caller.protections,
+      traceIds: found.ids.slice(0, want),
+      ...(keep === undefined ? {} : { want: keep }),
+      signal,
+    });
+    const more = found.more || found.ids.length >= want;
+    const isShort = more && keep !== undefined && ids.length < keep;
+    return { ...found, ids, more, ...(isShort ? { checkedMatches: checked } : {}) };
   }
 
   /** The traces a run reads: the newest of a picked window, else any the query matched. */

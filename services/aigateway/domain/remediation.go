@@ -25,7 +25,7 @@ import (
 // docsBase is the canonical docs origin. The client only renders a docs link
 // whose origin it recognizes (readHandledError.safeDocsUrl), so this must be an
 // absolute URL rather than a path.
-const docsBase = "https://docs.langwatch.ai"
+const docsBase = "https://langwatch.ai/docs"
 
 // remediation is the copy attached to one error code.
 type remediation struct {
@@ -88,7 +88,7 @@ var providerCredentialTips = map[string][]string{
 		"The IAM principal needs bedrock:InvokeModel on the model you are calling, in the region configured for the provider",
 	},
 	"azure": {
-		"Azure OpenAI needs the API key AND the resource endpoint, and the endpoint must be the resource's own URL",
+		"Azure OpenAI needs the API key AND the resource endpoint, or the address of the gateway or proxy in front of it",
 	},
 	"gemini": {
 		"The Gemini API key must belong to a Google Cloud project with the Generative Language API enabled",

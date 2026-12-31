@@ -11,6 +11,12 @@ Feature: Audit logging
     Then the entity's history names the actor and the action
 
   @unit
+  Scenario: An entry holding text the store cannot hold is still recorded
+    Given a refused call whose arguments hold a NUL character or half of a surrogate pair
+    When the refusal is recorded
+    Then the entry is stored with each such character replaced
+
+  @unit
   Scenario: Entity history stays inside the requested project and action family
     Given audit entries name an entity in id, agentId or newAgentId arguments
     And other projects and action families have entries naming the same entity

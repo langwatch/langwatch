@@ -102,6 +102,7 @@ export function keyPrincipalOfApiKey(
     organizationId: resolved.organizationId,
     resolvedProject: { id: resolved.project.id, teamId: resolved.project.teamId },
     ...(resolved.isLangySessionKey ? { isLangySessionKey: true } : {}),
+    ...(resolved.isLangyTeamKey ? { isLangyTeamKey: true } : {}),
     ...(resolved.isStaffAccessKey ? { isStaffAccessKey: true } : {}),
   };
 }
@@ -193,6 +194,7 @@ const keyCredentials = new WeakMap<Request, RestKeyDoorPrincipal>();
 const browserCallers = new WeakMap<Request, RestBrowserCaller>();
 const routeTemplates = new WeakMap<Request, string>();
 const admittedStaffSpend = new WeakMap<Request, boolean>();
+const auditedPeople = new WeakMap<Request, string>();
 
 /** A request rebuilt from another (a capped body) keeps its caller and what its door recorded. */
 export function carryRequestRecords({ from, to }: { from: Request; to: Request }): void {
@@ -205,6 +207,7 @@ export function carryRequestRecords({ from, to }: { from: Request; to: Request }
   carryRecord({ records: browserCallers, from, to });
   carryRecord({ records: routeTemplates, from, to });
   carryRecord({ records: admittedStaffSpend, from, to });
+  carryRecord({ records: auditedPeople, from, to });
 }
 
 function carryRecord<Recorded>({
@@ -412,6 +415,25 @@ export function keyDoorPrincipalOfRequest(request: Request): RestKeyDoorPrincipa
   }
 
   return credential;
+}
+
+/**
+ * A handler names the person an ownerless key acted for, once it has worked out who that is. The
+ * request's audit row is then theirs; a caller who is a person keeps their own row.
+ */
+export function recordAuditedPerson({
+  request,
+  userId,
+}: {
+  request: Request;
+  userId: string;
+}): void {
+  auditedPeople.set(request, userId);
+}
+
+/** The person a handler named for this request's audit row, or null when it named none. */
+export function auditedPersonOf(request: Request): string | null {
+  return auditedPeople.get(request) ?? null;
 }
 
 /** The staff gate states whether it admitted this request with spend approval (ADR-202). */

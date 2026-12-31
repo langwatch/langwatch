@@ -150,7 +150,7 @@ function syncOver({
   settings?: Partial<EmailVerifiedSyncSettings>;
   failWith?: (request: SentRequest) => Answer | undefined;
   users?: Pick<UserApi, "listEmailVerifications">;
-  updatePerson?: () => Promise<void>;
+  updatePerson?: () => Promise<boolean>;
   saveProgressFails?: boolean;
   clock?: () => number;
 }) {
@@ -169,7 +169,12 @@ function syncOver({
     clock: { nowMs: clock },
     users,
     progress,
-    updatePerson: updatePerson ?? ((input) => channel.updatePersonOrThrow(input)),
+    updatePerson:
+      updatePerson ??
+      (async (input) => {
+        await channel.updatePersonOrThrow(input);
+        return true;
+      }),
     settings: {
       enabled: true,
       scope: "everyone",
@@ -199,17 +204,19 @@ async function moduleOver({
   rows,
   emailVerifiedSync,
   apiKey,
+  findHeldSignUps = async () => [],
 }: {
   rows: readonly UserEmailVerification[];
   emailVerifiedSync: Parameters<typeof NurturingModule.create>[0]["config"]["emailVerifiedSync"];
   apiKey?: string;
+  findHeldSignUps?: OrganizationApi["findHeldSignUps"];
 }) {
   const { users, reads } = usersOver(rows);
   const { channel, requests } = customerIo({ apiKey });
   const app = await NurturingModule.create({
     dependencies: {
       users,
-      organizations: createApiFixture<OrganizationApi>({}, "OrganizationApi"),
+      organizations: createApiFixture<OrganizationApi>({ findHeldSignUps }, "OrganizationApi"),
     },
     config: {
       customerIoRegion: "eu",
@@ -326,6 +333,45 @@ describe("the email verified sync", () => {
         expect(request.body._update).toBe(true);
       }
       expect(requests.some(({ url }) => /\/(identify|batch|track|group)$/.test(url))).toBe(false);
+    });
+  });
+
+  describe("given whether one of two people is held cannot be read", () => {
+    /** @scenario "A failed hold read in a shared sweep skips only that person or organization" */
+    it("sends the other person and completes the run", async () => {
+      const { app, requests } = await moduleOver({
+        rows: [person({ userId: "unreadable" }), person({ userId: "readable" })],
+        emailVerifiedSync: {
+          enabled: true,
+          scope: "everyone",
+          userIds: [],
+          maxPerRun: 500,
+          laterRunsBeforeAlarm: 4,
+        },
+        findHeldSignUps: async ({ userIds }) => {
+          if (userIds.includes("unreadable")) throw new Error("database unavailable");
+          return [];
+        },
+      });
+
+      await expect(app.syncEmailVerified({ now: NOW })).resolves.toBeUndefined();
+
+      expect(sentIds(requests)).toEqual(["readable"]);
+    });
+
+    /** @scenario "A failed hold read in a shared sweep skips only that person or organization" */
+    it("counts the unread person as skipped and keeps the refusal streak open", async () => {
+      const userIds = ["r1", "r2", "r3", "r4", "unreadable", "r5"];
+      const { sync, summaries } = syncOver({
+        rows: userIds.map((userId) => person({ userId })),
+        updatePerson: async () => false,
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(summaries.map(({ payload }) => payload)).toEqual([
+        expect.objectContaining({ sent: 0, skipped: 6, refused: 0 }),
+      ]);
     });
   });
 

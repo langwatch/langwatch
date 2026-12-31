@@ -18,6 +18,7 @@ import {
   timeWindowReads,
   unboundedReadsOnce,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
+import { noEffectAdvice } from "../rules/langwatch-ql-time-window-hints.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
 /** A view with a narrower twin: its columns without the maps, over the period its replay covers. */
@@ -40,6 +41,8 @@ interface ReadShape {
   readonly unboundedTime: readonly { view: string; timeColumn: string }[];
   /** Views whose every column read the narrower twin also has, and that twin. */
   readonly narrower: readonly { view: string; twin: string }[];
+  /** Views no condition makes cheaper to read, each with the wide columns read of it. */
+  readonly noEffect: readonly { view: string; wideColumns: readonly string[] }[];
   readonly returnsRawRows: boolean;
 }
 
@@ -50,6 +53,7 @@ interface ReadTally {
   readonly narrower: Map<string, { view: string; twin: string }>;
   /** Views a block read that its twin cannot answer for: they never get the twin tip. */
   readonly twinless: Set<string>;
+  readonly noEffect: Map<string, Set<string>>;
 }
 
 /**
@@ -74,6 +78,11 @@ function tallyView({
     ? view.columns
     : view.columns.filter((column) => referenced.has(column.name.toLowerCase()));
   const wide = read.filter(isWideColumn);
+  if (view.postgres !== undefined) {
+    const seen = tally.noEffect.get(view.name) ?? [];
+    tally.noEffect.set(view.name, new Set([...seen, ...wide.map(({ name }) => name)]));
+    return;
+  }
   for (const column of wide) {
     tally.heavy.set(`${view.name}.${column.name}`, { view: view.name, column: column.name });
   }
@@ -94,6 +103,7 @@ function readShape({ validation, database, views }: LangWatchQLDiagnosticsInput)
     heavy: new Map(),
     narrower: new Map(),
     twinless: new Set(),
+    noEffect: new Map(),
   };
   let returnsRawRows = false;
 
@@ -115,6 +125,7 @@ function readShape({ validation, database, views }: LangWatchQLDiagnosticsInput)
       reads: timeWindowReads({ validation, database, views }),
     }).map(({ view, timeColumn }) => ({ view: view.name, timeColumn })),
     narrower: [...tally.narrower.values()],
+    noEffect: [...tally.noEffect].map(([view, wide]) => ({ view, wideColumns: [...wide] })),
     returnsRawRows,
   };
 }
@@ -129,9 +140,14 @@ function bytes(value: number): string {
 
 const count = (value: number) => value.toLocaleString("en-GB");
 
-/** The steps that cut this statement's cost, most effective first. */
+/**
+ * The steps that cut this statement's cost, most effective first. A PostgreSQL read's step leads
+ * only when every read is one: beside a ClickHouse read, which can be narrowed, it comes last.
+ */
 function tipsFor(shape: ReadShape): string[] {
   const tips: string[] = [];
+  const postgresTips = shape.noEffect.map(noEffectAdvice);
+  const isNarrowable = shape.noEffect.length === 0 || shape.noEffect.length < shape.views.length;
   if (shape.heavyColumns.length > 0) {
     const names = shape.heavyColumns.map(({ view, column }) => `${view}.${column}`).join(", ");
     tips.push(
@@ -148,11 +164,12 @@ function tipsFor(shape: ReadShape): string[] {
       `Add a range on ${view}.${timeColumn}, so the read covers a window, not the whole history`,
     );
   }
-  if (shape.unboundedTime.length === 0) tips.push("Pick a shorter time range");
+  if (isNarrowable && shape.unboundedTime.length === 0) tips.push("Pick a shorter time range");
   if (shape.returnsRawRows)
     tips.push("Aggregate in the query (GROUP BY) rather than returning raw rows");
-  tips.push("Add filters that narrow the rows early, such as a model, a span type or a user");
-  return tips;
+  if (isNarrowable)
+    tips.push("Add filters that narrow the rows early, such as a model, a span type or a user");
+  return isNarrowable ? [...tips, ...postgresTips] : [...postgresTips, ...tips];
 }
 
 function heavyPart(shape: ReadShape): string {

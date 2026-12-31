@@ -1,6 +1,6 @@
 /** One trace of an online evaluation test, judged by the draft (ADR-244). */
 import type { OnlineEvaluationTestInput } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 import { callFreeDraftResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
@@ -38,7 +38,7 @@ export async function judgeDraftTrace({
   const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
   if (callFree.kind === "answered") return callFree.result;
   const { evaluatorType } = draft;
-  const { droppedCategories, systemInstructions } = mapped ?? {};
+  const { droppedCategories, systemInstructions, traceMedia = input.traceMedia } = mapped ?? {};
   const run = Promise.resolve()
     .then(() =>
       deps.runner.runDraft({
@@ -47,12 +47,17 @@ export async function judgeDraftTrace({
         data: mapped?.data ?? evaluatorDataOfVariables({ evaluatorType, variables }),
         droppedCategories,
         systemInstructions,
+        traceMedia,
         settings: draft.settings,
         engine: draft.engine,
         ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),
         ...(draft.evaluatorVersion === undefined
           ? {}
           : { evaluatorVersion: draft.evaluatorVersion }),
+        ...(draft.evaluatorId !== undefined && isLlmJudgeEvaluator(evaluatorType)
+          ? { evaluatorId: draft.evaluatorId }
+          : {}),
+        ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
         signal,
       }),
     )

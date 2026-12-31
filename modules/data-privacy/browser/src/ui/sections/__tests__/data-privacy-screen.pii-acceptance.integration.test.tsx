@@ -32,9 +32,10 @@ const page = (options: Omit<Parameters<typeof renderScreen>[0], "screenElement">
 
 const BILLED =
   "Strict is billed from the next trace. Projects or teams with their own Strict rule keep it when the organization moves to Essential.";
-const ASKS_FIRST = "Switching to the model asks an organization admin to accept its price first.";
+const ASKS_FIRST =
+  "Switching to the model asks an organization admin to accept its price first. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. A name inside a file name, a path, a handle or an ID can stay. The LangWatch PII Redaction Model finds more.";
 const STAYS_RULE_BASED =
-  "Strict stays rule-based (Presidio), at no charge, until an organization admin accepts the model's price.";
+  "A new rule can hide names and places once an organization admin accepts the model's price. A rule that already hides them keeps the rule-based detector, at no charge. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. A name inside a file name, a path, a handle or an ID can stay. The LangWatch PII Redaction Model finds more.";
 
 /** The organization on Strict from before the model, its price never accepted. */
 const legacyStrict = (options: { canWriteOrganization?: boolean } = {}) =>
@@ -50,7 +51,7 @@ const switchButton = () =>
 
 const SWITCH_PROMPT = "Switch to the PII Redaction Model?";
 const SWITCH_COPY =
-  "$0.50 per 1M characters excl. VAT, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Your organization's level does not change.";
+  "$0.50 per 1M characters, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Your organization's level does not change.";
 
 /** Presses the switch prompt's own confirmation. */
 const confirmSwitch = async () =>
@@ -101,9 +102,7 @@ describe("given a Cloud organization on the model flag whose price no admin acce
       page({ flagOn: true });
 
       expect(screen.getByText("Organization on Strict (rule-based)")).toBeInTheDocument();
-      expect(
-        within(picker()).getByText("Currently on rule-based (Presidio), no charge"),
-      ).toBeInTheDocument();
+      expect(within(picker()).getByText("Currently on rule-based, no charge")).toBeInTheDocument();
       expect(within(picker()).getByTestId("pii-redaction-model-price")).toBeInTheDocument();
       expect(switchButton()).toBeInTheDocument();
       expect(screen.getByText(ASKS_FIRST)).toBeInTheDocument();
@@ -158,9 +157,7 @@ describe("given a Cloud organization on the model flag whose price no admin acce
       page({ flagOn: true });
 
       expect(screen.getByText("Organization on Essential")).toBeInTheDocument();
-      expect(
-        within(picker()).getByText("Currently on rule-based (Presidio), no charge"),
-      ).toBeInTheDocument();
+      expect(within(picker()).getByText("Currently on rule-based, no charge")).toBeInTheDocument();
       await userEvent.setup().click(switchButton());
       expect(await screen.findByRole("dialog", { name: SWITCH_PROMPT })).toHaveTextContent(
         SWITCH_COPY,
@@ -445,7 +442,7 @@ describe("given a Cloud organization on the model flag whose price no admin acce
       api.snapshot = snapshotWith({ level: "strict", accepted: false });
       page({ flagOn: true, free: true });
 
-      expect(screen.queryByText("Currently on rule-based (Presidio), no charge")).toBeNull();
+      expect(screen.queryByText("Currently on rule-based, no charge")).toBeNull();
       expect(
         screen.queryByRole("button", { name: "Switch to the PII Redaction Model" }),
       ).toBeNull();
@@ -456,7 +453,7 @@ describe("given a Cloud organization on the model flag whose price no admin acce
 
   describe("when a member who cannot accept sets a project rule to Strict in the drawer", () => {
     /** @scenario A member who cannot accept the price is not asked it in the rule drawer */
-    it("says Strict stays rule-based until an admin accepts, and saves without asking", async () => {
+    it("says a new rule needs an admin's acceptance, and sends the save without asking", async () => {
       api.snapshot = snapshotWith({
         rules: [projectRuleWith({ pii: { level: "essential" } })],
         canWriteOrganization: false,
@@ -482,6 +479,85 @@ describe("given a Cloud organization on the model flag whose price no admin acce
       );
       expect(screen.queryByRole("dialog", { name: "Turn on Strict?" })).toBeNull();
       expect(api.acceptPiiRedactionModel).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the server refuses a member's new Strict rule", () => {
+    /** @scenario "A member who cannot accept the price reads who can" */
+    it("shows the refusal and keeps the drawer open", async () => {
+      const refusal = new Error("refused");
+      api.setForScope.mockRejectedValueOnce(refusal);
+      api.snapshot = snapshotWith({
+        rules: [projectRuleWith({ pii: { level: "essential" } })],
+        canWriteOrganization: false,
+        accepted: false,
+      });
+      const { host } = page({ flagOn: true, query: { rule: "PROJECT:proj-1:false" } });
+
+      await saveDrawerAt(/^Strict/);
+
+      await waitFor(() =>
+        expect(host.failures).toEqual([
+          { error: refusal, fallbackTitle: "Couldn't save the privacy rule" },
+        ]),
+      );
+      expect(host.successes).toEqual([]);
+      expect(screen.getByLabelText("PII redaction")).toBeInTheDocument();
+    });
+  });
+
+  describe("when names are ticked under Custom in the drawer", () => {
+    const tickNames = async () => {
+      const user = userEvent.setup();
+      await user.click(await screen.findByLabelText("PII redaction"));
+      await user.click(await screen.findByRole("option", { name: /^Custom/ }));
+      await user.click(screen.getByRole("checkbox", { name: "Person names" }));
+    };
+    const customSave = expect.objectContaining({
+      config: { pii: expect.objectContaining({ level: "custom" }) },
+    });
+
+    /** @scenario "A member who cannot accept the price reads who can" */
+    it("tells a member who can accept the price", async () => {
+      api.snapshot = snapshotWith({
+        rules: [projectRuleWith({ pii: { level: "essential" } })],
+        canWriteOrganization: false,
+        accepted: false,
+      });
+      page({ flagOn: true, query: { rule: "PROJECT:proj-1:false" } });
+
+      await tickNames();
+
+      expect(
+        screen.getByText(/once an organization admin accepts the model's price/),
+      ).toBeInTheDocument();
+    });
+
+    /** @scenario "An admin ticking names under Custom is asked for the price first" */
+    it("asks an admin for the price, records the acceptance and then saves", async () => {
+      api.snapshot = snapshotWith({
+        rules: [projectRuleWith({ pii: { level: "essential" } })],
+        accepted: false,
+      });
+      page({ flagOn: true, query: { rule: "PROJECT:proj-1:false" } });
+      const user = userEvent.setup();
+
+      await tickNames();
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      const dialog = await screen.findByRole("dialog", { name: "Hide names and places?" });
+      expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+      expect(dialog).toHaveTextContent(
+        "A Custom rule keeps the rule-based detector and is not billed.",
+      );
+      expect(api.setForScope).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole("button", { name: "Accept and save" }));
+
+      await waitFor(() => expect(api.setForScope).toHaveBeenCalledWith(customSave));
+      expect(api.acceptPiiRedactionModel).toHaveBeenCalledWith({ organizationId: "org-1" });
+      expect(api.acceptPiiRedactionModel.mock.invocationCallOrder[0]).toBeLessThan(
+        api.setForScope.mock.invocationCallOrder[0]!,
+      );
     });
   });
 

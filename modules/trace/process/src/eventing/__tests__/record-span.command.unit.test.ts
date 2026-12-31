@@ -32,7 +32,7 @@ class TokenEstimationFake implements TraceSpanTokenEstimation {
 }
 
 class ContentDropFake implements TraceSpanContentDrop {
-  readonly drop = vi.fn(async (_input: Parameters<TraceSpanContentDrop["drop"]>[0]) => ({
+  readonly drop = vi.fn(async (_span: OtlpSpan, _projectId: string) => ({
     droppedCount: 0,
     droppedCategories: [] as string[],
   }));

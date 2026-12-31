@@ -7,7 +7,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { connect, createServer, type Server } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const PORT_BASE = 41_000;
+/** Below 32768: Linux hands out the ports above it to any process that opens a connection. */
+const PORT_BASE = 30_000;
 const PORT_SPAN = 2_000;
 const POLL_MS = 200;
 const BANNER_TIMEOUT_MS = 2_000;
@@ -32,7 +33,7 @@ function bannerOf({ key }: { key: string }): string {
   return `langwatch-test-clickhouse-hold ${key}\n`;
 }
 
-function portOf({ key }: { key: string }): number {
+export function portOf({ key }: { key: string }): number {
   return PORT_BASE + (createHash("sha256").update(key).digest().readUInt32BE(0) % PORT_SPAN);
 }
 

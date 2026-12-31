@@ -45,10 +45,16 @@ async function stage({
   });
 }
 
-/** Claims on the real clock: a hand-back scores each worker's pass-over on it. */
-async function claimAs({ workerId }: { workerId: string }) {
+/** Claims on the real clock unless told: a hand-back scores each worker's pass-over on it. */
+async function claimAs({
+  workerId,
+  nowMs = nowInstant().epochMilliseconds,
+}: {
+  workerId: string;
+  nowMs?: number;
+}) {
   return scripts.claimBatch({
-    nowMs: nowInstant().epochMilliseconds,
+    nowMs,
     activeTtlSec: 300,
     maxJobs: 10,
     workerId,
@@ -179,20 +185,20 @@ describe("given a job two workers handed back, one of whose pass-overs is short"
   describe("when that worker's pass-over lapses", () => {
     /** @scenario "Each worker's pass-over lapses on its own" */
     it("that worker claims the job on the same attempt, while the other still passes it over", async () => {
-      const ttlMs = 300;
+      const ttlMs = PASS_OVER_MS / 2;
       await stage({ groupId: "group-a", stagedJobId: "job-a" });
       await claimAndReturn({ workerId: OTHER_OLDER });
       await claimAndReturn({ workerId: OLDER, ttlMs });
 
       expect((await claimAs({ workerId: OLDER })).claims).toEqual([]);
-      await new Promise((resolve) => setTimeout(resolve, ttlMs + 100));
+      const lapsedAt = Number(await redis.zscore(handedBackKey("group-a"), OLDER));
 
-      expect((await claimAs({ workerId: OTHER_OLDER })).claims).toEqual([]);
-      const { claims } = await claimAs({ workerId: OLDER });
+      expect((await claimAs({ workerId: OTHER_OLDER, nowMs: lapsedAt })).claims).toEqual([]);
+      const { claims } = await claimAs({ workerId: OLDER, nowMs: lapsedAt });
       expect(claims.map((claim) => [claim.stagedJobId, claim.groupAttempt])).toEqual([
         ["job-a", 1],
       ]);
-      expect(await redis.pttl(handedBackKey("group-a"))).toBeGreaterThan(PASS_OVER_MS - 5_000);
+      expect(await redis.pttl(handedBackKey("group-a"))).toBeGreaterThan(ttlMs);
     });
   });
 });

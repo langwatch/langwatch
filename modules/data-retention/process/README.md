@@ -6,7 +6,7 @@ The server half of [data-retention](../README.md). Data retention: the retention
 
 ## Installation
 
-`defineProcessModule("data-retention").withRepositories(dataRetentionRepositories).withApi(DataRetentionModule).withTransports(dataRetentionTrpcTransport).withEventing(dataRetentionSeatPolicyEventing).withEventing(dataRetentionFactsEventing).withEventing(retentionExtensionEventing).withEventing(retentionStorageReportEventing).withEventing(retentionDriftEventing).withTasks(…).withMigrations(…)`, `src/data-retention.module.ts:24`.
+`defineProcessModule("data-retention").withRepositories(dataRetentionRepositories).withApi(DataRetentionModule).withTransports(dataRetentionTrpcTransport).withEventing(dataRetentionSeatPolicyEventing).withEventing(dataRetentionFactsEventing).withEventing(retentionExtensionEventing).withEventing(retentionStorageReportEventing).withEventing(retentionDriftEventing).withTasks(…).withMigrations(…)`, `src/data-retention.module.ts:25`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The callable server boundary for retention policy, pins, and metering.
 
-Peers call these through the token, declared at `../contract/src/data-retention.api.ts:34`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-retention.api.ts:35`; nothing else in this package is public.
 
 #### `getPlatformDefaultRetentionDays`
 
@@ -110,6 +110,14 @@ Raises one ClickHouse target's id index rows to each tenant's current retention,
 
 ```typescript
 raiseIdIndexRetention(input: IdIndexRetentionRaiseInput): Promise<{ tables: string[] }>;
+```
+
+#### `countStoredRetention`
+
+Each named project's stored rows per table and stamped days, beside its setting now. Reads every partition of every table with a retention column, so it takes a bounded set of projects. What is not read by `deadlineAtMs` is named in `unread`.
+
+```typescript
+countStoredRetention(input: { projectIds: readonly string[]; deadlineAtMs: number; }): Promise<StoredRetentionReport>;
 ```
 
 #### `getTotalStorageBytes`
@@ -395,14 +403,14 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `data_retention_facts` (aggregate `data_retention_project`)
 
-Declared at `src/eventing/data-retention-facts.pipeline.ts:74`. Events: `retentionAppliedToExistingDataEventSchema`, `dataRetentionTraceRowsErasedEventSchema`, `dataRetentionTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/data-retention-facts.pipeline.ts:75`. Events: `retentionAppliedToExistingDataEventSchema`, `dataRetentionTraceRowsErasedEventSchema`, `dataRetentionTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                                   | Handles                                                              | Declared at                                        |
 | --------------- | -------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------- |
-| command         | `recordRetentionAppliedToExistingData` | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:83` |
-| command         | `recordTraceRowsErased`                | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:87` |
-| command         | `recordTraceRowsEraseFailed`           | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:88` |
-| peer subscriber | `eraseTraceRows`                       | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/data-retention-facts.pipeline.ts:89` |
+| command         | `recordRetentionAppliedToExistingData` | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:84` |
+| command         | `recordTraceRowsErased`                | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:88` |
+| command         | `recordTraceRowsEraseFailed`           | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:89` |
+| peer subscriber | `eraseTraceRows`                       | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/data-retention-facts.pipeline.ts:90` |
 
 ### Pipeline `data_retention_seat_policy` (aggregate `global`)
 
@@ -452,6 +460,7 @@ Run by the tasks process, before serve.
 | -------------------------- | ---------------------------- | ----------------------------------------------- |
 | `retention-storage-report` | `RetentionStorageReportTask` | `src/tasks/retention-storage-report.task.ts:15` |
 | `retention-drift-check`    | `RetentionDriftCheckTask`    | `src/tasks/retention-drift-check.task.ts:14`    |
+| `stored-retention-repair`  | `StoredRetentionRepairTask`  | `src/tasks/stored-retention-repair.task.ts:22`  |
 
 ## Configuration
 

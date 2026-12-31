@@ -3,6 +3,7 @@ import {
   type PiiDetectionOutcome,
   type PiiDetectionRequest,
 } from "@langwatch/evaluation-contract";
+import { holdsForeignText } from "@langwatch/observability";
 import { describe, expect, it } from "vitest";
 
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
@@ -76,7 +77,7 @@ function askPieces(service: PresidioRedactionService) {
 
 describe("PresidioRedactionService", () => {
   describe("when the pieces of a split span are asked (ADR-207)", () => {
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the fallback and nothing is stored unmasked" */
     it("pairs each piece with the model's findings and masked text, sent as a split call", async () => {
       const { contexts, service } = splittingSetup(async () => ({
         kind: "detected",
@@ -93,7 +94,7 @@ describe("PresidioRedactionService", () => {
       expect(contexts).toEqual(["split"]);
     });
 
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the fallback and nothing is stored unmasked" */
     it("refuses a channel that takes no split calls, sending nothing", async () => {
       const { requests, service } = setup(async () => ({ kind: "detected", results: [] }));
 
@@ -101,7 +102,7 @@ describe("PresidioRedactionService", () => {
       expect(requests).toHaveLength(0);
     });
 
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the fallback and nothing is stored unmasked" */
     it("refuses a model that is not configured, a missing result and a failed one", async () => {
       const refusals: [PiiDetectionOutcome, string][] = [
         [{ kind: "not_configured" }, "the model is not configured"],
@@ -128,6 +129,34 @@ describe("PresidioRedactionService", () => {
       for (const [outcome, message] of refusals) {
         const { service } = splittingSetup(async () => outcome);
         await expect(askPieces(service)).rejects.toThrow(message);
+      }
+    });
+  });
+
+  describe("when the service answers a text with an error", () => {
+    /** @scenario "An error that quotes another service's answer is logged without it" */
+    it("marks the refusal of every call, so a log drops its sentence", async () => {
+      const failed: PiiDetectionOutcome = {
+        kind: "detected",
+        results: [
+          { status: "error", error_type: "EVALUATOR_ERROR", details: "read: Ana", traceback: [] },
+        ],
+      };
+      const { service } = splittingSetup(async () => failed);
+      const input = { text: "Ana", projectId: "project-1", entities: ["PERSON"] };
+      const calls = [
+        service.clear({ ...input, texts: ["Ana"], piiRedactionLevel: "ESSENTIAL" }),
+        service.answer({ ...input, piiRedactionLevel: "ESSENTIAL" }),
+        service.answerText({ ...input, minThreshold: 0.5 }),
+      ];
+
+      for (const call of calls) {
+        const error = await call.then(
+          () => expect.fail("the call was answered"),
+          (refusal: unknown) => refusal,
+        );
+        expect(String(error)).toContain("read: Ana");
+        expect(holdsForeignText(error)).toBe(true);
       }
     });
   });

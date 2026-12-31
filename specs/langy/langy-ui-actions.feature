@@ -50,6 +50,31 @@ Feature: Langy drives the open page through typed UI actions
     When both react to the same dispatched action
     Then exactly one claim succeeds and the other tab drops silently
 
+  # A network change can drop the server's answer after the claim was made. Without a second ask the
+  # action would stay claimed with no page running it, and the agent would wait for nothing.
+  @unit
+  Scenario: A claim whose answer is lost is asked once more
+    Given a page claimed an action and the answer never reached it
+    When the page asks again as the same attempt
+    Then it learns that it won and carries the action out once
+
+  @unit
+  Scenario: A page whose claim is lost twice does nothing
+    Given neither answer to a page's claim reached it
+    Then the page asks no third time and does not carry the action out
+
+  @unit
+  Scenario: Asking again wins nothing from another tab
+    Given one tab won the claim
+    When another tab of the same user asks, once or again
+    Then it is refused
+
+  @unit
+  Scenario: Asking again after the backend took the action is refused
+    Given the dispatch handed the action to the backend
+    When the page asks again after its first ask was lost
+    Then it is refused, so the action does not run twice
+
   @unit
   Scenario: A page without a handler leaves the action unclaimed
     Given the user's open page does not handle the dispatched kind
@@ -236,6 +261,53 @@ Feature: Langy drives the open page through typed UI actions
     When a different session reports a completion
     Then the completion is dropped and the claimant's completion still lands
 
+  # A team conversation lets a teammate's tab follow a running turn it did not
+  # start. The page actions and navigation that turn asks for belong to the
+  # person who started it, so they run only in that person's own tabs.
+  @unit
+  Scenario: Only the turn's own user may claim its action
+    Given an action published for one member's turn in a team conversation
+    When another member's session claims it
+    Then the claim is refused and the turn's own user can still claim it
+
+  @unit
+  Scenario: Only the turn's own user may complete its action
+    Given an action published for one member's turn and claimed by another member
+    When that other member reports a completion
+    Then the completion is dropped and the action stays pending
+
+  @unit
+  Scenario: An action recorded without its turn's user is refused
+    Given a pending action recorded before actions named their turn's user
+    When any session claims or completes it
+    Then the claim and the completion are both refused
+
+  @integration
+  Scenario: A tab following another person's turn does not act on the page
+    Given a tab shows a team conversation's running turn that another member started
+    When the turn asks the page to navigate or to run a page action
+    Then the tab stays where it is and does not claim the action
+
+  @integration
+  Scenario: A late instruction from another person's settled turn does not act on the page
+    Given a tab followed another member's turn, which settled while its stream stayed open
+    And the tab has adopted the conversation's next running turn
+    When the settled turn's stream still delivers a navigation or a page action
+    Then the tab stays where it is and does not claim the action
+
+  @integration
+  Scenario: The turn's own user still acts on the page from any of their tabs
+    Given the member who started the turn opens it after a reload or in a second tab
+    When the turn asks the page to navigate or to run a page action
+    Then that tab navigates and claims the action
+
+  @unit
+  Scenario: The card for an action on the open page links nowhere else
+    Given the user's open page carried out an action
+    When Langy's result card renders
+    Then the card names the action
+    And it offers no link, as the user is already on the page that changed
+
   @unit
   Scenario: The worker env carries the conversation id for the UI channel
     Given a worker is spawned for a conversation
@@ -247,6 +319,93 @@ Feature: Langy drives the open page through typed UI actions
     When the run starts on either the browser or the backend path
     Then only that target's cells for those rows execute
     And neither filter is silently dropped in favor of the other
+
+  # A team conversation's key belongs to no person. A page action it asks for is
+  # done for the member who sent the running turn, within what the key and that
+  # member may both do. ADR-232, decision 8.
+  Rule: A team turn acts on a page for the member who sent it
+
+    @unit
+    Scenario: A team turn's action runs in its sender's own tab
+      Given a team conversation another member started
+      And a member sent the turn that is running now
+      When that turn asks for a page action
+      Then the action is published for the member who sent the turn
+      And only that member's session can claim it
+
+    @unit
+    Scenario: A team turn's action needs the sender's own permission
+      Given the team key holds the permission an action needs and the turn's sender does not
+      When the turn asks for that action
+      Then it is refused with langy_ui_member_denied and nothing reaches any page
+
+    @unit
+    Scenario: A team turn's action needs every permission it names from its sender
+      Given an action names two permissions and the turn's sender holds one of them
+      When the turn asks for that action
+      Then it is refused with langy_ui_member_denied and nothing reaches any page
+
+    @unit
+    Scenario: A team turn's spending is quoted in its sender's own tab
+      Given a member's running team turn asks to test the online evaluation they have open
+      When the page of that member answers what the test costs
+      Then the conversation asks for a yes to that cost, and nothing starts before it
+
+    @unit
+    Scenario: A team turn's action needs the team key's permission
+      Given the turn's sender holds the permission an action needs and the team key does not
+      When the turn asks for that action
+      Then it is refused with api_key_permission_denied and nothing reaches any page
+
+    @unit
+    Scenario: A team key acts in its own conversation alone
+      Given a team conversation's key
+      When it names another conversation of the same project
+      Then the dispatch answers not found, the same as for no conversation at all
+
+    @unit
+    Scenario: A team key whose conversation is not known acts for no member
+      Given a team key bound to no conversation, or to one of another project
+      When it asks for a page action or for the list of them
+      Then it is refused with langy_api_key_unowned
+
+    @unit
+    Scenario: A team key acts for no member while no turn runs
+      Given a team conversation whose last turn has ended
+      When its key asks for a page action
+      Then it is refused with langy_ui_turn_inactive
+
+    @unit
+    Scenario: An action asked for in one member's turn never runs on the next sender's page
+      Given a team turn's action was asked for as that turn ended
+      When another member's turn is running by the time the dispatch reads the conversation
+      Then it is refused with langy_ui_turn_inactive and nothing reaches any page
+
+    @unit
+    Scenario: A team turn changes no saved document behind a closed page
+      Given the turn's sender has no page open that answers the action
+      When the claim window ends
+      Then an action on a saved document is refused with langy_ui_no_browser
+      And an action that only opens a page answers with its link
+
+    @unit
+    Scenario: A key no person owns still starts no turn
+      Given a team conversation's key
+      When it is used to start a Langy conversation through the API
+      Then it is refused with langy_api_key_unowned
+
+    @unit
+    Scenario: The audit log names the member a team turn acted for
+      Given a team turn's page action, done or refused
+      When the audit log is read
+      Then its entry names the member who sent the turn and the key that was used
+
+    @unit
+    Scenario: A sender refused for having no Langy access is still named in the audit log
+      Given the member who sent the running team turn has no access to Langy
+      When the turn asks for a page action
+      Then it is refused with langy_api_key_no_langy_access and nothing reaches any page
+      And the audit log's entry names that member
 
   Rule: An action the browser ran is saved before the agent is told it worked
 

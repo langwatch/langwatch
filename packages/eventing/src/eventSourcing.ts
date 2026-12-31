@@ -8,7 +8,11 @@ import { getLangWatchTracer } from "langwatch";
 import { DisabledPipeline } from "./disabledPipeline.ts";
 import { createEventCatalogue } from "./domain/definitions.ts";
 import type { Event, Projection } from "./domain/types.ts";
-import type { EventingParticipation, ReadHintMap } from "./pipeline/feature-eventing.ts";
+import type {
+  EventingParticipation,
+  OwnAggregatesRebuild,
+  ReadHintMap,
+} from "./pipeline/feature-eventing.ts";
 import { peerOwnerOf } from "./pipeline/peerOwner.ts";
 import {
   type SealedPipelineDefinition,
@@ -38,6 +42,7 @@ import type {
   ListedWork,
 } from "./queues/index.ts";
 import { EventSourcedQueueProcessorMemory } from "./queues/memory.ts";
+import type { LimitedGroup } from "./queues/queue.types.ts";
 import type { ReplayService } from "./replay/replayService.ts";
 import type { ExecutionTarget, RetentionPolicyResolver } from "./runtime.types.ts";
 import { EventSourcingPipeline } from "./runtimePipeline.ts";
@@ -145,12 +150,15 @@ type CommandsToProcessors<Commands extends RegisteredCommand> = {
 };
 
 /**
+ * How long a refold's jobs may stand still before the wait for them fails: longer than a job waits
+ * between two looks at a delete that still runs (2.5 minutes at most).
+ */
+const REFOLD_STANDSTILL_TIMEOUT_MS = 180_000;
+
+/**
  * Central event sourcing infrastructure: event store, global queue, projection registry.
  * Supports lazy initialization, graceful degradation, and dependency injection.
  */
-/** How long a refold's jobs may stand still before the wait for them fails. */
-const REFOLD_STANDSTILL_TIMEOUT_MS = 60_000;
-
 export class EventSourcing {
   private readonly tracer = getLangWatchTracer("langwatch.event-sourcing.runtime");
   private readonly pipelines = new Map<string, RegisteredCommandSenders>();
@@ -199,10 +207,7 @@ export class EventSourcing {
   /** The process managers this producer registered and will not run. */
   private readonly _unrunProcessManagers = new Set<string>();
   /** Each registered pipeline's refold of its own aggregates' fold rows, by pipeline name. */
-  private readonly refolds = new Map<
-    string,
-    (input: { tenantId: string; aggregateIds: readonly string[] }) => Promise<void>
-  >();
+  private readonly refolds = new Map<string, (input: OwnAggregatesRebuild) => Promise<void>>();
 
   constructor(options: EventSourcingOptions = {}) {
     this._enabled = options.enabled ?? true;
@@ -642,6 +647,8 @@ export class EventSourcing {
       retentionPolicyResolver: definition.retentionPolicyResolver ?? this._retentionPolicyResolver,
       warnWhenProjectionsRunInline: this._warnWhenProjectionsRunInline,
       prepareEventForProjection: definition.prepareEventForProjection,
+      eventStoreGate: definition.eventStoreGate,
+      eventAdmission: definition.eventAdmission,
     });
 
     this.hostHandoffRedrive({
@@ -704,13 +711,8 @@ export class EventSourcing {
    */
   async refoldAggregates({
     pipeline,
-    tenantId,
-    aggregateIds,
-  }: {
-    pipeline: string;
-    tenantId: string;
-    aggregateIds: readonly string[];
-  }): Promise<void> {
+    ...rebuild
+  }: OwnAggregatesRebuild & { pipeline: string }): Promise<void> {
     const refold = this.refolds.get(pipeline);
     if (!refold) {
       throw new ConfigurationError(
@@ -719,11 +721,12 @@ export class EventSourcing {
         { pipeline },
       );
     }
-    if (aggregateIds.length === 0) return;
+    if (rebuild.aggregateIds.length === 0) return;
     await this.runListedWork({
       name: `refold:${pipeline}:${randomUUID()}`,
       timeoutMs: REFOLD_STANDSTILL_TIMEOUT_MS,
-      work: () => refold({ tenantId, aggregateIds }),
+      mustShrink: true,
+      work: () => refold(rebuild),
     });
   }
 
@@ -1120,6 +1123,9 @@ export class EventSourcing {
         this.lookupEntry(payload)
           ? (readJobRouting(payload)?.onExhausted ?? "block")
           : "dead-letter",
+      keepsPlace: (payload: Record<string, unknown>) =>
+        this.lookupEntry(payload)?.entry.keepsPlace === true,
+      limitedGroups: () => this.limitedGroups(),
       processBatch: async (payloads: Record<string, unknown>[], delivery?: JobDelivery) =>
         this.processGlobalQueueBatch(payloads, delivery, queueName),
     };
@@ -1128,6 +1134,18 @@ export class EventSourcing {
       ? this._queueFactory(definition)
       : new EventSourcedQueueProcessorMemory(definition);
     if (!this._consumersHeld) this._globalQueue.start?.();
+  }
+
+  /** The groups of every registered lane that declared `limitedSlots`. */
+  private limitedGroups(): LimitedGroup[] {
+    const byPrefix = new Map<string, LimitedGroup>();
+    for (const { limitedGroup } of this._globalJobRegistry.values()) {
+      // A group shared with slow work waits as slow work does.
+      if (limitedGroup && byPrefix.get(limitedGroup.prefix)?.goesFirst !== false) {
+        byPrefix.set(limitedGroup.prefix, limitedGroup);
+      }
+    }
+    return [...byPrefix.values()];
   }
 
   private globalQueueGroupKey(payload: Record<string, unknown>): string {

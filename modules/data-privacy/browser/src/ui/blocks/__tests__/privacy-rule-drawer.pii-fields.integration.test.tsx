@@ -13,6 +13,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { RULE_BASED_LIMIT } from "../../../model/pii-redaction-level-offer.ts";
 import { PII_FIELDS_CUSTOM_FLOOR_NOTE, PII_FIELDS_FLOOR_NOTE } from "../pii-model-field-list.tsx";
 import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
 
@@ -175,6 +176,81 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
       await user.type(screen.getByLabelText("Deep detection field 1"), "user_name");
 
       expect(screen.getByTestId("pii-fields-note").textContent).toBe(PII_FIELDS_CUSTOM_FLOOR_NOTE);
+    });
+  });
+
+  describe("when the rule holds patterns staff set", () => {
+    const readAround = {
+      mode: "redact" as const,
+      patterns: [
+        { named: "sign_off" as const },
+        {
+          label: "File header",
+          pattern: "File:",
+          unit: "characters" as const,
+          before: 0,
+          after: 60,
+        },
+        { pattern: "Desk:", unit: "characters" as const, before: 0, after: 60 },
+      ],
+    };
+    const rule: DataPrivacyRule = {
+      ...strictRuleWith(["user_name"]),
+      config: { pii: { level: "strict", fields: ["user_name"], readAround } },
+    };
+
+    /** @scenario "Saving another setting in the drawer keeps the patterns" */
+    it("shows them read-only and saves them with the edited fields", async () => {
+      const onSave = renderDrawer(vi.fn(), rule);
+      const user = userEvent.setup();
+      const shown = screen.getByTestId("pii-read-around");
+
+      expect(shown.textContent).toMatch(/Sign-offs.*File header.*Desk:/);
+      expect(shown.querySelector("input, button, textarea")).toBeNull();
+      await user.click(screen.getByRole("checkbox", { name: "System instructions" }));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(onSave).toHaveBeenCalledWith([{ scopeType: "PROJECT", scopeId: "proj-1" }], {
+        pii: { level: "strict", fields: ["user_name"], skipCategories: ["system"], readAround },
+      });
+    });
+
+    it("says the patterns are looked for in all text when no field is listed", () => {
+      renderDrawer(vi.fn(), { ...rule, config: { pii: { level: "strict", readAround } } });
+
+      expect(screen.getByTestId("pii-fields-note").textContent).toBe(
+        "With no fields, deep detection looks for the patterns below in all text.",
+      );
+    });
+
+    it("says counting leaves what deep detection reads as it is", () => {
+      const counting = { ...readAround, mode: "count" as const };
+      const pii = { level: "strict" as const, fields: ["user_name"], readAround: counting };
+      renderDrawer(vi.fn(), { ...rule, config: { pii } });
+
+      expect(screen.getByTestId("pii-read-around").textContent).toContain(
+        "What deep detection reads stays the same.",
+      );
+    });
+
+    /** @scenario "A rule without patterns shows none in the drawer" */
+    it("shows nothing for a rule without patterns", () => {
+      renderDrawer(vi.fn(), strictRuleWith([]));
+
+      expect(screen.queryByTestId("pii-read-around")).toBeNull();
+    });
+  });
+
+  describe("when the level is Custom", () => {
+    /** @scenario "Custom with names ticked says which names the rule-based detector leaves" */
+    it("says which scripts are not covered once names are ticked", async () => {
+      renderDrawer();
+      await choosePiiLevel("Custom");
+      expect(screen.queryByText(RULE_BASED_LIMIT)).toBeNull();
+
+      await userEvent.setup().click(screen.getByRole("checkbox", { name: "Person names" }));
+
+      expect(screen.getByText(RULE_BASED_LIMIT)).toBeDefined();
     });
   });
 

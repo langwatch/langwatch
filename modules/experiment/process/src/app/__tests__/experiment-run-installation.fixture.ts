@@ -307,7 +307,7 @@ function peersOf(overrides: PeerOverrides) {
       mintAgentSandboxKey: async () => "sandbox-key",
     }),
     "stored-object": createApiFixture<StoredObjectApi>({}),
-    trace: createApiFixture<TraceApi>({}),
+    trace: createApiFixture<TraceApi>({ findErasedTraceIds: async () => [] }),
     "model-provider": createApiFixture<ModelProviderApi>({
       listCosts: async () => [],
       estimateCost: () => 0,

@@ -4,13 +4,17 @@
  * refused or was unsure of at a `runsCode` door, in watch too. Spec: sign-up-screening.feature
  */
 import type { SignUpScreeningMode } from "@langwatch/organization-contract";
+import type { UserProfile } from "@langwatch/user-contract";
 
 import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
 import type {
   SignUpReviewRepository,
   SignUpReviewRow,
 } from "../repositories/sign-up-review.repository.ts";
+import { reportableHoldFailureOf } from "../rules/sign-up-review-hold.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
+import type { SignUpAwaitingReviewService } from "./sign-up-awaiting-review.service.ts";
+import type { SignUpReviewService } from "./sign-up-review.service.ts";
 import type { SignUpScreeningService } from "./sign-up-screening.service.ts";
 
 /** How many accepted accounts the process remembers: staff's Accept never reopens. */
@@ -31,6 +35,13 @@ type SignUpReviewHoldDependencies = Readonly<{
   }>;
   /** Screens an account with no review at its first gated door, and tells a paid seat apart. */
   screening: Pick<SignUpScreeningService, "screenExisting" | "holdsPaidMembership">;
+  awaiting: Pick<SignUpAwaitingReviewService, "awaitingAmong">;
+  /** Records the accept a paid seat's release of a waiting review is, as every release is. */
+  releases: Pick<SignUpReviewService, "acceptPaidSeatRelease">;
+  /** Whether the account is switched off (ADR-209): a paid seat never frees one that is. */
+  users: Readonly<{
+    findById(input: { id: string }): Promise<Pick<UserProfile, "deactivatedAt"> | null>;
+  }>;
   signals: Pick<OrganizationSignals, "reportError">;
 }>;
 
@@ -69,6 +80,37 @@ export class SignUpReviewHoldService {
       return !!review && (await this.#holds({ review, gate }));
     } catch (failure) {
       return this.#failed({ failure, failClosed });
+    }
+  }
+
+  /**
+   * The accounts among these that enforce holds now, screening nobody. A failed read is reported
+   * and rejects, so a caller retries rather than reading "nobody"; so does a paid seat or account
+   * that cannot be read. A paid seat that frees a waiting review records its accept, as doors do.
+   */
+  async findHeld({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
+    if (this.dependencies.mode !== "enforce" || userIds.length === 0) return [];
+    try {
+      const reviews = await this.dependencies.reviews.findForUsers({ userIds });
+      const reviewOf = new Map(reviews.map((review) => [review.userId, review]));
+      const awaiting = await this.dependencies.awaiting.awaitingAmong({
+        userIds: userIds.filter((userId) => !reviewOf.has(userId)),
+      });
+      const held = await Promise.all(
+        userIds.map(async (userId) => {
+          const review = reviewOf.get(userId);
+          if (review?.settledAt) return [];
+          const waits = review ? review.underReview : awaiting.has(userId);
+          if (!waits) return [];
+          if (!(await this.#paidSeatFrees({ userId }))) return [userId];
+          if (review) await this.#release({ review });
+          return [];
+        }),
+      );
+      return held.flat();
+    } catch (failure) {
+      this.#report(failure);
+      throw failure;
     }
   }
 
@@ -116,13 +158,30 @@ export class SignUpReviewHoldService {
     return runsCode && this.dependencies.runnerGate && this.dependencies.mode !== "off";
   }
 
-  /** Enforce holds a review that waits; the gate, a refuse or unsure verdict. A paid seat never. */
+  /**
+   * Enforce holds a review that waits; the gate, a refuse or unsure verdict. A paid seat frees it,
+   * unless the account is switched off.
+   */
   async #holds({ review, gate }: { review: SignUpReviewRow; gate: boolean }): Promise<boolean> {
     if (review.settledAt) return false;
     const held =
       (this.dependencies.mode === "enforce" && review.underReview) ||
       (gate && (await this.#failsRunnerGate({ review })));
-    return held && !(await this.#paid({ userId: review.userId }));
+    if (!held) return false;
+    if (!(await this.#paid({ userId: review.userId }))) return true;
+    await this.#release({ review });
+    return false;
+  }
+
+  /**
+   * A paid seat freed a review enforce held: its accept is recorded, so nurturing replays what the
+   * hold kept back. A failure is reported and holds nobody; the next read tries again.
+   */
+  async #release({ review }: { review: SignUpReviewRow }): Promise<void> {
+    if (this.dependencies.mode !== "enforce" || !review.underReview) return;
+    await this.dependencies.releases
+      .acceptPaidSeatRelease({ userId: review.userId })
+      .catch((failure: unknown) => this.#report(failure));
   }
 
   /**
@@ -152,9 +211,16 @@ export class SignUpReviewHoldService {
     return null;
   }
 
-  /** Asked only of a review that holds; a paid seat that cannot be read keeps the hold. */
+  /** A paid seat frees a waiting review, never a switched-off account's: that waits on staff. */
+  async #paidSeatFrees({ userId }: { userId: string }): Promise<boolean> {
+    if (!(await this.dependencies.screening.holdsPaidMembership({ userId }))) return false;
+    const account = await this.dependencies.users.findById({ id: userId });
+    return !account?.deactivatedAt;
+  }
+
+  /** The doors' read, of a review that holds: a seat or account that cannot be read keeps it. */
   #paid({ userId }: { userId: string }): Promise<boolean> {
-    return this.dependencies.screening.holdsPaidMembership({ userId }).catch((failure: unknown) => {
+    return this.#paidSeatFrees({ userId }).catch((failure: unknown) => {
       this.#report(failure);
       return false;
     });
@@ -165,8 +231,11 @@ export class SignUpReviewHoldService {
     return this.dependencies.mode === "enforce" && failClosed;
   }
 
+  /** By the failure's class alone: a store's own words may carry a raw database error. */
   #report(failure: unknown): void {
-    this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-review-hold" } });
+    this.dependencies.signals.reportError(reportableHoldFailureOf(failure), {
+      tags: { part: "sign-up-review-hold" },
+    });
   }
 
   /** Bounded: past the cap the oldest goes, and its next gated call reads the store again. */

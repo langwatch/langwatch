@@ -128,7 +128,7 @@ describe("tenant claims index", () => {
     it("pushes the claim list's expiry back to the key lifetime", async () => {
       const q = freshQueue();
       const claim = await q.claim();
-      await redis.pexpire(q.indexKey("tenant-a"), 1_000);
+      await redis.pexpire(q.indexKey("tenant-a"), 60_000);
 
       const refreshed = await q.scripts.refreshActiveKey({
         groupId: GROUP,
@@ -150,7 +150,7 @@ describe("tenant claims index", () => {
       const claim = await q.claim({ activeTtlSec });
       expect(await redis.pttl(q.indexKey("tenant-a"))).toBeGreaterThan(GROUP_KEY_TTL_MS);
 
-      await redis.pexpire(q.indexKey("tenant-a"), 1_000);
+      await redis.pexpire(q.indexKey("tenant-a"), 60_000);
       await q.scripts.refreshActiveKey({
         groupId: GROUP,
         stagedJobId: claim.stagedJobId,

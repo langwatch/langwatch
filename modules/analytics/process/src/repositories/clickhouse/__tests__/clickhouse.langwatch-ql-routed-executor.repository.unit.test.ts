@@ -6,6 +6,7 @@
  */
 import {
   PrivateRouteUnavailableError,
+  ServerKindUnreadableError,
   type TenantRoute,
   TenantScopeError,
 } from "@langwatch/clickhouse-client";
@@ -715,7 +716,7 @@ describe("given an organisation whose own server holds a pushed key map", () => 
     });
 
   describe("when a statement over its projects is routed and run", () => {
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("names the organisation's capability domain and hands the driver the cross-joined check", async () => {
       const executor = routedWith("pushed");
 
@@ -745,7 +746,7 @@ describe("given an organisation whose own server holds a pushed key map", () => 
   });
 
   describe("when the same organisation is in postgres mode, or the run is on the shared server", () => {
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     /** @scenario "Shared and postgres-mode runs are unchanged" */
     it("names the plain domain and hands no driver the check", async () => {
       const postgres = routedWith("postgres");
@@ -774,6 +775,53 @@ describe("given an organisation whose own server holds a pushed key map", () => 
     });
   });
 
+  describe("when it has a local key map", () => {
+    const localWith = (
+      serverKind: "managed" | "self-run",
+      localKeyMap?: Parameters<typeof RoutedLangWatchQLExecutorRepository.create>[0]["localKeyMap"],
+    ) =>
+      RoutedLangWatchQLExecutorRepository.create({
+        privateReader: TEST_READER,
+        connection: SHARED,
+        route: routeOf,
+        createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
+        keyMapModeOf: () => ({ kind: "mode", mode: "local" }),
+        serverKindOf: () => serverKind,
+        localKeyMap,
+      });
+
+    /** @scenario "A run on a local key map carries the plain hashes and the key-map check" */
+    it("names the plain domain, checks the local copy with FINAL, and hands the run over", async () => {
+      const handed: string[][] = [];
+      const executor = localWith("managed", {
+        run: (input) => {
+          handed.push([input.organizationId, input.database, ...input.projectIds]);
+          return input.send();
+        },
+      });
+
+      const route = await executor.resolveRoute({ tenantIds: ["project-private"] });
+      await route.executor.execute({
+        sql: "SELECT 1",
+        tenantCapability: "ab12",
+        projectIds: ["project-private"],
+      });
+
+      expect(route.capabilityDomain).toEqual({ kind: "plain" });
+      expect(handed).toEqual([["org-private", "acme_db", "project-private"]]);
+      const [sent] = privateDrivers().flatMap(({ query }) => query.mock.calls);
+      expect(JSON.stringify(sent)).toContain("FROM acme_db.lwql_project_keys_local FINAL");
+    });
+
+    /** @scenario "A local key map is for a managed server only" */
+    it("refuses the route lwql_unavailable on a self-run server", async () => {
+      await expect(
+        localWith("self-run").resolveRoute({ tenantIds: ["project-private"] }),
+      ).rejects.toMatchObject({ code: "lwql_unavailable", retryable: false });
+      expect(privateDrivers()).toEqual([]);
+    });
+  });
+
   describe("when its key map mode is unreadable", () => {
     it("refuses the route lwql_unavailable before any driver is built for it", async () => {
       const executor = RoutedLangWatchQLExecutorRepository.create({
@@ -782,6 +830,59 @@ describe("given an organisation whose own server holds a pushed key map", () => 
         route: routeOf,
         createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
         keyMapModeOf: () => ({ kind: "refused", variables: ["LWQL_PRIVATE_KEY_MAP__a__org"] }),
+      });
+
+      await expect(executor.resolveRoute({ tenantIds: ["project-private"] })).rejects.toMatchObject(
+        { code: "lwql_unavailable", retryable: false },
+      );
+      expect(privateDrivers()).toEqual([]);
+    });
+  });
+});
+
+describe("given an organisation whose own server is managed", () => {
+  const routedWith = (
+    serverKindOf: Parameters<typeof RoutedLangWatchQLExecutorRepository.create>[0]["serverKindOf"],
+  ) =>
+    RoutedLangWatchQLExecutorRepository.create({
+      privateReader: TEST_READER,
+      connection: SHARED,
+      route: routeOf,
+      createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
+      serverKindOf,
+    });
+  const sentBy = (driver: Driver | undefined) =>
+    driver?.query.mock.calls.map(([request]) => (request as { query: string }).query);
+
+  describe("when statements run on it, on another private server and on the shared one", () => {
+    /** @scenario "The tenant setting is named per server" */
+    it("names the managed setting there and the shared one everywhere else", async () => {
+      const executor = routedWith(({ organizationId }) =>
+        organizationId === "org-private" ? "managed" : "self-run",
+      );
+
+      await runOn({ executor, tenantIds: ["project-private"] });
+      await runOn({ executor, tenantIds: ["project-second-private"] });
+      await runOn({ executor, tenantIds: ["project-shared"] });
+
+      const [managed, selfRun] = privateDrivers();
+      const [shared] = drivers;
+      expect(sentBy(managed)).toEqual([
+        expect.stringContaining("SETTINGS SQL_api_key_hash = 'ab12'"),
+      ]);
+      for (const driver of [selfRun, shared]) {
+        expect(sentBy(driver)).toEqual([
+          expect.stringContaining("SETTINGS custom_lwql_key_hash = 'ab12'"),
+        ]);
+      }
+    });
+  });
+
+  describe("when its server kind is unreadable", () => {
+    /** @scenario "A query to a server whose kind cannot be read is refused" */
+    it("refuses the route before any driver is built for it", async () => {
+      const executor = routedWith(({ organizationId }) => {
+        throw new ServerKindUnreadableError(organizationId, ["CLICKHOUSE_SERVER_KIND__a__org"]);
       });
 
       await expect(executor.resolveRoute({ tenantIds: ["project-private"] })).rejects.toMatchObject(

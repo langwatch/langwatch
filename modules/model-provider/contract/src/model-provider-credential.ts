@@ -29,6 +29,16 @@ export function isSecretCredentialField(key: string): boolean {
   return !PUBLIC_CREDENTIAL_FIELDS.has(key);
 }
 
+/** The format of a Google Cloud location: us-central1, global, eu. */
+export function isGoogleLocation(value: string): boolean {
+  return /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value);
+}
+
+/** The format of a Google Cloud project id, domain-scoped ones included, or a project number. */
+export function isGoogleProject(value: string): boolean {
+  return /^[a-z0-9](?:[a-z0-9.:-]*[a-z0-9])?$/i.test(value);
+}
+
 /**
  * Credentials whose exact bytes are the contract, exempt from the read-time
  * whitespace trim: each is cryptographic key material (an HMAC/SigV4 signing

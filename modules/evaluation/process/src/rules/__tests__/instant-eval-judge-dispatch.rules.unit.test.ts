@@ -35,7 +35,7 @@ describe("instantEvalJudgeOf", () => {
       ).toMatchObject({ kind: "instant_eval" });
       expect(
         instantEvalJudgeOf({
-          evaluatorType: "langevals/off_topic",
+          evaluatorType: "langevals/select_best_compare",
           settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID },
         }),
       ).toEqual({ kind: "runs_as_today" });
@@ -112,7 +112,7 @@ describe("instantEvalJudgeOf", () => {
     it("answers nothing, even when its settings name Instant Evals", () => {
       expect(
         instantEvalJudgeOf({
-          evaluatorType: "openai/moderation",
+          evaluatorType: "presidio/pii_detection",
           settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID },
         }),
       ).toEqual({ kind: "runs_as_today" });

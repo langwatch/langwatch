@@ -26,7 +26,7 @@ import type {
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { timeWindowReads } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { hydratableProjects, scopeLangWatchQL } from "../rules/langwatch-ql-query-scope.rules.ts";
-import { hintsByLikelihood, readReports } from "../rules/langwatch-ql-time-window-hints.rules.ts";
+import { limitAdvice, readReports } from "../rules/langwatch-ql-time-window-hints.rules.ts";
 import {
   langWatchQLExecutionParameters,
   langWatchQLRowLimitedSql,
@@ -109,7 +109,7 @@ export class LangWatchQLExecutionService {
     ...run
   }: LangWatchQLExecutionInput): Promise<LangWatchQLQueryResult> {
     const { database, validation, granularity, memberWindows, keyedFloor = false } = run;
-    const execution = await this.runRestricted({ ...run, projects, keyedFloor }).catch(
+    const execution = await this.runRestricted({ ...run, projects, protections, keyedFloor }).catch(
       (error: unknown) => {
         throw this.withReads({ error, validation, database, keyedFloor, protections });
       },
@@ -193,6 +193,7 @@ export class LangWatchQLExecutionService {
     executor,
     database,
     projects,
+    protections,
     sql,
     validation,
     granularity,
@@ -200,7 +201,7 @@ export class LangWatchQLExecutionService {
     memberWindows,
     timeWindow,
     keyedFloor,
-  }: Omit<LangWatchQLExecutionInput, "protections" | "signal" | "telemetry" | "keyedFloor"> & {
+  }: Omit<LangWatchQLExecutionInput, "signal" | "telemetry" | "keyedFloor"> & {
     keyedFloor: LangWatchQLKeyedFloorGate;
   }): Promise<LangWatchQLExecutionResult> {
     const { views, limits } = this.deps;
@@ -218,6 +219,7 @@ export class LangWatchQLExecutionService {
       ...(timeWindow ? { timeWindow } : {}),
       ...(memberWindows ? { memberWindows } : {}),
       projectIds: projects.map((project) => project.id),
+      hiddenAttributes: protections.hiddenAttributes,
     });
     const request = {
       sql: scoped,
@@ -245,8 +247,8 @@ export class LangWatchQLExecutionService {
 
   /**
    * A memory, scan or time refusal again, carrying which views the run read, how far each
-   * window reached, and the hint for the likeliest cause leading its tips. Catalog names only:
-   * no statement, literal, project or twin name. Any other failure passes through unchanged.
+   * window reached, and the hint for the likeliest cause leading its tips, for the database that
+   * stopped it. Catalog names only. Any other failure passes through unchanged.
    */
   private withReads({
     error,
@@ -271,15 +273,27 @@ export class LangWatchQLExecutionService {
       reads: timeWindowReads({ validation, database, views, keyedFloor }),
       gatedColumns: catalogShapes.gatedColumns({ protections, views }),
     });
-    const [hint] = hintsByLikelihood(reads);
-    const options = { reasons: error.reasons, meta: { reads }, ...(hint ? { hint } : {}) };
+    const stoppedBy = error instanceof QueryTimeoutError ? error.stoppedBy : undefined;
+    const { hint, ignoresTimeRange } = limitAdvice({
+      reads,
+      isPostgresStop: stoppedBy === "postgresql",
+    });
+    const options = {
+      reasons: error.reasons,
+      meta: { reads, ...(ignoresTimeRange ? { ignoresTimeRange } : {}) },
+      ...(hint ? { hint } : {}),
+    };
+    // Memory keeps the registry's tips: ClickHouse filters rows before it groups, sorts or joins.
     if (error instanceof QueryMemoryExceededError) return new QueryMemoryExceededError(options);
+    // For the others those tips, a shorter period or a filter, would change nothing.
+    const tips = ignoresTimeRange ? { tips: [] } : {};
     if (error instanceof QueryScanLimitExceededError) {
-      return new QueryScanLimitExceededError(options);
+      return new QueryScanLimitExceededError({ ...options, ...tips });
     }
     const { durationMs, hint: ownHint } = error.meta;
     return new QueryTimeoutError(Number(durationMs), {
       ...options,
+      ...tips,
       ...(hint || typeof ownHint !== "string" ? {} : { hint: ownHint }),
     });
   }

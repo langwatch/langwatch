@@ -31,7 +31,7 @@ const TIMED_OUT_SEARCH = {
       code: "query_timeout",
       httpStatus: 504,
       // The link has to be one the server could really have sent.
-      docsUrl: "https://docs.langwatch.ai/support",
+      docsUrl: "https://langwatch.ai/docs/support",
       traceId: "trace_123",
     },
   },
@@ -58,7 +58,23 @@ describe("given the application renders its error toaster", () => {
       // from the "Copy error ID" button to showing the id as selectable text.
       expect(screen.getByText(/trace_123/).textContent).toContain("trace_123");
       expect(screen.getByRole("link", { name: /docs/i }).getAttribute("href")).toBe(
-        "https://docs.langwatch.ai/support",
+        "https://langwatch.ai/docs/support",
+      );
+    });
+  });
+
+  describe("when the refusal says the account is being reviewed", () => {
+    /** @scenario "A held person can email support from the message" */
+    it("links the support address to a new email", async () => {
+      BrowserUiFeedback.create().failed({
+        error: { data: { error: { code: "account_under_review", httpStatus: 403 } } },
+        fallbackTitle: "Couldn't create the key",
+      });
+
+      const link = await screen.findByRole("link", { name: "support@langwatch.ai" });
+      expect(link.getAttribute("href")).toBe("mailto:support@langwatch.ai");
+      expect(link.parentElement?.textContent).toBe(
+        "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
       );
     });
   });

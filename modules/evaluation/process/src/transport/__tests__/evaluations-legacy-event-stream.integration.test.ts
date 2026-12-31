@@ -1,10 +1,11 @@
 /**
  * @vitest-environment node
  * The evaluate doors answering an event-stream caller, mounted on the evaluation module as a
- * process installs it. Only the outbound langevals call and the peers' stores are stood in.
+ * process installs it. Only the peers' stores are stood in.
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import { AnnotationApi } from "@langwatch/annotation-contract";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -26,9 +27,11 @@ import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { type Span, type SpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,8 +41,7 @@ import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
 } from "../../app/__tests__/evaluation.fixture.ts";
-import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const RESULT_PREFIX = "event: result\ndata: ";
@@ -74,12 +76,10 @@ function requestSpanIds() {
   return { traceId: span.spanContext().traceId, spanId: span.spanContext().spanId };
 }
 
-/** The real module, booted on memory stores, with the one outbound channel handed to the test. */
+/** The real module, booted on memory stores. */
 async function bootEvaluation({
   monitor = createApiFixture<MonitorApi>({ findBySlug: async () => [] }),
 } = {}) {
-  const langevals = MemoryLangevalsChannel.create();
-  vi.spyOn(MemoryLangevalsChannel, "create").mockReturnValue(langevals);
   const runtime = await bootInstalledProcess({
     role: "api",
     modules: [installableEvaluation],
@@ -101,6 +101,8 @@ async function bootEvaluation({
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
+      testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({
         token: ModelProviderApi,
         instance: createApiFixture<ModelProviderApi>({
@@ -111,10 +113,14 @@ async function bootEvaluation({
       testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
       testPeer({
         token: EvaluatorApi,
-        instance: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+        instance: createApiFixture<EvaluatorApi>({
+          executeNative: async () => ({ status: "processed", score: 1, passed: true }),
+          augmentResult: ({ result }) => result,
+        }),
       }),
       testPeer({ token: MonitorApi, instance: monitor }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
+      testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
       testPeer({
         token: InstantEvalJudgeApi,
         instance: createApiFixture<InstantEvalJudgeApi>(),
@@ -143,17 +149,21 @@ async function bootEvaluation({
   const door = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
       }),
     },
   }).mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => evaluation,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
 
-  return { runtime, langevals, door };
+  return { runtime, door };
 }
 
 function evaluateStreamed(door: Awaited<ReturnType<typeof bootEvaluation>>["door"]) {
@@ -174,18 +184,16 @@ async function resultEvent(response: Response) {
 }
 
 describe("given the evaluation module installed and a caller that asks for an event stream", () => {
-  describe("when langevals answers", () => {
+  describe("when the evaluator answers", () => {
     /** @scenario "An evaluate caller behind a proxy can ask for the answer as an event stream" */
     it("streams the JSON answer and its status as one result event", async () => {
-      const { runtime, langevals, door } = await bootEvaluation();
-      langevals.answerWith(Response.json([{ status: "processed", score: 1, passed: true }]));
+      const { runtime, door } = await bootEvaluation();
 
       try {
         const response = await evaluateStreamed(door);
         const result = await resultEvent(response);
 
         expect(response.headers.get("content-type")).toBe("text/event-stream");
-        expect(langevals.posts).toHaveLength(1);
         expect(result.status).toBe(200);
         expect(result.body).toMatchObject({ status: "processed", passed: true });
       } finally {

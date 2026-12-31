@@ -253,9 +253,9 @@ leaf charts and depends on them. Without helm the targets fail with an install
 hint. `helm package`, `push` and the release workflows stay as they are.
 
 **Generators are cached targets.** `generate:langy-skills`,
-`generate:feature-map`, `generate:setup-skill-bodies`, `generate:evaluators`
-(the langevals copy) and the SDK's `generate` (openapi types, feature map,
-evaluators) each declare exact inputs and outputs in `nx.json`.
+`generate:feature-map`, `generate:setup-skill-bodies` and the SDK's
+`generate` (openapi types, feature map, evaluators) each declare exact inputs and
+outputs in `nx.json`.
 `start:prepare:files` is `ensure:ai-gateway-secrets` and `generate:modules`
 (never cached: secrets, and a Go run that is already fast) followed by one
 `nx run-many` over them and `prisma:generate`.
@@ -729,3 +729,23 @@ file edited by hand inside `node_modules`.
 
 The lookup costs about 1 CPU second, and about as much again when a pass is kept: together 8 s
 of wall time at load 90 on 12 cores.
+
+## Amendment, 2026-12-30: a pull request runs the package suites it can reach
+
+`nx show projects --affected` lists a project when any of its files or outside inputs changed,
+then every dependant of it. A docs page that one test of `@langwatch/handled-error` reads listed
+267 projects, and their integration suites have no cache to replay from.
+
+On a narrowed pull request the `affected` job now runs `cmd/packagesuites -select` over that
+list. A change to a file dependants run (`runtimeReads`) keeps the package and every dependant. A
+change to any other file of a package keeps that package, and a `testReads` file keeps its reader.
+`sharedGlobals`, the root manifest, the lockfile, `patches/` and a removed member keep Nx's whole
+list. A package that exports files from `__tests__` spreads those too, although a dependant's
+`test` key leaves them out.
+
+The command also counts the shards: the fewest that end no later than eight would. If a step
+fails, `package-suites` runs Nx's list over eight shards. Main and the merge queue run everything.
+
+The rule was checked against Nx's hashes of 39 commits in a row on main: no `test` key moved in a
+package it left out. Nx listed 6,625 projects over those commits, the rule 5,232, and 4,150 had a
+key that moved.

@@ -109,6 +109,8 @@ const logger = createLogger("langwatch:user-app");
  * on signup day is asked again once they have something worth protecting.
  */
 const PASSKEY_NUDGE_INTERVAL_DAYS = 30;
+/** The offer is for somebody who comes back, so a new account waits this long before it. */
+const PASSKEY_NUDGE_ACCOUNT_AGE_MS = 24 * 60 * 60_000;
 
 /** Each upload writes bytes to object storage and updates the row. */
 const AVATAR_UPLOAD_BUDGET = { windowSeconds: 60, max: 10 } as const;
@@ -511,6 +513,11 @@ export class UserModule implements UserApi {
     if (!passkey && !twoStep) return { offer: false, passkey, twoStep, signedInWith };
     // The session the sign-up started is onboarding: the offer waits for the next sign-in.
     if (await this.#isSignUpSession(input)) {
+      return { offer: false, passkey, twoStep, signedInWith };
+    }
+
+    // A new member's first pages are onboarding whichever session they arrive on.
+    if (this.#nowMs() < nudge.accountCreatedAt.getTime() + PASSKEY_NUDGE_ACCOUNT_AGE_MS) {
       return { offer: false, passkey, twoStep, signedInWith };
     }
 

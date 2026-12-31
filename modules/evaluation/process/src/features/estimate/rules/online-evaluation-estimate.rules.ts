@@ -6,9 +6,17 @@
 import { createHash } from "node:crypto";
 
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { OnlineEvaluationReader } from "@langwatch/evaluation-contract";
 import { readsConversationsView } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
-import { TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION } from "@langwatch/trace-contract";
+import {
+  parseMediaRefs,
+  RESERVED_INPUT_MEDIA_REFS,
+  RESERVED_OUTPUT_MEDIA_REFS,
+  TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION,
+} from "@langwatch/trace-contract";
+
+import { hasPromptValue } from "../../../rules/judge-prompt-conditions.rules.ts";
 
 /** Above this many traces a day the estimate counts the last 24 hours instead of 7 days. */
 export const ESTIMATE_DAILY_TRACE_LIMIT = 100_000;
@@ -166,7 +174,7 @@ export function matchStatement({
   view?: EstimateView;
 }): string {
   if (view === "conversations") {
-    return `SELECT TraceId FROM conversations WHERE ${whereOf(conditions, CONVERSATION_WINDOW_BOUND)}`;
+    return `SELECT TraceId, ConversationId FROM conversations WHERE ${whereOf(conditions, CONVERSATION_WINDOW_BOUND)}`;
   }
   if (level !== "conversation") return `SELECT TraceId FROM traces WHERE ${whereOf(conditions)}`;
   const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
@@ -245,14 +253,45 @@ export function sizingStatement({
 }): string {
   // Over conversations a call reads each turn's text; the turns count scales one trace's size.
   if (view === "conversations") {
-    const select = "TraceId, CapturedInput AS input, CapturedOutput AS output";
+    const select = `TraceId, ${CAPTURED_TEXT}, ${mediaColumnsOf([])}`;
     return tracesOfMatchedConversations({ conditions, select });
   }
-  const selected =
-    variables.length > 0
-      ? variables.join(", ")
-      : "CapturedInput AS input, CapturedOutput AS output";
-  return `SELECT TraceId, ${selected} FROM traces WHERE ${whereOf(conditions)}`;
+  const selected = variables.length > 0 ? variables.join(", ") : CAPTURED_TEXT;
+  const columns = `TraceId, ${selected}, ${mediaColumnsOf(variables)}`;
+  return `SELECT ${columns} FROM traces WHERE ${whereOf(conditions)}`;
+}
+
+const CAPTURED_TEXT = "CapturedInput AS input, CapturedOutput AS output";
+const INPUT_MEDIA_COLUMN = "online_estimate_input_media";
+const OUTPUT_MEDIA_COLUMN = "online_estimate_output_media";
+
+/**
+ * The stored files a judge reads beside the variables: those of the captured text a variable
+ * selects, or of both when none selects either, since a readable trace names its files.
+ */
+function mediaColumnsOf(variables: readonly string[]): string {
+  const hasInput = variables.some((text) => text.includes("CapturedInput"));
+  const hasOutput = variables.some((text) => text.includes("CapturedOutput"));
+  const input = `Attributes['${RESERVED_INPUT_MEDIA_REFS}'] AS ${INPUT_MEDIA_COLUMN}`;
+  const output = `Attributes['${RESERVED_OUTPUT_MEDIA_REFS}'] AS ${OUTPUT_MEDIA_COLUMN}`;
+  if (hasInput === hasOutput) return `${input}, ${output}`;
+  return hasInput ? input : output;
+}
+
+/** The images and audio clips one call carries, on average. */
+export type EstimateMedia = Readonly<{ images: number; clips: number }>;
+
+/** The average images and clips of the sampled rows, one file named twice in a row counted once. */
+export function averageRowMedia(rows: readonly Readonly<Record<string, unknown>>[]): EstimateMedia {
+  if (rows.length === 0) return { images: 0, clips: 0 };
+  const files = rows.flatMap((row) => {
+    const named = [row[INPUT_MEDIA_COLUMN], row[OUTPUT_MEDIA_COLUMN]].flatMap((refs) =>
+      typeof refs === "string" ? parseMediaRefs(refs) : [],
+    );
+    return [...new Map(named.map((ref) => [ref.url, ref.kind])).values()];
+  });
+  const averageOf = (kind: string) => files.filter((file) => file === kind).length / rows.length;
+  return { images: averageOf("image"), clips: averageOf("audio") };
 }
 
 /** What a viewer may see, as one stable string: a count never crosses to a viewer who sees less. */
@@ -261,8 +300,25 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     protections.canSeeCosts ?? null,
     protections.canSeeCapturedInput ?? null,
     protections.canSeeCapturedOutput ?? null,
+    // An unnamed tools category reads as visible, as the LangWatchQL gates read it.
+    protections.contentCategories?.tools?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
+    [...(protections.hiddenAttributes ?? [])].toSorted(),
   ]);
+}
+
+/** The person who asked, or the key where no person owns it; none for a key with no id. */
+export function estimateAskersOf(by: OnlineEvaluationReader): string[] {
+  if ("id" in by) return [by.id];
+  const { credential } = by;
+  switch (credential.kind) {
+    case "apiKey":
+      return [credential.userId ?? credential.apiKeyId];
+    case "cliAccessToken":
+      return [credential.userId];
+    case "legacyProjectKey":
+      return [];
+  }
 }
 
 /** One cache key from its parts, hashed so a long WHERE never becomes a long key. */
@@ -284,16 +340,70 @@ export function dailyOf({
   return { perDay: Math.min(count, limit) / days, isAtLeast };
 }
 
-/** The average bytes the variable columns of one sampled row carry, TraceId left out. */
+/**
+ * A daily figure cut to the share of checked matches that met the draft's kept conditions. It is a
+ * minimum when the count it scales is one, or when none met and matches were left unchecked. None
+ * met with every match checked is zero, however many there are.
+ */
+export function meetingConditions({
+  matched,
+  count,
+  met,
+  checked,
+}: {
+  matched: Readonly<{ perDay: number; isAtLeast: boolean }>;
+  count: number;
+  met: number;
+  checked: number;
+}): Readonly<{ perDay: number; isAtLeast: boolean }> {
+  if (checked === 0) return matched;
+  if (met === 0) return { perDay: 0, isAtLeast: checked < count };
+  return { ...matched, perDay: matched.perDay * (met / checked) };
+}
+
+/** Read beside the variables, never sent as text. */
+const UNSIZED_COLUMNS = new Set(["TraceId", INPUT_MEDIA_COLUMN, OUTPUT_MEDIA_COLUMN]);
+
+/** The average bytes the variable columns of one sampled row carry. */
 export function averageRowBytes(rows: readonly Readonly<Record<string, unknown>>[]): number {
   if (rows.length === 0) return 0;
   const total = rows.reduce((sum, row) => {
     const bytes = Object.entries(row)
-      .filter(([column]) => column !== "TraceId")
+      .filter(([column]) => !UNSIZED_COLUMNS.has(column))
       .reduce((rowSum, [, value]) => rowSum + bytesOf(value), 0);
     return sum + Math.min(bytes, ESTIMATE_ROW_BYTES_CAP);
   }, 0);
   return Math.round(total / rows.length);
+}
+
+const MEDIA_COLUMN_OF = new Map([
+  ["input", INPUT_MEDIA_COLUMN],
+  ["output", OUTPUT_MEDIA_COLUMN],
+]);
+
+/** Whether a row holds files for its input or output, which count as a value without text. */
+function hasFilesOf({ name, row }: { name: string; row: Readonly<Record<string, unknown>> }) {
+  const refs = row[MEDIA_COLUMN_OF.get(name) ?? ""];
+  return typeof refs === "string" && parseMediaRefs(refs).length > 0;
+}
+
+/** The variables most sampled rows hold a value of, on which a prompt's conditions are priced. */
+export function usuallyFilledOf({
+  rows,
+  names,
+}: {
+  rows: readonly Readonly<Record<string, unknown>>[];
+  names: readonly string[];
+}): string[] {
+  return names.filter((name) => {
+    const filled = rows.filter(
+      (row) =>
+        !Object.hasOwn(row, name) ||
+        hasPromptValue({ name, data: row }) ||
+        hasFilesOf({ name, row }),
+    );
+    return filled.length * 2 >= rows.length;
+  });
 }
 
 function bytesOf(value: unknown): number {

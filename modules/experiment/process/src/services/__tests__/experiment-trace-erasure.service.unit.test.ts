@@ -4,7 +4,7 @@
  * @see modules/trace/specs/trace-removal.feature
  */
 import { createTenantId, defineAggregate, definePipeline } from "@langwatch/eventing";
-import { MemoryEventing } from "@langwatch/eventing/testing";
+import { MemoryEventing, peerSubscriberOf } from "@langwatch/eventing/testing";
 import {
   EXPERIMENT_TRACE_ERASURE_AGGREGATE_TYPE,
   EXPERIMENT_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
@@ -12,9 +12,10 @@ import {
 } from "@langwatch/experiment-contract";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
+  TRACE_ERASURE_OWNER_DELAY_MS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -188,6 +189,8 @@ class FailingRuns extends MemoryExperimentRunRepository {
   }
 }
 
+const REDIS_REFUSED = "redis_refused_write";
+
 /** The run folds while they refuse writes, as an unreachable Redis does. */
 class FailingFolds extends MemoryExperimentRunFoldRepository {
   refuses = false;
@@ -197,7 +200,9 @@ class FailingFolds extends MemoryExperimentRunFoldRepository {
   }
 
   override async writeProgress(input: { state: ExperimentRunProgressState }) {
-    if (this.refuses) throw new Error("Redis refused the write");
+    if (this.refuses) {
+      throw Object.assign(new Error("Redis refused the write"), { code: REDIS_REFUSED });
+    }
     await super.writeProgress(input);
   }
 }
@@ -244,8 +249,13 @@ async function ran({
     )
     .build();
   const pipeline = eventing.runtime.register(processing);
-  const service = ExperimentTraceErasureService.create({ rows, feedback });
-  service.bindRunEvents(eventing.ownEventStore(processing.metadata));
+  const service = ExperimentTraceErasureService.create({
+    rows,
+    feedback,
+    retention: { resolve: () => Promise.resolve(null) },
+  });
+  const runEvents = eventing.ownEventStore(processing.metadata);
+  service.bindRunEvents(runEvents);
   service.bindErasureEvents(eventing.ownEventStore(service.pipeline.metadata));
   service.connect(eventing.runtime.register(service.pipeline).commands);
 
@@ -289,7 +299,7 @@ async function ran({
       aggregateType: EXPERIMENT_TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, left, erasureEvents };
+  return { service, runEvents, left, erasureEvents };
 }
 
 const foundFact = {
@@ -299,6 +309,10 @@ const foundFact = {
     projectId: "project-1",
     chunkIndex: 0,
     runKeys: ["exp:run", "run"],
+    verdicts: [
+      { runKey: "exp:run", eventIds: ["project-1/exp/comparison", "project-1/exp/own"] },
+      { runKey: "run", eventIds: ["project-1//own"] },
+    ],
   },
 };
 const erasedFact = {
@@ -417,7 +431,9 @@ describe("ExperimentTraceErasureService", () => {
       const { service, left, erasureEvents } = await ran({ folds });
       folds.refuses = true;
 
-      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow("Redis refused the write");
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toMatchObject({
+        code: REDIS_REFUSED,
+      });
       const { events, looseOutputs } = await left();
       expect(events).toEqual(LEFT_AFTER_ERASURE.events);
       expect(looseOutputs).toEqual([]);
@@ -427,6 +443,45 @@ describe("ExperimentTraceErasureService", () => {
       await service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 2 });
 
       expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
+    });
+  });
+
+  describe("when the log still answers the erased events after their delete", () => {
+    /** @scenario A rebuilt run or session holds nothing of the erased traces while a replica is behind */
+    it("folds the runs again without the results and the verdicts on them", async () => {
+      const { service, runEvents, left } = await ran();
+      vi.spyOn(runEvents, "erase").mockResolvedValue(undefined);
+
+      await service.eraseMarkedTraces(delivery);
+
+      const { events, totals, looseOutputs } = await left();
+      expect(events).toEqual(ALL.events);
+      expect({ totals, looseOutputs }).toEqual({
+        totals: LEFT_AFTER_ERASURE.totals,
+        looseOutputs: LEFT_AFTER_ERASURE.looseOutputs,
+      });
+    });
+
+    /** @scenario A retry leaves out the verdicts an earlier attempt found, though its read finds none */
+    it("folds the verdicts an earlier attempt found in no run, though a retry's read finds none", async () => {
+      const folds = FailingFolds.create();
+      const { service, runEvents, left, erasureEvents } = await ran({ folds });
+      vi.spyOn(runEvents, "erase").mockResolvedValue(undefined);
+      folds.refuses = true;
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toMatchObject({
+        code: REDIS_REFUSED,
+      });
+      folds.refuses = false;
+      vi.spyOn(runEvents, "read").mockResolvedValue([]);
+
+      await service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 2 });
+
+      const { totals, looseOutputs } = await left();
+      expect({ totals, looseOutputs }).toEqual({
+        totals: LEFT_AFTER_ERASURE.totals,
+        looseOutputs: LEFT_AFTER_ERASURE.looseOutputs,
+      });
       expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
     });
   });
@@ -499,6 +554,19 @@ describe("ExperimentTraceErasureService", () => {
           },
         },
       ]);
+    });
+  });
+
+  describe("when trace's marked chunk is scheduled", () => {
+    /** @scenario The erasure starts only once every process knows of it */
+    it("runs 60 seconds later, when every process knows of the mark", async () => {
+      const {
+        service: { pipeline },
+      } = await ran();
+
+      expect(peerSubscriberOf({ pipeline, name: "eraseTraceRows" }).options?.delay).toBe(
+        TRACE_ERASURE_OWNER_DELAY_MS,
+      );
     });
   });
 });

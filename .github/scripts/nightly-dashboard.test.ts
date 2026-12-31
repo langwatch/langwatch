@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { pickArtifact, type ArtifactRecord } from "./nightly-artifacts.ts";
-import { failedJobs, jobOutcomes, JOBS, renderNightlyDashboard } from "./nightly-dashboard.ts";
-import { renderUpgradeCell, upgradeLabFailure } from "./nightly-upgrade-lab.ts";
+import {
+  failedJobs,
+  jobOutcomes,
+  JOBS,
+  missingSection,
+  renderNightlyDashboard,
+} from "./nightly-dashboard.ts";
+import { renderEvaluators, renderUpgradeCell, upgradeLabFailure } from "./nightly-upgrade-lab.ts";
 
 const allPassed = Object.fromEntries(JOBS.map((job) => [job.id, { result: "success" }]));
 
@@ -27,6 +33,29 @@ void describe("given tonight's nightly jobs", () => {
       assert.match(body, /\| AI Gateway provider matrix \| \*\*failed\*\* \|/);
       assert.match(body, /## Hygiene and lint\n\nfine/);
       assert.equal(jobOutcomes({ needs: {} })[0]?.result, "not run");
+    });
+  });
+
+  void describe("when a job left no report", () => {
+    /** @scenario "A night without the flaky-test hunt says when it runs" */
+    void it("says Mondays for the hunt on another night, and missing for any other", () => {
+      const byId = (id: string) => {
+        const job = JOBS.find((item) => item.id === id);
+        assert.ok(job, id);
+        return job;
+      };
+      const hunt = byId("flaky-report");
+      assert.match(
+        missingSection({ job: hunt, schedule: "0 1 * * 0,2-6" }),
+        /Runs on Mondays; not tonight/,
+      );
+      // A hunt that Monday or a manual run started, then failed or was cancelled.
+      assert.match(missingSection({ job: hunt, schedule: "0 1 * * 1" }), /No report tonight/);
+      assert.match(missingSection({ job: hunt, schedule: "" }), /No report tonight/);
+      assert.match(
+        missingSection({ job: byId("hygiene-report"), schedule: "0 1 * * 0,2-6" }),
+        /No report tonight/,
+      );
     });
   });
 
@@ -97,6 +126,57 @@ void describe("given an upgrade lab cell", () => {
       assert.match(
         renderUpgradeCell({ cell: "c", exitCode: 2, report: null }),
         /No report\.json \(exit 2\).*job log/,
+      );
+    });
+  });
+
+  void describe("when a step stopped the cell", () => {
+    /** @scenario "A cell that judged nothing turns the upgrade lab red, whatever its exit code" */
+    void it("is red and says so for an error or an empty verdict list, even at exit 0 or 1", () => {
+      const stopped = { error: "step from-schema: no such directory" };
+      const errorAfterVerdicts = {
+        ...stopped,
+        verdicts: [{ id: "I1", name: "no request lost", result: "pass" }],
+      };
+      for (const exitCode of [0, 1]) {
+        for (const report of [stopped, { verdicts: [] }, errorAfterVerdicts])
+          assert.match(
+            upgradeLabFailure({ exitCode, report, knownFailing: ["B1"] }) ?? "green",
+            /before it could judge/,
+          );
+        const section = renderUpgradeCell({ cell: "c", exitCode, report: stopped });
+        assert.match(section, /a step stopped the cell/);
+        assert.match(section, /Stopped: step from-schema/);
+      }
+    });
+  });
+
+  void describe("when the saved evaluators were judged as well", () => {
+    /** @scenario "The upgrade lab's section shows the saved evaluators" */
+    void it("lists the failed checks, the count per state and every type that is not the same", () => {
+      const section = renderEvaluators({
+        report: {
+          verdicts: [
+            { id: "J1", name: "results", result: "fail", detail: "a/changed" },
+            { id: "J2", name: "switches", result: "pass" },
+          ],
+          evaluators: [
+            { type: "a/same", state: "same" },
+            { type: "a/changed", state: "changed", detail: "api pass: 1 | 0" },
+            { type: "a/gap", state: "known-gap", detail: "not moved" },
+          ],
+        },
+      });
+      assert.match(section, /\| J1 results \| fail \| a\/changed \|/);
+      assert.doesNotMatch(section, /J2/);
+      assert.match(section, /- changed: 1\n- known-gap: 1\n- same: 1/);
+      assert.match(section, /\| a\/changed \| changed \| api pass: 1 \\\| 0 \|/);
+      assert.match(section, /\| a\/gap \| known-gap \| not moved \|/);
+      assert.doesNotMatch(section, /\| a\/same/);
+      assert.match(renderEvaluators({ report: null }), /job log/);
+      assert.match(
+        renderEvaluators({ report: { error: "step save: x" } }),
+        /Not judged: step save/,
       );
     });
   });

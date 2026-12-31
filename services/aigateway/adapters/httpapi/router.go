@@ -27,6 +27,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/controlplane"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaytracer"
@@ -263,6 +264,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 		// through the path-model passthrough below. chi matches the static
 		// route before the wildcard.
 		v1beta.Post("/decisions", geminiDecisionsHandler(deps))
+		if deps.VoiceRelay != nil {
+			v1beta.Get(geminiInteractionsPath, geminiInteractionsHandler(deps))
+		}
 		v1beta.HandleFunc("/*", geminiPassthroughHandler(deps))
 	})
 
@@ -527,8 +531,8 @@ func geminiDecisionsHandler(deps RouterDeps) http.HandlerFunc {
 
 // systemOneRouteHandler serves POST /v1/systemone for both of its callers. A
 // LangWatch key, or a body naming a langwatch/* model, goes to LangWatch's own
-// hosted models; any other call is relayed to the key's TypeSafe provider (TypeSafe
-// Jev's System One wire, with no heartbeat: a 429 or 401 reads as the provider sent it).
+// hosted models; any other call is relayed to the key's TypeSafe or Azure provider
+// (the System One wire, with no heartbeat: a 429 or 401 reads as the provider sent it).
 func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 	deps.HeartbeatInterval = -1
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -2116,6 +2120,9 @@ func setMetaHeaders(w http.ResponseWriter, meta app.DispatchMeta) {
 	if meta.RealtimeSessionID != "" {
 		h.Set("X-LangWatch-Session-Id", meta.RealtimeSessionID)
 	}
+	if meta.UnreportedSessions > 0 {
+		h.Set("X-LangWatch-Usage-Warning", fmt.Sprintf("realtime_unreported_sessions:%d", meta.UnreportedSessions))
+	}
 }
 
 // Pre-allocated SSE framing bytes — three w.Write calls instead of one
@@ -2271,7 +2278,8 @@ func writeError(logger *zap.Logger, w http.ResponseWriter, ctx context.Context, 
 	}
 	var e herr.E
 	if errors.As(err, &e) {
-		herr.WriteHTTP(w, domain.Remediate(withFault(e)))
+		answer := domain.Remediate(withFault(e))
+		herr.WriteHTTPRecorded(w, answer, logsafe.Handled(answer))
 		return
 	}
 	herr.WriteHTTP(w, domain.Remediate(withFault(herr.New(ctx, domain.ErrInternal, nil))))

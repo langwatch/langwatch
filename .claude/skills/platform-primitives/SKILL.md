@@ -43,6 +43,10 @@ Spec: `specs/dependencies/temporal-time.feature`.
 scope (`modules/webhook/process/src/app/webhook.app.ts:103`). No `console.*`. No `processName`; refusals name the module
 and the role. Never log a secret, a credential header or a token; `Secret` values print masked.
 
+Pass a caught error as the object, `logger.warn({ error }, "what failed")`: the logger then keeps its type, code and
+frames and withholds text that can quote a customer. `error.message`, `error.stack` or `String(error)` in a field goes
+out unchanged, so lint refuses it. On a span set `error.type` to `error.name`. For input or an answer log its length.
+
 ## Errors
 
 - A `HandledError` subclass, declared in the module's contract, when the cause is known and the caller can act.

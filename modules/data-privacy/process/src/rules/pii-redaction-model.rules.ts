@@ -1,11 +1,22 @@
+import type { PiiLevel } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
+import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 /** The per-organization switch that routes strict PII analysis to the model. */
 export const PII_REDACTION_MODEL_FLAG = "release_pii_redaction_model_enabled";
 
 /** The organizations whose model calls are recorded at a price of zero (ADR-201 decision 7). */
 export const PII_REDACTION_MODEL_FREE_FLAG = "release_pii_redaction_model_free";
+
+/** The organizations whose PII evaluators, guardrails and /v1/pii calls need a payer. */
+export const PII_CHECKS_NEED_PAYER_FLAG = "release_pii_checks_need_payer";
+
+/** The organizations whose PII evaluators, guardrails and /v1/pii calls skip the payer rules. */
+export const PII_CHECKS_UNPAID_FLAG = "release_pii_checks_unpaid";
+
+/** The financed organizations whose Strict check runs past the month's cap. */
+export const PII_FINANCING_CAP_LIFTED_FLAG = "release_pii_financing_cap_lifted";
 
 /** The organizations whose long strict spans are split across model calls (ADR-207 v3). */
 export const PII_REDACTION_MODEL_SPLIT_FLAG = "release_pii_redaction_model_split_enabled";
@@ -336,3 +347,22 @@ export function splitRetryFieldsOf<Reason extends string>(run: {
     ? { retried: true, ...held }
     : { retried: true, retryOutcome: run.retryOutcome, ...held };
 }
+
+/** One strict-analysis batch, as the redaction pass hands it to Presidio. */
+export type ModelClearInput = {
+  texts: readonly string[];
+  piiRedactionLevel: PIIRedactionLevel;
+  entities?: readonly string[] | undefined;
+  projectId?: string | undefined;
+  /** The level in force (policy reconciled with the request); absent when none was resolved. */
+  effectivePiiLevel?: PiiLevel | undefined;
+  /** The project's policy could not be resolved, so its level is not known (not merely unset). */
+  levelUnresolved?: true | undefined;
+  spareNamesAndPlaces?: readonly boolean[] | undefined;
+  /** Per text, the listed field's key it is the whole value of, under a field rule. */
+  fields?: readonly (string | undefined)[] | undefined;
+  /** The record's trace and span, when it has them; its spend request id is derived from it. */
+  recordKey?: string | undefined;
+  /** Per text, its record's key, when one call holds several records: each is priced alone. */
+  recordKeys?: readonly string[] | undefined;
+};

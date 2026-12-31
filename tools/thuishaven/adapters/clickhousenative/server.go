@@ -136,7 +136,7 @@ func maxOpenFiles() uint64 {
 func (s *Server) ensureBinary(ctx context.Context) (string, error) {
 	bin, err := pinnedrelease.Ensure(ctx, s.artifact, s.binaryPath())
 	if err != nil && s.artifact.URL == "" {
-		return "", errors.New("no native ClickHouse is pinned for this machine (HAVEN_CH_RUNTIME=container uses the container)")
+		return "", &domain.NotInstalledError{Cause: errors.New("no native ClickHouse is pinned for this machine (HAVEN_CH_RUNTIME=container uses the container)")}
 	}
 	return bin, err
 }

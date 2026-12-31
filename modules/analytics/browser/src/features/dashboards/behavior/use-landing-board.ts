@@ -52,6 +52,7 @@ export function useLandingBoard() {
         onSuccess: () => {
           void utils.boards.getAll.invalidate({ projectId });
           void utils.boards.listStarred.invalidate({ projectId });
+          void utils.boards.listInOrganization.invalidate();
         },
       },
     );

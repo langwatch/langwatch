@@ -13,7 +13,12 @@ import {
   type UiRoute,
 } from "@langwatch/browser-host/capabilities";
 import { useUiFlags } from "@langwatch/browser-host/feature-flag";
-import { creditsClient } from "@langwatch/enterprise-billing-client";
+import { creditsClient, currencyClient } from "@langwatch/enterprise-billing-client";
+import {
+  needsBilledCurrency,
+  needsDetectedCurrency,
+  usageCurrencyOf,
+} from "@langwatch/enterprise-billing-contract";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import type { ReactNode } from "react";
 
@@ -27,7 +32,7 @@ import {
   type PrivacyRouteReading,
   type PrivacySuccessNotice,
 } from "../model/data-privacy-host.ts";
-import { billingCurrencyOf, mayReadSubscriptionPlan } from "../model/privacy-billing-currency.ts";
+import { mayReadSubscriptionPlan } from "../model/privacy-billing-currency.ts";
 import { licenceOf, mayReadPlan } from "../model/privacy-licence.ts";
 import {
   FAILED_CREDITS,
@@ -49,7 +54,8 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
       licence: PrivacyLicence;
       mayManageLicence: boolean;
       billingCurrency: PrivacyBillingCurrencyReading;
-      readPlanAgain: () => Promise<unknown>;
+      isOnFreePlan: boolean;
+      readCurrencyAgain: () => Promise<unknown>;
     },
   ) {
     super();
@@ -92,7 +98,11 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
   }
 
   async refreshBillingCurrency(): Promise<void> {
-    await this.deps.readPlanAgain();
+    await this.deps.readCurrencyAgain();
+  }
+
+  override isOnFreePlan(): boolean {
+    return this.deps.isOnFreePlan;
   }
 
   navigate(to: string): void {
@@ -107,6 +117,9 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
     await this.deps.readCreditsAgain();
   }
 }
+
+/** A billed currency practically never changes, and each read may ask Stripe. */
+const BILLED_CURRENCY_STALE_MS = 60 * 60 * 1000;
 
 type CreditsReading = { strictCredits: PrivacyStrictCredits; readAgain: () => Promise<unknown> };
 
@@ -186,7 +199,18 @@ function PrivacyHostMount({
     { enabled: mayRead || mayReadCurrency, retry: false },
   );
   const licence = licenceOf({ mayRead, plan });
-  const billingCurrency = billingCurrencyOf({ mayRead: mayReadCurrency, plan });
+  const asksBilled = needsBilledCurrency({ mayReadPlan: mayReadCurrency, plan });
+  const billed = currencyClient.currency.billedCurrency.useQuery(
+    { organizationId: organizationId ?? "" },
+    { enabled: asksBilled, retry: false, staleTime: BILLED_CURRENCY_STALE_MS },
+  );
+  const reads = { mayReadPlan: mayReadCurrency, plan, billed };
+  const asksDetected = isSaaS && !!organizationId && needsDetectedCurrency(reads);
+  const detected = currencyClient.currency.detectCurrency.useQuery(
+    {},
+    { enabled: asksDetected, retry: false },
+  );
+  const billingCurrency = usageCurrencyOf({ ...reads, detected });
   const mayManageLicence = session.hasPermission("organization:manage");
 
   const host = new HostServiceDataPrivacyHost({
@@ -199,7 +223,13 @@ function PrivacyHostMount({
     licence,
     mayManageLicence,
     billingCurrency,
-    readPlanAgain: () => plan.refetch(),
+    isOnFreePlan: isSaaS && !plan.isError && plan.data?.free === true,
+    readCurrencyAgain: () =>
+      Promise.all([
+        plan.refetch(),
+        ...(asksBilled ? [billed.refetch()] : []),
+        ...(asksDetected ? [detected.refetch()] : []),
+      ]),
   });
   return <DataPrivacyHostProvider value={host}>{children}</DataPrivacyHostProvider>;
 }

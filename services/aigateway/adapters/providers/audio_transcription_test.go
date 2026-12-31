@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
@@ -93,6 +94,136 @@ func TestTranscriptionForwardsEveryFormFieldInOrder(t *testing.T) {
 	}
 	want = append(want, sentPart{name: "file", filename: "meeting.wav", value: string(audio)})
 	assert.Equal(t, want, sent, "the resolved model, then every part in the caller's order, then the audio")
+}
+
+// transportFunc answers a request in the test process, whatever host it names.
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// @scenario "Transcription on an OpenAI regional address works as on OpenAI's default address"
+func TestTranscriptionOnAnOpenAIRegionalAddress(t *testing.T) {
+	t.Parallel()
+
+	tokens := domain.Usage{PromptTokens: 40, CompletionTokens: 6, TotalTokens: 46}
+	const usage = `"usage":{"type":"tokens","input_tokens":40,"output_tokens":6,"total_tokens":46}`
+	cases := map[string]struct {
+		field       domain.FormField
+		extra       map[string]string
+		contentType string
+		body        string
+		want        domain.Usage
+	}{
+		"json": {
+			field:       domain.FormField{Name: "response_format", Value: "json"},
+			extra:       map[string]string{"base_url": "https://eu.api.openai.com/v1"},
+			contentType: "application/json",
+			body:        `{"text":"Hello there",` + usage + `}`,
+			want:        tokens,
+		},
+		"text": {
+			field:       domain.FormField{Name: "response_format", Value: "text"},
+			extra:       map[string]string{"api_base": " https://eu.api.openai.com/ "},
+			contentType: "text/plain; charset=utf-8",
+			body:        "Hello there\n",
+			want:        domain.Usage{AudioSeconds: 2},
+		},
+		"stream": {
+			field:       domain.FormField{Name: "stream", Value: "true"},
+			extra:       map[string]string{"base_url": "https://eu.api.openai.com"},
+			contentType: "text/event-stream",
+			body:        transcriptEvents + `data: {"type":"transcript.text.done","text":"Hello there",` + usage + "}\n\n",
+			want:        tokens,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var address, auth string
+			var sent []sentPart
+			router := &BifrostRouter{elevenLabsClient: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				address, auth, sent = r.URL.String(), r.Header.Get("Authorization"), readSentParts(t, r)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {tc.contentType}},
+					Body:       io.NopCloser(strings.NewReader(tc.body)),
+					Request:    r,
+				}, nil
+			})}}
+			cred := openAIAudioCredential()
+			cred.Extra = tc.extra
+			fields := []domain.FormField{
+				{Name: "languages[]", Value: "nl"},
+				{Name: "languages[]", Value: "en"},
+				{Name: "keywords[]", Value: "ACME"},
+				tc.field,
+				{Name: "an_option_added_next_year", Value: "kept"},
+			}
+			audio := wavFile(2)
+			req := transcriptionRequest(audio, fields...)
+
+			var resp *domain.Response
+			var err error
+			if name == "stream" {
+				iter, openErr := transcriptionStream(router, req, "gpt-transcribe", cred)
+				require.NoError(t, openErr)
+				resp, err = drainAudioStream(context.Background(), iter)
+			} else {
+				resp, err = router.dispatchTranscription(context.Background(), req, bfschemas.VLLM, "gpt-transcribe", cred)
+			}
+			require.NoError(t, err)
+
+			assert.Equal(t, "https://eu.api.openai.com/v1/audio/transcriptions", address)
+			assert.Equal(t, "Bearer sk-secret", auth)
+			want := []sentPart{{name: "model", value: "gpt-transcribe"}}
+			for _, f := range fields {
+				want = append(want, sentPart{name: f.Name, value: f.Value})
+			}
+			want = append(want, sentPart{name: "file", filename: "meeting.wav", value: string(audio)})
+			assert.Equal(t, want, sent)
+			assert.Equal(t, tc.body, string(resp.Body), "the provider's body, byte for byte")
+			assert.Equal(t, tc.want, resp.Usage)
+		})
+	}
+}
+
+// @scenario "Only OpenAI's own https hosts count as an OpenAI address for transcription"
+func TestTranscriptionTreatsOnlyOpenAIHostsAsOpenAI(t *testing.T) {
+	t.Parallel()
+
+	for address, want := range map[string]bool{
+		"https://api.openai.com":                       true,
+		"https://api.openai.com/v1/":                   true,
+		"https://eu.api.openai.com/v1":                 true,
+		"HTTPS://EU.API.OpenAI.com/v1":                 true,
+		"http://eu.api.openai.com/v1":                  false,
+		"eu.api.openai.com/v1":                         false,
+		"https://eu.api.openai.com:8443/v1":            false,
+		"https://eu.api.openai.com:443/v1":             false,
+		"https://user:pass@eu.api.openai.com/v1":       false,
+		"https://eu.api.openai.com@proxy.acme.test/v1": false,
+		"https://api.openai.com.example/v1":            false,
+		"https://eu.api.openai.com.example/v1":         false,
+		"https://evilapi.openai.com/v1":                false,
+		"https://eu-api.openai.com/v1":                 false,
+		"https://openai.com/v1":                        false,
+		"https://eu.api.openai.com/other/v1":           false,
+		"https://eu.api.openai.com/v1?host=other":      false,
+		"https://eu.api.openai.com/v1?":                false,
+		"https://eu.api.openai.com/v1#":                false,
+		"https://eu.api.openai.com/%76%31":             false,
+		"https://eu.api.openai.com/v1//":               false,
+		"https://proxy.acme.test/eu.api.openai.com":    false,
+		"https://proxy.acme.test/v1#.api.openai.com":   false,
+		"https://proxy.acme.test\\.api.openai.com/v1":  false,
+		"https://proxy.acme.test/v1":                   false,
+	} {
+		cred := openAIAudioCredential()
+		cred.Extra = map[string]string{"base_url": address}
+		_, direct := (&BifrostRouter{}).directAudioEndpoint(audioCall{cred: cred, model: "gpt-transcribe"}, "transcriptions")
+		assert.Equal(t, want, direct, address)
+	}
 }
 
 // @scenario "A transcript comes back in the response format the caller asked for"

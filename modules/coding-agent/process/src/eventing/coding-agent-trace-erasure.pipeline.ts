@@ -22,9 +22,11 @@ import {
   EventUtils,
   type EventingSetup,
   type Projection,
+  type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
 import {
+  TRACE_ERASURE_OWNER_DELAY_MS,
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
   type TraceErasureTracesMarkedEventData,
   traceErasureTracesMarkedEventDataSchema,
@@ -73,7 +75,42 @@ type CodingAgentTraceRowsEraseFailedEvent = z.infer<
   typeof codingAgentTraceRowsEraseFailedEventSchema
 >;
 
+/**
+ * The sessions an erasure attempt found, kept before it erases any event: one whose projection was
+ * refused has no row, so once its events are gone only this fact names it for a retry.
+ */
+export const codingAgentTraceSessionsFoundEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal("lw.coding_agent.trace_sessions_found"),
+  version: z.literal(CODING_AGENT_TRACE_ERASURE_EVENT_VERSION),
+  data: z.object({
+    requestId: z.string().min(1),
+    projectId: z.string().min(1),
+    chunkIndex: z.number().int().nonnegative(),
+    sessionIds: z.array(z.string().min(1)).min(1),
+  }),
+});
+export type CodingAgentTraceSessionsFoundEvent = z.infer<
+  typeof codingAgentTraceSessionsFoundEventSchema
+>;
+
+/** One event per attempt that found one no earlier attempt recorded. */
+export function codingAgentTraceSessionsFound(
+  data: CodingAgentTraceSessionsFoundEvent["data"],
+): CodingAgentTraceSessionsFoundEvent {
+  return EventUtils.createEvent<CodingAgentTraceSessionsFoundEvent>({
+    aggregateType: CODING_AGENT_TRACE_ERASURE_AGGREGATE_TYPE,
+    aggregateId: data.requestId,
+    tenantId: createTenantId(data.projectId),
+    type: "lw.coding_agent.trace_sessions_found",
+    version: CODING_AGENT_TRACE_ERASURE_EVENT_VERSION,
+    data,
+    metadata: {},
+  });
+}
+
 type CodingAgentTraceErasureEvent =
+  | CodingAgentTraceSessionsFoundEvent
   | CodingAgentTraceRowsErasedEvent
   | CodingAgentTraceRowsEraseFailedEvent;
 
@@ -164,19 +201,27 @@ export type CodingAgentTraceErasurePipeline = StaticPipelineDefinition<
 
 export function buildCodingAgentTraceErasurePipeline({
   eraseMarkedTraces,
+  retention,
 }: {
   eraseMarkedTraces: (input: CodingAgentMarkedTraceErasure) => Promise<void>;
+  retention: RetentionPolicyResolver;
 }): CodingAgentTraceErasurePipeline {
   return definePipeline({
     name: CODING_AGENT_TRACE_ERASURE_PIPELINE_NAME,
     aggregate: defineAggregate({ type: CODING_AGENT_TRACE_ERASURE_AGGREGATE_TYPE }),
   })
-    .withEvents([codingAgentTraceRowsErasedEventSchema, codingAgentTraceRowsEraseFailedEventSchema])
+    .withEvents([
+      codingAgentTraceSessionsFoundEventSchema,
+      codingAgentTraceRowsErasedEventSchema,
+      codingAgentTraceRowsEraseFailedEventSchema,
+    ])
+    .withRetention(retention)
     .withCommand("recordTraceRowsErased", RecordCodingAgentTraceRowsErasedCommand)
     .withCommand("recordTraceRowsEraseFailed", RecordCodingAgentTraceRowsEraseFailedCommand)
     .withPeerSubscriber("eraseTraceRows", {
       eventType: TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
       data: traceErasureTracesMarkedEventDataSchema,
+      options: { delay: TRACE_ERASURE_OWNER_DELAY_MS },
       handle: (marked, context) =>
         eraseMarkedTraces({
           marked,
@@ -189,6 +234,7 @@ export function buildCodingAgentTraceErasurePipeline({
 
 export const codingAgentTraceErasureEventing = defineEventingModule({
   pipeline: CODING_AGENT_TRACE_ERASURE_PIPELINE_NAME,
-  build: ({ app }: EventingSetup<never, CodingAgentModule>) => app.traceErasurePipeline(),
+  build: ({ app, eventStore }: EventingSetup<never, CodingAgentModule>) =>
+    app.traceErasurePipeline({ eventStore }),
   connect: ({ app, commands }) => app.connectTraceErasure(commands),
 });

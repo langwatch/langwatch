@@ -1,4 +1,8 @@
+import { withdrawWorkerCountOverride } from "@langwatch/test-harness/integration-file-concurrency";
 import { defineConfig } from "vitest/config";
+
+// The live suites share one Redis queue: two at once take each other's jobs.
+withdrawWorkerCountOverride(process.env);
 
 /**
  * This application's integration lane: every `*.integration.test.ts` under
@@ -14,8 +18,11 @@ export default defineConfig({
   test: {
     fsModuleCache: true,
     environment: "node",
+    globalSetup: ["./src/__tests__/worker-template-database.global-setup.ts"],
     include: ["src/**/*.integration.test.ts"],
     fileParallelism: false,
+    // One process runs every suite, so the worker's modules load once and one database is upgraded.
+    isolate: false,
     pool: "forks",
     testTimeout: 120_000,
     hookTimeout: 120_000,

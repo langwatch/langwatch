@@ -109,14 +109,17 @@ export function parseEventPayload(rawPayload: unknown): unknown {
 
 /**
  * Deduplicates events by Event ID and IdempotencyKey, keeping the first occurrence. Legacy
- * events without idempotencyKey are only deduped by EventId.
+ * events without idempotencyKey, and every event under `everyCopy`, are only deduped by EventId.
  */
-export function deduplicateEvents<EventType extends Event>(events: EventType[]): EventType[] {
+export function deduplicateEvents<EventType extends Event>(
+  events: EventType[],
+  { everyCopy = false }: { everyCopy?: boolean } = {},
+): EventType[] {
   const seenEventIds = new Set<string>();
   const seenIdempotencyKeys = new Set<string>();
   return events.filter((event) => {
     // Check idempotencyKey first (handles retries with different EventIds)
-    if (event.idempotencyKey) {
+    if (event.idempotencyKey && !everyCopy) {
       if (seenIdempotencyKeys.has(event.idempotencyKey)) return false;
       seenIdempotencyKeys.add(event.idempotencyKey);
     }

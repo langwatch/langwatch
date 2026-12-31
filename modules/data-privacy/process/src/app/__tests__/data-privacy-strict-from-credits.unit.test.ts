@@ -139,7 +139,12 @@ async function creditsCustomer({
     processStore: InMemoryProcessStore.createForTesting(),
   });
   app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
-  await app.setPiiRedactionLevel({ projectId: PROJECT_ID, level: "STRICT" });
+  await app.setForScope({
+    organizationId: ORGANIZATION_ID,
+    scope: { scopeType: "PROJECT", scopeId: PROJECT_ID },
+    personalOnly: false,
+    config: { pii: { level: "strict" } },
+  });
 
   const send = async (span: OtlpSpan) => {
     await app.redactSpan({
@@ -197,7 +202,8 @@ describe("given release_strict_credits on for an organization that accepted Stri
 
       const redacted = await customer.send(spanWith({ spanId: "span-1" }));
 
-      expect(redacted).toBe("<redacted by Presidio>");
+      expect(redacted).toBe("[PERSON] from [LOCATION] asked about her order on Tuesday.");
+      expect(customer.presidio.batches()).toEqual([]);
       expect(customer.model.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([]);
     },
@@ -281,7 +287,7 @@ describe("given release_strict_credits off for an organization that accepted Str
   });
 });
 
-describe("given an organization on the free list with nobody paying", () => {
+describe("given an organization on the free list with no payer", () => {
   /** @scenario "The free list still wins" */
   it("redacts on the model at a price of zero and answers /v1/pii, never asking billing", async () => {
     const customer = await creditsCustomer({ free: true, payer: "none" });
@@ -310,7 +316,8 @@ describe("given a free organization with no credits", () => {
       expect(customer.acceptances).toEqual([
         { organizationId: ORGANIZATION_ID, userId: "admin-1" },
       ]);
-      expect(redacted).toBe("<redacted by Presidio>");
+      expect(redacted).toBe("[PERSON] from [LOCATION] asked about her order on Tuesday.");
+      expect(customer.presidio.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([]);
     });
   });

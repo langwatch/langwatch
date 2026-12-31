@@ -261,7 +261,7 @@ describe("SetupWithAgentButton", () => {
             hint: "Paste it into your coding agent",
             copiedTitle: "Prompt copied",
           }}
-          docs={{ href: "https://docs.langwatch.ai", label: "Read the guide", hint: "Docs" }}
+          docs={{ href: "https://langwatch.ai/docs", label: "Read the guide", hint: "Docs" }}
         />,
       );
 
