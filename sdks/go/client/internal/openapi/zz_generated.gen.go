@@ -187660,7 +187660,7 @@ func NewPostApiMonitorsPreviewRequestWithBody(server string, contentType string,
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/v1/monitors/preview")
+	operationPath := fmt.Sprintf("/api/v1/monitors/preview-traces")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}

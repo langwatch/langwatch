@@ -14,7 +14,7 @@ Feature: Preview, test and backtest an online evaluation over the API
     @integration
     Scenario: A key previews the traces a saved evaluation picks
       Given a saved online evaluation whose query matches two traces
-      When a key sends its id to POST /api/v1/monitors/preview
+      When a key sends its id to POST /api/v1/monitors/preview-traces
       Then the two traces are answered with the variables the evaluator would read
       And no judge runs and no cost is written
 

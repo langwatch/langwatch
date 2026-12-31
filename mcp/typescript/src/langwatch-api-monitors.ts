@@ -292,7 +292,7 @@ export interface MonitorDatasetBacktest extends MonitorTestSpending {
 }
 
 export async function previewMonitor(body: MonitorPreviewBody): Promise<MonitorPreview> {
-  return makeRequest("POST", "/api/v1/monitors/preview", body) as Promise<MonitorPreview>;
+  return makeRequest("POST", "/api/v1/monitors/preview-traces", body) as Promise<MonitorPreview>;
 }
 
 /**

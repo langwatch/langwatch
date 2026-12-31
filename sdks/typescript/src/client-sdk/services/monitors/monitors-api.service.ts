@@ -436,7 +436,7 @@ export class MonitorsApiService {
 
   /** The traces a saved evaluation or a query picks. Runs no judge. */
   async preview(body: PreviewMonitorBody): Promise<MonitorPreview> {
-    return this.request<MonitorPreview>("/api/v1/monitors/preview", {
+    return this.request<MonitorPreview>("/api/v1/monitors/preview-traces", {
       method: "POST",
       body: JSON.stringify(body),
     });

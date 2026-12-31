@@ -122,7 +122,7 @@ describe("previewMonitorCommand()", () => {
   /** @scenario Preview the traces an online evaluation picks */
   it("lists each trace with its variables and names the test to run next", async () => {
     platform({
-      "/api/v1/monitors/preview": {
+      "/api/v1/monitors/preview-traces": {
         window: WINDOW,
         cutToDays: null,
         traces: [trace],
@@ -133,7 +133,9 @@ describe("previewMonitorCommand()", () => {
     const result = await previewMonitorCommand("monitor_1", {});
     const text = printed(result);
 
-    expect(sent).toEqual([{ path: "/api/v1/monitors/preview", body: { monitorId: "monitor_1" } }]);
+    expect(sent).toEqual([
+      { path: "/api/v1/monitors/preview-traces", body: { monitorId: "monitor_1" } },
+    ]);
     expect(text).toContain("trace_1");
     expect(text).toContain("input: Where is my order?");
     expect(text).toContain("More traces match");
@@ -145,7 +147,7 @@ describe("previewMonitorCommand()", () => {
   /** @scenario A preview that lists its most traces says how to see others */
   it("asks for a narrower query once --limit cannot be raised", async () => {
     platform({
-      "/api/v1/monitors/preview": {
+      "/api/v1/monitors/preview-traces": {
         window: WINDOW,
         cutToDays: null,
         traces: Array.from({ length: 50 }, (_, index) => ({ ...trace, traceId: `trace_${index}` })),
@@ -162,7 +164,7 @@ describe("previewMonitorCommand()", () => {
   /** @scenario A preview whose conditions left out every match it checked says so */
   it("does not say that the query matched nothing", async () => {
     platform({
-      "/api/v1/monitors/preview": {
+      "/api/v1/monitors/preview-traces": {
         window: WINDOW,
         cutToDays: null,
         traces: [],
@@ -182,7 +184,7 @@ describe("previewMonitorCommand()", () => {
   /** @scenario Preview a query that is not saved */
   it("sends the query of the flags and carries them to the next command", async () => {
     platform({
-      "/api/v1/monitors/preview": {
+      "/api/v1/monitors/preview-traces": {
         window: WINDOW,
         cutToDays: null,
         traces: [trace],
@@ -208,7 +210,7 @@ describe("previewMonitorCommand()", () => {
   it("asks for a judge in the next command, and prints no control characters", async () => {
     const hostile = { traceId: "trace\u001b[2J", variables: { "in\u001b[2J": "text\u001b[2J" } };
     platform({
-      "/api/v1/monitors/preview": {
+      "/api/v1/monitors/preview-traces": {
         window: WINDOW,
         cutToDays: null,
         traces: [hostile],
@@ -340,7 +342,7 @@ describe("testMonitorCommand()", () => {
     ],
   ])("carries on from no match of %s with %o", async (reference, flags, next) => {
     platform({
-      "/api/v1/monitors/preview": {
+      "/api/v1/monitors/preview-traces": {
         window: WINDOW,
         cutToDays: null,
         traces: [],
@@ -377,7 +379,7 @@ describe("testMonitorCommand()", () => {
   it("says the judge did not read the hidden text", async () => {
     const backtest = { rows: [], agreement: { matched: 0, compared: 0 }, contentHidden: true };
     platform({
-      "/api/v1/monitors/preview": {
+      "/api/v1/monitors/preview-traces": {
         window: WINDOW,
         cutToDays: null,
         traces: [],

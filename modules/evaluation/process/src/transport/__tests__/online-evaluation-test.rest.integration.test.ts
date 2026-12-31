@@ -420,12 +420,12 @@ const DATASET_BODY = {
   limitUsd: 1,
 };
 
-describe("POST /api/v1/monitors/preview", () => {
+describe("POST /api/v1/monitors/preview-traces", () => {
   /** @scenario "A key previews the traces a saved evaluation picks" */
   it("lists the traces with the evaluator's variables, and judges none", async () => {
     const { send, judged, costs } = await mount();
 
-    const { status, body } = await send("/preview", { monitorId: "angry" });
+    const { status, body } = await send("/preview-traces", { monitorId: "angry" });
 
     expect(status).toBe(200);
     expect(body.traces).toEqual([
@@ -440,7 +440,7 @@ describe("POST /api/v1/monitors/preview", () => {
   it("reads a query sent on its own", async () => {
     const { send, statements } = await mount();
 
-    const { status, body } = await send("/preview", { query: OTHER_QUERY, limit: 1 });
+    const { status, body } = await send("/preview-traces", { query: OTHER_QUERY, limit: 1 });
 
     expect(status).toBe(200);
     expect(body.traces).toHaveLength(1);
@@ -450,7 +450,7 @@ describe("POST /api/v1/monitors/preview", () => {
 
   /** @scenario "Without a window the newest matches are read" */
   it.each([
-    ["/preview", {}],
+    ["/preview-traces", {}],
     ["/test", { limitUsd: 1 }],
   ])("reads the newest matches of the last 7 days on %s", async (path, fields) => {
     const { send, newest } = await mount();
@@ -465,7 +465,7 @@ describe("POST /api/v1/monitors/preview", () => {
   it("reads the query sent in place of the saved one", async () => {
     const { send, statements } = await mount();
 
-    await send("/preview", { monitorId: "angry", query: OTHER_QUERY });
+    await send("/preview-traces", { monitorId: "angry", query: OTHER_QUERY });
 
     expect([...new Set(statements)]).toEqual([OTHER_QUERY]);
   });
@@ -474,7 +474,7 @@ describe("POST /api/v1/monitors/preview", () => {
   it("asks for a query when the saved evaluation has none", async () => {
     const { send } = await mount();
 
-    const { status, body } = await send("/preview", { monitorId: "before-queries" });
+    const { status, body } = await send("/preview-traces", { monitorId: "before-queries" });
 
     expect(status).toBe(422);
     expect(JSON.stringify(body)).toContain("online_evaluation_test_query_missing");
@@ -677,7 +677,7 @@ describe("POST /api/v1/monitors/test", () => {
 
   /** @scenario "Conditions sent for a batch refuse the test" */
   it.each([
-    ["/preview", {}],
+    ["/preview-traces", {}],
     ["/test", { limitUsd: 1 }],
   ])("refuses conditions on %s of a batch", async (path, fields) => {
     const { send, judged } = await mount({
@@ -694,7 +694,7 @@ describe("POST /api/v1/monitors/test", () => {
 
   /** @scenario "Saved conditions that cannot be read refuse the test" */
   it.each([
-    ["/preview", {}],
+    ["/preview-traces", {}],
     ["/test", { limitUsd: 1 }],
   ])("refuses %s over conditions of an unreadable form", async (path, fields) => {
     const { send, judged } = await mount({
@@ -850,8 +850,8 @@ describe("what a key may do", () => {
 
   /** @scenario "Each missing permission refuses the request" */
   it.each([
-    ["/preview", "evaluations:manage", { monitorId: "angry" }],
-    ["/preview", "traces:view", { monitorId: "angry" }],
+    ["/preview-traces", "evaluations:manage", { monitorId: "angry" }],
+    ["/preview-traces", "traces:view", { monitorId: "angry" }],
     ["/test", "evaluations:manage", paid],
     ["/test", "traces:view", paid],
     ["/test", "cost:view", paid],
@@ -869,7 +869,7 @@ describe("what a key may do", () => {
   });
 
   /** @scenario "An evaluation of another project is not found by a test" */
-  it.each(["/preview", "/test", "/backtest"])("answers 404 on %s", async (path) => {
+  it.each(["/preview-traces", "/test", "/backtest"])("answers 404 on %s", async (path) => {
     const { send } = await mount();
 
     const { status, body } = await send(path, { monitorId: "elsewhere" });
@@ -879,14 +879,17 @@ describe("what a key may do", () => {
   });
 
   /** @scenario "A test is refused while the editor is off" */
-  it.each(["/preview", "/test", "/backtest"])("refuses %s with the editor off", async (path) => {
-    const { send } = await mount({ editorOn: false });
+  it.each(["/preview-traces", "/test", "/backtest"])(
+    "refuses %s with the editor off",
+    async (path) => {
+      const { send } = await mount({ editorOn: false });
 
-    const { status, body } = await send(path, { monitorId: "angry" });
+      const { status, body } = await send(path, { monitorId: "angry" });
 
-    expect(status).toBe(403);
-    expect(JSON.stringify(body)).toContain("online_evaluation_test_unavailable");
-  });
+      expect(status).toBe(403);
+      expect(JSON.stringify(body)).toContain("online_evaluation_test_unavailable");
+    },
+  );
 
   /** @scenario "A body that names no query or judge says what to send" */
   it.each([
@@ -1111,7 +1114,7 @@ describe("given a key Langy works with", () => {
       judge: async () => ({ status: "processed", passed: true }),
     });
 
-    const previewed = await send("/preview", { monitorId: "angry" });
+    const previewed = await send("/preview-traces", { monitorId: "angry" });
     const tested = await send("/test", {
       query: SAVED_QUERY,
       evaluator: { evaluatorType: "langevals/exact_match" },

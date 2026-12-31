@@ -709,7 +709,7 @@ const VERDICT = {
 describe("platform_preview_monitor", () => {
   /** @scenario Agent previews the traces an online evaluation picks */
   it("lists each trace with its variables and names the test to run next", async () => {
-    answers["POST /api/v1/monitors/preview"] = () => ({
+    answers["POST /api/v1/monitors/preview-traces"] = () => ({
       traces: [{ traceId: "trace_1", variables: { input: "Where is my order?" } }],
       hasMore: true,
       cutToDays: null,
@@ -717,7 +717,7 @@ describe("platform_preview_monitor", () => {
 
     const { text } = await call("platform_preview_monitor", { monitorId: "monitor_1", days: 3 });
 
-    expect(bodyOf("POST /api/v1/monitors/preview")).toEqual({
+    expect(bodyOf("POST /api/v1/monitors/preview-traces")).toEqual({
       monitorId: "monitor_1",
       window: { days: 3 },
     });
@@ -729,7 +729,7 @@ describe("platform_preview_monitor", () => {
 
   /** @scenario Agent previews with conditions no checked match meets */
   it("says how many matches were checked, not that the query matched nothing", async () => {
-    answers["POST /api/v1/monitors/preview"] = () => ({
+    answers["POST /api/v1/monitors/preview-traces"] = () => ({
       traces: [],
       hasMore: true,
       checkedMatches: 200,
@@ -807,7 +807,7 @@ describe("platform_test_monitor", () => {
   it("says the variables hide text, and that the judge did not read it", async () => {
     const hidden = "the variables show no hidden text";
     const trace = { traceId: "trace_1", variables: {} };
-    answers["POST /api/v1/monitors/preview"] = () => ({
+    answers["POST /api/v1/monitors/preview-traces"] = () => ({
       traces: [trace],
       hasMore: false,
       cutToDays: null,
@@ -838,7 +838,7 @@ describe("platform_test_monitor", () => {
 
   /** @scenario "Agent previews a query that matches nothing" */
   it("says nothing was judged, and what to change", async () => {
-    answers["POST /api/v1/monitors/preview"] = () => ({
+    answers["POST /api/v1/monitors/preview-traces"] = () => ({
       traces: [],
       hasMore: false,
       cutToDays: null,
