@@ -35,7 +35,7 @@ import { GatewayScopeResolutionService } from "../gateway-scope-resolution.servi
 const EVALS_USD = 0.27;
 const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
-const PRICING_VERSION = "2026-12-31.prod-5";
+const PRICING_VERSION = "2027-01-01.prod-8";
 
 const AT = Temporal.Instant.from("2026-12-01T00:00:00.000Z");
 

@@ -115,7 +115,7 @@ The **Instant Evals** column takes only decision models: LangWatch Instant (prev
 
 The **Judge** column sets the model that judges scenario runs. Unset, it uses the **Default** model.
 
-Where LangWatch Judge (preview) is turned on for your organization on LangWatch Cloud, it is the first choice in this column and in the **Judge** picker of a scenario, a suite and a run. It is LangWatch's own scenario judge (`langwatch/judge-preview`) and needs no provider key. No other column takes it.
+Where LangWatch Judge (preview) is turned on for your organization on LangWatch Cloud, it is the first choice in this column and in the **Judge** picker of a scenario, a suite and a run. It is LangWatch's own scenario judge (`langwatch/judge-preview`) and needs no provider key. As accurate as Claude Opus 5.6 on long conversations, 37x cheaper: it judged 90.9% of 88 long conversations correctly, against 89.8%. No other column takes it.
 
 LangWatch Judge (preview) is billed with Instant Evals: each turn decision that was paid for is one spend row, and the final verdict is one more. If it cannot reach a verdict, the run ends with an error, never with a made-up verdict. While a run's traces are still arriving, it waits for them once before it judges.
 

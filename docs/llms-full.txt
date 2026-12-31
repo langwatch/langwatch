@@ -8543,7 +8543,7 @@ curl https://gateway.langwatch.ai/v1/models \
       "owned_by": "langwatch",
       "pricing": {
         "is_average": true,
-        "pricing_version": "2026-12-31.prod-5",
+        "pricing_version": "2027-01-01.prod-8",
         "input_per_1m_tokens_usd": 0.27,
         "output_per_1m_tokens_usd": 0
       }
@@ -8580,8 +8580,8 @@ curl https://gateway.langwatch.ai/v1/models \
         "input_per_1m_tokens_usd": 0.35,
         "output_per_1m_tokens_usd": 0,
         "tiers": [
-          { "below_input_tokens": 8000, "input_per_1m_tokens_usd": 0.35, "pricing_version": "2026-12-31.prod-5" },
-          { "input_per_1m_tokens_usd": 0.2, "pricing_version": "2026-12-31.prod-5" }
+          { "below_input_tokens": 8000, "input_per_1m_tokens_usd": 0.35, "pricing_version": "2027-01-01.prod-8" },
+          { "input_per_1m_tokens_usd": 0.2, "pricing_version": "2027-01-01.prod-8" }
         ]
       }
     },
@@ -13327,7 +13327,7 @@ LangWatch models are models LangWatch runs for you, named `langwatch/...`. You n
 | Model                       | What it does                                                               | Call it on                                                                        |
 | --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
-| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
+| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. As accurate as Claude Opus 5.6 on long traces, 31x cheaper: both gave the right answer 96.5% of the time on 85 long traces. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
 | `langwatch/judge-preview`   | Judges a conversation with a large language model, and answers in your JSON schema. | [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
 | `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                                 | [PII detect and redact](/ai-gateway/api/pii)                                      |
 
@@ -76640,7 +76640,7 @@ The **Instant Evals** column takes only decision models: LangWatch Instant (prev
 
 The **Judge** column sets the model that judges scenario runs. Unset, it uses the **Default** model.
 
-Where LangWatch Judge (preview) is turned on for your organization on LangWatch Cloud, it is the first choice in this column and in the **Judge** picker of a scenario, a suite and a run. It is LangWatch's own scenario judge (`langwatch/judge-preview`) and needs no provider key. No other column takes it.
+Where LangWatch Judge (preview) is turned on for your organization on LangWatch Cloud, it is the first choice in this column and in the **Judge** picker of a scenario, a suite and a run. It is LangWatch's own scenario judge (`langwatch/judge-preview`) and needs no provider key. As accurate as Claude Opus 5.6 on long conversations, 37x cheaper: it judged 90.9% of 88 long conversations correctly, against 89.8%. No other column takes it.
 
 LangWatch Judge (preview) is billed with Instant Evals: each turn decision that was paid for is one spend row, and the final verdict is one more. If it cannot reach a verdict, the run ends with an error, never with a made-up verdict. While a run's traces are still arriving, it waits for them once before it judges.
 
