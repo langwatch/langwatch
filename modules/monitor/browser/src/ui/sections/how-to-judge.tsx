@@ -194,7 +194,8 @@ function LlmModelField({
               props={{
                 model: judge.llmModel,
                 options: allModelOptions,
-                onChange: (model: string) => onChange({ ...judge, llmModel: model }),
+                onChange: (model: string) =>
+                  onChange({ ...judge, llmModel: model, isOnProjectModel: false }),
                 size: "sm",
                 showConfigureAction: true,
                 forFeatureLabel: "the LLM judge",

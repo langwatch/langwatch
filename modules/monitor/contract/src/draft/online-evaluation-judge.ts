@@ -33,7 +33,6 @@ import {
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
-import { DEFAULT_LLM_JUDGE_MODEL } from "../index.ts";
 import { isReservedInPython, requiredCodeParametersOf } from "./online-evaluation-code-names.ts";
 import {
   DEFAULT_QUERY_JUDGE,
@@ -203,6 +202,8 @@ export type JudgePromptMode = "prompt" | "messages";
 export type JudgeDraft = Readonly<{
   engine: JudgeEngineKind | null;
   llmModel: string;
+  /** Saved without a model, so it asks the project's default one, which `llmModel` then shows. */
+  isOnProjectModel?: boolean | undefined;
   decisionModel: string;
   resultType: EvaluatorJudgeResultType;
   prompt: string;
@@ -754,7 +755,7 @@ export function judgeIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
     ...promptIssuesOf(judge, variables),
     ...resultIssuesOf(judge),
     ...(judge.engine === "decision" ? decisionIssuesOf(judge) : []),
-    ...(judge.engine === "llm_judge" && !judge.llmModel
+    ...(judge.engine === "llm_judge" && !judge.llmModel && !judge.isOnProjectModel
       ? [{ field: "model" as const, message: "Pick a model for the LLM judge." }]
       : []),
   ];
@@ -811,7 +812,7 @@ function parseJudgeSettings(
   settings: Record<string, unknown>,
   resultType: EvaluatorJudgeResultType,
 ): JudgeSettings | undefined {
-  const model = settings.model ?? DEFAULT_LLM_JUDGE_MODEL;
+  const model = settings.model ?? "";
   const prompt = settings.prompt ?? DEFAULT_PROMPTS[resultType];
   const categories = parseCategories(settings.categories);
   // A score judge saved without a range runs on 0 to 1; any other judge has no range yet.
@@ -862,6 +863,13 @@ function parseSpecialisedReading({
   return { kind: "editable", judge: { ...DEFAULT_JUDGE, engine: check, exact: checks }, base };
 }
 
+/** The engine and model of a saved judge; one saved without a model asks the project's default. */
+function judgeModelOf({ model, isDecision }: { model: string; isDecision: boolean }) {
+  if (isDecision) return { engine: "decision", llmModel: "", decisionModel: model } as const;
+  const isOnProjectModel = model === "" ? { isOnProjectModel: true } : {};
+  return { engine: "llm_judge", llmModel: model, decisionModel: "", ...isOnProjectModel } as const;
+}
+
 /** A saved evaluator read into the form, or a reason it is shown read-only. */
 export function judgeOfEvaluator(evaluator: {
   id: string;
@@ -904,9 +912,7 @@ export function judgeOfEvaluator(evaluator: {
     kind: "editable",
     judge: {
       ...DEFAULT_JUDGE,
-      engine: isDecision ? "decision" : "llm_judge",
-      llmModel: isDecision ? "" : model,
-      decisionModel: isDecision ? model : "",
+      ...judgeModelOf({ model, isDecision }),
       resultType,
       prompt,
       ...messagesModeOf({ isDecision, settings: config.settings }),
@@ -1165,6 +1171,18 @@ export function judgeWriteOf({
   };
 }
 
+/** The model a judge is saved with; none while it goes on asking the project's default one. */
+function judgeModelWriteOf({
+  judge,
+  kind,
+}: {
+  judge: JudgeDraft;
+  kind: "decision" | "llm_judge";
+}): { model?: string } {
+  if (kind === "decision") return { model: judge.decisionModel };
+  return judge.isOnProjectModel ? {} : { model: judge.llmModel };
+}
+
 /** A judge's settings, keeping the saved ones this editor does not show. */
 function judgeSettingsWriteOf({
   judge,
@@ -1182,7 +1200,7 @@ function judgeSettingsWriteOf({
   );
   return {
     ...kept,
-    model: kind === "decision" ? judge.decisionModel : judge.llmModel,
+    ...judgeModelWriteOf({ judge, kind }),
     prompt: judgePromptText(judge),
     ...(isMessagesJudge(judge) ? { messages: judge.messages } : {}),
     ...(judge.resultType === "category" ? { categories: judge.categories } : {}),

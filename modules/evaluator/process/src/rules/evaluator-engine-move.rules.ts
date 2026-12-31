@@ -37,7 +37,12 @@ export type EngineMovePlan =
   | (EngineMoveAction & Readonly<{ evaluatorType: string }>)
   /** Becomes the judge its id and settings mean (ADR-286). */
   | (Extract<RetiredEvaluatorReading, { kind: "retired" }> &
-      Readonly<{ evaluatorType: string; savedModel?: string | undefined }>)
+      Readonly<{
+        evaluatorType: string;
+        savedModel?: string | undefined;
+        /** Its online evaluations are saved with different models. */
+        hasOtherModels: boolean;
+      }>)
   /** Nothing to move (native, code, workflow, query, unknown). */
   | Readonly<{ kind: "not_candidate" }>;
 
@@ -110,7 +115,7 @@ function retiredPlanOf({
   if (!reading) return { kind: "not_candidate" };
   return other
     ? { ...left("monitor_settings_differ"), evaluatorType }
-    : { ...reading, evaluatorType, savedModel };
+    : { ...reading, evaluatorType, savedModel, hasOtherModels: models.size > 1 };
 }
 
 function recordOf(value: unknown): Record<string, unknown> {

@@ -39250,9 +39250,9 @@ The RAGAS checks that ask a model run on the LangWatch judge, with the model you
 
 `ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use an LLM judge with your own question, or `ragas/factual_correctness` for a score.
 
-A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
+A call that still names one of the two runs the same question on the model described under [Checking the language of a reply](#checking-the-language-of-a-reply). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
 
-Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up.
+Both were free and now cost money, because each run asks a model. A run costs what one question costs on that model. In a project with no model that can answer, the result is an error that says what to set up.
 
 With the online evaluations editor on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
 
@@ -39260,9 +39260,9 @@ With the online evaluations editor on, a guardrail that names one of them return
 
 Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. In a self-hosted project with no decision model, and no saved or default model it can call, a check is moved later, once there is one. After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. In a project with no decision model, and no saved or default model it can call, a check is moved later, once there is one. After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
 
-- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model. A project on LangWatch Cloud without the new online evaluations editor does not use LangWatch Instant here.
+- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). On a self-hosted install without one, the project's first own decision model. These older checks never use LangWatch Instant on LangWatch Cloud. A check you create from the template asks the model you pick.
 - **Model when none of these answers:** the first one the project can call of the model saved in the check or sent as `model` in its settings, the project's default evaluator model, and the cheapest suitable model of a provider the project switched on with its own key. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
 - **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
 - **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.

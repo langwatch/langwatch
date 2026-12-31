@@ -268,6 +268,29 @@ describe("given a saved evaluator", () => {
     expect(judgeIssuesOf({ judge: reading.judge, variables: ["input"] })).toEqual([]);
   });
 
+  /** @scenario "A judge saved without a model stays on the project's default model" */
+  it("writes no model for a judge saved without one until a model is picked", () => {
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Is {{output}} ok?" } },
+    });
+    if (reading.kind !== "editable") throw new Error("expected an editable judge");
+    // The page fills in the project's default model, so the member sees what answers.
+    const shown = { ...reading.judge, llmModel: "openai/gpt-6-luna" };
+    const settingsOf = (judge: JudgeDraft) =>
+      judgeWriteOf({ judge, variables: VARIABLES, base: reading.base }).settings;
+
+    expect(reading.judge.llmModel).toBe("");
+    expect(judgeIssuesOf({ judge: reading.judge, variables: VARIABLES })).toEqual([]);
+    expect(settingsOf({ ...shown, prompt: "Is {{output}} kind?" })).toEqual({
+      prompt: "Is {{output}} kind?",
+    });
+    expect(settingsOf({ ...shown, isOnProjectModel: false })).toMatchObject({
+      model: "openai/gpt-6-luna",
+    });
+  });
+
   it("keeps the settings the form does not show when written back", () => {
     const reading = judgeOfEvaluator({
       id: "evaluator_1",

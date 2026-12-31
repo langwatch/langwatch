@@ -5,6 +5,7 @@
  */
 import {
   LANGUAGE_DETECTION,
+  retiredEvaluatorTypes,
   RIGHT_LANGUAGE_PROMPT,
   templateEvaluatorWriteOf,
 } from "@langwatch/evaluator-contract";
@@ -27,6 +28,16 @@ const OWN_COLUMN = {
   kind: "own_unavailable",
   model: "openai/decisions:gpt-6-luna",
   reason: "key_missing",
+} as const;
+/** The same model with its key: the only kind that answers a moved check on the hosted product. */
+const READY_COLUMN = {
+  kind: "own",
+  model: "openai/decisions:gpt-6-luna",
+  wire: "openai_decisions",
+  providerModel: "gpt-6-luna",
+  endpoint: "https://api.openai.com/v1/decisions",
+  authHeader: "bearer",
+  apiKey: "sk-test",
 } as const;
 
 describe("EvaluatorEngineMoveService", () => {
@@ -105,14 +116,14 @@ describe("EvaluatorEngineMoveService", () => {
 
     /** @scenario "A language detection evaluator becomes the right language question" */
     it("is saved as a new evaluator of the right language template is", async () => {
-      const { repository, service, create } = setup({ isSaas: true });
+      const { repository, service, create } = setup({ isSaas: true, column: READY_COLUMN });
       await create({ id: "plain", config: language({ min_words: 7, threshold: 0.25 }) });
 
       const report = await service.moveToEngines({ projectId, dryRun: false });
 
       const { config, failOn } = templateEvaluatorWriteOf({
         template: rightLanguageTemplate,
-        models: { decision: LANGWATCH_WRITTEN_MODEL_ID, llmJudge: "openai/gpt-6-luna" },
+        models: { decision: READY_COLUMN.model, llmJudge: "openai/gpt-6-luna" },
       });
       const [latest] = await repository.findVersions({ projectId, evaluatorId: "plain" });
       expect(latest).toMatchObject({
@@ -148,13 +159,12 @@ describe("EvaluatorEngineMoveService", () => {
 
     /** @scenario "A moved language check names a model the install can run" */
     it.each([
-      { isSaas: true, decisionModels: [OWN_MODEL], model: LANGWATCH_WRITTEN_MODEL_ID },
       {
         isSaas: false,
         decisionModels: [LANGWATCH_WRITTEN_MODEL_ID, OWN_MODEL],
         model: OWN_MODEL,
       },
-      { isSaas: true, column: OWN_COLUMN, model: OWN_COLUMN.model },
+      { isSaas: true, column: READY_COLUMN, model: READY_COLUMN.model },
       { isSaas: false, decisionModels: [OWN_MODEL], column: OWN_COLUMN, model: OWN_COLUMN.model },
     ])("names $model with $decisionModels, hosted: $isSaas", async ({ model, ...install }) => {
       const { repository, service, create } = setup(install);
@@ -299,6 +309,65 @@ describe("EvaluatorEngineMoveService", () => {
       expect(row?.config).toMatchObject({ settings: { model } });
     });
 
+    describe("given a Cloud project without a ready decision model", () => {
+      const SAVED = "anthropic/claude-opus-4-5";
+      const cloud = { isSaas: true, callable: [SAVED], azureSafety: true };
+      const judged = retiredEvaluatorTypes().filter((type) => type !== "openai/moderation");
+
+      /** @scenario "On the hosted product a moved check keeps the model that answers it" */
+      it.each(judged)("saves %s with its own model, or with none", async (evaluatorType) => {
+        vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00Z"), toFake: ["Date"] });
+        onTestFinished(() => void vi.useRealTimers());
+        const { repository, service, create } = setup(cloud);
+        await create({ id: "own", config: { evaluatorType, settings: { model: SAVED } } });
+        await create({ id: "project", config: { evaluatorType, settings: { min_words: 7 } } });
+
+        await service.moveToEngines({ projectId, dryRun: false });
+        const second = await service.moveToEngines({ projectId, dryRun: false });
+
+        const own = await repository.findById({ id: "own", projectId });
+        const project = await repository.findById({ id: "project", projectId });
+        expect(own?.config).toMatchObject({ settings: { model: SAVED } });
+        expect(project?.config).toMatchObject({ settings: { prompt: expect.any(String) } });
+        expect(project?.config).not.toHaveProperty("settings.model");
+        expect([own?.engine?.kind, project?.engine?.kind]).toEqual(["llm_judge", "llm_judge"]);
+        expect(second.items.map(({ outcome }) => outcome)).toEqual([
+          "already_moved",
+          "already_moved",
+        ]);
+      });
+
+      /** @scenario "On the hosted product a moved check keeps the model that answers it" */
+      it("leaves two saved models, and a check no model answers, as they are", async () => {
+        const topic = { evaluatorType: "langevals/off_topic" };
+        const two = setup(cloud);
+        await two.create({ id: "topic", config: topic });
+        const none = setup({ ...cloud, projectModel: null });
+        await none.create({ id: "topic", config: { ...topic, settings: { model: "groq/llama" } } });
+
+        const differing = await two.service.moveToEngines({
+          projectId,
+          dryRun: false,
+          monitorParameters: { topic: [{ model: SAVED }, { model: PROJECT_MODEL }] },
+        });
+        const unanswered = await none.service.moveToEngines({ projectId, dryRun: false });
+
+        expect(differing.items).toMatchObject([{ reason: "monitor_settings_differ" }]);
+        expect(unanswered.items).toMatchObject([{ reason: "judge_model_unavailable" }]);
+      });
+
+      /** @scenario "A moved language check names a model the install can run" */
+      it("asks a chat model while its own decision model is not ready", async () => {
+        const { repository, service, create } = setup({ ...cloud, column: OWN_COLUMN });
+        await create({ id: "plain", config: language({ min_words: 7 }) });
+
+        await service.moveToEngines({ projectId, dryRun: false });
+
+        const row = await repository.findById({ id: "plain", projectId });
+        expect(row?.engine).toMatchObject({ kind: "llm_judge" });
+      });
+    });
+
     /** @scenario "A language check waits while the project's normal model cannot run" */
     it("is left while the normal model's provider is off", async () => {
       const { repository, service, create, install } = setup({ projectModelRuns: false });
@@ -416,7 +485,7 @@ describe("EvaluatorEngineMoveService", () => {
 
     /** @scenario "The checks of a retired service become a question on a decision model" */
     it("asks what its settings said, with the labels a category question needs", async () => {
-      const { repository, service, create } = setup({ isSaas: true });
+      const { repository, service, create } = setup({ isSaas: true, column: READY_COLUMN });
       const settings = { allowed_topics: TOPICS };
       await create({ id: "topic", config: { evaluatorType: "langevals/off_topic", settings } });
       await create({

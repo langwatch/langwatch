@@ -14,12 +14,38 @@ import { EvaluationMovedJudgeService } from "../evaluation-moved-judge.service.t
 const PROMPT = "Compare {{output}} with {{expected_output}}.";
 const ONLY_OUTPUT = { output: "It ships today.", expected_output: "" };
 
-function movedFrom(types: string[], { isEditorOn = true }: { isEditorOn?: boolean } = {}) {
+function movedFrom(
+  types: string[],
+  {
+    isEditorOn = true,
+    findModelToCall = async () => null,
+  }: { isEditorOn?: boolean; findModelToCall?: () => Promise<string | null> } = {},
+) {
   const findRetiredTypes = vi.fn(async () => types);
   const service = EvaluationMovedJudgeService.create({
     evaluators: { findRetiredTypes },
     editorFlag: { isOn: async () => isEditorOn },
+    projectModels: { findModelToCall },
   });
+  /** The settings a run reaches its judge with, and what it answers. */
+  const settingsAskedOf = async (run: Partial<RunEvaluationParams> = {}) => {
+    const asked: unknown[] = [];
+    const result = await service.answer({
+      run: {
+        projectId: "project-1",
+        evaluatorId: "evaluator-1",
+        evaluatorType: "langevals/llm_boolean",
+        settings: { prompt: PROMPT },
+        data: { type: "default", data: { output: "Yes.", expected_output: "Yes." } },
+        ...run,
+      },
+      runEvaluation: async ({ settings }) => {
+        asked.push(settings);
+        return { status: "processed", score: 1 };
+      },
+    });
+    return { asked, result };
+  };
   const skipsOf = (run: Partial<RunEvaluationParams> & { prompt?: string } = {}) => {
     const { prompt = PROMPT, ...rest } = run;
     return service.findSkips({
@@ -32,10 +58,42 @@ function movedFrom(types: string[], { isEditorOn = true }: { isEditorOn?: boolea
       ...rest,
     });
   };
-  return { skipsOf, findRetiredTypes };
+  return { skipsOf, settingsAskedOf, findRetiredTypes };
 }
 
 describe("EvaluationMovedJudgeService", () => {
+  /** @scenario "A moved check goes on asking the project's default model" */
+  it("asks a called check the project's model as it is now, unless it was saved with one", async () => {
+    let projectModel: string | null = "openai/gpt-6-luna";
+    const moved = movedFrom([LANGUAGE_DETECTION], { findModelToCall: async () => projectModel });
+    const saved = { settings: { prompt: PROMPT, model: "anthropic/claude-sonnet-5-5" } };
+
+    const before = await moved.settingsAskedOf();
+    projectModel = "anthropic/claude-haiku-5-5";
+    const after = await moved.settingsAskedOf({ guardrailDirection: "request" });
+    const pinned = await moved.settingsAskedOf(saved);
+    projectModel = null;
+    const none = await moved.settingsAskedOf();
+
+    expect(before.asked).toEqual([{ prompt: PROMPT, model: "openai/gpt-6-luna" }]);
+    expect(after.asked).toEqual([{ prompt: PROMPT, model: "anthropic/claude-haiku-5-5" }]);
+    expect(pinned.asked).toEqual([saved.settings]);
+    expect(none.asked).toEqual([]);
+    expect(none.result).toMatchObject({ status: "error", error_type: "model_not_configured" });
+  });
+
+  /** @scenario "A judge a member saved without a model is called as before" */
+  it("leaves a judge no upgrade wrote, and an online run, as they are", async () => {
+    const findModelToCall = async () => "openai/gpt-6-luna";
+    const monitor = { id: "monitor-1", isGuardrail: false, engine: null };
+    const written = movedFrom([], { findModelToCall });
+    const online = movedFrom([LANGUAGE_DETECTION], { findModelToCall });
+
+    expect((await written.settingsAskedOf()).asked).toEqual([{ prompt: PROMPT }]);
+    expect((await online.settingsAskedOf({ monitor })).asked).toEqual([{ prompt: PROMPT }]);
+    expect(online.findRetiredTypes).not.toHaveBeenCalled();
+  });
+
   /** @scenario "Every run of a saved moved check keeps its required fields" */
   it("refuses a run without a field the check required, at the version that runs", async () => {
     const { skipsOf, findRetiredTypes } = movedFrom(["langevals/llm_answer_match"]);

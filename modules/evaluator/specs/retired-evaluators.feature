@@ -248,7 +248,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And a call with an empty conversation is skipped
 
   # Which model answers where the project has no decision model, on Cloud and self-hosted alike.
-  # On Cloud this holds until the new editor is on; from then LangWatch Instant answers.
+  # The new editor changes none of it: a customer's text goes only to a model they chose.
   @unit
   Scenario: A self-hosted check runs on its saved model
     Given a self-hosted install whose project has no decision model of its own
@@ -322,12 +322,27 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Then its judge is answered by langevals on the project's Azure deployment
 
   @unit
-  Scenario: With the new editor on LangWatch Instant still answers first
-    Given a Cloud project with the new online evaluation editor on
-    When an older check saved with a model the project can call is evaluated
-    Then LangWatch Instant is asked, and the saved model is not
+  Scenario: With the new editor on an older check keeps the model that answered it
+    Given a Cloud project with the new online evaluation editor on and no ready decision model of its own
+    When an older check of any retired id is evaluated
+    Then the model it was saved with is asked, or the project's normal model when it names none
+    And LangWatch Instant is not asked, also when the project has no model at all
 
-  # On Cloud an older check runs on the project's own models until the new editor is on.
+  @unit
+  Scenario: A moved check goes on asking the project's default model
+    Given a Cloud project whose older check ran on the project's default evaluator model
+    And the upgrade moved it to a judge saved without a model
+    When the project's default model changes
+    Then the moved check runs on the new one, online and when it is called or guards
+    And with no default model the call answers an error that says the project has no model
+    But one moved with a saved model stays on that model
+
+  @unit
+  Scenario: A judge a member saved without a model is called as before
+    Given a saved judge no upgrade wrote, without a model
+    When it is called outside an online evaluation
+    Then its settings reach the judge as they are
+
   @unit
   Scenario: With the new editor off an older check runs on its saved model
     Given a Cloud project with the new online evaluation editor off, or whose flag cannot be read
@@ -384,9 +399,9 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And the guardrail does not pass the Dutch reply and passes a French one
 
   @unit
-  Scenario: A used-up allowance is an error, not a free answer
-    Given a Cloud project with the new online evaluation editor on
-    And its organization's LangWatch Instant allowance is used
+  Scenario: A decision model that refuses is an error, not another model's answer
+    Given a Cloud project whose Instant Evals run on its own decision model
+    And that model refuses the call
     When a call by the old id is evaluated
     Then the result is an error that says so and no other model is asked
 
@@ -431,10 +446,10 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: The BLEU and ROUGE scores ask whether the two texts say the same
-    Given a Cloud project with the new online evaluation editor on
+    Given a Cloud project whose Instant Evals run on its own decision model
     And a call that names "ragas/bleu_score" or "ragas/rouge_score"
     When it is evaluated
-    Then LangWatch Instant is asked whether the output says the same as the expected output
+    Then that model is asked whether the output says the same as the expected output
     And one that does answers passed with a score of 1, and one that does not a score of 0
 
   @unit

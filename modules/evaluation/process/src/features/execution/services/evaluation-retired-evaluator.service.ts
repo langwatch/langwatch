@@ -39,25 +39,22 @@ import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.s
 import type { EvaluationProjectChatModelsService } from "./evaluation-project-chat-models.service.ts";
 
 /** The feature whose model is the project's normal evaluator model. */
-const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
+export const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
 
 export type EvaluationRetiredEvaluatorDeps = Readonly<{
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The project's normal evaluator model. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
-  /**
-   * Whether the project has the new editor, and which models it can call. A process without it
-   * runs no LLM judge: it reads the editor as off and names the project's normal model.
-   */
+  /** Which models the project can call. A process without it runs no LLM judge. */
   llmJudge?:
-    | (Pick<EvaluationLlmJudgeService, "isOn" | "isLangevalsAzure"> &
+    | (Pick<EvaluationLlmJudgeService, "isLangevalsAzure"> &
         Readonly<{ chatModelsOf(input: { projectId: string }): ProjectChatModels }>)
     | undefined;
   /** Which keys a check that called Azure Content Safety or OpenAI's moderation API has. */
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   /**
-   * The hosted product, where LangWatch Instant answers with the new editor on and no decision
-   * model of the project's own, and where moderation never had a key.
+   * The hosted product, where only a ready decision model of the project's own comes before its
+   * chat models, and where moderation never had a key.
    */
   isSaas: boolean;
 }>;
@@ -85,7 +82,7 @@ type SavedCheck = Readonly<{
 }>;
 
 const NO_EXPECTED_OUTPUT = "Skipped: there is no expected output to compare the output with.";
-const NO_MODEL_TO_ASK: SingleEvaluationResult = {
+export const NO_MODEL_TO_ASK: SingleEvaluationResult = {
   status: "error",
   error_type: "model_not_configured",
   details:
@@ -253,20 +250,10 @@ export class EvaluationRetiredEvaluatorService {
     return [];
   }
 
-  /** On the hosted product, a check runs on the project's own models until its editor is on. */
-  async #runsOnProjectModels(projectId: string): Promise<boolean> {
-    const { isSaas, llmJudge } = this.deps;
-    return isSaas && !(await llmJudge?.isOn({ projectId }));
-  }
-
-  /** The decision model that judges, LangWatch Instant only once the editor is on, or none. */
+  /** The decision model that judges, or none; on the hosted product never LangWatch Instant. */
   async #decisionChoiceOf(projectId: string): Promise<DefaultJudgeModel> {
     const { isSaas, decisionModels } = this.deps;
     const column = await decisionModels.resolveDecisionModel({ projectId });
-    if (await this.#runsOnProjectModels(projectId)) {
-      const isOwn = column.kind === "own";
-      return isOwn ? { kind: "decision", model: column.model } : { kind: "project_model" };
-    }
     const available = isSaas
       ? []
       : await decisionModels.listDecisionModelsForProject({ projectId });

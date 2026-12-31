@@ -1,6 +1,6 @@
 /**
  * A saved judge the upgrade wrote for a retired evaluator: a run without a field that evaluator
- * required is refused as it was, before any model is asked.
+ * required is refused as it was, and one saved without a model asks the project's own.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 import { EvaluatorMissingFieldError } from "@langwatch/evaluation-contract";
@@ -19,9 +19,15 @@ import {
   unreadJudgeNamesOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
+import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
+import {
+  NO_MODEL_TO_ASK,
+  PROJECT_JUDGE_FEATURE_KEY,
+} from "./evaluation-retired-evaluator.service.ts";
 
 export type EvaluationMovedJudgeDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "findRetiredTypes">;
+  projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
   editorFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
 }>;
 
@@ -41,7 +47,30 @@ export class EvaluationMovedJudgeService {
     runEvaluation: (run: RunEvaluationParams) => Promise<SingleEvaluationResult>;
   }): Promise<SingleEvaluationResult> {
     const [skipped] = await this.findSkips(run);
-    return skipped ?? runEvaluation(run);
+    if (skipped) return skipped;
+    if (!(await this.#asksProjectModel(run))) return runEvaluation(run);
+    const { projectId, settings } = run;
+    const featureKey = PROJECT_JUDGE_FEATURE_KEY;
+    const model = await this.deps.projectModels.findModelToCall({ projectId, featureKey });
+    return model ? runEvaluation({ ...run, settings: { ...settings, model } }) : NO_MODEL_TO_ASK;
+  }
+
+  /**
+   * Whether a call or a guardrail runs a moved check saved without a model, as the upgrade saves
+   * one that ran on the project's. An online run asks the project's model by itself.
+   */
+  async #asksProjectModel({
+    projectId,
+    evaluatorId,
+    evaluatorVersion: version,
+    evaluatorType,
+    settings,
+    monitor,
+  }: RunEvaluationParams): Promise<boolean> {
+    if (monitor || settings?.model || !evaluatorId) return false;
+    if (!isLlmJudgeEvaluator(evaluatorType)) return false;
+    const types = await this.deps.evaluators.findRetiredTypes({ projectId, evaluatorId, version });
+    return types.length > 0;
   }
 
   /** The skipped result of a run its judge has nothing to read for; none for one to be judged. */
