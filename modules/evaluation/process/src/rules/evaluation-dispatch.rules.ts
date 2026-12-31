@@ -3,7 +3,13 @@ import {
   getEvaluatorDataForParams,
   type EvaluationDispatchData,
 } from "@langwatch/evaluation-contract";
-import { AVAILABLE_EVALUATORS, getEvaluatorDefaultSettings } from "@langwatch/evaluator-contract";
+import {
+  AVAILABLE_EVALUATORS,
+  getEvaluatorDefaultSettings,
+  isLlmJudgeEvaluator,
+} from "@langwatch/evaluator-contract";
+
+import { judgedValuesOf } from "./evaluation-empty-field.rules.ts";
 
 /** What the evaluator dispatch is handed, in the engine's own terms. */
 export type DataForEvaluation =
@@ -59,6 +65,18 @@ export function evaluatorDataOfVariables({
       ...transcript,
     },
   };
+}
+
+/**
+ * What Test it and a backtest judge a statement's variables as. Both run only with the new editor
+ * on, so a judge reads the word `null` as the live run reads it there.
+ */
+export function draftDataOfVariables(
+  input: Parameters<typeof evaluatorDataOfVariables>[0],
+): DataForEvaluation {
+  const built = evaluatorDataOfVariables(input);
+  if (built.type !== "default" || !isLlmJudgeEvaluator(input.evaluatorType)) return built;
+  return { ...built, ...judgedValuesOf({ data: built.data }) };
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

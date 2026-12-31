@@ -141,13 +141,14 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given a project with the new editor on and a moved query resolution on an ordinary model
     When a guardrail call sends a conversation with a turn
     Then its judge is asked, and the call is not answered as an empty conversation
-    And a call without a conversation is still skipped
+    And a call without a conversation, or with one that has no turn, is still skipped
 
   @unit
   Scenario: A moved check judges an output that is the word null
     Given a project with the new editor on and an online evaluation of a moved answer match
-    When a trace's output or expected output is the word null
+    When a trace's output is the word null
     Then its judge is asked
+    And an expected output read from metadata as null is still no value, so the trace is skipped
 
   @unit
   Scenario: A moved check online with the new editor off is judged as before

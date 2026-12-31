@@ -19,6 +19,7 @@ import {
   movedJudgeReadingOf,
   unreadJudgeNamesOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
+import { NO_EARLIER_MESSAGES } from "../../../rules/guardrail-call.rules.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 
 export type EvaluationMovedJudgeDeps = Readonly<{
@@ -26,12 +27,19 @@ export type EvaluationMovedJudgeDeps = Readonly<{
   editorFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
 }>;
 
-/** What the run's judge reads: a conversation sent to a guardrail is beside its fields. */
+/**
+ * What the run's judge reads: a conversation sent to a guardrail is beside its fields. The text
+ * that stands for an empty one is no conversation, so a check that needs one is skipped.
+ */
 function readsOf({ settings, data: input, traceMedia, ...run }: RunEvaluationParams) {
   const isBeside = isGuardrailRun(run) && input.type === "default";
+  const data: Record<string, unknown> = isBeside
+    ? { ...input.placeholders, ...sentFieldsOf(input.data) }
+    : input.data;
   return {
     prompt: judgeTextOf(settings),
-    data: isBeside ? { ...input.placeholders, ...sentFieldsOf(input.data) } : input.data,
+    data:
+      isBeside && data.conversation === NO_EARLIER_MESSAGES ? { ...data, conversation: "" } : data,
     traceMedia,
     isNullText: input.type === "default" ? input.isNullText : undefined,
   };

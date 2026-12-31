@@ -6,10 +6,17 @@ import {
   retiredEvaluatorDefinitions,
   retiredEvaluatorTypes,
 } from "@langwatch/evaluator-contract";
+import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { guardrailDataOf } from "../../../../rules/guardrail-call.rules.ts";
-import type { RunEvaluationParams } from "../evaluation-execution.service.ts";
+import { EvaluationDataService } from "../../../../services/evaluation-data.service.ts";
+import type {
+  EvaluationExecutionDeps,
+  RunEvaluationParams,
+} from "../evaluation-execution.service.ts";
 import { EvaluationMovedJudgeService } from "../evaluation-moved-judge.service.ts";
 
 const PROMPT = "Compare {{output}} with {{expected_output}}.";
@@ -34,6 +41,33 @@ function movedFrom(types: string[], { isEditorOn = true }: { isEditorOn?: boolea
     });
   };
   return { skipsOf, findRetiredTypes };
+}
+
+/** What an online evaluation with the editor on reads from a trace for the moved answer match. */
+function tracedData({ output, metadata }: { output: string; metadata: Trace["metadata"] }) {
+  const trace: Trace = {
+    trace_id: "trace-1",
+    project_id: "project-1",
+    metadata,
+    timestamps: { started_at: 1_000, inserted_at: 1_000, updated_at: 1_000 },
+    output: { value: output },
+    spans: [],
+  };
+  const mapping = {
+    output: { source: "output" },
+    expected_output: { source: "metadata", key: "expected_output" },
+  };
+  return EvaluationDataService.create(
+    createApiFixture<EvaluationExecutionDeps>({ editorFlag: { isOn: async () => true } }),
+  ).buildDataForEvaluation({
+    evaluatorType: "langevals/llm_boolean",
+    trace,
+    mappings: { mapping, expansions: [] } as never,
+    isThreadLevel: false,
+    projectId: "project-1",
+    renderBudgetTokens: 8_000,
+    prompt: PROMPT,
+  });
 }
 
 describe("EvaluationMovedJudgeService", () => {
@@ -132,24 +166,35 @@ describe("EvaluationMovedJudgeService", () => {
   ] as const)("judges the conversation a guardrail of %s was sent", async (_, guardrail) => {
     const prompt = "Were the questions in {{conversation}} answered?";
     const { skipsOf } = movedFrom(["langevals/query_resolution"]);
-    const sentWith = (sent: Record<string, unknown>) =>
-      guardrailDataOf({ checkType: "langevals/llm_boolean", sent, settings: { prompt } });
     const conversation = [{ input: "Can I return it?", output: "Yes." }];
+    const skipsWith = (sent: Record<string, unknown>, model: string) => {
+      const settings = { prompt, model };
+      const data = guardrailDataOf({ checkType: "langevals/llm_boolean", sent, settings });
+      return skipsOf({ ...guardrail, prompt, data });
+    };
 
-    expect(await skipsOf({ ...guardrail, prompt, data: sentWith({ conversation }) })).toEqual([]);
-    expect(await skipsOf({ ...guardrail, prompt, data: sentWith({ input: "Hi" }) })).toEqual([
-      { status: "skipped", details: "Skipped: the conversation is empty." },
-    ]);
+    for (const model of ["openai/gpt-6-luna", INSTANT_EVAL_JUDGE_MODEL_ID]) {
+      expect(await skipsWith({ input: "Hi", conversation }, model)).toEqual([]);
+      for (const sent of [{ input: "Hi" }, { input: "Hi", conversation: [] }]) {
+        expect(await skipsWith(sent, model)).toEqual([
+          { status: "skipped", details: "Skipped: the conversation is empty." },
+        ]);
+      }
+    }
   });
 
   /** @scenario "A moved check judges an output that is the word null" */
   it("judges the word null on a trace, and refuses the text of a null elsewhere", async () => {
     const { skipsOf } = movedFrom(["langevals/llm_answer_match"]);
     const trace = { trace_id: "trace-1" } as RunEvaluationParams["trace"] & object;
-    const data = { type: "default" as const, data: { output: "null", expected_output: "null" } };
+    const refused = { code: "evaluator_missing_field" };
+    const said = await tracedData({ output: "null", metadata: { expected_output: "Yes." } });
+    const written = await tracedData({ output: "Yes.", metadata: { expected_output: "null" } });
+    const sent = { type: "default" as const, data: { output: "null", expected_output: "null" } };
 
-    expect(await skipsOf({ trace, data: { ...data, isNullText: true } })).toEqual([]);
-    await expect(skipsOf({ data })).rejects.toMatchObject({ code: "evaluator_missing_field" });
+    expect(await skipsOf({ trace, data: said })).toEqual([]);
+    await expect(skipsOf({ trace, data: written })).rejects.toMatchObject(refused);
+    await expect(skipsOf({ data: sent })).rejects.toMatchObject(refused);
   });
 
   /** @scenario "The check an evaluator was moved from is read from its versions" */
