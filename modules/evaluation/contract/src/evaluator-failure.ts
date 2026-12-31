@@ -153,8 +153,9 @@ const CAUSE_RULES: readonly CauseRule[] = [
   {
     cause: "evaluator_missing_field",
     kind: "evaluator_error",
-    pattern: " is required for .* evaluator|this trace has no |no content to evaluate",
-    hint: "A field the evaluator reads is empty or not mapped on this trace. Map it in the online evaluation, or leave it out of the evaluator.",
+    pattern:
+      " is required for .* evaluator|this trace has no |no content to evaluate|is empty or not mapped",
+    hint: "A field the evaluator reads is empty or not mapped. Map it, or leave it out of the evaluator.",
   },
   {
     cause: "evaluator_output_format",
@@ -275,6 +276,22 @@ function escapedForPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Our own refusal of a run without a field; one of an online evaluation ends by saying so. */
+const REQUIRED_FIELD =
+  /^(\w{1,64}) is required for .+ evaluator(, map it in the online evaluation)?$/;
+/** The sentence that names the field, as `missingFieldHintOf` writes it. */
+const NAMED_FIELD_HINT =
+  /^The evaluator needs "\w+", which is empty or not mapped\. Map it(?: in the online evaluation)?, or leave it out of the evaluator\.$/;
+
+/** The hint with the field named, where the message names one: once written, it stays as it is. */
+function missingFieldHintOf({ message, hint }: { message: string; hint: string }): string {
+  if (NAMED_FIELD_HINT.test(message)) return message;
+  const [, field, isOnline] = REQUIRED_FIELD.exec(message) ?? [];
+  if (!field) return hint;
+  const where = isOnline ? " in the online evaluation" : "";
+  return `The evaluator needs "${field}", which is empty or not mapped. Map it${where}, or leave it out of the evaluator.`;
+}
+
 /** Each rule matches its own hint first, so a stored hint reads back as its cause. */
 const COMPILED_RULES = CAUSE_RULES.map((rule) => ({
   ...rule,
@@ -298,6 +315,7 @@ export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
  */
 export function parseEvaluatorFailureHint(hint: unknown): EvaluatorFailureCause | undefined {
   if (hint === FALLBACK_HINT) return "evaluator_error";
+  if (typeof hint === "string" && NAMED_FIELD_HINT.test(hint)) return "evaluator_missing_field";
   return CAUSE_RULES.find((rule) => rule.hint === hint)?.cause;
 }
 
@@ -515,7 +533,10 @@ export function evaluatorFailureOf(
     };
   }
 
-  return { cause: rule.cause, kind: rule.kind, hint: rule.hint, message: message || rule.hint };
+  const { cause, kind } = rule;
+  const hint =
+    cause === "evaluator_missing_field" ? missingFieldHintOf({ message, ...rule }) : rule.hint;
+  return { cause, kind, hint, message: message || hint };
 }
 
 /**

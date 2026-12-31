@@ -32,6 +32,7 @@ import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
 import { isComparisonEvaluator } from "../../../rules/evaluation-comparison.rules.ts";
+import type { DataForEvaluation } from "../../../rules/evaluation-dispatch.rules.ts";
 import {
   executionResultOf,
   skippedForEmptyField,
@@ -47,6 +48,7 @@ import {
 } from "../../../rules/evaluation-read-protections.rules.ts";
 import { evaluationRenderBudget } from "../../../rules/evaluation-render-budget.rules.ts";
 import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-service.rules.ts";
+import { traceSkipDetailsOf } from "../../../rules/evaluation-trace-skip.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluationJudgeRouting } from "../../../services/evaluation-judge-route.service.ts";
@@ -69,6 +71,7 @@ import type {
   EvaluationMonitorReference,
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationMovedJudgeService } from "./evaluation-moved-judge.service.ts";
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
@@ -134,11 +137,6 @@ export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
   onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
-/** What the evaluator dispatch is handed, in the engine's own terms. */
-export type DataForEvaluation =
-  | { type: "default"; data: Record<string, unknown>; placeholders?: Record<string, unknown> }
-  | { type: "custom"; data: Record<string, unknown> };
-
 type TraceEvaluationParams = {
   projectId: string;
   traceId: string;
@@ -147,9 +145,9 @@ type TraceEvaluationParams = {
   mappings: MappingState | null;
   level?: "trace" | "thread";
   workflowId?: string | null;
-  /** The evaluator a workflow run belongs to. */
+  /** The evaluator a workflow run belongs to, or a judge's own, whose history is read. */
   evaluatorId?: string | null;
-  /** The evaluator version a code evaluator runs; absent, its latest. */
+  /** The evaluator version the run reads; absent, its latest. */
   evaluatorVersion?: number | null;
   idempotencyKey?: string;
   variables?: Record<string, unknown>;
@@ -229,6 +227,7 @@ export class EvaluationExecutionService {
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
+  private readonly movedJudges: EvaluationMovedJudgeService;
   private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly modelJudges: EvaluationModelJudgeService;
@@ -241,6 +240,7 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
+    this.movedJudges = EvaluationMovedJudgeService.create(deps);
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.modelJudges = EvaluationModelJudgeService.create(deps);
@@ -274,8 +274,11 @@ export class EvaluationExecutionService {
     input: RunTraceEvaluationInput;
     protections: ReadProtections;
   }): Promise<EvaluationRunOutcome> {
+    const { evaluatorId, evaluatorVersion, ...run } = input;
+    const saved = isLlmJudgeEvaluator(run.evaluatorType) ? { evaluatorId, evaluatorVersion } : {};
     const scored = await this.scoreTrace({
-      ...input,
+      ...run,
+      ...saved,
       mappings: input.mappings === null ? null : mappingStateSchema.parse(input.mappings),
       protections,
     }).catch(skippedForEmptyField);
@@ -319,21 +322,24 @@ export class EvaluationExecutionService {
     // increments and stamps the result on every span it emits.
     const parentCausalityDepth = maxCausalityDepthOfSpans(trace.spans);
 
-    const result = await this.runEvaluation({
-      projectId,
-      evaluatorType,
-      data,
-      settings,
-      trace,
-      traceMedia,
-      workflowId,
-      evaluatorId,
-      evaluatorVersion,
-      parentCausalityDepth,
-      idempotencyKey,
-      monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
-      onlineEvaluation: params.onlineEvaluation,
-      variables: params.variables,
+    const result = await this.movedJudges.answer({
+      runEvaluation: (run) => this.runEvaluation(run),
+      run: {
+        projectId,
+        evaluatorType,
+        data,
+        settings,
+        trace,
+        traceMedia,
+        workflowId,
+        evaluatorId,
+        evaluatorVersion,
+        parentCausalityDepth,
+        idempotencyKey,
+        monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
+        onlineEvaluation: params.onlineEvaluation,
+        variables: params.variables,
+      },
     });
 
     return { kind: "scored", result, evaluationThreadId, inputs: data.data };
@@ -357,23 +363,12 @@ export class EvaluationExecutionService {
       protections,
     });
 
-    if (trace.error && !trace.input && !trace.output) {
-      return { kind: "skipped" as const, details: "Cannot evaluate trace with errors" };
-    }
-
     const isThreadLevel = level ? level === "thread" : hasThreadMappings(mappings);
+    const [details] = traceSkipDetailsOf({ trace, isThreadLevel });
+    if (details) return { kind: "skipped" as const, details };
 
     const evaluationThreadId =
       isThreadLevel && trace.metadata?.thread_id ? trace.metadata.thread_id : undefined;
-
-    // A thread-based evaluation needs a thread_id to group the conversation. A trace without
-    // one can never be thread-evaluated, so skip it here — before building thread data (which
-    // would throw) and before calling the evaluator. The online pipeline drops this skip
-    // silently, so a thread monitor over non-thread traces stays cheap instead of erroring.
-    if (isThreadLevel && !trace.metadata?.thread_id) {
-      const details = "Trace has no thread_id for thread-based evaluation";
-      return { kind: "skipped" as const, details };
-    }
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
 
@@ -416,7 +411,10 @@ export class EvaluationExecutionService {
   executeForData(
     params: Omit<RunEvaluationParams, "trace" | "parentCausalityDepth" | "variables">,
   ): Promise<SingleEvaluationResult> {
-    return this.runEvaluation(params);
+    return this.movedJudges.answer({
+      run: params,
+      runEvaluation: (run) => this.runEvaluation(run),
+    });
   }
 
   // ---------------------------------------------------------------------------

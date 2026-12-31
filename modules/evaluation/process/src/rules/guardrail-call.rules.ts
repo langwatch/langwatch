@@ -310,9 +310,9 @@ export const GUARDRAIL_SKIPPED =
 export const GUARDRAIL_CONTENT_HIDDEN =
   "The conversation holds content this API key may not see, so the guardrail did not pass. Use a key that sees it, or send the conversation in the call.";
 
-/** Why a guardrail did not pass when its evaluator answered neither pass, fail nor score. */
+/** Why a guardrail did not pass when its evaluator answered nothing. */
 export const GUARDRAIL_NO_VERDICT =
-  "The evaluator answered no pass, fail or score, so the guardrail did not pass.";
+  "The evaluator answered no pass, fail, score or label, so the guardrail did not pass.";
 
 /** The result of an evaluator stopped at its deadline. */
 export function guardrailTimeoutResult(): SingleEvaluationResult & {

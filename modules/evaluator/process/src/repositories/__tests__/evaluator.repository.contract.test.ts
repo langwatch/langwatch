@@ -45,6 +45,31 @@ function contractCases(backend: Backend): void {
       ...overrides,
     });
 
+  describe("when a list asks which evaluators ever held a type", () => {
+    /** @scenario "The check an evaluator was moved from is read from its versions" */
+    it("names those with an older version of it, in the project and among the ids asked", async () => {
+      const repository = backend.repository();
+      const config = { evaluatorType: "langevals/llm_answer_match" };
+      const moved = await create({ id: backend.id("held"), name: "held", config });
+      const own = await create({ id: backend.id("never-held"), name: "never-held" });
+      const other = await create({ id: backend.id("not-asked"), name: "not-asked", config });
+      await repository.update({
+        id: moved.id,
+        projectId: backend.projectId(),
+        data: { config: { evaluatorType: "langevals/llm_boolean" } },
+      });
+      const holding = (projectId: string, ids: string[]) =>
+        repository.findIdsHoldingTypes({
+          projectId,
+          ids,
+          evaluatorTypes: ["langevals/llm_answer_match", "langevals/off_topic"],
+        });
+
+      expect(await holding(backend.projectId(), [moved.id, own.id])).toEqual([moved.id]);
+      expect(await holding(backend.otherProjectId(), [moved.id, other.id])).toEqual([]);
+    });
+  });
+
   describe("when staff count the evaluators saved on a model", () => {
     /** @scenario "Saved models are counted across every project from what still runs" */
     it("counts what still runs per project, a labelled version included, and no archived one", async () => {

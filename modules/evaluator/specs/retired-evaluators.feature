@@ -90,6 +90,113 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And an answer match needs no input
     And a gateway guardrail on one may leave the same variables out
 
+  @integration
+  Scenario: A moved check still requires the fields it required before
+    Given a saved answer match, BLEU or ROUGE score the upgrade moved to a judge
+    When the evaluate API is called without the expected output, or with an empty one
+    Then the call is refused as it was before the move, naming the field and the check
+    And no model is asked and nothing is charged
+    And so are a moved language detection without an output, and a moved off topic, sentiment, jailbreak or prompt injection check without an input
+
+  @integration
+  Scenario: With the new editor off a guardrail on a moved check answers without the field
+    Given a project with release_online_evaluations_editor off and a check the upgrade moved to a judge
+    When a guardrail call over the API or the gateway leaves out a field the check required
+    Then the judge reads what was sent, and the guardrail passes or blocks on its answer
+    And a guardrail with no text at all is skipped and passes on a self-hosted install
+    And with the editor on the guardrail does not pass, and names the field
+
+  @unit
+  Scenario: A moved check on an Azure model misses a field before any judge is asked
+    Given a project with release_online_evaluations_editor off whose moved off topic check runs on an Azure model
+    When the evaluate API is called without the input
+    Then the call is refused, naming the field, and langevals is not asked
+    And with the input langevals is asked once
+
+  @integration
+  Scenario: A moved check still skips a run it has nothing to read for
+    Given a saved similarity, competitor or content safety check the upgrade moved
+    When the evaluate API is called without any text its question names
+    Then the result is skipped as it was before the move, and no model is asked
+    And so is a query resolution whose conversation is missing or has no turn with text, moved or not
+    And so is a language detection without an input, while its question still reads the input after an edit
+
+  @unit
+  Scenario: A run plan is refused at the start when a moved check misses a required field
+    Given a test suite with an answer match the upgrade moved, whose expected output is not mapped
+    When a run of the suite is started
+    Then it is refused with "suite_evaluator_mappings_missing", naming the expected output
+    And the moved check lists the expected output as required, so it can be mapped and reaches the judge
+    And a judge a person wrote, or a moved one whose question no longer reads the field, requires nothing new
+
+  @unit
+  Scenario: Every run of a saved moved check keeps its required fields
+    Given a moved answer match with no expected output
+    When a scenario grades with it, a dataset row is evaluated with it, or a member tests it in the editor
+    Then the result is an error that names the field and no model is asked
+    And with the new editor on an online evaluation skips the trace and says why
+
+  @unit
+  Scenario: A moved check online with the new editor off is judged as before
+    Given a project with release_online_evaluations_editor off and an online evaluation of a moved answer match
+    When a trace has no expected output
+    Then its judge is asked, and the evaluator's versions are not read
+
+  @unit
+  Scenario: A moved check's online run is judged by the version it runs
+    Given an online evaluation pinned to a label of its saved evaluator
+    When it evaluates a trace
+    Then the check it was moved from is read at the version of that label
+    And the run and its cost are stored under the online evaluation, as before
+
+  @unit
+  Scenario: A moved check online whose required field nothing maps is a setup error
+    Given a project with the new editor on and an online evaluation of a moved answer match that maps no expected output
+    When it evaluates a trace
+    Then the run is an error that says to map the expected output in the online evaluation
+    And no model is asked
+
+  @unit
+  Scenario: A moved check scored again is skipped as its online run is
+    Given a moved answer match and a trace without an expected output
+    When a person scores the trace again with the saved evaluator named
+    Then with the new editor on the trace is skipped, and with it off the judge is asked
+
+  @integration
+  Scenario: A moved check tried out on samples names its saved evaluator
+    Given the old edit page of an online evaluation on a saved evaluator
+    When a person runs it on samples
+    Then each run names the saved evaluator and the version the online evaluation runs
+    And once another check is picked in the form, it names none
+
+  @unit
+  Scenario: A moved check whose versions cannot be read is tried again
+    Given an online evaluation of a moved check on a trace without a field its question names
+    When reading the evaluator's versions fails
+    Then the attempt fails and the queue tries it again
+    And no skip is recorded and no model is asked
+
+  @unit
+  Scenario: Every question the upgrade writes reads the fields its check required
+    Given each retired evaluator
+    When the upgrade writes the question of its judge
+    Then the question names every field the evaluator required
+
+  @unit
+  Scenario: A judge a person wrote requires no more than before
+    Given a judge that was never a retired evaluator, or that a person rewrote before the upgrade
+    When it runs without a value its prompt names
+    Then it is asked as before
+    And so is a moved judge whose prompt no longer reads the field, or reads it inside a condition
+
+  @unit
+  Scenario: The check an evaluator was moved from is read from its versions
+    Given an evaluator the upgrade moved, changed by a person since
+    When a run lacks a value its prompt names
+    Then the check it was before the upgrade says what is required
+    And a copy of it in another project requires the same
+    And a run that lacks nothing does not read the versions
+
   @unit
   Scenario: An answer match the upgrade has not moved asks its question once
     Given an online evaluation that still names "langevals/llm_answer_match" with a prompt of its own
@@ -131,7 +238,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And its mappings fill the expected output or the conversation, which an LLM judge does not declare
     When it is evaluated on a trace
     Then its question is sent the mapped expected output or conversation
-    And a trace that has none is skipped, and the skip names the field
+    And with the new editor on a trace that has none is skipped, and the skip names the field
 
   @unit
   Scenario: A conversation alone is enough for a check that reads one

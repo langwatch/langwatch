@@ -684,14 +684,12 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
 
     /** @scenario A judge written as messages reads the fields its messages name */
-    it("skips a trace without the expected output its messages name", async () => {
+    it("asks about a trace without the expected output, sent empty", async () => {
       const { service, calls } = buildService({ trace: buildTrace({ metadata: {} }) });
 
-      await expect(service.execute({ ...judgeRun, settings, mappings })).rejects.toMatchObject({
-        code: "evaluator_missing_field",
-        meta: { field: "expected_output", onTrace: true },
-      });
-      expect(calls).toEqual([]);
+      await service.execute({ ...judgeRun, settings, mappings });
+
+      expect(JSON.stringify(calls[0]?.messages)).toContain("It ships tomorrow. or ?");
     });
   });
 
