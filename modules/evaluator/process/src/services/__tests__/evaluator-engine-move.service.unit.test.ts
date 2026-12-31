@@ -9,8 +9,9 @@ import {
   templateEvaluatorWriteOf,
 } from "@langwatch/evaluator-contract";
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { OPENAI_IN_EUROPE } from "../../__tests__/support/evaluator-over-memory.test-fakes.ts";
 import { rightLanguageTemplate } from "../../features/evaluator-templates/rules/trace-templates.rules.ts";
 import {
   PROJECT_MODEL,
@@ -189,6 +190,113 @@ describe("EvaluatorEngineMoveService", () => {
         after: { engineKind: "llm_judge", version: 2 },
       });
       expect(second.items[0]).toMatchObject({ outcome: "already_moved" });
+    });
+
+    /** @scenario "A moved check keeps the model it was saved with" */
+    it.each([
+      { why: "it can be called", install: {}, model: "anthropic/claude-sonnet-5-5" },
+      {
+        why: "it can be called and the normal model cannot",
+        install: { projectModelRuns: false },
+        model: "anthropic/claude-sonnet-5-5",
+      },
+      { why: "it cannot be called", install: { callable: [] }, model: PROJECT_MODEL },
+    ])("names $model when $why", async ({ install, model }) => {
+      const saved = "anthropic/claude-sonnet-5-5";
+      const { repository, service, create } = setup({ callable: [saved], ...install });
+      const config = { evaluatorType: "langevals/off_topic", settings: { model: saved } };
+      await create({ id: "topic", config });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "topic", projectId });
+      expect(row?.config).toMatchObject({ settings: { model } });
+      expect(row?.engine).toMatchObject({ kind: "llm_judge" });
+    });
+
+    /** @scenario "A moved check keeps the model it was saved with" */
+    it.each([
+      { on: "2026-12-30", normalRuns: true, model: PROJECT_MODEL },
+      { on: "2026-12-30", normalRuns: false, model: "anthropic/claude-opus-4-5" },
+      { on: "2026-12-01", normalRuns: true, model: "anthropic/claude-opus-4-5" },
+    ])(
+      "names $model on $on for one that ends on 22 January, the normal model running: $normalRuns",
+      async ({ on, normalRuns, model }) => {
+        vi.useFakeTimers({ now: new Date(`${on}T12:00:00Z`), toFake: ["Date"] });
+        onTestFinished(() => void vi.useRealTimers());
+        const saved = "anthropic/claude-opus-4-5";
+        const { repository, service, create } = setup({
+          callable: [saved],
+          projectModelRuns: normalRuns,
+        });
+        const config = { evaluatorType: "langevals/off_topic", settings: { model: saved } };
+        await create({ id: "topic", config });
+
+        await service.moveToEngines({ projectId, dryRun: false });
+
+        const row = await repository.findById({ id: "topic", projectId });
+        expect(row?.config).toMatchObject({ settings: { model } });
+      },
+    );
+
+    /** @scenario "A moved check keeps the model it was saved with" */
+    it.each([
+      {
+        saved: "anthropic/claude-opus-4-5",
+        normal: "openai/gpt-4o-2024-08-06",
+        ends: "14 January",
+      },
+      {
+        saved: "openai/gpt-4o-2024-08-06",
+        normal: "anthropic/claude-opus-4-5",
+        ends: "22 January",
+      },
+    ])("names the later of $saved and $normal, which ends $ends", async ({ saved, normal }) => {
+      vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00Z"), toFake: ["Date"] });
+      onTestFinished(() => void vi.useRealTimers());
+      const { repository, service, create } = setup({ callable: [saved], projectModel: normal });
+      const config = { evaluatorType: "langevals/off_topic", settings: { model: saved } };
+      await create({ id: "topic", config });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "topic", projectId });
+      expect(row?.config).toMatchObject({ settings: { model: "anthropic/claude-opus-4-5" } });
+    });
+
+    /** @scenario "A vendor's own address, regional or not, keeps the vendor's dates" */
+    it("names the normal model for one OpenAI shut down, on its address in Europe", async () => {
+      const saved = "openai/gpt-5-mini";
+      const { repository, service, create } = setup({
+        callable: [saved],
+        providers: OPENAI_IN_EUROPE,
+      });
+      const config = { evaluatorType: "langevals/off_topic", settings: { model: saved } };
+      await create({ id: "topic", config });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "topic", projectId });
+      expect(row?.config).toMatchObject({ settings: { model: PROJECT_MODEL } });
+    });
+
+    /** @scenario "A moved check keeps the model it was saved with" */
+    it.each([
+      { models: ["anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5-5"], isKept: true },
+      { models: ["anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"], isKept: false },
+    ])("keeps a model of two online evaluations: $isKept", async ({ models, isKept }) => {
+      const { repository, service, create } = setup({ callable: models });
+      await create({ id: "topic", config: { evaluatorType: "langevals/off_topic" } });
+
+      await service.moveToEngines({
+        projectId,
+        dryRun: false,
+        monitorParameters: { topic: models.map((model) => ({ model })) },
+      });
+
+      const row = await repository.findById({ id: "topic", projectId });
+      const model = isKept ? models[0] : PROJECT_MODEL;
+      expect(row?.config).toMatchObject({ settings: { model } });
     });
 
     /** @scenario "A language check waits while the project's normal model cannot run" */

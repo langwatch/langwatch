@@ -36,6 +36,8 @@ import {
   assertNotRetired,
   builtInEvaluatorWithFields,
   codeEvaluatorWithFields,
+  isLlmJudgeRow,
+  movedJudgeWithFields,
 } from "../rules/evaluator-fields.rules.ts";
 import { savedPromptCheckOf } from "../rules/evaluator-prompt.rules.ts";
 import { readOf } from "../rules/evaluator-write-read.rules.ts";
@@ -128,7 +130,7 @@ export class EvaluatorService {
   }): Promise<EvaluatorWithFields[]> {
     const evaluators = await this.findById(input);
 
-    return Promise.all(evaluators.map((evaluator) => this.enrichWithFields(evaluator)));
+    return Promise.all(evaluators.map((evaluator) => this.enrichWithFields({ evaluator })));
   }
 
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
@@ -176,8 +178,18 @@ export class EvaluatorService {
 
   async getAllWithFields(input: { projectId: string }): Promise<EvaluatorWithFields[]> {
     const evaluators = await this.getAll(input);
+    const judges = evaluators.filter(isLlmJudgeRow);
+    const moved = new Set(
+      await this.options.versions.findIdsMaybeMoved({ ...input, evaluators: judges }),
+    );
 
-    return Promise.all(evaluators.map((evaluator) => this.enrichWithFields(evaluator)));
+    return Promise.all(
+      evaluators.map((evaluator) =>
+        moved.has(evaluator.id)
+          ? this.enrichWithFields({ evaluator })
+          : this.#withOwnFields(evaluator),
+      ),
+    );
   }
 
   async create(input: EvaluatorServiceCreateInput): Promise<Evaluator> {
@@ -335,7 +347,24 @@ export class EvaluatorService {
     return this.options.repository.archive(input);
   }
 
-  async enrichWithFields(evaluator: Evaluator): Promise<EvaluatorWithFields> {
+  /** The evaluator with its fields; a judge the upgrade wrote keeps those it was required. */
+  async enrichWithFields({
+    evaluator,
+    version = null,
+  }: {
+    evaluator: Evaluator;
+    /** The version the evaluator was read at; null for the latest. */
+    version?: number | null | undefined;
+  }): Promise<EvaluatorWithFields> {
+    const own = await this.#withOwnFields(evaluator);
+    if (!isLlmJudgeRow(evaluator)) return own;
+    const { id: evaluatorId, projectId } = evaluator;
+    const lineage = { projectId, evaluatorId, version };
+    const [retiredType] = await this.options.versions.findRetiredTypes(lineage);
+    return retiredType === undefined ? own : movedJudgeWithFields({ evaluator: own, retiredType });
+  }
+
+  async #withOwnFields(evaluator: Evaluator): Promise<EvaluatorWithFields> {
     if (evaluator.type === "workflow" && evaluator.workflowId) {
       const workflow = await this.workflowVersions.fieldsAt({
         workflowId: evaluator.workflowId,

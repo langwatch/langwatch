@@ -210,3 +210,29 @@ export function pickNewestChatModel({ models }: { models: readonly string[] }): 
   );
   return ranked[0]?.model ?? models[0] ?? null;
 }
+
+/** Whether two model ids name one generation of one vendor, whatever their tiers: `5.5`, say. */
+export function isSameGeneration(one: string, other: string): boolean {
+  if (one === other) return true;
+  const [a, b] = [one, other].map((model) => {
+    const id = rankableModelId(model);
+    return { vendor: id.split("/")[0] ?? id, parsed: GRAMMARS[id.split("/")[0] ?? id]?.parse(id) };
+  });
+  if (!a?.parsed || !b?.parsed || a.vendor !== b.vendor) return false;
+  return compareModelSortKeys(rankless(a.parsed), rankless(b.parsed)) === 0;
+}
+
+const rankless = ({ major, minor }: ParsedModelId): ModelSortKey => ({ major, minor });
+
+/** A listed model as the fast tier reads it: an Azure deployment is often named as its model. */
+function isFastTierModel(model: string): boolean {
+  const id = rankableModelId(model.replace(/^azure\//, "openai/"));
+  const provider = id.split("/")[0] ?? id;
+  return deriveChatModelRank({ id, provider, variant: "fast" }) !== null;
+}
+
+/** The newest fast-tier model `models` holds, else what `pickNewestChatModel` lands on. */
+export function pickNewestFastChatModel({ models }: { models: readonly string[] }): string | null {
+  const fast = models.filter(isFastTierModel);
+  return pickNewestChatModel({ models: fast.length > 0 ? fast : models });
+}

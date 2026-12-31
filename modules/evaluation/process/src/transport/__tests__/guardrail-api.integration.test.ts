@@ -594,16 +594,30 @@ describe("given a guardrail whose evaluator did not judge", () => {
   });
 
   describe("when it answered no pass or fail", () => {
-    const LABELLED: SingleEvaluationResult = {
+    const EMPTY: SingleEvaluationResult = {
       status: "processed",
       passed: null,
       score: null,
-      label: "complaint",
+      label: null,
     };
+    const LABELLED: SingleEvaluationResult = { ...EMPTY, label: "complaint" };
+
+    /** @scenario "A guardrail on a category evaluator without failing categories passes" */
+    it("passes a category alone, and records it", async () => {
+      const { post, reportEvaluation } = door({ runEvaluator: async () => LABELLED });
+
+      const { status, body } = await post(JUDGE_PATH, { order: ORDER });
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ status: "processed", label: "complaint", passed: true });
+      expect(reportEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "processed", label: "complaint" }),
+      );
+    });
 
     /** @scenario "A guardrail whose evaluator gave no verdict does not pass" */
-    it("does not pass a label alone, and records the label", async () => {
-      const { post, reportEvaluation } = door({ runEvaluator: async () => LABELLED });
+    it("does not pass an empty answer, and records it", async () => {
+      const { post, reportEvaluation } = door({ runEvaluator: async () => EMPTY });
 
       const { status, body } = await post(JUDGE_PATH, { order: ORDER });
 
@@ -611,17 +625,17 @@ describe("given a guardrail whose evaluator did not judge", () => {
       expect(body).toMatchObject({ code: "evaluator_no_verdict", passed: false });
       expect(body.details).toBeTruthy();
       expect(reportEvaluation).toHaveBeenCalledWith(
-        expect.objectContaining({ status: "processed", label: "complaint" }),
+        expect.objectContaining({ status: "processed" }),
       );
     });
 
     /** @scenario "A guardrail whose evaluator gave no verdict does not pass" */
-    it("passes a label alone while the flag is off", async () => {
-      const { post } = door({ isOn: false, runEvaluator: async () => LABELLED });
+    it("passes an empty answer while the flag is off", async () => {
+      const { post } = door({ isOn: false, runEvaluator: async () => EMPTY });
 
       const { body } = await post(JUDGE_PATH, { data: { order: ORDER } });
 
-      expect(body).toMatchObject({ status: "processed", label: "complaint", passed: true });
+      expect(body).toMatchObject({ status: "processed", passed: true });
     });
 
     /** @scenario "A guardrail whose evaluator answered only a score passes" */

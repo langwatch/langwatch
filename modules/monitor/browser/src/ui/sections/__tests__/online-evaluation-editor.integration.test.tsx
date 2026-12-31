@@ -2006,6 +2006,18 @@ describe("given Test it", () => {
     });
   });
 
+  /** @scenario "Every run of a saved moved check keeps its required fields" */
+  it("names the saved judge it tests, whose required fields the test keeps", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: { evaluatorId: "evaluator_saved" },
+    });
+  });
+
   /** @scenario "Test it names the saved judge only when it holds examples" */
   it("names no evaluator to read examples from for a judge without any", async () => {
     store.saved = { kind: "found", monitor: savedMonitor() };

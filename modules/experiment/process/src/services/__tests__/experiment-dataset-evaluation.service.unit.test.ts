@@ -220,6 +220,34 @@ describe("given an evaluator that gives no score or verdict", () => {
   });
 });
 
+describe("given a monitor whose saved judge was moved from an older check", () => {
+  const monitorOf = (checkType: string) =>
+    ({
+      id: "monitor-1",
+      checkType,
+      parameters: {},
+      evaluatorId: "evaluator-1",
+      evaluatorVersion: 2,
+    }) as EvaluationMonitorSummary;
+
+  /** @scenario "Every run of a saved moved check keeps its required fields" */
+  it("names the judge and its version to the run, and no other evaluator", async () => {
+    const runOf = async (checkType: string) => {
+      const { service, calls } = datasetEvaluation({
+        findMonitorBySlug: async () => monitorOf(checkType),
+      });
+      await service.evaluate({ ...INPUT, data: { output: "a", expected_output: "b" } });
+      return Object.fromEntries(calls)["runEvaluator"];
+    };
+
+    expect(await runOf("langevals/llm_boolean")).toMatchObject({
+      evaluatorId: "evaluator-1",
+      evaluatorVersion: 2,
+    });
+    expect(await runOf("langevals/exact_match")).not.toHaveProperty("evaluatorId");
+  });
+});
+
 describe("given an entry with a field only the judge's prompt names", () => {
   /** @scenario "A dataset evaluation fills the judge's prompt as the evaluate API does" */
   it("hands the run that field beside the canonical ones", async () => {

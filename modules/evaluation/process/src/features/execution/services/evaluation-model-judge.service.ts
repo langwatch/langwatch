@@ -47,22 +47,30 @@ export class EvaluationModelJudgeService {
     return ragasJudgesOf({ evaluatorType, settings });
   }
 
-  /** The run as langevals answers it because its model is on Azure: one, or none (ADR-292). */
-  langevalsRunsOf(run: RunEvaluationParams): Promise<RunEvaluationParams[]> {
-    return this.retired.langevalsRunsOf(run);
-  }
-
-  /** The run answered by the judge its evaluator's id means (ADR-286), or as it is by any other. */
+  /**
+   * The run answered by the judge its evaluator's id means (ADR-286), or as it is by any other.
+   * Langevals answers one on an Azure model, or the judge a retired one became there (ADR-292).
+   */
   async answer({
     run,
+    runAtLangevals,
     runEvaluator,
   }: {
     run: RunEvaluationParams;
+    runAtLangevals: (run: RunEvaluationParams) => Promise<SingleEvaluationResult>;
     runEvaluator: (run: RunEvaluationParams) => Promise<SingleEvaluationResult>;
   }): Promise<SingleEvaluationResult> {
+    const { retired } = this;
+    const lookup = retired.chatModelsOf(run.projectId);
+    const [sent] = await retired.langevalsRunsOf(run, lookup);
+    if (sent) return runAtLangevals(sent);
     const [judge] = this.judgesOf(run);
     if (judge) return this.run({ judge, run });
-    return this.retired.answer({ run, runEvaluator });
+    const runJudge = async (asked: RunEvaluationParams) => {
+      const [moved] = asked === run ? [] : await retired.langevalsRunsOf(asked, lookup);
+      return moved ? runAtLangevals(moved) : runEvaluator(asked);
+    };
+    return retired.answer({ run, ...lookup, runEvaluator: runJudge });
   }
 
   /**

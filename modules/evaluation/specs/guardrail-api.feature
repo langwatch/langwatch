@@ -207,10 +207,18 @@ Feature: Any evaluation answers as a guardrail
 
   @integration
   Scenario: A guardrail whose evaluator gave no verdict does not pass
-    Given an evaluator that answers only a label, with no pass, fail or score
+    Given an evaluator that answers no pass, fail, score or label
     When a guardrail call runs it
     Then it answers passed false with code "evaluator_no_verdict"
     And with the flag off it answers passed true as before
+
+  @integration
+  Scenario: A guardrail on a category evaluator without failing categories passes
+    Given an evaluator that answers only a category, a saved sentiment check included
+    And no category is set to fail
+    When a guardrail call runs it
+    Then it answers passed true with the category as its label
+    But with failing categories set it answers passed false for each of those
 
   @integration
   Scenario: A guardrail whose evaluator answered only a score passes

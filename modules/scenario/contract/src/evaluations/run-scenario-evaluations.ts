@@ -108,6 +108,7 @@ export interface RunScenarioEvaluationsDeps {
     settings?: Record<string, unknown>;
     trace?: Trace;
     workflowId?: string | null;
+    /** The saved built-in evaluator being run, whose required fields the run keeps. */
     evaluatorId?: string;
     /** The judge engine whose failing answers decide `passed` (ADR-238). */
     verdictEngine?: EvaluatorEngine | null;
@@ -408,7 +409,7 @@ async function runOne({
       settings: evaluator.settings,
       trace: context.trace,
       workflowId: evaluator.workflowId,
-      evaluatorId: evaluator.id,
+      ...(evaluator.type === "evaluator" ? { evaluatorId: evaluator.id } : {}),
       verdictEngine: evaluator.verdictEngine ?? null,
     });
   } catch (error) {

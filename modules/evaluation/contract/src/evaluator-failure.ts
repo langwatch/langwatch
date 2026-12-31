@@ -35,6 +35,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_model_disabled",
   "evaluator_hosted_models_off",
   "evaluator_model_retired",
+  "evaluator_address_not_found",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
   "evaluator_instant_evals_limit_reached",
@@ -109,6 +110,8 @@ type CauseRule = Readonly<{
   /** RE2 and JavaScript alike, over the lowercased message; the first rule that matches wins. */
   pattern: string;
   hint: string;
+  /** One reason among several for its cause: only its own text is read as it. */
+  isSpecific?: true;
 }>;
 
 /** A workflow evaluator's error on a server with no engine to run it. */
@@ -153,8 +156,9 @@ const CAUSE_RULES: readonly CauseRule[] = [
   {
     cause: "evaluator_missing_field",
     kind: "evaluator_error",
-    pattern: " is required for .* evaluator|this trace has no |no content to evaluate",
-    hint: "A field the evaluator reads is empty or not mapped on this trace. Map it in the online evaluation, or leave it out of the evaluator.",
+    pattern:
+      " is required for .* evaluator|this trace has no |no content to evaluate|is empty or not mapped",
+    hint: "A field the evaluator reads is empty or not mapped. Map it, or leave it out of the evaluator.",
   },
   {
     cause: "evaluator_output_format",
@@ -217,11 +221,34 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "The evaluator's model or its provider is not enabled for this project. Enable it in Settings > Model Providers, or pick another model for the evaluator.",
   },
   {
+    // A bare 404, from any provider's address.
+    cause: "evaluator_address_not_found",
+    kind: "evaluator_error",
+    pattern: "404 page not found|(?:^|: )not found$",
+    hint: "Nothing was found at the address the evaluator's model was called on. Check the provider's address and the model's name in Settings > Model Providers.",
+    isSpecific: true,
+  },
+  {
+    // Azure's own words for a wrong endpoint, version or deployment.
+    cause: "evaluator_address_not_found",
+    kind: "evaluator_error",
+    pattern: "resource not found|deploymentnotfound|api deployment [^.]{0,60}does not exist",
+    hint: "Nothing was found at the address the evaluator's model was called on. Check the endpoint, the deployment name and the API version in Settings > Model Providers.",
+  },
+  {
     cause: "evaluator_model_retired",
     kind: "evaluator_error",
     pattern:
       "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found|model identifier is invalid|invalid model\\b|(?:^|error: )model: \\S+$",
     hint: "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
+  },
+  {
+    // The gateway's own words for a provider saved without a key (`configProblemMessage`).
+    cause: "evaluator_credential_invalid",
+    kind: "evaluator_credential_invalid",
+    pattern: "model provider has no api key saved",
+    hint: "The evaluator's model provider has no API key saved. Add the API key in Settings > Model Providers.",
+    isSpecific: true,
   },
   {
     cause: "evaluator_credential_invalid",
@@ -275,6 +302,22 @@ function escapedForPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Our own refusal of a run without a field; one of an online evaluation ends by saying so. */
+const REQUIRED_FIELD =
+  /^(\w{1,64}) is required for .+ evaluator(, map it in the online evaluation)?$/;
+/** The sentence that names the field, as `missingFieldHintOf` writes it. */
+const NAMED_FIELD_HINT =
+  /^The evaluator needs "\w+", which is empty or not mapped\. Map it(?: in the online evaluation)?, or leave it out of the evaluator\.$/;
+
+/** The hint with the field named, where the message names one: once written, it stays as it is. */
+function missingFieldHintOf({ message, hint }: { message: string; hint: string }): string {
+  if (NAMED_FIELD_HINT.test(message)) return message;
+  const [, field, isOnline] = REQUIRED_FIELD.exec(message) ?? [];
+  if (!field) return hint;
+  const where = isOnline ? " in the online evaluation" : "";
+  return `The evaluator needs "${field}", which is empty or not mapped. Map it${where}, or leave it out of the evaluator.`;
+}
+
 /** Each rule matches its own hint first, so a stored hint reads back as its cause. */
 const COMPILED_RULES = CAUSE_RULES.map((rule) => ({
   ...rule,
@@ -289,7 +332,9 @@ export const EVALUATOR_FAILURE_CAUSE_PATTERNS: readonly (readonly [
 
 /** The plain sentence a cause is shown as, safe for anyone to read. */
 export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
-  return CAUSE_RULES.find((rule) => rule.cause === cause)?.hint ?? FALLBACK_HINT;
+  return (
+    CAUSE_RULES.find((rule) => rule.cause === cause && !rule.isSpecific)?.hint ?? FALLBACK_HINT
+  );
 }
 
 /**
@@ -298,6 +343,7 @@ export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
  */
 export function parseEvaluatorFailureHint(hint: unknown): EvaluatorFailureCause | undefined {
   if (hint === FALLBACK_HINT) return "evaluator_error";
+  if (typeof hint === "string" && NAMED_FIELD_HINT.test(hint)) return "evaluator_missing_field";
   return CAUSE_RULES.find((rule) => rule.hint === hint)?.cause;
 }
 
@@ -494,7 +540,10 @@ function deriveRuleOfCause({
   message: string;
 }): (typeof COMPILED_RULES)[number] | undefined {
   const rules = COMPILED_RULES.filter((rule) => rule.cause === cause);
-  return rules.find(({ regex }) => regex.test(message.toLowerCase())) ?? rules[0];
+  return (
+    rules.find(({ regex }) => regex.test(message.toLowerCase())) ??
+    rules.find((rule) => !rule.isSpecific)
+  );
 }
 
 /** The named failure of an error message, with its message made safe. */
@@ -516,7 +565,10 @@ export function evaluatorFailureOf(
     };
   }
 
-  return { cause: rule.cause, kind: rule.kind, hint: rule.hint, message: message || rule.hint };
+  const { cause, kind } = rule;
+  const hint =
+    cause === "evaluator_missing_field" ? missingFieldHintOf({ message, ...rule }) : rule.hint;
+  return { cause, kind, hint, message: message || hint };
 }
 
 /**

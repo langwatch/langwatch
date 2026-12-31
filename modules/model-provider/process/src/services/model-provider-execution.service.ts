@@ -2,6 +2,7 @@ import {
   apiKeyHeaderValue,
   headersToSend,
   DEFAULT_AZURE_API_VERSION,
+  DEFAULT_AZURE_GATEWAY_API_VERSION,
   expandLatestAlias,
   isCodexModel,
   isGoogleLocation,
@@ -278,7 +279,8 @@ export class ModelProviderExecutionService {
       parameters.api_base = gatewayBaseUrl;
       parameters.use_azure_gateway = "true";
       parameters.api_version =
-        this.executionValue(provider, "AZURE_API_GATEWAY_VERSION") ?? "2024-05-01-preview";
+        this.executionValue(provider, "AZURE_API_GATEWAY_VERSION") ??
+        DEFAULT_AZURE_GATEWAY_API_VERSION;
     } else {
       parameters.api_version =
         this.executionValue(provider, "AZURE_OPENAI_API_VERSION") ?? DEFAULT_AZURE_API_VERSION;

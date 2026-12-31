@@ -183,6 +183,10 @@ export interface EvaluatorRepository {
     projectId: string;
     evaluatorId: string;
   }): Promise<EvaluatorVersionRecord[]>;
+  /** Those of the evaluators with a version, old or latest, of one of the types. */
+  findIdsHoldingTypes(
+    input: EvaluatorIdsInput & { evaluatorTypes: readonly string[] },
+  ): Promise<string[]>;
   findVersion(input: EvaluatorVersionLookup): Promise<EvaluatorVersionRecord | undefined>;
   latestVersionNumbers(input: EvaluatorIdsInput): Promise<Map<string, number>>;
   findLabels(input: EvaluatorIdsInput): Promise<EvaluatorLabelRecord[]>;
