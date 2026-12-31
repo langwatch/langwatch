@@ -63,7 +63,7 @@ function movedFrom(
 
 describe("EvaluationMovedJudgeService", () => {
   /** @scenario "A moved check goes on asking the project's default model" */
-  it("asks a called check the project's model as it is now, unless it was saved with one", async () => {
+  it("asks the project's model of that moment, unless the check was saved with one", async () => {
     let projectModel: string | null = "openai/gpt-6-luna";
     const moved = movedFrom([LANGUAGE_DETECTION], { findModelToCall: async () => projectModel });
     const saved = { settings: { prompt: PROMPT, model: "anthropic/claude-sonnet-5-5" } };

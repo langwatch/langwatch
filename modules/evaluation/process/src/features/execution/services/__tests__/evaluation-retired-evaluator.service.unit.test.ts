@@ -130,7 +130,10 @@ function setup({
   isEditorOn = isSaas,
   callable = [],
   providers = {},
+  label = "other",
 }: {
+  /** The category a chat model answers. */
+  label?: string;
   /** The project's provider rows; every model of one that is on is served. */
   providers?: Awaited<ReturnType<ModelProviderApi["getExecutionProviders"]>>;
   /** The project has the new online evaluations editor. */
@@ -163,7 +166,7 @@ function setup({
     const object = input.schema.parse({
       reasoning: "Fine",
       result: isWrongLanguage,
-      label: "other",
+      label,
     });
     return { object, model: PROJECT_MODEL, usage, costUsd: 0 };
   };
@@ -180,7 +183,7 @@ function setup({
       readTracesWithSpans: async () => [TRACE],
       readThreadsTraces: async () => [TRACE],
     }),
-    spanDigest: createApiFixture(),
+    spanDigest: { format: async () => "", formatThread: async () => "" },
     modelEnvResolver: { resolveForEvaluator: async () => ({ env, headers: {} }) },
     langevalsClient: {
       evaluate: async () => {
@@ -563,7 +566,8 @@ describe("a run that names a retired evaluator", () => {
     /** @scenario "With the new editor on an older check keeps the model that answered it" */
     it.each(judged)("asks %s's saved model, else the normal one, else none", async (type) => {
       const check = { evaluatorType: type, data: everyField };
-      const install = { judge: answering(0.9), env };
+      const label = type === "langevals/sentiment" ? "neutral" : "other";
+      const install = { judge: answering(0.9), env, label };
       const own = setup({ ...install, callable: [saved], projectModel: PROJECT_MODEL });
       const none = setup(install);
 
@@ -825,7 +829,7 @@ describe("a run that names a retired evaluator", () => {
     });
 
     /** @scenario "A moved check needs only the texts it needed before" */
-    it.each([{ isSaas: true }, { isSaas: false, own: [OWN_MODEL] }])(
+    it.each([{ ownColumn: true }, { isSaas: false, own: [OWN_MODEL] }])(
       "does not judge a run with neither text, on %j",
       async (install) => {
         const { run, calls } = setup({ judge: answering(0.1), ...install });
