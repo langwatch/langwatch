@@ -112,4 +112,6 @@ A Scenario Connector and setup hooks read the test data from the scenario's para
 
 In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Keep that state to the records the criteria check, with no secrets.
 
+Two cookbooks go further: [shared test data with a connected Python agent](/cookbooks/scenario-testing-shared-test-data), and [testing an agent from Python with its own test data](/cookbooks/scenario-testing-python-test-data).
+
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.

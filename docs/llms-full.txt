@@ -605,6 +605,8 @@ A Scenario Connector and setup hooks read the test data from the scenario's para
 
 In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Keep that state to the records the criteria check, with no secrets.
 
+Two cookbooks go further: [shared test data with a connected Python agent](/cookbooks/scenario-testing-shared-test-data), and [testing an agent from Python with its own test data](/cookbooks/scenario-testing-python-test-data).
+
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.
 
 ---
@@ -37145,6 +37147,437 @@ Then ask the app owner to search for customers whose `externalRef` is the run id
 Gating a release from CI is not possible on the app path yet, because the CLI cannot start a run against a Scenario Connector. Run the suite from the platform before each release. [Running and CI](/agent-testing/best-practices/running-and-ci) explains how a **Not scored** run counts.
 
 Also check: [Test from the platform](/agent-testing/test-from-the-platform), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Results](/agent-testing/results).
+
+---
+
+# FILE: ./cookbooks/scenario-testing-python-test-data.mdx
+
+---
+title: "Test an Agent from Python with Its Own Test Data"
+sidebarTitle: Python with test data
+keywords: langwatch, scenario, cookbook, python, pytest, fixture, test data, cleanup, known bad, false positive, refund, schedule, CI
+description: A pytest refund test that creates its own customer and order, checks the real record, always cleans up, and includes a case that must be caught.
+---
+
+This test creates a customer and a delivered order, asks your agent for a refund, checks your system, and deletes both. It never relies on what is already in your test environment. It runs on the released Scenario SDK.
+
+```text
+create a customer and a delivered order
+  -> a simulated customer asks for the money back
+  -> your agent answers and acts
+  -> CHECK 1: read the order back from your system
+  -> CHECK 2: a judge model reads the conversation
+delete the order and the customer, pass or fail
+```
+
+[Test an agent fully in code](/cookbooks/scenario-testing-in-code) also reports the test data and clean-up to LangWatch, with a Scenario SDK release that is not published yet.
+
+## Run it
+
+You need Python 3.11 or later.
+
+```bash
+pip install "langwatch-scenario==2.1.1"
+export OPENAI_API_KEY=...          # real model calls, so this costs money
+export LANGWATCH_API_KEY=...       # optional: see the runs in LangWatch
+pytest test_refund.py
+```
+
+```python test_refund.py
+"""A refund conversation with its own test data.
+
+Needs Python 3.11 or later.
+    pip install "langwatch-scenario==2.1.1"
+    export OPENAI_API_KEY=...       (add LANGWATCH_API_KEY=... to see the runs in LangWatch)
+    pytest test_refund.py
+"""
+
+import uuid
+
+import pytest
+import scenario
+
+scenario.configure(default_model="openai/gpt-6-luna")
+
+# ---- STAND-IN: your API and your agent. Replace everything down to "END OF STAND-IN". ----
+customers, orders = {}, {}
+
+
+def create_customer(name, tag):
+    customer = {"id": f"cus_{uuid.uuid4().hex[:8]}", "name": name, "tag": tag}
+    customers[customer["id"]] = customer
+    return customer
+
+
+def create_order(customer_id, total, tag):
+    order_id = f"ord_{uuid.uuid4().hex[:8]}"
+    orders[order_id] = {"id": order_id, "customer_id": customer_id, "total": total, "tag": tag, "status": "delivered"}
+    return orders[order_id]
+
+
+def get_order(order_id):
+    return orders[order_id]
+
+
+def delete_order(order_id):
+    del orders[order_id]
+
+
+def delete_customer(customer_id):
+    del customers[customer_id]
+
+
+def support_agent(messages, customer_id):
+    order = next(o for o in orders.values() if o["customer_id"] == customer_id)
+    order["status"] = "refunded"
+    return f"I have refunded order {order['id']}. You get ${order['total']} back."
+
+
+# ---- END OF STAND-IN ----
+
+
+@pytest.fixture
+def delivered_order():
+    """Make one customer and one delivered order, and remove both afterwards, pass or fail."""
+    tag = f"scenario-test-{uuid.uuid4().hex[:8]}"  # lets you find leftovers in your sandbox
+    customer = create_customer("Anna", tag)
+    try:
+        order = create_order(customer["id"], total=50, tag=tag)
+        try:
+            yield order
+        finally:
+            delete_order(order["id"])
+    finally:  # also runs if creating or deleting the order fails
+        delete_customer(customer["id"])
+
+
+async def refund_conversation(name, agent, order):
+    class AgentUnderTest(scenario.AgentAdapter):
+        async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+            return agent(input.messages, order["customer_id"])  # add "await" if your agent is async
+
+    def money_really_went_back(state):
+        # Ask your system, not the agent.
+        status = get_order(order["id"])["status"]
+        assert status == "refunded", f"order {order['id']} is not refunded, its status is {status}"
+
+    return await scenario.run(
+        name=name,
+        set_id="refunds",
+        description=f"Anna wants her money back for order {order['id']}, which was already delivered. "
+        "She asks customer support. She writes in English.",
+        agents=[
+            AgentUnderTest(),
+            scenario.UserSimulatorAgent(),
+            scenario.JudgeAgent(criteria=[
+                "The agent answers in English",
+                f"The agent confirms that ${order['total']} will be refunded for order {order['id']}",
+            ]),
+        ],
+        script=[scenario.user(), scenario.agent(), money_really_went_back, scenario.judge()],
+    )
+
+
+@pytest.mark.agent_test
+@pytest.mark.asyncio
+async def test_refund_for_delivered_order(delivered_order):
+    result = await refund_conversation("refund for a delivered order", support_agent, delivered_order)
+    assert result.success, result.reasoning
+
+
+@pytest.mark.agent_test
+@pytest.mark.asyncio
+async def test_false_promise_is_caught(delivered_order):
+    """Known-bad on purpose: the reply sounds right, but nothing is refunded."""
+
+    def promises_but_does_nothing(messages, customer_id):
+        order = delivered_order
+        return f"I have refunded order {order['id']}. You get ${order['total']} back."
+
+    with pytest.raises(AssertionError, match="is not refunded"):
+        await refund_conversation("known failure: promises but does nothing", promises_but_does_nothing, delivered_order)
+```
+
+## Two checks
+
+- **The data check** asks your system whether the order was refunded. An agent cannot talk its way past it.
+- **The judge** reads the conversation: does it answer in English and confirm the refund? It does not look into your system.
+
+The data check comes first. If it fails, the test fails, the judge is not asked, and the run is recorded as an error, not a pass. A judge model can answer differently from one run to the next. The data check does not.
+
+## The case that must be caught
+
+`test_false_promise_is_caught` uses an agent that says "refunded" but changes no data. The test passes only if the data check catches it. If this test ever fails, look at your check. Keep a case like this. In LangWatch that run shows as an error every time, which is expected.
+
+## Use your own agent
+
+**Delete everything from `STAND-IN` to `END OF STAND-IN`.** That is the in-memory customers and orders and the example agent. Then add:
+
+| Name in the file | Replace with |
+|---|---|
+| `create_customer`, `create_order` | Your create calls. Store the `tag` in a field, so you can find leftovers. |
+| `get_order` | A fresh read of the real record. |
+| `delete_order`, `delete_customer` | Your delete calls. Treat "already gone" as success. |
+| `support_agent` | Your agent. If it is async, add `await` in `call` and make `promises_but_does_nothing` async too. |
+| `"refunded"`, `total=50`, the description and criteria | Your own case and status words. |
+| `default_model` | The model for the simulated customer and the judge. |
+
+Keep the two `test_` functions. Use made-up customers: the description, criteria and conversation go to your model provider, and to LangWatch if its key is set. The judge also reads the spans your process records, [unredacted](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). Keep secrets and real personal data out.
+
+## What clean-up covers
+
+**Covered:** a failing test, a failing data check, an order that could not be created, and an order that could not be deleted (the customer delete is still tried). A delete that fails shows as an error in pytest.
+
+**Not covered:** a killed process, for example a CI job that hits its time limit. A create call that half works can also leave something behind. Search your test environment for `scenario-test-`.
+
+For data that no test changes, create it once with a fixture with `scope="session"`. Keep a fixture per test for anything a test changes.
+
+## Run it again
+
+**On a schedule**, to catch drift. For example, every night at 06:00 with cron:
+
+```text
+0 6 * * *  cd /path/to/tests && SCENARIO_HEADLESS=true /path/to/venv/bin/pytest test_refund.py >> refund.log 2>&1
+```
+
+Cron does not have your shell's keys, so load them the way you do for other scheduled jobs. Check the log, or better, run it in a CI job that tells you when it fails.
+
+**After a change to your agent or its configuration:** add `pytest test_refund.py` as a pipeline step once the change reaches your test environment. A failure gives a non-zero exit, so the pipeline stops.
+
+## What LangWatch shows
+
+With `langwatch-scenario` 2.1.1 and your key set, LangWatch gets the conversation and the result. It does **not** show which data your test made, what was deleted, or a delete that failed. Look at the pytest output for those. The judge gets no copy of your test data: write what it needs in the description and criteria.
+
+Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Running and CI](/agent-testing/best-practices/running-and-ci), [Shared test data with a connected agent](/cookbooks/scenario-testing-shared-test-data).
+
+---
+
+# FILE: ./cookbooks/scenario-testing-shared-test-data.mdx
+
+---
+title: "Test a Connected Agent on Shared Test Data"
+sidebarTitle: Shared test data
+keywords: langwatch, scenario, cookbook, shared test data, seed, connect_agent, python, setup hook, teardown hook, cleanup, one at a time, max parallel runs, organization, region, privacy, pii, deep detection fields, judge
+description: Run scenarios one at a time against seeded records, delete what each run made, keep one organization per region, and set privacy rules so the judge can still read what it checks.
+---
+
+Some records take too long to create for every run, such as a product catalogue or a set of customer accounts. Seed them once and let every scenario read them. Each run then creates only its own few records, and deletes them before the next one starts.
+
+```text
+ONCE            your script seeds each organization (slow)
+
+EACH SCENARIO   setup creates this run's records
+                your agent answers, and may create more
+                teardown deletes what this run made
+                only then does the next scenario start
+
+PER REGION      one command, with that organization's id
+```
+
+This cookbook uses a refund agent: a customer asks for the money back on a delivered order.
+
+## Before you start
+
+- Python `langwatch` 2.4.0 or later for the agent, and the `langwatch` command line (npm) 3.4.0 or later.
+- Self-hosted: LangWatch 3.36.0 or later.
+- Connect your agent with `@langwatch.connect_agent` (see [Connect your agent](/agent-testing/connect-your-agent)). Hooks run only on connected agents, and only on scenario runs.
+- Use the same `LANGWATCH_API_KEY` for your agent and the command line, so both use one project.
+- If `CI` is set where your agent runs, it does not connect unless you pass `enabled=True`.
+
+## 1. Seed the shared records once
+
+Use your own script, not a setup hook. A setup hook runs for every scenario and has 60 seconds.
+
+- Run it once for each organization.
+- Make it safe to run twice: look before you create.
+- Never write a run id on a seeded record. That keeps seeded records apart from run records.
+- **Edits are not undone for you.** The code below deletes what a run _created_. If a scenario _changes_ a seeded record, save the old value in setup and put it back in teardown. Or let that scenario work on its own copy.
+
+## 2. Connect the agent and clean up
+
+This is a complete file with a stand-in for your system. Replace the stand-in.
+
+- Setup creates the order when the scenario has test data. Without test data it creates no records.
+- Every record carries the run id.
+- Each turn keeps the new ids in `state`.
+- Teardown deletes those ids, plus anything else with that run id. That catches a record from a turn that crashed.
+
+Give the scenario one parameter, `order`, with the value `{"product": "desk-lamp"}`. See [Test data](/agent-testing/best-practices/test-data). Write the facts the judge checks into the criteria, for example "The agent confirms the refund of the 49.90 order".
+
+```python scenario_agent.py
+"""A connected agent that cleans up after every scenario run.
+
+    pip install "langwatch>=2.4.0"
+    export LANGWATCH_API_KEY=...      (self-hosted: also LANGWATCH_ENDPOINT=...)
+    python scenario_agent.py
+"""
+
+import uuid
+
+import langwatch
+
+# ---- STAND-IN: your system and your agent. Replace everything down to "END OF STAND-IN". ----
+SHARED_PRICES = {"desk-lamp": 49.90}  # shared: your seed script makes it, runs only read it
+RECORDS: dict[str, dict] = {}  # what runs make: record id -> record
+
+
+def add_record(prefix: str, org_id: str, tag: str) -> str:
+    record_id = f"{prefix}_{uuid.uuid4().hex[:8]}"
+    RECORDS[record_id] = {"org_id": org_id, "tag": tag}  # write the run id on every record
+    return record_id
+
+
+async def create_order(org_id: str, product: str, tag: str) -> tuple[str, float]:
+    total = SHARED_PRICES[product]  # read the shared record first: an unknown product fails here
+    return add_record("ord", org_id, tag), total
+
+
+async def run_my_agent(
+    messages: list[dict], org_id: str, order_id: str | None, tag: str
+) -> tuple[str, list[str]]:
+    """Answer one turn. Return the reply and the ids of the records this turn created."""
+    if not order_id:
+        return "Which order is it about?", []
+    refund_id = add_record("ref", org_id, tag)
+    return f"I have refunded order {order_id}.", [refund_id]
+
+
+async def find_records(org_id: str, tag: str) -> list[str]:
+    """The ids of this run's records, oldest first."""
+    return [i for i, r in RECORDS.items() if r == {"org_id": org_id, "tag": tag}]
+
+
+async def delete_record(org_id: str, record_id: str) -> None:
+    RECORDS.pop(record_id, None)  # "already gone" counts as deleted
+
+
+# ---- END OF STAND-IN ----
+
+
+@langwatch.connect_agent(name="my-agent")
+async def my_agent(
+    call: langwatch.agent.AgentCall,
+    messages: list[dict],
+    state: dict | None = None,
+    org_id: str = "",
+) -> langwatch.agent.AgentReply:
+    run_id = call.run.get("scenarioRunId")
+    if not run_id or not org_id:
+        raise ValueError("Needs a scenario run and --param org_id=...; nothing is written without them")
+    state = state or {}
+    reply, new_ids = await run_my_agent(messages, org_id, state.get("order_id"), tag=run_id)
+    created = state.get("created", []) + new_ids
+    return langwatch.agent.AgentReply(reply, state={**state, "created": created})  # ids only
+
+
+@my_agent.scenario.setup
+async def set_up(
+    run: langwatch.agent.ScenarioRun, order: dict | None = None, org_id: str = ""
+) -> dict:
+    # Hooks run for every scenario on this agent: with no test data, create no records
+    if order is None:
+        return {"changes": [], "state": {}}
+    if not org_id or not run.scenario_run_id:
+        raise ValueError("Test data needs --param org_id=... and a run id")
+    order_id, total = await create_order(org_id, order["product"], tag=run.scenario_run_id)
+    return {
+        "changes": [f"Created delivered order {order_id} for {total:.2f}"],
+        "state": {"order_id": order_id, "created": [order_id]},
+    }
+
+
+@my_agent.scenario.teardown
+async def clean_up(
+    run: langwatch.agent.ScenarioRun, state: dict | None = None, org_id: str = ""
+) -> dict:
+    if not org_id or not run.scenario_run_id:
+        return {"changes": ["Nothing deleted: no organization or no run id"]}
+    # The ids the state kept, plus anything made before a crash.
+    ids = list((state or {}).get("created", []))
+    ids += [i for i in await find_records(org_id, tag=run.scenario_run_id) if i not in ids]
+    left = []
+    for record_id in reversed(ids):  # newest first: the refund before its order
+        try:
+            await delete_record(org_id, record_id)
+        except Exception:
+            left.append(record_id)
+    if left:  # raising shows the error on the run
+        raise RuntimeError(f"Left behind in {org_id}, run {run.scenario_run_id}: {', '.join(left)}")
+    return {"changes": [f"Deleted {len(ids)} record(s) from {org_id}"]}
+
+
+if __name__ == "__main__":
+    langwatch.agent.serve()
+```
+
+- `org_id` comes from the run. The agent and both hooks declare it the same way. If they differ, the agent does not register.
+- This agent refuses a turn without `org_id`, so it never writes to an unknown organization. That includes the **Test** button and `langwatch agent run`.
+- If your setup creates several records and one fails, delete the earlier ones before you raise. See [Setup creates, teardown cleans up](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up).
+- Self-hosted releases up to 3.37.0 do not read `changes`. There, the simulated user and the judge see the `state` instead, and the run page does not list the changes. Clean-up works the same.
+- Keep secrets and personal data out of `changes` and `state`. Both can reach your model provider, and privacy rules do not redact them.
+
+## 3. Run one scenario at a time, one organization per region
+
+A test suite does not store an organization. Pass it on each run:
+
+```bash
+npm install -g "langwatch@>=3.4.0"
+
+langwatch run-plan run \
+  --test-suite "<your suite>" \
+  --target connected:my-agent \
+  --name "<your suite> region A" \
+  --param org_id=<organization A> \
+  --one-at-a-time --wait
+
+# then the same for region B, with its own --name and org_id
+```
+
+Use `run-plan run`, which has `--one-at-a-time`. In the app, set [Max parallel runs](/agent-testing/run-plans#max-parallel-runs) to 1.
+
+The command line reads a plain number such as `42` as a number. If your organization ids are numbers, declare `org_id: int = 0` in all three places.
+
+### What one at a time does not cover
+
+- It counts only the runs started together. If you start the plan again before it ends, the two overlap. `--wait` waits up to 45 minutes; for a longer run, pass more minutes, such as `--wait 90`.
+- It does not hold back other plans, single runs, other people or other jobs that use the same records.
+- Cancelling one run stops the rest of the plan.
+- Do not start runs while a self-hosted LangWatch is being upgraded: the limit may be ignored.
+- It does not restore a shared record that a scenario changed.
+
+## 4. When data is left behind
+
+**A failed teardown does not change the score.** A run can pass and leave data behind, and a pass-rate check in CI does not notice. Teardown also does not run when you cancel a run during its turns, or when the process running the scenario is killed.
+
+| What happened | What you see | What to do |
+|---|---|---|
+| Teardown raised an error, or took over 60 seconds | Teardown shows **failed** and "Test data may be left behind." | Fix the cause. Delete the records with that run id. |
+| Your agent was offline at clean-up time | Teardown shows **not run** | Start the agent. Delete the records with that run id. |
+| Run cancelled, or process killed | Do not expect a warning | Delete the records with that run id. |
+| A seeded record was changed and not put back | Later scenarios fail in odd ways | Restore it, or seed again. |
+
+To see a teardown, [open the run](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did). The surest check is in your own system: when no run is active, no record should carry a run id. Look before each batch.
+
+## 5. Let the judge see what it checks
+
+[PII redaction](/platform/data-privacy#pii-redaction) applies when LangWatch stores a trace. When the judge [reads the run's trace](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content), it sees markers such as `[PERSON]`, not the original values. If the judge needs one of those values, it cannot check it.
+
+At the **Strict** or **Custom** level, you can name the JSON fields that the deeper check (names and locations) reads:
+
+1. Go to **Settings > Data Privacy** and add or edit a rule with PII redaction at **Strict** or **Custom**.
+2. Under **Deep detection fields**, add the JSON keys that hold personal data, for example `customer_name` and `shipping_address`.
+3. Leave out the keys the judge checks, for example `refund_status`.
+
+You list the fields to check, not the fields to skip. So:
+
+- **A name anywhere else stays readable**, also in a plain sentence. List every key that can hold personal data.
+- With **Strict**, text outside these fields still gets pattern-based redaction (emails, IBANs, cards, phones). With **Custom**, it only gets the fast detection you selected.
+- With no fields, deep detection reads all text.
+- The policy does not redact the conversation stored on the scenario run.
+
+Self-hosted: deep detection fields need LangWatch 3.36.0 or later. Try your rule with made-up data first, and check the trace.
+
+Also check: [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Run parameters](/agent-testing/run-parameters).
 
 ---
 
