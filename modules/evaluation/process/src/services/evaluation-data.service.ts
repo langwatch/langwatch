@@ -36,6 +36,7 @@ import {
 import {
   fieldsNeededBy,
   isEmptyValue,
+  judgedValuesOf,
   unmappedFieldMessageOf,
 } from "../rules/evaluation-empty-field.rules.ts";
 import {
@@ -125,7 +126,9 @@ export class EvaluationDataService {
       protections = INTERNAL_PROTECTIONS,
       renderBudgetTokens,
     } = params;
-    if (params.variables) return this.selectedData({ evaluatorType, variables: params.variables });
+    if (params.variables) {
+      return this.selectedData({ projectId, evaluatorType, variables: params.variables });
+    }
     assertCustomInputsMapped({
       evaluatorType,
       mappings: params.mappings,
@@ -182,24 +185,53 @@ export class EvaluationDataService {
     if (empty) throw new EvaluatorMissingFieldError(empty, evaluator.name, { onTrace: true });
 
     const unmapped = promptVariablesOf(prompt).filter((name) => !mapped.includes(name));
+    const judged = await this.judgedValues({
+      projectId,
+      evaluatorType,
+      data: filtered,
+      source: sourceOf("expected_output"),
+    });
     return {
       type: "default",
-      data: filtered,
+      ...judged,
       ...placeholdersOf(params.upstream),
       ...(unmapped.length === 0 ? {} : { unmapped }),
     };
   }
 
+  /** With the editor off a judge reads the mapped values as they are. */
+  private async judgedValues({
+    projectId,
+    evaluatorType,
+    data,
+    source,
+  }: {
+    projectId: string;
+    evaluatorType: string;
+    data: Record<string, unknown>;
+    source?: string | undefined;
+  }): Promise<ReturnType<typeof judgedValuesOf>> {
+    if (!isLlmJudgeEvaluator(evaluatorType)) return { data };
+    const judged = judgedValuesOf({ data, source });
+    if (judged.data === data && !judged.isNullText) return { data };
+    // The flag is read only for a run it changes.
+    return (await this.deps.editorFlag?.isOn(projectId)) ? judged : { data };
+  }
+
   /** The statement's variables as the evaluator reads them; a selected empty string stays one. */
-  private selectedData({
+  private async selectedData({
+    projectId,
     evaluatorType,
     variables,
   }: {
+    projectId: string;
     evaluatorType: string;
     variables: Record<string, unknown>;
-  }): DataForEvaluation {
+  }): Promise<DataForEvaluation> {
     const built = evaluatorDataOfVariables({ evaluatorType, variables });
-    return built.type === "default" ? { ...built, ...placeholdersOf(variables) } : built;
+    if (built.type !== "default") return built;
+    const judged = await this.judgedValues({ projectId, evaluatorType, data: built.data });
+    return { ...built, ...judged, ...placeholdersOf(variables) };
   }
 
   private async buildTraceData({

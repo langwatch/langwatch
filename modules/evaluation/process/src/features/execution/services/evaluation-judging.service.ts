@@ -153,7 +153,7 @@ export class EvaluationJudgingService {
   }: {
     projectId: string;
     judge: InstantEvalJudge;
-    data: Readonly<{ data: Record<string, unknown> }>;
+    data: Readonly<{ data: Record<string, unknown>; isNullText?: true }>;
     settings?: Record<string, unknown> | undefined;
     droppedCategories: string[];
     /** The decision model this judge picked; the resolver weighs it, the guards are unchanged. */
@@ -177,6 +177,7 @@ export class EvaluationJudgingService {
       prompt: saved.settings.prompt,
       data: data.data,
       traceMedia: call.traceMedia,
+      isNullText: data.isNullText,
     });
     const judge = { ...saved, settings: { ...saved.settings, prompt } } as InstantEvalJudge;
     // One lookup per call, made only when a flag read needs it, never cached across calls.

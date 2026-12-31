@@ -14,6 +14,7 @@ import {
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 
 import { unmappedFieldMessageOf } from "../../../rules/evaluation-empty-field.rules.ts";
+import { sentFieldsOf } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import {
   movedJudgeReadingOf,
   unreadJudgeNamesOf,
@@ -24,6 +25,24 @@ export type EvaluationMovedJudgeDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "findRetiredTypes">;
   editorFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
 }>;
+
+/** What the run's judge reads: a conversation sent to a guardrail is beside its fields. */
+function readsOf({ settings, data: input, traceMedia, ...run }: RunEvaluationParams) {
+  const isBeside = isGuardrailRun(run) && input.type === "default";
+  return {
+    prompt: judgeTextOf(settings),
+    data: isBeside ? { ...input.placeholders, ...sentFieldsOf(input.data) } : input.data,
+    traceMedia,
+    isNullText: input.type === "default" ? input.isNullText : undefined,
+  };
+}
+
+function isGuardrailRun({
+  isGuardrail,
+  guardrailDirection,
+}: Pick<RunEvaluationParams, "isGuardrail" | "guardrailDirection">): boolean {
+  return isGuardrail === true || guardrailDirection !== undefined;
+}
 
 export class EvaluationMovedJudgeService {
   static create(deps: EvaluationMovedJudgeDeps): EvaluationMovedJudgeService {
@@ -45,31 +64,20 @@ export class EvaluationMovedJudgeService {
   }
 
   /** The skipped result of a run its judge has nothing to read for; none for one to be judged. */
-  async findSkips({
-    projectId,
-    evaluatorType,
-    evaluatorId,
-    evaluatorVersion,
-    settings,
-    data: input,
-    traceMedia,
-    trace,
-    isGuardrail,
-    guardrailDirection,
-  }: RunEvaluationParams): Promise<SingleEvaluationResult[]> {
+  async findSkips(run: RunEvaluationParams): Promise<SingleEvaluationResult[]> {
+    const { projectId, evaluatorType, evaluatorId, data: input, trace } = run;
     if (!evaluatorId || !isLlmJudgeEvaluator(evaluatorType)) return [];
-    const reads = { prompt: judgeTextOf(settings), data: input.data, traceMedia };
+    const reads = readsOf(run);
     // The evaluator's history is read only for a run that lacks something.
     const { blank, hasNoContent } = unreadJudgeNamesOf(reads);
     if (blank.length === 0 && !hasNoContent) return [];
     // With the editor off a guardrail and an online run judge what they are given, as they did.
-    const guards = isGuardrail === true || guardrailDirection !== undefined;
-    const isJudgedAsBefore = guards || trace !== undefined;
+    const isJudgedAsBefore = isGuardrailRun(run) || trace !== undefined;
     if (isJudgedAsBefore && !(await this.deps.editorFlag?.isOn(projectId))) return [];
     const [retiredType] = await this.deps.evaluators.findRetiredTypes({
       projectId,
       evaluatorId,
-      version: evaluatorVersion,
+      version: run.evaluatorVersion,
     });
     if (retiredType === undefined) return [];
     const [definition] = retiredEvaluatorDefinitions(retiredType);

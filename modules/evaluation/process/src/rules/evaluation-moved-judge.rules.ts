@@ -24,19 +24,18 @@ type JudgeReads = Readonly<{
   prompt: string;
   data: Readonly<Record<string, unknown>>;
   traceMedia?: JudgeTraceMedia | undefined;
+  isNullText?: boolean | undefined;
 }>;
 
 /** The names a prompt reads that this run has no value for. */
-export function unreadJudgeNamesOf({ prompt, data, traceMedia }: JudgeReads): {
+export function unreadJudgeNamesOf({ prompt, ...run }: JudgeReads): {
   /** Those it reads whatever else is there. */
   blank: string[];
   hasNoContent: boolean;
 } {
-  const isBlank = (name: string) => !hasJudgedValue({ name, data, traceMedia });
+  const isBlank = (name: string) => !hasJudgedValue({ name, ...run });
   const named = promptVariablesOf(prompt);
-  const blank = promptVariablesOf(settledJudgePromptOf({ prompt, data, traceMedia })).filter(
-    isBlank,
-  );
+  const blank = promptVariablesOf(settledJudgePromptOf({ prompt, ...run })).filter(isBlank);
   return { blank, hasNoContent: named.length > 0 && named.every(isBlank) };
 }
 

@@ -224,6 +224,21 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And an expected output that says "[]" in the trace's metadata is judged as it was written
 
   @unit
+  Scenario: A judge reads an expected output mapped to an empty list as none
+    Given a project with the new editor on
+    And an online evaluation on an LLM judge whose expected output is mapped to spans or another list
+    When a trace has none of them
+    Then the judge's expected output is empty, not the text "[]"
+    And an expected output that says "[]" in the trace's metadata stays as it was written
+
+  @unit
+  Scenario: A judge reads an empty list as the text it is with the new editor off
+    Given a project with release_online_evaluations_editor off
+    And an online evaluation on an LLM judge whose expected output is mapped to spans or another list
+    When a trace has none of them
+    Then the judge's expected output is the text "[]"
+
+  @unit
   Scenario: A judge's own prompt reads a mapped field that is empty on the trace
     Given an online evaluation on a judge a person wrote, whose prompt names a mapped expected output
     When a trace has none, whatever the editor flag says

@@ -8,6 +8,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { guardrailDataOf } from "../../../../rules/guardrail-call.rules.ts";
 import type { RunEvaluationParams } from "../evaluation-execution.service.ts";
 import { EvaluationMovedJudgeService } from "../evaluation-moved-judge.service.ts";
 
@@ -122,6 +123,33 @@ describe("EvaluationMovedJudgeService", () => {
       { status: "skipped", details: "Skipped: there is no input to compare the output with." },
     ]);
     expect(await skipsOf({ data, prompt: "Is {{output}} in French?" })).toEqual([]);
+  });
+
+  /** @scenario "A guardrail on a moved check reads the conversation it was sent" */
+  it.each([
+    ["the API", { isGuardrail: true }],
+    ["the gateway", { guardrailDirection: "request" }],
+  ] as const)("judges the conversation a guardrail of %s was sent", async (_, guardrail) => {
+    const prompt = "Were the questions in {{conversation}} answered?";
+    const { skipsOf } = movedFrom(["langevals/query_resolution"]);
+    const sentWith = (sent: Record<string, unknown>) =>
+      guardrailDataOf({ checkType: "langevals/llm_boolean", sent, settings: { prompt } });
+    const conversation = [{ input: "Can I return it?", output: "Yes." }];
+
+    expect(await skipsOf({ ...guardrail, prompt, data: sentWith({ conversation }) })).toEqual([]);
+    expect(await skipsOf({ ...guardrail, prompt, data: sentWith({ input: "Hi" }) })).toEqual([
+      { status: "skipped", details: "Skipped: the conversation is empty." },
+    ]);
+  });
+
+  /** @scenario "A moved check judges an output that is the word null" */
+  it("judges the word null on a trace, and refuses the text of a null elsewhere", async () => {
+    const { skipsOf } = movedFrom(["langevals/llm_answer_match"]);
+    const trace = { trace_id: "trace-1" } as RunEvaluationParams["trace"] & object;
+    const data = { type: "default" as const, data: { output: "null", expected_output: "null" } };
+
+    expect(await skipsOf({ trace, data: { ...data, isNullText: true } })).toEqual([]);
+    await expect(skipsOf({ data })).rejects.toMatchObject({ code: "evaluator_missing_field" });
   });
 
   /** @scenario "The check an evaluator was moved from is read from its versions" */
