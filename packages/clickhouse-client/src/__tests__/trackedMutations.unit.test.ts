@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { TrackedMutation } from "../mutationStatement.ts";
+import { stateOf, type TrackedMutation } from "../mutationStatement.ts";
 import type { QueryRequest } from "../query.ts";
 import {
   ClickHouseMutationFailedError,
@@ -89,6 +89,34 @@ describe("TrackedMutations", () => {
     await expect(asked).rejects.toBeInstanceOf(ClickHouseMutationFailedError);
     await expect(asked).rejects.toThrow("26 hours");
     expect(sent).toEqual([]);
+  });
+
+  /** @scenario A delete whose part the server cancelled still runs */
+  it("waits for a delete whose part was cancelled, and fails with any other reason", async () => {
+    const cancelled = {
+      isDone: 0,
+      replicas: 1,
+      ageSeconds: 60,
+      failReason: "Code: 236. DB::Exception: Cancelled mutating parts. (ABORTED)",
+    };
+    const waiting = serverOf({ answers: [cancelled] });
+
+    const asked = waiting.mutations.run({ mutations: [DELETE] });
+
+    await expect(asked).rejects.toBeInstanceOf(ClickHouseMutationRunningError);
+    expect(waiting.sent).toEqual([]);
+
+    const row = { ...cancelled, id: "1", command: COMMAND, mark: "", failReason: "Code: 395. No" };
+    expect(
+      stateOf({
+        covering: [{ ...row, failReason: cancelled.failReason }, row],
+        replicas: 1,
+      }),
+    ).toEqual({
+      kind: "running",
+      ageMs: 60_000,
+      failReason: "Code: 395. No",
+    });
   });
 
   describe("given a server of two replicas", () => {
