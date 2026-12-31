@@ -56,5 +56,6 @@ func (r *BifrostRouter) brokerAzureRealtimeCall(
 	}
 	httpReq.Header.Set("Content-Type", "application/sdp")
 	httpReq.Header.Set("Authorization", "Bearer "+value)
+	domain.SetAzureExtraHeaders(httpReq.Header, cred)
 	return r.createRealtimeCall(ctx, httpReq)
 }

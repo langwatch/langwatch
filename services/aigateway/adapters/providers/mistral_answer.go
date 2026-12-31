@@ -12,7 +12,9 @@ import (
 // with a list of thinking and text parts, and Bifrost loses the thinking text,
 // so a Mistral answer is folded from the bytes Mistral sent, as its stream is.
 func (r *BifrostRouter) completeChat(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostChatRequest, cred domain.Credential) (*bfschemas.BifrostChatResponse, *bfschemas.BifrostError) {
-	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
+	resp, berr := sendAzure(r, azureChatCall(bfCtx, bfReq, cred), func() (*bfschemas.BifrostChatResponse, *bfschemas.BifrostError) {
+		return r.bf.ChatCompletionRequest(bfCtx, bfReq)
+	})
 	if berr == nil && cred.ProviderID == domain.ProviderMistral {
 		foldMistralAnswer(resp)
 	}
