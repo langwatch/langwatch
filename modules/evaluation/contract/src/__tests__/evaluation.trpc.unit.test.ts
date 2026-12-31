@@ -15,6 +15,7 @@ describe("given the evaluations tRPC declaration", () => {
       "backtestOnlineEvaluation",
       "backtestOnlineEvaluationOnTraces",
       "estimateOnlineEvaluationCost",
+      "generateOnlineEvaluationSampleRows",
       "getEvaluationInputs",
       "getMonitorPerformanceForProject",
       "getOnlineEvaluationBackfill",

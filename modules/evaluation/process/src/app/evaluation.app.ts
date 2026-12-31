@@ -36,6 +36,8 @@ import {
   type OnlineEvaluationBacktestResult,
   type OnlineEvaluationTraceBacktestInput,
   type OnlineEvaluationTraceBacktestResult,
+  type OnlineEvaluationSampleRows,
+  type OnlineEvaluationSampleRowsInput,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestPreview,
   type OnlineEvaluationTestPreviewInput,
@@ -150,6 +152,7 @@ import { EvaluationMonitorJudgmentsService } from "../features/execution/service
 import { EvaluationQueryMatchService } from "../features/execution/services/evaluation-query-match.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { EvaluationRetiredEvaluatorService } from "../features/execution/services/evaluation-retired-evaluator.service.ts";
+import { EvaluationSampleRowsService } from "../features/execution/services/evaluation-sample-rows.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationStoredVerdictService } from "../features/execution/services/evaluation-stored-verdict.service.ts";
@@ -219,10 +222,12 @@ function draftTestsOf({
   tests,
   backtests,
   traceBacktests,
+  samples,
 }: {
   tests: Pick<EvaluationDraftTests, "test" | "preview">;
   backtests: Pick<EvaluationDraftTests, "backtest" | "testRows">;
   traceBacktests: Pick<EvaluationTraceBacktestService, "backtest">;
+  samples: Pick<EvaluationSampleRowsService, "generate">;
 }): EvaluationDraftTests {
   return {
     test: (input) => tests.test(input),
@@ -230,6 +235,7 @@ function draftTestsOf({
     backtest: (input) => backtests.backtest(input),
     testRows: (input) => backtests.testRows(input),
     backtestOnTraces: (input) => traceBacktests.backtest(input),
+    sampleRows: (input) => samples.generate(input),
   };
 }
 
@@ -275,6 +281,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       backtest: async () => unavailable("online evaluation test runtime"),
       testRows: async () => unavailable("online evaluation test runtime"),
       backtestOnTraces: async () => unavailable("online evaluation test runtime"),
+      sampleRows: async () => unavailable("online evaluation test runtime"),
     },
   };
 }
@@ -355,6 +362,8 @@ interface EvaluationDraftTests {
     input: EvaluatorTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<EvaluatorTestResult>;
+  /** A few made-up rows for a draft no trace matches yet; nothing is stored. */
+  sampleRows(input: OnlineEvaluationSampleRowsInput): Promise<OnlineEvaluationSampleRows>;
   backtestOnTraces(input: {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
@@ -1102,6 +1111,10 @@ export class EvaluationModule implements EvaluationApiContract {
             stored: storedVerdicts,
             traces: dependencies.traces,
           }),
+          samples: EvaluationSampleRowsService.create({
+            flag: editorFlag,
+            models: dependencies.modelProviders,
+          }),
         }),
         warmup: {
           probe: ({ projectId }) =>
@@ -1547,6 +1560,12 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult> {
     return this.#draftTests.backtestOnTraces(options);
+  }
+
+  generateOnlineEvaluationSampleRows(
+    input: OnlineEvaluationSampleRowsInput,
+  ): Promise<OnlineEvaluationSampleRows> {
+    return this.#draftTests.sampleRows(input);
   }
 
   previewOnlineEvaluationTest({

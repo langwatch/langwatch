@@ -191,6 +191,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
       preview: unreachable("online evaluation test runtime"),
       backtest: unreachable("online evaluation test runtime"),
       backtestOnTraces: unreachable("online evaluation test runtime"),
+      sampleRows: unreachable("online evaluation test runtime"),
     },
   };
 }

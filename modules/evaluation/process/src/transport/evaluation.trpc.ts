@@ -67,6 +67,12 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
       app.previewOnlineEvaluationTest({ input, by: { id: actor.id } }),
     )
 
+    // No trace is read: the rows are made up, so managing evaluations is all it asks.
+    .procedure("generateOnlineEvaluationSampleRows")
+    .spends()
+    .withPermission("evaluations:manage")
+    .handle(({ app, input }) => app.generateOnlineEvaluationSampleRows(input))
+
     .procedure("warmupLambda")
     .runsCode()
     .withPermission("evaluations:view")

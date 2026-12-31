@@ -98,6 +98,10 @@ import type {
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
 import type {
+  OnlineEvaluationSampleRows,
+  OnlineEvaluationSampleRowsInput,
+} from "./online-evaluation-sample-rows.schemas.ts";
+import type {
   StoredErrorLeftoversPage,
   StoredErrorLeftoversQuery,
 } from "./stored-error-leftovers.ts";
@@ -144,6 +148,13 @@ export interface EvaluationApi {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult>;
+  /**
+   * Makes a few sample rows for an unsaved online evaluation on the project's fast model: only the
+   * variables it reads. Nothing is stored.
+   */
+  generateOnlineEvaluationSampleRows(
+    input: OnlineEvaluationSampleRowsInput,
+  ): Promise<OnlineEvaluationSampleRows>;
   /** The traces a test of the draft's query would run on, as the member; no judge runs. */
   previewOnlineEvaluationTest(options: {
     input: OnlineEvaluationTestPreviewInput;

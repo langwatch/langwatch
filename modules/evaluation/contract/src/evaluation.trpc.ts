@@ -53,6 +53,10 @@ import {
   onlineEvaluationBackfillStateSchema,
   onlineEvaluationBackfillStopInputSchema,
 } from "./online-evaluation-backfill.ts";
+import {
+  onlineEvaluationSampleRowsInputSchema,
+  onlineEvaluationSampleRowsSchema,
+} from "./online-evaluation-sample-rows.schemas.ts";
 
 export const evaluationTrpc = defineTrpcContract("evaluations")
   /**
@@ -120,6 +124,14 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("previewOnlineEvaluationTest")
   .withInput(onlineEvaluationTestPreviewInputSchema)
   .withOutput(onlineEvaluationTestPreviewSchema)
+
+  /**
+   * Makes a few sample rows for an unsaved online evaluation, with only the variables it reads, on
+   * the project's fast model. Nothing is stored: the rows run through `testEvaluator`.
+   */
+  .mutation("generateOnlineEvaluationSampleRows")
+  .withInput(onlineEvaluationSampleRowsInputSchema)
+  .withOutput(onlineEvaluationSampleRowsSchema)
 
   /** Keeps the evaluator runtime warm ahead of a run. */
   .mutation("warmupLambda")
