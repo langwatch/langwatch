@@ -383,6 +383,7 @@ const pullNewerVersion = ({
   promptName,
   filePath,
   localConfig,
+  pushedText,
   syncResult,
   currentVersion,
   forceResolution,
@@ -391,6 +392,7 @@ const pullNewerVersion = ({
   promptName: string;
   filePath: string;
   localConfig: LocalPromptConfig;
+  pushedText: string;
   syncResult: PromptSyncResult;
   currentVersion: number | undefined;
   forceResolution?: "local" | "remote";
@@ -411,7 +413,7 @@ const pullNewerVersion = ({
   if (hasSameContent({ localConfig, serverFile: localFileFrom({ promptName, remote }) })) {
     return "none";
   }
-  if (!isDeepStrictEqual(FileManager.loadLocalPrompt(filePath), localConfig)) {
+  if (FileManager.readPromptFile(filePath) !== pushedText) {
     throw new Error(
       `${filePath} changed while it was being pushed, so it was left alone. Push again`,
     );
@@ -438,6 +440,7 @@ const pushLocalPrompt = async ({
   pushSpinner: Ora;
 }): Promise<void> => {
   const localConfig = FileManager.loadLocalPrompt(filePath);
+  const pushedText = FileManager.readPromptFile(filePath);
 
   const currentVersion = lock.prompts[promptName]?.version;
 
@@ -486,6 +489,7 @@ const pushLocalPrompt = async ({
     promptName,
     filePath,
     localConfig,
+    pushedText,
     syncResult,
     currentVersion,
     forceResolution,

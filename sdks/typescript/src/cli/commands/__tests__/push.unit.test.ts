@@ -23,6 +23,7 @@ vi.mock("fs", async (importOriginal) => {
 vi.mock("../../utils/fileManager", () => ({
   FileManager: {
     loadLocalPrompt: vi.fn(),
+    readPromptFile: vi.fn(),
     getLocalPromptFiles: vi.fn().mockReturnValue([]),
     promptNameFromPath: vi.fn(),
   },
@@ -449,6 +450,7 @@ describe("pushPrompts", () => {
 
     beforeEach(() => {
       vi.mocked(FileManager.loadLocalPrompt).mockReturnValue(baseFile as any);
+      vi.mocked(FileManager.readPromptFile).mockReturnValue("model: openai/gpt-5-mini");
       result = newResult();
       lock = {
         lockfileVersion: 1,
@@ -590,14 +592,11 @@ describe("pushPrompts", () => {
       };
 
       /** @scenario An edit saved while the push is running is kept */
-      it("keeps an edit saved while the sync request was pending", async () => {
-        mockSync.mockImplementation(() => {
-          vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
-            ...baseFile,
-            messages: [{ role: "system", content: "edited meanwhile" }],
-          } as any);
-          return Promise.resolve({ action: "up_to_date", prompt: teammatePrompt });
-        });
+      it("keeps an edit saved while the sync request was pending, even in a comment", async () => {
+        vi.mocked(FileManager.readPromptFile)
+          .mockReturnValueOnce("model: openai/gpt-5-mini")
+          .mockReturnValue("# a note\nmodel: openai/gpt-5-mini");
+        mockSync.mockResolvedValue({ action: "up_to_date", prompt: teammatePrompt });
         await pushPrompts({ config, lock, promptsApiService, result });
 
         expectNothingChanged();

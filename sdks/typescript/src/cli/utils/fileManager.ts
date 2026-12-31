@@ -185,6 +185,10 @@ export class FileManager {
     return { created: false, path: lockPath };
   }
 
+  /** The text of a prompt file as it is now, comments included. */
+  static readPromptFile = (filePath: string): string =>
+    fs.readFileSync(path.resolve(filePath), "utf-8");
+
   static loadLocalPrompt = (filePath: string): LocalPromptConfig => {
     const fullPath = path.resolve(filePath);
 
