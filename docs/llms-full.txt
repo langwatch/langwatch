@@ -7547,7 +7547,7 @@ OpenAI-compatible image endpoints. Any client that speaks OpenAI's images API wo
 
 Both routes are non-streaming. `stream: true` and `partial_images` above zero get a `400` from the gateway before any provider is contacted.
 
-Models: `openai/gpt-image-2.6-sunburst` and `openai/gpt-image-2.6-flare` on both routes. `openai/gpt-image-2` answers until OpenAI shuts it down on 2027-02-10. They are the models the cost catalog carries rates for; another OpenAI image model reaches the provider but its tokens price at zero until the catalog gets an entry. Configure the OpenAI key once in **Settings → Model Providers**; every virtual key routed to that provider can then call its image models.
+Models: `openai/gpt-image-2.6-sunburst` and `openai/gpt-image-2.6-flare` on both routes. `openai/gpt-image-2.5-sunburst` and `openai/gpt-image-2.5-flare` answer there too. `openai/gpt-image-2` answers until OpenAI shuts it down on 2027-02-10. They are the models the cost catalog carries rates for; another OpenAI image model reaches the provider but its tokens price at zero until the catalog gets an entry. Configure the OpenAI key once in **Settings → Model Providers**; every virtual key routed to that provider can then call its image models.
 
 ## Generation
 
@@ -51537,11 +51537,6 @@ Below are some examples for integrating LangWatch into your project.
         title="Weaviate DSPy Visualization"
         icon="link"
         href="https://github.com/langwatch/langwatch/blob/main/sdks/python/examples/weaviate_dspy_visualization.ipynb"
-      />
-      <Card
-        title="Streamlit OpenAI Assistants API Bot"
-        icon="link"
-        href="https://github.com/langwatch/langwatch/blob/main/sdks/python/examples/streamlit_openai_assistants_api_bot.py"
       />
     </CardGroup>
 

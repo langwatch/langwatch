@@ -65,6 +65,9 @@ function NoticeMark({ modelId }: { modelId: string }) {
       <Box
         color={notice.isShutDown ? "red.fg" : "orange.fg"}
         flexShrink={0}
+        borderRadius="sm"
+        tabIndex={0}
+        _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
         data-testid="saved-model-notice"
       >
         <Icon size={14} aria-hidden />

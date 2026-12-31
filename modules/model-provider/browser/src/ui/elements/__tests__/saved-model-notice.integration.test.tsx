@@ -108,6 +108,16 @@ describe("given a row on 10 March 2027", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent(SOON);
   });
 
+  /** @scenario "A row with no room for the sentence is marked" */
+  it("says the sentence when the mark is reached with the keyboard", async () => {
+    show({ models: ["openai/gpt-5.4-nano"], isMark: true });
+
+    await userEvent.tab();
+
+    expect(screen.getByTestId("saved-model-notice")).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(SOON);
+  });
+
   /** @scenario "A saved custom model says nothing" */
   it("says nothing of a custom model", () => {
     stored.providers = [CUSTOM_NANO];

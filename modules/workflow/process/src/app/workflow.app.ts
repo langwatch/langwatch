@@ -920,9 +920,9 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /**
-   * Records that a workflow's place in its project changed (copied in, brought back, flagged
-   * as an evaluator or not), so the project's standalone-workflow read refreshes; never
-   * failing or delaying the write.
+   * Records that a workflow's place in its project changed (copied in, brought back, published,
+   * unpublished, flagged as an evaluator or not), so what the browser read of the project's
+   * workflows refreshes; never failing or delaying the write.
    */
   #recordChanged(input: WorkflowReference): void {
     void Promise.resolve()
@@ -1050,13 +1050,20 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** Publishes one version, attributed to the caller who asked for it. */
-  publish(input: Omit<PublishWorkflowCommand, "actorId">, by: WorkflowCaller): Promise<Workflow> {
-    return this.#publication.publish({ ...input, actorId: by.id });
+  async publish(
+    input: Omit<PublishWorkflowCommand, "actorId">,
+    by: WorkflowCaller,
+  ): Promise<Workflow> {
+    const published = await this.#publication.publish({ ...input, actorId: by.id });
+    this.#recordChanged({ workflowId: input.id, projectId: input.projectId });
+    return published;
   }
 
   /** Withdraws the published version. */
-  unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
-    return this.#publication.unpublish(input);
+  async unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
+    const unpublished = await this.#publication.unpublish(input);
+    this.#recordChanged({ workflowId: input.id, projectId: input.projectId });
+    return unpublished;
   }
 
   /** Archives one workflow, or restores it when `unarchive` is set. */

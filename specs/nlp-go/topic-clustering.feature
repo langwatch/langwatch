@@ -122,6 +122,20 @@ Feature: Topic clustering runs on langevals
     And the naming step makes no retries after its call fails for its key
 
   @unit
+  Scenario: A model the provider refuses is called once
+    Given a clustering run whose embeddings or naming model was shut down by its provider
+    When the run reaches the first call to that model
+    Then langevals answers with a 422 carrying the model_provider_model_unavailable code
+    And the refused call is not sent again, and no batch after it is sent
+
+  @unit
+  Scenario: A model the key has no access to is recognised in each provider's words
+    Given OpenAI, Anthropic, Bedrock and Vertex each answer 403 in their own words for a model the key may not use
+    When a clustering run receives one of those answers
+    Then the run is refused for its model
+    And a 403 about anything else is not
+
+  @unit
   Scenario: A run that names no topic needs no key for the naming model
     Given an incremental run whose traces all match existing topics, or a batch run whose traces form no topic
     And the naming model has no API key

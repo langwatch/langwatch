@@ -16,6 +16,7 @@ import {
   WORKFLOW_ARCHIVED_EVENT_TYPE,
   WORKFLOW_CHANGED_EVENT_TYPE,
   WORKFLOW_CREATED_EVENT_TYPE,
+  WORKFLOW_VERSION_SAVED_EVENT_TYPE,
 } from "./studio-events.ts";
 import {
   workflowApiArchiveInputSchema,
@@ -82,6 +83,7 @@ export const workflowTrpc = defineTrpcContract("workflow")
       { event: WORKFLOW_CREATED_EVENT_TYPE, scope: "projectId" },
       { event: WORKFLOW_ARCHIVED_EVENT_TYPE, scope: "projectId" },
       { event: WORKFLOW_CHANGED_EVENT_TYPE, scope: "projectId" },
+      { event: WORKFLOW_VERSION_SAVED_EVENT_TYPE, scope: "projectId" },
     ],
   })
   .withInput(workflowApiProjectInputSchema)

@@ -181,14 +181,6 @@ async def test_example(example_file: str):
         pytest.skip(
             "litellm_bot.py skipped — Cerebras API is unreliable (frequent rate limiting)"
         )
-    if example_file == "streamlit_openai_assistants_api_bot.py":
-        pytest.skip(
-            "Assistants API example: CI routes OpenAI traffic through the"
-            " LangWatch gateway, which does not proxy /v1/assistants or"
-            " /v1/threads (the Assistants API is deprecated upstream). The"
-            " example fires Assistants calls at import, so it must be"
-            " skipped before import."
-        )
     if (
         example_file == "langgraph_rag_bot_with_threads.py"
         or example_file == "langchain_rag_bot.py"

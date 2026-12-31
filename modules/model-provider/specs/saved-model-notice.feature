@@ -6,6 +6,8 @@ Feature: Every list says when a saved model shuts down
   The words are the ones the online evaluations list uses. Only the dates of a vendor's own
   service are known, so a model reached through Azure or at the customer's own address, or a
   custom one, says nothing.
+  The model picker and the default models know the model but not the address, so they mark a
+  model its vendor shut down at the customer's own address too.
 
   Background:
     Given it is 10 March 2027
@@ -41,7 +43,7 @@ Feature: Every list says when a saved model shuts down
   Scenario: A row with no room for the sentence is marked
     Given a prompt saved on GPT-5.4 nano
     When the prompt studio lists it
-    Then its row carries a mark that says the sentence on hover
+    Then its row carries a mark that says the sentence on hover, and when it is reached with the keyboard
 
   @integration
   Scenario: A saved custom model says nothing
@@ -77,6 +79,13 @@ Feature: Every list says when a saved model shuts down
     When the prompt studio lists it
     Then its row carries the notice for GPT-5.4 nano
 
+  @unit
+  Scenario: The workflows list learns of a model from 30 days before its day
+    Given a workflow whose running version calls a model that shuts down
+    When the project's workflows on a model that shuts down are read 31 days before that day
+    Then the workflow is not among them
+    But from 30 days before, and after the day, it is
+
   @integration
   Scenario: The workflows list says it for the version that runs
     Given a workflow whose published version runs GPT-5.4 nano
@@ -91,6 +100,17 @@ Feature: Every list says when a saved model shuts down
     Then the workflow is answered with that model, whatever its later draft runs
     And a workflow that was never published is read from its latest version
     And neither an archived workflow nor one of another project is answered
+
+  @unit
+  Scenario: The workflows list says the new model once a version is saved or published
+    Given the workflows list has read which workflows run a model that shuts down
+    When a workflow in that project is saved, published, unpublished, created or archived
+    Then that read is refreshed for that project only
+
+  @unit
+  Scenario: Reading the workflows on a model that shuts down asks for the permission to view them
+    When someone reads them for a project
+    Then they are answered for that project, or refused when they may not view its workflows
 
   @integration
   Scenario: The scenarios list says it for the models a scenario overrides
