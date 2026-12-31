@@ -422,6 +422,22 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     expect(run.channel.checked).toEqual([expect.objectContaining({ model: "openai/gpt-5-mini" })]);
   });
 
+  it("says which saved judge asks, so a moved one is known", async () => {
+    const run = harness({ answer: budgetSpent(), selfHostedModel: "openai/gpt-5-mini" });
+    const asked = vi.spyOn(run.deps.retiredJudges, "askedModelOf");
+    const monitor = { ...cappedMonitor(), checkType: "langevals/llm_boolean" };
+    const parameters = { prompt: "Is the answer polite?" };
+    run.deps.monitors.getById.mockResolvedValue({
+      ...monitor,
+      parameters,
+      evaluatorId: "evaluator-moved",
+    });
+
+    await run.evaluate();
+
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ evaluatorId: "evaluator-moved" }));
+  });
+
   /** @scenario "A guardrail is charged but never stopped" */
   it("judges a guardrail without asking", async () => {
     const run = harness({ answer: budgetSpent() });

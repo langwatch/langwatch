@@ -328,12 +328,15 @@ describe("an online evaluation of a moved check, run for a trace", () => {
   });
 
   /** @scenario "A moved check online with the new editor off is judged as before" */
-  it.each(CASES)("judges a moved %s with the editor off", async (_lacks, retiredType, trace) => {
+  it.each(CASES)("runs a moved %s with the editor off", async (_lacks, retiredType, trace) => {
     const options = { isEditorOn: false, retiredTypes: [retiredType] };
     const { reported, inApp } = await settle(options, { retiredType, trace });
+    // These name one field, so without it there is nothing to ask about.
+    const isBlank = ["langevals/similarity", "langevals/query_resolution"].includes(retiredType);
+    const status = isBlank ? "skipped" : "processed";
 
-    expect(reported).toMatchObject({ evaluatorId: "monitor-test", status: "processed" });
-    expect(inApp).toHaveLength(1);
+    expect(reported).toMatchObject({ evaluatorId: "monitor-test", status });
+    expect(inApp).toHaveLength(isBlank ? 0 : 1);
   });
 });
 
@@ -408,7 +411,8 @@ describe("an online run of a saved judge whose question names an empty field", (
       code: "evaluator_missing_field",
       meta: { field, onTrace: true },
     });
-    expect(asked).toEqual([{ projectId: "project-1", evaluatorId: "evaluator-1", version: 2 }]);
+    const lineage = { projectId: "project-1", evaluatorId: "evaluator-1", version: 2 };
+    expect(asked).toEqual([{ ...lineage, question: movedJudge(ANSWER_MATCH).settings.prompt }]);
     expect(inApp).toEqual([]);
   });
 

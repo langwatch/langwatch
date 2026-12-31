@@ -3,6 +3,7 @@
  * required (ADR-286), while the judge's prompt reads them on this run.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
+import type { EvaluationDispatchData } from "@langwatch/evaluation-contract";
 import {
   type EvaluatorDefinition,
   type EvaluatorTypes,
@@ -13,12 +14,58 @@ import {
 } from "@langwatch/evaluator-contract";
 
 import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
+import { joinedConversationOf } from "./guardrail-call.rules.ts";
 import { hasJudgedValue, settledJudgePromptOf } from "./judge-prompt-conditions.rules.ts";
+import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 export const NO_LANGUAGE_TO_COMPARE_WITH =
   "Skipped: there is no input to compare the output with, and no expected language is set.";
 const NO_INPUT_TO_COMPARE_WITH = "Skipped: there is no input to compare the output with.";
 export const NO_CONVERSATION = "Skipped: the conversation is empty.";
+
+/** The fields a question names, which are all a retired evaluator's judge is sent. */
+export function namedFieldsOf({
+  prompt,
+  data,
+}: {
+  prompt: string;
+  data: Readonly<Record<string, unknown>>;
+}): Record<string, unknown> {
+  const named = new Set(promptVariablesOf(prompt));
+  return Object.fromEntries(Object.entries(data).filter(([field]) => named.has(field)));
+}
+
+/**
+ * What a retired evaluator's judge is not sent, as its question names all it reads: the agent's own
+ * instructions, the statement's repeated variables and the files of the trace.
+ */
+export const NOTHING_BESIDE_ITS_QUESTION = {
+  systemInstructions: "",
+  variables: undefined,
+  traceMedia: undefined,
+} as const;
+
+/** The data of a run as the retired evaluator's judge read it, before the upgrade moved it. */
+export function dataAsBeforeMove<Data extends EvaluationDispatchData>({
+  prompt,
+  data,
+}: {
+  prompt: string;
+  data: Data;
+}): Data {
+  if (data.type !== "default") return data;
+  const { conversation } = data.placeholders ?? {};
+  // A guardrail joins a conversation the prompt does not name to the contexts of a judge.
+  const joined = joinedConversationOf(conversation);
+  const contexts = (toLangevalsContexts(data.data.contexts) ?? []).filter((it) => it !== joined);
+  const isJoined = contexts.length < (toLangevalsContexts(data.data.contexts) ?? []).length;
+  const read = {
+    ...data.data,
+    ...(isJoined ? { contexts: JSON.stringify(contexts) } : {}),
+    ...(conversation === undefined ? {} : { conversation }),
+  };
+  return { ...data, data: namedFieldsOf({ prompt, data: read }) };
+}
 
 type JudgeReads = Readonly<{
   prompt: string;

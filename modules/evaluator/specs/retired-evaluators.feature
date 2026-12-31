@@ -140,7 +140,8 @@ Feature: A retired evaluator is a judge with a prompt you can read
   Scenario: A moved check online with the new editor off is judged as before
     Given a project with release_online_evaluations_editor off and an online evaluation of a moved answer match
     When a trace has no expected output
-    Then its judge is asked, and the evaluator's versions are not read
+    Then its judge is asked
+    But where the trace has none of the fields its question names, the run is skipped, as by the old id
 
   @unit
   Scenario: A moved check's online run is judged by the version it runs
@@ -338,6 +339,21 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And with no such provider it answers an error that says the project has no model
     And no model the project did not choose or switch on is ever asked
     But one moved with a saved model stays on that model
+
+  @unit
+  Scenario: A moved check is sent the fields its check was sent
+    Given an older check of any retired id, and the judge the upgrade wrote for it
+    When both run online, by a call or as a guardrail, with an input, an output, contexts and a conversation
+    Then both judges are sent the same: the fields the question names
+    And not the other fields, the agent's own instructions or the files of the trace
+    And a language detection for French is not sent an input in another language
+    And without a saved mapping the input is the plain input, not the whole trace
+
+  @unit
+  Scenario: A moved check whose question a member changed reads as any LLM judge
+    Given a saved judge whose question is not the one the upgrade wrote
+    When it runs with an input its question does not name
+    Then the input is sent beside the question
 
   @unit
   Scenario: A judge a member saved without a model is called as before

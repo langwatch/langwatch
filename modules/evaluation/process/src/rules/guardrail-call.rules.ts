@@ -229,6 +229,10 @@ const NO_EARLIER_MESSAGES = "(no earlier messages in this conversation)";
 const textOf = (value: unknown): string =>
   typeof value === "string" ? value : JSON.stringify(value);
 
+/** A conversation the prompt does not name, as the text it is among a judge's contexts. */
+export const joinedConversationOf = (conversation: unknown): string =>
+  `## ${GUARDRAIL_CONVERSATION_VARIABLE}\n${textOf(conversation)}`;
+
 /** The evaluator's data; a judge also gets every other field sent, for its prompt to name. */
 export function guardrailDataOf({
   checkType,
@@ -289,7 +293,7 @@ function judgeDataOf({
   );
   const contexts = [
     ...(toLangevalsContexts(read.data.contexts) ?? []),
-    ...joined.map(([name, value]) => `## ${name}\n${textOf(value)}`),
+    ...joined.map(([, value]) => joinedConversationOf(value)),
   ];
 
   return {

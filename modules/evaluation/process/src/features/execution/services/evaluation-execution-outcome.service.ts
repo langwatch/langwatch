@@ -165,6 +165,8 @@ export class EvaluationExecutionOutcomeService {
       ? await this.deps.retiredJudges.askedModelOf({
           projectId: data.tenantId,
           evaluatorType: prepared.evaluatorType,
+          evaluatorId: prepared.monitor.evaluatorId,
+          evaluatorVersion: prepared.evaluatorVersion,
           settings,
         })
       : {};

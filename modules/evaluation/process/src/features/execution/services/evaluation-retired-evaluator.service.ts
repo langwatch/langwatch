@@ -5,6 +5,7 @@
  */
 import { AZURE_SAFETY_NOT_CONFIGURED_MESSAGE } from "@langwatch/evaluation-contract";
 import {
+  type EvaluatorApi,
   type EvaluatorEngine,
   isLlmJudgeEvaluator,
   isRetiredEvaluatorType,
@@ -30,6 +31,8 @@ import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   NO_CONVERSATION,
   NO_LANGUAGE_TO_COMPARE_WITH,
+  NOTHING_BESIDE_ITS_QUESTION,
+  namedFieldsOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
 import { hasPromptValue } from "../../../rules/judge-prompt-conditions.rules.ts";
 import { judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
@@ -44,6 +47,8 @@ export const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
 
 export type EvaluationRetiredEvaluatorDeps = Readonly<{
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** Which judges the upgrade wrote: only those ask a model of the project's own provider. */
+  evaluators: Pick<EvaluatorApi, "findRetiredTypes">;
   /** The project's normal evaluator model. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /** Which models the project can call. A process without it runs no LLM judge. */
@@ -125,12 +130,11 @@ export class EvaluationRetiredEvaluatorService {
     const { evaluatorType, settings, engine } = judge;
     const reading = this.readingOf({ judge, data: run.data.data });
     if (reading.kind === "unasked") return reading.result;
-    // Its question names all it reads, so the agent's own instructions are not sent beside it.
-    const context = { systemInstructions: "", variables: undefined };
     const monitor = run.monitor && { ...run.monitor, engine };
     const data = { ...run.data, data: reading.data };
     const isModelChecked = this.deps.llmJudge !== undefined;
-    const asked = { ...run, ...context, evaluatorType, settings, monitor, data, isModelChecked };
+    const judged = { evaluatorType, settings, monitor, data, isModelChecked };
+    const asked = { ...run, ...NOTHING_BESIDE_ITS_QUESTION, ...judged };
     return this.resultOf({ judge, result: await runEvaluator(asked) });
   }
 
@@ -209,14 +213,24 @@ export class EvaluationRetiredEvaluatorService {
 
   /**
    * The model an online run asks, which its budgets are asked for: the one its settings name, else
-   * for an LLM judge the project's. None for a check whose model is not known.
+   * for an LLM judge the project's, and for one the upgrade wrote the one its check asks. None
+   * for a check whose model is not known.
    */
-  async askedModelOf(
-    check: Pick<LangevalsRunCheck, "projectId" | "evaluatorType" | "settings">,
-  ): Promise<{ model?: string }> {
-    if (!check.settings?.model && isLlmJudgeEvaluator(check.evaluatorType)) {
-      const choice = await this.projectModelOf(check.projectId);
-      return choice.kind === "none" ? {} : { model: choice.model };
+  async askedModelOf({
+    evaluatorId,
+    evaluatorVersion: version,
+    ...check
+  }: Pick<LangevalsRunCheck, "projectId" | "evaluatorType" | "settings"> &
+    Partial<Pick<RunEvaluationParams, "evaluatorId" | "evaluatorVersion">>): Promise<{
+    model?: string;
+  }> {
+    const { projectId } = check;
+    if (evaluatorId && !check.settings?.model && isLlmJudgeEvaluator(check.evaluatorType)) {
+      const choice = await this.projectModelOf(projectId);
+      if (choice.kind === "normal") return { model: choice.model };
+      const lineage = { projectId, evaluatorId, version };
+      const isMoved = (await this.deps.evaluators.findRetiredTypes(lineage)).length > 0;
+      if (isMoved) return choice.kind === "own" ? { model: choice.model } : {};
     }
     const { settings } = await this.#onProjectModel({ ...check, monitor: {} });
     return judgeModelOf(settings);
@@ -304,8 +318,9 @@ export class EvaluationRetiredEvaluatorService {
   }):
     | { kind: "asked"; data: Record<string, unknown> }
     | { kind: "unasked"; result: SingleEvaluationResult } {
-    const named = new Set(promptVariablesOf(judge.settings.prompt));
-    const read = Object.fromEntries(Object.entries(data).filter(([field]) => named.has(field)));
+    const { prompt } = judge.settings;
+    const named = new Set(promptVariablesOf(prompt));
+    const read = namedFieldsOf({ prompt, data });
     if (judge.settings.prompt === RIGHT_LANGUAGE_PROMPT && isBlank(read.input)) {
       return {
         kind: "unasked",

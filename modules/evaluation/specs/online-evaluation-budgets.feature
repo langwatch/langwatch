@@ -170,6 +170,14 @@ Feature: Online evaluations spend within the gateway's budgets
     Then the judge is not called
 
   @unit
+  Scenario: A moved check is budgeted on the model of the project's own provider it asks
+    Given a moved check saved without a model
+    And a project whose default model cannot be called, with a provider of its own
+    When its budgets are asked for before it runs
+    Then they are asked for the model of that provider
+    But a judge a member wrote is asked for on the project's default model
+
+  @unit
   Scenario: A guardrail's call names the online evaluation it is made for
     When a guardrail runs through the gateway or the evaluate route
     Then its run names the online evaluation, whose day it is charged to

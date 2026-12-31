@@ -885,6 +885,7 @@ export class EvaluationModule implements EvaluationApiContract {
       settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
       confirmedOrganization,
       retiredJudges: EvaluationRetiredEvaluatorService.create({
+        evaluators: dependencies.evaluators,
         decisionModels: dependencies.modelProviders,
         projectModels: models,
         llmJudge,

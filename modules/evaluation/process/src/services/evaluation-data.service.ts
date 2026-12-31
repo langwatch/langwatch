@@ -116,6 +116,8 @@ export class EvaluationDataService {
     renderBudgetTokens: number;
     /** The judge's own text, which may name a mapped field its type does not declare. */
     prompt?: string;
+    /** Whether its default input is the whole trace; unset, it is for an LLM judge. */
+    readsWholeTrace?: boolean | undefined;
   }): Promise<DataForEvaluation> {
     const {
       evaluatorType,
@@ -135,7 +137,7 @@ export class EvaluationDataService {
       mappings: params.mappings,
       level: isThreadLevel ? "thread" : "trace",
       isBuiltIn: findEvaluatorDefinitions(evaluatorType).length > 0,
-      readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
+      readsWholeTrace: params.readsWholeTrace ?? isLlmJudgeEvaluator(evaluatorType),
     });
 
     const data = isThreadLevel

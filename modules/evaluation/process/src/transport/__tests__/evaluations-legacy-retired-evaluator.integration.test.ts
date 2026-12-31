@@ -310,9 +310,8 @@ describe("a check that wants a French reply, given a Dutch one", () => {
 
     expect(before).toMatchObject({ status: "processed", passed: false, score: 0 });
     expect(after).toMatchObject({ status: "processed", passed: false, score: 0 });
-    // The same model and question; the call's other fields are beside it for a saved judge.
-    const [first, second] = asked.map((sent) => sent.split('"messages"')[0]);
-    expect(second).toBe(first);
+    expect(asked[1]).toBe(asked[0]);
+    expect(asked[1]).not.toContain("Waar is mijn bestelling?");
   });
 });
 

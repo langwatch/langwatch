@@ -377,6 +377,7 @@ export class EvaluationExecutionService {
       isThreadLevel && trace.metadata?.thread_id ? trace.metadata.thread_id : undefined;
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
+    const defaults = await this.movedJudges.mappingDefaultsOf(params);
 
     const read = await this.readerAccess.readInputs({
       trace,
@@ -393,6 +394,7 @@ export class EvaluationExecutionService {
           projectId,
           renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
           prompt: judgeTextOf(normalizedSettings),
+          ...defaults,
         }),
     });
     if (read.kind === "hidden") {

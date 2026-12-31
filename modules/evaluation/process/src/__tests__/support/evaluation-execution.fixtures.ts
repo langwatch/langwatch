@@ -330,6 +330,7 @@ export function buildExecutionDeps(
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
     }),
     retiredJudges: EvaluationRetiredEvaluatorService.create({
+      evaluators: { findRetiredTypes: async () => [] },
       projectModels: { findModelToCall: async () => options.selfHostedModel ?? null },
       decisionModels: {
         resolveDecisionModel: async () => {
