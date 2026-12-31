@@ -3,6 +3,7 @@
  * owning modules answer them. Each module's own read is proven in that module.
  * @see modules/staff-access/specs/staff-access-functions-providers.feature
  */
+import type { EnterpriseGatewayApi, RoutingPolicy } from "@langwatch/enterprise-gateway-contract";
 import type {
   GatewayApi,
   GatewayBudgetWithSeats,
@@ -34,6 +35,10 @@ export type ProviderPeerState = {
   liveKeyUse: Map<string, GatewayLiveKeyProviderUse>;
   /** The organization and rows each live key read was asked for. */
   liveKeyUseAsks: { organizationId: string; modelProviderIds: readonly string[] }[];
+  /** The rules of each organization's one routing policy; no policy for one left out. */
+  policyRules: Map<string, RoutingPolicy["policyRules"]>;
+  /** The organizations whose routing policies were asked for. */
+  policyAsks: string[];
 };
 
 const BUDGET_AT = Temporal.Instant.from("2026-12-01T00:00:00Z");
@@ -85,6 +90,8 @@ export function providerPeerState(): ProviderPeerState {
     connections: new Map(),
     liveKeyUse: new Map(),
     liveKeyUseAsks: [],
+    policyRules: new Map(),
+    policyAsks: [],
   };
 }
 
@@ -202,6 +209,28 @@ const KEYS: Record<string, string[]> = {
   org_globex: ["vk_globex"],
 };
 
+function policyOf({
+  organizationId,
+  policyRules,
+}: Pick<RoutingPolicy, "organizationId" | "policyRules">): RoutingPolicy {
+  return {
+    id: "policy_" + organizationId,
+    organizationId,
+    policyRules,
+    name: "Company policy",
+    description: null,
+    modelProviderIds: [],
+    modelAliases: {},
+    defaultModel: null,
+    isDefault: true,
+    createdAtMs: 1,
+    updatedAtMs: 1,
+    createdById: null,
+    updatedById: null,
+    scopes: [{ scopeType: "ORGANIZATION", scopeId: organizationId }],
+  };
+}
+
 export const providerPeers = {
   modelProviders: (
     state: ProviderPeerState,
@@ -214,6 +243,15 @@ export const providerPeers = {
     findOpsFactsForOrganization: async ({ organizationId }) => {
       state.providerAsks.push(organizationId);
       return ROWS[organizationId] ?? [];
+    },
+  }),
+  enterpriseGateway: (
+    state: ProviderPeerState,
+  ): Pick<EnterpriseGatewayApi, "listRoutingPolicies"> => ({
+    listRoutingPolicies: async ({ organizationId }) => {
+      state.policyAsks.push(organizationId);
+      const policyRules = state.policyRules.get(organizationId);
+      return policyRules ? [policyOf({ organizationId, policyRules })] : [];
     },
   }),
   gateway: (

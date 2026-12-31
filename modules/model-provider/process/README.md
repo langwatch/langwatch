@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:287`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:289`; nothing else in this package is public.
 
 #### `estimateCost`
 

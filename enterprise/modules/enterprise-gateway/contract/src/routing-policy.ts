@@ -224,3 +224,13 @@ const personalContextSchemaDefinition = z
 export interface PersonalContextSchema extends Named<typeof personalContextSchemaDefinition> {}
 export const personalContextSchema: PersonalContextSchema = personalContextSchemaDefinition;
 export type PersonalContext = z.infer<typeof personalContextSchema>;
+
+const modelDenyRulesSchema = z.object({ models: z.object({ deny: z.array(z.unknown()) }) });
+
+/** Whether the policy denies any model by a rule of its own; what the rule says is not answered. */
+export function hasModelDenyRule({ policyRules }: Pick<RoutingPolicy, "policyRules">): boolean {
+  const rules = modelDenyRulesSchema.safeParse(policyRules);
+  return (
+    rules.success && rules.data.models.deny.some((rule) => typeof rule === "string" && rule !== "")
+  );
+}

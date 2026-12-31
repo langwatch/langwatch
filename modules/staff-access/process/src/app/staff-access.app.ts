@@ -18,6 +18,7 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { DigestApi } from "@langwatch/enterprise-digest-contract";
+import { EnterpriseGatewayApi } from "@langwatch/enterprise-gateway-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -161,6 +162,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     codingAgents: CodingAgentApi,
     /** Gateway spend, and each virtual key's dispatch chain as its config resolves it. */
     gateway: GatewayApi,
+    /** Whether a routing policy of an organization holds a deny rule on models. */
+    enterpriseGateway: EnterpriseGatewayApi,
     /** The organization's provider rows with a fingerprint of each stored key, never the key. */
     modelProviders: ModelProviderApi,
     /** Trace counts and presence for the ops functions, and usage. */
@@ -408,6 +411,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
         providers: StaffAccessProviderFunctionReadsService.create({
           modelProviders: dependencies.modelProviders,
           gateway: dependencies.gateway,
+          enterpriseGateway: dependencies.enterpriseGateway,
           projects: dependencies.projects,
           organizations: dependencies.organizations,
           entitlements: dependencies.entitlements,

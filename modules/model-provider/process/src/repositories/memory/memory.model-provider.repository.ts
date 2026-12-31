@@ -154,12 +154,13 @@ export class MemoryModelProviderRepository implements ModelProviderRepository {
     const rows = await this.findForOrganization(input.organizationId);
     return rows
       .filter(({ provider }) => input.providers.includes(provider))
-      .map(({ id, provider, enabled, disabledAt, customKeys }) => ({
+      .map(({ id, provider, enabled, disabledAt, customKeys, deploymentMapping }) => ({
         id,
         provider,
         enabled: enabled && !disabledAt,
         read:
           customKeys === null ? { state: "absent", keys: {} } : { state: "read", keys: customKeys },
+        deploymentMapping,
       }));
   }
 

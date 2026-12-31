@@ -266,6 +266,8 @@ export type ModelProviderConnectionFacts = Readonly<{
         directEndpointSet: boolean | null;
         /** The address of a gateway of the customer's own is saved. */
         ownGatewaySet: boolean | null;
+        /** A model is mapped to a deployment with another name; never which. */
+        deploymentNameDiffers: boolean;
       }>
     | Readonly<{
         provider: "vertex_ai";

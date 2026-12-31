@@ -56,7 +56,13 @@ const suffix = randomBytes(5).toString("hex");
 const ORG_ID = `org-mpconn-${suffix}`;
 const OTHER_ORG_ID = `org-mpconn-other-${suffix}`;
 const idOf = (name: string) => `mp-conn-${name}-${suffix}`;
-const SECRETS = ["acme.example", "fake-key-connection", "acme-project", "fake-header"];
+const SECRETS = [
+  "acme.example",
+  "fake-key-connection",
+  "acme-project",
+  "fake-header",
+  "acme-deployment",
+];
 
 const repository = () =>
   PrismaModelProviderRepository.create(
@@ -68,6 +74,7 @@ function row({
   name,
   provider,
   customKeys,
+  deploymentMapping = null,
   enabled = true,
   organizationId = ORG_ID,
   createdAt,
@@ -75,6 +82,7 @@ function row({
   name: string;
   provider: string;
   customKeys: Record<string, unknown> | null;
+  deploymentMapping?: Record<string, string> | null;
   enabled?: boolean;
   organizationId?: string;
   createdAt: string;
@@ -87,6 +95,7 @@ function row({
     enabled,
     routingHandle: null,
     customKeys,
+    deploymentMapping,
     customModels: [],
     customEmbeddingsModels: [],
     extraHeaders: [{ key: "api-key", value: "fake-header" }],
@@ -122,12 +131,14 @@ const ROWS = [
     name: "azure",
     provider: "azure",
     customKeys: bothAddresses,
+    deploymentMapping: { "gpt-5": "acme-deployment" },
     createdAt: "2026-01-01T00:00:00Z",
   }),
   row({
     name: "unreadable",
     provider: "azure",
     customKeys: bothAddresses,
+    deploymentMapping: { "gpt-5": "acme-deployment" },
     createdAt: "2026-03-01T00:00:00Z",
   }),
   row({
@@ -161,7 +172,11 @@ describe.skipIf(!databaseUrl)("model provider connection facts against real Post
       await repository().create(provider, { userId: null, apiKeyId: null });
       await prisma.modelProvider.update({
         where: { id: provider.id },
-        data: { createdAt: provider.createdAt },
+        // No screen or endpoint writes the mapping; rows saved before still hold one.
+        data: {
+          createdAt: provider.createdAt,
+          deploymentMapping: provider.deploymentMapping ?? undefined,
+        },
       });
     }
     await prisma.modelProvider.update({
@@ -199,6 +214,7 @@ describe.skipIf(!databaseUrl)("model provider connection facts against real Post
           readable: true,
           directEndpointSet: true,
           ownGatewaySet: true,
+          deploymentNameDiffers: true,
         },
         {
           id: idOf("vertex"),
@@ -214,6 +230,7 @@ describe.skipIf(!databaseUrl)("model provider connection facts against real Post
           readable: false,
           directEndpointSet: null,
           ownGatewaySet: null,
+          deploymentNameDiffers: true,
         },
         {
           id: idOf("off"),
@@ -222,6 +239,7 @@ describe.skipIf(!databaseUrl)("model provider connection facts against real Post
           readable: true,
           directEndpointSet: false,
           ownGatewaySet: false,
+          deploymentNameDiffers: false,
         },
       ]);
       const answered = JSON.stringify(facts);

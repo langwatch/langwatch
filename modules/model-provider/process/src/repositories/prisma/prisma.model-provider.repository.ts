@@ -238,7 +238,14 @@ export class PrismaModelProviderRepository implements ModelProviderRepository {
   }): Promise<ModelProviderStoredKeys[]> {
     const rows = await this.database.modelProvider.findMany({
       where: { organizationId: input.organizationId, provider: { in: [...input.providers] } },
-      select: { id: true, provider: true, enabled: true, disabledAt: true, customKeys: true },
+      select: {
+        id: true,
+        provider: true,
+        enabled: true,
+        disabledAt: true,
+        customKeys: true,
+        deploymentMapping: true,
+      },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     return rows.map((row) => ({
@@ -246,6 +253,7 @@ export class PrismaModelProviderRepository implements ModelProviderRepository {
       provider: row.provider,
       enabled: row.enabled && row.disabledAt === null,
       read: this.credentials.decode(row.customKeys),
+      deploymentMapping: row.deploymentMapping,
     }));
   }
 

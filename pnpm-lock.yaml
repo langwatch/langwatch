@@ -16568,6 +16568,9 @@ importers:
       '@langwatch/enterprise-digest-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/digest/contract
+      '@langwatch/enterprise-gateway-contract':
+        specifier: workspace:*
+        version: link:../../../enterprise/modules/enterprise-gateway/contract
       '@langwatch/entitlement-contract':
         specifier: workspace:*
         version: link:../../entitlement/contract

@@ -9,6 +9,7 @@ import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.
 import {
   ACME,
   GLOBEX,
+  INITECH,
   codeOf,
   redeemedSession,
   requestBody,
@@ -35,6 +36,7 @@ const azureRow = {
   readable: true,
   directEndpointSet: true,
   ownGatewaySet: true,
+  deploymentNameDiffers: false,
 } as const;
 
 function pageOf<Item>(items: Item[]) {
@@ -77,6 +79,7 @@ describe("given ACME has Azure and Vertex AI rows and Globex has neither", () =>
             slug: ACME.slug,
             plan: "GROWTH_SEAT_EUR_MONTHLY",
             paid: true,
+            modelDenyRuleSet: false,
             azure: pageOf([
               {
                 modelProviderId: "mp_azure",
@@ -84,6 +87,7 @@ describe("given ACME has Azure and Vertex AI rows and Globex has neither", () =>
                 readable: true,
                 directEndpointSet: true,
                 ownGatewaySet: true,
+                deploymentNameDiffers: false,
                 usedByActiveKey: true,
               },
               {
@@ -92,6 +96,7 @@ describe("given ACME has Azure and Vertex AI rows and Globex has neither", () =>
                 readable: true,
                 directEndpointSet: false,
                 ownGatewaySet: false,
+                deploymentNameDiffers: false,
                 usedByActiveKey: false,
               },
             ]),
@@ -200,6 +205,70 @@ describe("given ACME and Globex both have an Azure row", () => {
       });
       expect(last.output).toMatchObject({ items: [], truncated: false, nextCursor: null });
       await expect(codeOf(call({ cursor: "another" }))).resolves.toBe("staff_function_bad_cursor");
+    });
+  });
+});
+
+describe("given ACME answers yes to both fields, Globex to one and Initech to the other", () => {
+  async function threeOrganizations() {
+    const { call, providers } = await opsReadSession();
+    const mapped = { ...azureRow, deploymentNameDiffers: true };
+    providers.connections.set(ACME.id, [azureRow, { ...mapped, id: "mp_azure_mapped" }]);
+    providers.connections.set(GLOBEX.id, [mapped]);
+    providers.connections.set(INITECH.id, [azureRow]);
+    const denying = { models: { deny: ["acme-model-*"] } };
+    providers.policyRules.set(ACME.id, denying);
+    providers.policyRules.set(GLOBEX.id, { tools: { deny: ["acme-tool"] } });
+    providers.policyRules.set(INITECH.id, denying);
+    return { call, providers };
+  }
+
+  describe("when the agent calls orgs.model_provider_connections", () => {
+    /** @scenario "orgs.model_provider_connections answers whether models are denied and whether a deployment has another name" */
+    it("answers yes or no for each organization and row, and no rule or name", async () => {
+      const { call } = await threeOrganizations();
+
+      const { output } = await call();
+
+      expect(output).toMatchObject({
+        items: [
+          {
+            organizationId: ACME.id,
+            paid: true,
+            modelDenyRuleSet: true,
+            azure: {
+              items: [
+                { modelProviderId: "mp_azure", deploymentNameDiffers: false },
+                { modelProviderId: "mp_azure_mapped", deploymentNameDiffers: true },
+              ],
+            },
+          },
+          { organizationId: GLOBEX.id, modelDenyRuleSet: false },
+          { organizationId: INITECH.id, modelDenyRuleSet: true },
+        ],
+      });
+      expect(JSON.stringify(output)).not.toMatch(/acme-(model|tool)/);
+    });
+  });
+
+  describe("when the agent filters on the two fields", () => {
+    /** @scenario "orgs.model_provider_connections lists only the organizations that answer a filter" */
+    it("answers only the organizations each filter asks for", async () => {
+      const { call, providers } = await threeOrganizations();
+      const idsOf = async (input: Record<string, unknown>) =>
+        ((await call(input)).output as { items: { organizationId: string }[] }).items.map(
+          ({ organizationId }) => organizationId,
+        );
+
+      await expect(idsOf({ modelDenyRuleSet: true, deploymentNameDiffers: true })).resolves.toEqual(
+        [ACME.id],
+      );
+      expect(providers.policyAsks).toEqual([ACME.id, GLOBEX.id]);
+      expect(providers.liveKeyUseAsks.map(({ organizationId }) => organizationId)).toEqual([
+        ACME.id,
+      ]);
+      await expect(idsOf({ modelDenyRuleSet: true })).resolves.toEqual([ACME.id, INITECH.id]);
+      await expect(idsOf({ deploymentNameDiffers: false })).resolves.toEqual([INITECH.id]);
     });
   });
 });

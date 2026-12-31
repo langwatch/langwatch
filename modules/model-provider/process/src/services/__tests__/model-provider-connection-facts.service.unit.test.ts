@@ -16,15 +16,18 @@ const OWN_GATEWAY = "https://gateway.acme.example";
 function rowOf({
   provider,
   keys,
+  deploymentMapping = null,
 }: {
   provider: string;
   keys: Record<string, unknown> | null;
+  deploymentMapping?: unknown;
 }): ModelProviderStoredKeys {
   return {
     id: "mp_1",
     provider,
     enabled: true,
     read: keys === null ? { state: "absent", keys: {} } : { state: "read", keys },
+    deploymentMapping,
   };
 }
 
@@ -76,7 +79,30 @@ describe("given an Azure row", () => {
         readable: true,
         directEndpointSet,
         ownGatewaySet,
+        deploymentNameDiffers: false,
       });
+    });
+
+    /** @scenario "Only a deployment with another name counts as mapped to another name" */
+    it.each([
+      { maps: "nothing", deploymentMapping: null, differs: false },
+      { maps: "a model to its own name", deploymentMapping: { "gpt-5": "gpt-5" }, differs: false },
+      {
+        maps: "a qualified model to its own name",
+        deploymentMapping: { "azure/gpt-5": "gpt-5" },
+        differs: false,
+      },
+      { maps: "a model to an empty text", deploymentMapping: { "gpt-5": "" }, differs: false },
+      {
+        maps: "one of two models to another name",
+        deploymentMapping: { "gpt-5": "gpt-5", "gpt-5-mini": "acme-small" },
+        differs: true,
+      },
+    ])("answers $differs for a row that maps $maps", async ({ deploymentMapping, differs }) => {
+      const facts = await factsOf(rowOf({ provider: "azure", keys: null, deploymentMapping }));
+
+      expect(facts).toMatchObject({ deploymentNameDiffers: differs });
+      expect(JSON.stringify(facts)).not.toContain("acme-small");
     });
   });
 });

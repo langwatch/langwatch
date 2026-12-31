@@ -139,10 +139,21 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
       "Which organizations connect Azure OpenAI directly, through a gateway of their own or with " +
       "both saved, whether an active virtual key uses that row, and which Google Cloud region " +
       "their Vertex AI rows save. Only what a row itself saves counts, never this deployment's " +
-      "own settings. Yes, no and region names only: never an address, key, header, project or " +
-      "service account. An organization with neither provider is left out. " +
+      "own settings. Also whether a gateway policy of the organization has a deny rule on " +
+      "models, and whether an Azure row maps a model to a deployment with another name; give " +
+      "modelDenyRuleSet or deploymentNameDiffers to list only the organizations that answer so. " +
+      "Yes, no and region names only: never an address, key, header, project, service account, " +
+      "rule or deployment name. An organization with neither provider is left out. " +
       SCAN_PAGES,
-    input: z.object({ ...pageInput }).strict(),
+    input: z
+      .object({
+        /** Only organizations that answer this for the field of the same name. */
+        modelDenyRuleSet: z.boolean().optional(),
+        /** Only organizations where an Azure row answers true, or with false where none does. */
+        deploymentNameDiffers: z.boolean().optional(),
+        ...pageInput,
+      })
+      .strict(),
     output: staffAccessPageSchema(
       z
         .object({
@@ -151,6 +162,8 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
           slug: z.string().nullable(),
           plan: z.string().nullable(),
           paid: z.boolean().nullable(),
+          /** A gateway policy of the organization has a deny rule on models. */
+          modelDenyRuleSet: z.boolean(),
           /** Every Azure row of the organization on one page, oldest first. */
           azure: staffAccessPageSchema(
             z
@@ -160,6 +173,8 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
                 directEndpointSet: z.boolean().nullable(),
                 /** The address of a gateway of the customer's own is saved. */
                 ownGatewaySet: z.boolean().nullable(),
+                /** The row maps a model to a deployment with another name. */
+                deploymentNameDiffers: z.boolean(),
                 /** Null when no key checked uses it and not every key could be checked. */
                 usedByActiveKey: z.boolean().nullable(),
               })

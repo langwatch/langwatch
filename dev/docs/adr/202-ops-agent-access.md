@@ -681,11 +681,17 @@ encrypted.
   a Google Cloud region name or is `global`, `us` or `eu`; any other text is answered as `invalid`.
 - **gateway answers which rows live keys use**, from the same chain resolution a key's config ships.
   Keys that route alike are resolved once. One read checks at most 1,000 live keys of an organization.
+- **Two more answers are a yes or no.** `modelDenyRuleSet`: a routing policy of the organization has a
+  deny rule on models, read through enterprise-gateway's `listRoutingPolicies`. `deploymentNameDiffers`:
+  an Azure row maps a model to a deployment with another name. Both are also filters, applied before
+  an organization's keys and plan are read. No rule and no deployment name is answered.
 - **`ops:read` only**, a page of 50 organizations by default and at most 200, on a cursor.
 
 ### Consequences
 
 - A row whose settings cannot be decrypted is answered with `readable: false` and nulls.
 - `usedByActiveKey` is null when no checked key uses the row and not every live key was checked.
+- `deploymentNameDiffers` reads the row's `deploymentMapping` alone, not the deployment names an Azure row
+  saves for decision models.
 - Only what the row saves counts. An address the deployment's own settings supply does not.
 - A row that is switched off is still answered, with `enabled: false`, and no key uses it.

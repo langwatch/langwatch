@@ -34,12 +34,13 @@ export type ModelProviderWithKeyState = Readonly<{
   keyState: CustomKeysRead["state"];
 }>;
 
-/** A row's id, state and stored keys alone, for a read across many organizations. */
+/** A row's id, state, stored keys and deployment mapping, for a read across organizations. */
 export type ModelProviderStoredKeys = Readonly<{
   id: string;
   provider: string;
   enabled: boolean;
   read: CustomKeysRead;
+  deploymentMapping: unknown;
 }>;
 
 /** The provider row as it is stored: the contract's own shape, whole. */

@@ -1,7 +1,8 @@
 Feature: Model provider connections ops function
   Staff see, across every organization, how its Azure OpenAI and Google Vertex AI rows are connected:
   which addresses an Azure row saves, whether a live virtual key uses it, and the Google Cloud region
-  a Vertex AI row saves. No answer holds an address, key, header, project or service account. ADR-202.
+  a Vertex AI row saves. Also whether a gateway policy denies models, and whether an Azure row maps a
+  model to a deployment with another name. No answer holds an address, key, header, project, service account, rule or deployment name. ADR-202.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -37,6 +38,35 @@ Feature: Model provider connections ops function
     When the agent asks for one organization a page
     Then the first page answers ACME, the second Globex, and the last one no cursor
     And a cursor the function did not hand out is refused with "staff_function_bad_cursor"
+
+  @integration
+  Scenario: orgs.model_provider_connections answers whether models are denied and whether a deployment has another name
+    Given ACME has a gateway policy with a deny rule on models and an Azure row that maps a model to a deployment with another name
+    And Globex has a gateway policy that denies only tools
+    When the agent calls "orgs.model_provider_connections"
+    Then ACME is answered with a model deny rule and Globex without one
+    And each Azure row says whether it maps a model to a deployment with another name
+    And no rule and no deployment name is answered
+
+  @integration
+  Scenario: orgs.model_provider_connections lists only the organizations that answer a filter
+    Given ACME answers yes to both fields, Globex to one of them and Initech to the other
+    When the agent asks for the organizations that answer yes to both
+    Then only ACME is answered
+    And asking for one field alone answers every organization with that answer
+    And an organization a filter leaves out has its keys not read
+
+  @unit
+  Scenario: Only a rule that denies models counts as a model deny rule
+    Given gateway policies that hold a denied model, an empty list, allowed models, a denied tool or nothing
+    When each is asked whether it denies models
+    Then only the first one answers yes
+
+  @unit
+  Scenario: Only a deployment with another name counts as mapped to another name
+    Given Azure rows that map a model to its own name, to another name, to an empty text or not at all
+    When their connection facts are read
+    Then only the one with another name answers yes, and the name is not answered
 
   @integration
   Scenario: orgs.model_provider_connections is not reachable from an organization session

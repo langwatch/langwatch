@@ -3,7 +3,10 @@
  * (ADR-202): which addresses a row saves, never the addresses, and its Google Cloud region.
  * Spec: modules/staff-access/specs/staff-access-functions-connections.feature
  */
-import type { ModelProviderConnectionFacts } from "@langwatch/model-provider-contract";
+import {
+  hasDeploymentNamedOtherwise,
+  type ModelProviderConnectionFacts,
+} from "@langwatch/model-provider-contract";
 
 import type {
   ModelProviderRepository,
@@ -43,6 +46,7 @@ export class ModelProviderConnectionFactsService {
     provider,
     enabled,
     read,
+    deploymentMapping,
   }: ModelProviderStoredKeys): ModelProviderConnectionFacts {
     const readable = read.state !== "unreadable";
     const saved = (key: string): string | null =>
@@ -55,6 +59,7 @@ export class ModelProviderConnectionFactsService {
         readable,
         directEndpointSet: readable ? saved("AZURE_OPENAI_ENDPOINT") !== null : null,
         ownGatewaySet: readable ? saved("AZURE_API_GATEWAY_BASE_URL") !== null : null,
+        deploymentNameDiffers: hasDeploymentNamedOtherwise({ deploymentMapping }),
       };
     }
     const location = saved("VERTEXAI_LOCATION");
