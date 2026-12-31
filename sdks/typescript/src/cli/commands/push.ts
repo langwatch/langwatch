@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import readline from "node:readline";
+import { isDeepStrictEqual } from "node:util";
 import * as path from "path";
 
 import chalk from "chalk";
@@ -7,11 +8,7 @@ import * as yaml from "js-yaml";
 import type { Ora } from "ora";
 
 import { PromptConverter } from "@/cli/utils/promptConverter";
-import {
-  type CliOutput,
-  outputsToResponseFormat,
-  responseFormatToOutputs,
-} from "@/cli/utils/responseFormat";
+import { type CliOutput, outputsToResponseFormat } from "@/cli/utils/responseFormat";
 import { formatApiErrorMessage } from "@/client-sdk/services/_shared/format-api-error";
 import {
   type ConfigData,
@@ -89,18 +86,13 @@ const handleConflict = async (
 };
 
 type LocalPromptConfig = ReturnType<typeof FileManager.loadLocalPrompt>;
+type LocalPromptContent = Pick<LocalPromptConfig, "model" | "modelParameters" | "messages"> & {
+  response_format?: unknown;
+};
 type PromptSyncResult = Awaited<ReturnType<PromptsApiService["sync"]>>;
 type ConflictResolution = "local" | "remote" | "abort" | null;
 
-const configDataFrom = (localConfig: LocalPromptConfig): ConfigData => {
-  // Build outputs from the local response_format block. A flat object
-  // schema expands back into flat platform fields; a richer schema is
-  // preserved verbatim as one json_schema output. Exact inverse of the
-  // pull direction (outputsToResponseFormat) so push/pull is lossless.
-  const outputs: ConfigData["outputs"] = (responseFormatToOutputs(
-    localConfig.response_format,
-  ) as ConfigData["outputs"]) ?? [{ identifier: "output", type: "str" }];
-
+const configDataFrom = (localConfig: LocalPromptContent): ConfigData => {
   const configData: ConfigData = {
     model: localConfig.model,
     prompt: PromptConverter.extractSystemPrompt(localConfig.messages),
@@ -111,7 +103,7 @@ const configDataFrom = (localConfig: LocalPromptConfig): ConfigData => {
     temperature: localConfig.modelParameters?.temperature,
     max_tokens: localConfig.modelParameters?.max_tokens,
     inputs: [{ identifier: "input", type: "str" }],
-    outputs,
+    outputs: PromptConverter.outputsFromLocal(localConfig.response_format),
     // response_format is derived from outputs on the server side
   };
 
@@ -141,21 +133,14 @@ const remotePromptFromResponse = (prompt: PromptResponse): RemotePrompt => ({
   parameters: prompt.parameters,
 });
 
-const writeRemotePrompt = ({
-  promptName,
-  filePath,
-  remote,
-}: {
-  promptName: string;
-  filePath: string;
-  remote: RemotePrompt;
-}): void => {
+/** The server's prompt as a local file spells it. */
+const localFileFrom = ({ promptName, remote }: { promptName: string; remote: RemotePrompt }) => {
   const parameters = remote.parameters ?? {};
   const responseFormat = outputsToResponseFormat(
     remote.outputs as CliOutput[] | undefined,
     promptName,
   );
-  const remotePrompt = {
+  return {
     model: remote.model,
     modelParameters: {
       temperature: remote.temperature,
@@ -172,8 +157,18 @@ const writeRemotePrompt = ({
     // empty `parameters: {}` into prompt files that have none.
     ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
   };
+};
 
-  const yamlContent = yaml.dump(remotePrompt, {
+const writeRemotePrompt = ({
+  promptName,
+  filePath,
+  remote,
+}: {
+  promptName: string;
+  filePath: string;
+  remote: RemotePrompt;
+}): void => {
+  const yamlContent = yaml.dump(localFileFrom({ promptName, remote }), {
     lineWidth: -1,
     noRefs: true,
     sortKeys: false,
@@ -285,19 +280,29 @@ const recordAction = ({
 };
 
 /**
- * `up_to_date` also answers a file nobody edited while the server moved on: it carries the newer
- * version, whose text the file does not have yet.
+ * `up_to_date` also answers a file nobody edited while the server moved on. Returns the newer
+ * prompt when the file lacks its content, and nothing when only the version number moved.
  */
 const newerServerPrompt = ({
+  promptName,
+  localConfig,
   syncResult,
   currentVersion,
 }: {
+  promptName: string;
+  localConfig: LocalPromptConfig;
   syncResult: PromptSyncResult;
   currentVersion: number | undefined;
-}): PromptResponse | undefined =>
-  syncResult.action === "up_to_date" && syncResult.prompt?.version !== currentVersion
-    ? syncResult.prompt
-    : undefined;
+}): PromptResponse | undefined => {
+  const { action, prompt } = syncResult;
+  if (action !== "up_to_date" || !prompt || prompt.version === currentVersion) return undefined;
+
+  const serverFile = localFileFrom({ promptName, remote: remotePromptFromResponse(prompt) });
+  const isSameContent =
+    isDeepStrictEqual(configDataFrom(serverFile), configDataFrom(localConfig)) &&
+    isDeepStrictEqual(serverFile.parameters ?? {}, localConfig.parameters ?? {});
+  return isSameContent ? undefined : prompt;
+};
 
 const pushLocalPrompt = async ({
   promptName,
@@ -359,7 +364,7 @@ const pushLocalPrompt = async ({
     pushSpinner.start();
   }
 
-  const newerPrompt = newerServerPrompt({ syncResult, currentVersion });
+  const newerPrompt = newerServerPrompt({ promptName, localConfig, syncResult, currentVersion });
   if (newerPrompt) {
     writeRemotePrompt({ promptName, filePath, remote: remotePromptFromResponse(newerPrompt) });
   }

@@ -473,6 +473,44 @@ describe("pushPrompts", () => {
       });
     });
 
+    describe("when the server's newer version has the text the file already has", () => {
+      beforeEach(async () => {
+        mockSync.mockResolvedValue({
+          action: "up_to_date",
+          prompt: {
+            version: 4,
+            versionId: "version_4",
+            model: "openai/gpt-5-mini",
+            prompt: "base text",
+            messages: [{ role: "system", content: "base text" }],
+            inputs: [{ identifier: "input", type: "str" }],
+            outputs: [{ identifier: "output", type: "str" }],
+            parameters: {},
+          },
+        });
+      });
+
+      /** @scenario Pushing a file whose text equals a newer server version only moves the lock */
+      it("locks the newer version without rewriting the file", async () => {
+        await pushPrompts({ config, lock, promptsApiService, result });
+
+        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(lock.prompts.support?.versionId).toBe("version_4");
+        expect(result.unchanged).toEqual(["support"]);
+        expect(result.fetched).toEqual([]);
+      });
+
+      /** @scenario Pushing a file without a lock entry leaves a file with the server's text alone */
+      it("locks the version without rewriting a file that had no lock entry", async () => {
+        lock.prompts = {};
+        await pushPrompts({ config, lock, promptsApiService, result });
+
+        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(lock.prompts.support?.versionId).toBe("version_4");
+        expect(result.unchanged).toEqual(["support"]);
+      });
+    });
+
     describe("when the file is behind the server and unchanged since its version", () => {
       beforeEach(async () => {
         mockSync.mockResolvedValue({ action: "up_to_date", prompt: teammatePrompt });
@@ -560,6 +598,36 @@ describe("pushPrompts", () => {
           response_format: { name: "support" },
         });
         expect(lock.prompts.support?.version).toBe(3);
+      });
+
+      /** @scenario Taking the local version in a conflict saves its structured output */
+      it("saves the response_format of the local file", async () => {
+        vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
+          ...baseFile,
+          response_format: {
+            name: "support",
+            schema: { type: "object", properties: { reply: { type: "string" } } },
+          },
+        } as any);
+        mockUpdate.mockResolvedValue({ version: 4, versionId: "version_4" });
+        await pushPrompts({ config, lock, promptsApiService, result, forceResolution: "local" });
+
+        expect(mockUpdate).toHaveBeenCalledWith(
+          "support",
+          expect.objectContaining({ outputs: [{ identifier: "reply", type: "str" }] }),
+        );
+        expect(lock.prompts.support?.version).toBe(4);
+      });
+
+      /** @scenario Taking a local version without structured output removes it on the server */
+      it("saves the plain text output of a local file without a response_format", async () => {
+        mockUpdate.mockResolvedValue({ version: 4, versionId: "version_4" });
+        await pushPrompts({ config, lock, promptsApiService, result, forceResolution: "local" });
+
+        expect(mockUpdate).toHaveBeenCalledWith(
+          "support",
+          expect.objectContaining({ outputs: [{ identifier: "output", type: "str" }] }),
+        );
       });
 
       /** @scenario Aborting a conflict leaves the file and the locked version alone */

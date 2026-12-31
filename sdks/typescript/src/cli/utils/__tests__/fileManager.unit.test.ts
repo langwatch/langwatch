@@ -111,3 +111,69 @@ describe("FileManager.findProjectRoot (via getPromptsConfigPath)", () => {
     });
   });
 });
+
+describe("FileManager sampling parameters of a prompt file", () => {
+  let scratchRoot: string;
+  let originalCwd: string;
+
+  beforeEach(() => {
+    originalCwd = process.cwd();
+    scratchRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "langwatch-fm-")));
+    fs.writeFileSync(path.join(scratchRoot, "package.json"), "{}");
+    process.chdir(scratchRoot);
+    FileManager._resetProjectRootCache();
+    FileManager.ensureDirectories();
+  });
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+    FileManager._resetProjectRootCache();
+    fs.rmSync(scratchRoot, { recursive: true, force: true });
+  });
+
+  /** @scenario A pulled prompt keeps its token limit when it is read back */
+  it("reads back the token limit a pull saved", () => {
+    const savedPath = FileManager.saveMaterializedPrompt("support", {
+      id: "prompt_1",
+      name: "support",
+      version: 3,
+      versionId: "version_3",
+      model: "openai/gpt-5-mini",
+      messages: [{ role: "system", content: "text" }],
+      prompt: "text",
+      temperature: 0.2,
+      maxTokens: 200,
+      parameters: {},
+      updatedAt: "2026-12-31T00:00:00.000Z",
+    });
+
+    expect(fs.readFileSync(savedPath, "utf-8")).toContain("max_tokens: 200");
+    expect(FileManager.loadLocalPrompt(savedPath).modelParameters).toEqual({
+      temperature: 0.2,
+      max_tokens: 200,
+    });
+  });
+
+  describe("when an older CLI wrote the limit as maxTokens", () => {
+    const loadWith = (modelParameters: string) => {
+      const filePath = path.join(scratchRoot, "old.prompt.yaml");
+      fs.writeFileSync(
+        filePath,
+        `model: openai/gpt-5-mini
+modelParameters: ${modelParameters}
+messages: [{ role: system, content: text }]
+`,
+      );
+      return FileManager.loadLocalPrompt(filePath).modelParameters;
+    };
+
+    /** @scenario The TypeScript SDK reads the token limit of a file pulled by an older CLI */
+    it("reads it as max_tokens", () => {
+      expect(loadWith("{ maxTokens: 200 }")).toEqual({ max_tokens: 200 });
+    });
+
+    it("prefers max_tokens when a file has both", () => {
+      expect(loadWith("{ maxTokens: 200, max_tokens: 100 }")).toEqual({ max_tokens: 100 });
+    });
+  });
+});

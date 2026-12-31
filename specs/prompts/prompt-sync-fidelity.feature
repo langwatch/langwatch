@@ -61,6 +61,23 @@ Feature: Prompt sync fidelity between the platform and local YAML
     Then the file and its version in the lock file stay as they are
 
   @unit
+  Scenario: Pushing a file whose text equals a newer server version only moves the lock
+    Given a local prompt file on version 2
+    And version 4 on the platform has the same text again
+    When the prompt is pushed
+    Then the file is not rewritten, so its comments stay
+    And the lock file names version 4
+    And the prompt is reported as unchanged
+
+  @unit
+  Scenario: Pushing a file without a lock entry leaves a file with the server's text alone
+    Given a local prompt file with the text of the server's latest version
+    And the lock file has no entry for it
+    When the server answers that the file is up to date
+    Then the file is not rewritten
+    And the lock file names the server's version
+
+  @unit
   Scenario: Pushing an unchanged file that is behind the server brings the newer text into the file
     Given a local prompt file on version 2, not edited since
     And a teammate saved version 3 on the platform
@@ -84,11 +101,45 @@ Feature: Prompt sync fidelity between the platform and local YAML
     And the lock file names version 3
 
   @unit
+  Scenario: Taking the local version in a conflict saves its structured output
+    Given a local prompt file on version 2 with an edited response_format
+    And a teammate saved version 3 on the platform
+    When the prompt is pushed and the conflict is resolved with the local version
+    Then the new version on the platform has the outputs of that response_format
+
+  @unit
+  Scenario: Taking a local version without structured output removes it on the server
+    Given a local prompt file on version 2 without a response_format
+    And version 3 on the platform has structured outputs
+    When the prompt is pushed and the conflict is resolved with the local version
+    Then the new version on the platform has the plain text output
+
+  @unit
   Scenario: Aborting a conflict leaves the file and the locked version alone
     Given a local prompt file on version 2 with edits
     And a teammate saved version 3 on the platform
     When the prompt is pushed and the person aborts
     Then the file and its version in the lock file stay as they are
+
+  # --- A pulled file spells its sampling parameters the way the SDKs read them ---
+
+  @unit
+  Scenario: A pulled prompt keeps its token limit when it is read back
+    Given a remote prompt with a limit of 200 tokens
+    When the prompt is pulled and the file is read
+    Then the prompt has a limit of 200 tokens
+
+  @unit
+  Scenario: The TypeScript SDK reads the token limit of a file pulled by an older CLI
+    Given a prompt file with "maxTokens" under modelParameters
+    When the TypeScript SDK reads the file
+    Then the prompt has that token limit
+
+  @unit
+  Scenario: The Python SDK reads the sampling parameters of a local prompt file
+    Given a prompt file with a temperature and a token limit under modelParameters
+    When the Python SDK reads the file
+    Then the prompt has that temperature and that token limit
 
   # --- New prompts start modern ---
 
