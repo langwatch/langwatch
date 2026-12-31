@@ -21,6 +21,7 @@ import {
   isLlmJudgeEvaluator,
   isNativeEvaluatorType,
   judgeTextOf,
+  runsAsSavedEvaluator,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";

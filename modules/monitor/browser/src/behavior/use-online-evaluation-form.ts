@@ -156,6 +156,8 @@ export type OnlineEvaluationForm = Readonly<{
   asksPiiPrice: boolean;
   /** Whether it is PII detection older than its price that runs without the PII model. */
   runsSimplePiiCheck: boolean;
+  /** Whether saving keeps PII detection older than its price, so it can run without a payer. */
+  isOlderThanPiiPrice: boolean;
   /** Whether Save was pressed, so issues show from then on. */
   hasAttempted: boolean;
   /** Whether a save writes a version of the evaluator it runs; always true for a new evaluation. */
