@@ -56,7 +56,7 @@ export function nameEvidenceIn({
     else smallCue = "no name";
     const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
     if (!canBeName || isNoName({ text, tokens, at, token, place })) return;
-    if (isOrdinaryInCapitals({ tokens, at })) return;
+    if (isOrdinaryInCapitals({ tokens, at }) && !isInLabelledName({ tokens, at })) return;
     const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
     words.push({ token, evidence: evidenceOf({ reading, at, key: place.key, cues, runCue }) });
@@ -119,6 +119,33 @@ function isOrdinaryInCapitals({
   if (!token || !(isOrdinaryWord({ tokens, at }) || isSmallLetter({ tokens, at }))) return false;
   if (isReadInCapitals({ tokens, at })) return false;
   return !REGION_CODES.has(token.word) || isSmallWordNotState({ tokens, at });
+}
+
+const LONGEST_LABELLED_NAME = 6;
+const LABEL_GAP = /^\s*[:=]\s*$/;
+
+/**
+ * A word of the name after a form label, "NAME: JOHN DOE": the label says a name follows, so a
+ * surname that is also an ordinary word or an abbreviation is read there, though capitals alone
+ * would keep it. The walk back is bounded, so long texts stay as fast. A word the next label
+ * follows ("... DOE ADDRESS: ...") is that label, not part of the name.
+ */
+function isInLabelledName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const token = tokens[at];
+  if (!token || token.shape !== "capitals") return false;
+  if (LABEL_GAP.test(tokens[at + 1]?.gap ?? "")) return false;
+  let first = at;
+  while (
+    first > 0 &&
+    at - first < LONGEST_LABELLED_NAME &&
+    tokens[first]?.gap === " " &&
+    tokens[first - 1]?.shape === "capitals"
+  ) {
+    first -= 1;
+  }
+  const label = tokens[first - 1];
+  if (!label || label.cue !== "named" || !LABEL_GAP.test(tokens[first]?.gap ?? "")) return false;
+  return tokens.slice(first, at).some(({ kind }) => "GSg".includes(kind)) || first === at;
 }
 
 /** A word in capitals that is still read: beside a name, in an address or a place, a number. */

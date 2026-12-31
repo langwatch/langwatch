@@ -229,6 +229,19 @@ describe("given a text checked for names and places in this process", () => {
     },
   );
 
+  /** @scenario "A full name in capitals after a name label is hidden whole" */
+  it.each([
+    ["NAME: JOHN DOE", "NAME: [PERSON]"],
+    ["PATIENT: JOHN DOE", "PATIENT: [PERSON]"],
+    ["SURNAME: DOE", "SURNAME: [PERSON]"],
+    ["NAME: JOHN LY", "NAME: [PERSON]"],
+    ["NAME: JOHN DOE SMITH", "NAME: [PERSON]"],
+    ["The FIELD is required", "The FIELD is required"],
+    ["NAME: THE FIELD", "NAME: THE FIELD"],
+  ])("hides the whole name in capitals after the label in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
   /** @scenario "Names in Japanese, Korean and Thai are not looked for" */
   it.each(["私の名前は田中太郎です。", "제 이름은 김민수입니다.", "ผมชื่อสมชาย ใจดี"])(
     "finds nothing in %s",
@@ -254,6 +267,7 @@ describe("given a text checked for names and places in this process", () => {
     ["names joined by hyphens", "Julia-"],
     ["small words joined by dots", "julia."],
     ["JSON keys", '{"name":'],
+    ["a name label in capitals", "NAME: JOHN DOE "],
   ])("reads a text of nothing but %s without starting over", (_, piece) => {
     const plain = quickestReadOf("Julia Brandt from Rotterdam called about her order. ");
 
