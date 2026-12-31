@@ -129,7 +129,12 @@ describe("given an agent judge is saved", () => {
     ...AGENT,
     tools: ["spans", "lwql"],
     examples: [
-      { annotationId: "note_1", variables: { output: "Hello" }, expected: true, note: "" },
+      {
+        annotationId: "note_1",
+        variables: { output: "Hello" },
+        expected: { passed: true },
+        note: "",
+      },
     ],
     questions: [{ id: "polite", kind: "boolean", instructions: "Is it polite?" }],
     promptMode: "messages",
