@@ -203,6 +203,14 @@ Feature: The door refuses costly and outbound declarations to an unconfirmed own
       When the door's caller calls it for a project
       Then the address check and then the review are asked about that project's organization
 
+    # ECD-32
+    @unit
+    Scenario: The people behind a signed key are handed to the review, read only when it asks
+      Given a gated route that reads its tenant, and the people behind the key, from the signed body
+      When the door's caller calls it for a project
+      Then the review is handed a read of those people, and nothing is read before it asks
+      And a route that reads those people but no tenant is refused when it is built
+
     # ECD-30
     @unit
     Scenario: A deployment-secret call naming no tenant is still refused

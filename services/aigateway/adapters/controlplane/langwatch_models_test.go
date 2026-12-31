@@ -73,14 +73,16 @@ func TestCallHostedService_ModelsOperation_PostsToTheModelsDoor(t *testing.T) {
 		VirtualKeyID:   "vk_managed",
 		OrganizationID: "org_acme",
 		ProjectID:      "proj_a",
-		Body:           []byte(`{"model":"langwatch/instant-preview"}`),
+		APIKeyID:       "key_1",
+		Body:           []byte(`{"model":"langwatch/instant-preview","api_key_id":"key_other"}`),
 	})
 
 	require.NoError(t, err)
 	assert.True(t, *signed)
 	assert.Equal(t, "/api/internal/gateway/models/systemone", path)
+	assert.JSONEq(t, `"key_1"`, string(envelope["api_key_id"]), "the resolved key, never one the caller named")
 	assert.NotContains(t, envelope, "idempotency_key")
-	assert.JSONEq(t, `{"model":"langwatch/instant-preview"}`, string(envelope["payload"]))
+	assert.JSONEq(t, `{"model":"langwatch/instant-preview","api_key_id":"key_other"}`, string(envelope["payload"]))
 }
 
 // Supporting: the langwatch_models_only claim marks a bundle resolved from a
@@ -91,9 +93,12 @@ func TestExtractClaims_LangWatchModelsOnly(t *testing.T) {
 	}
 	marked := base()
 	marked["langwatch_models_only"] = true
+	marked["api_key_id"] = "key_1"
 
 	assert.True(t, claimsToBundle(extractClaims(marked)).LangWatchModelsOnly, "the claim marks the bundle")
 	assert.False(t, claimsToBundle(extractClaims(base())).LangWatchModelsOnly, "an absent claim is an ordinary key")
+	assert.Equal(t, "key_1", claimsToBundle(extractClaims(marked)).APIKeyID)
+	assert.Empty(t, claimsToBundle(extractClaims(base())).APIKeyID)
 }
 
 // Supporting: hosted_models in the config payload decode with their aliases,

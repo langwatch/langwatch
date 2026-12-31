@@ -547,13 +547,16 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   itself when the model answers again. The card says "AI check could not answer, so the account is
   held". Rejected: asking again later and releasing on its own (a second path to an accept). Amends v18.
 - v27 (2026-12-29): the hold follows the person, not the team. A key with no person behind it is
-  held for the organization's founder and for the account that made it (`ApiKey.createdByUserId`);
-  a held person who joins somebody else's free organization no longer holds that team's keys. They
-  gain nothing there: they mint no key while held, a key they made earlier is held with them, and
-  their own requests are held as before. The founder is kept in `Organization.foundedByUserId`, so
+  held for the organization's founder and for the people behind it: whoever made it and whoever it
+  descends from (`ApiKey.createdByUserId`, `lineageUserId`). They are read only where a key can be
+  held. The gateway signs into a LangWatch models call which key made it, so a virtual key and a
+  LangWatch API key are held there with their people too. A held person who joins somebody else's
+  free organization no longer holds that team's keys. They gain nothing there: they mint no key while
+  held, a key they made earlier is held with them, and their own requests are held as before. The founder is kept in `Organization.foundedByUserId`, so
   leaving, being removed or being disabled frees nothing; an organization made earlier records its
-  earliest member, on the first read or in the `organization:record-founders` step. A key with no maker
-  recorded answers for the founder alone. Erasing an account deletes its review, which ends its hold.
+  earliest member, on the first read or in the `organization:record-founders` step. An
+  organization created by provisioning has no person at first, so whoever joins it first becomes its
+  founder in the same way. A key with no maker recorded answers for the founder alone. Erasing an account deletes its review, which ends its hold.
   A hold for a missing answer (v26) also survives the `existing` and `company` checks when its link to
   the account was never written, and an address invited since is screened again at the next sign-up.
   The review is written before that link, so a failed link still leaves the hold past the 90-day sweep.

@@ -116,18 +116,18 @@ export class SignUpReviewHoldService {
 
   /**
    * Whether a key with no person behind it is held (ADR-223 v27): while the organization's founder,
-   * or the person who made the key, is held as `isUnderReview` holds them, screened first when they
+   * or a person behind the key, is held as `isUnderReview` holds them, screened first when they
    * have no review. Other members count for nothing, and a paying organization is never held.
    */
   async isOrganizationUnderReview({
     organizationId,
-    keyMadeByUserId = null,
+    keyPeople,
     failClosed = false,
     runsCode = false,
   }: {
     organizationId: string;
-    /** Who made the key; null for a project's own key and one made before makers were kept. */
-    keyMadeByUserId?: string | null;
+    /** Who made the key and who it descends from, read once the mode and the plan can hold it. */
+    keyPeople?: () => Promise<readonly string[]>;
     failClosed?: boolean;
     runsCode?: boolean;
   }): Promise<boolean> {
@@ -136,7 +136,8 @@ export class SignUpReviewHoldService {
     try {
       if (!(await this.dependencies.plans.getActivePlan({ organizationId })).free) return false;
       const founder = await this.dependencies.memberships.findFounderUserId({ organizationId });
-      const userIds = [...new Set([founder, keyMadeByUserId])].filter((id) => id !== null);
+      const people = (await keyPeople?.()) ?? [];
+      const userIds = [...new Set([founder, ...people])].filter((id) => id !== null);
       if (userIds.length === 0) return false;
       const reviews = await this.dependencies.reviews.findForUsers({ userIds });
       const reviewed = new Set(reviews.map((review) => review.userId));

@@ -170,14 +170,17 @@ export type Credential =
 /** An authenticated caller, normalized with a stable identifier for every kind. */
 export type AccessActor = Actor & Readonly<{ id: string }>;
 
+/** Reads the people behind a key with no person of its own: who made it, who it descends from. */
+export type KeyPeopleRead = () => Promise<readonly string[]>;
+
 /**
  * Whose review a gated call waits on: a person's, or for an ownerless key its organization's
- * founder's and its maker's (`apiKeyId`). `failClosed` marks a declaration that mints a credential,
- * held when the review cannot be read; `runsCode` one the runner gate asks about too.
+ * founder's and those of the people behind it (`apiKeyId`, or a read of them). `failClosed`: it
+ * mints a credential, held when the review cannot be read; `runsCode`: the runner gate asks too.
  */
 export type ReviewSubject = (
   | Readonly<{ userId: string }>
-  | Readonly<{ organizationId: string; apiKeyId?: string }>
+  | Readonly<{ organizationId: string; apiKeyId?: string; keyPeople?: KeyPeopleRead }>
 ) &
   Readonly<{ failClosed?: true; runsCode?: true }>;
 
@@ -771,6 +774,7 @@ export async function assertAccountGates({
   actor,
   scopes,
   ownerlessKeyId,
+  keyPeople,
   marks,
   input,
   authorize,
@@ -781,6 +785,8 @@ export async function assertAccountGates({
   scopes: readonly (AuthzDeclaredScopeId | null | undefined)[];
   /** The id of a key with no person behind it, where the door resolved one. */
   ownerlessKeyId?: string | undefined;
+  /** The people behind the key a deployment secret's signed body names, where the route has it. */
+  keyPeople?: KeyPeopleRead | undefined;
   marks: AccountGateMarks;
   input: unknown;
   authorize: Authorize;
@@ -796,7 +802,7 @@ export async function assertAccountGates({
   if (confirms) await authorize.assertEmailConfirmed(subject);
   if (!reviews) return;
 
-  const held = reviewSubjectOf({ subject, ownerlessKeyId, marks });
+  const held = reviewSubjectOf({ subject, ownerlessKeyId, keyPeople, marks });
   if (held !== null) await authorize.assertReviewSettled(held);
 }
 
@@ -823,10 +829,12 @@ async function keySubject({
 function reviewSubjectOf({
   subject,
   ownerlessKeyId,
+  keyPeople,
   marks,
 }: {
   subject: EmailSubject;
   ownerlessKeyId: string | undefined;
+  keyPeople: KeyPeopleRead | undefined;
   marks: AccountGateMarks;
 }): ReviewSubject | null {
   const flags = {
@@ -838,6 +846,7 @@ function reviewSubjectOf({
     return {
       organizationId: subject.organizationId,
       ...(ownerlessKeyId ? { apiKeyId: ownerlessKeyId } : {}),
+      ...(keyPeople ? { keyPeople } : {}),
       ...flags,
     };
   }

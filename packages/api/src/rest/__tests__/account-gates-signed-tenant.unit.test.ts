@@ -13,7 +13,11 @@ import { authorizeDefaults } from "../../__tests__/api-double.ts";
 import { anyAuthenticated, type Authorize } from "../../access/access.ts";
 import { createErrorHandler } from "../../errors.ts";
 import type { RestIdentity } from "../../hosting/api-door.ts";
-import { defineRestRouter, type RestSignedTenant } from "../declaration.ts";
+import {
+  defineRestRouter,
+  type RestSignedKeyPeople,
+  type RestSignedTenant,
+} from "../declaration.ts";
 import { createRestRuntime } from "../runtime.ts";
 
 type CallsApi = { call(input: { raw: string }): Promise<{ ok: boolean }> };
@@ -45,7 +49,13 @@ const deploymentSecretDoor: RestIdentity = {
   }),
 };
 
-function mounted({ reads }: { reads: RestSignedTenant | null }) {
+function mounted({
+  reads,
+  people,
+}: {
+  reads: RestSignedTenant | null;
+  people?: RestSignedKeyPeople<CallsApi>;
+}) {
   const asked: string[] = [];
   const organizationOf = vi.fn<Authorize["organizationOf"]>(async (scope) =>
     scope.id === "project_confirmed" ? "org_confirmed" : "org_other",
@@ -77,7 +87,8 @@ function mounted({ reads }: { reads: RestSignedTenant | null }) {
     .spends()
     .withRawBody("text", { mediaType: "application/json" })
     .withAccess(anyAuthenticated({ reason: GATE }));
-  const routes = (reads ? route.withSignedTenant(reads) : route)
+  const tenant = reads ? route.withSignedTenant(reads) : route;
+  const routes = (people ? tenant.withSignedKeyPeople(people) : tenant)
     .withOutput(z.object({ ok: z.boolean() }))
     .handle(async () => ({ ok: true }))
     .build()
@@ -119,6 +130,27 @@ describe("given a gated route behind a deployment-secret door that reads its sig
         organizationId: "org_confirmed",
       });
       expect(asked).toEqual(["address", "review"]);
+    });
+  });
+
+  describe("when the route also reads the people behind the key that body names", () => {
+    /** @scenario "The people behind a signed key are handed to the review, read only when it asks" */
+    it("hands the review a read of those people and does not run it itself", async () => {
+      const people = vi.fn<RestSignedKeyPeople<CallsApi>>(async () => ["user_maker"]);
+      const { post, assertReviewSettled } = mounted({ reads: projectInBody, people });
+      const body = { project_id: "project_confirmed", virtual_key_id: "vk_1" };
+
+      expect((await post(body)).status).toBe(200);
+
+      expect(people).not.toHaveBeenCalled();
+      const [asked] = assertReviewSettled.mock.calls[0] ?? [];
+      if (!asked || !("organizationId" in asked))
+        throw new Error("no organization was asked about");
+      await expect(asked.keyPeople?.()).resolves.toEqual(["user_maker"]);
+      expect(people).toHaveBeenCalledExactlyOnceWith({
+        app: expect.anything(),
+        signedBody: JSON.stringify(body),
+      });
     });
   });
 });
@@ -168,6 +200,13 @@ describe("given a route that may not read its tenant from the signed body", () =
       .withSignedTenant(projectInBody)
       .withOutput(z.object({ ok: z.boolean() }))
       .handle(async () => ({ ok: true }));
+
+  describe("when it reads the people behind a signed key without a signed tenant", () => {
+    /** @scenario "The people behind a signed key are handed to the review, read only when it asks" */
+    it("is refused at build", () => {
+      expect(() => mounted({ reads: null, people: async () => [] })).toThrow(/no signed tenant/);
+    });
+  });
 
   describe("when it declares a signed tenant", () => {
     /** @scenario "Only a deployment-secret route may read its tenant from the signed body" */

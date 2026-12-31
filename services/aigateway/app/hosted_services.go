@@ -62,6 +62,7 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 	answer, err := a.hosted.CallHostedService(ctx, domain.HostedServiceRequest{
 		Operation:      call.Operation,
 		VirtualKeyID:   bundle.VirtualKeyID,
+		APIKeyID:       bundle.APIKeyID,
 		OrganizationID: bundle.OrganizationID,
 		ProjectID:      hostedProjectID(bundle, call.Operation),
 		Body:           call.Body,

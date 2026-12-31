@@ -1207,7 +1207,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   async isOrganizationUnderReview(
     input: Readonly<{
       organizationId: string;
-      keyMadeByUserId?: string | null;
+      keyPeople?: () => Promise<readonly string[]>;
       failClosed?: boolean;
       runsCode?: boolean;
     }>,

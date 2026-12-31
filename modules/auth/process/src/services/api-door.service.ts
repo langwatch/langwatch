@@ -1,6 +1,10 @@
 import { ProjectInvalidCredentialsError } from "@langwatch/api";
-import { LEGACY_PROJECT_KEY_SCOPE_FLAGS, type ApiKeyApi } from "@langwatch/api-key-contract";
-import type { Entitlements, ReviewSubject } from "@langwatch/api/access";
+import {
+  LEGACY_PROJECT_KEY_SCOPE_FLAGS,
+  peopleBehindApiKey,
+  type ApiKeyApi,
+} from "@langwatch/api-key-contract";
+import type { Entitlements, KeyPeopleRead, ReviewSubject } from "@langwatch/api/access";
 import type { ApiDoor, RestCaller, RestIdentity } from "@langwatch/api/hosting";
 import {
   ForbiddenError,
@@ -191,28 +195,34 @@ export class ApiDoorService {
         ? await organizations.isUnderReview({ userId: subject.userId, failClosed, runsCode })
         : await organizations.isOrganizationUnderReview({
             organizationId: subject.organizationId,
-            keyMadeByUserId: await this.#keyMaker({ apiKeyId: subject.apiKeyId, failClosed }),
+            keyPeople: () => this.#keyPeople({ ...subject, failClosed }),
             failClosed,
             runsCode,
           });
     if (held) throw new AccountUnderReviewError({ selfHosted: this.#peers.selfHosted });
   }
 
-  /** Who made a key with no person behind it. An unreadable maker refuses only a mint. */
-  async #keyMaker({
+  /**
+   * Who made a key no person owns, and who it descends from; organization asks only where one of
+   * them could be held. Unreadable people refuse only a mint.
+   */
+  async #keyPeople({
     apiKeyId,
+    keyPeople,
     failClosed,
   }: {
-    apiKeyId: string | undefined;
+    apiKeyId?: string;
+    keyPeople?: KeyPeopleRead;
     failClosed: boolean;
-  }): Promise<string | null> {
-    if (!apiKeyId) return null;
+  }): Promise<readonly string[]> {
     try {
-      return (await this.#peers.apiKeys.findById({ id: apiKeyId }))?.createdByUserId ?? null;
+      if (keyPeople) return await keyPeople();
+      const key = apiKeyId ? await this.#peers.apiKeys.findById({ id: apiKeyId }) : null;
+      return key ? peopleBehindApiKey({ key }) : [];
     } catch (error) {
       if (failClosed) throw error;
-      logger.error({ apiKeyId, error }, "could not read who made a key for the review hold");
-      return null;
+      logger.error({ apiKeyId, error }, "could not read who is behind a key for the review hold");
+      return [];
     }
   }
 

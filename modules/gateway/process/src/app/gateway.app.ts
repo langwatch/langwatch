@@ -342,6 +342,7 @@ import {
   type GatewayPlatformProviders,
 } from "../services/gateway-scope-resolution.service.ts";
 import { GatewayServingProviderService } from "../services/gateway-serving-provider.service.ts";
+import { GatewaySignedKeyPeopleService } from "../services/gateway-signed-key-people.service.ts";
 import { GatewaySpendErasureService } from "../services/gateway-spend-erasure.service.ts";
 import { GatewayTraceErasureService } from "../services/gateway-trace-erasure.service.ts";
 import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-key.service.ts";
@@ -1580,6 +1581,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return new GatewayModule({
       langwatchModels,
       modelsDoor,
+      signedKeyPeople: GatewaySignedKeyPeopleService.create({
+        virtualKeys: repositories.virtualKeys,
+        apiKeys: setup.dependencies.apiKeys,
+      }),
       modelsPlayground,
       infrastructure: { ...controlPlane, agentCache: repositories.agentCache },
       voice: {
@@ -1677,6 +1682,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #internalProtocol: GatewayInternalProtocolService;
   #internalAnswers: GatewayInternalDoorService;
   #modelsDoor: LangwatchModelsDoorService | undefined;
+  #signedKeyPeople: GatewaySignedKeyPeopleService | undefined;
   #modelsPlayground: LangwatchModelsPlaygroundService | undefined;
   #langwatchModels: LangwatchModelsKeyService | undefined;
   #spendAnswers: GatewaySpendReconciliationService;
@@ -1710,10 +1716,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     traceErasure,
     langwatchModels,
     modelsDoor,
+    signedKeyPeople,
     modelsPlayground,
   }: {
     langwatchModels?: LangwatchModelsKeyService;
     modelsDoor?: LangwatchModelsDoorService;
+    signedKeyPeople?: GatewaySignedKeyPeopleService;
     modelsPlayground?: LangwatchModelsPlaygroundService;
     infrastructure: GatewayInfrastructure;
     voice: GatewayVoiceServices;
@@ -1747,6 +1755,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       langwatchModels,
     });
     this.#modelsDoor = modelsDoor;
+    this.#signedKeyPeople = signedKeyPeople;
     this.#modelsPlayground = modelsPlayground;
     this.#langwatchModels = langwatchModels;
     this.#spendAnswers = GatewaySpendReconciliationService.create({ collaborators: this });
@@ -2107,6 +2116,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>> {
     if (!this.#modelsDoor) return Promise.resolve(LangwatchModelsDoorService.unavailable());
     return this.#modelsDoor.answer(input);
+  }
+
+  async findSignedKeyPeople(input: Readonly<{ signedBody: string }>): Promise<string[]> {
+    return (await this.#signedKeyPeople?.findPeople(input)) ?? [];
   }
 
   runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult> {

@@ -655,8 +655,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And an unmarked route, a sendsToUrl mark whose condition does not hold, and a system caller ask nothing
 
   # The hold follows the person, not the team (ADR-223 v27). A key with no person behind it answers
-  # for two people: the organization's founder, kept on the organization when it is created, and
-  # whoever made the key. A person's own keys and every key they would make are held as that person.
+  # for the organization's founder, kept on the organization when it is created, and for the people
+  # behind the key: whoever made it, and whoever it descends from. A person's own keys and every key
+  # they would make are held as that person.
 
   @unit
   Scenario: A key with no person behind it is held while the organization's founder waits on review
@@ -682,7 +683,23 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And a member made a key no person owns in a free organization whose founder was accepted
     When that member's account waits on review
     Then that key is held, and the organization's other keys are not
+    And a key made through another person's key is held with either of them
     And a key whose maker was never recorded answers for the founder alone
+
+  @unit @integration
+  Scenario: A virtual key or a LangWatch API key is held at the LangWatch models with the people behind it
+    Given SIGN_UP_SCREENING is "enforce"
+    And a free organization whose founder was accepted
+    When the person who made a virtual key, or whom it acts for or descends from, waits on review
+    Then a LangWatch models call with that key is refused with code "account_under_review" and no model runs
+    And a call with a LangWatch API key is refused the same way while the person behind that key waits
+    And calls with the organization's other keys are answered
+
+  @unit
+  Scenario: The people behind a key are read only where one of them could be held
+    Given a key with no person behind it
+    When it calls a gated door in a paying organization, or outside enforce
+    Then the key is not held and nothing is read about who is behind it
 
   @unit @integration
   Scenario: The organization's keys stay held when its held founder leaves

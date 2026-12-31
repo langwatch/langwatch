@@ -132,8 +132,8 @@ export class SignUpReviewService {
         occurredAt: now.epochMilliseconds,
       });
     }
-    // The door writes the review after linking: an Accept in that gap stores it accepted first,
-    // before the attempts settle, so a failure here leaves them open for the next Accept.
+    // The door writes the review, then links the attempt. Where writing it failed there is none:
+    // Accept stores it accepted before the attempts settle, so a failure leaves them open.
     const [first] = screenings;
     if (first && !hold) {
       await this.dependencies.holds.recordIfAbsent({ row: acceptedRow({ userId, first, now }) });

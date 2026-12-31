@@ -4,7 +4,7 @@
  * A key with no person behind it answers for its organization's founder and for whoever made it
  * (ADR-223 v27): never for the other members, and never in a paying organization.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { holdWorld, type HoldWorld } from "./support/sign-up-review-hold-world.ts";
 
@@ -19,8 +19,11 @@ describe("SignUpReviewHoldService", () => {
 
   const heldIn = (
     organizationId: string,
-    options: { keyMadeByUserId?: string | null; failClosed?: boolean } = {},
-  ) => w.hold().isOrganizationUnderReview({ organizationId, ...options });
+    { people = [], ...options }: { people?: readonly string[]; failClosed?: boolean } = {},
+  ) =>
+    w
+      .hold()
+      .isOrganizationUnderReview({ organizationId, keyPeople: async () => people, ...options });
 
   describe("when a key with no person behind it acts in an organization", () => {
     /** @scenario "A key with no person behind it is held while the organization's founder waits on review" */
@@ -55,7 +58,30 @@ describe("SignUpReviewHoldService", () => {
       ).resolves.toBe(false);
 
       w.paidOrganizations.add("org_acme");
-      await expect(heldIn("org_acme", { keyMadeByUserId: "user_unsure" })).resolves.toBe(false);
+      await expect(heldIn("org_acme", { people: ["user_unsure"] })).resolves.toBe(false);
+    });
+
+    /** @scenario "The people behind a key are read only where one of them could be held" */
+    it("reads nobody behind a key in a paying organization or outside enforce", async () => {
+      await w.signUp({ email: HELD, userId: "user_unsure" });
+      w.founded({ userId: "user_unsure", organizationId: "org_acme" });
+      w.founded({ userId: "user_unsure", organizationId: "org_paying" });
+      w.paidOrganizations.add("org_paying");
+      const keyPeople = vi.fn(async () => ["user_unsure"]);
+
+      const held = {
+        outsideEnforce: await w
+          .hold({ mode: "watch" })
+          .isOrganizationUnderReview({ organizationId: "org_acme", keyPeople }),
+        paying: await w
+          .hold()
+          .isOrganizationUnderReview({ organizationId: "org_paying", keyPeople }),
+      };
+
+      expect(held).toEqual({ outsideEnforce: false, paying: false });
+      expect(keyPeople).not.toHaveBeenCalled();
+      await w.hold().isOrganizationUnderReview({ organizationId: "org_acme", keyPeople });
+      expect(keyPeople).toHaveBeenCalledOnce();
     });
 
     /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
@@ -82,7 +108,7 @@ describe("SignUpReviewHoldService", () => {
       w.member({ userId: "user_joiner", organizationId: "org_team" });
 
       await expect(heldIn("org_team")).resolves.toBe(false);
-      await expect(heldIn("org_team", { keyMadeByUserId: "user_founder" })).resolves.toBe(false);
+      await expect(heldIn("org_team", { people: ["user_founder"] })).resolves.toBe(false);
       await expect(w.hold().isUnderReview({ userId: "user_joiner" })).resolves.toBe(true);
     });
   });
@@ -94,7 +120,7 @@ describe("SignUpReviewHoldService", () => {
       w.accounts.set("user_maker", { id: "user_maker", email: ALLOWED, name: null });
       w.founded({ userId: "user_founder", organizationId: "org_team" });
       w.member({ userId: "user_maker", organizationId: "org_team" });
-      await expect(heldIn("org_team", { keyMadeByUserId: "user_maker" })).resolves.toBe(false);
+      await expect(heldIn("org_team", { people: ["user_maker"] })).resolves.toBe(false);
 
       await w.reviews.holdForReview({
         userId: "user_maker",
@@ -102,8 +128,8 @@ describe("SignUpReviewHoldService", () => {
         decision: "refuse",
       });
 
-      await expect(heldIn("org_team", { keyMadeByUserId: "user_maker" })).resolves.toBe(true);
-      await expect(heldIn("org_team", { keyMadeByUserId: "user_founder" })).resolves.toBe(false);
+      await expect(heldIn("org_team", { people: ["user_maker"] })).resolves.toBe(true);
+      await expect(heldIn("org_team", { people: ["user_founder"] })).resolves.toBe(false);
       await expect(heldIn("org_team")).resolves.toBe(false);
     });
 
@@ -113,7 +139,7 @@ describe("SignUpReviewHoldService", () => {
       await w.signUp({ email: HELD, userId: "user_maker" });
       w.founded({ userId: "user_founder", organizationId: "org_team" });
 
-      await expect(heldIn("org_team", { keyMadeByUserId: "user_maker" })).resolves.toBe(true);
+      await expect(heldIn("org_team", { people: ["user_maker"] })).resolves.toBe(true);
     });
 
     /** @scenario "A key made by a person who is held later is held with them" */
@@ -121,7 +147,7 @@ describe("SignUpReviewHoldService", () => {
       await w.signUp({ email: HELD, userId: "user_founder" });
       w.founded({ userId: "user_founder", organizationId: "org_team" });
 
-      await expect(heldIn("org_team", { keyMadeByUserId: null })).resolves.toBe(true);
+      await expect(heldIn("org_team", { people: [] })).resolves.toBe(true);
     });
   });
 

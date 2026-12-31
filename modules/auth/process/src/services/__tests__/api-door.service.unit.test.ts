@@ -1214,15 +1214,17 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
 
   describe("given a key with no person behind it that somebody made", () => {
     const madeBy = (findById: ApiDoorPeers["apiKeys"]["findById"]) => {
-      const asked: (string | null | undefined)[] = [];
+      const asked: (readonly string[] | undefined)[] = [];
       const { authz } = ApiDoorService.create({
         ...peers,
         apiKeys: { ...peers.apiKeys, findById },
         organizations: {
           ...peers.organizations,
-          isOrganizationUnderReview: async ({ keyMadeByUserId }) => {
-            asked.push(keyMadeByUserId);
-            return keyMadeByUserId === "user-maker";
+          isOrganizationUnderReview: async ({ organizationId, keyPeople }) => {
+            if (organizationId === "org-paying") return false;
+            const people = await keyPeople?.();
+            asked.push(people);
+            return people?.includes("user-maker") === true;
           },
         },
       }).door();
@@ -1241,7 +1243,54 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       await expect(
         authz.assertReviewSettled({ organizationId: "org-1", apiKeyId: "key-old" }),
       ).resolves.toBeUndefined();
-      expect(asked).toEqual(["user-maker", null]);
+      expect(asked).toEqual([["user-maker"], []]);
+    });
+
+    /** @scenario "A key made by a person who is held later is held with them" */
+    it("asks about the person the key descends from as well as the one who made it", async () => {
+      const { authz, asked } = madeBy(async ({ id }) =>
+        createApiFixture<ApiKey>({
+          id,
+          userId: null,
+          createdByUserId: "user-second",
+          lineageUserId: "user-maker",
+        }),
+      );
+
+      await expect(
+        authz.assertReviewSettled({ organizationId: "org-1", apiKeyId: "key-1" }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      expect(asked).toEqual([["user-second", "user-maker"]]);
+    });
+
+    /** @scenario "The people behind a key are read only where one of them could be held" */
+    it("reads no key where organization can hold none, so an unreadable one refuses nothing", async () => {
+      const findById = vi.fn(() => Promise.reject(new Error("the key store is down")));
+      const { authz } = madeBy(findById);
+
+      await expect(
+        authz.assertReviewSettled({
+          organizationId: "org-paying",
+          apiKeyId: "key-1",
+          failClosed: true,
+        }),
+      ).resolves.toBeUndefined();
+      expect(findById).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A virtual key or a LangWatch API key is held at the LangWatch models with the people behind it" */
+    it("asks about the people a route read from its signed key, reading no API key", async () => {
+      const findById = vi.fn(async () => null);
+      const { authz, asked } = madeBy(findById);
+
+      await expect(
+        authz.assertReviewSettled({
+          organizationId: "org-1",
+          keyPeople: async () => ["user-second", "user-maker"],
+        }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      expect(asked).toEqual([["user-second", "user-maker"]]);
+      expect(findById).not.toHaveBeenCalled();
     });
 
     /** @scenario "A key's maker who cannot be read refuses a mint and lets spending through" */
@@ -1253,7 +1302,7 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
         "the key store is down",
       );
       await expect(authz.assertReviewSettled(key)).resolves.toBeUndefined();
-      expect(asked).toEqual([null]);
+      expect(asked).toEqual([[]]);
     });
   });
 
@@ -1284,7 +1333,12 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       expect(asked).toEqual([
         { userId: "user-1", failClosed: true, runsCode: false },
         { userId: "user-1", failClosed: false, runsCode: false },
-        { organizationId: "org-1", keyMadeByUserId: null, failClosed: true, runsCode: false },
+        {
+          organizationId: "org-1",
+          keyPeople: expect.any(Function),
+          failClosed: true,
+          runsCode: false,
+        },
       ]);
     });
 
@@ -1313,7 +1367,12 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       await expect(authz.assertReviewSettled({ userId: "user-1" })).resolves.toBeUndefined();
       expect(asked).toEqual([
         { userId: "user-1", failClosed: false, runsCode: true },
-        { organizationId: "org-1", keyMadeByUserId: null, failClosed: false, runsCode: true },
+        {
+          organizationId: "org-1",
+          keyPeople: expect.any(Function),
+          failClosed: false,
+          runsCode: true,
+        },
         { userId: "user-1", failClosed: false, runsCode: false },
       ]);
     });

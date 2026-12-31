@@ -210,6 +210,14 @@ export type RestSendsToUrl = SendsToUrlMark;
 /** The tenant a deployment-secret caller's verified body names, or null when it names none. */
 export type RestSignedTenant = (signedBody: string) => AuthzDeclaredScopeId | null;
 
+/**
+ * The people behind the key that same body names; asked only where one of them could be held.
+ * A method, as the stored handler is, so the app it reads through stays bivariant.
+ */
+export type RestSignedKeyPeople<Api> = {
+  read(input: Readonly<{ app: Api; signedBody: string }>): Promise<readonly string[]>;
+}["read"];
+
 /** What a superseded family or route answers with, and what replaces it. */
 export type RestDeprecation = Readonly<{
   /** The path of the family or route that replaces this one. */
@@ -696,6 +704,8 @@ export type RestTransportRoute<Api> = Readonly<{
   readonly sendsToUrl?: RestSendsToUrl;
   /** Present exactly when a deployment-secret route reads its tenant from the signed body. */
   readonly signedTenant?: RestSignedTenant;
+  /** Present exactly when a signed tenant's route also reads the people behind the key it names. */
+  readonly signedKeyPeople?: RestSignedKeyPeople<Api>;
   /** Present exactly when operator flags open the route to a legacy project key. */
   readonly legacyKeyScopes?: readonly [string, ...string[]];
   /** Present exactly when the route's create is replayable under a caller key. */
@@ -792,6 +802,7 @@ type RouteState = Readonly<{
   servesContent?: true;
   sendsToUrl?: RestSendsToUrl;
   signedTenant?: RestSignedTenant;
+  signedKeyPeople?: RestSignedKeyPeople<never>;
   legacyKeyScopes?: readonly [string, ...string[]];
   idempotency?: RestIdempotency;
   rawResponse?: RestRawResponse;
@@ -1323,6 +1334,24 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
       path: this.path,
       operation: this.operation,
       state: { ...this.state, signedTenant: reader },
+    });
+  }
+
+  /**
+   * The sign-up review is also asked about the people behind the key a verified body names
+   * (ADR-223 v27): who made it, and who it descends from. Only beside `withSignedTenant`.
+   */
+  withSignedKeyPeople(reader: RestSignedKeyPeople<Api>): RouteBuilder<Api, S> {
+    if (this.state.signedKeyPeople) {
+      throw new Error("REST route already declared withSignedKeyPeople()");
+    }
+
+    return new RouteBuilder<Api, S>({
+      router: this.router,
+      method: this.method,
+      path: this.path,
+      operation: this.operation,
+      state: { ...this.state, signedKeyPeople: reader },
     });
   }
 
@@ -2319,6 +2348,16 @@ function staffParts(state: RouteState): Partial<RestTransportRoute<unknown>> {
   };
 }
 
+/** What the account gates read of a deployment secret's signed body: its tenant, and its key. */
+function signedBodyParts(state: RouteState): Partial<RestTransportRoute<unknown>> {
+  return {
+    ...(state.signedTenant ? { signedTenant: state.signedTenant } : {}),
+    ...(state.signedKeyPeople
+      ? { signedKeyPeople: state.signedKeyPeople as RestSignedKeyPeople<unknown> }
+      : {}),
+  };
+}
+
 /** What the door reads of a route beyond its permission: gates, credential, audit. */
 function doorParts(state: RouteState): Partial<RestTransportRoute<unknown>> {
   return {
@@ -2326,7 +2365,7 @@ function doorParts(state: RouteState): Partial<RestTransportRoute<unknown>> {
     ...(state.mintsCredential ? { mintsCredential: state.mintsCredential } : {}),
     ...(state.runsCode ? { runsCode: state.runsCode } : {}),
     ...(state.refusedOnAggregate ? { refusedOnAggregate: state.refusedOnAggregate } : {}),
-    ...(state.signedTenant ? { signedTenant: state.signedTenant } : {}),
+    ...signedBodyParts(state),
     ...staffParts(state),
     ...(state.legacyKeyScopes ? { legacyKeyScopes: state.legacyKeyScopes } : {}),
     ...(state.credential ? { credential: state.credential } : {}),
@@ -2857,7 +2896,10 @@ function assertSignedTenantDoor({
   state: RouteState;
   door: RestDoorCredential;
 }): void {
-  if (!state.signedTenant) return;
+  if (!state.signedTenant) {
+    if (!state.signedKeyPeople) return;
+    throw new Error(`REST ${operation} reads the people behind a signed key but no signed tenant`);
+  }
   if (door !== "internal_secret") {
     throw new Error(
       `REST ${operation} reads a signed tenant, which only a deployment secret door may`,

@@ -49,6 +49,7 @@ import {
   type Authorize,
   type Credential,
   type Entitlements,
+  type KeyPeopleRead,
   type PlatformPermissionDeclaration,
 } from "../access/access.ts";
 import {
@@ -1669,6 +1670,7 @@ function handlerMiddleware<Api>({
         actor: caller.actor,
         scopes: [resolved, caller.scope, signedTenantOf({ route, caller, context })],
         ownerlessKeyId: caller.ownerlessKeyId,
+        keyPeople: signedKeyPeopleOf({ route, caller, context, app: options.app }),
         marks: route,
         input,
         authorize,
@@ -1973,10 +1975,43 @@ function signedTenantOf({
   caller: RestCaller;
   context: Context;
 }): AuthzDeclaredScopeId | null {
-  if (!route.signedTenant || caller.internal === undefined || caller.actor !== null) return null;
+  if (!route.signedTenant) return null;
+  const signedBody = signedBodyOf({ caller, context });
+
+  return signedBody === null ? null : route.signedTenant(signedBody);
+}
+
+/** The people behind the key that body names, left unread until the review asks (ADR-223 v27). */
+function signedKeyPeopleOf<Api>({
+  route,
+  caller,
+  context,
+  app,
+}: {
+  route: RestTransportRoute<Api>;
+  caller: RestCaller;
+  context: Context;
+  app: () => Api;
+}): KeyPeopleRead | undefined {
+  const read = route.signedKeyPeople;
+  const signedBody = read ? signedBodyOf({ caller, context }) : null;
+  if (!read || signedBody === null) return undefined;
+
+  return () => read({ app: app(), signedBody });
+}
+
+/** The raw body a deployment secret's caller signed; null for every other caller. */
+function signedBodyOf({
+  caller,
+  context,
+}: {
+  caller: RestCaller;
+  context: Context;
+}): string | null {
+  if (caller.internal === undefined || caller.actor !== null) return null;
   const raw: unknown = context.get(ROUTE_RAW_BODY);
 
-  return typeof raw === "string" ? route.signedTenant(raw) : null;
+  return typeof raw === "string" ? raw : null;
 }
 
 /**

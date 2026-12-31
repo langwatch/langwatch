@@ -20,6 +20,7 @@ import {
   type GatewayInternalProtocolMembers,
 } from "../../../services/gateway-internal-protocol.service.ts";
 import { GatewayInternalSealingService } from "../../../services/gateway-internal-sealing.service.ts";
+import type { GatewaySignedKeyPeopleService } from "../../../services/gateway-signed-key-people.service.ts";
 import { LangwatchModelsDoorService } from "../../../services/langwatch-models-door.service.ts";
 import { type GatewayInternalDoorApi, gatewayInternalRest } from "../../gateway-internal.rest.ts";
 
@@ -83,6 +84,8 @@ export function mountGatewayInternalRest(
     secret?: string | undefined;
     audit?: RestAuditSink;
     modelsDoor?: LangwatchModelsDoorService;
+    /** Who is behind a signed models call's key; nobody when absent. */
+    signedKeyPeople?: GatewaySignedKeyPeopleService;
     sealing?: { publicKey: string; strict?: boolean };
     /** The door's account checks; every caller passes them when absent. */
     authorization?: ReturnType<typeof restTestAuthorization>;
@@ -114,6 +117,8 @@ export function mountGatewayInternalRest(
         modelsDoor
           ? modelsDoor.answer(input)
           : Promise.resolve(LangwatchModelsDoorService.unavailable()),
+      findSignedKeyPeople: async (input) =>
+        (await options.signedKeyPeople?.findPeople(input)) ?? [],
     },
     "GatewayInternalDoorApi",
   );

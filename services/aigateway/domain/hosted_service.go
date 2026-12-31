@@ -48,6 +48,9 @@ type HostedServiceRequest struct {
 	VirtualKeyID   string
 	OrganizationID string
 	ProjectID      string
+	// APIKeyID is the LangWatch API key behind a project's managed key, "" for
+	// a virtual key: it tells the control plane whose key this is.
+	APIKeyID string
 	// Body is the caller's JSON, passed through unread.
 	Body []byte
 }

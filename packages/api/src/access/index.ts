@@ -27,6 +27,7 @@ export {
   type ApiEntitlement,
   type AuthenticatedRouteAccess,
   type Authorize,
+  type KeyPeopleRead,
   type ReviewSubject,
   type Caller,
   type Credential,
