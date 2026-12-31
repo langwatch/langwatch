@@ -108,6 +108,12 @@ Feature: Prompt sync fidelity between the platform and local YAML
     And the push reports an error for that prompt
 
   @unit
+  Scenario: A failed write keeps the old prompt file
+    Given a push is replacing a local prompt file with a newer version
+    When the new text cannot be written in full
+    Then the old file stays as it is and no unfinished file is left behind
+
+  @unit
   Scenario: A version the CLI could not load again is not written
     Given version 3 on the platform has a message without text
     When the prompt is pushed

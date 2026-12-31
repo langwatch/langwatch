@@ -1,4 +1,3 @@
-import * as fs from "fs";
 import readline from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 import * as path from "path";
@@ -190,7 +189,7 @@ const writeRemotePrompt = ({
     sortKeys: false,
   });
 
-  fs.writeFileSync(filePath, yamlContent);
+  FileManager.replacePromptFile({ filePath, text: yamlContent });
 };
 
 /**

@@ -189,6 +189,19 @@ export class FileManager {
   static readPromptFile = (filePath: string): string =>
     fs.readFileSync(path.resolve(filePath), "utf-8");
 
+  /** Swaps in the new text once it is written in full, so a failed write keeps the old file. */
+  static replacePromptFile = ({ filePath, text }: { filePath: string; text: string }): void => {
+    // The real path, so a symlinked prompt file stays a symlink.
+    const target = fs.realpathSync(path.resolve(filePath));
+    const temporary = `${target}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(temporary, text, { mode: fs.statSync(target).mode });
+      fs.renameSync(temporary, target);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
+  };
+
   static loadLocalPrompt = (filePath: string): LocalPromptConfig => {
     const fullPath = path.resolve(filePath);
 

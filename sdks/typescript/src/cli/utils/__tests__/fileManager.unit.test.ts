@@ -154,6 +154,35 @@ describe("FileManager sampling parameters of a prompt file", () => {
     });
   });
 
+  describe("when a prompt file is replaced", () => {
+    const filesIn = (dir: string) => fs.readdirSync(dir).toSorted();
+
+    it("writes the new text through a symlink and leaves nothing else behind", () => {
+      const dir = path.join(scratchRoot, "prompts");
+      fs.writeFileSync(path.join(dir, "real.yaml"), "old");
+      fs.symlinkSync(path.join(dir, "real.yaml"), path.join(dir, "link.yaml"));
+      const before = filesIn(dir);
+
+      FileManager.replacePromptFile({ filePath: "prompts/link.yaml", text: "new" });
+
+      expect(fs.readFileSync(path.join(dir, "real.yaml"), "utf-8")).toBe("new");
+      expect(fs.lstatSync(path.join(dir, "link.yaml")).isSymbolicLink()).toBe(true);
+      expect(filesIn(dir)).toEqual(before);
+    });
+
+    /** @scenario A failed write keeps the old prompt file */
+    it("keeps what was there and removes the unfinished file when it fails", () => {
+      const target = path.join(scratchRoot, "prompts", "taken.yaml");
+      fs.mkdirSync(target);
+      const before = filesIn(path.dirname(target));
+
+      expect(() => FileManager.replacePromptFile({ filePath: target, text: "new" })).toThrow(
+        /EISDIR|EPERM/,
+      );
+      expect(filesIn(path.dirname(target))).toEqual(before);
+    });
+  });
+
   describe("when an older CLI wrote the limit as maxTokens", () => {
     const loadWith = (modelParameters: string) => {
       const filePath = path.join(scratchRoot, "old.prompt.yaml");

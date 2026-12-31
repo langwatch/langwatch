@@ -1,5 +1,3 @@
-import type fs from "fs";
-
 import * as yaml from "js-yaml";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
@@ -7,23 +5,20 @@ import type { PromptsApiService } from "@/client-sdk/services/prompts";
 
 import type { PromptsConfig, PromptsLock, SyncResult } from "../../types";
 
-const { mockQuestion, mockWriteFileSync } = vi.hoisted(() => ({
+const { mockQuestion, mockReplacePromptFile } = vi.hoisted(() => ({
   mockQuestion: vi.fn(),
-  mockWriteFileSync: vi.fn(),
+  mockReplacePromptFile: vi.fn(),
 }));
 vi.mock("node:readline", () => ({
   default: { createInterface: () => ({ question: mockQuestion, close: vi.fn() }) },
 }));
-vi.mock("fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof fs>();
-  return { ...actual, writeFileSync: mockWriteFileSync };
-});
 
 // Mock FileManager before importing push
 vi.mock("../../utils/fileManager", () => ({
   FileManager: {
     loadLocalPrompt: vi.fn(),
     readPromptFile: vi.fn(),
+    replacePromptFile: mockReplacePromptFile,
     getLocalPromptFiles: vi.fn().mockReturnValue([]),
     promptNameFromPath: vi.fn(),
   },
@@ -398,7 +393,7 @@ describe("pushPrompts", () => {
         forceResolution: "remote",
       });
 
-      const writtenYaml = mockWriteFileSync.mock.calls[0]?.[1] as string;
+      const writtenYaml = mockReplacePromptFile.mock.calls[0]?.[0].text as string;
       expect(yaml.load(writtenYaml)).toMatchObject({
         parameters: { remote: true },
       });
@@ -444,8 +439,8 @@ describe("pushPrompts", () => {
     });
 
     const writtenFile = () => {
-      const [write] = mockWriteFileSync.mock.calls;
-      return write && yaml.load(write[1] as string);
+      const [write] = mockReplacePromptFile.mock.calls;
+      return write && yaml.load(write[0].text as string);
     };
 
     beforeEach(() => {
@@ -469,7 +464,7 @@ describe("pushPrompts", () => {
 
       /** @scenario Pushing a file that equals the server's version changes nothing */
       it("leaves the file and the locked version alone", () => {
-        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(mockReplacePromptFile).not.toHaveBeenCalled();
         expect(lock.prompts.support?.version).toBe(2);
         expect(result.unchanged).toEqual(["support"]);
       });
@@ -496,7 +491,7 @@ describe("pushPrompts", () => {
       it("locks the newer version without rewriting the file", async () => {
         await pushPrompts({ config, lock, promptsApiService, result });
 
-        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(mockReplacePromptFile).not.toHaveBeenCalled();
         expect(lock.prompts.support?.versionId).toBe("version_4");
         expect(result.unchanged).toEqual(["support"]);
         expect(result.fetched).toEqual([]);
@@ -507,7 +502,7 @@ describe("pushPrompts", () => {
         lock.prompts = {};
         await pushPrompts({ config, lock, promptsApiService, result });
 
-        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(mockReplacePromptFile).not.toHaveBeenCalled();
         expect(lock.prompts.support?.versionId).toBe("version_4");
         expect(result.unchanged).toEqual(["support"]);
       });
@@ -521,7 +516,7 @@ describe("pushPrompts", () => {
 
       /** @scenario Pushing an unchanged file that is behind the server brings the newer text into the file */
       it("writes the newer version into the file before locking it", () => {
-        expect(mockWriteFileSync.mock.calls[0]?.[0]).toBe(filePath);
+        expect(mockReplacePromptFile.mock.calls[0]?.[0].filePath).toBe(filePath);
         expect(writtenFile()).toEqual({
           model: "openai/gpt-5-mini",
           modelParameters: { max_tokens: 200 },
@@ -547,7 +542,7 @@ describe("pushPrompts", () => {
       it("writes the file while the lock still names the old version", async () => {
         lock.prompts.support = { version: 2, versionId: "version_2", materialized: filePath };
         const versionsAtWrite: (number | undefined)[] = [];
-        mockWriteFileSync.mockImplementationOnce(() => {
+        mockReplacePromptFile.mockImplementationOnce(() => {
           versionsAtWrite.push(lock.prompts.support?.version);
           throw new Error("disk full");
         });
@@ -586,7 +581,7 @@ describe("pushPrompts", () => {
 
     describe("when pulling the newer version would damage the file", () => {
       const expectNothingChanged = () => {
-        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(mockReplacePromptFile).not.toHaveBeenCalled();
         expect(lock.prompts.support?.version).toBe(2);
         expect(result.errors.map(({ name }) => name)).toEqual(["support"]);
       };
@@ -665,7 +660,7 @@ describe("pushPrompts", () => {
         mockSync.mockResolvedValue({ action: "up_to_date", prompt: newerPrompt(overrides) });
         await pushPrompts({ config, lock, promptsApiService, result });
 
-        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(mockReplacePromptFile).not.toHaveBeenCalled();
         expect(lock.prompts.support?.version).toBe(2);
         expect(result.unchanged).toEqual(["support"]);
         expect(log.mock.calls.flat().join("\n")).toContain(`cannot hold: ${part}`);
@@ -809,7 +804,7 @@ describe("pushPrompts", () => {
         );
         await pushPrompts({ config, lock, promptsApiService, result });
 
-        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(mockReplacePromptFile).not.toHaveBeenCalled();
         expect(lock.prompts.support?.version).toBe(2);
         expect(result.errors).toEqual([{ name: "support", error: "Push aborted due to conflict" }]);
       });
