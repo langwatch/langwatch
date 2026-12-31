@@ -131,6 +131,14 @@ Feature: The online evaluations list and an evaluation's Results tab
       But an evaluation that ran 2 hours ago, is paused or runs on a schedule says nothing
 
     @integration
+    Scenario: When it last ran goes by the clock while the page stays open
+      Given a page that opened before its results arrived, and that stays open
+      When an evaluation ran while they loaded, and later runs no more
+      Then "Last ran" counts from the current time, and never says a run is still to come
+      And a run ahead of the viewer's clock reads "now"
+      And once a later read brings no run for two days, the list says since when
+
+    @integration
     Scenario: An evaluation that is not running says so instead of waiting for traces
       Given an evaluation a person turned off and one the platform paused, neither with results this week
       When the viewer opens the online evaluations list

@@ -11,7 +11,7 @@ import type {
   OnlineEvaluationBackfillState,
 } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useSyncExternalStore } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,6 +91,7 @@ type BackfillClient = {
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const answered = (data: unknown) => ({
     data,
+    dataUpdatedAt: Date.now(),
     error: null,
     isError: false,
     isLoading: false,
@@ -465,6 +466,27 @@ describe("given a running backfill", () => {
     expect(screen.getByTestId("backfill-line")).toHaveTextContent("480 of about 1,200 judged");
     expect(screen.queryByTestId("monitor-details-backfill")).not.toBeInTheDocument();
     expect(screen.queryByTestId("backfill-stop")).not.toBeInTheDocument();
+  });
+});
+
+describe("given a backfill that ended", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** @scenario "The card of an ended backfill goes after a week, also on a page left open" */
+  it("takes its card away once a read finds it ended over a week ago", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T10:00:00Z") });
+    const backfill = running({ status: "done", finishedAt: Date.now() });
+    holds({ backfill });
+    openPage();
+    expect(screen.getByTestId("backfill-line")).toBeInTheDocument();
+
+    vi.setSystemTime(Date.now() + 8 * DAY);
+    act(() => {
+      holds({ backfill });
+      for (const listener of held.listeners) listener();
+    });
+
+    expect(screen.queryByTestId("backfill-line")).not.toBeInTheDocument();
   });
 });
 
