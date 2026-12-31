@@ -106,6 +106,10 @@ When deep detection does not run, LangWatch applies the Essential level and mark
 
 Where the LangWatch PII Redaction Model does not run, Strict finds names and places with a rule-based check inside LangWatch. A self-hosted operator can send that text to [Presidio](/self-hosting/security#pii-redaction) instead. It does not hide names in every script, for example Hebrew, Japanese, Korean or Thai, and the model finds more. A name inside a file name, a path, a handle or an id can stay.
 
+So can a surname no list holds with no first name, initials or title before it, and a place that is also an ordinary word, such as Reading, unless it is the whole value of a field such as `city`. A place of several words, such as Buenos Aires, can stay wholly or in part in a sentence, and a place in small letters can stay even in such a field.
+
+In text written in capitals, a surname no list holds, such as HOLLISTER, and a surname that is also an everyday word, such as DOE or SNOW, can stay, even after a first name, and the first name can stay with it. A word that can also be a name or a place, such as GRACE, WILL or US, can be hidden.
+
 Under Strict this check also hides a passport, driving licence, identity card, medical record, customer, employee, policy, claim or licence plate number and a SWIFT code, each only straight after the words or the attribute name that name it, as `[PERSONAL_ID_NUMBER]`. The same check hides an IBAN written in groups, and a Dutch citizen service number near a word such as "BSN". [What the rule-based check covers](/self-hosting/security#pii-redaction).
 
 The `customer_id` of a trace, in its metadata or as an attribute of its own, stays readable, since traces are grouped by it.

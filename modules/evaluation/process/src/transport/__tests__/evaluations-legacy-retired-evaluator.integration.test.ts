@@ -36,12 +36,13 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
 } from "../../app/__tests__/evaluation.fixture.ts";
+import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -49,7 +50,7 @@ const caller = { type: "user", id: "user_ada" } as const;
 const FRENCH = { check_for: "output_matches_language", expected_language: "FR" };
 const DUTCH_REPLY = { input: "Waar is mijn bestelling?", output: "Uw bestelling komt morgen aan." };
 const FRENCH_REPLY = { ...DUTCH_REPLY, output: "Votre commande arrive demain." };
-const PROJECT_MODEL = "openai/gpt-5-mini";
+const PROJECT_MODEL = "openai/gpt-6-luna";
 
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -67,6 +68,7 @@ async function doorOver({
   isSaas = true,
   isEditorOn = !isSaas,
   hasAzureKeys = false,
+  hasLangevals = false,
 }: {
   config?: Record<string, unknown>;
   parameters?: Record<string, string>;
@@ -77,15 +79,17 @@ async function doorOver({
   isEditorOn?: boolean;
   /** The project has an Azure Safety provider with its keys. */
   hasAzureKeys?: boolean;
+  /** The deployment names a langevals service, which passes whatever it is asked. */
+  hasLangevals?: boolean;
 } = {}) {
   const asked: string[] = [];
-  const evaluators = evaluatorOverMemory({ isSaas });
+  const evaluators = evaluatorOverMemory({ isSaas, azureSafety: hasAzureKeys });
   const judgeStructured: ModelProviderApi["judgeStructured"] = async (call) => {
     const { schema, ...sent } = call;
     const text = JSON.stringify(sent);
     asked.push(`${call.model}: ${text}`);
     const result = text.includes("is not in French") && text.includes(DUTCH_REPLY.output);
-    const object = schema.parse({ reasoning: "Read.", result });
+    const object = schema.parse({ reasoning: "Read.", result, label: "negative" });
     const cache = { cacheReadInputTokens: 0, cacheWriteInputTokens: 0 };
     const usage = { inputTokens: 80, outputTokens: 8, reasoningTokens: 0, ...cache };
     return { object, model: PROJECT_MODEL, usage, costUsd: 0.0004 };
@@ -118,7 +122,13 @@ async function doorOver({
   const process = await bootInstalledProcess({
     role: "api",
     modules: [installableEvaluation],
-    config: { evaluation: { ...EVALUATION_TEST_CONFIG, isSaas } },
+    config: {
+      evaluation: {
+        ...EVALUATION_TEST_CONFIG,
+        isSaas,
+        ...(hasLangevals ? { langevalsEndpoint: "http://langevals.test" } : {}),
+      },
+    },
     stores: memoryStores(),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
@@ -161,6 +171,10 @@ async function doorOver({
             return { model: PROJECT_MODEL, source: "role_default", scope: "project", feature };
           },
           assertEvaluatorModelEnabled: async () => {},
+          prepareEvaluatorModelEnv: async ({ model }) => ({
+            env: { X_LITELLM_model: model, X_LITELLM_api_base: "https://acme.openai.azure.com" },
+            headers: {},
+          }),
           judgeStructured,
         }),
       }),
@@ -279,7 +293,10 @@ describe("a check that wants a French reply, given a Dutch one", () => {
     ["the top level of its config", { config: FRENCH }, "evaluations/evaluators/french"],
     ["its online evaluation", { parameters: FRENCH }, undefined],
   ])("fails before and after the move with the language in %s", async (_where, stored, path) => {
-    const { call, move, asked, monitorSlug } = await doorOver(stored);
+    const { call, move, asked, monitorSlug } = await doorOver({
+      ...stored,
+      isEditorOn: true,
+    });
     const door = path ?? `guardrails/${monitorSlug}`;
 
     const before = await call(door);
@@ -289,6 +306,80 @@ describe("a check that wants a French reply, given a Dutch one", () => {
     expect(before).toMatchObject({ status: "processed", passed: false, score: 0 });
     expect(after).toMatchObject({ status: "processed", passed: false, score: 0 });
     expect(asked[1]).toBe(asked[0]);
+  });
+});
+
+describe("a check saved or called with a model of its own", () => {
+  const model = "anthropic/claude-sonnet-5-5";
+
+  /** @scenario "A check whose old settings held no model runs on the model it is given" */
+  it("asks that model by the old id and as a saved check, though its old settings held none", async () => {
+    const settings = { ...FRENCH, model };
+    const { call, asked } = await doorOver({ isSaas: false, config: { settings } });
+
+    const named = await call(`evaluations/${LANGUAGE_DETECTION}`, { settings });
+    const saved = await call("evaluations/evaluators/french");
+    const unnamed = await call(`evaluations/${LANGUAGE_DETECTION}`, { settings: FRENCH });
+
+    expect([named, saved, unnamed]).toMatchObject(
+      Array.from({ length: 3 }, () => ({ status: "processed", passed: false })),
+    );
+    expect(asked.map((sent) => sent.split(": ")[0])).toEqual([model, model, PROJECT_MODEL]);
+  });
+});
+
+describe("an older check called with an Azure model, the new editor off", () => {
+  const model = "azure/gpt-6.1-terra";
+  const data = { ...DUTCH_REPLY, expected_output: "Votre commande arrive demain." };
+  const similar = { field: "output", rule: "is_similar_to", value: "It ships tomorrow." };
+
+  /** The langevals evaluators a call reaches, each of which passes. */
+  function langevalsCalls() {
+    const urls: string[] = [];
+    vi.spyOn(MemoryLangevalsChannel.prototype, "post").mockImplementation(async ({ url }) => {
+      urls.push(url);
+      return Response.json([{ status: "processed", passed: true, score: 1, label: "neutral" }]);
+    });
+    onTestFinished(() => void vi.restoreAllMocks());
+    return urls;
+  }
+
+  /** @scenario "An Azure model given to an older check judges it" */
+  it.each(["ragas/bleu_score", "ragas/rouge_score"])(
+    "asks that model whether the texts of %s say the same, and answers passed",
+    async (evaluatorType) => {
+      const urls = langevalsCalls();
+      const { call, asked } = await doorOver({ hasLangevals: true });
+
+      const answered = await call(`evaluations/${evaluatorType}`, { settings: { model }, data });
+
+      expect(answered).toMatchObject({
+        status: "processed",
+        passed: false,
+        details: expect.stringContaining(`Ran as langevals/llm_boolean on ${model}.`),
+      });
+      expect(asked.map((sent) => sent.split(": ")[0])).toEqual([model]);
+      expect(urls).toEqual([]);
+    },
+  );
+
+  /** @scenario "An Azure model given to an older check judges it" */
+  it.each([
+    { id: "langevals/sentiment", settings: {}, judge: "langevals/llm_category" },
+    { id: "langevals/similarity", settings: similar, judge: "langevals/llm_boolean" },
+    { id: LANGUAGE_DETECTION, settings: FRENCH, judge: "langevals/llm_boolean" },
+  ])("sends langevals the judge $id became, on that model", async ({ id, settings, judge }) => {
+    const urls = langevalsCalls();
+    const { call, asked } = await doorOver({ hasLangevals: true });
+
+    const answered = await call(`evaluations/${id}`, { settings: { ...settings, model }, data });
+
+    expect(answered).toMatchObject({
+      status: "processed",
+      details: expect.stringContaining(`Ran as ${judge} on ${model}.`),
+    });
+    expect(urls).toEqual([`http://langevals.test/${judge}/evaluate`]);
+    expect(asked).toEqual([]);
   });
 });
 
@@ -316,6 +407,17 @@ describe("a guardrail call by the old id", () => {
     expect(asked).toEqual([]);
   });
 
+  /** @scenario "A guardrail on a category evaluator without failing categories passes" */
+  it.each([false, true])("passes with the sentiment, the new editor on: %s", async (isEditorOn) => {
+    const { call } = await doorOver({ isSaas: false, isEditorOn });
+
+    expect(await call("guardrails/langevals%2Fsentiment")).toMatchObject({
+      status: "processed",
+      label: "negative",
+      passed: true,
+    });
+  });
+
   /** @scenario "A guardrail whose service was never set up still lets the text through" */
   it.each([false, true])("passes with no keys, the new editor on: %s", async (isEditorOn) => {
     const { call, asked } = await doorOver({ isEditorOn });
@@ -328,20 +430,33 @@ describe("a guardrail call by the old id", () => {
     expect(asked).toEqual([]);
   });
 
-  /** @scenario "A guardrail whose service was never set up still lets the text through" */
+  /** @scenario "With the new editor off a guardrail that was not judged answers as it did before" */
   it.each([false, true])(
-    "does not pass when it has its keys and its judge fails, the new editor on: %s",
+    "has its keys and its judge fails, the new editor on: %s",
     async (isEditorOn) => {
       const setUp = { hasAzureKeys: true, isModelSetUp: false, isEditorOn };
       const { call, asked } = await doorOver(setUp);
 
       expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
         status: "error",
-        passed: false,
+        passed: !isEditorOn,
       });
-      expect(asked).toHaveLength(1);
+      // With the editor off no model of the project's own is left to ask.
+      expect(asked).toHaveLength(isEditorOn ? 1 : 0);
     },
   );
+
+  /** @scenario "With the new editor off a guardrail that is sent no text passes" */
+  it.each([false, true])("sent no text, the new editor on: %s", async (isEditorOn) => {
+    const { call, asked } = await doorOver({ isEditorOn });
+
+    const answered = await call("guardrails/langevals%2Fcompetitor_llm", {
+      data: { input: "", output: "" },
+    });
+
+    expect(answered["passed"]).toBe(!isEditorOn);
+    expect(asked).toEqual([]);
+  });
 
   /** @scenario "With no model at all the result says what to set up" */
   it("does not pass on a self-hosted install with no model, and says what to set up", async () => {
@@ -398,4 +513,136 @@ describe("a guardrail that wants a French reply, on a self-hosted install with n
       }
     },
   );
+});
+
+describe("a saved check the upgrade moved to a judge, called without a text", () => {
+  const door = "evaluations/evaluators/french";
+  const BOTH = { output: "It ships today.", expected_output: "It ships today." };
+  const calledTwice = async ({
+    evaluatorType,
+    data,
+  }: {
+    evaluatorType: string;
+    data: Record<string, unknown>;
+  }) => {
+    const { call, move, asked } = await doorOver({
+      config: { evaluatorType },
+      isEditorOn: true,
+      hasAzureKeys: true,
+    });
+    const before = await call(door, { data });
+    const askedBefore = asked.length;
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+    const after = await call(door, { data });
+    return { before, after, askedBefore, asked };
+  };
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it.each([
+    ["langevals/llm_answer_match", { output: "Yes." }, "expected_output"],
+    ["langevals/llm_answer_match", { output: "Yes.", expected_output: "" }, "expected_output"],
+    ["langevals/llm_answer_match", { input: "Hi", expected_output: "Yes." }, "output"],
+    ["ragas/bleu_score", { output: "Yes." }, "expected_output"],
+    ["ragas/rouge_score", { expected_output: "Yes." }, "output"],
+    [LANGUAGE_DETECTION, { input: "Hi" }, "output"],
+    ["langevals/off_topic", { output: "Yes." }, "input"],
+    ["langevals/sentiment", {}, "input"],
+    ["azure/jailbreak", { output: "Yes." }, "input"],
+    ["azure/prompt_injection", { contexts: ["A page."] }, "input"],
+  ])("%s with %j is refused as before, naming %s", async (evaluatorType, data, field) => {
+    const { before, after, asked } = await calledTwice({ evaluatorType, data });
+
+    expect(before).toMatchObject({
+      error: expect.stringMatching(new RegExp(`^${field} is required for .+ evaluator$`)),
+      kind: "evaluator_missing_field",
+    });
+    expect(after).toEqual(before);
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A moved check still skips a run it has nothing to read for" */
+  it.each([
+    ["langevals/similarity", { input: "Hi", expected_output: "Yes." }],
+    ["langevals/competitor_llm", { expected_output: "Yes." }],
+    ["langevals/competitor_llm_function_call", {}],
+    ["azure/content_safety", {}],
+    [LANGUAGE_DETECTION, { output: "Yes." }],
+  ])("%s with %j is skipped as before", async (evaluatorType, data) => {
+    const { before, after, asked } = await calledTwice({ evaluatorType, data });
+
+    expect(before).toMatchObject({ status: "skipped" });
+    expect(asked).toEqual([]);
+    expect(after).toMatchObject({ status: "skipped" });
+  });
+
+  /** @scenario "A moved check still skips a run it has nothing to read for" */
+  it.each([{ input: "Hi" }, { conversation: [] }, { conversation: [{ input: "" }] }])(
+    "a query resolution is skipped with no turn to read: %j",
+    async (data) => {
+      const evaluatorType = "langevals/query_resolution";
+      const { before, after, asked } = await calledTwice({ evaluatorType, data });
+
+      const skipped = { status: "skipped", details: "Skipped: the conversation is empty." };
+      expect([before, after]).toEqual([skipped, skipped]);
+      expect(asked).toEqual([]);
+    },
+  );
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it("blocks as a guardrail, naming the field, and asks no judge", async () => {
+    const { call, move, asked } = await doorOver({
+      config: { evaluatorType: "langevals/llm_answer_match" },
+      isEditorOn: true,
+    });
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+
+    expect(await call("guardrails/evaluators/french", { data: { output: "Yes." } })).toMatchObject({
+      status: "error",
+      passed: false,
+      details: expect.stringContaining("expected_output is required for French evaluator"),
+    });
+    expect(asked).toEqual([]);
+  });
+
+  const incomplete = [
+    [LANGUAGE_DETECTION, { input: "Hi" }, { status: "processed", passed: true }, 1],
+    ["langevals/sentiment", {}, { status: "skipped", passed: true }, 0],
+    ["langevals/llm_answer_match", { output: "Yes." }, { status: "processed", passed: false }, 1],
+    ["ragas/bleu_score", { output: "Yes." }, { status: "processed", passed: false }, 1],
+  ] as const;
+
+  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
+  it.each(incomplete)(
+    "%s with %j guards as before",
+    async (evaluatorType, data, answer, judged) => {
+      const setUp = { config: { evaluatorType }, isSaas: false, isEditorOn: false };
+      const { call, move, asked } = await doorOver(setUp);
+      expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+
+      expect(await call("guardrails/evaluators/french", { data })).toMatchObject(answer);
+      expect(asked).toHaveLength(judged);
+    },
+  );
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it.each(incomplete)("%s with %j blocks with the editor on", async (evaluatorType, data) => {
+    const setUp = { config: { evaluatorType }, isSaas: false, isEditorOn: true };
+    const { call, move, asked } = await doorOver(setUp);
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+
+    expect(await call("guardrails/evaluators/french", { data })).toMatchObject({
+      passed: false,
+      details: expect.stringContaining("is required for French evaluator"),
+    });
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it("asks the judge once it has every field", async () => {
+    const evaluatorType = "langevals/llm_answer_match";
+    const { after, askedBefore, asked } = await calledTwice({ evaluatorType, data: BOTH });
+
+    expect(after).toMatchObject({ status: "processed" });
+    expect(asked).toHaveLength(askedBefore + 1);
+  });
 });

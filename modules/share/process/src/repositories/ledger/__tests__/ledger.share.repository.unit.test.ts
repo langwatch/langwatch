@@ -55,11 +55,13 @@ function buildRepository({
   grantIds = [],
   compatIds = [],
   anchored = true,
+  rowWaitMs = 50,
 }: {
   onEngine: boolean;
   grantIds?: string[];
   compatIds?: string[];
   anchored?: boolean;
+  rowWaitMs?: number;
 }) {
   const head = spyHead(compatIds, anchored);
   const grants: ShareGrantRepository = {
@@ -88,6 +90,7 @@ function buildRepository({
       grants,
       authz: createApiFixture<AuthzApi>(authz),
       projects,
+      rowWait: { intervalMs: 1, timeoutMs: rowWaitMs },
     }),
   };
 }
@@ -241,13 +244,52 @@ describe("LedgerShareRepository", () => {
         expect(shareLinkSchema.validate(link)).toBe(true);
       });
 
-      it("refuses to invent a row when the projection has not landed one", async () => {
-        const { repository, head } = buildRepository({ onEngine: true });
+      /** @scenario "A new share link is answered once its row is there" */
+      it("waits for a row that lands just after its grant", async () => {
+        const { repository, head, authz } = buildRepository({ onEngine: true, rowWaitMs: 5_000 });
+        vi.mocked(head.findById).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+        const link = await repository.create(createParams);
+
+        expect(link.id).toBe("share_1");
+        expect(head.findById).toHaveBeenCalledTimes(3);
+        expect(authz.attachResourceGrant).toHaveBeenCalledTimes(1);
+      });
+
+      /** @scenario "A share link whose row never came is taken back" */
+      it("revokes the link and fails when its row does not land in time", async () => {
+        const { repository, head, authz } = buildRepository({ onEngine: true });
         vi.mocked(head.findById).mockResolvedValue(null);
 
-        await expect(repository.create(createParams)).rejects.toThrow(
-          /projection queue is stalled/,
-        );
+        await expect(repository.create(createParams)).rejects.toBeInstanceOf(Error);
+
+        const grantId = vi.mocked(authz.attachResourceGrant).mock.calls[0]?.[0].grantId;
+        expect(authz.revokeResourceGrants).toHaveBeenCalledExactlyOnceWith({
+          organizationId: ORGANIZATION_ID,
+          grantIds: [grantId],
+          actor: { type: "system", id: null },
+        });
+      });
+
+      /** @scenario "A share link whose row never came is taken back" */
+      it("revokes the link when its row cannot be read, and fails with that error", async () => {
+        const { repository, head, authz } = buildRepository({ onEngine: true });
+        const unreadable = new Error("no pool");
+        vi.mocked(head.findById).mockResolvedValueOnce(null).mockRejectedValue(unreadable);
+
+        await expect(repository.create(createParams)).rejects.toBe(unreadable);
+
+        expect(authz.revokeResourceGrants).toHaveBeenCalledTimes(1);
+      });
+
+      it("keeps the first error when the link cannot be taken back either", async () => {
+        const { repository, head, authz } = buildRepository({ onEngine: true });
+        const unreadable = new Error("no pool");
+        vi.mocked(head.findById).mockRejectedValue(unreadable);
+        authz.revokeResourceGrants.mockRejectedValue(new Error("no queue"));
+
+        await expect(repository.create(createParams)).rejects.toBe(unreadable);
+        expect(authz.revokeResourceGrants).toHaveBeenCalledTimes(1);
       });
     });
 

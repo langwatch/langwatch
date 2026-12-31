@@ -18,7 +18,11 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
-import type { BuiltInModel, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  type BuiltInModel,
+  EvaluatorConfigError,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
@@ -26,13 +30,23 @@ import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import {
+  ownAnthropic,
+  ownAzure,
+  ownBedrock,
+  openAiInEurope,
+  openAiOff,
+  ownProxy,
+  ownProxyWithoutList,
+  serverOpenAi,
+} from "../../../../__tests__/support/provider-rows.fixtures.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
 type Judge = InstantEvalJudgeApi["judge"];
 
 const PRICE_USD = 0.0002;
-const PROJECT_MODEL = "openai/gpt-5-mini";
+const PROJECT_MODEL = "openai/gpt-6-luna";
 const OWN_MODEL = "openai/decisions:gpt-6-luna";
 const OWN_RESOLUTION = {
   kind: "own",
@@ -112,10 +126,17 @@ function setup({
   env = {},
   projectModel = null,
   isWrongLanguage = true,
-  isEditorOn = false,
+  // Cloud projects that asked for LangWatch Instant have the editor; self-hosted runs either way.
+  isEditorOn = isSaas,
+  callable = [],
+  providers = {},
 }: {
-  /** The project has the new online evaluations editor, whose LLM judges run in TypeScript. */
-  isEditorOn?: boolean;
+  /** The project's provider rows; every model of one that is on is served. */
+  providers?: Awaited<ReturnType<ModelProviderApi["getExecutionProviders"]>>;
+  /** The project has the new online evaluations editor. */
+  isEditorOn?: boolean | "unreadable";
+  /** The models the project's providers serve, beside its normal model. */
+  callable?: string[];
   /** The project's normal evaluator model, and what it answers the question. */
   projectModel?: string | null;
   isWrongLanguage?: boolean;
@@ -129,6 +150,7 @@ function setup({
 }) {
   const calls: InstantEvalJudgeCall[] = [];
   const sent: Parameters<JudgeStructured>[0][] = [];
+  const providerReads: string[] = [];
   const judgeStructured: JudgeStructured = async (input) => {
     sent.push(input);
     const usage = {
@@ -138,7 +160,11 @@ function setup({
       outputTokens: 1,
       reasoningTokens: 0,
     };
-    const object = input.schema.parse({ reasoning: "Fine", result: isWrongLanguage });
+    const object = input.schema.parse({
+      reasoning: "Fine",
+      result: isWrongLanguage,
+      label: "other",
+    });
     return { object, model: PROJECT_MODEL, usage, costUsd: 0 };
   };
   const projects = createApiFixture<ProjectApi>({
@@ -192,10 +218,26 @@ function setup({
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       models: createApiFixture<ModelProviderApi>({
-        assertEvaluatorModelEnabled: async () => undefined,
+        assertEvaluatorModelEnabled: async ({ model, providers: passed }) => {
+          // The model provider module reads them itself where the caller passes none.
+          if (!passed) providerReads.push(`to check ${model}`);
+          const provider = providers[model.split("/")[0] ?? ""];
+          if (provider?.enabled || callable.includes(model)) return;
+          if (model === projectModel && !provider) return;
+          throw new EvaluatorConfigError(`Model ${model} is not enabled`);
+        },
+        getExecutionProviders: async () => {
+          providerReads.push("to choose");
+          return providers;
+        },
         judgeStructured,
       }),
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
+      flags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async () => {
+          if (isEditorOn === "unreadable") throw new Error("flags are down");
+          return isEditorOn;
+        },
+      }),
       projects,
       evaluators,
       media: judgeFiles(),
@@ -232,7 +274,7 @@ function setup({
       settings,
     });
   const instructions = () => calls.map((call) => call.questions[0]?.instructions);
-  return { run, runOnline, calls, sent, instructions };
+  return { run, runOnline, calls, sent, instructions, providerReads };
 }
 
 describe("a run that names a retired evaluator", () => {
@@ -380,6 +422,233 @@ describe("a run that names a retired evaluator", () => {
       expect(evaluatorResultFailureOf(result)).toMatchObject({ cause: "evaluator_model_disabled" });
       expect(result).not.toHaveProperty("passed");
       expect(calls).toEqual([]);
+    });
+  });
+
+  describe("given no decision model, on either product", () => {
+    const products = [
+      { product: "Cloud with the editor off", isSaas: true, isEditorOn: false },
+      { product: "self-hosted", isSaas: false },
+    ];
+    const answered = [
+      { only: "Azure OpenAI", own: ownAzure, model: "azure/gpt-6-luna" },
+      { only: "Anthropic", own: ownAnthropic, model: "anthropic/claude-haiku-5-5" },
+      { only: "Bedrock", own: ownBedrock, model: "bedrock/eu.anthropic.claude-sonnet-5-5-v1:0" },
+    ];
+    const defaults = [
+      { normal: "an OpenAI one with OpenAI off", projectModel: PROJECT_MODEL, openai: openAiOff },
+      { normal: "none", projectModel: null, openai: serverOpenAi },
+    ];
+    const cases = products.flatMap((install) =>
+      defaults.flatMap((settings) =>
+        answered.map((provider) => ({ ...install, ...settings, ...provider })),
+      ),
+    );
+
+    /** @scenario "A project whose default model cannot be called uses a provider it switched on" */
+    it.each(cases)(
+      "asks $only on $product when the normal model is $normal",
+      async ({ isSaas, isEditorOn, projectModel, openai, own, model }) => {
+        const install = { isSaas, isEditorOn, projectModel, providers: { ...openai, ...own } };
+        for (const evaluatorType of [LANGUAGE_DETECTION, "langevals/similarity"]) {
+          const { run, calls, sent } = setup({ judge: notSetUp, ...install });
+
+          const result = await run({ evaluatorType });
+
+          expect(sent.map((call) => call.model)).toEqual([model]);
+          expect(calls).toEqual([]);
+          expect(result).toMatchObject({
+            status: "processed",
+            details: expect.stringContaining(`on ${model}.`),
+          });
+        }
+      },
+    );
+
+    /** @scenario "With no model at all the result says what to set up" */
+    it.each(products)("asks no model on the server's key, on $product", async (install) => {
+      const { run, calls, sent } = setup({
+        judge: notSetUp,
+        ...install,
+        providers: serverOpenAi,
+      });
+
+      const result = await run();
+
+      expect(result).toMatchObject({ status: "error", error_type: "model_not_configured" });
+      expect([...calls, ...sent]).toEqual([]);
+    });
+
+    /** @scenario "A self-hosted check runs on its saved model" */
+    it.each(["langevals/competitor_llm", "ragas/rouge_score", "langevals/similarity"])(
+      "asks the model %s was saved with on a self-hosted install",
+      async (evaluatorType) => {
+        const { run, sent } = setup({
+          isSaas: false,
+          judge: notSetUp,
+          projectModel: PROJECT_MODEL,
+          providers: ownAnthropic,
+        });
+        const model = "anthropic/claude-opus-5-5";
+
+        await run({
+          evaluatorType,
+          settings: { model },
+          data: { ...TEXTS, expected_output: "Tomorrow." },
+        });
+
+        expect(sent.map((call) => call.model)).toEqual([model]);
+      },
+    );
+
+    /** @scenario "A default model behind the project's own address keeps its own dates" */
+    it.each([
+      { listed: "lists it", providers: ownProxy },
+      { listed: "lists none", providers: ownProxyWithoutList },
+    ])(
+      "asks a normal model named as a shut-down one where the project's address $listed",
+      async ({ providers }) => {
+        const projectModel = "openai/gpt-5-mini";
+        const { run, sent } = setup({ isSaas: false, judge: notSetUp, projectModel, providers });
+
+        await run();
+
+        expect(sent.map((call) => call.model)).toEqual([projectModel]);
+      },
+    );
+
+    /** @scenario "A vendor's own address, regional or not, keeps the vendor's dates" */
+    it("asks the normal model for one OpenAI shut down, on OpenAI's address in Europe", async () => {
+      const install = { isSaas: false, judge: notSetUp, projectModel: PROJECT_MODEL };
+      const { run, sent } = setup({ ...install, providers: openAiInEurope });
+
+      await run({ settings: { model: "openai/gpt-5-mini" } });
+
+      expect(sent.map((call) => call.model)).toEqual([PROJECT_MODEL]);
+    });
+
+    /** @scenario "The project's providers are read once to choose a model" */
+    it.each([
+      { chosen: "the saved one", saved: "anthropic/claude-opus-5-5", projectModel: PROJECT_MODEL },
+      {
+        chosen: "the normal one",
+        saved: "openai/gpt-4",
+        projectModel: "anthropic/claude-opus-5-5",
+      },
+      { chosen: "one of its own provider", saved: "openai/gpt-6-sol", projectModel: PROJECT_MODEL },
+    ])("reads the providers once when it asks $chosen", async ({ saved, projectModel }) => {
+      const { run, sent, providerReads } = setup({
+        isSaas: false,
+        judge: notSetUp,
+        projectModel,
+        providers: { ...openAiOff, ...ownAnthropic },
+      });
+
+      await run({ settings: { model: saved } });
+
+      expect(sent.map((call) => call.model?.split("/")[0])).toEqual(["anthropic"]);
+      expect(providerReads).toEqual(["to choose"]);
+    });
+  });
+
+  describe("given a Cloud project with the new editor on", () => {
+    /** @scenario "With the new editor on LangWatch Instant still answers first" */
+    it("asks LangWatch Instant, not the saved model", async () => {
+      const { run, calls, sent } = setup({ judge: answering(0.9), providers: ownAnthropic });
+
+      await run({
+        evaluatorType: "langevals/competitor_llm",
+        settings: { model: "anthropic/claude-sonnet-5-5" },
+      });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.decisionModel).toBeUndefined();
+      expect(sent).toEqual([]);
+    });
+  });
+
+  describe("given a Cloud project with the new editor off", () => {
+    const SAVED_MODEL = "anthropic/claude-sonnet-5-5";
+    const COMPETITOR = {
+      evaluatorType: "langevals/competitor_llm",
+      settings: { model: SAVED_MODEL, max_tokens: 4096 },
+    };
+    const editorOff = {
+      judge: answering(0.9),
+      isEditorOn: false,
+      projectModel: PROJECT_MODEL,
+      callable: [SAVED_MODEL, "openai/gpt-5", "langwatch/instant-evals"],
+    };
+
+    /** @scenario "With the new editor off an older check runs on its saved model" */
+    it.each([
+      { evaluatorType: "langevals/off_topic" },
+      { evaluatorType: "langevals/competitor_llm" },
+      { evaluatorType: "langevals/competitor_llm_function_call" },
+      { evaluatorType: "langevals/llm_answer_match" },
+      { evaluatorType: "langevals/query_resolution" },
+    ])("asks the model $evaluatorType was saved with", async ({ evaluatorType }) => {
+      const { run, calls, sent } = setup(editorOff);
+
+      await run({
+        ...COMPETITOR,
+        evaluatorType,
+        data: { ...TEXTS, expected_output: "Tomorrow.", conversation: "user: hi" },
+      });
+
+      expect(sent.map(({ model }) => model)).toEqual([SAVED_MODEL]);
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "With the new editor off an older check runs on its saved model" */
+    it("names the saved model for an online run, and when the flag cannot be read", async () => {
+      const { runOnline, calls, sent } = setup({ ...editorOff, isEditorOn: "unreadable" });
+
+      const result = await runOnline(COMPETITOR);
+
+      expect(sent.map(({ model }) => model)).toEqual([SAVED_MODEL]);
+      expect(calls).toEqual([]);
+      expect(result).toMatchObject({
+        status: "processed",
+        passed: false,
+        details: expect.stringContaining(`on ${SAVED_MODEL}.`),
+      });
+    });
+
+    /** @scenario "With the new editor off an older check falls back to the normal model" */
+    it.each([
+      { why: "it names none", evaluatorType: LANGUAGE_DETECTION, settings: {} },
+      { why: "its model is not served", settings: { model: "groq/llama" } },
+      { why: "its model was shut down", settings: { model: "openai/gpt-5" } },
+      { why: "it names a hosted one", settings: { model: "langwatch/instant-evals" } },
+    ])("asks the project's normal model when $why", async ({ why: _why, ...check }) => {
+      const { run, calls, sent } = setup(editorOff);
+
+      const result = await run({ ...COMPETITOR, ...check });
+
+      expect(sent.map(({ model }) => model)).toEqual([PROJECT_MODEL]);
+      expect(calls).toEqual([]);
+      expect(result).toMatchObject({ status: "processed" });
+    });
+
+    /** @scenario "With the new editor off the project's own decision model still comes first" */
+    it("asks the project's own ready decision model first", async () => {
+      const { run, calls, sent } = setup({ ...editorOff, ownColumn: true });
+
+      await run(COMPETITOR);
+
+      expect(calls.map((call) => call.decisionModel?.model)).toEqual([OWN_MODEL]);
+      expect(sent).toEqual([]);
+    });
+
+    /** @scenario "With the new editor off a project with no model is told what to set up" */
+    it("answers an error when the project has no model at all", async () => {
+      const { run, calls, sent } = setup({ ...editorOff, projectModel: null, callable: [] });
+
+      const result = await run(COMPETITOR);
+
+      expect(result).toMatchObject({ status: "error", error_type: "model_not_configured" });
+      expect([...calls, ...sent]).toEqual([]);
     });
   });
 
@@ -595,6 +864,32 @@ describe("a run that names a retired evaluator", () => {
       expect(calls).toHaveLength(isSaas ? 1 : 0);
       expect(sent).toHaveLength(isSaas ? 0 : 1);
       expect(JSON.stringify([calls, sent])).toContain(check.reads);
+    });
+  });
+
+  describe("given an online answer match saved without a model", () => {
+    /** @scenario "An online answer match without a model runs on the project's normal model" */
+    it("asks the project's Azure model as a judge", async () => {
+      const model = "azure/gpt-5-mini";
+      const { runOnline, calls, sent } = setup({
+        judge: notSetUp,
+        isEditorOn: false,
+        projectModel: model,
+      });
+      const mapping = {
+        output: { source: "output" },
+        expected_output: { source: "metadata", key: "expected_output" },
+      };
+
+      const result = await runOnline({
+        evaluatorType: "langevals/llm_answer_match",
+        settings: {},
+        mappings: { mapping, expansions: [] } as never,
+      });
+
+      expect(sent.map((request) => request.model)).toEqual([model]);
+      expect(calls).toEqual([]);
+      expect(result).toMatchObject({ status: "processed" });
     });
   });
 

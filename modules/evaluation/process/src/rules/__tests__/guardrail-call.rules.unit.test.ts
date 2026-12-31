@@ -101,7 +101,9 @@ describe("hasNoVerdict", () => {
     [{ passed: true }, false],
     [{ passed: false }, false],
     [{ passed: null, score: 0 }, false],
-    [{ passed: null, score: null, label: "complaint" }, true],
+    [{ passed: null, score: null, label: "complaint" }, false],
+    [{ passed: null, score: null, label: " " }, true],
+    [{ passed: null, score: null, label: null }, true],
     [{}, true],
   ])("answers for %j", (verdict, expected) => {
     expect(hasNoVerdict({ status: "processed", ...verdict })).toBe(expected);

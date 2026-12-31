@@ -11,7 +11,9 @@ import (
 // takes it. A Mistral one goes out as the chat completion Mistral reads.
 func (r *BifrostRouter) answerTranslatedMessages(call messagesCall) (*bfschemas.BifrostResponsesResponse, error) {
 	if call.cred.ProviderID != domain.ProviderMistral {
-		resp, berr := r.bf.ResponsesRequest(call.bfCtx, call.bfReq)
+		resp, berr := sendAzure(r, azureMessagesCall(call.bfCtx, call.bfReq, call.cred), func() (*bfschemas.BifrostResponsesResponse, *bfschemas.BifrostError) {
+			return r.bf.ResponsesRequest(call.bfCtx, call.bfReq)
+		})
 		if berr != nil {
 			return nil, anthropicErrorFromBifrost(berr)
 		}

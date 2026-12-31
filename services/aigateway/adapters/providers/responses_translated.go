@@ -23,7 +23,7 @@ func responsesNeedTranslation(cred domain.Credential, model string) bool {
 	case domain.ProviderOpenAI, domain.ProviderXAI:
 		return false
 	case domain.ProviderAzure:
-		return bfschemas.IsAnthropicModel(model) || bfschemas.IsAnthropicModel(cred.DeploymentMap[model])
+		return isClaudeOnAzure(cred, model)
 	default:
 		return true
 	}
@@ -275,7 +275,7 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 	return &domain.Response{
 		Body:       publicWireBody(resp),
 		StatusCode: http.StatusOK,
-		Usage:      extractResponsesUsage(resp),
+		Usage:      extractResponsesUsage(resp, webSearchStepsOf(call.cred.ProviderID)),
 	}, nil
 }
 
@@ -320,6 +320,7 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	it := newTranslatedResponsesIterator(ch, call.model)
 	it.wantsUsage = call.provider == bfschemas.Bedrock
 	it.gemini = isGemini(call.cred, call.model)
+	it.searchSteps = webSearchStepsOf(call.cred.ProviderID)
 	it.asked = asked.responsesStream()
 	return it, nil
 }

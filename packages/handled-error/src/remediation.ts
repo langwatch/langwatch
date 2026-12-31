@@ -1083,7 +1083,7 @@ const registry = {
   },
   evaluator_no_verdict: {
     tips: [
-      "Use an evaluator that answers pass, fail or a score as the guardrail; one that answers only a label cannot block",
+      "Run the evaluator on the same content and check that it answers pass, fail, a score or a category",
       "If it is an LLM judge, pick a model that supports tool calls or simplify its prompt",
     ],
     docsPath: "/evaluations/guardrails/overview",
@@ -1245,6 +1245,7 @@ const registry = {
   model_provider_key_required_for_new_endpoint: {
     tips: [
       "Send the API key again in customKeys with the new endpoint, for example AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT",
+      "For vertex_ai, send GOOGLE_APPLICATION_CREDENTIALS again with a new VERTEXAI_LOCATION or VERTEXAI_PROJECT",
       "Send each extra header with its value again; a stored header value is not carried to a new endpoint",
       "Name a stored key in clearedSecrets, or leave a header out of extraHeaders, to remove it instead",
       "Leave the endpoint as it was to keep the stored key without retyping it",

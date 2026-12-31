@@ -1475,6 +1475,7 @@
     "StoredObjectOwnerLookupUnavailableError",
     "StoredObjectUnavailableError",
     "StoredObjectWriteConflictError",
+    "StoredRetentionReadOverLimitError",
     "StoredRetentionRewriteHeldError",
     "StreamTooLargeError",
     "StripeAPIError",

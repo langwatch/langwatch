@@ -51,7 +51,12 @@ function setup() {
     modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: createApiFixture<EvaluationExecutionDeps["langevalsClient"]>({}, "langevals"),
     llmJudge: createApiFixture<NonNullable<EvaluationExecutionDeps["llmJudge"]>>(
-      { assertModelEnabled: async () => undefined, judge },
+      {
+        assertModelEnabled: async () => undefined,
+        isLangevalsAzure: async () => false,
+        chatModelsOf: () => ({ canCall: async () => true, findOwn: async () => [] }),
+        judge,
+      },
       "llmJudge",
     ),
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),

@@ -26,7 +26,7 @@ func TestUsageFromRawJSON_ReadsAnthropicWebSearchRequests(t *testing.T) {
 	body := `{"type":"message","usage":{"input_tokens":120,"output_tokens":30,
 		"server_tool_use":{"web_search_requests":2}}}`
 
-	u := usageFromRawJSON([]byte(body), domain.RequestTypeMessages)
+	u := usageFromRawJSON([]byte(body), domain.RequestTypeMessages, webSearchSteps{})
 
 	assert.Equal(t, 2, u.WebSearchRequests)
 	assert.Equal(t, 120, u.PromptTokens)
@@ -39,7 +39,7 @@ func TestUsageFromRawJSON_CountsResponsesWebSearchCalls(t *testing.T) {
 		{"type":"message","id":"msg_1"}],
 		"usage":{"input_tokens":10,"output_tokens":5}}`
 
-	u := usageFromRawJSON([]byte(body), domain.RequestTypeResponses)
+	u := usageFromRawJSON([]byte(body), domain.RequestTypeResponses, webSearchSteps{})
 
 	assert.Equal(t, 2, u.WebSearchRequests)
 }
@@ -47,7 +47,7 @@ func TestUsageFromRawJSON_CountsResponsesWebSearchCalls(t *testing.T) {
 func TestUsageFromRawJSON_NoSearchesIsZero(t *testing.T) {
 	body := `{"output":[{"type":"message"}],"usage":{"input_tokens":10,"output_tokens":5}}`
 
-	assert.Equal(t, 0, usageFromRawJSON([]byte(body), domain.RequestTypeResponses).WebSearchRequests)
+	assert.Equal(t, 0, usageFromRawJSON([]byte(body), domain.RequestTypeResponses, webSearchSteps{}).WebSearchRequests)
 }
 
 func TestExtractResponsesUsage_CountsWebSearchCalls(t *testing.T) {
@@ -58,7 +58,7 @@ func TestExtractResponsesUsage_CountsWebSearchCalls(t *testing.T) {
 		Usage:  &bfschemas.ResponsesResponseUsage{InputTokens: 50, OutputTokens: 20, TotalTokens: 70},
 	}
 
-	u := extractResponsesUsage(resp)
+	u := extractResponsesUsage(resp, webSearchSteps{})
 
 	assert.Equal(t, 3, u.WebSearchRequests)
 	assert.Equal(t, 50, u.PromptTokens)
@@ -207,11 +207,11 @@ func TestExtractResponsesUsage_StatedCountWinsOverItems(t *testing.T) {
 		},
 	}
 
-	assert.Equal(t, 1, extractResponsesUsage(resp).WebSearchRequests, "the errored search is not billed")
+	assert.Equal(t, 1, extractResponsesUsage(resp, webSearchSteps{}).WebSearchRequests, "the errored search is not billed")
 
 	same := 2
 	resp.Usage.OutputTokensDetails.NumSearchQueries = &same
-	assert.Equal(t, 2, extractResponsesUsage(resp).WebSearchRequests, "items and count are the same searches, not added")
+	assert.Equal(t, 2, extractResponsesUsage(resp, webSearchSteps{}).WebSearchRequests, "items and count are the same searches, not added")
 }
 
 const geminiGrounded = `{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP",` +
@@ -224,7 +224,7 @@ const geminiGroundedNoQuery = `{"candidates":[{"content":{"parts":[{"text":"ok"}
 
 // @scenario "A Gemini answer counts the search queries it lists"
 func TestGemini_WebSearchesFromGroundingQueries(t *testing.T) {
-	assert.Equal(t, 3, webSearchRequestsFromRawJSON([]byte(geminiGrounded)))
+	assert.Equal(t, 3, webSearchRequestsFromRawJSON([]byte(geminiGrounded), webSearchSteps{}))
 	n, stated := statedWebSearches([]byte(geminiGroundedNoQuery))
 	assert.False(t, stated, "grounding without queries states no count")
 	assert.Zero(t, n)
@@ -243,9 +243,9 @@ func TestGemini_WebSearchesFromGroundingQueries(t *testing.T) {
 		Usage:  &bfschemas.ResponsesResponseUsage{InputTokens: 30, OutputTokens: 12},
 	}
 	responses.ExtraFields.RawResponse = geminiGrounded
-	assert.Equal(t, 3, extractResponsesUsage(responses).WebSearchRequests, "Responses lane, not streamed")
+	assert.Equal(t, 3, extractResponsesUsage(responses, webSearchSteps{}).WebSearchRequests, "Responses lane, not streamed")
 	responses.ExtraFields.RawResponse = geminiGroundedNoQuery
-	assert.Equal(t, 1, extractResponsesUsage(responses).WebSearchRequests, "grounded with no query keeps the engine's count")
+	assert.Equal(t, 1, extractResponsesUsage(responses, webSearchSteps{}).WebSearchRequests, "grounded with no query keeps the engine's count")
 }
 
 // groundedGemini is a grounded Gemini answer from model whose candidates list
@@ -275,7 +275,7 @@ func TestGemini_CountsAsGoogleBillsTheModel(t *testing.T) {
 		{"two candidates, unique over the answer", groundedGemini("gemini-3-pro", `"a","b"`, `"b","c"`), 3},
 		{"two candidates on Gemini 2.5 are one prompt", groundedGemini("gemini-2.5-pro", `"a","b"`, `"b","c"`), 1},
 	} {
-		assert.Equal(t, tc.want, webSearchRequestsFromRawJSON([]byte(tc.body)), tc.name)
+		assert.Equal(t, tc.want, webSearchRequestsFromRawJSON([]byte(tc.body), webSearchSteps{}), tc.name)
 	}
 }
 
@@ -422,7 +422,7 @@ func TestGemini_StreamedChatKeepsTheGroundingCount(t *testing.T) {
 func TestResponsesStream_FinalResponseWithoutUsageCountsItsSearches(t *testing.T) {
 	search := bfschemas.ResponsesMessageTypeWebSearchCall
 	final := &bfschemas.BifrostResponsesResponse{Output: []bfschemas.ResponsesMessage{{Type: &search}, {Type: &search}}}
-	whole := extractResponsesUsage(final).WebSearchRequests
+	whole := extractResponsesUsage(final, webSearchSteps{}).WebSearchRequests
 
 	ch := make(chan *bfschemas.BifrostStreamChunk, 1)
 	ch <- &bfschemas.BifrostStreamChunk{BifrostResponsesStreamResponse: &bfschemas.BifrostResponsesStreamResponse{Response: final}}
@@ -496,7 +496,7 @@ func TestAnthropicSearchCount_ReadsMessageStartAndNeverGoesNegative(t *testing.T
 	assert.Equal(t, 2, n, "a count on message_start")
 
 	body := `{"type":"message","usage":{"input_tokens":30,"output_tokens":12,"server_tool_use":{"web_search_requests":-4}}}`
-	assert.Equal(t, 0, usageFromRawJSON([]byte(body), domain.RequestTypeMessages).WebSearchRequests, "a negative count is clamped")
+	assert.Equal(t, 0, usageFromRawJSON([]byte(body), domain.RequestTypeMessages, webSearchSteps{}).WebSearchRequests, "a negative count is clamped")
 }
 
 // @scenario "A Gemini answer counts the search queries it lists"
@@ -552,7 +552,7 @@ func TestUsageFromRawJSON_AnthropicBodyKeepsItsCacheCounts(t *testing.T) {
 	body := `{"type":"message","usage":{"input_tokens":40,"cache_read_input_tokens":1000,
 		"cache_creation_input_tokens":200,"output_tokens":7,"server_tool_use":{"web_search_requests":2}}}`
 
-	u := usageFromRawJSON([]byte(body), domain.RequestTypeMessages)
+	u := usageFromRawJSON([]byte(body), domain.RequestTypeMessages, webSearchSteps{})
 
 	assert.Equal(t, 1000, u.CacheReadTokens)
 	assert.Equal(t, 200, u.CacheCreationTokens)
