@@ -3,7 +3,11 @@
  * judge's input from the evaluation's own mappings, or its evaluator's defaults (ADR-274). Pure.
  * @see modules/monitor/specs/online-evaluation-editor-moved.feature
  */
-import { effectiveEvaluatorMappings, type MappingState } from "@langwatch/dataset-contract";
+import {
+  effectiveEvaluatorMappings,
+  hasMappingEntries,
+  type MappingState,
+} from "@langwatch/dataset-contract";
 import {
   findEvaluatorDefinitions,
   isLlmJudgeEvaluator,
@@ -114,9 +118,11 @@ function readsOf({
     isBuiltIn: evaluator !== undefined,
     readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
   });
+  // A judge's prompt reads every field its saved mapping fills, such as a conversation.
+  const readsAnyMapped = isLlmJudgeEvaluator(evaluatorType) && hasMappingEntries(mappings);
   const known = evaluator && [...evaluator.requiredFields, ...evaluator.optionalFields];
   return Object.entries(effective.mapping).flatMap(([field, mapping]) =>
-    !mapping.source || (known && !known.includes(field))
+    !mapping.source || (!readsAnyMapped && known && !known.includes(field))
       ? []
       : [{ field, source: sourceWordsOf(mapping) }],
   );

@@ -5,6 +5,13 @@
  * what it says the judge reads, what Test it sends, and what an unchanged save writes back.
  * @see modules/monitor/specs/online-evaluation-editor-moved.feature
  */
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { ModelSelectorToken, type ModelSelectorProps } from "@langwatch/model-provider-client";
 import { MONITOR_MOVED_QUERY } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -74,10 +81,39 @@ async function pause() {
   });
 }
 
+/** The model picker the editor borrows, as a text box. */
+function LentSelector({ model, onChange }: ModelSelectorProps) {
+  return (
+    <input
+      aria-label="Judge model"
+      value={model}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
+const SERVICES: UiHostServices = {
+  ...createUiHostServicesFromHost({
+    route: () => ({ params: {}, query: {} }),
+    navigate: () => void 0,
+  }),
+  declarations: uiDeclarations([
+    {
+      name: "model-provider",
+      installation: {
+        capabilities: {},
+        lends: [{ token: ModelSelectorToken, load: async () => ({ default: LentSelector }) }],
+      },
+    },
+  ]),
+};
+
 async function open(monitor: unknown) {
   store.saved = monitor;
   renderWithMonitorHost(
-    <EditOnlineEvaluationScreen />,
+    <UiHostServicesContextProvider value={SERVICES}>
+      <EditOnlineEvaluationScreen />
+    </UiHostServicesContextProvider>,
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
       grants: GRANTS,
@@ -219,6 +255,49 @@ describe("given Backtest on a moved evaluation", () => {
       columns: { input: "question" },
     });
     expect(wrote("backtest")[0]?.columns).toEqual({ input: "question" });
+  });
+});
+
+describe("given a moved evaluation whose prompt reads a field its mapping fills", () => {
+  const thread = { type: "thread", source: "formatted_traces" };
+  const settings = { ...PROMPT, prompt: "Were the user's questions answered? {{conversation}}" };
+  const conversation = {
+    ...JUDGE,
+    evaluator: judgeOf("langevals/llm_boolean", settings),
+    mappings: { mapping: { conversation: thread }, expansions: [] },
+  };
+
+  /** @scenario "A moved evaluation of a conversation saves with another model" */
+  it("saves with another model, and keeps its prompt, mappings and query", async () => {
+    const monitor = saved(conversation);
+    await open(monitor);
+    expect(screen.getByTestId("own-inputs")).toHaveTextContent(
+      "conversation from the whole conversation",
+    );
+    const model = await screen.findByRole("textbox", { name: "Judge model" });
+    fireEvent.change(model, { target: { value: "openai/gpt-5-mini" } });
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).toMatchObject({
+      config: { settings: { model: "openai/gpt-5-mini", prompt: settings.prompt } },
+    });
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    const { query } = monitor;
+    expect(wrote("monitors.update")[0]).toMatchObject({ query, mappings: conversation.mappings });
+  });
+
+  /** @scenario "A moved evaluation of a conversation saves with another model" */
+  it("is still refused while the prompt reads a field nothing fills", async () => {
+    const other = { ...settings, prompt: "Is {{answer}} right? {{conversation}}" };
+    await open(saved({ ...conversation, evaluator: judgeOf("langevals/llm_boolean", other) }));
+    await save();
+
+    expect(screen.getByTestId("how-to-judge")).toHaveTextContent(
+      "The prompt reads {{answer}}, which the query does not select.",
+    );
+    expect(wrote("monitors.update")).toEqual([]);
   });
 });
 

@@ -39,6 +39,7 @@ const TRACE: Trace = {
   trace_id: "trace-1",
   project_id: "project-1",
   metadata: {
+    thread_id: "thread-1",
     expected_output: TEXTS.expected_output,
     contexts: TEXTS.contexts,
     conversation: "Hoi. Bonjour.",
@@ -127,7 +128,10 @@ function setup({ writtenFor, isSaas = true }: { writtenFor: string[]; isSaas?: b
       hasLangevals: true,
     }),
     comparisons: createApiFixture(),
-    traces: createApiFixture<TraceApi>({ readTracesWithSpans: async () => [TRACE] }),
+    traces: createApiFixture<TraceApi>({
+      readTracesWithSpans: async () => [TRACE],
+      readThreadsTraces: async () => [TRACE],
+    }),
     runs: { findTraceEvaluations: async () => [] },
     authz: createApiFixture(),
     spanDigest: { format: async () => "THE WHOLE TRACE", formatThread: async () => "THE THREAD" },
@@ -248,6 +252,22 @@ describe("what the judge of an older check is sent", () => {
 
     expect(sent).toEqual([expect.stringContaining(TEXTS.output)]);
     expect(sent[0]).not.toContain(TEXTS.input);
+  });
+
+  /** @scenario "A moved evaluation of a conversation saves with another model" */
+  it("reads the same conversation once a member picks another model", async () => {
+    const type = "langevals/query_resolution";
+    const { after } = savedOf(type, {});
+    const other = { ...after, settings: { ...after.settings, model: "openai/gpt-5-mini" } };
+    const conversation = { type: "thread", source: "formatted_traces" };
+    const run = online({ mapping: { conversation }, expansions: [] } as never);
+    const { service, sent } = setup({ writtenFor: [type] });
+
+    await run({ service, saved: after });
+    await run({ service, saved: other });
+
+    expect(sent[0]).toContain("THE THREAD");
+    expect(sent[1]).toBe(sent[0]?.replace(MODEL, "openai/gpt-5-mini"));
   });
 
   /** @scenario "A moved check whose question a member changed reads as any LLM judge" */

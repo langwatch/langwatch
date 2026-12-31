@@ -321,7 +321,7 @@ describe("a check moved without a model, over the evaluate API", () => {
     enabled: true,
     isSystem: false,
     customKeys: { ANTHROPIC_API_KEY: "test" },
-    customModels: null,
+    customModels: undefined,
     serverAddress: undefined,
   });
 

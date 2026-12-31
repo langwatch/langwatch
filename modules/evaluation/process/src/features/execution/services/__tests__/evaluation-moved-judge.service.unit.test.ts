@@ -91,7 +91,7 @@ describe("EvaluationMovedJudgeService", () => {
     const other = async () => ({ kind: "own", model: "openai/gpt-5" }) as const;
     const none = async () => ({ kind: "none" }) as const;
     const filledIn = { settings: { prompt: PROMPT, model: "openai/gpt-6-luna" } };
-    const monitor = { id: "monitor-1", isGuardrail: false, engine: null };
+    const monitor = { id: "monitor-1", isGuardrail: false, isThreadLevel: false };
     const written = movedFrom([], { projectModelOf: other });
     const online = movedFrom([LANGUAGE_DETECTION], { projectModelOf: normal });
 

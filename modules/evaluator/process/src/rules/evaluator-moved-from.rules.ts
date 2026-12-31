@@ -1,6 +1,7 @@
 import { isRetiredEvaluatorType, judgeTextOf } from "@langwatch/evaluator-contract";
 
 import type { EvaluatorVersionRecord } from "../repositories/evaluator.repository.ts";
+import { recordOf } from "./evaluator-engine-move.rules.ts";
 
 type Moved = Pick<EvaluatorVersionRecord, "version" | "config" | "authorKind">;
 
@@ -29,6 +30,8 @@ export function retiredTypesMovedFrom({
   });
   return moves
     .slice(0, 1)
-    .filter(({ config }) => question === undefined || judgeTextOf(config["settings"]) === question)
+    .filter(({ config }) => {
+      return question === undefined || judgeTextOf(recordOf(config["settings"])) === question;
+    })
     .map(({ type }) => type);
 }

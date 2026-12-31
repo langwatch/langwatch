@@ -118,7 +118,8 @@ function retiredPlanOf({
     : { ...reading, evaluatorType, savedModel, hasOtherModels: models.size > 1 };
 }
 
-function recordOf(value: unknown): Record<string, unknown> {
+/** A saved value read as an object; an empty one for anything else. */
+export function recordOf(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};

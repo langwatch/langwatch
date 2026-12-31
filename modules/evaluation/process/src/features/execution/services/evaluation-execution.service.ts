@@ -80,10 +80,6 @@ import type { EvaluationRetiredEvaluatorDeps } from "./evaluation-retired-evalua
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
-// ---------------------------------------------------------------------------
-// Dependency interfaces (colocated — not shared)
-// ---------------------------------------------------------------------------
-
 export interface EvaluationExecutionDeps {
   traces: Pick<TraceApi, "readTracesWithSpans" | "readThreadsTraces">;
   /** Where a field mapping's earlier evaluations are read: evaluation's own runs. */
@@ -117,7 +113,10 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled"> &
+  llmJudge?: Pick<
+    EvaluationLlmJudgeService,
+    "judgeHere" | "judge" | "assertModelEnabled" | "isOn"
+  > &
     NonNullable<EvaluationRetiredEvaluatorDeps["llmJudge"]>;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;
