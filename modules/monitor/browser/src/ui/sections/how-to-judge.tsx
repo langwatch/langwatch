@@ -32,6 +32,7 @@ import {
   type JudgeMessage,
   type JudgePromptMode,
   isPromptedJudge,
+  languageJudgeOf,
   type SavedEvaluator,
   withMessages,
   withPrompt,
@@ -208,7 +209,7 @@ function LlmModelField({
                 onChange: (model: string) => onChange({ ...judge, llmModel: model }),
                 size: "sm",
                 showConfigureAction: true,
-                forFeatureLabel: judge.engine === "agent" ? "the agent judge" : "the LLM judge",
+                forFeatureLabel: `the ${languageJudgeOf(judge)}`,
                 detail: price,
                 nameFont: "body",
               }}

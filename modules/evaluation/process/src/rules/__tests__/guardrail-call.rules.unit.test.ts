@@ -35,6 +35,7 @@ describe("guardrailBodyOf", () => {
 describe("deriveStoredResultsEngine", () => {
   it.each([
     [{ checkType: "langwatch/query" }, "deterministic"],
+    [{ checkType: "langwatch/agent_judge" }, "agent"],
     [{ checkType: "langwatch/topic_clustering", level: "batch" }, "topic_clustering"],
     [{ checkType: JUDGE, level: "batch" }, "batch"],
     [{ checkType: JUDGE, level: "trace" }, null],

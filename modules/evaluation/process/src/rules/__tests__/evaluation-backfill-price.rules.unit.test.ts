@@ -17,7 +17,7 @@ const CATEGORY = {
   ],
 } as const;
 
-function engineOf(engine: Extract<EvaluatorEngine, { kind: "decision" }>) {
+function engineOf(engine: Extract<EvaluatorEngine, { kind: "decision" | "agent" }>) {
   return estimateInputOf({
     monitor: { projectId: "project_1" },
     query: "SELECT * FROM traces",
@@ -27,6 +27,15 @@ function engineOf(engine: Extract<EvaluatorEngine, { kind: "decision" }>) {
     settings: { prompt: "Is it polite?", min: 1, max: 5 },
   }).engine;
 }
+
+describe("given a stored evaluation on an agent judge", () => {
+  it("is priced as an agent judge with its prompt", () => {
+    expect(engineOf({ kind: "agent", resultType: "pass_fail", tools: ["spans"] })).toEqual({
+      kind: "agent",
+      prompt: "Is it polite?",
+    });
+  });
+});
 
 describe("given a stored evaluation on a Decision model", () => {
   describe("when its backfill is priced from the engine", () => {

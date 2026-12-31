@@ -251,6 +251,17 @@ describe("createEvaluatorCommand()", () => {
       });
     });
 
+    it("accepts the agent judge", async () => {
+      mockCreate.mockResolvedValue(makeEvaluator({ name: "Truthful" }));
+
+      await createEvaluatorCommand("Truthful", { type: "langwatch/agent_judge" });
+
+      expect(mockCreate).toHaveBeenCalledWith({
+        name: "Truthful",
+        config: { evaluatorType: "langwatch/agent_judge" },
+      });
+    });
+
     /** @scenario The CLI accepts every type the platform's catalog accepts */
     it("accepts the platform's native evaluator types, not only the langevals catalog", async () => {
       mockCreate.mockResolvedValue(makeEvaluator({ name: "Secrets" }));

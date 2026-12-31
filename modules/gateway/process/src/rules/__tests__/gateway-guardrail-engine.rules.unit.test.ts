@@ -2,7 +2,11 @@
 import { readRetiredEvaluator } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { guardrailFieldsOf, monitorGuardrailRuns } from "../gateway-guardrail-engine.rules.ts";
+import {
+  guardrailEngineOf,
+  guardrailFieldsOf,
+  monitorGuardrailRuns,
+} from "../gateway-guardrail-engine.rules.ts";
 
 const decisionJudgeOf = (prompt: string): Parameters<typeof guardrailFieldsOf>[0] => ({
   type: "evaluator",
@@ -49,6 +53,23 @@ describe("guardrailFieldsOf a check the upgrade moved to a judge", () => {
     expect(Object.fromEntries(fields.map(({ name, isOptional }) => [name, isOptional]))).toEqual(
       optional,
     );
+  });
+});
+
+describe("given an evaluator on the agent engine", () => {
+  const evaluator: Parameters<typeof guardrailFieldsOf>[0] = {
+    ...decisionJudgeOf("Is {{output}} true?"),
+    config: {
+      evaluatorType: "langwatch/agent_judge",
+      settings: { model: "openai/gpt-6-luna", prompt: "Is {{output}} true?" },
+    },
+    engine: { kind: "agent", resultType: "pass_fail", tools: ["spans"] },
+  };
+
+  /** @scenario "The gateway refuses an agent judge as a guardrail" */
+  it("refuses it as a guardrail, on its own and from a monitor", () => {
+    expect(guardrailEngineOf(evaluator)).toEqual({ engineKind: "agent", refusal: "agent" });
+    expect(monitorGuardrailRuns({ evaluator, mappings: {} })).toBe(false);
   });
 });
 

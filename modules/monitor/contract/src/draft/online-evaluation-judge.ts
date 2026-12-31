@@ -152,6 +152,11 @@ export function asksLanguageModel({ engine }: Pick<JudgeDraft, "engine">): boole
   return engine === "llm_judge" || engine === "agent";
 }
 
+/** The judge a language model answers for, in words. */
+export function languageJudgeOf({ engine }: Pick<JudgeDraft, "engine">): string {
+  return engine === "agent" ? "agent judge" : "LLM judge";
+}
+
 /** Whether the judge is asked with a prompt of its own, whatever kind of model reads it. */
 export function isPromptedJudge(judge: Pick<JudgeDraft, "engine">): boolean {
   return asksLanguageModel(judge) || judge.engine === "decision";
@@ -792,7 +797,7 @@ export function judgeIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
     ...resultIssuesOf(judge),
     ...(judge.engine === "decision" ? decisionIssuesOf(judge) : []),
     ...(asksLanguageModel(judge) && !judge.llmModel
-      ? [{ field: "model" as const, message: "Pick a model for the judge." }]
+      ? [{ field: "model" as const, message: `Pick a model for the ${languageJudgeOf(judge)}.` }]
       : []),
   ];
 }

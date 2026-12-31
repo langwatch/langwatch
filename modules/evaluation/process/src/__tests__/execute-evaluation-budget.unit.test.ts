@@ -114,6 +114,21 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
       );
     });
 
+    /** @scenario "A run is not started once the daily cap is reached" */
+    it("skips an agent judge's run without calling its judge", async () => {
+      const run = harness({ answer: dailyCapSpent() });
+      run.deps.monitors.getById.mockResolvedValue({
+        ...cappedMonitor(),
+        checkType: "langwatch/agent_judge",
+        parameters: { model: "openai/gpt-6-luna", resultType: "pass_fail", tools: ["spans"] },
+      });
+
+      const events = await run.evaluate();
+
+      expect(run.judge).not.toHaveBeenCalled();
+      expect(events).toEqual(skippedAs("daily_cap_reached", expect.any(String)));
+    });
+
     /** @scenario "A stopped evaluation records one stop" */
     it("records one stop however many runs are skipped", async () => {
       vi.useFakeTimers({ toFake: ["Date"], now: NOON });

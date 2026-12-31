@@ -388,6 +388,23 @@ describe("given the evaluator a guardrail call names", () => {
     expect(runEvaluator).not.toHaveBeenCalled();
   });
 
+  /** @scenario "An agent judge refuses a guardrail call" */
+  it("refuses an agent judge by name and calls no model", async () => {
+    const { post, runEvaluator } = door({
+      resolveSavedEvaluator: async () => ({ ...JUDGE, checkType: "langwatch/agent_judge" }),
+    });
+
+    const { status, body } = await post(JUDGE_PATH, { output: "No" });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      code: "engine_not_realtime",
+      meta: { engine: "agent" },
+      passed: false,
+    });
+    expect(runEvaluator).not.toHaveBeenCalled();
+  });
+
   /** @scenario "A batch evaluation is refused as a guardrail" */
   it("refuses an evaluation that judges a window of traces", async () => {
     const { post } = door({ findMonitorBySlug: async () => ({ ...MONITOR, level: "batch" }) });

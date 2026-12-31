@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import {
+  LWQL_AGENT_JUDGE_PER_MINUTE,
   LWQL_ALERT_SWEEP_PER_MINUTE,
   LWQL_BACKFILL_PER_MINUTE,
   LWQL_BACKFILL_PREVIEW_PER_MINUTE,
@@ -175,6 +176,20 @@ describe("AnalyticsModule.executeLangWatchQL", () => {
         expect(await execute("project-free", "backfill_preview")).toBe("lwql_unavailable");
       }
       expect(await execute("project-free", "backfill_preview")).toBe("lwql_rate_limited");
+    });
+  });
+
+  describe("given the agent judges' own budget", () => {
+    it("leaves the members' whole window once its own is spent", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < LWQL_AGENT_JUDGE_PER_MINUTE; index++) {
+        expect(await execute("project-free", "agent_judge")).toBe("lwql_unavailable");
+      }
+      expect(await execute("project-free", "agent_judge")).toBe("lwql_rate_limited");
+
+      for (let index = 0; index < FREE_QUERIES_PER_MINUTE; index++) {
+        expect(await execute("project-free")).toBe("lwql_unavailable");
+      }
     });
   });
 
