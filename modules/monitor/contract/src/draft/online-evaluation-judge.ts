@@ -142,6 +142,36 @@ export function engineTileOf(engine: JudgeEngineKind): EngineTile {
   return isExactCheck(engine) || engine === "query" ? "exact_checks" : engine;
 }
 
+/** The field an engine keeps its model in; an engine that is not here has none to name. */
+const MODEL_FIELD: Partial<Record<JudgeEngineKind, "llmModel" | "decisionModel">> = {
+  llm_judge: "llmModel",
+  decision: "decisionModel",
+};
+
+/** Whether the engine picked calls a model that is still to be named. */
+export function needsModel(judge: JudgeDraft): boolean {
+  const field = judge.engine && MODEL_FIELD[judge.engine];
+  return field ? judge[field] === "" : false;
+}
+
+/** The judge on another model; one that has none stays as it is. */
+export function withModel({ judge, model }: { judge: JudgeDraft; model: string }): JudgeDraft {
+  const field = judge.engine && MODEL_FIELD[judge.engine];
+  return field ? { ...judge, [field]: model } : judge;
+}
+
+/** The judge as the member left it: a model filled in for them is no change of theirs. */
+export function withoutFilledModel({
+  judge,
+  filledModel,
+}: {
+  judge: JudgeDraft;
+  filledModel: string | undefined;
+}): JudgeDraft {
+  const field = judge.engine && MODEL_FIELD[judge.engine];
+  return field && judge[field] === filledModel ? { ...judge, [field]: "" } : judge;
+}
+
 /** Whether the engine runs without any model call, so it has no spend to cap. */
 export function callsNoModel({ engine }: JudgeDraft): boolean {
   return engine === "query" || isExactCheck(engine);
@@ -713,7 +743,7 @@ function resultIssuesOf(judge: JudgeDraft): JudgeIssue[] {
 
 function decisionIssuesOf(judge: JudgeDraft): JudgeIssue[] {
   const issues: JudgeIssue[] = [];
-  if (!judge.decisionModel) issues.push({ field: "model", message: "Pick a decision model." });
+  if (!judge.decisionModel) issues.push({ field: "model", message: "Choose a model." });
   const written = judge.questions.filter((question) => question.instructions.trim().length > 0);
   if (written.length < judge.questions.length) {
     issues.push({ field: "questions", message: "Write each question or remove it." });

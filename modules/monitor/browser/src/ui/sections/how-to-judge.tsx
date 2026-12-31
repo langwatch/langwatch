@@ -48,7 +48,11 @@ import {
   usePiiModelUnavailability,
   usePiiRedaction,
 } from "../../behavior/use-pii-redaction.ts";
-import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
+import {
+  decisionModelRowsOf,
+  decisionModelsListedOf,
+  HOSTED_DECISION_MODEL,
+} from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
 import { CodeJudgeBody } from "../blocks/code-judge-body.tsx";
@@ -61,12 +65,10 @@ import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 import { RowField } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
+import { PromptModeSwitch } from "../elements/prompt-mode-switch.tsx";
 import { JudgeExamplesField } from "./judge-examples-field.tsx";
 import { SavedEvaluatorJudge } from "./saved-evaluator-judge.tsx";
 import type { UsesVersion } from "./version-history-dialog.tsx";
-
-const DECISION_TAKES_ONE_PROMPT =
-  "A decision model reads one question, so it takes a single prompt.";
 
 const RESULT_TYPES = [
   { value: "pass_fail", label: "Pass or fail" },
@@ -84,8 +86,8 @@ function readsVariables({ engine }: JudgeDraft): boolean {
   return engine === "llm_judge" || engine === "decision" || engine === "code";
 }
 
-/** Room for the model's name and, once priced, its whole price; never wider than a narrow row. */
-const modelWidthOf = (price: string | undefined) => (price ? "min(100%, 400px)" : "200px");
+/** Beside the result type in the narrowest form; its price is never what takes it to a new line. */
+const MODEL_WIDTH = { flex: "1 1 260px", minWidth: 0, maxWidth: "460px" } as const;
 
 function DecisionModelField({
   projectId,
@@ -104,14 +106,16 @@ function DecisionModelField({
 }) {
   const models = useDecisionModels({ projectId, enabled: true });
   const errorId = useId();
-  const listed =
-    models.status === "ready"
-      ? decisionModelsListedOf({ models: models.models, saved: judge.decisionModel })
-      : [];
+  const isLoading = models.status === "loading";
+  // LangWatch's own is what a judge starts on, so it shows while the others are read.
+  const read = models.status === "ready" ? models.models : [];
+  const listed = decisionModelsListedOf({
+    models: isLoading ? [HOSTED_DECISION_MODEL] : read,
+    saved: judge.decisionModel,
+  });
   const detail = judge.decisionModel ? price : undefined;
   return (
     <RowField label="Model" invalid={!!error}>
-      {models.status === "loading" && <Skeleton height="32px" width="260px" />}
       {models.status === "failed" && (
         <Alert.Root status="error" size="sm">
           <Alert.Indicator />
@@ -129,15 +133,15 @@ function DecisionModelField({
           Model providers.
         </Text>
       )}
-      {models.status === "ready" && listed.length > 0 && (
+      {models.status !== "failed" && listed.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
-          <Box flex="1 1 300px" minWidth={modelWidthOf(detail)} maxWidth="460px">
+          <Box {...MODEL_WIDTH}>
             <ProviderModelSelector
-              model={judge.decisionModel}
+              model={judge.decisionModel || (isLoading ? HOSTED_DECISION_MODEL.value : "")}
               query={{ data: decisionModelRowsOf(listed), isLoading: false }}
               onChange={(decisionModel) => onChange({ ...judge, decisionModel })}
               size="sm"
-              placeholder="Pick a decision model"
+              placeholder="Choose a model"
               detail={detail}
               ariaDescribedBy={error ? errorId : undefined}
             />
@@ -184,11 +188,7 @@ function LlmModelField({
       )}
       <HStack gap={2} flexWrap="wrap">
         {(defaultModel.status === "settled" || defaultModel.status === "none") && (
-          <Box
-            flex="1 1 280px"
-            minWidth={defaultModel.status === "none" ? "264px" : modelWidthOf(price)}
-            maxWidth="460px"
-          >
+          <Box {...MODEL_WIDTH}>
             <Lent
               of={ModelSelectorToken}
               props={{
@@ -221,6 +221,11 @@ function LlmModelField({
   );
 }
 
+function promptLabelOf(judge: JudgeDraft): string {
+  if (judge.engine === "decision") return "Question";
+  return isMessagesJudge(judge) ? "Messages" : "Prompt";
+}
+
 function JudgeBody({
   projectId,
   evaluatorId,
@@ -243,6 +248,7 @@ function JudgeBody({
 }) {
   const promptError = issueOf(issues, "prompt");
   const promptErrorId = useId();
+  const mode: JudgePromptMode = isMessagesJudge(judge) ? "messages" : "prompt";
   const resultType = (
     <SegmentedControl
       size="xs"
@@ -276,7 +282,18 @@ function JudgeBody({
         />
       )}
 
-      <RowField label={judge.engine === "decision" ? "Question" : "Prompt"} invalid={!!promptError}>
+      <RowField
+        label={promptLabelOf(judge)}
+        labelAction={
+          judge.engine === "llm_judge" && (
+            <PromptModeSwitch
+              mode={mode}
+              onChange={(next) => onChange(withPromptMode({ judge, mode: next }))}
+            />
+          )
+        }
+        invalid={!!promptError}
+      >
         <Lent
           of={PromptTextareaToken}
           props={{
@@ -288,14 +305,15 @@ function JudgeBody({
             "aria-label": "Prompt",
             ...(promptError ? { "aria-describedby": promptErrorId } : {}),
             "data-testid": "judge-prompt",
-            messages: {
-              mode: isMessagesJudge(judge) ? "messages" : "prompt",
-              onModeChange: (mode: JudgePromptMode) => onChange(withPromptMode({ judge, mode })),
-              value: judge.messages,
-              onChange: (messages: readonly JudgeMessage[]) =>
-                onChange(withMessages({ judge, messages })),
-              ...(judge.engine === "decision" ? { unavailable: DECISION_TAKES_ONE_PROMPT } : {}),
-            },
+            ...(mode === "messages"
+              ? {
+                  messages: {
+                    value: judge.messages,
+                    onChange: (messages: readonly JudgeMessage[]) =>
+                      onChange(withMessages({ judge, messages })),
+                  },
+                }
+              : {}),
           }}
           fallback={<Skeleton height="96px" borderRadius="xl" />}
         />

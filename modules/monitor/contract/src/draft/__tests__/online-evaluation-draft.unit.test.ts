@@ -171,6 +171,15 @@ describe("what the page corrects by itself", () => {
     expect(draft).toMatchObject({ revision: 0, changedAt: {} });
     expect(fillModel({ draft, ...fill })).toBe(draft);
   });
+
+  /** @scenario "A model filled in by itself is no change of the member's" */
+  it("fills in a Decision model the same way", () => {
+    const fill = { model: "langwatch/instant", selection: SELECTION };
+    const draft = fillModel({ draft: opened({ engine: "decision", decisionModel: "" }), ...fill });
+
+    expect(shownOf(draft).decisionModel).toBe("langwatch/instant");
+    expect(draft).toMatchObject({ revision: 0, changedAt: {} });
+  });
 });
 
 describe("a field the page adds to the query", () => {

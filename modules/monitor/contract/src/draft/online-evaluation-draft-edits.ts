@@ -28,7 +28,7 @@ import {
   sourceWithRename,
   type JudgeSource,
 } from "./online-evaluation-judge-source.ts";
-import type { JudgeDraft } from "./online-evaluation-judge.ts";
+import { type JudgeDraft, needsModel, withModel } from "./online-evaluation-judge.ts";
 import type { QuerySelection } from "./online-evaluation-prompt-over-query.ts";
 import {
   partsAcrossLevels,
@@ -289,7 +289,7 @@ export function acceptQuery({
   return { ...draft, form: { ...draft.form, judge, fittedTo: isFitted ? fittedTo : given } };
 }
 
-/** The page's own correction: a new LLM judge's empty model filled in with the project's own. */
+/** The page's own correction: a new judge's empty model filled in with the one it starts on. */
 export function fillModel({
   draft,
   model,
@@ -300,8 +300,8 @@ export function fillModel({
   selection: QuerySelection;
 }): EditorDraft {
   const { judge: source } = draft.form;
-  if (source.judge.engine !== "llm_judge" || source.judge.llmModel !== "") return draft;
-  const next = { ...judgeOverSelection({ source, selection }), llmModel: model };
+  if (!needsModel(source.judge)) return draft;
+  const next = withModel({ judge: judgeOverSelection({ source, selection }), model });
   const judge = sourceAfterEdit({ source, next, selection });
   return { ...draft, form: { ...draft.form, judge, filledModel: model } };
 }

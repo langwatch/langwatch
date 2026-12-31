@@ -5,6 +5,7 @@ import {
   type JudgeDraft,
   type JudgeWrite,
   judgeWriteOf,
+  withoutFilledModel,
 } from "@langwatch/monitor-contract/draft";
 /**
  * The evaluator page's form. A save writes the queries changed under Test it, the evaluator, then
@@ -33,7 +34,6 @@ import {
   isQueryWrong,
   judgeAnswersOf,
   levelFieldsOf,
-  withoutFilledModel,
 } from "./use-online-evaluation-form.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";

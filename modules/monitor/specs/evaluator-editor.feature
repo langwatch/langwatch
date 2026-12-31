@@ -23,10 +23,10 @@ Feature: The evaluator editor
     And Exact checks holds Exact match and Text rules there, without Query result, which reads a query
 
   @integration
-  Scenario: A price shows once a decision model is picked
-    When the member picks Decision model and no model yet
-    Then no price shows beside the model or under Test it
-    And once a decision model is picked, its price per 1,000 decisions shows beside it
+  Scenario: A decision model judge starts on LangWatch's own model, with its price
+    When the member picks Decision model
+    Then LangWatch Instant is picked, and its price per 1,000 decisions shows beside it
+    And Test it says what a run costs
 
   @integration
   Scenario: Specialised model opens the ready-made evaluators

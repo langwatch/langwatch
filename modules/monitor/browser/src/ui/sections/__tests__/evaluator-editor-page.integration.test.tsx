@@ -631,8 +631,8 @@ describe("given a new evaluator", () => {
     expect(checks.map((one) => one.getAttribute("value"))).toEqual(["exact_match", "text_rules"]);
   });
 
-  /** @scenario "A price shows once a decision model is picked" */
-  it("shows no price for a decision model nobody picked, and one once it is picked", async () => {
+  /** @scenario "A decision model judge starts on LangWatch's own model, with its price" */
+  it("starts on LangWatch's decision model and shows its price", async () => {
     store.estimate = {
       valid: true,
       window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
@@ -652,16 +652,14 @@ describe("given a new evaluator", () => {
     };
     renderPage({}, [...GRANTS, "analytics:view"]);
     await user().click(await screen.findByTestId("engine-decision"));
-    const model = await screen.findByRole("combobox", { name: "Model" });
+    expect(await screen.findByRole("combobox", { name: "Model" })).toHaveTextContent(
+      "LangWatch Instant",
+    );
     await waitFor(
       () => expect(store.priced.at(-1)).toMatchObject({ engine: { kind: "decision" } }),
       { timeout: 3_000 },
     );
-    expect(screen.queryByText(/per 1,000/)).not.toBeInTheDocument();
     await row("trace_1");
-    expect(screen.getByTestId("judge-test-summary")).not.toHaveTextContent("to run");
-    await user().click(model);
-    await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
     expect(
       await screen.findByText("$0.40 per 1,000 decisions", {}, { timeout: 3_000 }),
     ).toBeVisible();

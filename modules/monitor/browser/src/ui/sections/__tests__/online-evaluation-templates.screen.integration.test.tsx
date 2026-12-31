@@ -682,10 +682,10 @@ describe("given a project with the online evaluation editor on", () => {
       }
 
       /** @scenario "A template starts on no decision model that is only for a pick" */
-      it("starts with no model picked, and Save asks for one", async () => {
+      it("starts with no model picked, and Save asks to choose one", async () => {
         await saveLanguageTemplate([PICK_ONLY]);
 
-        expect(await screen.findByText("Pick a decision model.")).toBeInTheDocument();
+        expect(await screen.findByText("Choose a model.")).toBeInTheDocument();
         expect(wrote("evaluators.create")).toEqual([]);
       });
 

@@ -1,7 +1,7 @@
 /** Prompt's LLM config and outputs editors, lent to the studio and evaluator (§3.4, rule 7). */
 
 import { AddMessageButton } from "@langwatch/design-system/messages";
-import { Box, HStack, VStack } from "@langwatch/design-system/primitives";
+import { Box } from "@langwatch/design-system/primitives";
 import { allModelOptions } from "@langwatch/model-provider-contract";
 import type {
   LlmConfigFieldProps,
@@ -18,7 +18,6 @@ import { FormProvider, useFieldArray, useForm, useWatch } from "react-hook-form"
 
 import { useModelSelectionOptions } from "../../../features/model-selection/behavior/use-model-selection-options.ts";
 import { OutputsSection } from "../outputs/outputs-section.tsx";
-import { EditingModeTitle } from "../prompt-studio/fields/editing-mode-title.tsx";
 import { PromptMessagesField } from "../prompt-studio/fields/prompt-messages-field.tsx";
 import { LLMConfigField } from "../prompt-studio/model-selection/llm-config-field.tsx";
 import { LLMConfigPopover } from "../prompt-studio/model-selection/llm-config-popover.tsx";
@@ -122,37 +121,27 @@ function LentMessagesEditor({
   );
 }
 
-/** The prompt editor; given messages, a small corner switch turns it into the messages editor. */
+/** The prompt editor; given messages, the messages editor, with Add on its first line. */
 export function LentPromptTextarea({ messages, ...props }: PromptTextareaProps) {
   if (!messages) return <LentPromptOnly {...props} />;
+  // Any first message but the system prompt has its remove button in that corner.
+  const isCornerFree = messages.value[0]?.role === "system";
   return (
-    <VStack align="stretch" gap={1} width="full">
-      <HStack justify="flex-end" gap={2} minHeight="18px">
-        {messages.mode === "messages" && (
-          <AddMessageButton
-            onAdd={(role) => messages.onChange([...messages.value, { role, content: "" }])}
-          />
-        )}
-        <EditingModeTitle
-          variant="corner"
-          mode={messages.mode}
-          onChange={messages.onModeChange}
-          disabledReason={messages.unavailable}
+    <Box position="relative" width="full">
+      <Box position="absolute" top={0} right={isCornerFree ? 0 : 8} zIndex={1}>
+        <AddMessageButton
+          onAdd={(role) => messages.onChange([...messages.value, { role, content: "" }])}
         />
-      </HStack>
-      {messages.mode === "messages" ? (
-        <LentMessagesEditor
-          messages={messages}
-          variables={props.variables}
-          testId={props["data-testid"]}
-          label={props["aria-label"]}
-          describedBy={props["aria-describedby"]}
-          hasError={props.hasError ?? false}
-        />
-      ) : (
-        <LentPromptOnly {...props} />
-      )}
-    </VStack>
+      </Box>
+      <LentMessagesEditor
+        messages={messages}
+        variables={props.variables}
+        testId={props["data-testid"]}
+        label={props["aria-label"]}
+        describedBy={props["aria-describedby"]}
+        hasError={props.hasError ?? false}
+      />
+    </Box>
   );
 }
 

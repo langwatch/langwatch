@@ -1,12 +1,14 @@
 /**
- * The model a new LLM judge starts on: one this project's providers can answer, never a name
- * written into the editor. @see online-evaluation-editor-how-to-judge.feature
+ * The model a new judge starts on: for an LLM judge one this project's providers can answer, for
+ * a Decision model LangWatch's own. @see online-evaluation-editor-how-to-judge.feature
  */
 import { defaultChatModelOf } from "@langwatch/model-provider-contract";
-import type { JudgeDraft } from "@langwatch/monitor-contract/draft";
+import { type JudgeDraft, needsModel, withModel } from "@langwatch/monitor-contract/draft";
 import { useState } from "react";
 
+import { templateDecisionModelOf } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { type DecisionModels, useDecisionModels } from "./use-decision-models.ts";
 
 export type DefaultJudgeModel =
   /** The judge has its model, or its engine calls none. */
@@ -18,7 +20,14 @@ export type DefaultJudgeModel =
 
 const SETTLED: DefaultJudgeModel = { status: "settled" };
 
-/** The project's own default model for an LLM judge that has none, once it is known. */
+/** What a Decision model judge starts on; nothing where the project has none to start on. */
+function decisionStartOf(models: DecisionModels): string | undefined {
+  if (models.status !== "ready") return undefined;
+  if (models.models.length === 0 && !models.isHostedUnread) return undefined;
+  return templateDecisionModelOf(models.models) || undefined;
+}
+
+/** The model for a judge that has none, once it is known. */
 export function useDefaultJudgeModel({
   projectId,
   judge,
@@ -33,16 +42,21 @@ export function useDefaultJudgeModel({
   /** The model to fill in; undefined when the judge needs none or none is known. */
   model?: string;
 } {
-  const needsModel = enabled && judge.engine === "llm_judge" && judge.llmModel === "";
+  const isEmpty = enabled && needsModel(judge);
+  const isLlm = isEmpty && judge.engine === "llm_judge";
+  const decisionModels = useDecisionModels({ projectId, enabled: isEmpty && !isLlm });
   const resolved = monitorApi.modelProvider.getResolvedDefault.useQuery(
     { projectId, featureKey: "evaluator.create_default" },
-    { enabled: needsModel },
+    { enabled: isLlm },
   );
   const providers = monitorApi.modelProvider.listAllForProjectForFrontend.useQuery(
     { projectId },
-    { enabled: needsModel },
+    { enabled: isLlm },
   );
-  if (!needsModel) return { defaultModel: SETTLED };
+  if (!isLlm) {
+    const model = isEmpty ? decisionStartOf(decisionModels) : undefined;
+    return { defaultModel: SETTLED, ...(model ? { model } : {}) };
+  }
   if (resolved.isError || providers.isError) {
     const retry = () => {
       void resolved.refetch();
@@ -79,7 +93,7 @@ export function useJudgeWithModel({
   const [filledModel, setFilledModel] = useState<string | undefined>(undefined);
   const { defaultModel, model } = useDefaultJudgeModel({ projectId, judge, enabled: true });
   if (model === undefined) return { judge, defaultModel, filledModel };
-  const filled = { ...judge, llmModel: model };
+  const filled = withModel({ judge, model });
   setJudge(filled);
   setFilledModel(model);
   return { judge: filled, defaultModel, filledModel: model };

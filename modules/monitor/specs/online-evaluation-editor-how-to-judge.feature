@@ -296,12 +296,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And that editor is handed input and output as the variables it offers after {{
 
   @integration
-  Scenario: An LLM judge's prompt has a small switch in its corner to write messages instead
+  Scenario: An LLM judge's prompt can be written as messages, from its own label
     Given the query selects input and output
     When the member picks LLM judge
-    Then the judge has a single prompt, with a small Prompt switch in the corner of the field
-    When the member switches it to Messages
-    Then the prompt is the system message, edited in the messages editor the Prompts page uses
+    Then the judge has a single prompt
+    And "Use messages" shows under the word Prompt only while the pointer or the focus is there
+    When the member presses it
+    Then the label reads Messages, and the prompt is the system message, edited in the messages editor the Prompts page uses
     And the member can add user and assistant messages that read the query's variables
 
   @unit
@@ -348,10 +349,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the evaluator's settings hold no messages
 
   @integration
-  Scenario: A decision model judge takes a single question, so messages are off
+  Scenario: A decision model judge takes a single question, so it offers no messages
     Given the project has a decision model
     When the member picks Decision model
-    Then the switch to Messages is off and says a decision model reads one question
+    Then nothing offers to write its question as messages
 
   @integration
   Scenario: A message reading a variable the query does not select is refused
@@ -424,6 +425,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the editor says the code already uses the name answer for something else
     And asks to rename the variable or change that name in the code
     And does not offer to take the variables, which would change the verdict
+
+  @integration
+  Scenario: A decision model judge starts on LangWatch's own model
+    When the member picks Decision model
+    Then LangWatch Instant is picked, also while the project's models are read
+    And where LangWatch's model is not offered, the judge starts on the project's own
+    And a model filled in this way is no unsaved change of the member's
 
   @integration
   Scenario: A decision model judge without decision models says where to add one

@@ -116,7 +116,7 @@ Feature: Start an online evaluation from templates
     Given a self-hosted install whose OpenAI provider names an address other than api.openai.com
     And LangWatch's hosted decision model is not released
     When a member opens a template judged by a decision model
-    Then no model is picked, and Save asks for one and creates nothing
+    Then no model is picked, and Save asks to choose one and creates nothing
     And with a second provider that is fully set up, the judge starts on that provider's decision model
 
   @integration

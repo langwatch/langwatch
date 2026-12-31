@@ -136,15 +136,6 @@ function PromptTextareaDouble({
     );
   return (
     <div>
-      <button
-        type="button"
-        data-testid="editing-mode-switch"
-        disabled={!!messages.unavailable}
-        title={messages.unavailable}
-        onClick={() => messages.onModeChange(messages.mode === "prompt" ? "messages" : "prompt")}
-      >
-        {messages.mode === "prompt" ? "Prompt" : "Messages"}
-      </button>
       {messages.mode === "prompt" ? (
         prompt
       ) : (

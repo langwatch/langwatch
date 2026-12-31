@@ -8,6 +8,7 @@ import {
  */
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import type { EstimatedEngine } from "@langwatch/monitor-contract/draft";
+import { useState } from "react";
 
 import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -16,12 +17,25 @@ import { useDebouncedValue } from "./use-debounced-value.ts";
 /** What the strip prices until How to judge picks: the hosted decision model, a yes or no check. */
 const UNPICKED_ENGINE = { kind: "decision" } as const;
 
+type Counted = Extract<OnlineEvaluationEstimate, { valid: true }>;
+
+/** What a change of judge or sample leaves as it was counted. */
+export type KeptCounts = Readonly<{
+  matched: Counted["matched"];
+  /** The calls, while the sample is the one they were counted on. */
+  calls?: Counted["calls"] | undefined;
+}>;
+
 export type CostEstimate =
   | Readonly<{ status: "waiting" }>
-  | Readonly<{ status: "counting" }>
+  | Readonly<{
+      status: "counting";
+      /** The counts of the same matches, while only what a call costs is worked out again. */
+      kept?: KeptCounts | undefined;
+    }>
   | Readonly<{
       status: "estimated";
-      estimate: Extract<OnlineEvaluationEstimate, { valid: true }>;
+      estimate: Counted;
       /** The engine it was priced as; absent, the hosted decision model before one is picked. */
       engine: EstimatedEngine["kind"] | undefined;
       /**
@@ -32,6 +46,32 @@ export type CostEstimate =
     }>
   | Readonly<{ status: "refused"; message: string }>
   | Readonly<{ status: "failed" }>;
+
+/** What decides which items match, whatever judges them and however many are judged. */
+function matchKeyOf(draft: {
+  statement: string;
+  level: MonitorQueryLevel;
+  preconditions?: readonly CheckedCondition[] | undefined;
+}): string {
+  return JSON.stringify([draft.statement.trim(), draft.level, draft.preconditions]);
+}
+
+type LastCounted = Readonly<{ draft: string; matchKey: string; sample: number; counted: Counted }>;
+
+/** The last counts, while the draft still matches the same items. */
+function keptOf({
+  last,
+  matchKey,
+  sample,
+}: {
+  last: LastCounted | undefined;
+  matchKey: string;
+  sample: number;
+}): KeptCounts | undefined {
+  if (last?.matchKey !== matchKey) return undefined;
+  const { matched, calls } = last.counted;
+  return last.sample === sample ? { matched, calls } : { matched };
+}
 
 export function useOnlineEvaluationEstimate({
   projectId,
@@ -88,11 +128,23 @@ export function useOnlineEvaluationEstimate({
     { enabled: isSettled, trpc: { context: { longInput: true } } },
   );
 
-  if (!parses) return { status: "waiting" };
-  if (!isSettled || estimate.isFetching) return { status: "counting" };
-  if (estimate.isError) return { status: "failed" };
+  const [last, setLast] = useState<LastCounted>();
   const data = estimate.data;
-  if (!data) return { status: "counting" };
+  const isCounted = isSettled && !estimate.isFetching && !estimate.isError;
+  if (isCounted && data?.valid && last?.draft !== debounced) {
+    const { sample: counted } = settled;
+    setLast({ draft: debounced, matchKey: matchKeyOf(settled), sample: counted, counted: data });
+  }
+
+  if (!parses) return { status: "waiting" };
+  const kept = keptOf({
+    last,
+    matchKey: matchKeyOf({ statement, level, preconditions }),
+    sample: sample ?? 1,
+  });
+  if (!isSettled || estimate.isFetching) return { status: "counting", kept };
+  if (estimate.isError) return { status: "failed" };
+  if (!data) return { status: "counting", kept };
   if (!data.valid) return { status: "refused", message: data.issues[0]?.message ?? "" };
   return {
     status: "estimated",

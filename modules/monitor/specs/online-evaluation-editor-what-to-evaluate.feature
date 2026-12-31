@@ -175,13 +175,19 @@ Feature: What to evaluate in the online evaluation editor
     And it says so on hover of the icon beside Estimated cost, not in a sentence of its own
 
   @integration
-  Scenario: The cost strip prices no Decision model nobody picked
-    When the Decision model engine is picked and no model is chosen yet
-    Then the cost reads "None yet" and the strip says to pick a decision model
+  Scenario: The cost strip prices no Decision model while there is none to start on
+    When the Decision model engine is picked and the list of decision models cannot be loaded
+    Then the cost reads "None yet" and the strip says to choose a model
     And the icon beside Estimated cost is not shown, as there is no cost to explain
-    And no price per 1,000 shows beside the model, which still reads "Pick a decision model"
-    And Test it shows what a run costs only once a model is picked
-    And the same holds while the list of decision models loads or cannot be loaded
+    And no price per 1,000 shows, and Test it says nothing of what a run costs
+
+  @integration
+  Scenario: The matches stay on screen while only the judge changes
+    Given the cost strip has counted what the statement matches
+    When the member picks another way to judge
+    Then the matched traces and the model calls keep their figures, and only the cost is worked out again
+    And a change of the sample keeps the matched traces
+    But a change of what is matched counts them again
 
   @integration
   Scenario: A picked hosted model keeps its price for a member who cannot read its release
@@ -192,7 +198,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The cost strip prices no LLM judge model the project cannot call
     When the LLM judge's model belongs to a provider the project has not enabled
-    Then the cost reads "None yet" and the strip says to pick a model the project can call
+    Then the cost reads "None yet" and the strip says to choose a model the project can call
     And no price shows beside the model
     And the matches and calls are still shown
     And the price stays when the project's providers cannot be read

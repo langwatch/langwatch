@@ -6,7 +6,7 @@
 import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import type { ReactNode } from "react";
 
-import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import type { CostEstimate, KeptCounts } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
 import { CostHelp } from "../elements/cost-help.tsx";
 import { LangyLight } from "../elements/langy-light.tsx";
@@ -52,7 +52,8 @@ function Cell({
   help?: ReactNode;
 }) {
   return (
-    <VStack align="start" gap={0} flexShrink={0} data-testid={testId}>
+    // The room of a usual figure, so one that is worked out again moves nothing beside it.
+    <VStack align="start" gap={0} flexShrink={0} minWidth="84px" data-testid={testId}>
       <HStack gap={0.5}>
         <Text textStyle="2xs" color="fg.muted" lineHeight="1.4">
           {label}
@@ -118,8 +119,8 @@ function pricedAs({ estimate, engine: kind }: Estimated): string | undefined {
 
 const WITHHELD_NOTE = {
   no_decision_model: "Set up a decision model to see a cost",
-  no_model_picked: "Pick a decision model to see a cost",
-  model_not_callable: "Pick a model your project can call to see a cost",
+  no_model_picked: "Choose a model to see a cost",
+  model_not_callable: "Choose a model your project can call to see a cost",
 } as const;
 
 /** Why there is no cost to show, said on the strip; nothing while there is one or it is coming. */
@@ -150,10 +151,16 @@ function helpOf(estimate: CostEstimate): string | undefined {
     case "waiting":
       return "Estimated once the query parses";
     case "counting":
-      return "Counting matching traces";
+      return estimate.kept ? "Working out the cost" : "Counting matching traces";
     default:
       return undefined;
   }
+}
+
+/** The counts to show: the estimate's own, or those a new estimate of the same matches keeps. */
+function countsOf(estimate: CostEstimate): KeptCounts | undefined {
+  if (estimate.status === "estimated") return estimate.estimate;
+  return estimate.status === "counting" ? estimate.kept : undefined;
 }
 
 export function CostStrip({
@@ -170,7 +177,7 @@ export function CostStrip({
   /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
   promptCacheShare?: number | null | undefined;
 }) {
-  const figures = estimate.status === "estimated" ? estimate.estimate : undefined;
+  const figures = countsOf(estimate);
   const cached = promptCacheShareText(promptCacheShare);
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
@@ -196,15 +203,15 @@ export function CostStrip({
         <Cell
           label="Matched"
           value={figures ? perDay(figures.matched) : empty}
-          isLoading={isLoading}
+          isLoading={isLoading && !figures?.matched}
         />
         <Separator orientation="vertical" height="28px" />
         {hasModelCalls && (
           <>
             <Cell
               label="Model calls"
-              value={figures ? perDay(figures.calls) : empty}
-              isLoading={isLoading}
+              value={figures?.calls ? perDay(figures.calls) : empty}
+              isLoading={isLoading && !figures?.calls}
             />
             <Separator orientation="vertical" height="28px" />
           </>

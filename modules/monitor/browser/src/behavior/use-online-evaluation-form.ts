@@ -43,6 +43,7 @@ import {
   setLabel,
   setName,
   setSample,
+  withoutFilledModel,
 } from "@langwatch/monitor-contract/draft";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -322,17 +323,6 @@ function useSaveAfterQueryCheck({
       settleWaiting.current = resolve;
     });
   };
-}
-
-/** The judge as the member left it: a model the form filled in by itself is no change of theirs. */
-export function withoutFilledModel({
-  judge,
-  filledModel,
-}: {
-  judge: JudgeDraft;
-  filledModel: string | undefined;
-}): JudgeDraft {
-  return judge.llmModel === filledModel ? { ...judge, llmModel: "" } : judge;
 }
 
 /** Whether Save writes nothing: the form has an issue, or a ticked follow-up action does. */

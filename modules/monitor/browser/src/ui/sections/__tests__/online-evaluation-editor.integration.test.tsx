@@ -1154,14 +1154,15 @@ describe("given a new online evaluation", () => {
     expect(prompt).toHaveAccessibleName("Prompt");
   });
 
-  /** @scenario "An LLM judge's prompt has a small switch in its corner to write messages instead" */
+  /** @scenario "An LLM judge's prompt can be written as messages, from its own label" */
   it("switches the prompt to messages, with the prompt as the system message", async () => {
     renderNew();
     await pickEngine("llm_judge");
     await setPrompt("You check politeness.");
     const toggle = await screen.findByTestId("editing-mode-switch");
-    expect(toggle).toHaveTextContent("Prompt");
+    expect(toggle).toHaveTextContent("Use messages");
     await user().click(toggle);
+    expect(toggle).toHaveTextContent("Use one prompt");
 
     const messages = await screen.findByTestId("judge-messages");
     expect(messages).toHaveAttribute("data-variables", "input,output");
@@ -1218,8 +1219,8 @@ describe("given a new online evaluation", () => {
     expect(settings).not.toHaveProperty("messages");
   });
 
-  /** @scenario "A decision model judge takes a single question, so messages are off" */
-  it("turns the switch off and says why", async () => {
+  /** @scenario "A decision model judge takes a single question, so it offers no messages" */
+  it("offers no messages for a decision model's question", async () => {
     store.decision = {
       kind: "ready",
       own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
@@ -1227,9 +1228,30 @@ describe("given a new online evaluation", () => {
     };
     renderNew();
     await pickEngine("decision");
-    const toggle = await screen.findByTestId("editing-mode-switch");
-    expect(toggle).toBeDisabled();
-    expect(toggle).toHaveAttribute("title", expect.stringContaining("decision model reads one"));
+    expect(await screen.findByTestId("judge-prompt")).toBeInTheDocument();
+    expect(screen.queryByTestId("editing-mode-switch")).toBeNull();
+  });
+
+  /** @scenario "A decision model judge starts on LangWatch's own model" */
+  it("starts on LangWatch Instant, with nothing left to pick", async () => {
+    renderNew();
+    await pickEngine("decision");
+    expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent("LangWatch Instant");
+    expect(screen.queryByText("Choose a model")).toBeNull();
+  });
+
+  /** @scenario "A decision model judge starts on LangWatch's own model" */
+  it("starts on the project's own model where LangWatch's is not offered", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: false,
+    };
+    renderNew();
+    await pickEngine("decision");
+    expect(await screen.findByRole("combobox", { name: "Model" })).toHaveTextContent(
+      "GPT-6 Luna decisions",
+    );
   });
 
   /** @scenario "A message reading a variable the query does not select is refused" */
@@ -1510,51 +1532,30 @@ describe("given a priced model", () => {
     expect(screen.queryByTestId("cost-strip-note")).toBeNull();
   });
 
-  /** @scenario "The cost strip prices no Decision model nobody picked" */
-  it("shows no cost and no price while no Decision model is chosen", async () => {
-    store.preview = MATCHED_PREVIEW;
-    store.estimate = estimateOf({
-      pricing: {
-        basis: "decision_rate",
-        detail: "routed_judge_price",
-        tokensPerCall: 300,
-        sizedFrom: "sample",
-      },
-    });
+  /** @scenario "The matches stay on screen while only the judge changes" */
+  it("keeps the matched figures when the judge changes, and only works out the cost", async () => {
+    store.estimate = estimateOf({ matched: { perDay: 321, isAtLeast: false } });
     renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(() => expect(strip()).toHaveTextContent("321 a day"), { timeout: 3000 });
     await pickEngine("decision");
-    await waitFor(
-      () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
-      {
-        timeout: 3000,
-      },
-    );
-    expect(stripNote()).not.toHaveTextContent("default");
-    expect(stripNote()).not.toHaveTextContent("priced");
-    expect(screen.queryByRole("button", { name: "How the cost is estimated" })).toBeNull();
-    expect(strip()).toHaveTextContent("None yet");
-    expect(screen.queryByText(/per 1,000/)).toBeNull();
-    expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
-      "Pick a decision model",
-    );
-    expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
-    await pickModel(/LangWatch Instant/);
-    await waitFor(() => expect(screen.getByTestId("test-plan")).toHaveTextContent("to run"), {
-      timeout: 3000,
-    });
+    expect(strip()).toHaveTextContent("321 a day");
+    expect(strip()).toHaveTextContent("100 a day");
+    expect(strip()).not.toHaveTextContent("$0.04");
   });
 
-  /** @scenario "The cost strip prices no Decision model nobody picked" */
+  /** @scenario "The cost strip prices no Decision model while there is none to start on" */
   it("shows no cost while no model is chosen and the list of them fails to load", async () => {
     store.preview = MATCHED_PREVIEW;
     store.decision = { kind: "fail" };
     store.estimate = estimateOf({});
     renderNew();
     await pickEngine("decision");
-    await waitFor(
-      () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
-      { timeout: 3000 },
-    );
+    await waitFor(() => expect(stripNote()).toHaveTextContent("Choose a model to see a cost"), {
+      timeout: 3000,
+    });
+    expect(screen.queryByRole("button", { name: "How the cost is estimated" })).toBeNull();
+    expect(screen.queryByText(/per 1,000/)).toBeNull();
     expect(strip()).toHaveTextContent("None yet");
     expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
   });
@@ -1585,7 +1586,7 @@ describe("given a priced model", () => {
     await pickEngine("llm_judge");
     await waitFor(
       () =>
-        expect(stripNote()).toHaveTextContent("Pick a model your project can call to see a cost"),
+        expect(stripNote()).toHaveTextContent("Choose a model your project can call to see a cost"),
       { timeout: 3000 },
     );
     expect(stripNote()).not.toHaveTextContent("priced as");
@@ -1604,7 +1605,7 @@ describe("given a priced model", () => {
     openSavedJudgeOn("anthropic/claude-opus-5-6");
     await waitFor(
       () =>
-        expect(stripNote()).toHaveTextContent("Pick a model your project can call to see a cost"),
+        expect(stripNote()).toHaveTextContent("Choose a model your project can call to see a cost"),
       { timeout: 3000 },
     );
     expect(strip()).toHaveTextContent("None yet");
@@ -5049,7 +5050,7 @@ describe("given a saved LLM judge written as messages", () => {
     renderEdit();
 
     expect(await screen.findByTestId("judge-messages")).toBeInTheDocument();
-    expect(screen.getByTestId("editing-mode-switch")).toHaveTextContent("Messages");
+    expect(screen.getByTestId("editing-mode-switch")).toHaveTextContent("Use one prompt");
     expect(screen.getByLabelText("user message")).toHaveValue("Is {{output}} polite?");
   });
 });

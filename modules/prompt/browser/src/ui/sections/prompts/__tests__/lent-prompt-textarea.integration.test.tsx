@@ -29,8 +29,6 @@ function Owner({ onSent }: { onSent: (messages: readonly PromptTextareaMessage[]
         aria-label="Prompt"
         aria-describedby="prompt-error"
         messages={{
-          mode: "messages",
-          onModeChange: vi.fn(),
           value,
           onChange: (next) => {
             onSent(next);

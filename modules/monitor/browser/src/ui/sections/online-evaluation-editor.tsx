@@ -186,8 +186,8 @@ function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | 
 /** What the cost strip counted, for the row under Langy's statement; none when it could not. */
 function matchedItemsOf(estimate: CostEstimate): MatchedItems | undefined {
   if (estimate.status === "estimated") return estimate.estimate.matched;
-  const isCounting = estimate.status === "waiting" || estimate.status === "counting";
-  return isCounting ? "counting" : undefined;
+  if (estimate.status === "counting") return estimate.kept?.matched ?? "counting";
+  return estimate.status === "waiting" ? "counting" : undefined;
 }
 
 /**
