@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, mutationFailReason } from "@langwatch/clickhouse-client";
 import { z } from "zod";
 
 import {
@@ -22,7 +22,7 @@ const materialisationRowsSchema = z.array(
       mutationId: z.string(),
       isDone: z.number(),
       partsToDo: z.number(),
-      latestFailReason: z.string(),
+      latestFailReason: z.string().transform(mutationFailReason),
     })
     .transform((row) => sizeMaterialisationSchema.parse({ ...row, isDone: row.isDone === 1 })),
 );

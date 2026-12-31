@@ -3,6 +3,7 @@ import {
   ID_INDEX_RETENTION_RAISE,
   idIndexRetentionDays,
   idIndexRetentionRaises,
+  mutationFailReason,
   SHARED_CLICKHOUSE_TARGET,
 } from "@langwatch/clickhouse-client";
 import {
@@ -48,7 +49,7 @@ const keepForeverRowsSchema = z.array(
       mutationId: z.string(),
       isDone: z.number(),
       partsToDo: z.number(),
-      latestFailReason: z.string(),
+      latestFailReason: z.string().transform(mutationFailReason),
       table: z.string(),
       command: z.string(),
     })

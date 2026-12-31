@@ -63,8 +63,9 @@ export function markOf(mutation: TrackedMutation | RequestedMutation): string {
  */
 const PART_CANCELLED = /^Code: 236\b/;
 
-const isFailure = ({ failReason }: MutationRow): boolean =>
-  failReason !== "" && !PART_CANCELLED.test(failReason);
+/** A listed `latest_fail_reason`, or "" when the server will still finish it by itself. */
+export const mutationFailReason = (listed: string): string =>
+  PART_CANCELLED.test(listed) ? "" : listed;
 
 /** Running while any replica still applies one of these, and done once none does. */
 export function stateOf({
@@ -80,7 +81,7 @@ export function stateOf({
   const ages = (running.length > 0 ? running : covering).map((row) => Number(row.ageSeconds));
   const ageMs = Math.max(0, Math.min(...ages)) * 1_000;
   if (running.length > 0) {
-    const failReason = running.find(isFailure)?.failReason ?? "";
+    const failReason = running.map((row) => mutationFailReason(row.failReason)).find(Boolean) ?? "";
     return { kind: "running", ageMs, failReason };
   }
   if (covering.length === 0) return { kind: "absent" };

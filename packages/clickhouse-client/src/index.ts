@@ -104,6 +104,7 @@ export {
   OrganizationMoveUnknownError,
 } from "./organizationMoveErrors.ts";
 export type { RequestedMutation, TrackedMutation } from "./mutationStatement.ts";
+export { mutationFailReason } from "./mutationStatement.ts";
 export {
   ClickHouseMutationFailedError,
   ClickHouseMutationRunningError,

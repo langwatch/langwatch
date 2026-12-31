@@ -2,6 +2,7 @@ import {
   type ClickHouseQueryClient,
   COUNT_SETTINGS,
   idIndexRetentionDays,
+  mutationFailReason,
 } from "@langwatch/clickhouse-client";
 import { retentionCategories } from "@langwatch/data-retention-contract";
 import { RETENTION_MANAGED_TABLES } from "@langwatch/data-retention-contract/retention-tables";
@@ -92,7 +93,7 @@ const updateRowsSchema = z.array(
     hosts: z.coerce.number(),
     done: z.coerce.number(),
     killed: z.coerce.number(),
-    failReason: z.string(),
+    failReason: z.string().transform(mutationFailReason),
   }),
 );
 
