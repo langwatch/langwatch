@@ -117,7 +117,10 @@ when any of its test files or setup files names `vi.mock`, `vi.doMock`,
 the module registry for the file that declares it, and with a shared worker
 that registry outlives the file - the next file in that worker gets the mock.
 An earlier attempt to turn isolation off on an integration lane broke on
-exactly this.
+exactly this. An integration lane whose time goes to imports takes
+`defineModuleVitestConfig({ kind: "node", isolate: true, test: { ... } })`, which
+isolates only the files that mock modules. A fixture module that opens a
+connection opens it again after a file has closed it, as the next file shares it.
 
 Two further reasons, both worth checking before flipping a package:
 
