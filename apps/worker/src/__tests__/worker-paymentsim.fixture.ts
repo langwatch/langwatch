@@ -92,31 +92,40 @@ export class LivePaymentsim {
   ) {}
 
   static async start(): Promise<LivePaymentsim> {
+    const port = await freePort();
     const buildDir = mkdtempSync(join(tmpdir(), "paymentsim-"));
+    const paymentsim = new LivePaymentsim(`http://127.0.0.1:${port}`, { buildDir });
+    try {
+      await paymentsim.#boot({ port, buildDir });
+    } catch (error) {
+      await paymentsim.close();
+      throw error;
+    }
+    return paymentsim;
+  }
+
+  async #boot({ port, buildDir }: { port: number; buildDir: string }): Promise<void> {
     const binary = join(buildDir, "paymentsim");
     await promisify(execFile)("go", ["build", "-o", binary, "./cmd/paymentsim"], {
       cwd: REPO_ROOT,
       timeout: 280_000,
     });
-    const port = await freePort();
-    const paymentsim = new LivePaymentsim(`http://127.0.0.1:${port}`, { buildDir });
-    const server = deliveryServer((delivery) => paymentsim.#receive(delivery));
-    paymentsim.stop.server = server;
+    const server = deliveryServer((delivery) => this.#receive(delivery));
+    this.stop.server = server;
     const receiverPort = await listening(server);
-    paymentsim.stop.sim = spawn(binary, [], {
+    this.stop.sim = spawn(binary, [], {
       cwd: REPO_ROOT,
       stdio: "ignore",
       env: {
         ...process.env,
         PAYMENTSIM_ADDR: `127.0.0.1:${port}`,
-        PAYMENTSIM_PUBLIC_URL: paymentsim.base,
+        PAYMENTSIM_PUBLIC_URL: this.base,
         PAYMENTSIM_WEBHOOK_URL: `http://127.0.0.1:${receiverPort}/api/webhooks/stripe`,
         PAYMENTSIM_WEBHOOK_SECRET: WEBHOOK_SECRET,
         PAYMENTSIM_CATALOG: CATALOG,
       },
     });
-    await waitUntilUp({ base: paymentsim.base });
-    return paymentsim;
+    await waitUntilUp({ base: this.base });
   }
 
   /** What a worker needs to bill through this paymentsim as LangWatch Cloud does. */
