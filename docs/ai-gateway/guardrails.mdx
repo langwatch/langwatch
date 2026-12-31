@@ -61,7 +61,7 @@ An evaluation that cannot complete (a timeout, an evaluator error, an evaluator 
   When an evaluator returns an error, skips the call or gives no pass, fail, score or label, the message names the guardrail and why. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the message is `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
-The `503` with `guardrail could not be evaluated` carries `"retryable": true`: the same request can pass when you send it again. One that names the guardrail does not, since the evaluator mostly gives the same error again. Many client SDKs retry every `503` on their own. After a check on the response, a retry calls the model again and is billed again.
+The `503` with `guardrail could not be evaluated` carries `"retryable": true`: the same request can pass when you send it again. One that names the guardrail carries it only when the evaluator failed for a passing reason, such as a rate limit, a timeout or a provider that is down. Many client SDKs retry every `503` on their own. After a check on the response, a retry calls the model again and is billed again.
 
 Stream chunk guardrails always fail open. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause. The first chunk of a stream let through this way also gets the `langwatch.guardrail.fail_open` mark and event above.
 
@@ -177,9 +177,9 @@ Agent judges, deterministic evaluators and other built-in evaluators that call o
 Two exact checks are fast enough for a streamed chunk:
 
 - Competitor Blocklist, with names in Latin letters
-- Text rules without a regular expression, up to 200 of them
+- Text rules without a regular expression, up to 200 of them. A pattern of only words, such as `refund|voucher`, counts as one
 
-Every other evaluator is too slow for a chunk, so choose **After the model call**. That includes the exact checks that run in the code sandbox: Valid Format, regular expressions, context checks, and very long lists of rules or names.
+Every other evaluator is too slow for a chunk, so choose **After the model call**. That includes the exact checks that run in the code sandbox: Valid Format, other regular expressions, context checks, and very long lists of rules or names.
 
 The type and the settings of the check decide this before the answer starts. A guardrail saved on streamed chunks whose check needs the sandbox judges the whole answer, so its keys do not stream.
 

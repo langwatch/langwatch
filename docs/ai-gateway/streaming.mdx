@@ -84,9 +84,9 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 
 `error.type` carries the provider's own discriminant when the provider named one, for example `insufficient_quota` or `overloaded_error`. For a failure the gateway raised, it carries the gateway error code. When the provider sent an error event of its own, that event body is forwarded unchanged instead of the frame above.
 
-On the `/v1beta` Gemini routes the error is JSON on a line of its own, outside the SSE frames, the way Google sends it. The Google SDKs raise an error on it.
+On the `/v1beta` Gemini routes the error is JSON on a line of its own, outside the SSE frames, the way Google sends it. The code is in `error.status`, for example `guardrail_blocked`, and `error.code` is the HTTP status. The Google SDKs raise an error on it.
 
-Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
+Read `error.type`, or `error.status` on the Gemini routes, to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
 
 ### When the provider's stream ends too early
 

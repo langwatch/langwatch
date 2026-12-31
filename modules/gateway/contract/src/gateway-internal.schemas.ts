@@ -294,6 +294,8 @@ export const gatewayInternalGuardrailAnswers = {
     policies_triggered: z.array(z.string()),
     /** On a block no guardrail decided: the gateway answers 503 instead of 403. */
     no_verdict: z.literal(true).optional(),
+    /** Beside no_verdict: the same call may get a verdict the next time. */
+    retryable: z.literal(true).optional(),
     /** The guardrails that let the call through without a verdict, for the gateway's span. */
     failed_open: z.array(z.object({ id: z.string(), reason: z.string() })),
   }),

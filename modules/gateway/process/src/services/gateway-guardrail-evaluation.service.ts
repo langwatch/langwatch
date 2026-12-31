@@ -64,7 +64,7 @@ type CheckDeadline = Readonly<{ at: number; signal: AbortSignal; clear: () => vo
 /** Finding the guardrails and their evaluators has the usual one: no evaluator is known yet. */
 type CheckDeadlines = Readonly<{ usual: CheckDeadline; pii: CheckDeadline }>;
 
-/** A fail-closed guardrail out of time, or not read, has no verdict: a retryable 503. */
+/** A fail-closed guardrail out of time, not read or not run has no verdict: a retryable 503. */
 type GuardrailOutcome = GuardrailCheckVerdict | "deadline_exceeded";
 export type GuardrailCheckAnswer =
   | Readonly<{ status: "evaluated"; verdict: GuardrailCheckVerdict }>
@@ -279,6 +279,8 @@ export class GatewayGuardrailEvaluationService {
         modified_content: null,
         policies_triggered: blocked.flatMap((verdict) => verdict.policies_triggered),
         ...(judged.length === 0 && { no_verdict: true as const }),
+        ...(judged.length === 0 &&
+          unjudged.every((verdict) => verdict.retryable) && { retryable: true as const }),
         failed_open: [],
       },
     };
@@ -332,7 +334,7 @@ export class GatewayGuardrailEvaluationService {
         "guardrail evaluator threw",
       );
 
-      return guardrailFailureVerdict({ guardrail, reason: "guardrail evaluator failed to run" });
+      return noVerdictOf({ guardrail, reason: "guardrail evaluator failed to run" });
     }
 
     if (outcome.status === "stopped") {

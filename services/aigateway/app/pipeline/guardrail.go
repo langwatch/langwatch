@@ -183,10 +183,10 @@ func guardrailOutcome(ctx context.Context, in guardrailOutcomeInput) error {
 		// that timed out may answer the next time, so the client may retry.
 		message, isRetryable := "guardrail could not be evaluated", true
 		// An evaluator that ran and gave no verdict says why, in words meant
-		// for the caller, and mostly does the same the next time.
+		// for the caller, and whether it may answer the next time.
 		var unjudged *domain.GuardrailUnjudgedError
 		if errors.As(in.err, &unjudged) && unjudged.Reason != "" {
-			message, isRetryable = unjudged.Reason, false
+			message, isRetryable = unjudged.Reason, unjudged.IsRetryable
 		}
 		return herr.New(ctx, domain.ErrGuardrailUpstreamUnavailable, herr.M{
 			"message": message,

@@ -305,7 +305,9 @@ Everything that runs Python code starts a Python process in the NLP service: cod
 
 Exact match evaluations, basic rules without a regular expression and competitor blocklists run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, many rules or names on a long text, and names in other alphabets than Latin.
 
-A gateway guardrail on streamed chunks whose check needs Python (a regex rule with a pattern, a format check, a context check, or one of the exceptions above) checks the whole answer. The gateway [holds the streamed answer](/ai-gateway/streaming#when-a-guardrail-holds-a-stream) until then, and each answer starts one Python process.
+A gateway guardrail on streamed chunks checks the whole answer when the type or the settings of its check need Python: a regular expression that is more than words, a format check, a context check, more than 200 rules, a very long list of rules or names, or names in other alphabets than Latin. The size of a chunk does not count. A chunk too long to check in the App goes through unchecked, and the span names the guardrail.
+
+For a whole answer the gateway [holds the stream](/ai-gateway/streaming#when-a-guardrail-holds-a-stream) until the check is done, and each answer starts one Python process.
 
 - The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
 - A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.

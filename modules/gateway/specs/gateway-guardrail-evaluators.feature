@@ -275,6 +275,19 @@ Feature: A gateway guardrail runs an evaluator at a label
       And when another guardrail blocks the same call, even later, the answer is that block
 
     @unit
+    Scenario: A guardrail says whether the same call may get a verdict the next time
+      Given a fail-closed guardrail whose evaluator's model is rate limited, too slow or down
+      When the gateway checks a call
+      Then the answer says it has no verdict and may be retried
+      But a refused key, or a second guardrail that would fail again, is not to be retried
+
+    @unit
+    Scenario: A guardrail LangWatch failed to run is not the customer's fault
+      Given a fail-closed guardrail whose evaluator LangWatch failed to run
+      When the gateway checks a call
+      Then the check answers a retryable 503 with no reason, which the gateway logs as its own fault
+
+    @unit
     Scenario: The check runs the evaluator version at the label
       Given a guardrail on an evaluator at "production"
       When the gateway checks a request

@@ -417,6 +417,8 @@ export type GatewayGuardrailCheckResult =
         policies_triggered: string[];
         /** On a block: no guardrail decided it, one that fails closed could not judge. */
         no_verdict?: true | undefined;
+        /** Beside no_verdict: the same call may get a verdict the next time. */
+        retryable?: true | undefined;
         failed_open: { id: string; reason: string }[];
       };
     };

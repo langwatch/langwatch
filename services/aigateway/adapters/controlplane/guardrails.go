@@ -112,6 +112,8 @@ type guardrailCheckResponse struct {
 	PoliciesTriggered []string `json:"policies_triggered,omitempty"`
 	// NoVerdict marks a block no guardrail decided: one that fails closed could not judge.
 	NoVerdict bool `json:"no_verdict,omitempty"`
+	// Retryable marks a block with no verdict that may get one the next time.
+	Retryable bool `json:"retryable,omitempty"`
 	// FailedOpen names the guardrails that let an allowed call through without a verdict.
 	FailedOpen []guardrailFailedOpen `json:"failed_open,omitempty"`
 }
@@ -242,7 +244,7 @@ func verdictFor(result guardrailCheckResponse) (domain.GuardrailVerdict, error) 
 	switch result.Decision {
 	case "block":
 		if result.NoVerdict {
-			return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, &domain.GuardrailUnjudgedError{Reason: result.Reason}
+			return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, &domain.GuardrailUnjudgedError{Reason: result.Reason, IsRetryable: result.Retryable}
 		}
 		return domain.GuardrailVerdict{Action: domain.GuardrailBlock, Message: result.Reason}, nil
 	case "modify":

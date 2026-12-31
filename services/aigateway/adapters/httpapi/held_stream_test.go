@@ -25,6 +25,8 @@ type slowGuardrail struct {
 	verdict domain.GuardrailVerdict
 	err     error
 	stopped chan struct{}
+	// started is closed when the check of the answer starts.
+	started chan struct{}
 	// until holds the check open until it is closed.
 	until chan struct{}
 }
@@ -34,6 +36,9 @@ func (slowGuardrail) EvaluatePre(context.Context, *domain.Bundle, *domain.Reques
 }
 
 func (g slowGuardrail) EvaluatePost(ctx context.Context, _ *domain.Bundle, _ *domain.Request, _ *domain.Response) (domain.GuardrailVerdict, error) {
+	if g.started != nil {
+		close(g.started)
+	}
 	if g.until != nil {
 		<-g.until
 	}
@@ -226,11 +231,12 @@ func TestLongHoldIsKeptAlive(t *testing.T) {
 
 // @scenario "a caller that hangs up stops the check"
 func TestHangUpStopsTheCheck(t *testing.T) {
-	guardrail := slowGuardrail{wait: time.Minute, stopped: make(chan struct{})}
+	guardrail := slowGuardrail{wait: time.Minute, started: make(chan struct{}), stopped: make(chan struct{})}
 	route := streamedRoutes["chat completions"]
 	ctx, cancel := context.WithCancel(context.Background())
 	done := serveAsync(route.router(guardrail, 0), httptest.NewRecorder(), route.request().WithContext(ctx))
-	time.AfterFunc(20*time.Millisecond, cancel)
+	waitOrFatal(t, guardrail.started, "the answer was never checked")
+	cancel()
 	waitOrFatal(t, guardrail.stopped, "the check went on after the caller hung up")
 	waitOrFatal(t, done, "the request went on after the caller hung up")
 }

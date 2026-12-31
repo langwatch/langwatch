@@ -97,6 +97,8 @@ type GuardrailVerdict struct {
 type GuardrailUnjudgedError struct {
 	// Reason is written for the caller of the gateway.
 	Reason string
+	// IsRetryable says that the same call may get a verdict the next time.
+	IsRetryable bool
 }
 
 func (e *GuardrailUnjudgedError) Error() string {

@@ -444,6 +444,9 @@ const blocklistOn = (competitors: string[]) => ({
   settings: { competitors },
 });
 
+const namesOfEight = (count: number) =>
+  Array.from({ length: count }, (_, index) => `brand${String(index).padStart(3, "0")}`);
+
 describe("given an exact check on a streamed answer", () => {
   /** @scenario "The type and the settings of an exact check decide whether it judges chunks" */
   it.each([
@@ -454,6 +457,7 @@ describe("given an exact check on a streamed answer", () => {
       { evaluatorType: "langevals/basic" as const, settings: { rules: shortRulesOnOutput(200) } },
     ],
     ["a competitor blocklist", blocklistOn(["Acme", "Caf\u00e9 (EU)"])],
+    ["120 competitor names", blocklistOn(namesOfEight(120))],
     ["no rules", { evaluatorType: "langevals/basic" as const, settings: { rules: [] } }],
   ])("judges each chunk with %s, whatever the chunk says", (_name, check) => {
     const config = configOf(check);
@@ -461,6 +465,7 @@ describe("given an exact check on a streamed answer", () => {
     expect(judgesStreamedChunks(check)).toBe(true);
     for (const output of ["", "a", "\u212a\u0130 \ud83d", "9".repeat(5_000)]) {
       expect(directAnswerOf({ config, data: { input: "", output } }).kind).toBe("answered");
+      expect(directAnswerOf({ config, data: { input: output, output } }).kind).toBe("answered");
     }
   });
 
@@ -476,6 +481,7 @@ describe("given an exact check on a streamed answer", () => {
     ["a name in another alphabet", blocklistOn(["\u0391\u03ba\u03bc\u03ae"])],
     ["no names", blocklistOn([])],
     ["names that take long to look for", blocklistOn(["a".repeat(4_000)])],
+    ["names that take long to look for in both texts", blocklistOn(namesOfEight(130))],
     ["settings it does not accept", { evaluatorType: "langevals/basic", settings: { rules: 1 } }],
     ["a format", { evaluatorType: "langevals/valid_format", settings: { format: "json" } }],
     ["contexts", { evaluatorType: "ragas/context_f1", settings: {} }],

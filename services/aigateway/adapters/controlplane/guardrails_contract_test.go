@@ -664,11 +664,16 @@ func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
 		}
 	}
 	var unjudged *domain.GuardrailUnjudgedError
-	if _, err := verdictFor(guardrailCheckResponse{Decision: "block", Reason: "no key", NoVerdict: true}); !errors.As(err, &unjudged) || unjudged.Reason != "no key" {
+	if _, err := verdictFor(guardrailCheckResponse{Decision: "block", Reason: "no key", NoVerdict: true}); !errors.As(err, &unjudged) || unjudged.Reason != "no key" || unjudged.IsRetryable {
 		t.Errorf("a block with no verdict mapped to %v", err)
 	}
-	if !strings.Contains(text, "no_verdict: z.literal(true)") {
-		t.Error("control plane answer no longer names no_verdict")
+	if _, err := verdictFor(guardrailCheckResponse{Decision: "block", Reason: "busy", NoVerdict: true, Retryable: true}); !errors.As(err, &unjudged) || !unjudged.IsRetryable {
+		t.Errorf("a block with no verdict that may pass the next time mapped to %v", err)
+	}
+	for _, field := range []string{"no_verdict", "retryable"} {
+		if !strings.Contains(text, field+": z.literal(true)") {
+			t.Errorf("control plane answer no longer names %s", field)
+		}
 	}
 	if _, err := verdictFor(guardrailCheckResponse{Decision: "approve"}); err == nil {
 		t.Error("a decision the control plane cannot emit must be treated as drift, not allowed")

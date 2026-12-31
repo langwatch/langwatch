@@ -245,9 +245,9 @@ Feature: Exact checks run on the code engine
     @unit
     Scenario: The type and the settings of an exact check decide whether it judges chunks
       Given a gateway guardrail on the chunks of a streamed answer
-      When it runs text rules without a pattern, or a competitor blocklist in Latin letters
+      When it runs text rules, a pattern of only words, or a competitor blocklist in Latin letters
       Then it judges each chunk in our process, whatever the chunk says
-      But a pattern, a format, contexts, a name in another alphabet, more than 200 rules or a slow search need the sandbox
+      But any other pattern, a format, contexts, a name in another alphabet, more than 200 rules or a slow search need the sandbox
       And such a guardrail judges the whole answer, which the gateway holds (ADR-295)
 
     @unit

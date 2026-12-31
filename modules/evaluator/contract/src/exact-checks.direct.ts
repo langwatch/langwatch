@@ -81,7 +81,8 @@ export function judgesStreamedChunks({
     const parsed = shape[evaluatorType].shape.settings.safeParse(withoutNulls(settings));
     if (!parsed.success) return false;
     const { competitors } = parsed.data;
-    return areComparableNames(competitors) && fitsLongChunk(competitors);
+    // Each name is looked for in the input and in the output, and both can be the chunk.
+    return areComparableNames(competitors) && fitsLongChunk([...competitors, ...competitors]);
   }
   return false;
 }

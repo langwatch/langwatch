@@ -49,7 +49,8 @@ Feature: A streamed answer is held until its guardrails have judged it
     @unit
     Scenario: an evaluator that could not judge is a 503 with its reason
       When the control plane refuses the call and says no guardrail had a verdict
-      Then the caller gets 503 "guardrail_upstream_unavailable" with the reason, not to be retried
+      Then the caller gets 503 "guardrail_upstream_unavailable" with the reason
+      And it is to be retried only when the control plane says the call may pass the next time
       And a key that fails open lets the call through
 
     @unit
