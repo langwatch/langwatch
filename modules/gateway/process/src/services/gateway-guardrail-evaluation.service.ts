@@ -379,10 +379,12 @@ export class GatewayGuardrailEvaluationService {
     checkType: string;
     direction: GuardrailWireDirection;
     result: SingleEvaluationResult;
-  }): GuardrailCheckVerdict {
+  }): GuardrailOutcome {
     if (result.status === "error") {
-      const { kind } = evaluatorResultFailureOf(result);
+      const { cause, kind, hint } = evaluatorResultFailureOf(result);
       logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
+      // Ours to fix: without a reason the gateway logs the refusal as a platform fault.
+      if (cause === "evaluator_internal_error") return noVerdictOf({ guardrail, reason: hint });
     }
 
     return guardrailVerdictOf({ guardrail, checkType, direction, result });

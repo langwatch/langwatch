@@ -283,9 +283,10 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @unit
     Scenario: A guardrail LangWatch failed to run is not the customer's fault
-      Given a fail-closed guardrail whose evaluator LangWatch failed to run
+      Given a guardrail whose evaluator LangWatch failed to run, or which failed on our side
       When the gateway checks a call
-      Then the check answers a retryable 503 with no reason, which the gateway logs as its own fault
+      Then a fail-closed one answers a retryable 503 with no reason, which the gateway logs as its own fault
+      And a fail-open one allows and names why
 
     @unit
     Scenario: The check runs the evaluator version at the label

@@ -34,7 +34,6 @@ const PASSING_CAUSES: ReadonlySet<EvaluatorFailureCause> = new Set<EvaluatorFail
   "evaluator_timeout",
   "evaluator_rate_limited",
   "evaluator_provider_unavailable",
-  "evaluator_internal_error",
   "evaluator_busy",
 ]);
 

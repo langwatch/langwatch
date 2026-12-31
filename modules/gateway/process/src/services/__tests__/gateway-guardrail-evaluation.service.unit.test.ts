@@ -545,6 +545,28 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
 
     /** @scenario "A guardrail LangWatch failed to run is not the customer's fault" */
+    it.each([
+      ["refuses without a reason", "FAIL_CLOSED", { status: "deadline_exceeded" }],
+      [
+        "allows and says why",
+        "FAIL_OPEN",
+        {
+          status: "evaluated",
+          verdict: { decision: "allow", reason: expect.stringContaining("failed on our side") },
+        },
+      ],
+    ] as const)("%s when its evaluator failed on our side", async (_name, failureMode, answer) => {
+      const { service } = serviceWith({
+        runs: { judge: failedWith("500 Internal Server Error") },
+        failureMode,
+      });
+
+      await expect(
+        service.check(checkOf({ names: ["judge"], direction: "request" })),
+      ).resolves.toMatchObject(answer);
+    });
+
+    /** @scenario "A guardrail LangWatch failed to run is not the customer's fault" */
     it("answers without a verdict or a reason when running it threw", async () => {
       const { service } = serviceWith({
         runs: {

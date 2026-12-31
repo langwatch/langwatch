@@ -25,6 +25,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/controlplane"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -350,6 +351,25 @@ func TestFaultForCodeAttributesEveryCodeTheGatewayAuthors(t *testing.T) {
 		"and our own bug must still be ours")
 }
 
+// unjudgedBy is the error of a check the control plane answered without a verdict.
+func unjudgedBy(t *testing.T, status int, body string) error {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	signer, err := controlplane.NewSigner("test-secret", "node-1")
+	require.NoError(t, err)
+	client := controlplane.NewClient(controlplane.ClientOptions{BaseURL: srv.URL, Sign: signer.Sign, HTTPClient: srv.Client()})
+	bundle := &domain.Bundle{Config: domain.BundleConfig{
+		Guardrails: domain.GuardrailsConfig{Pre: []domain.GuardrailEntry{{ID: "guard_1"}}},
+	}}
+	_, err = client.EvaluatePre(context.Background(), bundle, &domain.Request{Body: []byte(`{"messages":[]}`)})
+	require.Error(t, err)
+	return err
+}
+
 // @scenario "A guardrail that says why it gave no verdict is logged with customer fault"
 func TestWriteErrorAttributesAGuardrailWithoutAVerdict(t *testing.T) {
 	tests := map[string]struct {
@@ -363,6 +383,14 @@ func TestWriteErrorAttributesAGuardrailWithoutAVerdict(t *testing.T) {
 		},
 		"no reason for the caller": {&domain.GuardrailUnjudgedError{}, FaultPlatform, zapcore.ErrorLevel, 0},
 		"LangWatch not reached":    {errors.New("connection refused"), FaultPlatform, zapcore.ErrorLevel, 0},
+		"the control plane names a reason": {
+			unjudgedBy(t, http.StatusOK, `{"decision":"block","no_verdict":true,"reason":"the judge's key was refused"}`),
+			FaultCustomer, zapcore.InfoLevel, 1,
+		},
+		"the evaluator failed on LangWatch's side": {
+			unjudgedBy(t, http.StatusServiceUnavailable, `{"error":{"code":"guardrail_deadline_exceeded"}}`),
+			FaultPlatform, zapcore.ErrorLevel, 0,
+		},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

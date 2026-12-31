@@ -12994,7 +12994,7 @@ An evaluation that cannot complete (a timeout, an evaluator error, an evaluator 
 
 - **Fail closed** refuses the request. This is the default. The answer is `503 guardrail_upstream_unavailable`; `403 guardrail_blocked` is only for a guardrail that judged the call and failed it.
 
-  When an evaluator returns an error, skips the call or gives no pass, fail, score or label, the message names the guardrail and why. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the message is `guardrail could not be evaluated`.
+  When an evaluator returns an error, skips the call or gives no pass, fail, score or label, the message names the guardrail and why. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator or fails to run it, the message is `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
 The `503` with `guardrail could not be evaluated` carries `"retryable": true`: the same request can pass when you send it again. One that names the guardrail carries it only when the evaluator failed for a passing reason, such as a rate limit, a timeout or a provider that is down. Many client SDKs retry every `503` on their own. After a check on the response, a retry calls the model again and is billed again.
@@ -83872,7 +83872,9 @@ Everything that runs Python code starts a Python process in the NLP service: cod
 
 Exact match evaluations, basic rules without a regular expression and competitor blocklists run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, many rules or names on a long text, and names in other alphabets than Latin.
 
-A gateway guardrail on streamed chunks checks the whole answer when the type or the settings of its check need Python: a regular expression that is more than words, a format check, a context check, more than 200 rules, a very long list of rules or names, or names in other alphabets than Latin. The size of a chunk does not count. A chunk too long to check in the App goes through unchecked, and the span names the guardrail.
+A gateway guardrail on streamed chunks checks the whole answer when the type or the settings of its check need Python: a regular expression that is more than words, a format check, a context check, more than 200 rules, a very long list of rules or names, or names in other alphabets than Latin.
+
+The size of a chunk does not change this. A chunk too long to check in the App goes through unchecked, and the span names the guardrail.
 
 For a whole answer the gateway [holds the stream](/ai-gateway/streaming#when-a-guardrail-holds-a-stream) until the check is done, and each answer starts one Python process.
 
@@ -90803,7 +90805,9 @@ Two schema changes touch a whole large table while the upgrade runs.
 
   For a guardrail made with the editor on, the AI Gateway runs a judge before the model call only on a decision model. Set one before you upgrade, in **Settings > Model Providers**, under **Default Models**, **Instant Evals**. Without one the gateway refuses the check, and the failure mode decides. To repair it afterwards, set the decision model and choose it in the evaluator. After the model call an LLM judge runs too.
 
-  A guardrail that runs one of these checks on streamed chunks keeps checking after the upgrade, on the whole answer. The gateway holds the streamed answer until the check is done, so it arrives in one go. Without a verdict in time the answer goes through. To refuse it instead, create a guardrail on the same evaluator that runs after the model call and fails closed. Attach it to the same keys, then remove the old one. LangWatch refuses to change when a guardrail runs while a key uses it.
+  A guardrail that runs one of these checks on streamed chunks keeps checking after the upgrade, on the whole answer. The gateway holds the streamed answer until the check is done, so it arrives in one go. Without a verdict in time the answer goes through.
+
+  To refuse it instead, create a guardrail on the same evaluator that runs after the model call and fails closed. Attach it to the same keys, then remove the old one. LangWatch refuses to change when a guardrail runs while a key uses it.
 - **AI Gateway guardrails on streamed chunks with a format or a regular expression.** Valid Format, regular expressions that are more than words, context checks and very long lists of rules or names now check the whole answer too, so the keys of such a guardrail stop streaming. Competitor Blocklist and text rules without a regular expression keep checking each chunk.
 - **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
