@@ -550,6 +550,7 @@ describe("given a judge that can be tested", () => {
     const quote = await call<MonitorTestQuote>("monitor.quoteTest");
     const quoteKey = quote.status === "ready" ? quote.key : "";
     expect(await call("monitor.startTest", { quoteKey })).toEqual({ status: "started", traces: 1 });
+    await pause();
 
     expect(await read()).toMatchObject({
       test: { status: "done", rows: [{ status: "processed", passed: true, score: null }] },
@@ -561,6 +562,7 @@ describe("given a judge that can be tested", () => {
     await openJudged();
     const quote = await call<MonitorTestQuote>("monitor.quoteTest");
     await call("monitor.startTest", { quoteKey: quote.status === "ready" ? quote.key : "" });
+    await pause();
     expect((await read()).test.rows).toHaveLength(1);
 
     store.listed = [{ traceId: "trace_later", variables: { input: "Is breakfast in?" } }];

@@ -66,7 +66,8 @@ describe("UI supply render guard", () => {
           );
         } catch (error) {
           if (
-            !(error instanceof Error) ||
+            typeof error !== "object" ||
+            error === null ||
             !("stdout" in error) ||
             typeof error.stdout !== "string"
           ) {
