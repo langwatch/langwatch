@@ -58,6 +58,19 @@ Feature: Moving an organization onto the grants projection
     And gains nothing beyond it
 
   @unit
+  Scenario: A new organization's founder keeps only the grants made at sign-up
+    Given "org_acme" is being created while the migration runs
+    And its founder's grants are being written or have just been written
+    When the migration runs
+    Then it states no fallback grant for the founder
+
+  @unit
+  Scenario: A role made during a pass is kept
+    Given a custom role is created in "org_acme" while the migration reads it
+    When the migration compares the stated roles with the legacy ones
+    Then it does not delete that role
+
+  @unit
   Scenario: An imported grant keeps the time it was originally made
     Given a legacy row created long before the migration
     When it is stated as a fact

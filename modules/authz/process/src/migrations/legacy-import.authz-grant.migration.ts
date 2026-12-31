@@ -184,6 +184,9 @@ export class LegacyImportAuthzGrantMigration implements SystemMigration {
     if ((await this.deps.engineSwitch.getEngineSwitch({ organizationId })).onEngine) {
       return { status: "finalized", report: { kind: "authz_engine_already_on" } };
     }
+    // Role rows before the legacy ones: a role made between the two reads is then missing here,
+    // not there, so this pass restates it and never takes it for a deleted one.
+    const roleHeads = await this.deps.store.findRoleHeads({ organizationId });
     const inventory = await this.readInventory(organizationId);
 
     // The budget handover rides every pass, monotonically upward, and it PRECEDES the
@@ -203,11 +206,12 @@ export class LegacyImportAuthzGrantMigration implements SystemMigration {
     // what this pass states is invisible to it by construction, lands as `outstanding`, and
     // the NEXT pass sees it folded and finalizes. Holding a first pass to finalize a later one
     // is the design, not a shortcut.
-    const heads = await this.readHeads(organizationId);
+    const heads = { roleHeads, ...(await this.readGrantHeads(organizationId)) };
     // A derived id already stored, revoked included, keeps its layout (#9575).
     const expected = assemble({
       organizationId,
       inventory,
+      ledgerHolders: ledgerHoldersOf(heads.grantRows),
       storedGrantIds: new Set(heads.grantRows.map((row) => row.id)),
       roleHeads: heads.roleHeads,
     });
@@ -289,13 +293,12 @@ export class LegacyImportAuthzGrantMigration implements SystemMigration {
     };
   }
 
-  private async readHeads(organizationId: string): Promise<HeadState> {
-    const [grantRows, roleHeads, resourceRows] = await Promise.all([
+  private async readGrantHeads(organizationId: string): Promise<Omit<HeadState, "roleHeads">> {
+    const [grantRows, resourceRows] = await Promise.all([
       this.deps.store.findGrantHeadRows({ organizationId }),
-      this.deps.store.findRoleHeads({ organizationId }),
       this.deps.store.findResourceGrantRows({ organizationId }),
     ]);
-    return { grantRows, roleHeads, resourceRows };
+    return { grantRows, resourceRows };
   }
 
   /**
@@ -575,7 +578,7 @@ function migrationContentId({
 
 /** Whether one binding row covers one user — named directly, or held
  *  through a group the user belongs to. */
-type BindingCoverage = (args: { row: LegacyBindingRow; userId: string }) => boolean;
+type BindingCoverage = (args: { row: BoundPrincipal; userId: string }) => boolean;
 
 /**
  * The coverage predicate, built once per organization from its group memberships.
@@ -618,13 +621,29 @@ type ExpectedFacts = {
   retainedGrantIds: Set<string>;
 };
 
+/** Whom a binding names, in either vocabulary. */
+type BoundPrincipal = Pick<LegacyBindingRow, "userId" | "groupId">;
+
+/** The users and groups a live grant written outside this migration already names. */
+function ledgerHoldersOf(rows: readonly GrantHeadRow[]): BoundPrincipal[] {
+  return rows
+    .filter((row) => !row.revoked && !isMigrationOwnedSource(row.source))
+    .flatMap((row) => {
+      if (row.principalType === "USER") return [{ userId: row.principalId, groupId: null }];
+      if (row.principalType === "GROUP") return [{ userId: null, groupId: row.principalId }];
+      return [];
+    });
+}
+
 function assemble({
   organizationId,
   inventory,
+  ledgerHolders,
   storedGrantIds,
   roleHeads,
 }: {
   organizationId: string;
+  ledgerHolders: readonly BoundPrincipal[];
   storedGrantIds: ReadonlySet<string>;
   roleHeads: readonly RoleHeadRow[];
   inventory: {
@@ -677,7 +696,7 @@ function assemble({
       organizationId,
       members: inventory.members,
       externalMembers: inventory.externalMembers,
-      bindingRows: inventory.bindingRows,
+      boundPrincipals: [...inventory.bindingRows, ...ledgerHolders],
       covers,
       organizationCreatedAtMs: inventory.organizationCreatedAtMs,
       storedGrantIds,
@@ -875,7 +894,7 @@ function organizationLevelFacts({
   organizationId,
   members,
   externalMembers,
-  bindingRows,
+  boundPrincipals,
   covers,
   organizationCreatedAtMs,
   storedGrantIds,
@@ -883,7 +902,7 @@ function organizationLevelFacts({
   organizationId: string;
   members: OrganizationMemberFact[];
   externalMembers: ExternalMemberFact[];
-  bindingRows: LegacyBindingRow[];
+  boundPrincipals: readonly BoundPrincipal[];
   covers: BindingCoverage;
   organizationCreatedAtMs: number | null;
   storedGrantIds: ReadonlySet<string>;
@@ -910,10 +929,11 @@ function organizationLevelFacts({
   }
 
   for (const member of members.slice().toSorted((a, b) => a.userId.localeCompare(b.userId))) {
-    if (member.role !== "ADMIN") continue;
-    // "No binding anywhere" reads group-held bindings too — the same
-    // predicate the team-membership suppression uses.
-    if (bindingRows.some((row) => covers({ row, userId: member.userId }))) continue;
+    // A new organization's founder is disabled until their own grants land, so the fallback
+    // waits for the seat: once it is enabled, the heads read after it hold those grants.
+    if (member.role !== "ADMIN" || member.disabled) continue;
+    // "No binding anywhere" reads group-held bindings and the ledger's own grants too.
+    if (boundPrincipals.some((row) => covers({ row, userId: member.userId }))) continue;
     const principal = { type: "user" as const, id: member.userId };
     facts.push({
       grantId: AuthzGrantIdentityService.deriveGrantId({

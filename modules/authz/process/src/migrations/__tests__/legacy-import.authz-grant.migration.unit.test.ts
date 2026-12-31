@@ -142,13 +142,15 @@ function attachedFacts(sent: Sent[]): GrantFact[] {
 function member({
   userId,
   role = "MEMBER",
+  disabled = false,
   membershipStamp = `stamp_${userId}`,
 }: {
   userId: string;
   role?: string;
+  disabled?: boolean;
   membershipStamp?: string;
 }): OrganizationMemberFact {
-  return { userId, role, createdAtMs: CREATED, membershipStamp };
+  return { userId, role, disabled, createdAtMs: CREATED, membershipStamp };
 }
 
 function binding(overrides: Partial<LegacyBindingRow> = {}): LegacyBindingRow {
@@ -1353,6 +1355,88 @@ describe("given an organization with legacy access rows", () => {
       // predicate the team-membership suppression uses.
       const facts = attachedFacts(sent);
       expect(facts.some((fact) => fact.roleKey === "legacy-admin")).toBe(false);
+    });
+  });
+
+  describe("when the organization changes while a pass runs", () => {
+    const founderGrant = (overrides: Partial<GrantHeadRow> = {}): GrantHeadRow => ({
+      id: "grant_founder",
+      principalType: "USER",
+      principalId: "user_founder",
+      roleKey: "admin",
+      legacyRole: null,
+      source: "grants-service",
+      scopeType: "ORGANIZATION",
+      scopeId: ORG_ID,
+      revoked: false,
+      ...overrides,
+    });
+    const statesFallback = async (data: Data) => {
+      const { migration, sent } = harness({ organizationCreatedAtMs: null, ...data });
+      await migration.migrateTenant({ tenantId: ORG_ID });
+      return attachedFacts(sent).some((fact) => fact.roleKey === "legacy-admin");
+    };
+
+    /** @scenario "A new organization's founder keeps only the grants made at sign-up" */
+    it("states nothing for a founder whose seat is not enabled yet", async () => {
+      const members = [member({ userId: "user_founder", role: "ADMIN", disabled: true })];
+
+      expect(await statesFallback({ members })).toBe(false);
+    });
+
+    /** @scenario "A new organization's founder keeps only the grants made at sign-up" */
+    it("states nothing for a founder whose grants landed before their binding rows", async () => {
+      const members = [member({ userId: "user_founder", role: "ADMIN" })];
+
+      expect(await statesFallback({ members, grantHeads: [founderGrant()] })).toBe(false);
+    });
+
+    /** @scenario "A new organization's founder keeps only the grants made at sign-up" */
+    it("counts a grant held through a group", async () => {
+      expect(
+        await statesFallback({
+          members: [member({ userId: "user_founder", role: "ADMIN" })],
+          groupMemberships: [{ userId: "user_founder", groupId: "group_1" }],
+          grantHeads: [founderGrant({ principalType: "GROUP", principalId: "group_1" })],
+        }),
+      ).toBe(false);
+    });
+
+    /** @scenario "Every legacy table is a source of facts" */
+    it.each([
+      ["was revoked", founderGrant({ revoked: true })],
+      ["belongs to someone else", founderGrant({ principalId: "user_other" })],
+    ])("still states the fallback when the only grant %s", async (_, grant) => {
+      const members = [member({ userId: "user_founder", role: "ADMIN" })];
+
+      expect(await statesFallback({ members, grantHeads: [grant] })).toBe(true);
+    });
+
+    /** @scenario "A role made during a pass is kept" */
+    it("keeps a role made between the pass's two reads of the roles", async () => {
+      const role = {
+        id: "role_new",
+        name: "Auditor",
+        description: null,
+        permissions: ["traces:view"],
+        kind: "custom",
+      };
+      // Whichever table is read first is empty; the role is in both by the second read.
+      let reads = 0;
+      const { migration, sent } = harness({
+        organizationCreatedAtMs: null,
+        get roles() {
+          return reads++ === 0 ? [] : [{ ...role, createdAtMs: CREATED }];
+        },
+        get roleHeads() {
+          return reads++ === 0 ? [] : [role];
+        },
+      });
+
+      await migration.migrateTenant({ tenantId: ORG_ID });
+
+      expect(reads).toBe(2);
+      expect(sent.filter(({ kind }) => kind === "deleteRole")).toEqual([]);
     });
   });
 
