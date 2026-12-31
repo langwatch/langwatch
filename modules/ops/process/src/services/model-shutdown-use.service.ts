@@ -297,7 +297,7 @@ export class ModelShutdownUseService {
     );
     return models.filter(
       (modelId) =>
-        !isCustomModelOf({ modelId, providers }) &&
+        !isCustomModelOf({ modelId: shutdownModelOf(modelId), providers }) &&
         !isAtOwnAddress({ model: modelId, providers: enabled }),
     );
   }

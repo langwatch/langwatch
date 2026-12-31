@@ -108,12 +108,18 @@ export function shutdownReasonOr({
 const catalogueNameOf = (modelId: string): string =>
   findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? modelId;
 
-/** A shutdown as a sentence names it: the model and the day. */
+/** A shutdown as a sentence names it: the model, who runs it, and the day. */
 export function modelShutdownWordsOf({ modelId, date }: { modelId: string; date: string }): {
   model: string;
+  provider: string;
   day: string;
 } {
-  return { model: catalogueNameOf(modelId), day: dateInWords(date) };
+  const provider = modelId.split("/")[0] ?? "";
+  return {
+    model: catalogueNameOf(modelId),
+    provider: findModelProviderDefinition(provider)?.name ?? provider,
+    day: dateInWords(date),
+  };
 }
 
 /** What to say about a model that shuts down soon: a short mark, and the sentence behind it. */
@@ -159,7 +165,12 @@ export const isCustomModelOf = ({
 }: {
   modelId: string;
   providers: readonly MaybeStoredModelProvider[];
-}): boolean => enabledCustomModelIds(mergeProviderRowsByKey(providers), "chat").includes(modelId);
+}): boolean => {
+  const rows = mergeProviderRowsByKey(providers);
+  return (["chat", "embedding"] as const).some((mode) =>
+    enabledCustomModelIds(rows, mode).includes(modelId),
+  );
+};
 
 /**
  * Why the project cannot run the chosen model, with the remedy that works: re-adding a provider

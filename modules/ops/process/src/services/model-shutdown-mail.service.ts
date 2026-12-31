@@ -34,7 +34,7 @@ import type {
 
 export const MODEL_SHUTDOWN_MAIL_FLAG = "release_model_shutdown_mail_enabled";
 
-/** Names shown per line, and projects shown per email, before the rest is counted. */
+/** Names shown per line before the rest is counted, and projects before the rest is only named. */
 const NAMES_SHOWN = 5;
 const PROJECTS_SHOWN = 20;
 
@@ -250,13 +250,16 @@ function mailPropsOf({
       evaluators: lineOf("evaluators"),
     };
   });
-  const hasDefault = shown.some(({ defaults }) => defaults.length > 0);
+  const hasDefault = uses.some(({ defaults }) => defaults.length > 0);
   return {
     ...draft,
     day: modelShutdownWordsOf({ modelId: "", date }).day,
-    models: models.map(({ model }) => model),
+    models: models.map(({ model, provider }) => ({ name: model, provider })),
     projects,
-    moreProjects: uses.length - shown.length,
+    moreProjects: uses.slice(PROJECTS_SHOWN).map(({ project: { name, slug } }) => ({
+      name,
+      url: `${draft.appUrl}/${slug}`,
+    })),
     ...(hasDefault ? { modelProvidersUrl: `${draft.appUrl}/settings/model-providers` } : {}),
   };
 }

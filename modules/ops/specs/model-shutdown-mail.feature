@@ -70,6 +70,19 @@ Feature: Email before a model an organization uses shuts down
     Then no email is sent
 
   @unit
+  Scenario: Nothing on a model called through another provider, an own address or a custom model is listed
+    Given an online evaluation, a published workflow, a prompt, an evaluator and a default model of ACME
+    When each of them calls the model through Azure, Bedrock, Vertex, an own address or a custom model
+    Then the email lists none of them
+
+  @unit
+  Scenario: Every project that uses the model is named
+    Given 23 projects of ACME use the model
+    When the daily run passes on 31 December 2026
+    Then the email lists what uses the model in the first 20
+    And it names the other three, each with a link to the project
+
+  @unit
   Scenario: Only evaluators and prompts used in the last 30 days are named
     Given an evaluator and a prompt of ACME on the model that ran last week
     And an evaluator and a prompt of ACME on the model that did not run for 30 days

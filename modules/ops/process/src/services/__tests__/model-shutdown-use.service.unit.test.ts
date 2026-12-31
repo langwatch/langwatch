@@ -1,6 +1,7 @@
 /** Spec: modules/ops/specs/model-shutdown-mail.feature */
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { ModelProviderExecution } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -14,7 +15,9 @@ import {
   evaluatorsWith,
   mailWorld,
   modelProvidersWith,
+  monitorOn,
   projectOf,
+  providerRow,
   ranOf,
   STOPPING_MODEL,
   usesOver,
@@ -64,6 +67,167 @@ const promptOn = (promptId: string, name: string, overrides = {}) => ({
 });
 
 const evaluatorRow = (id: string, name: string) => ({ id, name }) as Evaluator;
+
+const refundCheck = {
+  model: STOPPING_MODEL,
+  projectId: "project_support",
+  workflowId: "workflow_refund",
+  name: "Refund check",
+};
+
+const defaultPeers = ({
+  lastRunAt,
+  used,
+  model = STOPPING_MODEL,
+}: {
+  lastRunAt: number | null;
+  used: readonly string[];
+  model?: string;
+}): Partial<ModelShutdownUsePeers> => ({
+  modelProviders: modelProvidersWith({
+    countDefaultsByModel: async ({ models }) =>
+      models.includes(model) ? [{ model, organizationId: "organization_acme", configs: 1 }] : [],
+    findResolvedDefault: async ({ featureKey }) => ({
+      model: featureKey.endsWith("embeddings") ? "openai/some-embedding" : model,
+      source: "role_default",
+      scope: "project",
+    }),
+  }),
+  evaluators: evaluatorsWith({
+    findOnDefaultModel: async () =>
+      ["one", "two", "three", "four"].map((evaluatorId) => ({
+        evaluatorId,
+        name: evaluatorId,
+        usesChatModel: true,
+        usesEmbeddingsModel: false,
+      })),
+  } satisfies Partial<EvaluatorApi>),
+  evaluations: createApiFixture<EvaluationApi>({
+    countEvaluatorOutcomes: async () => used.map(ranOf),
+  }),
+  monitors: createApiFixture<MonitorApi>({
+    findEnabledOnModels: async () => [],
+    list: async () => [
+      {
+        id: "monitor_three",
+        enabled: used.length > 0,
+        executionMode: "ON_MESSAGE",
+        checkType: "langevals/llm_judge",
+        evaluatorId: "three",
+      } as Awaited<ReturnType<MonitorApi["list"]>>[number],
+    ],
+  }),
+  topics: createApiFixture<TopicApi>({
+    findDefaultEvaluations: async () => [],
+    getClusteringStatus: async () => ({
+      lastRequestedAt: null,
+      lastRequestTrigger: null,
+      lastRunAt,
+      lastRunOutcome: null,
+      lastRunMode: null,
+      lastRunSkippedReason: null,
+      lastRunErrorCode: null,
+      isLastRunErrorUserActionable: false,
+      lastRunTracesProcessed: 0,
+      lastRunTopicsCount: 0,
+      lastRunSubtopicsCount: 0,
+      isInProgress: false,
+      isRunInFlight: false,
+      nextRunAt: null,
+      topicsEvaluationId: null,
+    }),
+  }),
+});
+
+/** Each kind of thing the email lists, saved on the model and used, answered only when asked. */
+const kinds: { kind: string; peersOn: (model: string) => Partial<ModelShutdownUsePeers> }[] = [
+  {
+    kind: "online evaluation",
+    peersOn: (model) => ({
+      monitors: createApiFixture<MonitorApi>({
+        findEnabledOnModels: async ({ models }) =>
+          models.includes(model) ? [monitorOn({ ownModels: [model] })] : [],
+      }),
+    }),
+  },
+  {
+    kind: "published workflow",
+    peersOn: (model) => ({
+      workflows: createApiFixture<WorkflowApi>({
+        findOnModels: async ({ models }) =>
+          models.includes(model) ? [{ ...refundCheck, model }] : [],
+      }),
+    }),
+  },
+  {
+    kind: "prompt",
+    peersOn: (model) => ({
+      prompts: createApiFixture<PromptApi>({
+        findOnModels: async ({ models }) =>
+          models.includes(model) ? [promptOn("prompt_summary", "claims-summary", { model })] : [],
+      }),
+      traces: createApiFixture<TraceApi>({ findUsedPromptIds: async () => ["prompt_summary"] }),
+    }),
+  },
+  {
+    kind: "evaluator",
+    peersOn: (model) => ({
+      evaluators: evaluatorsWith({
+        findModelUses: async ({ models }) =>
+          models.includes(model) ? [{ ...savedOn("evaluator_tone"), model }] : [],
+        getAll: async () => [evaluatorRow("evaluator_tone", "Tone")],
+      }),
+      evaluations: createApiFixture<EvaluationApi>({
+        countEvaluatorOutcomes: async () => [ranOf("evaluator_tone")],
+      }),
+    }),
+  },
+  {
+    kind: "default model",
+    peersOn: (model) => defaultPeers({ lastRunAt: RUN_AT - DAY_MS, used: ["one"], model }),
+  },
+];
+
+const bareModel = STOPPING_MODEL.replace("openai/", "");
+/** Every way to call the model other than at OpenAI's own API. */
+const routes: {
+  route: string;
+  model: string;
+  rows: Record<string, Partial<ModelProviderExecution>>;
+}[] = [
+  {
+    route: "an own address",
+    model: STOPPING_MODEL,
+    rows: { openai: { customKeys: { OPENAI_BASE_URL: "https://llm.acme.test" } } },
+  },
+  {
+    route: "a custom model",
+    model: STOPPING_MODEL,
+    rows: { openai: { customModels: [{ id: bareModel, label: "Ours", type: "chat" }] } },
+  },
+  ...["azure", "bedrock", "vertex_ai"].map((provider) => ({
+    route: provider,
+    model: `${provider}/${bareModel}`,
+    rows: { openai: {}, [provider]: { provider } },
+  })),
+];
+
+/** The peers of a kind, with the project's provider rows as given. */
+function peersThrough({
+  peers,
+  rows,
+}: {
+  peers: Partial<ModelShutdownUsePeers>;
+  rows: Record<string, Partial<ModelProviderExecution>>;
+}): Partial<ModelShutdownUsePeers> {
+  const modelProviders = {
+    ...modelProvidersWith(),
+    ...peers.modelProviders,
+    getExecutionProviders: async () =>
+      Object.fromEntries(Object.entries(rows).map(([key, row]) => [key, providerRow(row)])),
+  };
+  return { ...peers, modelProviders };
+}
 
 describe("what an email before a model shutdown names", () => {
   describe("given evaluators and prompts on the model", () => {
@@ -144,14 +308,7 @@ describe("what an email before a model shutdown names", () => {
           workflows: createApiFixture<WorkflowApi>({
             findOnModels: async ({ publishedOnly }) => {
               asked.push(publishedOnly);
-              return [
-                {
-                  model: STOPPING_MODEL,
-                  projectId: "project_support",
-                  workflowId: "workflow_refund",
-                  name: "Refund check",
-                },
-              ];
+              return [refundCheck];
             },
           }),
         },
@@ -164,69 +321,6 @@ describe("what an email before a model shutdown names", () => {
   });
 
   describe("given the project's default model shuts down", () => {
-    const defaultPeers = ({
-      lastRunAt,
-      used,
-    }: {
-      lastRunAt: number | null;
-      used: readonly string[];
-    }): Partial<ModelShutdownUsePeers> => ({
-      modelProviders: modelProvidersWith({
-        countDefaultsByModel: async () => [
-          { model: STOPPING_MODEL, organizationId: "organization_acme", configs: 1 },
-        ],
-        findResolvedDefault: async ({ featureKey }) => ({
-          model: featureKey.endsWith("embeddings") ? "openai/some-embedding" : STOPPING_MODEL,
-          source: "role_default",
-          scope: "project",
-        }),
-      }),
-      evaluators: evaluatorsWith({
-        findOnDefaultModel: async () =>
-          ["one", "two", "three", "four"].map((evaluatorId) => ({
-            evaluatorId,
-            name: evaluatorId,
-            usesChatModel: true,
-            usesEmbeddingsModel: false,
-          })),
-      } satisfies Partial<EvaluatorApi>),
-      evaluations: createApiFixture<EvaluationApi>({
-        countEvaluatorOutcomes: async () => used.map(ranOf),
-      }),
-      monitors: createApiFixture<MonitorApi>({
-        findEnabledOnModels: async () => [],
-        list: async () => [
-          {
-            id: "monitor_three",
-            enabled: used.length > 0,
-            executionMode: "ON_MESSAGE",
-            checkType: "langevals/llm_judge",
-            evaluatorId: "three",
-          } as Awaited<ReturnType<MonitorApi["list"]>>[number],
-        ],
-      }),
-      topics: createApiFixture<TopicApi>({
-        findDefaultEvaluations: async () => [],
-        getClusteringStatus: async () => ({
-          lastRequestedAt: null,
-          lastRequestTrigger: null,
-          lastRunAt,
-          lastRunOutcome: null,
-          lastRunMode: null,
-          lastRunSkippedReason: null,
-          lastRunErrorCode: null,
-          isLastRunErrorUserActionable: false,
-          lastRunTracesProcessed: 0,
-          lastRunTopicsCount: 0,
-          lastRunSubtopicsCount: 0,
-          isInProgress: false,
-          isRunInFlight: false,
-          nextRunAt: null,
-          topicsEvaluationId: null,
-        }),
-      }),
-    });
-
     /** @scenario "The default model is named with what runs on it" */
     it("names it with topic clustering and the evaluators used on it", async () => {
       const html = await mailHtml({
@@ -244,6 +338,21 @@ describe("what an email before a model shutdown names", () => {
       });
 
       expect(html).toBe("");
+    });
+  });
+
+  describe.each(kinds)("given a $kind on the model", ({ peersOn }) => {
+    it("names it when the project calls the provider's own API", async () => {
+      const peers = peersThrough({ peers: peersOn(STOPPING_MODEL), rows: { openai: {} } });
+
+      expect(await mailHtml({ peers })).toContain("Support agent");
+    });
+
+    /** @scenario "Nothing on a model called through another provider, an own address or a custom model is listed" */
+    it.each(routes)("leaves it out when the project calls it through $route", async (route) => {
+      const peers = peersThrough({ peers: peersOn(route.model), rows: route.rows });
+
+      expect(await mailHtml({ peers })).toBe("");
     });
   });
 });

@@ -1,7 +1,11 @@
 /** Spec: packages/mail/specs/mail-templates.feature */
 import { describe, expect, it } from "vitest";
 
-import { modelShutdownEmailProps, modelShutdownEmailTemplate } from "../model-shutdown-email.tsx";
+import {
+  modelShutdownEmailProps,
+  modelShutdownEmailSubject,
+  modelShutdownEmailTemplate,
+} from "../model-shutdown-email.tsx";
 import { renderMailTemplate } from "../registry.ts";
 
 const propsOf = (fixture: string) =>
@@ -19,7 +23,7 @@ async function mailOf(fixture: string) {
 }
 
 /** The two models of the fixtures, as the email names them. */
-const [LARGE = "", MINI = ""] = propsOf("several models on one day").models;
+const [LARGE = "", MINI = ""] = propsOf("several models on one day").models.map(({ name }) => name);
 
 describe("given a model that shuts down", () => {
   describe("when the first email is rendered", () => {
@@ -27,7 +31,7 @@ describe("given a model that shuts down", () => {
     it("names the model, the day, what uses it and where to change it", async () => {
       const { subject, html, text } = await mailOf("one model");
 
-      expect(subject).toBe(`${MINI} shuts down on 14 January 2027`);
+      expect(subject).toBe(`OpenAI shuts down ${MINI} on 14 January 2027`);
       expect(html).toContain(
         `From that day, calls to ${MINI} fail. These parts of ACME still use it:`,
       );
@@ -43,6 +47,7 @@ describe("given a model that shuts down", () => {
         expect(html).toContain(`href="https://app.langwatch.ai/${path}"`);
       }
       expect(text).not.toContain(`(${MINI})`);
+      expect(text).toContain("Admins of ACME get this email before a model they use shuts down.");
     });
   });
 
@@ -51,7 +56,7 @@ describe("given a model that shuts down", () => {
     it("marks the subject and keeps the heading", async () => {
       const { subject, html } = await mailOf("the reminder");
 
-      expect(subject).toBe(`Reminder: ${MINI} shuts down on 14 January 2027`);
+      expect(subject).toBe(`Reminder: OpenAI shuts down ${MINI} on 14 January 2027`);
       expect(html).not.toContain("Reminder");
     });
 
@@ -69,13 +74,40 @@ describe("given a model that shuts down", () => {
     it("counts the models and marks each name with its own", async () => {
       const { subject, html, text } = await mailOf("several models on one day");
 
-      expect(subject).toBe("2 models you use shut down on 14 January 2027");
+      expect(subject).toBe("OpenAI shuts down two models you use on 14 January 2027");
       expect(html).toContain(
         "From that day, calls to them fail. These parts of ACME still use them:",
       );
       expect(html).toContain("(1 evaluator without its own model uses it)");
       expect(text).toContain(`(${LARGE}) and 4 more`);
-      expect(text).toContain("And 2 more projects.");
+      expect(html).toContain("Other projects that still use them: ");
+      for (const [name, slug] of [
+        ["Invoice reader", "invoice-reader"],
+        ["Returns desk", "returns-desk"],
+      ]) {
+        expect(html).toMatch(
+          new RegExp(`href="https://app.langwatch.ai/${slug}"[^>]*>${name}</a>`),
+        );
+      }
+    });
+  });
+
+  describe("when models of different providers shut down that day", () => {
+    const subjectOf = (providers: string[]) =>
+      modelShutdownEmailSubject({
+        models: providers.map((provider, index) => ({ name: `Model ${index}`, provider })),
+        day: "14 January 2027",
+        isReminder: false,
+      });
+
+    /** @scenario "The model shutdown email names no provider when the models are of several" */
+    it("counts the models and names no provider", () => {
+      expect(subjectOf(["OpenAI", "Anthropic", "OpenAI"])).toBe(
+        "Three models you use shut down on 14 January 2027",
+      );
+      expect(subjectOf(Array.from({ length: 11 }, () => "OpenAI"))).toBe(
+        "OpenAI shuts down 11 models you use on 14 January 2027",
+      );
     });
   });
 });

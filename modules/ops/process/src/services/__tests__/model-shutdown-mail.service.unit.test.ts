@@ -44,7 +44,7 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
       await runOn("2026-12-31");
       expect(addressesOf(sent)).toEqual(["ada@acme.test", "grace@acme.test"]);
       const [mail] = sent;
-      expect(mail?.subject).toMatch(/ shuts down on 14 January 2027$/);
+      expect(mail?.subject).toMatch(/^OpenAI shuts down .+ on 14 January 2027$/);
       expect(mail?.subject).not.toContain("Reminder");
       expect(mail?.html).toContain("Support agent");
       expect(mail?.html).toContain("Answer relevancy");
@@ -248,6 +248,35 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
       expect(sent[0]?.html).toContain("Check 4");
       expect(sent[0]?.html).not.toContain("Check 5");
       expect(sent[0]?.html).toContain("and 2 more");
+    });
+  });
+
+  describe("when more projects use the model than the email details", () => {
+    /** @scenario "Every project that uses the model is named" */
+    it("names the others too, each with a link", async () => {
+      const projects = Array.from({ length: 23 }, (_, index) => {
+        const number = String(index + 1).padStart(2, "0");
+        return projectOf({
+          id: `project_${number}`,
+          name: `Agent ${number}`,
+          slug: `agent-${number}`,
+        });
+      });
+      const monitors = createApiFixture<MonitorApi>({
+        findEnabledOnModels: async () =>
+          projects.map(({ id }) => monitorOn({ monitorId: `monitor_${id}`, projectId: id })),
+      });
+      const { sent, runOn } = mailWorld({ uses: usesOver({ projects, peers: { monitors } }) });
+
+      await runOn("2026-12-31");
+
+      const html = sent[0]?.html ?? "";
+      expect(projects.filter(({ name }) => !html.includes(name))).toEqual([]);
+      expect(html).toContain("agent-20/online-evaluations");
+      expect(html).not.toContain("agent-21/online-evaluations");
+      for (const number of ["21", "22", "23"]) {
+        expect(html).toContain(`href="https://app.acme.test/agent-${number}"`);
+      }
     });
   });
 });

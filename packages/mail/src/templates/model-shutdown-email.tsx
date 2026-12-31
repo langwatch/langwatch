@@ -39,12 +39,12 @@ export const modelShutdownEmailProps = z.object({
   organizationName: z.string().min(1),
   /** The day in words, such as "14 January 2027". */
   day: z.string().min(1),
-  /** The names of the models that shut down that day. */
-  models: z.array(z.string().min(1)).min(1),
+  /** The models that shut down that day, each with the provider that runs it. */
+  models: z.array(z.object({ name: z.string().min(1), provider: z.string().min(1) })).min(1),
   isReminder: z.boolean(),
   projects: z.array(shutdownProject).min(1),
-  /** Projects the email only counts. */
-  moreProjects: z.number().int().nonnegative(),
+  /** Projects the email only names. */
+  moreProjects: z.array(z.object({ name: z.string().min(1), url: z.url() })),
   modelProvidersUrl: z
     .url()
     .optional()
@@ -57,10 +57,19 @@ export type ModelShutdownEmailProps = z.infer<typeof modelShutdownEmailProps>;
 const inWords = (names: readonly string[]): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
-const headingOf = ({ models, day }: Pick<ModelShutdownEmailProps, "models" | "day">): string =>
-  models.length === 1
-    ? `${models[0]} shuts down on ${day}`
-    : `${models.length} models you use shut down on ${day}`;
+const NUMBER_WORDS = "zero one two three four five six seven eight nine ten".split(" ");
+const countInWords = (count: number): string => NUMBER_WORDS[count] ?? String(count);
+
+/** Names the provider when all the models are its own; otherwise the models are only counted. */
+const headingOf = ({ models, day }: Pick<ModelShutdownEmailProps, "models" | "day">): string => {
+  const [provider, ...others] = new Set(models.map((model) => model.provider));
+  const count = countInWords(models.length);
+  if (others.length > 0) {
+    return `${count.charAt(0).toUpperCase()}${count.slice(1)} models you use shut down on ${day}`;
+  }
+  const what = models.length === 1 ? models[0]?.name : `${count} models you use`;
+  return `${provider} shuts down ${what} on ${day}`;
+};
 
 export const modelShutdownEmailSubject = (
   props: Pick<ModelShutdownEmailProps, "models" | "day" | "isReminder">,
@@ -160,7 +169,7 @@ export const ModelShutdownEmail = ({
       heading={headingOf({ models, day })}
     >
       <Paragraph>
-        {`From that day, calls to ${hasSeveralModels ? "them" : models[0]} fail. These parts of ${organizationName} still use ${hasSeveralModels ? "them" : "it"}:`}
+        {`From that day, calls to ${hasSeveralModels ? "them" : models[0]?.name} fail. These parts of ${organizationName} still use ${hasSeveralModels ? "them" : "it"}:`}
       </Paragraph>
       {projects.map((project) => (
         <ProjectUses
@@ -170,9 +179,15 @@ export const ModelShutdownEmail = ({
           modelProvidersUrl={modelProvidersUrl}
         />
       ))}
-      {moreProjects > 0 && (
+      {moreProjects.length > 0 && (
         <Paragraph style={{ margin: "18px 0 2px" }}>
-          {`And ${moreProjects} more ${moreProjects === 1 ? "project" : "projects"}.`}
+          {`Other projects that still use ${hasSeveralModels ? "them" : "it"}: `}
+          {moreProjects.map(({ name, url }, index) => (
+            <span key={url}>
+              {index > 0 && ", "}
+              <InlineLink href={url}>{name}</InlineLink>
+            </span>
+          ))}
         </Paragraph>
       )}
       <Paragraph style={{ margin: "22px 0 16px" }}>
@@ -187,7 +202,7 @@ export const ModelShutdownEmail = ({
       </Paragraph>
       <ActionRow primary={{ href: appUrl, label: "Open LangWatch" }} />
       <FinePrint>
-        {`We list evaluators and prompts used in the last 30 days. Admins of ${organizationName} get this email 14 days and 3 days before a model shuts down.`}
+        {`We list evaluators and prompts used in the last 30 days. Admins of ${organizationName} get this email before a model they use shuts down.`}
       </FinePrint>
     </EmailLayout>
   );
@@ -256,10 +271,10 @@ const claimsTriage: ShutdownProject = {
 const firstMail: ModelShutdownEmailProps = {
   organizationName: "ACME",
   day: "14 January 2027",
-  models: [MINI],
+  models: [{ name: MINI, provider: "OpenAI" }],
   isReminder: false,
   projects: [supportAgent, claimsTriage],
-  moreProjects: 0,
+  moreProjects: [],
   modelProvidersUrl: `${APP}/settings/model-providers`,
   appUrl: APP,
 };
@@ -281,7 +296,10 @@ export const modelShutdownEmailTemplate = defineTemplate({
     },
     "several models on one day": {
       ...firstMail,
-      models: ["GPT-4.1", MINI],
+      models: [
+        { name: "GPT-4.1", provider: "OpenAI" },
+        { name: MINI, provider: "OpenAI" },
+      ],
       projects: [
         supportAgent,
         {
@@ -297,7 +315,10 @@ export const modelShutdownEmailTemplate = defineTemplate({
           },
         },
       ],
-      moreProjects: 2,
+      moreProjects: [
+        { name: "Invoice reader", url: `${APP}/invoice-reader` },
+        { name: "Returns desk", url: `${APP}/returns-desk` },
+      ],
     },
   },
 });
