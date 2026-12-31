@@ -125,7 +125,7 @@ async function createEvaluator(params: {
 }): Promise<z.infer<typeof savedEvaluatorWireSchema>> {
   const { app, projectId } = params;
   logger.info({ projectId, name: params.input.name }, "Creating evaluator");
-  const { config, type = "evaluator" } = params.input;
+  const { config, type } = params.input;
   const warnings = await app.checkModelsForSave({ projectId, type, config });
 
   const created = await app.createWithResolvedDefaults({
