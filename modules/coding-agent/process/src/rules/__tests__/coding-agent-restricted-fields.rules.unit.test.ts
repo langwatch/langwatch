@@ -9,6 +9,7 @@ import {
   codingAgentSessionSchema,
 } from "@langwatch/coding-agent-contract";
 import { codingAgentSessionFixture } from "@langwatch/coding-agent-contract/testing";
+import { createAttributeNameMatcher } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -112,4 +113,17 @@ describe("given a session under a rule on its branch", () => {
       expect(read("acme.plan")).toMatchObject(mcp);
     },
   );
+
+  /** @scenario "A session leaves out the fields copied from a restricted attribute" */
+  it.each([
+    { rule: "file_path", left: { filesTouched: [], truncated: true } },
+    { rule: "gen_ai.tool.call.arguments", left: { filesTouched: [], truncated: true } },
+    { rule: "gen_ai.tool.call.arguments.path", left: { filesTouched: [], truncated: true } },
+    { rule: "stop_reason", left: { filesTouched: ["a.ts"], truncated: false } },
+  ])("empties what is read out of $rule", ({ rule, left }) => {
+    const row = codingAgentSessionFixture({ filesTouched: ["a.ts"], truncated: true });
+    const isRestricted = createAttributeNameMatcher([rule]);
+
+    expect(withoutRestrictedFields({ row, isRestricted })).toMatchObject(left);
+  });
 });

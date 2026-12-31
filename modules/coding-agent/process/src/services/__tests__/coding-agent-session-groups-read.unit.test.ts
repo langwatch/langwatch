@@ -332,9 +332,28 @@ describe("CodingAgentSessionGroupsReadService", () => {
         modelCalls: 4,
         pullRequest: null,
       });
-      expect(linkTraceSessionsToPullRequests).toHaveBeenCalledWith(
-        expect.objectContaining({ sessions: [expect.objectContaining({ gitBranch: null })] }),
-      );
+      expect(linkTraceSessionsToPullRequests).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The Sessions lens leaves out the fields copied from a restricted attribute" */
+    it("asks for no pull request under a rule on the repository's host alone", async () => {
+      const { read, linkTraceSessionsToPullRequests } = harness({
+        rows: [pageRow()],
+        sessions: {
+          "session-a": sessionRow({ repositoryHost: "github.com", gitBranch: "feat/git-context" }),
+        },
+        protections: {
+          ...FULL_VIEW,
+          hiddenAttributes: [{ pattern: "vcs.repository.host", visibleTo: "Admins" }],
+        },
+      });
+
+      expect((await read()).sessions[0]?.codingAgent).toMatchObject({
+        repositoryHost: null,
+        gitBranch: "feat/git-context",
+        pullRequest: null,
+      });
+      expect(linkTraceSessionsToPullRequests).not.toHaveBeenCalled();
     });
   });
 

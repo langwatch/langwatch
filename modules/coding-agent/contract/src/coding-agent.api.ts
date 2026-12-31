@@ -29,7 +29,12 @@ import type {
 } from "./coding-agent.ts";
 
 export type CodingAgentCallerScope =
-  | { readonly kind: "user"; readonly userId: string }
+  | {
+      readonly kind: "user";
+      readonly userId: string;
+      /** The project's own key reads for its owner; privacy rules then know no reader. */
+      readonly viaProjectKey?: boolean;
+    }
   | { readonly kind: "apiKey"; readonly apiKeyId: string; readonly userId: string | null };
 
 /** Who a viewer-scoped read is answered for. */

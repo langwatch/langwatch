@@ -16,6 +16,7 @@ import {
 
 import {
   type IsAttributeRestricted,
+  isFieldRestricted,
   withoutRestrictedFields,
 } from "../rules/coding-agent-restricted-fields.rules.ts";
 import { visibilityOf } from "../rules/coding-agent-viewer-visibility.rules.ts";
@@ -74,13 +75,21 @@ export class CodingAgentSessionGroupsReadService {
       userId: viewerUserId,
       authorization: request.authorization,
     });
+    const { isRestricted } = visibilityOf(protections);
     const page = await this.traces.readSessionGroups({ ...request, protections });
     const enrichments = await this.enrich({
       projectId: request.projectId,
       rows: page.sessions,
-      isRestricted: visibilityOf(protections).isRestricted,
+      isRestricted,
     });
-    await this.linkPullRequests({ projectId: request.projectId, rows: page.sessions, enrichments });
+    // A pull request found without one of its restricted parts would still tell that part.
+    if (!isFieldRestricted({ field: "pullRequests", isRestricted })) {
+      await this.linkPullRequests({
+        projectId: request.projectId,
+        rows: page.sessions,
+        enrichments,
+      });
+    }
 
     const cutoffMs = protections.visibilityCutoffMs ?? null;
     const sessions = page.sessions.map((session, index) => {

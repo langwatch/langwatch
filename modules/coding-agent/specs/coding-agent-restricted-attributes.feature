@@ -34,6 +34,7 @@ Feature: Coding agent sessions follow the attribute rules
       Given a rule restricts the branch and the session title from a viewer
       When that viewer reads the Sessions lens
       Then its coding agent sessions show neither, and no pull request found by the branch
+      And no pull request is looked up when a rule restricts only the repository's host
 
   Rule: Sessions are not listed or looked up by a restricted id
 
@@ -76,6 +77,12 @@ Feature: Coding agent sessions follow the attribute rules
       Given the privacy rules of a project behind a pull request cannot be read
       When a caller reads the pull request's usage
       Then the usage is read again without that project
+
+    @unit
+    Scenario: A project's own key reads pull request usage as an unknown reader
+      Given a pull request's usage is read with a project's own key, which names no person
+      When the privacy rules of the projects behind it are read
+      Then they are read for an unknown reader, not for the project's owner
 
     @unit
     Scenario: Personal pull request usage follows the rules read beside its rows

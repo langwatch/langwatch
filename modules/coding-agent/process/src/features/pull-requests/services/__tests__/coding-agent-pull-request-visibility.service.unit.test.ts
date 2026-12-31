@@ -52,6 +52,29 @@ function reading({
 }
 
 describe("CodingAgentPullRequestVisibilityService", () => {
+  describe("given a project's own key, read as the project's owner", () => {
+    /** @scenario "A project's own key reads pull request usage as an unknown reader" */
+    it("asks the rules about no one, and about the owner when the owner reads", async () => {
+      const asked: unknown[] = [];
+      const answer = async (input: unknown) => {
+        asked.push(input);
+        return visibilityOf({ canSeeCapturedInput: true, canSeeCapturedOutput: true });
+      };
+      const service = CodingAgentPullRequestVisibilityService.create({
+        visibility: { readVisibility: answer, readCredentialVisibility: answer },
+      });
+      const owner = { kind: "user", userId: "user-1" } as const;
+
+      await service.canReadProject({ caller: { ...owner, viaProjectKey: true }, projectId: "p" });
+      await service.canReadProject({ caller: owner, projectId: "p" });
+
+      expect(asked).toEqual([
+        { principal: null, projectId: "p" },
+        { userId: "user-1", projectId: "p" },
+      ]);
+    });
+  });
+
   describe("given a project whose branch or repository is restricted", () => {
     /** @scenario "A project whose branch is restricted contributes nothing to a pull request" */
     it.each(CALLERS)("reads the usage without it for a $kind", async (caller) => {

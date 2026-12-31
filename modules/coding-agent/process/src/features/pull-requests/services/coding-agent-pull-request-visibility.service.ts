@@ -94,12 +94,13 @@ export class CodingAgentPullRequestVisibilityService {
     projectId: string;
   }): Promise<CodingAgentViewerVisibility> {
     try {
-      return caller.kind === "user"
-        ? await this.visibility.readVisibility({ userId: caller.userId, projectId })
-        : await this.visibility.readCredentialVisibility({
-            principal: { type: "apiKey", id: caller.apiKeyId },
-            projectId,
-          });
+      if (caller.kind === "user" && !caller.viaProjectKey) {
+        return await this.visibility.readVisibility({ userId: caller.userId, projectId });
+      }
+      // Whoever holds a project's own key is unknown, so it reads as no one in particular.
+      const principal =
+        caller.kind === "apiKey" ? ({ type: "apiKey", id: caller.apiKeyId } as const) : null;
+      return await this.visibility.readCredentialVisibility({ principal, projectId });
     } catch {
       return NOTHING_VISIBLE;
     }

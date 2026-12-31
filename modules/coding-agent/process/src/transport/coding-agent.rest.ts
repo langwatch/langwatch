@@ -145,7 +145,11 @@ export const codingAgentRollupRest = defineRestRouter(CodingAgentApi)
     });
     const by: CodingAgentCallerScope =
       caller.credential.kind === "legacyProjectKey" || caller.credential.kind === "cliAccessToken"
-        ? { kind: "user", userId: ownerUserId }
+        ? {
+            kind: "user",
+            userId: ownerUserId,
+            viaProjectKey: caller.credential.kind === "legacyProjectKey",
+          }
         : {
             kind: "apiKey",
             apiKeyId: caller.credential.apiKeyId,

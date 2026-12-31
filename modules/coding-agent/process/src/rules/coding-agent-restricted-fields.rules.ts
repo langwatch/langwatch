@@ -58,7 +58,8 @@ const FIELD_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   toolName: TOOL,
   toolCounts: TOOL,
   toolDurationMs: TOOL,
-  filesTouched: ["file_path"],
+  // A file tool that sends no `file_path` names the file in its call arguments.
+  filesTouched: ["file_path", "gen_ai.tool.call.arguments.path"],
   skills: ["skill.name", "skill_name"],
   agentType: AGENT_TYPE,
   subAgentTypes: AGENT_TYPE,
@@ -79,6 +80,7 @@ const FIELD_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   language: ["language"],
   type: ["type"],
   stopReason: ["stop_reason"],
+  truncated: ["stop_reason"],
   querySource: ["query_source"],
   speed: ["speed"],
   precomputeReuse: ["precompute_reuse"],
