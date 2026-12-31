@@ -94,7 +94,7 @@ export function judgeTestDraftOf({
   } satisfies EvaluatorTestInput["draft"];
 }
 
-/** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */
+/** The unsaved evaluation as a test hands it to the evaluation module. */
 export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft"] {
   const { statement, write, level = "trace" } = input;
   const schedule = level === "batch" ? input.schedule : undefined;
@@ -115,8 +115,11 @@ function testInputOf({
   input,
   reads,
   selection,
+  monitorId,
 }: {
   projectId: string;
+  /** The saved evaluation being edited, whose stored verdicts each one is compared with. */
+  monitorId: string | undefined;
   input: StartInput;
   reads: TestReads;
   selection?: TestSelection;
@@ -126,6 +129,7 @@ function testInputOf({
     limit: reads.limit,
     ...(reads.window ? { window: reads.window } : {}),
     ...selection,
+    ...(monitorId === undefined ? {} : { monitorId }),
     draft: testDraftOf(input),
   };
 }
@@ -279,7 +283,13 @@ function useRowRuns({
   return { startOne, startAll, clear, rowsOf };
 }
 
-export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
+export function useOnlineEvaluationTest({
+  projectId,
+  monitorId,
+}: {
+  projectId: string;
+  monitorId?: string | undefined;
+}) {
   const [run, setRun] = useState<TestRun>({ status: "idle" });
   // The draft the shown run tested; a run for an older draft is not shown.
   const [ranFor, setRanFor] = useState<string | undefined>(undefined);
@@ -293,7 +303,13 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
   const call = async ({ draft, reads }: RunInput, selection?: TestSelection) => {
     const request = ++asked.current;
     const result = await test.mutateAsync(
-      testInputOf({ projectId, input: draft, reads, ...(selection ? { selection } : {}) }),
+      testInputOf({
+        projectId,
+        monitorId,
+        input: draft,
+        reads,
+        ...(selection ? { selection } : {}),
+      }),
     );
     const key = draftKeyOf(draft);
     setStops((current) =>

@@ -277,7 +277,7 @@ function useEditorTest({
   /** The saved evaluation an edit opened, whose evaluator it may go on running. */
   origin: EditOrigin | undefined;
 }) {
-  const test = useOnlineEvaluationTest({ projectId });
+  const test = useOnlineEvaluationTest({ projectId, monitorId: origin?.monitor.id });
   const picks = useTestReads({ isBatch: what.isBatch });
   const { range, reads } = picks;
   const level = what.savedLevel;
@@ -395,7 +395,6 @@ function useEditorTest({
       cutNote: testCutNoteOf(preview.data?.cutToDays),
       widen,
     },
-    noun: batchItemsOf(what) ?? noun,
     blockedReason,
     runBlockedReason: blockedReason ?? picks.issue,
     // Listed rows run side by side; a batch is judged as one window, so it runs whole.
@@ -949,9 +948,6 @@ export function OnlineEvaluationEditor({
                   }),
                   blockedReason: test.blockedReason,
                   canViewCost,
-                  monitorId: origin?.monitor.id,
-                  estimate: testEstimate,
-                  noun: test.noun,
                 }}
               />
             </Box>

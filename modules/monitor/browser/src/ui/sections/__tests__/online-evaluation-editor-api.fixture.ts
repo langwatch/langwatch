@@ -142,14 +142,6 @@ export function monitorApiModule() {
               },
             },
           },
-          evaluations: {
-            previewOnlineEvaluationTest: {
-              fetch: (input: Record<string, unknown>) => {
-                store.writes.push({ procedure: "backtestList", input });
-                return Promise.resolve({ traces: store.listed, hasMore: false, cutToDays: null });
-              },
-            },
-          },
         })) as never,
         monitors: createApiFixture(
           {
@@ -219,11 +211,6 @@ export function monitorApiModule() {
               hasLateCosts: false,
             })),
             backtestOnlineEvaluation: mutation("backtest", () => BACKTESTED),
-            backtestOnlineEvaluationOnTraces: mutation("backtestOnTraces", () => ({
-              ...BACKTESTED,
-              window: WINDOW,
-              hasMore: false,
-            })),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (String(input.query).includes("media_refs")) return answered(undefined);

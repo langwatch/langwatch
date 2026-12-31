@@ -633,17 +633,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               totalCostUsd: 0,
               hasLateCosts: false,
             })),
-            backtestOnlineEvaluationOnTraces: mutation(
-              "evaluations.backtestOnlineEvaluationOnTraces",
-              () => ({
-                window: { from: "2026-12-15T00:00:00Z", to: "2026-12-22T00:00:00Z" },
-                rows: [],
-                hasMore: false,
-                agreement: { matched: 0, compared: 0 },
-                totalCostUsd: 0,
-                hasLateCosts: false,
-              }),
-            ),
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
@@ -1984,8 +1973,55 @@ describe("given Test it", () => {
         .getAllByTestId("test-verdict")
         .map((chip) => chip.textContent),
     ).toEqual(["pass", "fail"]);
-    expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed");
+    expect(screen.getByTestId("test-summary")).toHaveTextContent("pass 1, fail 1 ·");
     expect(screen.getByTestId("test-has-more")).toBeInTheDocument();
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).not.toHaveProperty("monitorId");
+    expect(screen.queryByTestId("test-agreement")).toBeNull();
+  });
+
+  /** @scenario "Test it runs on the member's own traces or on a dataset" */
+  it("keeps the verdicts and the picked dataset when the tab changes", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(
+      expect.arrayContaining(["Your traces", "Dataset"]),
+    );
+    await user().click(screen.getByTestId("run-test"));
+    await screen.findByTestId("test-summary");
+    await user().click(screen.getByTestId("dataset-tab"));
+    await user().selectOptions(await screen.findByTestId("backtest-dataset"), "dataset_1");
+
+    await user().click(screen.getByRole("tab", { name: "Your traces" }));
+    expect(screen.getByTestId("test-summary")).toHaveTextContent("pass 1, fail 1");
+    await user().click(screen.getByTestId("dataset-tab"));
+    expect(screen.getByTestId("backtest-dataset")).toHaveValue("dataset_1");
+  });
+
+  /** @scenario "A test of a saved evaluation counts how many verdicts agree with the current version" */
+  it("sends the saved evaluation and shows what its current version answered", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    const [first, second] = TEST_RESULT.traces;
+    const stored = { status: "processed", passed: true, score: null, label: null };
+    store.test = {
+      kind: "answer",
+      result: {
+        ...TEST_RESULT,
+        traces: [
+          { ...first, previous: stored, agrees: true },
+          { ...second, previous: stored, agrees: false },
+        ],
+      },
+    };
+    renderEdit();
+    await user().click(await screen.findByTestId("run-test"));
+
+    expect(await screen.findByTestId("test-agreement")).toHaveTextContent(
+      "1 of 2 agree with the current version",
+    );
+    expect(screen.getByTestId("test-was")).toHaveTextContent("was pass");
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      monitorId: savedMonitor().id,
+    });
   });
 
   /** @scenario "Test it judges with the examples the saved judge learns from" */
@@ -2166,7 +2202,7 @@ describe("given Test it", () => {
         .getAllByTestId("test-verdict")
         .map((chip) => chip.textContent),
     ).toEqual(["pass", "fail", "error"]);
-    expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed · 1 error");
+    expect(screen.getByTestId("test-summary")).toHaveTextContent("pass 1, fail 1, error 1 ·");
   });
 
   /** @scenario "Opening a tested trace shows what the judge read and why" */
@@ -2194,7 +2230,9 @@ describe("given Test it", () => {
     renderNew({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
-    expect(await screen.findByTestId("test-summary")).toHaveTextContent("1 failed · cost hidden");
+    expect(await screen.findByTestId("test-summary")).toHaveTextContent(
+      "pass 1, fail 1 · cost hidden",
+    );
     await user().click(screen.getByTestId("test-row-trace_2"));
     expect(screen.getByTestId("test-detail-trace_2")).not.toHaveTextContent("$");
   });
@@ -2387,7 +2425,7 @@ describe("given Test it", () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
     store.isDefaultModelPending = true;
     renderEdit();
-    await user().click(await screen.findByTestId("backtest-tab"));
+    await user().click(await screen.findByTestId("dataset-tab"));
     expect(screen.getByTestId("llm-model-loading")).toBeInTheDocument();
     expect(store.hasUnsavedChanges()).toBe(false);
 
@@ -2404,7 +2442,7 @@ describe("given Test it", () => {
   it("counts as unsaved only what the member changed, and nothing once saved", async () => {
     renderNew();
     await user().click(screen.getByTestId("plain-level"));
-    await user().click(screen.getByTestId("backtest-tab"));
+    await user().click(screen.getByTestId("dataset-tab"));
     expect(store.hasUnsavedChanges()).toBe(false);
 
     await name("Tone");
@@ -2558,7 +2596,9 @@ describe("given Test it", () => {
     );
     await user().click(screen.getByTestId("run-test"));
     await waitFor(() =>
-      expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed · 1 did not run"),
+      expect(screen.getByTestId("test-summary")).toHaveTextContent(
+        "pass 1, fail 1 · 1 did not run",
+      ),
     );
   });
 
@@ -2655,12 +2695,11 @@ describe("given Test it", () => {
     expect(question).not.toContain("{{output}}");
   });
 
-  /** @scenario "Backtest says what it still needs before it can run" */
-  it("opens Backtest and names what it needs before Run backtest turns on", async () => {
+  /** @scenario "The Dataset tab says what it still needs before it can run" */
+  it("opens Dataset and names what it needs before its Test it turns on", async () => {
     renderNew();
     await pickEngine("llm_judge");
-    await user().click(screen.getByTestId("backtest-tab"));
-    await user().click(await screen.findByText("Dataset"));
+    await user().click(screen.getByTestId("dataset-tab"));
 
     expect(await screen.findByTestId("backtest-waiting")).toHaveTextContent(
       "Pick a dataset to run the judge on.",

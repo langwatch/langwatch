@@ -43,6 +43,11 @@ import {
   testRowLinesOf,
   testRowReadingOf,
 } from "../../model/online-evaluation-test-row.ts";
+import {
+  changedFromWordsOf,
+  verdictTallyLineOf,
+  versionAgreementLineOf,
+} from "../../model/online-evaluation-test-verdicts.ts";
 import { TestRangeControls, type TestRangeControlsProps } from "../blocks/test-range-controls.tsx";
 import { ReadableValue } from "../elements/readable-value.tsx";
 import { BacktestPane, type BacktestPaneProps } from "./backtest-pane.tsx";
@@ -62,22 +67,6 @@ function failureWords(error: unknown): string {
   }
   if (message === "query_timeout") return "Reading the traces took too long. Try again.";
   return "Couldn't run the test.";
-}
-
-/** The fails and, apart from them, the judge calls that errored: an error is no verdict. */
-function summaryOf({
-  traces,
-  reading,
-}: {
-  traces: readonly OnlineEvaluationTestTrace[];
-  reading: VerdictReading;
-}): string {
-  const errors = traces.filter((trace) => trace.status === "error").length;
-  const fails = traces.filter(
-    (trace) => trace.status !== "error" && verdictOf({ answer: trace, reading }).tone === "bad",
-  ).length;
-  if (errors === 0) return `${fails} failed`;
-  return `${fails} failed · ${errors} ${errors === 1 ? "error" : "errors"}`;
 }
 
 function costText({
@@ -210,11 +199,26 @@ function VerdictBadge({
   reading: VerdictReading;
 }) {
   const verdict = verdictOf({ answer: trace, reading });
+  const was = changedFromWordsOf({ trace, reading });
   const badge = (
-    <Badge colorPalette={VERDICT_PALETTE[verdict.tone]} data-testid="test-verdict">
+    <Badge
+      colorPalette={VERDICT_PALETTE[verdict.tone]}
+      variant={was === undefined ? "subtle" : "outline"}
+      data-testid="test-verdict"
+    >
       {verdict.text}
     </Badge>
   );
+  if (was !== undefined) {
+    return (
+      <HStack gap={1.5}>
+        <Text textStyle="xs" color="fg.muted" textDecoration="line-through" data-testid="test-was">
+          {was}
+        </Text>
+        {badge}
+      </HStack>
+    );
+  }
   if (trace.status !== "skipped") return badge;
   return (
     <Tooltip content={skipWordsOf(trace.details)} showArrow>
@@ -569,12 +573,15 @@ function notRunWordsOf(rows: readonly (RowRun | undefined)[]): string {
 function TestToolbar({
   reads,
   summary,
+  agreement,
   isRunning,
   isBlocked,
   onRun,
 }: {
   reads: TestReadsView;
   summary: string | undefined;
+  /** How many verdicts agree with the saved version; "" when none was compared. */
+  agreement: string;
   isRunning: boolean;
   isBlocked: boolean;
   onRun: () => void;
@@ -608,6 +615,11 @@ function TestToolbar({
             </Text>
           )}
         </HStack>
+      )}
+      {agreement !== "" && (
+        <Text textStyle="xs" fontWeight="semibold" data-testid="test-agreement">
+          {agreement}
+        </Text>
       )}
       {reads.cutNote !== undefined && (
         <Text textStyle="xs" color="fg.muted" data-testid="test-range-cut">
@@ -653,9 +665,10 @@ function YourTraces({
         reads={reads}
         summary={
           judged.length > 0
-            ? `${summaryOf({ traces: judged, reading })}${notRunWordsOf(traces.map((one) => one.row))} · ${costText({ costUsd: totalCost, canViewCost })}`
+            ? `${verdictTallyLineOf({ traces: judged, reading })}${notRunWordsOf(traces.map((one) => one.row))} · ${costText({ costUsd: totalCost, canViewCost })}`
             : undefined
         }
+        agreement={versionAgreementLineOf(judged)}
         isRunning={run.status === "running" || isRunningRows}
         isBlocked={!!blockedReason}
         onRun={onRun}
@@ -820,7 +833,7 @@ type TestItPanelProps = Readonly<{
   statement?: string | undefined;
   /** What the judge runs on, which Langy reads when the member disagrees with a verdict. */
   judgedOn?: JudgedOn | undefined;
-  /** What the Backtest tab runs; the tab mounts its pane only once it is opened. */
+  /** What the Dataset tab runs; the tab mounts its pane only once it is opened. */
   backtest?: BacktestPaneProps;
 }>;
 
@@ -833,14 +846,14 @@ export function TestItPanel(props: TestItPanelProps) {
       <Tabs.Root defaultValue="traces" size="sm" variant="line" colorPalette="orange" lazyMount>
         <Tabs.List>
           <Tabs.Trigger value="traces">Your traces</Tabs.Trigger>
-          <Tabs.Trigger value="backtest" data-testid="backtest-tab">
-            Backtest
+          <Tabs.Trigger value="dataset" data-testid="dataset-tab">
+            Dataset
           </Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="traces" paddingTop={3}>
           <YourTraces {...props} />
         </Tabs.Content>
-        <Tabs.Content value="backtest" paddingTop={3}>
+        <Tabs.Content value="dataset" paddingTop={3}>
           {props.backtest && <BacktestPane {...props.backtest} />}
         </Tabs.Content>
       </Tabs.Root>

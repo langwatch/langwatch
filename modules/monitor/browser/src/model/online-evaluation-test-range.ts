@@ -1,5 +1,5 @@
 /**
- * What Test it and Backtest read: the range the member picked, how many examples of it, the line
+ * What Test it reads: the range the member picked, how many examples of it, the line
  * that says what a run will do, and how its examples are split over requests. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */

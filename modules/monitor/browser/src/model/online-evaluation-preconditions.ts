@@ -70,7 +70,7 @@ function isCheckable(condition: KeptCondition): condition is CheckedCondition {
 }
 
 /**
- * The conditions a preview, a test, a backtest and the estimate check, as the saved evaluation
+ * The conditions a preview, a test and the estimate check, as the saved evaluation
  * will: none at batch, which judges all it matched. One still being written is left out. What no
  * run can read, such as a stored `{}`, is sent as the condition no trace meets.
  */

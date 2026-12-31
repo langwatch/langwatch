@@ -844,110 +844,77 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the new verdict is not marked as disagreed and the note is gone
 
   @integration
-  Scenario: Backtest runs the unsaved judge on a dataset and counts how often it agrees
-    Given a dataset with columns named after the query's variables and a label column
-    When the member opens Backtest, picks the dataset and picks label as the expected answer
-    Then each variable already points at the column with its name
-    And Run backtest sends the unsaved draft, the dataset, each variable's column and label
-    And each row shows its expected answer beside the judge's verdict
-    And the pane says how many verdicts match label
+  Scenario: Test it runs on the member's own traces or on a dataset
+    Then Test it has two tabs, "Your traces" and "Dataset", and opens on Your traces
+    When the member runs the judge on Your traces, opens Dataset, picks one and comes back
+    Then the verdicts and the picked dataset are still there
 
   @integration
-  Scenario: A long dataset or column name in Backtest is cut with an ellipsis
+  Scenario: Test it on a dataset runs the unsaved judge and counts how often it agrees
+    Given a dataset with columns named after the query's variables and a label column
+    When the member opens Dataset, picks the dataset and picks label as the expected answer
+    Then each variable already points at the column with its name
+    And Test it sends the unsaved draft, the dataset, each variable's column and label
+    And each row shows its expected answer beside the judge's verdict
+    And the tab says how many verdicts match label
+
+  @integration
+  Scenario: A long dataset or column name is cut with an ellipsis
     Given a dataset whose name is longer than its picker
     When the member picks it
     Then the picker ends the name in "..."
     And so does a column's picker
 
   @integration
-  Scenario: Backtest says what it still needs before it can run
-    When the member opens Backtest
-    Then Run backtest is off and the pane asks for a dataset
+  Scenario: The Dataset tab says what it still needs before it can run
+    When the member opens Dataset
+    Then Test it is off there and the tab asks for a dataset
     When the member picks a dataset whose columns do not match the variables
-    Then the pane names the variables that still need a column
-
-  @integration
-  Scenario: Switching the backtest's source keeps the other source's run and picks
-    Given a finished backtest on past traces and a dataset with its columns picked
-    When the member switches to the other source and back
-    Then the run, the dataset and its columns are still there
+    Then the tab names the variables that still need a column
 
   @integration
   Scenario: A variable's column can be cleared
     Given a dataset with columns named after the query's variables
     When the member picks no column for one variable
-    Then it stays without one and the pane asks for it
+    Then it stays without one and the tab asks for it
 
   @unit
-  Scenario: A backtest's verdicts are counted, and its scores read as their spread
-    Given a backtest that scored three rows from 0.2 to 0.9, skipped four and failed on one
-    Then its tally reads "scores 0.2 to 0.9, skipped 4, error 1"
+  Scenario: A run's verdicts are counted, and its scores read as their spread
+    Given a run that scored three traces from 0.2 to 0.9, skipped four and had an error on one
+    Then its summary reads "scores 0.2 to 0.9, skipped 4, error 1"
     And passes and fails are counted, the most frequent first
 
   @unit
-  Scenario: A backtest's verdict named true or false reads as its answer
+  Scenario: A dataset row's verdict named true or false reads as its answer
     Given a category verdict labelled "true" with no pass or fail
     Then its row reads "true", while a pass or fail verdict reads pass or fail
 
   @unit
-  Scenario: A backtest's fail is red and its pass green, whether or not it agrees
-    Given verdicts compared with an expected answer or with the current version
+  Scenario: A dataset row's fail is red and its pass green, whether or not it agrees
+    Given verdicts compared with an expected answer
     Then a fail is red and a pass is green, and one that disagrees is outlined
     And an answer that is neither is green when it agrees and red when it does not
 
   @integration
-  Scenario: Backtest says why a run failed and offers Retry
-    Given the backtest is refused because the dataset was not found
-    When the member runs the backtest
-    Then the pane says the dataset was not found and offers Retry
+  Scenario: A run on a dataset says why it failed and offers Retry
+    Given the run is refused because the dataset was not found
+    When the member runs it
+    Then the tab says the dataset was not found and offers Retry
 
   @integration
-  Scenario: Backtest runs the unsaved judge on past traces by default and tallies the verdicts
-    Given a new online evaluation
-    When the member opens Backtest, picks the last 30 days and runs it
-    Then Past traces is the source and the unsaved draft is sent with 30 days and no evaluation
-    And each matched trace is listed with the judge's verdict
-    And the pane says how the verdicts fell
-
-  @integration
-  Scenario: Backtest on past traces takes a range and a count, as Your traces does
-    Given Backtest runs on 20 traces of the last 7 days by default
-    When the member picks another range or 5, 10 or 50 traces
-    Then that many of the range's latest matches are judged
-    And the pane says what the run is expected to cost, and after it when more traces matched
-
-  @integration
-  Scenario: Backtest on past traces shows each verdict as it comes and counts what did not run
-    When a backtest's requests answer one after another and one fails
-    Then every listed trace shows before it is judged, with a spinner in place of its verdict
-    And each verdict shows as its request answers, with how many are judged so far
-    And at the end the pane says how many traces did not run, and so does each of their rows
-
-  @integration
-  Scenario: Backtest on a saved evaluation counts how many verdicts agree with the current version
+  Scenario: A test of a saved evaluation counts how many verdicts agree with the current version
     Given the member edits a saved online evaluation
-    When the member runs Backtest on past traces
+    When the member runs Test it on Your traces
     Then the saved evaluation is sent so each verdict is compared with its stored one
-    And the pane says how many of the compared verdicts agree with the current version
+    And the panel says how many of the compared verdicts agree with the current version
     And a trace whose verdict changed shows the stored verdict struck through, as "was fail"
+    And a new evaluation names none and compares nothing
 
   @integration
-  Scenario: Backtest on past traces says when no trace matched in the window
-    Given the query matched no trace in the picked window
-    When the member runs Backtest on past traces
-    Then the pane says no trace in the range matches the query
-
-  @integration
-  Scenario: Backtest on past traces says why it was refused
-    Given the backtest is refused because the query cannot be run
-    When the member runs Backtest on past traces
-    Then the pane says to fix the query and offers Retry
-
-  @integration
-  Scenario: Backtest says when the project has no datasets
+  Scenario: The Dataset tab says when the project has no datasets
     Given the project has no datasets
-    When the member opens Backtest
-    Then the pane says to create one on the Datasets page
+    When the member opens Dataset
+    Then the tab says to create one on the Datasets page
 
   @integration
   Scenario: Test it off for the project says so
