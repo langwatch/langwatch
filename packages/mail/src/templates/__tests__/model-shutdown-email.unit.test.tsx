@@ -92,11 +92,42 @@ describe("given a model that shuts down", () => {
     });
   });
 
+  describe("when the models shut down on two days", () => {
+    /** @scenario "The model shutdown email gives each day its models when they shut down on several" */
+    it("lists the days with their models, and says from which day", async () => {
+      const { subject, text } = await mailOf("several models on two days");
+
+      expect(subject).toBe("Three models you use shut down from 14 January 2027");
+      const [, , { name: later } = { name: "" }] = propsOf("several models on two days").models;
+      expect(text).toContain(
+        `Calls to these models fail from these days on: 14 January 2027: ${LARGE} and ${MINI} 22 January 2027: ${later} These parts of ACME still use them:`,
+      );
+      expect(text).toContain("pick another model in each one before its model shuts down. You");
+      expect(text).toContain(`Refund tone`);
+    });
+
+    /** @scenario "The model shutdown email gives each day its models when they shut down on several" */
+    it("names the provider when all the models are its own", () => {
+      const models = ["14 January 2027", "20 January 2027"].map((day) => ({
+        name: day,
+        provider: "OpenAI",
+        day,
+      }));
+
+      expect(modelShutdownEmailSubject({ models, isReminder: false })).toBe(
+        "OpenAI shuts down two models you use from 14 January 2027",
+      );
+    });
+  });
+
   describe("when models of different providers shut down that day", () => {
     const subjectOf = (providers: string[]) =>
       modelShutdownEmailSubject({
-        models: providers.map((provider, index) => ({ name: `Model ${index}`, provider })),
-        day: "14 January 2027",
+        models: providers.map((provider, index) => ({
+          name: `Model ${index}`,
+          provider,
+          day: "14 January 2027",
+        })),
         isReminder: false,
       });
 

@@ -547,7 +547,7 @@ describe("the platform ops functions", () => {
         defaultModels: 1,
         onlineEvaluations: 5,
         publishedWorkflows: 6,
-        prompts: 7,
+        llmConfigs: 7,
         evaluators: 8,
       };
       expect(first.output).toMatchObject({
@@ -560,7 +560,7 @@ describe("the platform ops functions", () => {
               plan: "GROWTH_SEAT_EUR_MONTHLY",
               paid: true,
               isFlagOn: true,
-              emailsSent: ["first"],
+              sentStages: ["first"],
               ...counts,
             },
           ],

@@ -162,13 +162,8 @@ export type EvaluatorModelUse = Readonly<{
   otherLabels: readonly string[];
 }>;
 
-/** A saved evaluator that names no model of its own, so it runs on a default of the project. */
-export type EvaluatorOnDefaultModel = Readonly<{
-  evaluatorId: string;
-  name: string;
-  usesChatModel: boolean;
-  usesEmbeddingsModel: boolean;
-}>;
+/** A saved evaluator with a version that names no model, so it runs on the project's default. */
+export type EvaluatorOnDefaultModel = Omit<EvaluatorModelUse, "model" | "projectId">;
 
 export type EvaluatorPromptConditionsQuery = Readonly<{
   afterEvaluatorId?: string;
@@ -221,7 +216,10 @@ export interface EvaluatorApi {
    * store's id order: every one, or the first `limit` after `afterEvaluatorId`.
    */
   findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
-  /** The project's unarchived evaluators that run on one of its default models. */
+  /**
+   * The project's unarchived evaluators whose latest or labelled version judges with the project's
+   * default model.
+   */
   findOnDefaultModel(input: { projectId: string }): Promise<EvaluatorOnDefaultModel[]>;
   /** Every evaluator in the project. */
   getAll(input: { projectId: string }): Promise<Evaluator[]>;

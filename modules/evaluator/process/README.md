@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:196`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:191`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -80,7 +80,7 @@ findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPr
 
 #### `findOnDefaultModel`
 
-The project's unarchived evaluators that run on one of its default models.
+The project's unarchived evaluators whose latest or labelled version judges with the project's default model.
 
 ```typescript
 findOnDefaultModel(input: { projectId: string }): Promise<EvaluatorOnDefaultModel[]>;
@@ -941,7 +941,7 @@ Declared at `src/eventing/evaluator-workflow-archive-cascade.pipeline.ts:35`.
 
 | Kind   | Leaf            | Environment variable | Declared at                             |
 | ------ | --------------- | -------------------- | --------------------------------------- |
-| secret | `openAi`        | `OPENAI_API_KEY`     | `src/app/evaluator.app.ts:211`          |
+| secret | `openAi`        | `OPENAI_API_KEY`     | `src/app/evaluator.app.ts:213`          |
 | config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/evaluator.config.ts:7` |
 | config | `isSaas`        | `IS_SAAS`            | `../contract/src/evaluator.config.ts:7` |
 

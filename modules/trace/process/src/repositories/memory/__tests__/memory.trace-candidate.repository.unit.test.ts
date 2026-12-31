@@ -120,11 +120,12 @@ describe("MemoryTraceCandidateRepository", () => {
   });
 
   it("answers each prompt the range ran once, and none of a trace outside it", async () => {
-    const naming = (...ids: string[]) => ({ "langwatch.prompt_ids": JSON.stringify(ids) });
+    const naming = (id: string) => ({ "langwatch.prompt.id": id });
     const { candidates } = candidatesOver([
-      { traceId: "a", at: 1, attributes: naming("greeting", "refund:3") },
-      { traceId: "b", at: 2, attributes: naming("greeting") },
-      { traceId: "broken", at: 3, attributes: { "langwatch.prompt_ids": "[" } },
+      { traceId: "a", at: 1, attributes: naming("greeting") },
+      { traceId: "b", at: 2, attributes: naming("refund:3") },
+      { traceId: "c", at: 3, attributes: naming("greeting") },
+      { traceId: "none", at: 4 },
       { traceId: "later", at: 10_000, attributes: naming("later") },
     ]);
 

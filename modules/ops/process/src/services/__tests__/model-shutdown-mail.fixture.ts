@@ -38,11 +38,15 @@ import {
 
 export const SHUTDOWN_DAY = "2027-01-14";
 
-/** An OpenAI model the catalogue announces for that day; its name is not spelled out here. */
-export const STOPPING_MODEL =
-  modelsShutDownWithin({ days: 14, today: "2026-12-31" }).find(
-    ({ date, modelId }) => date === SHUTDOWN_DAY && /^openai\/[^:]+$/.test(modelId),
-  )?.modelId ?? "none";
+/** The models the catalogue announces for a day; their names are not spelled out here. */
+export const modelsStoppingOn = (day: string): string[] =>
+  modelsShutDownWithin({ days: 0, today: day })
+    .filter(({ date, modelId }) => date === day && !modelId.includes(":"))
+    .map(({ modelId }) => modelId);
+
+/** An OpenAI model of that day, and another one of the same day. */
+export const [STOPPING_MODEL = "none", OTHER_STOPPING_MODEL = "none"] =
+  modelsStoppingOn(SHUTDOWN_DAY);
 
 export function projectOf(overrides: Partial<ProjectIdentity> = {}): ProjectIdentity {
   return {

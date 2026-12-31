@@ -83,6 +83,7 @@ export class StaffAccessModelShutdownMailService {
     isReleased,
     sentStages,
     workflows,
+    prompts,
     ...mail
   }: OrganizationModelShutdownMail): Promise<OrganizationRow> {
     const { organizationId } = mail;
@@ -92,8 +93,9 @@ export class StaffAccessModelShutdownMailService {
       plan: plan.type,
       paid: !plan.free,
       isFlagOn: isReleased,
-      emailsSent: [...sentStages],
+      sentStages: [...sentStages],
       publishedWorkflows: workflows,
+      llmConfigs: prompts,
     };
   }
 }

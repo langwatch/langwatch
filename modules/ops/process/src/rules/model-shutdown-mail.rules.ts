@@ -20,28 +20,22 @@ export const MODEL_SHUTDOWN_NOTIFICATION_TYPE = "MODEL_SHUTDOWN";
 
 export type ModelShutdownMailStage = "first" | "reminder";
 
-/** The models that shut down on one day, and which of the two emails that day is due today. */
-export type DueModelShutdown = Readonly<{
+/** One model's shutdown, and which of its two emails is due. */
+export type ModelShutdownNotice = Readonly<{
+  model: string;
   date: string;
   stage: ModelShutdownMailStage;
-  modelIds: readonly string[];
 }>;
 
 /** Every announced shutdown an email is due for on this day, the nearest first. */
-export function findDueModelShutdowns({ today }: { today: string }): DueModelShutdown[] {
-  const byDate = new Map<string, string[]>();
-  for (const { modelId, date, isShutDown } of modelsShutDownWithin({
-    days: FIRST_MAIL_DAYS,
-    today,
-  })) {
-    if (!isShutDown) byDate.set(date, [...(byDate.get(date) ?? []), modelId]);
-  }
-  return [...byDate]
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([date, modelIds]) => {
+export function findDueModelShutdowns({ today }: { today: string }): ModelShutdownNotice[] {
+  return modelsShutDownWithin({ days: FIRST_MAIL_DAYS, today })
+    .filter(({ isShutDown }) => !isShutDown)
+    .map(({ modelId, date }): ModelShutdownNotice => {
       const { days } = Temporal.PlainDate.from(today).until(date, { largestUnit: "day" });
-      return { date, modelIds, stage: days <= REMINDER_DAYS ? "reminder" : "first" };
-    });
+      return { model: modelId, date, stage: days <= REMINDER_DAYS ? "reminder" : "first" };
+    })
+    .toSorted((left, right) => left.date.localeCompare(right.date));
 }
 
 /** The models whose announced day is this one, whether it is ahead or behind. */
@@ -53,23 +47,38 @@ export function findModelsShutDownOn({ date }: { date: string }): string[] {
 
 const modelShutdownNotificationSchema = z.object({
   type: z.literal(MODEL_SHUTDOWN_NOTIFICATION_TYPE),
-  shutdownDate: z.string(),
-  stage: z.enum(["first", "reminder"]),
+  notices: z.array(
+    z.object({ model: z.string(), date: z.string(), stage: z.enum(["first", "reminder"]) }),
+  ),
 });
 export type ModelShutdownNotification = z.infer<typeof modelShutdownNotificationSchema>;
 
-/** The emails already recorded for this shutdown day. */
-export function findSentStages({
+/** What the emails already recorded for an organization told it, per model and day. */
+export function findSentNotices({
   notifications,
-  date,
 }: {
   notifications: readonly Pick<Notification, "metadata">[];
-  date: string;
-}): ModelShutdownMailStage[] {
-  return notifications.flatMap(({ metadata }) => {
-    const { data } = modelShutdownNotificationSchema.safeParse(metadata);
-    return data?.shutdownDate === date ? [data.stage] : [];
-  });
+}): ModelShutdownNotice[] {
+  return notifications.flatMap(
+    ({ metadata }) => modelShutdownNotificationSchema.safeParse(metadata).data?.notices ?? [],
+  );
+}
+
+/** The notices no email has given yet; a batch id counts as its model. */
+export function findPendingNotices({
+  due,
+  sent,
+}: {
+  due: readonly ModelShutdownNotice[];
+  sent: readonly ModelShutdownNotice[];
+}): ModelShutdownNotice[] {
+  return due.filter(
+    ({ model, date, stage }) =>
+      !sent.some(
+        (told) =>
+          told.model === shutdownModelOf(model) && told.date === date && told.stage === stage,
+      ),
+  );
 }
 
 /** Whether a day has passed since the last run, or none has run yet. */

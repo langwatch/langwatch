@@ -1,6 +1,10 @@
 /** Spec: modules/ops/specs/model-shutdown-mail.feature */
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import type {
+  Evaluator,
+  EvaluatorApi,
+  EvaluatorOnDefaultModel,
+} from "@langwatch/evaluator-contract";
 import type { ModelProviderExecution } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
@@ -79,10 +83,13 @@ const defaultPeers = ({
   lastRunAt,
   used,
   model = STOPPING_MODEL,
+  threeAt = {},
 }: {
   lastRunAt: number | null;
   used: readonly string[];
   model?: string;
+  /** Which versions of evaluator three run on the default, and the one its evaluation pins. */
+  threeAt?: Partial<EvaluatorOnDefaultModel> & { pinned?: string };
 }): Partial<ModelShutdownUsePeers> => ({
   modelProviders: modelProvidersWith({
     countDefaultsByModel: async ({ models }) =>
@@ -97,9 +104,10 @@ const defaultPeers = ({
     findOnDefaultModel: async () =>
       ["one", "two", "three", "four"].map((evaluatorId) => ({
         evaluatorId,
-        name: evaluatorId,
-        usesChatModel: true,
-        usesEmbeddingsModel: false,
+        isLatest: true,
+        labels: [],
+        otherLabels: [],
+        ...(evaluatorId === "three" ? threeAt : {}),
       })),
   } satisfies Partial<EvaluatorApi>),
   evaluations: createApiFixture<EvaluationApi>({
@@ -114,6 +122,7 @@ const defaultPeers = ({
         executionMode: "ON_MESSAGE",
         checkType: "langevals/llm_judge",
         evaluatorId: "three",
+        evaluatorLabel: threeAt.pinned ?? null,
       } as Awaited<ReturnType<MonitorApi["list"]>>[number],
     ],
   }),
@@ -277,11 +286,16 @@ describe("what an email before a model shutdown names", () => {
   });
 
   describe("given a prompt the whole organization can use", () => {
-    /** @scenario "A prompt shared with the organization counts where another project runs it" */
-    it("names it under its own project when another project ran it", async () => {
-      const html = await mailHtml({
+    const ownAddress = { customKeys: { OPENAI_BASE_URL: "https://llm.acme.test" } };
+    const sharedPromptHtml = (rows: Record<string, Partial<ModelProviderExecution>>) =>
+      mailHtml({
         projects: [projectOf(), projectOf({ id: "project_other", name: "Other", slug: "other" })],
         peers: {
+          modelProviders: modelProvidersWith({
+            getExecutionProviders: async ({ projectId }) => ({
+              openai: providerRow(rows[projectId]),
+            }),
+          }),
           prompts: createApiFixture<PromptApi>({
             findOnModels: async () => [
               promptOn("prompt_shared", "house-style", { isOrganizationWide: true }),
@@ -294,10 +308,19 @@ describe("what an email before a model shutdown names", () => {
         },
       });
 
+    /** @scenario "A prompt shared with the organization counts where another project runs it" */
+    it("names it under its own project when another project ran it", async () => {
+      const html = await sharedPromptHtml({ project_support: ownAddress });
+
       expect(html).toContain(
         'href="https://app.acme.test/support-agent/prompts?promptId=prompt_shared"',
       );
       expect(html).not.toContain(">Other<");
+    });
+
+    /** @scenario "A prompt shared with the organization counts where another project runs it" */
+    it("leaves it out when the project that ran it calls an address of its own", async () => {
+      expect(await sharedPromptHtml({ project_other: ownAddress })).toBe("");
     });
   });
 
@@ -331,6 +354,21 @@ describe("what an email before a model shutdown names", () => {
 
       expect(html).toContain("(topic clustering and 3 evaluators without their own model use it)");
       expect(html).toContain("https://app.acme.test/settings/model-providers");
+    });
+
+    /** @scenario "An evaluator runs on the default model at the version its evaluation pins" */
+    it.each([
+      { version: "on the default", isLatest: false, labels: ["production"], runs: 3 },
+      { version: "on its own model", isLatest: true, otherLabels: ["production"], runs: 2 },
+    ])("counts $runs evaluators when the pinned version is $version", async (row) => {
+      const { isLatest, labels = [], otherLabels = [], runs } = row;
+      const threeAt = { isLatest, labels, otherLabels, pinned: "production" };
+
+      const html = await mailHtml({
+        peers: defaultPeers({ lastRunAt: null, used: ["one", "two"], threeAt }),
+      });
+
+      expect(html).toContain(`(${runs} evaluators without their own model use it)`);
     });
 
     /** @scenario "A default model that nothing runs on is not named" */

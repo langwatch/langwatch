@@ -2,7 +2,8 @@ Feature: Email before a model an organization uses shuts down
   A provider announces the day a model shuts down, and every call to it fails from then on. The
   catalogue knows the day (modules/model-provider/contract/src/catalog/model-shutdowns.ts), so
   LangWatch emails the organization's admins 14 days and 3 days before it, naming each project and
-  what in it uses the model. The email recommends no model and changes nothing.
+  what in it uses the model. A run sends an admin at most one email per organization, whatever the
+  number of models and days. The email recommends no model and changes nothing.
 
   What uses a model: an enabled online evaluation, a published workflow, a default model that topic
   clustering or an evaluator without a model of its own runs on, and an evaluator or a prompt used
@@ -34,6 +35,32 @@ Feature: Email before a model an organization uses shuts down
     Given ACME got no email about the model
     When the daily run passes on 12 January 2027
     Then each admin of ACME gets one email that is not called a reminder
+
+  @unit
+  Scenario: One email names every model that shuts down within 14 days
+    Given ACME uses models that shut down on 14, 20 and 22 January 2027 and got no email yet
+    When the daily run passes on 8 January 2027, and again on 9 January
+    Then each admin of ACME gets one email that gives each model its day, the earliest first
+
+  @unit
+  Scenario: The reminder names only the models of its day
+    Given ACME got one email about models that shut down on 14 and 22 January 2027
+    When the daily run passes on 11 January 2027
+    Then each admin of ACME gets a reminder about the model of 14 January and no other
+
+  @unit
+  Scenario: A reminder and a first email due on the same day are one email
+    Given ACME got the first email about the model of 14 January
+    And ACME started to use a model that shuts down on 22 January 2027
+    When the daily run passes on 11 January 2027
+    Then each admin of ACME gets one email that names both and is not called a reminder
+
+  @unit
+  Scenario: A model used later is told on its own
+    Given ACME got the first email about the model of 14 January
+    And ACME started to use another model that shuts down on the same day
+    When the daily run passes on 5 January 2027, and again on 6 January
+    Then each admin of ACME gets one more email, which names the other model only
 
   @unit
   Scenario: The same email is never sent twice
@@ -85,7 +112,8 @@ Feature: Email before a model an organization uses shuts down
   Scenario: Who the email would go to is read without sending it
     When staff access asks who the email about 14 January 2027 would go to
     Then each organization answers how many admins would get it and how much it would name
-    And it answers whether the release flag is on and which of the emails already went out
+    And it answers whether the release flag is on and which of the emails already went out, also
+      when the day is weeks ago
     And no email is sent and nothing is recorded
 
   @unit
@@ -100,6 +128,13 @@ Feature: Email before a model an organization uses shuts down
     When the daily run passes on 31 December 2026
     Then the email lists what uses the model in the first 20
     And it names the other three, each with a link to the project
+    And it says to publish a workflow again when any of the 23 has one
+
+  @unit
+  Scenario: Something saved without a name is still listed
+    Given an online evaluation of ACME on the model has no name
+    When the daily run passes on 31 December 2026
+    Then the email lists it as "Unnamed", with a link that opens it
 
   @unit
   Scenario: Only evaluators and prompts used in the last 30 days are named
@@ -113,6 +148,7 @@ Feature: Email before a model an organization uses shuts down
     Given a prompt on the model that the whole organization can use, run last week by another project
     When the daily run passes on 31 December 2026
     Then the email names the prompt under its own project
+    But not when the project that ran it calls the model through an address of its own
 
   @unit
   Scenario: A published workflow is named and has to be published again
@@ -126,6 +162,14 @@ Feature: Email before a model an organization uses shuts down
     And topic clustering and 3 evaluators without a model of their own run on it
     When the daily run passes on 31 December 2026
     Then the email names the default model with topic clustering and the 3 evaluators
+
+  @unit
+  Scenario: An evaluator runs on the default model at the version its evaluation pins
+    Given an online evaluation that pins an evaluator to its production version
+    When only that version names no model of its own
+    Then the evaluator counts for the default model
+    When only the latest version names no model of its own
+    Then the evaluator does not count
 
   @unit
   Scenario: A default model that nothing runs on is not named
@@ -162,8 +206,8 @@ Feature: Email before a model an organization uses shuts down
   @unit
   Scenario: The saved evaluators without a model of their own are read per project
     Given a judge that names no model, a judge on a model of its own and a text rule
-    When what runs on the project's default models is read
-    Then only the first is answered
+    When what runs on the project's default model is read
+    Then only the first is answered, with the labels whose version names no model
 
   @integration
   Scenario: The prompts on a model are named across every project from what still runs

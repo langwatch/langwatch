@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OpsApi`)
 
-Peers call these through the token, declared at `../contract/src/ops.api.ts:463`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/ops.api.ts:495`; nothing else in this package is public.
 
 #### `startAdminImpersonation`
 
@@ -948,6 +948,20 @@ The paid checks over a project key; refused on LangWatch Cloud.
 
 ```typescript
 runProjectCheckup(input: { projectId: string } & ExplicitCheckInput): Promise<CheckupResult>;
+```
+
+#### `findModelShutdownOrganizations`
+
+```typescript
+findModelShutdownOrganizations(input: { shutdownDate: string; }): Promise<ModelShutdownOrganizations>;
+```
+
+#### `findModelShutdownMailRecipients`
+
+Who the daily email about a shutdown day would go to; sends and records nothing.
+
+```typescript
+findModelShutdownMailRecipients(input: { shutdownDate: string; organizationIds: readonly string[]; }): Promise<ModelShutdownMailRecipients>;
 ```
 
 #### `getUpgradeStatus`
@@ -2808,12 +2822,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                 | Environment variable                    | Declared at                        |
 | ------ | ------------------------------------ | --------------------------------------- | ---------------------------------- |
-| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:896`           |
-| secret | `slackBugReportsBotToken`            | ≈ `opsSecrets.slackBugReportsBotToken`  | `src/app/ops.app.ts:897`           |
-| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:899`           |
-| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:900`           |
-| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:901`           |
-| secret | `gatewayInternal`                    | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/ops.app.ts:903`           |
+| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:898`           |
+| secret | `slackBugReportsBotToken`            | ≈ `opsSecrets.slackBugReportsBotToken`  | `src/app/ops.app.ts:899`           |
+| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:901`           |
+| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:902`           |
+| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:903`           |
+| secret | `gatewayInternal`                    | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/ops.app.ts:905`           |
 | config | `apiKey`                             | `LANGWATCH_OPS_API_KEY`                 | `../contract/src/ops.config.ts:32` |
 | config | `clickhouseOpsUrl`                   | `CLICKHOUSE_OPS_URL`                    | `../contract/src/ops.config.ts:34` |
 | config | `clickhouseOpsPasswordFile`          | `CLICKHOUSE_OPS_PASSWORD_FILE`          | `../contract/src/ops.config.ts:36` |

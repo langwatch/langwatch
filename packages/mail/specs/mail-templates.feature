@@ -292,6 +292,14 @@ Feature: The transactional messages LangWatch sends
     And every project over the limit of the email is a link with its name
 
   @unit
+  Scenario: The model shutdown email gives each day its models when they shut down on several
+    Given two models shut down on 14 January 2027 and a third on 22 January
+    When the email is rendered
+    Then its subject counts the models and says from which day
+    And it lists each day with its models before what uses them
+    And it says to pick another model before each one's own shuts down
+
+  @unit
   Scenario: The model shutdown email names no provider when the models are of several
     Given three models of two providers shut down on the same day
     When the email is rendered

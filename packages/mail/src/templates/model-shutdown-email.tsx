@@ -37,11 +37,20 @@ type ShutdownProject = z.infer<typeof shutdownProject>;
 
 export const modelShutdownEmailProps = z.object({
   organizationName: z.string().min(1),
-  /** The day in words, such as "14 January 2027". */
-  day: z.string().min(1),
-  /** The models that shut down that day, each with the provider that runs it. */
-  models: z.array(z.object({ name: z.string().min(1), provider: z.string().min(1) })).min(1),
+  /** The models that shut down, the nearest first, each with the provider that runs it. */
+  models: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        provider: z.string().min(1),
+        /** In words, such as "14 January 2027". */
+        day: z.string().min(1),
+      }),
+    )
+    .min(1),
   isReminder: z.boolean(),
+  /** Whether any project uses a model in a published workflow, one of `moreProjects` included. */
+  hasWorkflow: z.boolean(),
   projects: z.array(shutdownProject).min(1),
   /** Projects the email only names. */
   moreProjects: z.array(z.object({ name: z.string().min(1), url: z.url() })),
@@ -60,20 +69,36 @@ const inWords = (names: readonly string[]): string =>
 const NUMBER_WORDS = "zero one two three four five six seven eight nine ten".split(" ");
 const countInWords = (count: number): string => NUMBER_WORDS[count] ?? String(count);
 
-/** Names the provider when all the models are its own; otherwise the models are only counted. */
-const headingOf = ({ models, day }: Pick<ModelShutdownEmailProps, "models" | "day">): string => {
+type StoppingModel = ModelShutdownEmailProps["models"][number];
+
+/** The names of the models that shut down on each day, in the order the days are given. */
+const namesByDay = (models: readonly StoppingModel[]): (readonly [string, readonly string[]])[] =>
+  [...new Set(models.map(({ day }) => day))].map((day) => [
+    day,
+    models.filter((model) => model.day === day).map(({ name }) => name),
+  ]);
+
+/**
+ * Names the provider when all the models are its own; otherwise the models are only counted. With
+ * several days it says from which one.
+ */
+const headingOf = (models: readonly StoppingModel[]): string => {
   const [provider, ...others] = new Set(models.map((model) => model.provider));
+  const [first, ...laterDays] = new Set(models.map(({ day }) => day));
+  const when = `${laterDays.length > 0 ? "from" : "on"} ${first}`;
   const count = countInWords(models.length);
   if (others.length > 0) {
-    return `${count.charAt(0).toUpperCase()}${count.slice(1)} models you use shut down on ${day}`;
+    return `${count.charAt(0).toUpperCase()}${count.slice(1)} models you use shut down ${when}`;
   }
   const what = models.length === 1 ? models[0]?.name : `${count} models you use`;
-  return `${provider} shuts down ${what} on ${day}`;
+  return `${provider} shuts down ${what} ${when}`;
 };
 
-export const modelShutdownEmailSubject = (
-  props: Pick<ModelShutdownEmailProps, "models" | "day" | "isReminder">,
-): string => `${props.isReminder ? "Reminder: " : ""}${headingOf(props)}`;
+export const modelShutdownEmailSubject = ({
+  models,
+  isReminder,
+}: Pick<ModelShutdownEmailProps, "models" | "isReminder">): string =>
+  `${isReminder ? "Reminder: " : ""}${headingOf(models)}`;
 
 /** "topic clustering and 3 evaluators without their own model use it". */
 const usersOf = ({ hasTopicClustering, evaluators }: DefaultUse): string => {
@@ -157,25 +182,55 @@ const ProjectUses = ({
   </>
 );
 
+/** What stops and when, over the list of what uses it. */
+const Intro = ({
+  organizationName,
+  models,
+}: {
+  organizationName: string;
+  models: StoppingModel[];
+}) => {
+  const days = namesByDay(models);
+  const isOne = models.length === 1;
+  const stillUse = `These parts of ${organizationName} still use ${isOne ? "it" : "them"}:`;
+  if (days.length === 1) {
+    return (
+      <Paragraph>
+        {`From that day, calls to ${isOne ? models[0]?.name : "them"} fail. ${stillUse}`}
+      </Paragraph>
+    );
+  }
+  return (
+    <>
+      <Paragraph style={{ margin: "0 0 2px" }}>
+        Calls to these models fail from these days on:
+      </Paragraph>
+      {days.map(([day, names]) => (
+        <ProjectLine key={day}>{`${day}: ${inWords(names)}`}</ProjectLine>
+      ))}
+      <Paragraph style={{ margin: "18px 0 16px" }}>{stillUse}</Paragraph>
+    </>
+  );
+};
+
 export const ModelShutdownEmail = ({
   organizationName,
-  day,
   models,
+  hasWorkflow,
   projects,
   moreProjects,
   modelProvidersUrl,
   appUrl,
 }: ModelShutdownEmailProps) => {
   const hasSeveralModels = models.length > 1;
-  const hasWorkflow = projects.some(({ workflows }) => workflows.shown.length > 0);
+  const [day = "", ...laterDays] = namesByDay(models).map(([each]) => each);
+  const deadline = laterDays.length > 0 ? "its model shuts down" : day.replace(/ \d{4}$/, "");
   return (
     <EmailLayout
       preview={`What in ${organizationName} still uses ${hasSeveralModels ? "them" : "it"}`}
-      heading={headingOf({ models, day })}
+      heading={headingOf(models)}
     >
-      <Paragraph>
-        {`From that day, calls to ${hasSeveralModels ? "them" : models[0]?.name} fail. These parts of ${organizationName} still use ${hasSeveralModels ? "them" : "it"}:`}
-      </Paragraph>
+      <Intro organizationName={organizationName} models={models} />
       {projects.map((project) => (
         <ProjectUses
           key={project.name}
@@ -196,7 +251,7 @@ export const ModelShutdownEmail = ({
         </Paragraph>
       )}
       <Paragraph style={{ margin: "22px 0 16px" }}>
-        {`To keep them running, pick another model in each one before ${day.replace(/ \d{4}$/, "")}.`}
+        {`To keep them running, pick another model in each one before ${deadline}.`}
         {modelProvidersUrl && (
           <>
             {" You change the default model in Settings, under "}
@@ -215,6 +270,10 @@ export const ModelShutdownEmail = ({
 
 const APP = "https://app.langwatch.ai";
 const MINI = "GPT-4.1 Mini";
+
+const DAY = "14 January 2027";
+const LARGE = "GPT-4.1";
+const OPUS = "Claude Opus 4.5";
 
 const NONE: NamedUseList = { shown: [] };
 
@@ -271,9 +330,9 @@ const claimsTriage: ShutdownProject = {
 
 const firstMail: ModelShutdownEmailProps = {
   organizationName: "ACME",
-  day: "14 January 2027",
-  models: [{ name: MINI, provider: "OpenAI" }],
+  models: [{ name: MINI, provider: "OpenAI", day: DAY }],
   isReminder: false,
+  hasWorkflow: true,
   projects: [supportAgent, claimsTriage],
   moreProjects: [],
   modelProvidersUrl: `${APP}/settings/model-providers`,
@@ -283,7 +342,7 @@ const firstMail: ModelShutdownEmailProps = {
 export const modelShutdownEmailTemplate = defineTemplate({
   id: "model-shutdown",
   title: "Model shuts down",
-  sentWhen: "A model the organization still uses shuts down in 14 days, and again in 3 days.",
+  sentWhen: "Models the organization still uses shut down within 14 days, and again in 3 days.",
   schema: modelShutdownEmailProps,
   subject: modelShutdownEmailSubject,
   Component: ModelShutdownEmail,
@@ -292,25 +351,26 @@ export const modelShutdownEmailTemplate = defineTemplate({
     "the reminder": {
       ...firstMail,
       isReminder: true,
+      hasWorkflow: false,
       projects: [claimsTriage],
       modelProvidersUrl: undefined,
     },
     "several models on one day": {
       ...firstMail,
       models: [
-        { name: "GPT-4.1", provider: "OpenAI" },
-        { name: MINI, provider: "OpenAI" },
+        { name: LARGE, provider: "OpenAI", day: DAY },
+        { name: MINI, provider: "OpenAI", day: DAY },
       ],
       projects: [
         supportAgent,
         {
           ...claimsTriage,
-          defaults: [{ model: "GPT-4.1", hasTopicClustering: false, evaluators: 1 }],
+          defaults: [{ model: LARGE, hasTopicClustering: false, evaluators: 1 }],
           prompts: {
             more: { count: 4, url: `${APP}/claims-triage/prompts` },
             shown: Array.from({ length: 5 }, (_, index) => ({
               name: `claims-step-${index + 1}`,
-              model: "GPT-4.1",
+              model: LARGE,
               url: `${APP}/claims-triage/prompts?promptId=prompt_step${index + 1}`,
             })),
           },
@@ -319,6 +379,42 @@ export const modelShutdownEmailTemplate = defineTemplate({
       moreProjects: [
         { name: "Invoice reader", url: `${APP}/invoice-reader` },
         { name: "Returns desk", url: `${APP}/returns-desk` },
+      ],
+    },
+    "several models on two days": {
+      ...firstMail,
+      models: [
+        { name: LARGE, provider: "OpenAI", day: DAY },
+        { name: MINI, provider: "OpenAI", day: DAY },
+        { name: OPUS, provider: "Anthropic", day: "22 January 2027" },
+      ],
+      projects: [
+        {
+          ...supportAgent,
+          onlineEvaluations: {
+            shown: [
+              ...supportAgent.onlineEvaluations.shown,
+              {
+                name: "Refund tone",
+                model: OPUS,
+                url: `${APP}/support-agent/online-evaluations/monitor_6Tk2wwP9`,
+              },
+            ],
+          },
+        },
+        {
+          ...claimsTriage,
+          prompts: {
+            shown: [
+              ...claimsTriage.prompts.shown.map((prompt) => ({ ...prompt, model: LARGE })),
+              {
+                name: "claims-reply",
+                model: OPUS,
+                url: `${APP}/claims-triage/prompts?promptId=prompt_8Ws4ggN3`,
+              },
+            ],
+          },
+        },
       ],
     },
   },

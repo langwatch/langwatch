@@ -657,7 +657,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               plan: z.string(),
               paid: z.boolean(),
               isFlagOn: z.boolean(),
-              emailsSent: z.array(z.enum(["first", "reminder"])),
+              /** The emails about that day the organization already got. */
+              sentStages: z.array(z.enum(["first", "reminder"])),
               /** Active admins with an address. */
               admins: z.number().int(),
               /** Admins the email has something to name for: a personal project is its owner's. */
@@ -667,8 +668,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               defaultModels: z.number().int(),
               onlineEvaluations: z.number().int(),
               publishedWorkflows: z.number().int(),
-              /** Those used in the last 30 days. */
-              prompts: z.number().int(),
+              /** Prompts; like the evaluators below, those used in the last 30 days. */
+              llmConfigs: z.number().int(),
               evaluators: z.number().int(),
             })
             .strict(),

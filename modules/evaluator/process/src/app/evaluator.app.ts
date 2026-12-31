@@ -9,7 +9,6 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
-  AVAILABLE_EVALUATORS,
   codeEvaluatorConfigSchema,
   EvaluatorApi,
   evaluatorConfig,
@@ -86,6 +85,7 @@ import {
   type EvaluatorWorkflowArchiveCascadePipeline,
 } from "../eventing/evaluator-workflow-archive-cascade.pipeline.ts";
 import type { EvaluatorRepositories } from "../repositories/evaluator.repositories.ts";
+import { declaredSettings } from "../rules/evaluator-default-model.rules.ts";
 import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { checkWorkflowLink } from "../rules/evaluator-workflow-link.rules.ts";
@@ -93,6 +93,7 @@ import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-da
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCorrectionService } from "../services/evaluator-correction.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
+import { EvaluatorDefaultModelService } from "../services/evaluator-default-model.service.ts";
 import {
   EvaluatorEngineMoveService,
   type EngineMoveTenantOutcome,
@@ -182,6 +183,7 @@ type EvaluatorAppParts = Readonly<{
   examples: EvaluatorExampleService;
   /** Asks for the accepted price where a write starts PII detection. */
   piiStart: EvaluatorPiiStartService;
+  defaultModels: EvaluatorDefaultModelService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -324,6 +326,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         isOpenAiKeySet,
       }),
       examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
+      defaultModels: EvaluatorDefaultModelService.create({ repository: repositories.evaluators }),
       piiStart: EvaluatorPiiStartService.create({
         repository: repositories.evaluators,
         versions,
@@ -422,20 +425,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.evaluators.getAll(input);
   }
 
-  /** The project's evaluators that name no model of their own. */
-  async findOnDefaultModel(input: { projectId: string }): Promise<EvaluatorOnDefaultModel[]> {
-    const evaluators = await this.getAll(input);
-    return evaluators
-      .map(({ id, name, config }) => {
-        const saved: EvaluatorConfig = { ...Object(config) };
-        return {
-          evaluatorId: id,
-          name,
-          usesChatModel: usesDefaultModel(saved),
-          usesEmbeddingsModel: usesEmbeddingsModel(saved),
-        };
-      })
-      .filter(({ usesChatModel, usesEmbeddingsModel }) => usesChatModel || usesEmbeddingsModel);
+  findOnDefaultModel(input: { projectId: string }): Promise<EvaluatorOnDefaultModel[]> {
+    return this.#dependencies.defaultModels.findOnDefaultModel(input);
   }
 
   /** Every evaluator in the project, with its computed input fields. */
@@ -1164,17 +1155,6 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }): Promise<EngineMoveTenantOutcome> {
     return this.#dependencies.engineMoves.migrateOrganization(args);
   }
-}
-
-/** The settings the evaluator type declares, or none for a type the catalogue does not describe. */
-function declaredSettings(config: EvaluatorConfig): Record<string, { default: unknown }> {
-  const evaluatorType = typeof config.evaluatorType === "string" ? config.evaluatorType : void 0;
-  if (!evaluatorType) return {};
-
-  const definition = AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS];
-  if (!definition || !("settings" in definition)) return {};
-
-  return definition.settings as Record<string, { default: unknown }>;
 }
 
 /** Whether the evaluator being created names its own model for this setting. */

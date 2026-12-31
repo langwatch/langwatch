@@ -1,17 +1,24 @@
 /** Spec: modules/ops/specs/model-shutdown-mail.feature */
-import type { ModelProviderExecution } from "@langwatch/model-provider-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import {
+  type ModelProviderExecution,
+  modelShutdownWordsOf,
+} from "@langwatch/model-provider-contract";
+import type { MonitorApi, MonitorModelRun } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import {
   adminOf,
   mailWorld,
   modelProvidersWith,
+  modelsStoppingOn,
   monitorOn,
+  OTHER_STOPPING_MODEL,
   projectOf,
   providerRow,
+  SHUTDOWN_DAY,
   STOPPING_MODEL,
   usesOver,
 } from "./model-shutdown-mail.fixture.ts";
@@ -96,6 +103,108 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
       await runOn("2027-01-14");
 
       expect(sent).toEqual([]);
+    });
+  });
+
+  describe("when models that shut down on several days are in use", () => {
+    const AUDIO_DAY = "2027-01-20";
+    const CLAUDE_DAY = "2027-01-22";
+    const [audioModel = "none"] = modelsStoppingOn(AUDIO_DAY);
+    const [claudeModel = "none"] = modelsStoppingOn(CLAUDE_DAY);
+    const nameOf = (modelId: string) => modelShutdownWordsOf({ modelId, date: SHUTDOWN_DAY }).model;
+    const onModel = (model: string, name: string) =>
+      monitorOn({ monitorId: `monitor_${name}`, name, ownModels: [model] });
+
+    /** ACME with online evaluations a test can add to between two runs. */
+    const worldWith = (...runs: MonitorModelRun[]) => ({
+      runs,
+      ...mailWorld({
+        uses: usesOver({
+          peers: {
+            monitors: createApiFixture<MonitorApi>({ findEnabledOnModels: async () => runs }),
+            modelProviders: modelProvidersWith({
+              getExecutionProviders: async () => ({
+                openai: providerRow(),
+                anthropic: providerRow({ id: "provider_anthropic", provider: "anthropic" }),
+              }),
+            }),
+          },
+        }),
+      }),
+    });
+
+    /** @scenario "One email names every model that shuts down within 14 days" */
+    it("sends one email that gives each model its day, the earliest first", async () => {
+      const { sent, recorded, runOn } = worldWith(
+        onModel(claudeModel, "Alpha"),
+        onModel(audioModel, "Beta"),
+        onModel(STOPPING_MODEL, "Gamma"),
+      );
+
+      await runOn("2027-01-08");
+      await runOn("2027-01-09");
+
+      expect(addressesOf(sent)).toEqual(["ada@acme.test", "grace@acme.test"]);
+      expect(sent[0]?.subject).toBe("Three models you use shut down from 14 January 2027");
+      const html = sent[0]?.html ?? "";
+      const inOrder = [
+        `14 January 2027: ${nameOf(STOPPING_MODEL)}`,
+        `20 January 2027: ${nameOf(audioModel)}`,
+        `22 January 2027: ${nameOf(claudeModel)}`,
+        ">Gamma<",
+        ">Beta<",
+        ">Alpha<",
+      ].map((text) => html.indexOf(text));
+      expect(inOrder).not.toContain(-1);
+      expect(inOrder).toEqual(inOrder.toSorted((a, b) => a - b));
+      expect(recorded).toHaveLength(1);
+    });
+
+    /** @scenario "The reminder names only the models of its day" */
+    it("reminds of the model that is 3 days away and of no other", async () => {
+      const { sent, runOn } = worldWith(
+        onModel(STOPPING_MODEL, "Gamma"),
+        onModel(claudeModel, "Alpha"),
+      );
+
+      await runOn("2027-01-08");
+      await runOn("2027-01-11");
+
+      expect(sent).toHaveLength(4);
+      expect(sent[2]?.subject).toMatch(/^Reminder: OpenAI shuts down .+ on 14 January 2027$/);
+      expect(sent[2]?.html).toContain("Gamma");
+      expect(sent[2]?.html).not.toContain("Alpha");
+    });
+
+    /** @scenario "A reminder and a first email due on the same day are one email" */
+    it("puts both in one email that is not called a reminder", async () => {
+      const { sent, runs, runOn } = worldWith(onModel(STOPPING_MODEL, "Gamma"));
+
+      await runOn("2026-12-31");
+      runs.push(onModel(claudeModel, "Alpha"));
+      await runOn("2027-01-11");
+
+      expect(sent).toHaveLength(4);
+      expect(sent[2]?.subject).toBe("Two models you use shut down from 14 January 2027");
+      expect(sent[2]?.html).toContain("Gamma");
+      expect(sent[2]?.html).toContain("Alpha");
+    });
+
+    /** @scenario "A model used later is told on its own" */
+    it("names only the later model, and names it once", async () => {
+      const { sent, runs, runOn, preview } = worldWith(onModel(STOPPING_MODEL, "Gamma"));
+
+      await runOn("2026-12-31");
+      runs.push(onModel(OTHER_STOPPING_MODEL, "Delta"));
+      await runOn("2027-01-05");
+      await runOn("2027-01-06");
+
+      expect(sent).toHaveLength(4);
+      expect(sent[2]?.subject).not.toContain("Reminder");
+      expect(sent[2]?.html).toContain("Delta");
+      expect(sent[2]?.html).not.toContain("Gamma");
+      const { organizations } = await preview({ shutdownDate: SHUTDOWN_DAY });
+      expect(organizations).toMatchObject([{ sentStages: ["first"], onlineEvaluations: 2 }]);
     });
   });
 
@@ -231,6 +340,31 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
       expect(recorded.map(({ organizationId }) => organizationId)).toEqual(["organization_acme"]);
       expect(findSkipped()).toMatchObject({ organizationId: "organization_broken" });
     });
+
+    /** @scenario "An organization that cannot be read does not stop the others" */
+    it("still emails them when the other one's projects cannot be listed", async () => {
+      const modelProviders = modelProvidersWith({
+        countDefaultsByModel: async () => [
+          { model: STOPPING_MODEL, organizationId: "organization_broken", configs: 1 },
+        ],
+      });
+      const projects = createApiFixture<ProjectApi>({
+        findLiveNonGovernanceIdsByOrganization: () => Promise.reject(new Error("unreadable")),
+        listNamesByIds: async () => [projectOf()],
+      });
+      const { sent, runOn, preview, findSkipped } = mailWorld({
+        uses: usesOver({ peers: { modelProviders, projects } }),
+      });
+
+      await runOn("2026-12-31");
+
+      expect(sent).toHaveLength(2);
+      expect(findSkipped()).toMatchObject({ organizationId: "organization_broken" });
+      await expect(preview({ shutdownDate: SHUTDOWN_DAY })).resolves.toMatchObject({
+        organizations: [{ organizationId: "organization_acme" }],
+        unread: ["organization_broken"],
+      });
+    });
   });
 
   describe("when it is asked who the email would go to", () => {
@@ -284,6 +418,16 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
     });
 
     /** @scenario "Who the email would go to is read without sending it" */
+    it("answers both emails about a day that passed weeks ago", async () => {
+      const { runOn, preview } = mailWorld();
+      for (const day of ["2026-12-31", "2027-01-11", "2027-02-20"]) await runOn(day);
+
+      const { organizations } = await preview({ shutdownDate: SHUTDOWN_DAY });
+
+      expect(organizations).toMatchObject([{ sentStages: ["first", "reminder"] }]);
+    });
+
+    /** @scenario "Who the email would go to is read without sending it" */
     it("names an organization that cannot be read", async () => {
       const modelProviders = modelProvidersWith({
         getExecutionProviders: () => Promise.reject(new Error("unreadable")),
@@ -318,17 +462,53 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
     });
   });
 
+  describe("when an online evaluation has no name", () => {
+    /** @scenario "Something saved without a name is still listed" */
+    it("lists it as unnamed, with its link", async () => {
+      const monitors = createApiFixture<MonitorApi>({
+        findEnabledOnModels: async () => [monitorOn({ name: "" })],
+      });
+      const { sent, runOn } = mailWorld({ uses: usesOver({ peers: { monitors } }) });
+
+      await runOn("2026-12-31");
+
+      expect(sent[0]?.html).toMatch(/drawer\.monitorId=monitor_relevancy"[^>]*>Unnamed</);
+    });
+  });
+
   describe("when more projects use the model than the email details", () => {
+    const projects = Array.from({ length: 23 }, (_, index) => {
+      const number = String(index + 1).padStart(2, "0");
+      return projectOf({
+        id: `project_${number}`,
+        name: `Agent ${number}`,
+        slug: `agent-${number}`,
+      });
+    });
+
+    /** @scenario "Every project that uses the model is named" */
+    it("says to publish again when only one of the others has a workflow", async () => {
+      const monitors = createApiFixture<MonitorApi>({
+        findEnabledOnModels: async () =>
+          projects
+            .slice(0, 22)
+            .map(({ id }) => monitorOn({ monitorId: `monitor_${id}`, projectId: id })),
+      });
+      const workflow = { model: STOPPING_MODEL, workflowId: "workflow_1", name: "Refund check" };
+      const workflows = createApiFixture<WorkflowApi>({
+        findOnModels: async () => [{ ...workflow, projectId: "project_23" }],
+      });
+      const { sent, runOn } = mailWorld({
+        uses: usesOver({ projects, peers: { monitors, workflows } }),
+      });
+
+      await runOn("2026-12-31");
+
+      expect(sent[0]?.html).toContain("Publish a workflow again after you change it.");
+    });
+
     /** @scenario "Every project that uses the model is named" */
     it("names the others too, each with a link", async () => {
-      const projects = Array.from({ length: 23 }, (_, index) => {
-        const number = String(index + 1).padStart(2, "0");
-        return projectOf({
-          id: `project_${number}`,
-          name: `Agent ${number}`,
-          slug: `agent-${number}`,
-        });
-      });
       const monitors = createApiFixture<MonitorApi>({
         findEnabledOnModels: async () =>
           projects.map(({ id }) => monitorOn({ monitorId: `monitor_${id}`, projectId: id })),
