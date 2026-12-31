@@ -210,8 +210,8 @@ export function draftTestTotalOf({
   rows,
 }: {
   evaluatorType: string;
-  /** What a topic clustering draft's one call cost, which is the total whatever its rows say. */
-  groupingCostUsd?: number | undefined;
+  /** What a topic draft's one call cost, null when not known: the total, whatever its rows say. */
+  groupingCostUsd?: number | null | undefined;
   rows: readonly Pick<OnlineEvaluationTestTrace, "status" | "costUsd">[];
 }): Pick<OnlineEvaluationTestResult, "totalCostUsd"> {
   if (groupingCostUsd !== undefined) return { totalCostUsd: groupingCostUsd };

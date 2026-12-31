@@ -15,7 +15,7 @@ import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
-import { CODE_CASE, JUDGE, KEPT, saved } from "./online-evaluation-editor-moved.fixture.ts";
+import { CODE_CASE, JUDGE, KEPT, LISTED, saved } from "./online-evaluation-editor-moved.fixture.ts";
 
 vi.mock("@langwatch/gateway-client", () => ({
   gatewayClient: { gatewayGuardrails: { list: { useQuery: () => ({ data: [] }) } } },
@@ -256,6 +256,25 @@ describe("given Specialised model on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({ evaluatorLabel: "production" });
   });
+
+  /** @scenario "A picked evaluator that a judge model answers counts as a judge in Test it" */
+  it.each([
+    { evaluatorType: "ragas/faithfulness", says: "cost not known" },
+    { evaluatorType: "langevals/valid_format", says: "$0.00" },
+  ])(
+    "reads $says for one trace run on a picked $evaluatorType",
+    async ({ evaluatorType, says }) => {
+      store.evaluators = [{ ...SAFETY, config: { evaluatorType, settings: {} } }];
+      store.judgedCostUsd = null;
+      await openNew();
+      await pick(SAFETY.id);
+      const run = await screen.findByTestId(`test-run-${LISTED.traceId}`);
+      await waitFor(() => expect(run).toBeEnabled());
+      await user().click(run);
+
+      await waitFor(() => expect(screen.getByTestId("test-summary")).toHaveTextContent(says));
+    },
+  );
 
   /** @scenario "The editor asks the price by the version the picked label points at" */
   it("shows the price for a label at a PII version of an evaluator that now checks safety", async () => {

@@ -20,10 +20,10 @@ export type VerdictReading = Readonly<{
 
 export const VERDICT_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
 
-/** Whether a judge model answers; a saved evaluator shown as it is tells by the type it runs. */
+/** Whether a model answers; a saved evaluator shown as it is tells by the type it runs. */
 function asksJudgeOf({ engine, saved }: JudgeDraft): boolean {
   if (engine === "specialised") return saved !== null && asksJudgeModel(savedRunTypeOf(saved));
-  return engine === "llm_judge" || engine === "decision";
+  return engine === "llm_judge" || engine === "decision" || engine === "topics";
 }
 
 /** The failing answers of the judge being edited, and whether its answers are categories. */

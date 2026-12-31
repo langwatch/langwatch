@@ -20,6 +20,12 @@ describe("Feature: How to judge, Test it and Save in the online evaluation edito
     expect(verdictReadingOf(pickedOf(evaluatorType))).toMatchObject({ asksJudge });
   });
 
+  /** @scenario "Test it says a cost is not known when the judge's provider bills it" */
+  it("counts topics as answered by a model", () => {
+    const judge: JudgeDraft = { ...DEFAULT_JUDGE, engine: "topics" };
+    expect(verdictReadingOf(judge)).toMatchObject({ asksJudge: true });
+  });
+
   /** @scenario "A picked evaluator that a judge model answers counts as a judge in Test it" */
   it("asks no judge while no evaluator is picked", () => {
     const judge: JudgeDraft = { ...DEFAULT_JUDGE, engine: "specialised", saved: null };

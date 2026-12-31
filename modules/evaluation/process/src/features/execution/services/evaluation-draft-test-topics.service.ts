@@ -29,14 +29,14 @@ import { outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 
 type TopicAnswer = NonNullable<NonNullable<ExecuteEvaluationCommandData["batch"]>["topic"]>;
 
-/** Each text's answer from one grouping, or the error every trace reads, and what it cost. */
-type Grouping = Readonly<{ costUsd: number }> &
+/** Each text's answer from one grouping, or the error every trace reads, and its cost if known. */
+type Grouping = Readonly<{ costUsd: number | null }> &
   (
     | Readonly<{ kind: "answered"; answers: readonly TopicAnswer[] }>
     | Readonly<{ kind: "error"; result: SingleEvaluationResult }>
   );
 
-/** Each trace's topic, and what the grouping cost; one that failed may have spent too. */
+/** Each trace's topic, and what the grouping cost: null when its models have no known price. */
 export async function groupDraftTopics({
   topics,
   costs,
@@ -55,7 +55,7 @@ export async function groupDraftTopics({
   signal: AbortSignal;
   inputs: readonly DraftTestTraceInput[];
   tooLarge: ReadonlySet<string>;
-}): Promise<{ traces: OnlineEvaluationTestTrace[]; costUsd: number }> {
+}): Promise<{ traces: OnlineEvaluationTestTrace[]; costUsd: number | null }> {
   const texts = inputs.map((input) =>
     tooLarge.has(input.traceId) ? "" : topicTextOf(input.variables),
   );
@@ -161,7 +161,7 @@ function groupingAnsweredBy({
   clustered: TopicWindowClusteringResult;
   texts: readonly string[];
 }): Grouping {
-  const spent = clustered.costUsd ?? 0;
+  const spent = clustered.costUsd;
   if (clustered.kind === "failed") {
     return { kind: "error", result: failureOf(clustered.error), costUsd: spent };
   }

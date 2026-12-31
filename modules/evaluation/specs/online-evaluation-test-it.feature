@@ -289,6 +289,12 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the call's cost is written once as an EVALUATION_TEST cost row
 
   @unit
+  Scenario: A topic clustering draft whose models have no known price has no total
+    Given a batch level topic clustering draft and a grouping that answers no cost
+    When the member tests it
+    Then the total is not known, never 0
+
+  @unit
   Scenario: Testing one listed trace of a topic clustering draft groups the whole window
     Given a batch level topic clustering draft whose latest window holds 12 traces with text
     When the member tests one listed trace

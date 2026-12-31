@@ -30,6 +30,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TopicWindowClusteringResult } from "@langwatch/topic-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -1494,6 +1495,34 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(costs).toHaveLength(1);
       expect(costs[0]).toMatchObject({ costType: "EVALUATION_TEST" });
       expect(costs[0]?.amount).toBeCloseTo(0.012);
+    });
+
+    /** @scenario "A topic clustering draft whose models have no known price has no total" */
+    it.each([
+      {
+        name: "topics",
+        answer: {
+          kind: "clustered",
+          mode: "first",
+          topics: ["Refunds"],
+          assignments: Array.from({ length: 12 }, () => "Refunds"),
+          embeddingsModel: "memory",
+          costUsd: null,
+        },
+      },
+      {
+        name: "too few texts",
+        answer: { kind: "too_few_texts", count: 4, minimum: 10, costUsd: null },
+      },
+    ])("answers no total for $name at a price not known", async ({ answer }) => {
+      const { service, topics, costs } = harness({ traces: windowOf(12) });
+      topics.answerWith(async () => answer as TopicWindowClusteringResult);
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT, 5), by: USER });
+
+      expect(result.traces).toHaveLength(12);
+      expect(result.totalCostUsd).toBeNull();
+      expect(costs).toEqual([]);
     });
 
     /** @scenario "Testing one listed trace of a topic clustering draft groups the whole window" */
