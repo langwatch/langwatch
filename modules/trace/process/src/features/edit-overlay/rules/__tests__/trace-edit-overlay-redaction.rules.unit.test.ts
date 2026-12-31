@@ -421,6 +421,21 @@ describe("saving over a correction whose metadata was read redacted", () => {
     });
   });
 
+  describe("given a reviewer who may read the metadata but not the output", () => {
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it("lets them clear the metadata and keeps the withheld output", () => {
+      const output = { value: "corrected trace output" };
+
+      const merged = restoreWithheldEdits({
+        incoming: patchOf({ trace: { metadata: null } }),
+        stored: patchOf({ trace: { ...storedMetadataPatch.trace, output } }),
+        protections: { ...openProtections, canSeeCapturedOutput: false },
+      });
+
+      expect(merged.trace).toEqual({ metadata: null, output });
+    });
+  });
+
   describe("given a reviewer who may read all of it", () => {
     it("lets them remove a metadata key they could see", () => {
       const incoming = patchOf({
@@ -623,5 +638,55 @@ describe("saving over a correction that was read redacted", () => {
         }),
       ).toBe(incoming);
     });
+  });
+});
+
+describe("given a corrected input or output holding a system message", () => {
+  const visible = { canSee: true, restrictVisibleTo: null };
+  const systemHidden: Protections = {
+    ...openProtections,
+    contentCategories: {
+      input: visible,
+      output: visible,
+      system: { canSee: false, restrictVisibleTo: "Admins" },
+      tools: visible,
+    },
+  };
+  const conversation = [
+    { role: "system" as const, content: "Corrected system prompt" },
+    { role: "user" as const, content: "Which plan suits me?" },
+  ];
+  const patch: TraceEditOverlayPatch = {
+    version: 1,
+    trace: { input: { value: "Which plan?" }, output: { value: JSON.stringify(conversation) } },
+    spans: [
+      {
+        spanId: "span-1",
+        name: "renamed",
+        input: { type: "chat_messages", value: conversation },
+        output: { type: "text", value: "The basic plan" },
+      },
+    ],
+    deletedSpanIds: [],
+  };
+
+  /** @scenario "A corrected input or output holding a system message is withheld" */
+  it("withholds that value alone from a viewer who may not read the system prompt", () => {
+    expect(redactPatchForViewer({ patch, protections: systemHidden })).toEqual({
+      ...patch,
+      trace: { input: { value: "Which plan?" } },
+      spans: [
+        {
+          spanId: "span-1",
+          name: "renamed",
+          output: { type: "text", value: "The basic plan" },
+        },
+      ],
+    });
+  });
+
+  /** @scenario "A corrected input or output holding a system message is withheld" */
+  it("hands the very same correction to a viewer who may read everything", () => {
+    expect(redactPatchForViewer({ patch, protections: openProtections })).toBe(patch);
   });
 });

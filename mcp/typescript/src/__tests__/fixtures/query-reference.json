@@ -18475,9 +18475,12 @@
               "description": "Patch",
               "unit": null,
               "gates": [
+                "costs",
                 "output",
                 "input",
-                "tools"
+                "tools",
+                "restricted",
+                "cost:view"
               ],
               "available": true
             },

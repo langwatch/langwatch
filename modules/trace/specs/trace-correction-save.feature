@@ -125,3 +125,144 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     When it is saved, beside a stored correction or as a first one
     Then each span is looked up once, each source is hidden once and a short captured text is
       looked up by word, so the work grows with the size
+
+  @unit
+  Scenario: A suggestion respects its author's view of the correction
+    Given a stored correction of the input or output of a trace or a span
+    When someone who may not see that value suggests another text for it, or clears it
+    Then nothing is written, and the stored correction is unchanged
+    And the answer says the suggestion was withheld, without the hidden value
+
+  @unit
+  Scenario: A suggestion changes or takes back a corrected value its author may see
+    Given a stored correction of the input or output of a trace or a span
+    When someone who may see that value suggests another text for it, then clears it
+    Then the new text is stored, then the corrected value is removed
+    And a hidden value elsewhere in the correction is unchanged
+
+  @unit
+  Scenario: A suggestion leaves corrected chat messages partly hidden from its author
+    Given a span whose corrected input is chat messages holding a tool message
+    When someone who may not see tool calls suggests another input, or clears it
+    Then nothing is written, and the stored correction is unchanged
+
+  @unit
+  Scenario: A suggestion on a span's input keeps a corrected system prompt
+    Given a stored correction of a span's system prompt attribute
+    When someone who may not see the system prompt suggests an input for that span
+    Then the suggested input is stored, and the system prompt correction is unchanged
+
+  @unit
+  Scenario: Suggested text is checked against its author's view
+    Given some input or output is hidden from the author of a suggestion
+    When the suggested text holds a placeholder
+    Then nothing is written
+    And the same text from someone who sees all content is stored as typed
+    And a suggestion that only its annotation keeps is checked the same way
+
+  @unit
+  Scenario: A first suggestion is stored where nothing is corrected yet
+    Given a trace whose input or output is hidden from a reviewer and has no correction
+    When the reviewer suggests a text for it
+    Then the suggestion is stored as the correction
+
+  @unit
+  Scenario: A suggestion is stored only over the correction it was checked against
+    Given someone else saves the correction after a suggestion was checked and before it is stored
+    When the suggestion is checked once more against the correction as it now is
+    Then it is stored beside the other change when its author sees the value it changes
+    And it is withheld when its author does not
+    And when the correction changes again it is reported as not stored, and the correction is unchanged
+
+  @unit
+  Scenario: Deleting a correction respects its reader's view of it
+    Given a stored correction
+    When someone who sees all of it as stored deletes it
+    Then it is deleted
+    And someone who sees only part of it as stored is refused, naming only the field
+    And so is anyone whose view of the project can't be read
+    And after a refusal the stored correction is unchanged
+
+  @unit
+  Scenario: A correction is deleted only as it was read
+    Given someone else saves the correction after a delete was checked and before it is done
+    When the delete is done
+    Then it is refused as changed meanwhile, and the newer correction is unchanged
+
+  @unit
+  Scenario: A system message stored as JSON text is checked like any other
+    Given a corrected trace input, or a span's text or raw input, holding a system message as JSON text
+    When someone who may not see system messages suggests another text for it, clears it, or deletes the correction
+    Then nothing is written, and the stored correction is unchanged
+    And someone who sees system messages may change it
+    And a text that is not JSON, or holds no system message, may be changed by both
+    And a text nested too deeply to check is left as it is
+
+  @unit
+  Scenario: A save keeps a stored system message its saver may not see
+    Given a stored correction holding a system message in an input, an attribute or a metadata value,
+      or a system prompt attribute
+    When someone who may not see it saves another change, leaving it out or sending it back as shown
+    Then the stored value is kept beside their change
+    And a save that changes it is refused, naming only the field, and the stored correction is unchanged
+    And on a span they delete, the stored value is kept beside their other attribute changes
+    And someone who sees system messages may replace it
+
+  @unit
+  Scenario: A first save keeps a captured system message its saver may not see
+    Given a trace with no correction, whose attribute or metadata value holds a system message
+    When someone who may not see it saves another change, sending that value back as shown
+      or leaving that attribute out
+    Then the captured value is stored beside their change, and the answer holds no system message
+    And a save that changes or clears that value is refused, naming only the field, and nothing is stored
+    And a save that corrects no such value is stored as sent
+    And someone who sees system messages may change or remove it
+
+  @unit
+  Scenario: A later save keeps a captured system message the correction doesn't hold
+    Given a stored correction of a span's name, or of another metadata key
+    And a captured attribute or metadata value of that trace holding a system message
+    When someone who may not see it saves the span's attributes or that value back as shown
+    Then the captured value is stored beside their change, as on a first save
+    And a save that changes or clears it is refused, and the stored correction is unchanged
+    And a message removed by someone who sees it stays removed
+
+  @unit
+  Scenario: An edit beside a hidden system message keeps the message
+    Given a span whose "app.messages" holds a system message, beside "app.temperature"
+    When someone who may not see it changes only "app.temperature", on a first or a later save
+    Then the new temperature is stored and the system message is kept
+    And a change to "app.messages" itself is refused, and what is stored is unchanged
+
+  @unit
+  Scenario: A suggestion is refused while its author's view is not known
+    Given a stored correction, and a view of the project that is unresolved or fails to load
+    When a suggestion changes or clears the corrected value
+    Then nothing is written, and the stored correction is unchanged
+
+  @unit
+  Scenario: A correction is saved only over the one it was checked against
+    Given someone else saves the correction after a save was checked and before it is stored
+    When the save is stored
+    Then it is refused as changed meanwhile, and the newer correction is unchanged
+
+  @integration
+  Scenario: Of two saves made from one read, only the first is stored
+    Given two people read the same correction, or read that there is none yet
+    When both save at the same moment
+    Then one save is stored
+    And the other is refused as changed meanwhile, and the stored one is unchanged
+
+  @unit
+  Scenario: A correction that can't be read is replaced only by someone who sees every value
+    Given a stored correction this version can't read
+    When someone who sees every value saves a correction or a suggestion
+    Then it replaces the stored one
+    And anyone else is refused, and what is stored is unchanged
+
+  @unit
+  Scenario: A correction that can't be read is deleted only by someone who sees every value
+    Given a stored correction this version can't read
+    When someone who sees every value deletes it
+    Then it is deleted
+    And anyone else is refused, and what is stored is unchanged

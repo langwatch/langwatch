@@ -227,11 +227,20 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then the caller holds the input and output gates but not the tools gate
     And a column carrying tool-call content is withheld while captured input stays readable
     And a function or column that mixes tool calls with other content is withheld until tool calls are visible
-    And a trace correction's patch is withheld until input, output and tool calls are all visible
     And the trace reads behind app functions are told every content category, tool calls included
     And a caller whose protections name no content categories holds the tools gate, as span reads do
     And a protections read that fails names the tools category hidden
     And system instructions stay on the input gate
+
+  # A patch can hold any part of a span, so no single content category covers it.
+  @unit
+  Scenario: A correction's patch asks for everything it can hold
+    Given a project whose data privacy policy restricts tool calls, the system prompt or a custom attribute
+    When a caller outside that audience, or one who may not see costs, reads the patch column of the trace corrections
+    Then the column is refused, naming every gate the caller lacks
+    And a read across several projects offers it only when every one of them does
+    And a saved query's background run is refused it for the system prompt or a custom attribute too
+    And a caller who may see input, output, tool calls, costs and everything restricted reads it
 
   @unit
   Scenario: A saved query's background run is not held back by the tools category

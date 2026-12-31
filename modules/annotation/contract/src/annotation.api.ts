@@ -36,6 +36,7 @@ import type {
 import type {
   Annotation,
   AnnotationByIdInput,
+  AnnotationReviewSaved,
   AnnotationScoreByIdInput,
   CreateAnnotationInput,
   DeleteAnnotationInput,
@@ -65,9 +66,9 @@ export interface AnnotationUsageCount {
 export interface AnnotationApi {
   create(input: CreateAnnotationInput): Promise<Annotation>;
   createUnattributed(input: CreateUnattributedAnnotationInput): Promise<Annotation>;
-  createReview(input: AnnotationReviewCreateInput): Promise<Annotation>;
+  createReview(input: AnnotationReviewCreateInput): Promise<AnnotationReviewSaved>;
   update(input: UpdateAnnotationInput): Promise<Annotation>;
-  updateReview(input: AnnotationReviewUpdateInput): Promise<Annotation>;
+  updateReview(input: AnnotationReviewUpdateInput): Promise<AnnotationReviewSaved>;
   delete(input: DeleteAnnotationInput): Promise<Annotation>;
   deleteReview(input: AnnotationReviewDeleteInput): Promise<Annotation>;
   getById(input: AnnotationByIdInput): Promise<Annotation>;

@@ -37814,10 +37814,11 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesLanguage) Valid() bool 
 
 // Defines values for GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0.
 const (
-	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Costs  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "costs"
-	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Input  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "input"
-	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Output GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "output"
-	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Tools  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "tools"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Costs      GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "costs"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Input      GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "input"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Output     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "output"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Restricted GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "restricted"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Tools      GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 = "tools"
 )
 
 // Valid indicates whether the value is a known member of the GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0 enum.
@@ -37828,6 +37829,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0) Valid()
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Input:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Output:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Restricted:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates0Tools:
 		return true
@@ -38324,10 +38327,11 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlEndpointsMethod) Valid() bo
 
 // Defines values for GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0.
 const (
-	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Costs  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "costs"
-	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Input  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "input"
-	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Output GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "output"
-	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Tools  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "tools"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Costs      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "costs"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Input      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "input"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Output     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "output"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Restricted GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "restricted"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Tools      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 = "tools"
 )
 
 // Valid indicates whether the value is a known member of the GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0 enum.
@@ -38338,6 +38342,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Input:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Output:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Restricted:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates0Tools:
 		return true
@@ -38834,10 +38840,11 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsKind) Val
 
 // Defines values for GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0.
 const (
-	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Costs  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "costs"
-	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Input  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "input"
-	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Output GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "output"
-	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Tools  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "tools"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Costs      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "costs"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Input      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "input"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Output     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "output"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Restricted GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "restricted"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Tools      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 = "tools"
 )
 
 // Valid indicates whether the value is a known member of the GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0 enum.
@@ -38848,6 +38855,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Input:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Output:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Restricted:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates0Tools:
 		return true
@@ -39464,10 +39473,11 @@ func (e GetApiV1QueryReference500JSONResponseBodyFault) Valid() bool {
 
 // Defines values for GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0.
 const (
-	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Costs  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "costs"
-	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Input  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "input"
-	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Output GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "output"
-	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Tools  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "tools"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Costs      GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "costs"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Input      GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "input"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Output     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "output"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Restricted GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "restricted"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Tools      GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 = "tools"
 )
 
 // Valid indicates whether the value is a known member of the GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0 enum.
@@ -39478,6 +39488,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Input:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Output:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Restricted:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates0Tools:
 		return true
@@ -39974,10 +39986,11 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsKind) Valid() bool {
 
 // Defines values for GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0.
 const (
-	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Costs  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "costs"
-	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Input  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "input"
-	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Output GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "output"
-	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Tools  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "tools"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Costs      GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "costs"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Input      GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "input"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Output     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "output"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Restricted GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "restricted"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Tools      GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 = "tools"
 )
 
 // Valid indicates whether the value is a known member of the GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0 enum.
@@ -39988,6 +40001,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Input:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Output:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Restricted:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates0Tools:
 		return true

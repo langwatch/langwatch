@@ -1,6 +1,9 @@
 import { generate } from "@langwatch/ksuid";
 import { type Instant, nowInstant } from "@langwatch/time";
-import type { TraceEditOverlayPatch } from "@langwatch/trace-contract";
+import {
+  TraceEditChangedMeanwhileError,
+  type TraceEditOverlayPatch,
+} from "@langwatch/trace-contract";
 
 import {
   TraceEditOverlayRepository,
@@ -9,6 +12,13 @@ import {
 
 function rowKey(projectId: string, traceId: string): string {
   return `${projectId}:${traceId}`;
+}
+
+/** Now, or just after the last save: two saves in one millisecond are still two versions. */
+function savedAfter(last: Instant | undefined): Instant {
+  const now = nowInstant();
+  const isLater = !last || now.epochMilliseconds > last.epochMilliseconds;
+  return isLater ? now : last.add({ milliseconds: 1 });
 }
 
 /**
@@ -59,7 +69,7 @@ export class MemoryTraceEditOverlayRepository extends TraceEditOverlayRepository
     const key = rowKey(projectId, traceId);
     const existing = this.rows.get(key);
     const author = userId === null ? null : { id: userId, name: null, image: null };
-    const now = nowInstant();
+    const now = savedAfter(existing?.updatedAt);
     const row: TraceEditOverlayRow = existing
       ? { ...existing, patch, updatedById: userId, updatedBy: author, updatedAt: now }
       : {
@@ -80,6 +90,22 @@ export class MemoryTraceEditOverlayRepository extends TraceEditOverlayRepository
 
   async delete({ projectId, traceId }: { projectId: string; traceId: string }): Promise<void> {
     this.rows.delete(rowKey(projectId, traceId));
+  }
+
+  async upsertIfUnchanged({
+    updatedAt,
+    ...write
+  }: {
+    projectId: string;
+    traceId: string;
+    patch: TraceEditOverlayPatch;
+    userId: string | null;
+    updatedAt: Instant | null;
+  }): Promise<TraceEditOverlayRow> {
+    const row = this.rows.get(rowKey(write.projectId, write.traceId));
+    const isUnchanged = row ? updatedAt?.equals(row.updatedAt) === true : updatedAt === null;
+    if (!isUnchanged) throw new TraceEditChangedMeanwhileError();
+    return this.upsert(write);
   }
 
   async deleteIfUnchanged({

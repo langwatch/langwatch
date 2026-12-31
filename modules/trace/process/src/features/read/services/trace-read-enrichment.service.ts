@@ -21,7 +21,11 @@ import {
   redactPatchForViewer,
 } from "../../edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import type { TraceEditOverlayService } from "../../edit-overlay/services/trace-edit-overlay.service.ts";
-import { traceToolCallFacts, traceWithJoinedSpans } from "../rules/trace-read-redaction.rules.ts";
+import {
+  hiddenTextOf,
+  traceToolCallFacts,
+  traceWithJoinedSpans,
+} from "../rules/trace-read-redaction.rules.ts";
 
 /** Spans after the log join, protected again where the join changed them. */
 function protectJoinedSpans({
@@ -144,6 +148,7 @@ export class TraceReadEnrichmentService {
         protections,
         isWindowRedacted: trace.redacted_by_visibility_window === true,
         toolCalls: traceToolCallFacts(trace),
+        capturedText: hiddenTextOf(trace),
       });
       const next = applyOverlayToTrace({
         trace,
@@ -203,7 +208,14 @@ export class TraceReadEnrichmentService {
           protections,
         });
         enriched[index] =
-          traceSpans === trace.spans ? trace : traceWithJoinedSpans({ trace, spans: traceSpans });
+          traceSpans === trace.spans
+            ? trace
+            : traceWithJoinedSpans({
+                trace,
+                spans: traceSpans,
+                unprotected: spans[offset]!,
+                protections,
+              });
       });
     }
 
@@ -242,6 +254,6 @@ export class TraceReadEnrichmentService {
 
     return protectedSpans === trace.spans
       ? trace
-      : traceWithJoinedSpans({ trace, spans: protectedSpans });
+      : traceWithJoinedSpans({ trace, spans: protectedSpans, unprotected: spans, protections });
   }
 }

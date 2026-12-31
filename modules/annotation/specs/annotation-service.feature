@@ -166,3 +166,75 @@ Feature: Annotation service boundary
     Given the score form opened on an existing score and the score loaded
     When its name is edited and saved
     Then the save carries the typed name and the loaded description
+
+  @unit
+  Scenario: An annotation is saved without a suggestion over a value hidden from its author
+    Given a trace whose stored corrected input or output is hidden from a reviewer
+    When the reviewer saves an annotation that suggests another text for it, or clears its suggestion
+    Then the rest of the annotation is saved, and it keeps the suggestion it had, if any
+    And the stored correction is unchanged
+    And the answer names the field and says why, without the hidden value
+
+  @unit
+  Scenario: An annotation says when its suggestion met a newer correction
+    Given someone else keeps changing the correction while a reviewer saves a suggestion
+    When the save answers
+    Then the rest of the annotation is saved without the suggestion
+    And the answer says the correction was changed by someone else
+
+  @unit
+  Scenario: A suggestion from someone who may only create annotations is checked too
+    Given a reviewer who may create annotations but not update them, with content hidden from them
+    When they save an annotation whose suggested text holds a placeholder
+    Then the rest of the annotation is saved without the suggestion, and the answer says why
+    And the same text from such a reviewer who sees all content is saved as typed
+
+  @unit
+  Scenario: A saved suggestion or a plain comment carries no notice
+    Given a reviewer saves a plain comment, or a suggestion that is stored
+    When the save answers
+    Then the answer carries no notice
+
+  @integration
+  Scenario: The annotations REST routes never change a trace correction
+    Given an annotation carrying a suggested output
+    When an API caller updates it, or adds another, and also sends a suggested output
+    Then the comment and rating are saved
+    And the suggestion and the trace correction are unchanged
+
+  @integration
+  Scenario: The page says when an annotation was saved without its suggestion
+    Given the server saved an annotation but left its suggestion out
+    When the save finishes
+    Then the page confirms the annotation was saved and shows why the suggestion was not
+    And a suggestion that was saved shows only the confirmation
+
+  @integration
+  Scenario: A suggestion that was not saved stays in the form
+    Given the server saved an annotation but left its suggestion out
+    When the save finishes
+    Then the form stays open with the text the reviewer typed
+    And saving again updates that annotation instead of adding another
+    And a reviewer who may only create annotations can copy the text but not save again
+    And a form closed and opened again starts a new annotation
+
+  @integration
+  Scenario: A late answer leaves a form opened since alone
+    Given a reviewer saved an annotation and opened another form before the answer
+    When the server answers the first save
+    Then the page shows the answer, and the open form keeps its text
+    And saving that form adds a new annotation and leaves the first one alone
+
+  @integration
+  Scenario: Text typed for one trace is not carried to the next
+    Given a reviewer typed a suggestion on a trace and has not saved it
+    When the open form moves to another trace
+    Then the form starts from that trace's own output, and saving stores that
+    And the same trace being read again keeps the typed text
+
+  @integration
+  Scenario: A first suggestion says when it can't be changed later
+    Given a reviewer who can't see the input or output they suggest a text for
+    When they write a first suggestion
+    Then one line under the field says it can't be changed after saving
+    And a reviewer who can see it reads no such line

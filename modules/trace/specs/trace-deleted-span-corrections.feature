@@ -48,6 +48,24 @@ Feature: A deleted span keeps its corrections until it is restored
     And the same change on a span that isn't deleted is still refused
 
   @unit
+  Scenario: Deleting a span saves without a change that would show hidden text
+    Given a stored correction of the LLM span repeats a corrected output hidden from the reviewer
+    And the reviewer typed over that hidden output, which would show them the copy
+    When they delete the span and save
+    Then the deletion is saved and the span's stored attributes are kept
+    And their other changes to the span are kept
+    And attribute changes on other deleted spans are kept
+    And the same change on a span that isn't deleted is still refused
+
+  @unit
+  Scenario: Deleting a span keeps the stored type that hides its corrected output
+    Given a stored correction makes the LLM span a tool call and corrects its output
+    And the reviewer can't see tool calls, and changed that type or took it off
+    When they delete the span and save
+    Then the deletion is saved and the span's stored type and output are kept
+    And their other changes to the span are kept
+
+  @unit
   Scenario: Nothing of a deleted span's correction shows while it is deleted
     Given a saved correction that corrects the LLM span and deletes it
     When the corrected trace is read

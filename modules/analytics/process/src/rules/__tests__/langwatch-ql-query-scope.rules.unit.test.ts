@@ -27,7 +27,7 @@ describe("strictestLangWatchQLProtections", () => {
       canSeeCosts: true,
       canSeeCapturedInput: false,
       canSeeCapturedOutput: false,
-      contentCategories: { tools: { canSee: true } },
+      contentCategories: { tools: { canSee: true }, restricted: { canSee: true } },
     });
   });
 
@@ -52,13 +52,25 @@ describe("strictestLangWatchQLProtections", () => {
     ]);
   });
 
+  /** @scenario "A correction's patch asks for everything it can hold" */
+  it("offers restricted content only when every project shows it", () => {
+    const showing = (canSee: boolean) => ({
+      catalogue: EVERY_CATALOGUE_PERMISSION,
+      contentCategories: { restricted: { canSee } },
+    });
+    const restricted = (projects: readonly boolean[]) =>
+      strictestLangWatchQLProtections(projects.map(showing)).contentCategories?.restricted?.canSee;
+
+    expect([restricted([true, true]), restricted([true, false])]).toEqual([true, false]);
+  });
+
   it("offers nothing for an empty readable set", () => {
     expect(strictestLangWatchQLProtections([])).toEqual({
       catalogue: { permissions: [] },
       canSeeCosts: false,
       canSeeCapturedInput: false,
       canSeeCapturedOutput: false,
-      contentCategories: { tools: { canSee: false } },
+      contentCategories: { tools: { canSee: false }, restricted: { canSee: false } },
     });
   });
 });

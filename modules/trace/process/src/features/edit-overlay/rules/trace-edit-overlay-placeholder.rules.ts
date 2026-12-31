@@ -27,7 +27,7 @@ const COST_PATHS = new Set(["gen_ai.usage.cost", "langwatch.span.cost"]);
 const PLACEHOLDER = /^\[REDACTED\]( \(visible to .+\))?$/s;
 
 /** The whole value is a placeholder a reader is shown in place of a value. */
-function isPlaceholder(value: unknown): boolean {
+export function isPlaceholder(value: unknown): boolean {
   return typeof value === "string" && PLACEHOLDER.test(value);
 }
 
@@ -40,20 +40,42 @@ function quotesPlaceholder(value: unknown): boolean {
   return holdsPlaceholderText(value) && !isPlaceholder(value);
 }
 
-function holdsPlaceholderText(value: unknown): boolean {
+/** A text holding a placeholder anywhere in it. */
+export function holdsPlaceholderText(value: unknown): boolean {
   return typeof value === "string" && value.includes("[REDACTED]");
 }
 
-function placeholderPaths(node: unknown, path: Path = [], matches = isPlaceholder): Path[] {
-  if (matches(node)) return [path];
-  if (Array.isArray(node))
-    return node.flatMap((child, index) => placeholderPaths(child, [...path, index], matches));
-  if (isRecord(node)) {
-    return Object.entries(node).flatMap(([key, child]) =>
-      placeholderPaths(child, [...path, key], matches),
-    );
+/** A value on a walk, linked to the one holding it, so a path is built only for a match. */
+type Step = { value: unknown; key?: string | number; parent?: Step };
+
+function pathOf(step: Step): Path {
+  const path: Path = [];
+  for (let at = step; at.parent && at.key !== undefined; at = at.parent) path.push(at.key);
+  return path.toReversed();
+}
+
+function stepsInto(parent: Step): Step[] {
+  const { value } = parent;
+  if (Array.isArray(value)) return value.map((child, key) => ({ value: child, key, parent }));
+  if (!isRecord(value)) return [];
+  return Object.entries(value).map(([key, child]) => ({ value: child, key, parent }));
+}
+
+/** The path of each match in `node`, in order; a loop, as a correction can nest at any depth. */
+function placeholderPaths({
+  node,
+  matches = isPlaceholder,
+}: {
+  node: unknown;
+  matches?: (value: unknown) => boolean;
+}): Path[] {
+  const paths: Path[] = [];
+  const pending: Step[] = [{ value: node }];
+  for (let step = pending.pop(); step; step = pending.pop()) {
+    if (matches(step.value)) paths.push(pathOf(step));
+    else for (const child of stepsInto(step).toReversed()) pending.push(child);
   }
-  return [];
+  return paths;
 }
 
 /** The value `source` holds at the place `path` has in `saved`; a list must keep its length. */
@@ -81,7 +103,7 @@ function sourceAt({
 }
 
 /** `node` with each value written at its path; every record on the way is copied once. */
-function withValuesAt<T>(node: T, writes: Write[]): T {
+export function withValuesAt<T>(node: T, writes: Write[]): T {
   if (writes.length === 0) return node;
   const fresh = new WeakSet<object>();
   const copyOf = (value: unknown): Record<string | number, unknown> => {
@@ -149,9 +171,32 @@ function keptAttribute({ saved, sources, path }: { saved: unknown; sources: Sour
   const place = attributeOf({ saved, sources, path });
   const at = (source: unknown) => sourceAt({ saved, source, path: place });
   const same =
-    sources.sentAsShown.get(placeKey(place)) ?? sameValue(at(saved), at(sources.shownStored));
+    sources.sentAsShown.get(placeKey(place)) ?? isSameContent(at(saved), at(sources.shownStored));
   sources.sentAsShown.set(placeKey(place), same);
   return same && at(sources.stored) !== undefined ? place : void 0;
+}
+
+/**
+ * The write putting back a hidden stored value sent back as shown; none when it can't go back.
+ * While tool calls are visible a value reads the same whatever is around it, so it goes back alone,
+ * unless a list's order places it; otherwise the whole attribute around it has to be as shown.
+ */
+function findStoredWrites({
+  saved,
+  sources,
+  path,
+  toolsHidden,
+}: {
+  saved: unknown;
+  sources: Sources;
+  path: Path;
+  toolsHidden: boolean;
+}): Write[] {
+  const standsAlone = !toolsHidden && path.every((key) => typeof key === "string");
+  const place = standsAlone ? path : keptAttribute({ saved, sources, path });
+  if (!place) return [];
+
+  return [{ path: place, value: sourceAt({ saved, source: sources.stored, path: place }) }];
 }
 
 /** Whether the value at `path` comes from the stored correction, not the original. */
@@ -165,10 +210,12 @@ function placeholderOutcome({
   saved,
   sources,
   path,
+  toolsHidden,
 }: {
   saved: Record<string, unknown>;
   sources: Sources;
   path: Path;
+  toolsHidden: boolean;
 }): { kind: "kept" } | { kind: "putBack"; write: Write } {
   const { stored, original } = sources;
   const at = (source: unknown) => sourceAt({ saved, source, path });
@@ -179,13 +226,8 @@ function placeholderOutcome({
   if (value === typed) return { kind: "kept" };
   // The placeholder the saver read over a stored value, sent back unchanged, keeps that value.
   const kept = !!stored && source === stored && at(sources.shownStored) === typed;
-  const place = kept ? keptAttribute({ saved, sources, path }) : void 0;
-  if (place) {
-    return {
-      kind: "putBack",
-      write: { path: place, value: sourceAt({ saved, source: stored, path: place }) },
-    };
-  }
+  const [write] = kept ? findStoredWrites({ saved, sources, path, toolsHidden }) : [];
+  if (write) return { kind: "putBack", write };
   const shown = at(source === stored ? sources.hiddenStored : sources.hiddenOriginal);
   // A hidden original value holding captured input or output is never put back.
   const barred =
@@ -215,7 +257,7 @@ function resolved<T extends Record<string, unknown>>({
   hide: Hide;
   toolsHidden: boolean;
 }): T {
-  const paths = placeholderPaths(saved);
+  const paths = placeholderPaths({ node: saved });
   const hidden = (source: Source) => (source && paths.length > 0 ? hide(source) : void 0);
   const sources = {
     ...given,
@@ -225,10 +267,10 @@ function resolved<T extends Record<string, unknown>>({
   };
   const writes: Write[] = [];
   for (const path of paths) {
-    const outcome = placeholderOutcome({ saved, sources, path });
+    const outcome = placeholderOutcome({ saved, sources, path, toolsHidden });
     if (outcome.kind === "putBack") writes.push(outcome.write);
   }
-  if (toolsHidden) writes.push(...quoteWrites({ saved, sources }));
+  writes.push(...quoteWrites({ saved, sources, toolsHidden }));
   // A kept attribute is written first, so a captured value put back inside it lands on top.
   return withValuesAt(
     saved,
@@ -237,19 +279,30 @@ function resolved<T extends Record<string, unknown>>({
 }
 
 /**
- * A reader barred from tool calls reads them as placeholders inside text: kept only unchanged, and
- * a text read that way from the stored correction keeps the stored text.
+ * A tool call or a copy of hidden content can read as a placeholder inside a text: kept only
+ * unchanged, and a text read that way from the stored correction keeps the stored text. While tool
+ * calls are visible, a text the correction hides nothing of is the saver's own.
  */
-function quoteWrites({ saved, sources }: { saved: unknown; sources: Sources }): Write[] {
-  return placeholderPaths(saved, [], quotesPlaceholder).flatMap((path) => {
+function quoteWrites({
+  saved,
+  sources,
+  toolsHidden,
+}: {
+  saved: unknown;
+  sources: Sources;
+  toolsHidden: boolean;
+}): Write[] {
+  return placeholderPaths({ node: saved, matches: quotesPlaceholder }).flatMap((path) => {
     const at = (source: unknown) => sourceAt({ saved, source, path });
     const typed = at(saved);
     const fromStored = isStoredAt({ path, sources });
     const source = fromStored ? sources.stored : sources.original;
     if (source && at(source) === typed) return [];
-    const kept = fromStored && at(sources.shownStored) === typed;
-    const place = kept ? keptAttribute({ saved, sources, path }) : void 0;
-    if (place) return [{ path: place, value: sourceAt({ saved, source, path: place }) }];
+    const shown = at(sources.shownStored);
+    if (!toolsHidden && (!fromStored || shown === at(sources.stored))) return [];
+    const kept = fromStored && shown === typed;
+    const writes = kept ? findStoredWrites({ saved, sources, path, toolsHidden }) : [];
+    if (writes.length > 0) return writes;
     throw new TraceEditHiddenValueUnclearError({ field: sources.field });
   });
 }
@@ -260,14 +313,36 @@ type Original = Pick<Trace, "spans" | "metadata" | "input" | "output"> | null | 
 
 type ContentSide = { field: (typeof CONTENT_SIDES)[number]; sent: unknown; kept: unknown };
 
-function sameValue(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
+type Compared = { isSameShape: boolean; children: [unknown, unknown][] };
+
+/** The values two lists or records hold at the same places, when they have the same places. */
+function compareShape(a: unknown, b: unknown): Compared {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return { isSameShape: a.length === b.length, children: a.map((x, i) => [x, b[i]]) };
   }
-  if (!isRecord(a) || !isRecord(b)) return a === b;
+  if (!isRecord(a) || !isRecord(b)) return { isSameShape: false, children: [] };
   const keys = Object.keys(a).filter((key) => a[key] !== undefined);
   const otherKeys = Object.keys(b).filter((key) => b[key] !== undefined);
-  return keys.length === otherKeys.length && keys.every((key) => sameValue(a[key], b[key]));
+  return {
+    isSameShape: keys.length === otherKeys.length,
+    children: keys.map((key) => [a[key], b[key]]),
+  };
+}
+
+/**
+ * Equal content, whatever the key order; an undefined entry counts as absent. A loop, as a stored
+ * correction can nest at any depth.
+ */
+export function isSameContent(a: unknown, b: unknown): boolean {
+  const pending: [unknown, unknown][] = [[a, b]];
+  for (let pair = pending.pop(); pair; pair = pending.pop()) {
+    const [left, right] = pair;
+    if (left === right) continue;
+    const { isSameShape, children } = compareShape(left, right);
+    if (!isSameShape) return false;
+    for (const child of children) pending.push(child);
+  }
+  return true;
 }
 
 /** The stored, original and shown spans by span id, each built once per save. */
@@ -331,7 +406,8 @@ function spanContentSides({
 
 /** Tool calls the saver may not read are placeholders in input and output: kept only unchanged. */
 function isChangedContent({ sent, kept }: ContentSide): boolean {
-  return placeholderPaths(sent, [], holdsPlaceholderText).length > 0 && !sameValue(sent, kept);
+  const quotes = placeholderPaths({ node: sent, matches: holdsPlaceholderText });
+  return quotes.length > 0 && !isSameContent(sent, kept);
 }
 
 function refuseChangedContent(sides: ContentSide[]): void {
@@ -397,7 +473,8 @@ export function withCostsHidden(patch: TraceEditOverlayPatch): TraceEditOverlayP
 
 /** Whether a correction holds a placeholder anywhere a value could be put back or refused. */
 export function holdsPlaceholder(patch: TraceEditOverlayPatch): boolean {
-  const holds = (node: unknown) => placeholderPaths(node, [], holdsPlaceholderText).length > 0;
+  const holds = (node: unknown) =>
+    placeholderPaths({ node, matches: holdsPlaceholderText }).length > 0;
   const params = [patch.trace?.metadata, ...patch.spans.map((span) => span.params)];
   const index = indexSpans({ stored: null, original: null, shown: null });
   const content = contentSides({ patch, stored: null, original: null, index });

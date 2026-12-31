@@ -35,7 +35,11 @@ export const traceEditOverlayTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("delete")
   .withPermission("annotations:update")
-  .handle(async ({ app, input }) => {
-    await app.deleteTraceEditOverlay({ projectId: input.projectId, traceId: input.traceId });
+  .handle(async ({ app, input, actor }) => {
+    await app.deleteTraceEditOverlayAsViewer({
+      projectId: input.projectId,
+      traceId: input.traceId,
+      viewerUserId: actor.id,
+    });
   })
   .build();

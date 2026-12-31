@@ -29,7 +29,7 @@ type Permissions = readonly [AuthzPermission, ...AuthzPermission[]];
 export type LwqlAccess = Readonly<{ allOf: Permissions }> | Readonly<{ anyOf: Permissions }>;
 
 /** Captured content: the project's data-privacy policy decides it, not a grant. */
-export type LwqlContent = "input" | "output" | "tools";
+export type LwqlContent = "input" | "output" | "tools" | "restricted";
 
 /** A column carrying several contents is readable only by a caller who may see them all. */
 type LwqlGate = Readonly<{

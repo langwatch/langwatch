@@ -64,6 +64,7 @@ import {
   hideToolTurns,
   type TextPlace,
 } from "../features/read/rules/trace-tool-turn-redaction.rules.ts";
+import { MAX_DEPTH } from "../features/read/rules/trace-tool-turn-shapes.rules.ts";
 import { readTruncatedAttributes } from "./trace-attribute-cap.rules.ts";
 import {
   type CategoryProtections,
@@ -476,6 +477,9 @@ export type V2Protections = {
   hiddenAttributes?: { pattern: string; visibleTo: string }[];
 };
 
+/** `developer` is OpenAI's newer name for the system role. */
+const SYSTEM_ROLES: ReadonlySet<string> = new Set(["system", "developer"]);
+
 /**
  * Strip system/tool turns from surviving input/output to match policy
  * visibility. Returns roles to remove and whether to drop tool_calls.
@@ -489,9 +493,7 @@ function turnsHiddenForViewer(protections: V2Protections): {
   const cats = protections.contentCategories;
   if (cats) {
     if (!cats.system.canSee) {
-      roles.add("system");
-      // OpenAI's newer name for the system role.
-      roles.add("developer");
+      for (const role of SYSTEM_ROLES) roles.add(role);
     }
     if (!cats.tools.canSee) {
       roles.add("tool");
@@ -572,17 +574,21 @@ function stripHiddenChatTurnsFromArray({
   roles,
   stripToolCalls,
   contentPrivacy,
+  depth,
 }: {
   node: unknown[];
   roles: ReadonlySet<string>;
   stripToolCalls: boolean;
   contentPrivacy: TraceContentPrivacy;
+  depth: number;
 }): unknown[] {
   const out: unknown[] = [];
   for (const item of node) {
     const role = item && typeof item === "object" ? (item as { role?: unknown }).role : undefined;
     if (typeof role === "string" && roles.has(role)) continue;
-    out.push(stripHiddenChatTurnsDeep({ node: item, roles, stripToolCalls, contentPrivacy }));
+    out.push(
+      stripHiddenChatTurnsDeep({ node: item, roles, stripToolCalls, contentPrivacy, depth }),
+    );
   }
 
   return out;
@@ -593,16 +599,24 @@ function stripHiddenChatTurnsFromObject({
   roles,
   stripToolCalls,
   contentPrivacy,
+  depth,
 }: {
   node: object;
   roles: ReadonlySet<string>;
   stripToolCalls: boolean;
   contentPrivacy: TraceContentPrivacy;
+  depth: number;
 }): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
     if (stripToolCalls && key === "tool_calls") continue;
-    out[key] = stripHiddenChatTurnsDeep({ node: value, roles, stripToolCalls, contentPrivacy });
+    out[key] = stripHiddenChatTurnsDeep({
+      node: value,
+      roles,
+      stripToolCalls,
+      contentPrivacy,
+      depth,
+    });
   }
 
   return out;
@@ -613,24 +627,54 @@ function stripHiddenChatTurnsDeep({
   roles,
   stripToolCalls,
   contentPrivacy,
+  depth = 0,
 }: {
   node: unknown;
   roles: ReadonlySet<string>;
   stripToolCalls: boolean;
   contentPrivacy: TraceContentPrivacy;
+  depth?: number;
 }): unknown {
-  if (Array.isArray(node)) {
-    return stripHiddenChatTurnsFromArray({ node, roles, stripToolCalls, contentPrivacy });
-  }
-  if (node && typeof node === "object") {
-    return stripHiddenChatTurnsFromObject({ node, roles, stripToolCalls, contentPrivacy });
-  }
+  // Nested too deep to look into, a part may hold a hidden turn: it is hidden whole.
+  if (depth > MAX_DEPTH && node && typeof node === "object") return "[REDACTED]";
+  const inside = { roles, stripToolCalls, contentPrivacy, depth: depth + 1 };
+  if (Array.isArray(node)) return stripHiddenChatTurnsFromArray({ node, ...inside });
+  if (node && typeof node === "object") return stripHiddenChatTurnsFromObject({ node, ...inside });
   if (typeof node === "string") {
     const result = contentPrivacy.stripRolesFromChatArrayJson(node, roles, stripToolCalls);
     return result.kind === "stripped" ? result.json : node;
   }
 
   return node;
+}
+
+/** An attribute value as the drawer shows it: without the system and tool turns hidden there. */
+export function withoutHiddenTurns({
+  node,
+  protections,
+  contentPrivacy,
+}: {
+  node: unknown;
+  protections: V2Protections;
+  contentPrivacy: TraceContentPrivacy;
+}): unknown {
+  return stripHiddenChatTurnsDeep({ node, ...turnsHiddenForViewer(protections), contentPrivacy });
+}
+
+/** An attribute value without its system turns, whoever reads it. */
+export function withoutSystemTurns({
+  node,
+  contentPrivacy,
+}: {
+  node: unknown;
+  contentPrivacy: TraceContentPrivacy;
+}): unknown {
+  return stripHiddenChatTurnsDeep({
+    node,
+    roles: SYSTEM_ROLES,
+    stripToolCalls: false,
+    contentPrivacy,
+  });
 }
 
 /** The shape `redactV2Content` narrows to; every field is optional on the DTOs it serves. */

@@ -9,12 +9,16 @@ import {
 } from "@langwatch/data-privacy-contract";
 import type { CategoryVisibility, Protections } from "@langwatch/trace-contract";
 
+import { MAX_DEPTH } from "../features/read/rules/trace-tool-turn-shapes.rules.ts";
+
 /** One pattern whose values are hidden, and who may still read them. */
 export interface HiddenAttributeRule {
   pattern: string;
   visibleTo: string;
   /** Keys under a record the pattern matches that still name the tool call, by full path. */
   identityKeys?: readonly string[];
+  /** The pattern is a content key: a dotted key under it (`gen_ai.prompt.0.content`) hides too. */
+  coversChildKeys?: boolean;
 }
 
 type HiddenMatcher = HiddenAttributeRule & CompiledAttributeMatcher;
@@ -44,6 +48,81 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return proto === Object.prototype || proto === null;
 }
 
+/** The keys holding a list of messages, as a pattern: dotted child keys start with the index. */
+const MESSAGE_LIST_KEYS = [
+  "gen_ai.prompt",
+  "gen_ai.completion",
+  "gen_ai.input.messages",
+  "gen_ai.output.messages",
+  "gen_ai.response.choices",
+  "ai.prompt.messages",
+  "llm.input_messages",
+  "llm.output_messages",
+]
+  .map((key) => key.replaceAll(".", String.raw`\.`))
+  .join("|");
+
+/**
+ * The dotted keys under a content key that say how a call went and hold none of its text. Each is
+ * spelt out whole: the same name deeper down (`ai.response.object.role`) is the model's own words.
+ */
+const READABLE_CHILD_KEY = new RegExp(
+  [
+    `^(?:${MESSAGE_LIST_KEYS})${String.raw`\.\d+\.(?:message\.)?(?:role|finish_reason)$`}`,
+    String.raw`^gen_ai\.prompt\.(?:id|name|version)$`,
+    String.raw`^(?:input|output)\.mime_type$`,
+    String.raw`^ai\.response\.(?:id|model|timestamp|status|stop_reason|embeddings_count)$`,
+    String.raw`^ai\.response\.(?:finishReason|finish_reasons?(?:\.\d+)?)$`,
+    String.raw`^ai\.response\.(?:msToFirstChunk|msToFinish|time_to_first_chunk)$`,
+    String.raw`^ai\.response\.avg(?:Completion|Output)TokensPerSecond$`,
+  ].join("|"),
+);
+
+/** Whether a dotted key under a content key stays readable while that content is hidden. */
+function isReadableChildKey(path: string): boolean {
+  return READABLE_CHILD_KEY.test(path) || isKnownSafeKey(path);
+}
+
+function hidesPath({ matcher, path }: { matcher: HiddenMatcher; path: string }): boolean {
+  if (matcher.regex.test(path)) return true;
+
+  return (
+    matcher.coversChildKeys === true &&
+    path.startsWith(`${matcher.pattern}.`) &&
+    !isReadableChildKey(path)
+  );
+}
+
+/** A list of outcomes the output category hides with the text, though it quotes none of it. */
+const OUTCOME_KEY = "gen_ai.response.finish_reasons";
+
+/**
+ * The text a record holds under one category's content keys, each value beside its own key, to look
+ * for copies of it elsewhere. Keys that stay readable are left out: a model's name is no copy.
+ */
+export function findContentUnderKeys({
+  attributes,
+  category,
+}: {
+  attributes: Record<string, unknown>;
+  category: ContentCategory;
+}): Record<string, unknown>[] {
+  const keys = CONTENT_KEY_CATALOG[category].filter((key) => key !== OUTCOME_KEY);
+  const isContent = (path: string): boolean =>
+    keys.some((key) => path === key || path.startsWith(`${key}.`)) && !isReadableChildKey(path);
+  const under = ({ node, path }: { node: object; path: string[] }): Record<string, unknown>[] =>
+    Object.entries(node).flatMap(([key, value]: [string, unknown]) => {
+      const place = [...path, key];
+      // Past the limit a record is taken whole: its path already says whether it is content.
+      if (isPlainObject(value) && place.length <= MAX_DEPTH)
+        return under({ node: value, path: place });
+
+      return isContent(place.join(".")) ? [{ [key]: value }] : [];
+    });
+
+  return under({ node: attributes, path: [] });
+}
+
 /** What replaces a value a rule hides: a placeholder, or a record keeping the call's identity. */
 function redactMatched({
   marker,
@@ -67,7 +146,7 @@ function redactMatched({
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => {
       const itemPath = `${path}.${key}`;
-      const hiddenBy = matchers.find((matcher) => matcher.regex.test(itemPath));
+      const hiddenBy = matchers.find((matcher) => hidesPath({ matcher, path: itemPath }));
       if (hiddenBy) return [key, marker ?? redactedPlaceholder(hiddenBy.visibleTo)];
       const isIdentity = identityKeys.includes(itemPath) && typeof item !== "object";
 
@@ -81,25 +160,33 @@ function redactNode({
   matchers,
   node,
   prefix,
+  depth,
 }: {
   marker?: string;
   matchers: readonly HiddenMatcher[];
   node: Record<string, unknown>;
   prefix: string;
+  depth: number;
 }): RedactionResult {
   let changed = false;
   const next: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
     const path = prefix ? `${prefix}.${key}` : key;
-    const hiddenBy = matchers.find((matcher) => matcher.regex.test(path));
+    const hiddenBy = matchers.find((matcher) => hidesPath({ matcher, path }));
     if (hiddenBy) {
       next[key] = redactMatched({ marker, matchers, rule: hiddenBy, value, path });
       changed = true;
       continue;
     }
 
+    if (isPlainObject(value) && depth >= MAX_DEPTH) {
+      next[key] = marker ?? "[REDACTED]";
+      changed = true;
+      continue;
+    }
+
     if (isPlainObject(value)) {
-      const child = redactNode({ marker, matchers, node: value, prefix: path });
+      const child = redactNode({ marker, matchers, node: value, prefix: path, depth: depth + 1 });
       next[key] = child.value;
       changed = changed || child.changed;
       continue;
@@ -113,8 +200,8 @@ function redactNode({
 
 /**
  * Replaces each value whose dotted path matches a hidden pattern with `marker`, or by default a
- * placeholder naming who can see it. Arrays are leaves, input is never mutated, the original
- * reference returns when nothing matches, and patterns compile once per redactor.
+ * placeholder naming who can see it, and hides a record nested too deep to check. Arrays are
+ * leaves, input is never mutated, and the original reference returns when nothing matches.
  */
 export function createAttributeRedactor({
   hidden,
@@ -134,7 +221,7 @@ export function createAttributeRedactor({
       return value;
     }
 
-    const result = redactNode({ marker, matchers, node: value, prefix: "" });
+    const result = redactNode({ marker, matchers, node: value, prefix: "", depth: 0 });
 
     return (result.changed ? result.value : value) as T;
   };
@@ -178,9 +265,9 @@ function categoryVisibility(
 }
 
 /**
- * Hidden-attribute rules for the keys carrying each content category the viewer cannot see, so
- * their values are replaced whole by the audience placeholder. Shared by the span protections and
- * the v2 read mappers, so one attribute never carries two different audience labels.
+ * Hidden-attribute rules for the keys carrying each content category the viewer cannot see, and for
+ * the keys under them: their values become the audience placeholder. Shared by the span protections
+ * and the v2 read mappers, so one attribute never carries two different audience labels.
  */
 export function hiddenContentCategoryRules({
   protections,
@@ -194,13 +281,18 @@ export function hiddenContentCategoryRules({
     if (!audience.hidden) return [];
     const { visibleTo } = audience;
     if (category !== "tools") {
-      return contentKeyCatalog[category].map((pattern) => ({ pattern, visibleTo }));
+      return contentKeyCatalog[category].map((pattern) => ({
+        pattern,
+        visibleTo,
+        coversChildKeys: true,
+      }));
     }
 
     return [...contentKeyCatalog.tools, ...TOOL_DEFINITION_KEYS].map((pattern) => ({
       pattern,
       visibleTo,
       identityKeys: TOOL_CALL_IDENTITY_KEYS,
+      coversChildKeys: true,
     }));
   });
 }

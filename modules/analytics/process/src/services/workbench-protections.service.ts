@@ -18,14 +18,12 @@ import {
 import type { AuthzApi, AuthzScopeRef } from "@langwatch/authz-contract";
 import {
   askViewerRolePermissions,
-  compileAttributePattern,
   isContentVisible,
   isContentVisibleToKey,
   isContentVisibleToPublic,
   needsOwnerFact,
   needsRoleEverywhere,
   ownsEveryGovernedProject,
-  restrictedAttributeRules,
   viewerFactsFrom,
   type ContentCategory,
   type DataPrivacyApi,
@@ -34,8 +32,13 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
-import { attributePatternsCovered } from "@langwatch/trace-contract";
 
+import {
+  beyondInputAndOutput,
+  EVERY_ATTRIBUTE,
+  restrictionsOf,
+  UNREADABLE_POLICY_CATEGORIES,
+} from "../rules/lwql-content-policy.rules.ts";
 import { LWQL_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLCatalogAccessService,
@@ -47,30 +50,6 @@ type ProjectScope = Extract<AuthzScopeRef, { type: "project" }>;
 /** Costs are the catalogue's own `cost:view`, held or not. */
 function holdsCostView(catalogue: LangWatchQLCatalogueAccess): boolean {
   return catalogue.permissions.includes("cost:view");
-}
-
-/** What the policy may hide from a LangWatchQL caller: its content gates, each attribute rule. */
-function restrictionsOf(policy: ResolvedDataPrivacy): EffectiveRestriction[] {
-  const { input, output, tools } = policy.categories;
-  return [input, output, tools, ...restrictedAttributeRules(policy)];
-}
-
-/** Every attribute, for a caller whose policy could not be read. */
-const EVERY_ATTRIBUTE = ["*"];
-
-/** The custom attributes the policy restricts from a reader, absent when it hides none. */
-function hiddenAttributesOf({
-  policy,
-  canSee,
-}: {
-  policy: ResolvedDataPrivacy;
-  canSee: (restriction: EffectiveRestriction) => boolean;
-}): Pick<LangWatchQLProtections, "hiddenAttributes"> {
-  const hidden = restrictedAttributeRules(policy).filter((rule) => !canSee(rule));
-  const patterns = hidden.flatMap(({ pattern }) =>
-    attributePatternsCovered({ pattern, compile: compileAttributePattern }),
-  );
-  return hidden.length === 0 ? {} : { hiddenAttributes: [...new Set(patterns)] };
 }
 
 const logger: Pick<Logger, "error"> = createLogger("langwatch:analytics:workbench-protections");
@@ -151,8 +130,7 @@ export class WorkbenchProtectionsService {
         canSeeCosts,
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
-        // Named, not left out: an unnamed category reads as visible.
-        contentCategories: { tools: { canSee: false } },
+        contentCategories: UNREADABLE_POLICY_CATEGORIES,
         hiddenAttributes: EVERY_ATTRIBUTE,
         catalogue,
       };
@@ -175,8 +153,7 @@ export class WorkbenchProtectionsService {
       canSeeCosts,
       canSeeCapturedInput: visible("input"),
       canSeeCapturedOutput: visible("output"),
-      contentCategories: { tools: { canSee: visible("tools") } },
-      ...hiddenAttributesOf({ policy, canSee }),
+      ...beyondInputAndOutput({ policy, canSee }),
       catalogue,
     };
   }
@@ -304,7 +281,10 @@ export class WorkbenchProtectionsService {
     projectId: string;
   }): Promise<LangWatchQLProtections> {
     const protections = await this.resolveProjectProtections(input);
-    return { ...protections, contentCategories: { tools: { canSee: true } } };
+    return {
+      ...protections,
+      contentCategories: { ...protections.contentCategories, tools: { canSee: true } },
+    };
   }
 
   /**
@@ -378,8 +358,7 @@ export class WorkbenchProtectionsService {
         canSeeCosts,
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
-        // Named, not left out: an unnamed category reads as visible.
-        contentCategories: { tools: { canSee: false } },
+        contentCategories: UNREADABLE_POLICY_CATEGORIES,
         hiddenAttributes: EVERY_ATTRIBUTE,
         catalogue,
         isContentPolicyUnreadable: true,
@@ -390,13 +369,12 @@ export class WorkbenchProtectionsService {
       apiKeyId === undefined
         ? isContentVisibleToPublic(restriction)
         : isContentVisibleToKey(restriction, { apiKeyId });
-    const { input, output, tools } = policy.categories;
+    const { input, output } = policy.categories;
     return {
       canSeeCosts,
       canSeeCapturedInput: canSee(input),
       canSeeCapturedOutput: canSee(output),
-      contentCategories: { tools: { canSee: canSee(tools) } },
-      ...hiddenAttributesOf({ policy, canSee }),
+      ...beyondInputAndOutput({ policy, canSee }),
       catalogue,
     };
   }
