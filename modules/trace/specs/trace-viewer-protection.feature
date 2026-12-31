@@ -814,6 +814,23 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     And a viewer who can see tool calls reads every corrected field as saved
 
   @unit
+  Scenario: A corrected input or output holding a system message is withheld
+    Given "dave" cannot see the system prompt, which is restricted to "Admins"
+    And a correction to a span's or the trace's input or output holds a system message, as messages or as JSON text
+    When "dave" reads the correction
+    Then that corrected value is withheld and the other corrected values are there as saved
+    And a corrected value holding no system message is there as saved
+    And a viewer who can see everything reads the correction as saved
+
+  @unit
+  Scenario: A save beside a withheld corrected system message keeps the stored value
+    Given a stored correction whose input holds a system message "dave" may not read
+    When "dave" saves another edit of the span
+    Then the stored correction keeps that input as stored and holds his edit
+    And the answer to his save and his next reads show none of the system message
+    And a save that sends another value for that input is refused, leaving the correction as it was
+
+  @unit
   Scenario: Content joined from coding-agent logs passes the same protections
     Given "dave" cannot see captured input or tool calls
     When "dave" reads a coding-agent trace whose span content is joined from its log records

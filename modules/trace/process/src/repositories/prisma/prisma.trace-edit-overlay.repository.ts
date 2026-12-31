@@ -3,8 +3,11 @@
  */
 import { generate } from "@langwatch/ksuid";
 import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
-import { fromDate, type Instant } from "@langwatch/time";
-import type { TraceEditOverlayPatch } from "@langwatch/trace-contract";
+import { fromDate, type Instant, nowInstant, toDate } from "@langwatch/time";
+import {
+  TraceEditChangedMeanwhileError,
+  type TraceEditOverlayPatch,
+} from "@langwatch/trace-contract";
 
 import {
   TraceEditOverlayRepository,
@@ -34,6 +37,27 @@ function toTraceEditOverlayRow(row: StoredTraceEditOverlay): TraceEditOverlayRow
     ...row,
     createdAt: fromDate(row.createdAt),
     updatedAt: fromDate(row.updatedAt),
+  };
+}
+
+function newRow({
+  projectId,
+  traceId,
+  stored,
+  userId,
+}: {
+  projectId: string;
+  traceId: string;
+  stored: Prisma.InputJsonValue;
+  userId: string | null;
+}) {
+  return {
+    id: generate(TRACE_EDIT_OVERLAY_KSUID_RESOURCE).toString(),
+    projectId,
+    traceId,
+    patch: stored,
+    createdById: userId,
+    updatedById: userId,
   };
 }
 
@@ -103,14 +127,7 @@ export class PrismaTraceEditOverlayRepository extends TraceEditOverlayRepository
     try {
       const row = await this.prisma.traceEditOverlay.upsert({
         where: { projectId_traceId: { projectId, traceId } },
-        create: {
-          id: generate(TRACE_EDIT_OVERLAY_KSUID_RESOURCE).toString(),
-          projectId,
-          traceId,
-          patch: stored,
-          createdById: userId,
-          updatedById: userId,
-        },
+        create: newRow({ projectId, traceId, stored, userId }),
         update: {
           patch: stored,
           updatedById: userId,
@@ -135,6 +152,59 @@ export class PrismaTraceEditOverlayRepository extends TraceEditOverlayRepository
     await this.prisma.traceEditOverlay.deleteMany({
       where: { projectId, traceId },
     });
+  }
+
+  async upsertIfUnchanged({
+    projectId,
+    traceId,
+    patch,
+    userId,
+    updatedAt,
+  }: {
+    projectId: string;
+    traceId: string;
+    patch: TraceEditOverlayPatch;
+    userId: string | null;
+    updatedAt: Instant | null;
+  }): Promise<TraceEditOverlayRow> {
+    const stored: Prisma.InputJsonValue = JSON.parse(JSON.stringify(patch));
+    if (updatedAt === null) {
+      try {
+        const created = await this.prisma.traceEditOverlay.create({
+          data: newRow({ projectId, traceId, stored, userId }),
+          include: WITH_AUTHORS,
+        });
+        return toTraceEditOverlayRow(created);
+      } catch (error) {
+        if (isUniqueConstraintViolation(error)) throw new TraceEditChangedMeanwhileError();
+        throw error;
+      }
+    }
+
+    // SQL, not `updateMany`: Prisma reads the id first, then updates by id only, so a save waiting
+    // on the row lock re-checks only the id. The row stays locked until it is read back.
+    const saved = await this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.$executeRaw`
+        UPDATE "TraceEditOverlay"
+           SET "patch" = ${JSON.stringify(stored)}::jsonb,
+               "updatedById" = ${userId},
+               "updatedAt" = GREATEST(
+                 ${toDate(nowInstant())}::timestamp(3),
+                 "updatedAt" + interval '1 millisecond'
+               )
+         WHERE "projectId" = ${projectId}
+           AND "traceId" = ${traceId}
+           AND "updatedAt" = ${toDate(updatedAt)}::timestamp(3)
+      `;
+      if (updated === 0) throw new TraceEditChangedMeanwhileError();
+
+      return transaction.traceEditOverlay.findUniqueOrThrow({
+        where: { projectId_traceId: { projectId, traceId } },
+        include: WITH_AUTHORS,
+      });
+    });
+
+    return toTraceEditOverlayRow(saved);
   }
 
   async deleteIfUnchanged({

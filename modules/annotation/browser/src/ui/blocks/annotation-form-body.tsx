@@ -1,6 +1,7 @@
 import type { AnnotationFormState } from "@langwatch/annotation-contract";
 import {
   Button,
+  Field,
   HStack,
   Icon,
   Spacer,
@@ -66,9 +67,12 @@ function AnchorLine({ label }: { label: string | null }) {
 export function SuggestBody({
   state,
   originalOutput,
+  isOriginalHidden = false,
 }: {
   state: AnnotationFormState;
   originalOutput: string;
+  /** Whether the text being corrected is hidden from the reviewer. */
+  isOriginalHidden?: boolean;
 }) {
   const diffParts = useOutputDiff({
     original: originalOutput,
@@ -102,24 +106,31 @@ export function SuggestBody({
       <SectionLabel>
         {state.suggestTarget === "input" ? "Suggested input" : "Expected output"}
       </SectionLabel>
-      <Textarea
-        value={state.expectedOutput}
-        onChange={(e) => state.setExpectedOutput(e.target.value)}
-        placeholder={
-          state.suggestTarget === "input"
-            ? "What should the input have been?"
-            : "What should the output have been?"
-        }
-        data-testid="annotation-suggest-input"
-        // Fixed height, locked to a stable size so the popover never
-        // grows or jumps based on the user's edit. Internal scroll instead.
-        height="180px"
-        minHeight="180px"
-        maxHeight="180px"
-        resize="none"
-        fontSize="sm"
-        lineHeight="1.6"
-      />
+      <Field.Root>
+        <Textarea
+          value={state.expectedOutput}
+          onChange={(e) => state.setExpectedOutput(e.target.value)}
+          placeholder={
+            state.suggestTarget === "input"
+              ? "What should the input have been?"
+              : "What should the output have been?"
+          }
+          data-testid="annotation-suggest-input"
+          // Fixed height, locked to a stable size so the popover never
+          // grows or jumps based on the user's edit. Internal scroll instead.
+          height="180px"
+          minHeight="180px"
+          maxHeight="180px"
+          resize="none"
+          fontSize="sm"
+          lineHeight="1.6"
+        />
+        {isOriginalHidden && !state.isEdit && (
+          <Field.HelperText margin={0} textStyle="2xs">
+            You can't see the original here, so you can't change this suggestion after saving.
+          </Field.HelperText>
+        )}
+      </Field.Root>
 
       <HStack gap={2}>
         <SectionLabel>Diff</SectionLabel>

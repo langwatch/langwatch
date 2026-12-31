@@ -8,8 +8,8 @@ import type {
 // virtualizer unmount.
 // @vitest-environment jsdom
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { assert, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { MemoryRouterWrapper } from "../../../hooks/__tests__/memory-router-wrapper.tsx";
 import "@testing-library/jest-dom/vitest";
@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   invalidateAnnotations: vi.fn(),
   invalidateAnnotationFeed: vi.fn(),
   invalidateOverlay: vi.fn(),
+  toast: vi.fn(),
   storedAnnotations: [] as unknown[],
   activeScores: [] as unknown[],
 }));
@@ -41,7 +42,7 @@ vi.mock("../../../../../../behavior/auth-session.ts", () => ({
   useRequiredSession: () => ({ data: { user: { id: "user-1" } } }),
 }));
 
-vi.mock("@langwatch/design-system/toaster", () => ({ toaster: { create: vi.fn() } }));
+vi.mock("@langwatch/design-system/toaster", () => ({ toaster: { create: mocks.toast } }));
 
 vi.mock("../../../../me/use-personal-feature-gate.ts", () => ({
   usePersonalFeatureGate: () => ({
@@ -496,6 +497,77 @@ describe("given a suggestion started on the turn's user message", () => {
 
     expect(screen.getByPlaceholderText("What should the input have been?")).toHaveValue(
       "a question",
+    );
+  });
+
+  const field = () => screen.getByPlaceholderText("What should the input have been?");
+  const saveSuggestion = () => {
+    renderRow();
+    fireEvent.change(field(), { target: { value: "a clearer question" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+  /** Answers the save as the server does when it leaves the suggestion out. */
+  const answerWithoutSuggestion = () => {
+    const callbacks = (mocks.create as Mock).mock.lastCall?.[1] as
+      | { onSuccess: (saved: unknown) => void }
+      | undefined;
+    assert(callbacks);
+    act(() =>
+      callbacks.onSuccess({
+        id: "annotation-2",
+        suggestionNotice: {
+          code: "suggestion_not_saved_over_hidden_value",
+          field: "input",
+          message: "Your suggested input was not saved.",
+        },
+      }),
+    );
+  };
+
+  /** @scenario "A late answer leaves a form opened since alone" */
+  it("saves a comment started before the answer as a new annotation", () => {
+    saveSuggestion();
+    act(() =>
+      useAnnotationDraftStore.getState().openDraft({
+        traceId: TRACE_ID,
+        mode: "annotate",
+        anchorKind: "field",
+        anchorId: TRACE_ID,
+        anchorPath: "output",
+      }),
+    );
+    fireEvent.change(screen.getByPlaceholderText("Optional"), {
+      target: { value: "the reply is wrong" },
+    });
+    answerWithoutSuggestion();
+
+    expect(mocks.toast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ description: "Your suggested input was not saved." }),
+    );
+    expect(screen.getByPlaceholderText("Optional")).toHaveValue("the reply is wrong");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ comment: "the reply is wrong", anchorPath: "output" }),
+      expect.anything(),
+    );
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A suggestion that was not saved stays in the form" */
+  it("keeps the typed text when it was left out, and saves again over that annotation", () => {
+    saveSuggestion();
+    fireEvent.change(field(), { target: { value: "a much clearer question" } });
+    answerWithoutSuggestion();
+
+    expect(field()).toHaveValue("a much clearer question");
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "annotation-2", expectedOutput: "a much clearer question" }),
+      expect.anything(),
     );
   });
 });

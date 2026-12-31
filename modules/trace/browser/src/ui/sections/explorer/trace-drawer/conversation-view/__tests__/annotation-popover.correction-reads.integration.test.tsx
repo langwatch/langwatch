@@ -40,6 +40,11 @@ vi.mock("../../../../../../behavior/use-organization-team-project.ts", () => ({
   useOrganizationTeamProject: () => ({ project: { id: "project-1" } }),
 }));
 
+vi.mock("../../../../../../behavior/trace-host.ts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTraceHost: () => ({ hasPermission: () => true }),
+}));
+
 vi.mock("@langwatch/design-system/toaster", () => ({ toaster: { create: vi.fn() } }));
 
 vi.mock("../../../../../../behavior/trace-api.ts", () => ({
@@ -88,10 +93,22 @@ const annotationLends = uiDeclarations([
         {
           token: SuggestBodyToken,
           load: async () => ({
-            default: ({ state }: SuggestBodyProps) =>
-              state.isEdit && state.hasExisting ? (
-                <button type="button" aria-label="Delete annotation" onClick={state.handleDelete} />
-              ) : null,
+            default: ({ state }: SuggestBodyProps) => (
+              <>
+                <textarea
+                  aria-label="Suggested output"
+                  value={state.expectedOutput}
+                  onChange={(event) => state.setExpectedOutput(event.target.value)}
+                />
+                {state.isEdit && state.hasExisting ? (
+                  <button
+                    type="button"
+                    aria-label="Delete annotation"
+                    onClick={state.handleDelete}
+                  />
+                ) : null}
+              </>
+            ),
           }),
         },
         {
@@ -109,18 +126,30 @@ const annotationLends = uiDeclarations([
   },
 ]);
 
-function renderSuggest({ annotationId }: { annotationId?: string } = {}) {
-  return renderWithDesignSystem(
+function suggestPopover({
+  traceId = TRACE,
+  output = "the original answer",
+  annotationId,
+}: {
+  traceId?: string;
+  output?: string;
+  annotationId?: string;
+} = {}) {
+  return (
     <AnnotationPopover
-      traceId={TRACE}
-      output="the original answer"
+      traceId={traceId}
+      output={output}
       mode="suggest"
       annotationId={annotationId}
       open
       onOpenChange={vi.fn()}
       trigger={<button type="button">Suggest</button>}
-    />,
+    />
   );
+}
+
+function renderSuggest({ annotationId }: { annotationId?: string } = {}) {
+  return renderWithDesignSystem(suggestPopover({ annotationId }));
 }
 
 /** The trace's stored correction, as the invalidation would name it. */
@@ -172,6 +201,29 @@ describe("given a reviewer suggesting a correction on a trace", () => {
   });
 });
 
+describe("given a suggestion typed on one trace and not saved", () => {
+  describe("when the open form moves to another trace", () => {
+    /** @scenario "Text typed for one trace is not carried to the next" */
+    it("starts from the next trace's own output, and saves that", async () => {
+      const { rerender } = renderSuggest();
+      const field = await screen.findByLabelText("Suggested output", {}, { timeout: 5_000 });
+      fireEvent.change(field, { target: { value: "typed for the first trace" } });
+
+      rerender(suggestPopover({ output: "the original answer, read again" }));
+      expect(screen.getByLabelText("Suggested output")).toHaveValue("typed for the first trace");
+
+      rerender(suggestPopover({ traceId: "trace-2", output: "the second answer" }));
+      expect(screen.getByLabelText("Suggested output")).toHaveValue("the second answer");
+
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({ traceId: "trace-2", expectedOutput: "the second answer" }),
+        expect.anything(),
+      );
+    });
+  });
+});
+
 describe("given an annotation opened for editing before its read settles", () => {
   // `existingAnnotations` stays empty, which is what the read looks like
   // while it is still in flight.
@@ -180,11 +232,13 @@ describe("given an annotation opened for editing before its read settles", () =>
   it("writes nothing rather than creating a second annotation", () => {
     const { result } = renderHook(() =>
       useAnnotationMutations({
+        draftId: 1,
         traceId: TRACE,
         mode: "suggest",
         annotationId: "annotation-1",
         enabled: true,
         onDone: vi.fn(),
+        onSuggestionLeftOut: vi.fn(),
       }),
     );
 

@@ -32,6 +32,7 @@ const buildService = (stored: unknown) => {
     findAllByProjectAndTraces: vi.fn(async () => (stored ? [row(stored)] : [])),
     upsert,
     delete: deleteRow,
+    upsertIfUnchanged: upsert,
     deleteIfUnchanged: vi.fn(async () => true),
   };
 
@@ -732,6 +733,7 @@ describe("TraceEditOverlayService", () => {
         findAllByProjectAndTraces: vi.fn(async () => []),
         upsert,
         delete: vi.fn(async () => undefined),
+        upsertIfUnchanged: upsert,
         deleteIfUnchanged: vi.fn(async () => true),
       };
       const service = TraceEditOverlayService.create(repository);
@@ -809,6 +811,7 @@ describe("TraceEditOverlayService", () => {
         findByProjectAndTrace: vi.fn(async () => null),
         upsert: vi.fn(async ({ patch }: { patch: TraceEditOverlayPatch }) => row(patch)),
         delete: vi.fn(async () => undefined),
+        upsertIfUnchanged: vi.fn(async ({ patch }: { patch: TraceEditOverlayPatch }) => row(patch)),
         deleteIfUnchanged: vi.fn(async () => true),
       };
       const service = TraceEditOverlayService.create(repository);
