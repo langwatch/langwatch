@@ -588,6 +588,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the total reads "cost not known", not "cost hidden" and not "$0.00"
     And a check that calls no model still reads "$0.00"
 
+  @unit
+  Scenario: A picked evaluator that a judge model answers counts as a judge in Test it
+    Given a saved RAGAS evaluator or retired check picked under Specialised model
+    When Test it reads its verdicts
+    Then a verdict without a cost is one whose cost is not known
+    And a saved check that calls no judge model still adds up to 0
+
   @integration
   Scenario: A backtest says a cost is not known when the judge's provider bills it
     Given a member who holds cost:view and a judge that answers without a cost

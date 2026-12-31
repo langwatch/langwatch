@@ -822,6 +822,21 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     });
 
     /** @scenario "A test whose judge answers at no known price has no total, never 0" */
+    it.each(["langevals/off_topic", "ragas/faithfulness"])(
+      "answers a null total for %s, which a judge model answers too",
+      async (evaluatorType) => {
+        const { service } = harness({ run: async () => ({ status: "processed", passed: true }) });
+        const engine = { kind: "specialised" as const, evaluatorType };
+
+        const input = inputOf({ evaluatorType, settings: {}, engine });
+        const result = await service.test({ input, by: USER });
+
+        expect(result.traces).toMatchObject([{ status: "processed", costUsd: null }]);
+        expect(result.totalCostUsd).toBeNull();
+      },
+    );
+
+    /** @scenario "A test whose judge answers at no known price has no total, never 0" */
     it("answers a total of 0 for a draft that calls no judge model", async () => {
       const { service } = harness({ run: async () => ({ status: "processed", passed: true }) });
 

@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  asksJudgeModel,
   optionalPromptVariablesOf,
   promptConditionCheckOf,
   promptVariablesOf,
@@ -240,4 +241,15 @@ describe("ragasJudgesOf", () => {
       expect(ragasJudgesOf({ evaluatorType, settings: {} })).toEqual([]);
     },
   );
+
+  /** @scenario A RAGAS evaluator and a retired check count as answered by a judge model */
+  it.each([
+    { evaluatorType: "langevals/llm_boolean", asks: true },
+    { evaluatorType: RAGAS_FAITHFULNESS, asks: true },
+    { evaluatorType: "langevals/off_topic", asks: true },
+    { evaluatorType: "langevals/exact_match", asks: false },
+    { evaluatorType: "ragas/bleu_score", asks: false },
+  ])("$evaluatorType asks a judge model: $asks", ({ evaluatorType, asks }) => {
+    expect(asksJudgeModel(evaluatorType)).toBe(asks);
+  });
 });

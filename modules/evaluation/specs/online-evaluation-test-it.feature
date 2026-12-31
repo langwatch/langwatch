@@ -249,6 +249,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When a member who holds cost:view tests it
     Then each trace's verdict is answered with its cost null
     And the total cost is null and no Cost row is written
+    And a retired check and a RAGAS evaluator, which a judge model answers, have no total either
     And a draft that calls no judge model still answers a total of 0
 
   @unit

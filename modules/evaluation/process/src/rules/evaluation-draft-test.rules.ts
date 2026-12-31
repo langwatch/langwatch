@@ -16,7 +16,7 @@ import {
   type OnlineEvaluationTestTrace,
   type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { asksJudgeModel, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   monitorScheduleSchema,
   readsConversationsView,
@@ -216,7 +216,7 @@ export function draftTestTotalOf({
 }): Pick<OnlineEvaluationTestResult, "totalCostUsd"> {
   if (groupingCostUsd !== undefined) return { totalCostUsd: groupingCostUsd };
   const isUnknown = rows.some(({ status, costUsd }) => status === "processed" && costUsd === null);
-  if (isUnknown && isLlmJudgeEvaluator(evaluatorType)) return { totalCostUsd: null };
+  if (isUnknown && asksJudgeModel(evaluatorType)) return { totalCostUsd: null };
   return { totalCostUsd: rows.reduce((sum, { costUsd }) => sum + (costUsd ?? 0), 0) };
 }
 

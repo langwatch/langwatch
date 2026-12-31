@@ -309,3 +309,9 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Given a judge that answers with a list and holds an example corrected to a score
     When a run is judged
     Then the example is not sent, since its answer is a score and not a list
+
+  @unit
+  Scenario: A RAGAS evaluator and a retired check count as answered by a judge model
+    When an evaluator's type is asked whether a judge model answers it
+    Then an LLM judge, a RAGAS evaluator with a judge and a retired check are
+    And a check with one right answer and a type no judge answers are not
