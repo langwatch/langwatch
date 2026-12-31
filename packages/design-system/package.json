@@ -387,6 +387,10 @@
       "types": "./dist/components/layout/load-more.d.ts",
       "default": "./src/components/layout/load-more.tsx"
     },
+    "./spotlight-tour": {
+      "types": "./dist/components/overlays/spotlight-tour.d.ts",
+      "default": "./src/components/overlays/spotlight-tour.tsx"
+    },
     "./popover": {
       "types": "./dist/components/overlays/popover.d.ts",
       "default": "./src/components/overlays/popover.tsx"
