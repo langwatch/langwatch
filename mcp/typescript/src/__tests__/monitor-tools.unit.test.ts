@@ -1073,13 +1073,16 @@ describe("preconditions", () => {
 
   /** @scenario "Agent tests with the conditions a match must also meet" */
   it("sends them with a preview, a test and a backtest, and refuses them at batch level", async () => {
-    const paths = ["preview", "test", "backtest"];
-    for (const path of paths) {
+    const tools = [
+      { tool: "platform_preview_monitor", path: "preview-traces" },
+      { tool: "platform_test_monitor", path: "test" },
+      { tool: "platform_backtest_monitor", path: "backtest" },
+    ];
+    for (const { path } of tools) {
       answers[`POST /api/v1/monitors/${path}`] = () => ({ traces: [], rows: [], ...SPENT });
     }
 
-    for (const path of paths) {
-      const tool = `platform_${path}_monitor`;
+    for (const { tool, path } of tools) {
       await call(tool, { monitorId: "monitor_1", preconditions: [VIP] });
       expect(bodyOf(`POST /api/v1/monitors/${path}`)).toMatchObject({ preconditions: [VIP] });
 
