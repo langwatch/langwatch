@@ -33,7 +33,7 @@ import { GatewayScopeResolutionService } from "../gateway-scope-resolution.servi
 
 /** The published prices, in USD per 1M input tokens. */
 const EVALS_USD = 0.27;
-const JUDGE_USD_UNDER_8K = 0.27;
+const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
 const PRICING_VERSION = "2026-12-31.prod-5";
 

@@ -2,17 +2,35 @@
  * @vitest-environment jsdom
  * Spec: modules/gateway/specs/langwatch-models-overview.feature
  */
-import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
+import {
+  LANGWATCH_HOSTED_MODELS,
+  type LangWatchHostedModel,
+} from "@langwatch/model-provider-contract";
 import { cleanup, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { hostedModelPriceOf } from "../model/hosted-model-price.ts";
-import { open } from "./support/overview-fixtures.tsx";
+import { HostedModelCard } from "../ui/elements/hosted-model-card.tsx";
+import { renderModelsScreen } from "./support/models-test-providers.tsx";
+import { answers, open } from "./support/overview-fixtures.tsx";
+
+/** A made-up price whose second step is listed before the day it is charged from. */
+const LISTED_AHEAD: LangWatchHostedModel = {
+  ...LANGWATCH_HOSTED_MODELS[0]!,
+  listedPrice: {
+    unit: "tokens",
+    inputUsdPer1M: 0.1,
+    outputUsdPer1M: 0,
+    tiers: [
+      { belowInputTokens: 2000, inputUsdPer1M: 0.1 },
+      { inputUsdPer1M: 0.7, chargedFrom: "2028-03-09" },
+    ],
+  },
+};
 
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
 });
 
 describe("given an administrator opens the Models overview", () => {
@@ -53,18 +71,21 @@ describe("given an administrator opens the Models overview", () => {
   });
 
   /** @scenario "A price not charged yet says when it starts" */
-  it("dates Judge's price for long calls while it is not charged, and drops the date after", () => {
-    vi.useFakeTimers({ now: new Date("2026-12-31T23:59:59Z"), toFake: ["Date"] });
-    open();
-    const note = "Starts 1 January 2027. Costs less until then.";
-    const judge = () => within(screen.getByTestId("hosted-model-judge"));
-    expect(judge().getByText(note)).toBeVisible();
+  it("dates a price listed ahead while it is not charged, and drops the date from that day on", () => {
+    const show = (today: string) =>
+      renderModelsScreen({
+        screen: <HostedModelCard model={LISTED_AHEAD} today={today} canCopyId />,
+        answer: answers(),
+      });
+    const note = "Starts 9 March 2028. Costs less until then.";
+
+    show("2028-03-08");
+    expect(screen.getByText(note)).toBeVisible();
 
     cleanup();
-    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
-    open();
-    expect(judge().queryByText(note)).toBeNull();
-    expect(judge().getByText("from 8,000 input tokens")).toBeVisible();
+    show("2028-03-09");
+    expect(screen.queryByText(note)).toBeNull();
+    expect(screen.getByText("from 2,000 input tokens")).toBeVisible();
   });
 
   /** @scenario "A model id wraps only after its slash" */

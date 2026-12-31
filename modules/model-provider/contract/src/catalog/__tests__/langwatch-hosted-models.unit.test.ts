@@ -21,7 +21,7 @@ const HOSTED_IDS = [
 ];
 
 const EVALS_USD = 0.27;
-const JUDGE_USD_UNDER_8K = 0.27;
+const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
 
 function hosted(id: string): LangWatchHostedModel | undefined {

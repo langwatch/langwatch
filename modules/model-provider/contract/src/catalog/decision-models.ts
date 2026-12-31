@@ -257,7 +257,7 @@ export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-12-31.prod-5";
 
 /** Per 1M input tokens, output included: the average of what calls are charged. */
 const EVALS_LISTED_USD = 0.27;
-const JUDGE_LISTED_USD_UNDER_8K = 0.27;
+const JUDGE_LISTED_USD_UNDER_8K = 0.35;
 const JUDGE_LISTED_USD_FROM_8K = 0.2;
 
 /** Evals and Judge: what a typical call is charged (cost x 1.3, ADR-190), not a rate. */
