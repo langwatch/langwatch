@@ -164,6 +164,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.monitors",
         ),
+        user: {
+          getDismissedTours: {
+            useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+          },
+          dismissTour: { useMutation: () => ({}) },
+        } as never,
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
@@ -189,6 +195,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (_input: unknown, options: { enabled: boolean }) =>
                 answered(options.enabled ? store.estimate : undefined),
             },
+            testEvaluator: { useMutation: () => ({}) },
+            generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
             testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => TEST_RESULT),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {

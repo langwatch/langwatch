@@ -695,6 +695,37 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And traces are said to have no conversation id only when the picked dates hold none either
     But nothing is offered when neither would list a trace
 
+  # --- Sample data ---
+
+  @integration
+  Scenario: Test it offers sample data when no trace matches, and always in its menu
+    Given an evaluation that reads input and output
+    When Test it finds no trace the query matches
+    Then the empty list offers Generate sample data
+    And the menu beside Test it offers it whether or not traces matched
+    And no row is made before the member asks for it
+
+  @integration
+  Scenario: Sample data takes the place of the traces and is marked as such
+    When the member generates sample data
+    Then the rows made for the variables the evaluation reads are listed under "Sample data"
+    And Test it judges them as rows, not as traces
+    And a value the member changes is judged as changed
+    And the member's own traces are one click back
+
+  @integration
+  Scenario: Sample data that cannot be made says why
+    Given an evaluation that groups traces into topics, or a query that gives no variables
+    When the member opens the menu beside Test it
+    Then Generate sample data is off and says why on hover
+
+  @integration
+  Scenario: Sample data without a model says where to choose one
+    Given the project has no model for quick work
+    When the member generates sample data
+    Then the panel says to choose a model first and links to the project's models
+    And once a model is chosen the member can try again in place
+
   @integration
   Scenario: Changing the draft clears the results of an earlier test
     Given Test it showed verdicts for the draft

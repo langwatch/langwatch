@@ -949,6 +949,7 @@ export function OnlineEvaluationEditor({
                   blockedReason: test.blockedReason,
                   canViewCost,
                 }}
+                isTopics={form.judge.engine === "topics"}
               />
             </Box>
           </Grid>

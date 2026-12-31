@@ -332,6 +332,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         }),
         update: mutation("monitors.update", (input) => ({ id: input.id })),
       },
+      user: {
+        getDismissedTours: {
+          useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+        },
+        dismissTour: { useMutation: () => ({}) },
+      } as never,
       evaluators: {
         listTemplates: {
           useQuery: () => ({
@@ -395,6 +401,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       evaluations: {
         listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
         estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
+        testEvaluator: { useMutation: () => ({}) },
+        generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
         testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => ({})),
         previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
         availableEvaluators: { useQuery: () => answered(undefined) },

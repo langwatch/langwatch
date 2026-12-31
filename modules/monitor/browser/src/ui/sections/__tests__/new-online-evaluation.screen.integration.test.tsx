@@ -223,6 +223,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
     // How to judge and Save sit on the same screen; nothing here picks an engine or saves.
     useUtils: () => ({}),
+    user: {
+      getDismissedTours: {
+        useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+      },
+      dismissTour: { useMutation: () => ({}) },
+    } as never,
     modelProvider: {
       getResolvedDefault: { useQuery: () => ({ data: null, isError: false }) },
       listAllForProjectForFrontend: { useQuery: () => ({ data: [], isError: false }) },
@@ -289,6 +295,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       availableEvaluators: {
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
       },
+      testEvaluator: { useMutation: () => ({}) },
+      generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
       testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       previewOnlineEvaluationTest: {
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),

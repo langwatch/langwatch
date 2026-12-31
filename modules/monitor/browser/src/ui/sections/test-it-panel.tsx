@@ -10,7 +10,6 @@ import {
   Badge,
   Box,
   Button,
-  Code,
   HStack,
   IconButton,
   Skeleton,
@@ -32,10 +31,12 @@ import { ChevronDown, ChevronRight, ExternalLink, Play, Sparkles } from "lucide-
 import { useState } from "react";
 
 import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.ts";
+import { useSampleData } from "../../behavior/use-sample-data.ts";
 import { VERDICT_PALETTE, verdictOf, type VerdictReading } from "../../model/judge-verdict.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { JudgedOn } from "../../model/online-evaluation-judged-on.ts";
 import { spentBudgetWordsOf } from "../../model/online-evaluation-results-words.ts";
+import { sampleBlockedReasonOf } from "../../model/online-evaluation-sample.ts";
 import {
   filterTextsOf,
   langyFeedbackQuestionOf,
@@ -48,9 +49,12 @@ import {
   verdictTallyLineOf,
   versionAgreementLineOf,
 } from "../../model/online-evaluation-test-verdicts.ts";
+import { TestItMenu } from "../blocks/test-it-menu.tsx";
+import { type SampleOffer, TestNoMatch } from "../blocks/test-no-match.tsx";
 import { TestRangeControls, type TestRangeControlsProps } from "../blocks/test-range-controls.tsx";
 import { ReadableValue } from "../elements/readable-value.tsx";
 import { BacktestPane, type BacktestPaneProps } from "./backtest-pane.tsx";
+import { SampleDataRows } from "./sample-data-rows.tsx";
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -576,9 +580,11 @@ function TestToolbar({
   agreement,
   isRunning,
   isBlocked,
+  sample,
   onRun,
 }: {
   reads: TestReadsView;
+  sample: SampleOffer | undefined;
   summary: string | undefined;
   /** How many verdicts agree with the saved version; "" when none was compared. */
   agreement: string;
@@ -603,6 +609,7 @@ function TestToolbar({
         >
           <Play size={12} /> Test it
         </Button>
+        {sample && <TestItMenu label="Generate sample data" isMaking={false} {...sample} />}
       </HStack>
       {(plan !== "" || summary !== undefined) && (
         <HStack justify="space-between" gap={2} flexWrap="wrap" rowGap={0}>
@@ -631,6 +638,7 @@ function TestToolbar({
 }
 
 function YourTraces({
+  sample,
   run,
   rows,
   budgetStop,
@@ -645,7 +653,7 @@ function YourTraces({
   reads,
   judgedOn,
   statement = "",
-}: TestItPanelProps) {
+}: TestItPanelProps & Readonly<{ sample?: SampleOffer }>) {
   const [disagreed, setDisagreed] = useState<Disagreed>(new Map());
   const result = run.status === "done" ? run.result : undefined;
   const traces = listedTraces({ result, listed, rows });
@@ -671,6 +679,7 @@ function YourTraces({
         agreement={versionAgreementLineOf(judged)}
         isRunning={run.status === "running" || isRunningRows}
         isBlocked={!!blockedReason}
+        sample={sample}
         onRun={onRun}
       />
       {blockedReason && (
@@ -715,34 +724,12 @@ function YourTraces({
           </Text>
         )}
       {hasNoMatch && (
-        <Text as="div" textStyle="xs" color="fg.muted" data-testid="test-empty">
-          {hasNoConversationIds ? (
-            <>
-              Your traces have no conversation id. Set <Code>gen_ai.conversation.id</Code> on your
-              spans.
-            </>
-          ) : (
-            <>
-              {`${reads.checkedWords ?? "No trace in this window matches the query"}.`}
-              {reads.widen && (
-                <>
-                  {` ${reads.widen.words} `}
-                  <Button
-                    variant="plain"
-                    size="2xs"
-                    height="auto"
-                    padding={0}
-                    color="fg.link"
-                    onClick={reads.widen.onWiden}
-                    data-testid="test-widen"
-                  >
-                    {reads.widen.action}
-                  </Button>
-                </>
-              )}
-            </>
-          )}
-        </Text>
+        <TestNoMatch
+          hasNoConversationIds={hasNoConversationIds}
+          checkedWords={reads.checkedWords}
+          widen={reads.widen}
+          sample={sample}
+        />
       )}
       {hasUnreadImages && (
         <Text textStyle="xs" color="fg.muted" data-testid="test-unread-images">
@@ -833,13 +820,39 @@ type TestItPanelProps = Readonly<{
   statement?: string | undefined;
   /** What the judge runs on, which Langy reads when the member disagrees with a verdict. */
   judgedOn?: JudgedOn | undefined;
-  /** What the Dataset tab runs; the tab mounts its pane only once it is opened. */
+  /** The draft that the Dataset tab and sample data run; without it neither is offered. */
   backtest?: BacktestPaneProps;
+  /** Whether it groups a whole range into topics, which has no verdict for one row. */
+  isTopics?: boolean;
 }>;
+
+/** The member's traces, or sample rows in their place once some were asked for. */
+function TracesOrSample({
+  draft: { projectId, draft, variables, blockedReason },
+  ...props
+}: TestItPanelProps & Readonly<{ draft: BacktestPaneProps }>) {
+  const { judgedOn, reading, isTopics = false } = props;
+  const sample = useSampleData({ projectId, draft, variables, judgedOn: judgedOn?.text ?? "" });
+  const sampleBlockedReason = sampleBlockedReasonOf({ isTopics, variables, blockedReason });
+  if (sample.isShown) {
+    return (
+      <SampleDataRows
+        sample={sample}
+        variables={variables}
+        reading={reading}
+        blockedReason={blockedReason}
+        sampleBlockedReason={sampleBlockedReason}
+      />
+    );
+  }
+  return (
+    <YourTraces {...props} sample={{ blockedReason: sampleBlockedReason, onMake: sample.make }} />
+  );
+}
 
 export function TestItPanel(props: TestItPanelProps) {
   return (
-    <VStack align="stretch" gap={2} data-testid="test-it">
+    <VStack align="stretch" gap={2} data-testid="test-it" data-tour="test-it">
       <Text as="h2" textStyle="sm" fontWeight="semibold" minHeight="28px" lineHeight="28px">
         Test it
       </Text>
@@ -851,7 +864,11 @@ export function TestItPanel(props: TestItPanelProps) {
           </Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="traces" paddingTop={3}>
-          <YourTraces {...props} />
+          {props.backtest ? (
+            <TracesOrSample {...props} draft={props.backtest} />
+          ) : (
+            <YourTraces {...props} />
+          )}
         </Tabs.Content>
         <Tabs.Content value="dataset" paddingTop={3}>
           {props.backtest && <BacktestPane {...props.backtest} />}

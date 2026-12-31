@@ -47,6 +47,8 @@ export const store = {
   /** What Edit with Langy answers, at once unless `held` is a list. */
   answer: undefined as unknown,
   held: undefined as (() => void)[] | undefined,
+  /** The page tours the member closed. */
+  closedTours: ["online_evaluation_editor"],
 };
 
 /** describeQuery as the server answers it. */
@@ -79,6 +81,7 @@ export function resetStore(): void {
   store.hostedReleased = true;
   store.answer = undefined;
   store.held = undefined;
+  store.closedTours = ["online_evaluation_editor"];
 }
 
 export function wrote(procedure: string): Record<string, unknown>[] {
@@ -163,6 +166,15 @@ export function monitorApiModule() {
           } as never,
           "monitorApi.monitors",
         ),
+        user: {
+          getDismissedTours: { useQuery: () => answered({ tours: store.closedTours }) },
+          dismissTour: {
+            useMutation: () => ({
+              mutate: (input: Record<string, unknown>) =>
+                store.writes.push({ procedure: "user.dismissTour", input }),
+            }),
+          },
+        } as never,
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
@@ -203,6 +215,8 @@ export function monitorApiModule() {
                 return answered(options.enabled ? store.estimate : undefined);
               },
             },
+            testEvaluator: { useMutation: () => ({}) },
+            generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
             testOnlineEvaluation: mutation("test", () => ({
               window: WINDOW,
               traces: [verdict()],

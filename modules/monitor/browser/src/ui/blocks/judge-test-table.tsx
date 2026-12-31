@@ -127,8 +127,9 @@ export function JudgeTestTable({
   isLoading: boolean;
   onEdit: (edit: CellEdit) => void;
   onOpen: (rowId: string) => void;
-  onAdd: () => void;
-  onRemove: (rowId: string) => void;
+  /** Absent where every row is made elsewhere. */
+  onAdd?: (() => void) | undefined;
+  onRemove?: ((rowId: string) => void) | undefined;
 }) {
   return (
     <VStack align="stretch" gap={1.5}>
@@ -184,7 +185,7 @@ export function JudgeTestTable({
                       number={index + 1}
                       row={row}
                       onOpen={() => onOpen(row.id)}
-                      onRemove={() => onRemove(row.id)}
+                      onRemove={() => onRemove?.(row.id)}
                     />
                   </ListTable.Cell>
                   {variables.map((variable) => {
@@ -221,11 +222,13 @@ export function JudgeTestTable({
           </ListTable.Body>
         </ListTable>
       </Box>
-      <HStack>
-        <Button size="xs" variant="ghost" color="fg.muted" onClick={onAdd}>
-          <Plus size={12} /> Add row
-        </Button>
-      </HStack>
+      {onAdd && (
+        <HStack>
+          <Button size="xs" variant="ghost" color="fg.muted" onClick={onAdd}>
+            <Plus size={12} /> Add row
+          </Button>
+        </HStack>
+      )}
     </VStack>
   );
 }

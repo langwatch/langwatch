@@ -563,6 +563,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.monitors",
         ),
+        user: {
+          getDismissedTours: {
+            useQuery: () => ({ data: { tours: ["online_evaluation_editor"] } }),
+          },
+          dismissTour: { useMutation: () => ({}) },
+        } as never,
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => {
@@ -625,6 +631,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 return answered(store.estimate);
               },
             },
+            testEvaluator: { useMutation: () => ({}) },
+            generateOnlineEvaluationSampleRows: { useMutation: () => ({}) },
             testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", answerTest),
             backtestOnlineEvaluation: mutation("evaluations.backtestOnlineEvaluation", () => ({
               rows: [],

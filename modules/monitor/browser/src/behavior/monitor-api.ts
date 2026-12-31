@@ -52,6 +52,16 @@ type BorrowedProcedures = {
     };
   };
 
+  user: {
+    /** Which page tours the member closed, read so the editor's opens once for each. */
+    getDismissedTours: {
+      query: { input: Record<string, never>; output: { tours: string[] } };
+    };
+    dismissTour: {
+      mutation: { input: { tour: "online_evaluation_editor" }; output: { tours: string[] } };
+    };
+  };
+
   instantEval: {
     /** Read for one answer: whether LangWatch's hosted decision model is released. */
     access: {
