@@ -3,6 +3,7 @@
  * @see specs/lwql/isolation.feature
  */
 import { LWQL_PROJECT_KEYS_VIEW } from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
+import { wrapperAlias } from "./langwatch-ql-wrapper-alias.rules.ts";
 import { LWQL_LOCAL_KEY_MAP_TABLE } from "./lwql-local-key-map.rules.ts";
 
 /** A custom setting name, and the capability: sha256 hex, comma-joined for a project set. */
@@ -128,10 +129,11 @@ export function withTenantCapability({
     throw new Error("The LangWatchQL key map database is not a plain identifier");
   }
   const hashes = capability.split(",").filter((hash) => hash !== "");
+  const alias = wrapperAlias({ sql: statement, base: "q" });
   // A newline before the closing parenthesis, so a caller's trailing `--` comment stays closed.
   return {
     sql:
-      `SELECT q.* FROM (\n${statement}\n) AS q\n` +
+      `SELECT ${alias}.* FROM (\n${statement}\n) AS ${alias}\n` +
       `CROSS JOIN (\n${keyMapCheck({ guard: keyMapGuard, setting })}\n) AS lwql_g\n` +
       settings,
     parameters: {

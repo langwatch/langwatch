@@ -12,6 +12,7 @@ import {
   LWQL_PASS_NEWEST_SINCE_PARAMETER,
   LWQL_PASS_NEWEST_UNTIL_PARAMETER,
   LWQL_PASS_SAMPLE_BUCKET_PARAMETER,
+  type LangWatchQLPass,
   type LangWatchQLPassKeyColumn,
 } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
@@ -517,6 +518,41 @@ describe("given a keys pass asking for the newest traces", () => {
       expect(langWatchQLPassSql({ sql: SQL, pass: newest(["ConversationId"]) }).sql).toContain(
         "SELECT q.TraceId AS TraceId, q.ConversationId AS ConversationId",
       );
+    });
+  });
+});
+
+describe("given a statement whose columns carry the wrappers' own names", () => {
+  const NAMED = "SELECT TraceId, OccurredAt, 1 AS q, 2 AS k, 3 AS n FROM traces";
+  const passes: readonly LangWatchQLPass[] = [
+    { kind: "probe" },
+    { kind: "count", limit: 5 },
+    { kind: "keys", keyColumns: [], limit: 5 },
+    { kind: "keys", keyColumns: ["OccurredAt"], limit: 5 },
+    { kind: "keys", keyColumns: ["OccurredAt"], limit: 5, newestSinceMs: 1_000 },
+    { kind: "keys", keyColumns: [], limit: 5, newestSinceMs: 1_000 },
+    { kind: "sample", keyColumns: ["OccurredAt"], limit: 5, buckets: 7 },
+    { kind: "newest", limit: 5 },
+    { kind: "page", traceIds: ["a"] },
+  ];
+
+  describe("when any pass is composed", () => {
+    /** @scenario "A result column may carry any name, a wrapper's own included" */
+    it("reads the statement under a name none of its columns has", () => {
+      const composed = [
+        ...passes.map((pass) => langWatchQLPassSql({ sql: NAMED, pass })),
+        langWatchQLPassKeysOfTracesSql({
+          sql: NAMED,
+          pass: { kind: "keys", keyColumns: ["OccurredAt"], limit: 5 },
+          traceIds: ["a"],
+        }),
+      ];
+
+      for (const { sql } of composed) {
+        const wrapper = sql.replaceAll(NAMED, "");
+        expect(wrapper).toMatch(/\bAS [qkn]_2\b/);
+        expect(wrapper).not.toMatch(/\b[qkn]\b/);
+      }
     });
   });
 });

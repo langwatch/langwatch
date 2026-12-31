@@ -476,6 +476,13 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Then each returns byte-identical output to the same run without the check
 
   @integration
+  Scenario: A result column may carry any name, a wrapper's own included
+    Given a statement whose result column is named like the subquery a wrapper around it reads, as text, a number, a list, a map or a tuple with a TraceId field
+    When it runs with the key-map check, and inside each pass wrapper
+    Then every column comes back under its own name with its own value
+    And the wrapper keeps its usual text for a statement that holds none of its names
+
+  @integration
   Scenario: A run whose rows the row policy filters out entirely is refused, never answered empty
     Given a pushed server where project B's key row is missing, or B's hash is also bound to another tenant
     When a run over B lists B's trace rows, so the row policy leaves the statement no row at all
