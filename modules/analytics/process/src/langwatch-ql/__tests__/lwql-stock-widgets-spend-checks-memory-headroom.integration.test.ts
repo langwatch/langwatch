@@ -40,9 +40,10 @@ import {
  */
 const MEMORY_CAP_BYTES = DEFAULT_LWQL_RESOURCE_LIMITS.maxMemoryUsageBytes;
 const LIMITS = limitsAt(MEMORY_CAP_BYTES);
-const RUNS = 5;
+/** Runs per form: peaks repeat within a few percent, and main's only sets the bar near the cap. */
+const RUNS = { catalogue: 3, main: 1 } as const satisfies Record<Form, number>;
 const HEADROOM = 0.85;
-/** Five runs of a form, each allowed the profile's 60 s. */
+/** Every run of both forms, each allowed the profile's 60 s, with room to spare. */
 const CASE_TIMEOUT_MS = 600_000;
 
 const SPEND = "ck-kpis/spend";
@@ -72,7 +73,7 @@ describe("given 2.5M conversations a period", () => {
     views: SPEND_CHECKS_VIEWS,
   });
   const measured = (form: Form) =>
-    measurer.measured({ form, label: SPEND, tenant: SPEND_TENANT, runs: RUNS });
+    measurer.measured({ form, label: SPEND, tenant: SPEND_TENANT, runs: RUNS[form] });
 
   beforeAll(async () => {
     harness = await startLangWatchQLClickHouse({
@@ -122,7 +123,7 @@ describe("given 2.5M conversations a period", () => {
       "answers every run of the catalogue's form with that run's peak below the cap",
       async () => {
         const runs = await measured("catalogue");
-        expect(runs).toHaveLength(RUNS);
+        expect(runs).toHaveLength(RUNS.catalogue);
         expectAnswered({ runs, context: SPEND });
         for (const run of runs) {
           expect(run.peakBytes, `${SPEND}: ${described(runs)}`).toBeLessThan(MEMORY_CAP_BYTES);
@@ -138,7 +139,7 @@ describe("given 2.5M conversations a period", () => {
         const main = await measured("main");
         const catalogue = await measured("catalogue");
         const context = `${described(catalogue)} against main ${described(main)}`;
-        expect(main).toHaveLength(RUNS);
+        expect(main).toHaveLength(RUNS.main);
         // Only an expected ending is a measure: a broken frozen SQL must fail, not set the bar.
         for (const { exceptionCode, refusal } of main) {
           expect(MAIN_ENDINGS, context).toContainEqual({ exceptionCode, refusal });

@@ -776,6 +776,20 @@ describe("given a new evaluator", () => {
     });
   });
 
+  /** @scenario "Every run of a saved moved check keeps its required fields" */
+  it("names the saved judge to the test, and none for a new one", async () => {
+    const saved = renderSaved();
+    await run();
+    await waitFor(() => expect(store.tested).not.toHaveLength(0));
+    expect(lastTest()).toMatchObject({ draft: { evaluatorId: "evaluator_1" } });
+    saved.unmount();
+    store.tested = [];
+    renderNew();
+    await run();
+    await waitFor(() => expect(store.tested).not.toHaveLength(0));
+    expect(lastTest()).not.toHaveProperty("draft.evaluatorId");
+  });
+
   /** @scenario "A cell closed with Escape keeps the focus" */
   it("gives the focus back to the cell on Escape, and leaves it alone on Tab", async () => {
     renderNew();

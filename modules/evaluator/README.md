@@ -11,7 +11,7 @@ Evaluators: their definitions, and executing them as code or native checks with 
 | Classification | core (`modules/catalogue.json`)                                                                                |
 | Subjects       | evaluator                                                                                                      |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                    |
-| Api token      | `EvaluatorApi` = `moduleApi<EvaluatorApi>()("evaluator")`, `contract/src/evaluator.api.ts:429` (57 operations) |
+| Api token      | `EvaluatorApi` = `moduleApi<EvaluatorApi>()("evaluator")`, `contract/src/evaluator.api.ts:436` (58 operations) |
 | Other token    | `EvaluatorBrowserApi`, `process/src/transport/evaluator.trpc.ts:35`                                            |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                     |
 
@@ -23,7 +23,7 @@ Evaluators: their definitions, and executing them as code or native checks with 
 | Postgres table  | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
 | Postgres table  | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
 | Stores required |                                                 | `process/src/channels/evaluator.channels.ts:21`                      |
-| Secrets         | `openAi` (OPENAI_API_KEY)                       | `process/src/app/evaluator.app.ts:210`                               |
+| Secrets         | `openAi` (OPENAI_API_KEY)                       | `process/src/app/evaluator.app.ts:211`                               |
 | Config          | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/evaluator.config.ts:7`                                 |
 
 Anything else evaluator needs belongs to another module and is reached through its `*Api`.

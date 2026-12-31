@@ -309,9 +309,16 @@ Feature: A gateway guardrail runs an evaluator at a label
       And PII detection that is not paid for or has no model allows instead (specs/ai-gateway/guardrails.feature)
 
     @unit
-    Scenario: An evaluator that answers only a label has not judged the call
+    Scenario: An evaluator that answers only a category lets the call through
       Given a guardrail on an evaluator or on a monitor
-      And its evaluator answers a label with no pass, fail or score
+      And its evaluator answers a category and has no failing categories set
+      When the gateway checks a request
+      Then the call goes through, whatever the guardrail's failure mode
+
+    @unit
+    Scenario: An evaluator that answers nothing has not judged the call
+      Given a guardrail on an evaluator or on a monitor
+      And its evaluator answers no pass, fail, score or label
       When the gateway checks a request
       Then a fail-closed guardrail blocks and a fail-open one allows, naming the guardrail
       And an evaluator that answers a score with no pass or fail allows, as before

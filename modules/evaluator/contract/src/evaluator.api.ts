@@ -362,6 +362,13 @@ export interface EvaluatorApi {
   ): Promise<EvaluatorCascadeArchive>;
   /** Every version of the evaluator, newest first, with the labels on each. */
   listVersions(input: EvaluatorLineageScope): Promise<EvaluatorVersions>;
+  /**
+   * The retired type the upgrade moved this evaluator's judge from (ADR-286), at `version` or the
+   * latest; a copy answers for its source. None when it was never moved.
+   */
+  findRetiredTypes(
+    input: EvaluatorLineageScope & { version?: number | null | undefined },
+  ): Promise<string[]>;
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
   restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },

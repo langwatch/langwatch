@@ -12,8 +12,8 @@ import {
 } from "@langwatch/evaluator-contract";
 import { pMapLimited } from "@langwatch/eventing";
 import {
+  isAtOwnAddress,
   isCustomModelOf,
-  isServedAtOwnAddress,
   type ModelProviderApi,
   toSelectableProvider,
 } from "@langwatch/model-provider-contract";
@@ -291,13 +291,14 @@ export class ModelShutdownUseService {
     models: readonly string[];
   }): Promise<string[]> {
     const rows = await this.peers.modelProviders.getExecutionProviders({ projectId });
-    const providers = Object.values(rows).map((row) => ({
-      ...toSelectableProvider({ ...row, servedModels: null }),
-      customKeys: row.customKeys,
-    }));
+    const enabled = Object.fromEntries(Object.entries(rows).filter(([, row]) => row.enabled));
+    const providers = Object.values(rows).map((row) =>
+      toSelectableProvider({ ...row, servedModels: null }),
+    );
     return models.filter(
       (modelId) =>
-        !isCustomModelOf({ modelId, providers }) && !isServedAtOwnAddress({ modelId, providers }),
+        !isCustomModelOf({ modelId, providers }) &&
+        !isAtOwnAddress({ model: modelId, providers: enabled }),
     );
   }
 

@@ -128,7 +128,7 @@ func TestMapProvider_Mistral(t *testing.T) {
 	if got := mapProvider(override); got != bfschemas.VLLM {
 		t.Fatalf("mapProvider(base URL) = %q, want the openai-compatible %q route", got, bfschemas.VLLM)
 	}
-	key := credentialToBifrostKey(override, bfschemas.VLLM, nil)
+	key := credentialToBifrostKey(override, bfschemas.VLLM)
 	if key.VLLMKeyConfig == nil || key.VLLMKeyConfig.URL.GetValue() != "https://api.mistral.ai" {
 		t.Fatalf("override key URL = %+v, want https://api.mistral.ai", key.VLLMKeyConfig)
 	}

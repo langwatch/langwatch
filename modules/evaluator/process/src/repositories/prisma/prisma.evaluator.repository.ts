@@ -573,6 +573,24 @@ export class PrismaEvaluatorRepository
     return rows.map(mapVersionRow);
   }
 
+  async findIdsHoldingTypes({
+    projectId,
+    ids,
+    evaluatorTypes,
+  }: EvaluatorIdsInput & { evaluatorTypes: readonly string[] }): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.prisma.evaluatorVersion.findMany({
+      where: {
+        projectId,
+        evaluatorId: { in: ids },
+        OR: evaluatorTypes.map((equals) => ({ config: { path: ["evaluatorType"], equals } })),
+      },
+      distinct: ["evaluatorId"],
+      select: { evaluatorId: true },
+    });
+    return rows.map(({ evaluatorId }) => evaluatorId);
+  }
+
   async findVersion(input: EvaluatorVersionLookup): Promise<EvaluatorVersionRecord | undefined> {
     const row = await this.prisma.evaluatorVersion.findFirst({
       where: {
