@@ -93,7 +93,7 @@ function titledRow({ tokens, at }: { tokens: readonly NameToken[]; at: number })
   const first = isLongTitle ? at + 2 : at + 1;
   const next = tokens[first];
   if (!next || !/^\.? $/.test(next.gap)) return none;
-  const last = surnameFrom({ tokens, at: first, isBareToo: isShortTitle({ tokens, at }) });
+  const last = surnameFrom({ tokens, at: first });
   // "director de Santa Maria" is one of a place.
   const isOfPlace =
     tokens[at]?.shape === "small" && last === first + 1 && next.lower.startsWith("d");
@@ -133,75 +133,7 @@ function initialsRow({ tokens, at }: { tokens: readonly NameToken[]; at: number 
   let next = at + 1;
   while (next - at < MOST_WORDS && isInitialAfter(tokens[next])) next += 1;
   const isAfterInitial = /^\. ?$/.test(tokens[next]?.gap ?? "");
-  const isCode = isRegionCode({ tokens, at, next });
-  const isLettered = next - at > 1 || !isListLetter({ tokens, at });
-  const isBareToo = isOwnWord({ tokens, at }) && isLettered && !isCode;
-  const last = surnameFrom({ tokens, at: next, isBareToo });
-  return { first: at, last: isAfterInitial ? last : -1 };
-}
-
-const LONGEST_CODE = 3;
-
-/** "U. S.", "U. K.": initials that spell a code, from any letter of them. */
-function isRegionCode({
-  tokens,
-  at,
-  next,
-}: {
-  tokens: readonly NameToken[];
-  at: number;
-  next: number;
-}): boolean {
-  let first = at;
-  const earliest = Math.max(0, at - LONGEST_CODE + 1);
-  while (
-    first > earliest &&
-    isInitialAfter(tokens[first]) &&
-    tokens[first - 1]?.shape === "initial"
-  ) {
-    first -= 1;
-  }
-  const letters = tokens.slice(first, next).map(({ word }) => word.toUpperCase());
-  return DOTTED_CODES.has(letters.join(""));
-}
-
-/** Codes written with full stops; most state codes ("M. A.", "D. E.") are a person's initials. */
-const DOTTED_CODES: ReadonlySet<string> = new Set(["US", "USA", "UK", "EU", "DC"]);
-
-/** The "B" of "6389B." ends a number and opens no name. */
-function isOwnWord({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
-  return at === 0 || (tokens[at]?.gap ?? "") !== "";
-}
-
-/** Words before a letter that numbers a part, not a person: "Option A.", "Choose A.". */
-const LETTERED: ReadonlySet<string> = new Set(
-  "option section appendix annex step part chapter question answer item exhibit schedule figure table plan type class grade group level tier vitamin choose select pick press".split(
-    " ",
-  ),
-);
-
-/** "A. Photosynthesis" on its own line, "Option A." and "A. Terraform B. Ansible". */
-function isListLetter({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
-  const gap = tokens[at]?.gap ?? "";
-  const lineStart = gap.lastIndexOf("\n");
-  if (at === 0 || (lineStart >= 0 && /^[\s*>-]*$/.test(gap.slice(lineStart + 1)))) return true;
-  if (isLetterInRow({ tokens, at })) return true;
-  return LETTERED.has(tokens[at - 1]?.lower ?? "");
-}
-
-/** "A. Terraform B. Ansible": a letter next to the one before or after it in the alphabet. */
-function isLetterInRow({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
-  const code = tokens[at]?.word.charCodeAt(0) ?? 0;
-  const isLetter = (token: NameToken | undefined, step: number) =>
-    token?.shape === "initial" && token.word.charCodeAt(0) === code + step;
-  const isOpening = (place: number) => (tokens[place + 1]?.gap ?? "").startsWith(".");
-  // "A. Hollister, B. Quimby" are two people: a comma before the next letter ends the row.
-  const isListed = (later: number) => !(tokens[later]?.gap ?? "").includes(",");
-  const [before, after] = [at - 2, at + 2];
-  return (
-    (isLetter(tokens[before], -1) && isOpening(before) && isListed(at)) ||
-    (isLetter(tokens[after], 1) && isOpening(after) && isListed(after))
-  );
+  return { first: at, last: isAfterInitial ? surnameFrom({ tokens, at: next }) : -1 };
 }
 
 /** The "J." of "R. J. Cooper". */
@@ -262,38 +194,14 @@ function isPlaceOfTwo({ left, right }: { left: NameToken; right: NameToken | und
 }
 
 /** The end of a surname, listed or opened by small words; -1 for none. */
-function surnameFrom({
-  isBareToo = false,
-  ...place
-}: {
+function surnameFrom(place: {
   tokens: readonly NameToken[];
   at: number;
   isUnlistedToo?: boolean;
-  /** After initials or a short title, where any word no list holds as ordinary is a surname. */
-  isBareToo?: boolean;
 }): number {
   const first = place.tokens[place.at];
   if (first && isListedSurname(first)) return longerEnd({ tokens: place.tokens, last: place.at });
-  const end = surnameEnd(place);
-  if (end >= 0 || !isBareToo || !first || !isUnlistedSurname(first)) return end;
-  return longerEnd({ tokens: place.tokens, last: place.at });
-}
-
-/** After initials or a title, a capitalised word no list holds as ordinary: "J. R. Hollister". */
-function isUnlistedSurname(token: NameToken): boolean {
-  if (!isCapital(token) || token.cue !== "" || /['’]/.test(token.word)) return false;
-  return token.facts.ordinary === 0;
-}
-
-const LONGEST_SHORT_TITLE = 3;
-
-/** "Mr. Hollister", "Dr Hollister", "MR. HOLLISTER": a short title, not "Car Rental". */
-function isShortTitle({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
-  const title = tokens[at];
-  const isStop = (tokens[at + 1]?.gap ?? "").startsWith(".");
-  if (title?.shape === "capitals" || title?.shape === "initial") return isStop;
-  if (title?.shape !== "capitalised") return false;
-  return isStop || (title.word.length <= LONGEST_SHORT_TITLE && title.facts.ordinary < EVERYDAY);
+  return surnameEnd(place);
 }
 
 /** The end of a surname that opens with small words, with a second one after it; -1 for none. */
