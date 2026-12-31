@@ -18,7 +18,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
   let way: Awaited<ReturnType<AliasFence["open"]>>;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: "all" });
     fence = harness.fenceOf(await harness.server("shared"));
     way = await fence.open({ number: 1, timeoutMs: 30_000 });
   }, 180_000);

@@ -48,17 +48,20 @@ export async function startMigratedTestClickHouse({
 export async function startMigratedTestClickHouses({
   suite,
   names,
+  tables,
   environment,
 }: {
   suite: string;
   names: readonly string[];
+  /** Only these tables of the schema, and the views between them; every one when unset. */
+  tables?: readonly string[] | undefined;
   /** The test process's environment (native server or containers). */
   environment: Readonly<Record<string, string | undefined>>;
 }): Promise<TestClickHouseEndpoint[]> {
   const server = await startSharedTestServer({ environment });
   const endpoints: TestClickHouseEndpoint[] = [];
   for (const name of names) {
-    endpoints.push(await migratedDatabaseOn({ server, suite, name, environment }));
+    endpoints.push(await migratedDatabaseOn({ server, suite, name, tables, environment }));
   }
   return endpoints;
 }
@@ -67,11 +70,13 @@ async function migratedDatabaseOn({
   server,
   suite,
   name,
+  tables,
   environment,
 }: {
   server: TestClickHouseEndpoint;
   suite: string;
   name: string;
+  tables: readonly string[] | undefined;
   environment: Readonly<Record<string, string | undefined>>;
 }): Promise<TestClickHouseEndpoint> {
   const database = `test_${[suite, name].join("_").replace(/[^a-zA-Z0-9_]/g, "_")}`;
@@ -86,6 +91,7 @@ async function migratedDatabaseOn({
         template,
         supersedes: TEMPLATE_PREFIX,
         target: database,
+        tables,
         lock,
         build: ({ database: building, lock: held }) =>
           migrate({

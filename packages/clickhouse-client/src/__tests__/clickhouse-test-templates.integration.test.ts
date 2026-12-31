@@ -12,7 +12,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startTestClickHouseEndpoints } from "../clickhouse-test-endpoints.ts";
-import { cloneClickHouseTemplate } from "../clickhouse-test-templates.ts";
+import { cloneClickHouseDatabase, cloneClickHouseTemplate } from "../clickhouse-test-templates.ts";
 import { ClickHouseSchemaLock } from "../schema-lock.ts";
 
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -21,6 +21,7 @@ const FIRST = `test_template_${RUN}_first`;
 const SECOND = `test_template_${RUN}_second`;
 const VERSIONS = `test_template_${RUN}_v_`;
 const THIRD = `test_template_${RUN}_third`;
+const SOME = `test_template_${RUN}_some`;
 
 let admin: ClickHouseClient;
 const lockPath = join(mkdtempSync(join(tmpdir(), "template-lock-")), "schema.lock");
@@ -63,7 +64,15 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const database of [TEMPLATE, FIRST, SECOND, THIRD, `${VERSIONS}old`, `${VERSIONS}new`]) {
+  for (const database of [
+    TEMPLATE,
+    FIRST,
+    SECOND,
+    THIRD,
+    SOME,
+    `${VERSIONS}old`,
+    `${VERSIONS}new`,
+  ]) {
     await admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
   }
   await admin.close();
@@ -116,6 +125,21 @@ describe("cloneClickHouseTemplate", () => {
     });
   });
 
+  describe("given a suite that names the tables it uses", () => {
+    /** @scenario "A suite copies only the tables it names" */
+    it("copies those and the views between them, and refuses a name the template lacks", async () => {
+      const copy = (tables: string[]) =>
+        cloneClickHouseDatabase({ client: admin, from: TEMPLATE, to: SOME, tables });
+
+      await copy(["events", "versions"]);
+      expect(await objectNames(SOME)).toEqual(["events", "recent", "versions"]);
+      await copy(["events", "totals"]);
+      expect(await objectNames(SOME)).toEqual(["events", "events_to_totals", "recent", "totals"]);
+
+      await expect(copy(["evnets"])).rejects.toThrow(/has no table evnets/);
+    });
+  });
+
   describe("given an older version of a template on the server", () => {
     /** @scenario "Building a template drops its older versions" */
     it("drops the older version and leaves other databases alone", async () => {
@@ -141,7 +165,7 @@ describe("cloneClickHouseTemplate", () => {
         `SELECT name FROM system.databases WHERE startsWith(name, 'test_template_${RUN}') ORDER BY name`,
       );
       expect(left.map(({ name }) => name)).toEqual(
-        [FIRST, SECOND, THIRD, TEMPLATE, `${VERSIONS}new`].toSorted(),
+        [FIRST, SECOND, THIRD, SOME, TEMPLATE, `${VERSIONS}new`].toSorted(),
       );
     });
   });

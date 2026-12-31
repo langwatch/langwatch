@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { copyQueryPrefix } from "../organization-copy.base.ts";
 import { CopyBeginning } from "../organization-copy.began.ts";
 import { rowsOf } from "../organization-copy.replicas.ts";
-import { endStoppedInserts } from "../organization-copy.stop.ts";
+import { endStoppedInserts, killStatement } from "../organization-copy.stop.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
 type Client = MoveHarness["own"];
@@ -424,13 +424,18 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
   }, 240_000);
 
   /** @scenario "A move ends no insert of another organization's copy" */
-  it("lets the insert of another organization's copy run to its end", async () => {
+  it("lets the insert of another organization's copy run on", async () => {
     const id = `${copyQueryPrefix({ organizationId: "org_globex" })}${crypto.randomUUID()}`;
-    const { ended } = await leaveInsert({ id, seconds: 20 });
+    const { ended } = await leaveInsert({ id, seconds: 120 });
     const [source, target] = [await harness.server("shared"), await harness.server("own")];
+    const debitsStored = async () => (await debitsOn(harness.own)).stored.length;
 
     const { database } = target;
     await endStoppedInserts({ source, target, database, ...ofAcme() });
-    expect(await ended).toBe("ended by itself");
+    const stored = await debitsStored();
+    await expect.poll(debitsStored, { timeout: 20_000 }).toBeGreaterThan(stored);
+
+    await killStatement({ client: source.client, cluster: source.cluster, queryId: id });
+    await ended;
   }, 120_000);
 });

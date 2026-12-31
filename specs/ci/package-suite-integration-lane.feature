@@ -369,6 +369,15 @@ Feature: A package's integration suite runs in CI when it declares one
       When that table receives rows
       Then the copy's own target gets them and the template and the other copies stay empty
 
+    # The suites of an organization move open two databases for each test, and a move runs
+    # statements for every table of a database, so what a suite never writes to costs it time.
+    @integration
+    Scenario: A suite copies only the tables it names
+      Given a suite that names the tables of the template that it uses
+      When its database is copied
+      Then it holds those tables and the views that name no other table
+      And a name the template has no table for is refused
+
     @unit
     Scenario: A copied statement keeps its string literals
       Given a template view whose query holds the template's name in a string literal

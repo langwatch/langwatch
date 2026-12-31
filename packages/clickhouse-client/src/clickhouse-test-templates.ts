@@ -30,6 +30,7 @@ export async function cloneClickHouseTemplate({
   target,
   build,
   supersedes,
+  tables,
   lock = ClickHouseSchemaLock.create(),
 }: {
   /** An administrative client on the server, not bound to either database. */
@@ -40,6 +41,8 @@ export async function cloneClickHouseTemplate({
   build: (input: { database: string; lock: ClickHouseSchemaLock }) => Promise<void>;
   /** The name every version of this template starts with; building drops the other versions. */
   supersedes?: string;
+  /** Copies only these tables; see {@link cloneClickHouseDatabase}. */
+  tables?: readonly string[] | undefined;
   lock?: ClickHouseSchemaLock;
 }): Promise<void> {
   // The copy holds the lock too, so building another version never drops its source mid-copy.
@@ -54,7 +57,7 @@ export async function cloneClickHouseTemplate({
         query: `CREATE TABLE ${template}.${TEMPLATE_READY_TABLE} (ready UInt8) ENGINE = TinyLog`,
       });
     }
-    await cloneClickHouseDatabase({ client, from: template, to: target });
+    await cloneClickHouseDatabase({ client, from: template, to: target, tables });
   } finally {
     release();
   }
@@ -99,18 +102,20 @@ async function isTemplateReady({
 }
 
 /**
- * Recreates `to` with every object of `from`, their statements read back from the server and
- * pointed at `to`. Tables come first and get their rows, then views, so a materialised view
- * never sees the copied rows; an object waiting on another not yet created is retried.
+ * Recreates `to` with every object of `from`, or only `tables` and the views between them.
+ * Tables come first and get their rows, then views, so a materialised view never sees the
+ * copied rows; an object waiting on another not yet created is retried.
  */
 export async function cloneClickHouseDatabase({
   client,
   from,
   to,
+  tables: wanted,
 }: {
   client: ClickHouseClient;
   from: string;
   to: string;
+  tables?: readonly string[] | undefined;
 }): Promise<void> {
   const result = await client.query({
     query:
@@ -120,14 +125,15 @@ export async function cloneClickHouseDatabase({
     format: "JSONEachRow",
   });
   const objects = await result.json<TemplateObject>();
+  const isCopied = keepsOnly({ wanted, objects, from });
   const statementFor = (object: TemplateObject) =>
     redirectDatabase({ statement: object.create_table_query, from, to });
 
   await client.command({ query: `DROP DATABASE IF EXISTS ${to} SYNC` });
   await client.command({ query: `CREATE DATABASE ${to}` });
 
-  const tables = objects.filter((object) => !VIEW_ENGINES.has(object.engine));
-  const views = objects.filter((object) => VIEW_ENGINES.has(object.engine));
+  const tables = objects.filter((object) => !VIEW_ENGINES.has(object.engine) && isCopied(object));
+  const views = objects.filter((object) => VIEW_ENGINES.has(object.engine) && isCopied(object));
   await createAll({ client, statements: tables.map(statementFor) });
   await inParallel({
     items: tables.filter((table) => Number(table.total_rows ?? 0) > 0),
@@ -138,6 +144,28 @@ export async function cloneClickHouseDatabase({
     },
   });
   await createAll({ client, statements: views.map(statementFor) });
+}
+
+/** Whether an object is a wanted table, or a view that names no other object than wanted ones. */
+function keepsOnly({
+  wanted,
+  objects,
+  from,
+}: {
+  wanted: readonly string[] | undefined;
+  objects: readonly TemplateObject[];
+  from: string;
+}): (object: TemplateObject) => boolean {
+  if (wanted === undefined) return () => true;
+  const missing = wanted.filter((name) => !objects.some((object) => object.name === name));
+  if (missing.length > 0) throw new Error(`${from} has no table ${missing.join(", ")}`);
+  const unwanted = objects
+    .filter(({ name, engine }) => !VIEW_ENGINES.has(engine) && !wanted.includes(name))
+    .map(({ name }) => new RegExp(`\\b${name}\\b`));
+  return ({ name, engine, create_table_query: statement }) =>
+    VIEW_ENGINES.has(engine)
+      ? !unwanted.some((pattern) => pattern.test(statement))
+      : wanted.includes(name);
 }
 
 /** One single-quoted SQL literal, escapes included. */
