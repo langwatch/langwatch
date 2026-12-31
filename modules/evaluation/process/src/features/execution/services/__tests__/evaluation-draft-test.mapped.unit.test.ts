@@ -149,6 +149,7 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
   const execution = executionOver();
   const runner = EvaluationVerdictRunService.create({ execution });
   const service = EvaluationDraftTestService.create({
+    stored: createApiFixture({}, "stored verdicts"),
     examples: taughtJudge().examples,
     flag: { isOn: async () => true },
     monitors: createApiFixture<MonitorApi>({

@@ -41,6 +41,7 @@ import {
   type EvaluationDraftTraceReadDeps,
 } from "./evaluation-draft-trace-read.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
+import type { EvaluationStoredVerdictService } from "./evaluation-stored-verdict.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
 type Draft = OnlineEvaluationTestInput["draft"];
@@ -48,17 +49,23 @@ type Draft = OnlineEvaluationTestInput["draft"];
 /** The budgets are read beside the judging; past this the verdicts are answered without them. */
 const BUDGETS_TIMEOUT_MS = 3_000;
 
+/** Paid verdicts are answered without the stored ones when those take longer than this. */
+const STORED_TIMEOUT_MS = 5_000;
+
 type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
   Readonly<{
     runner: Pick<EvaluationVerdictRunService, "runDraft">;
     costs: Pick<EvaluationCostService, "recordEntry">;
     /** The corrected examples the judge under test reads. */
     examples: Pick<EvaluationDraftExamplesService, "taught">;
+    /** The verdicts the saved evaluation being edited already stored. */
+    stored: Pick<EvaluationStoredVerdictService, "savedEvaluation" | "compared">;
     /** Groups a topic clustering draft's window, keeping no topics (ADR-262). */
     topics: EvaluationTopics;
     /** Where the project's budgets stand, which a test runs past and an online run does not. */
     budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
     budgetsTimeoutMs?: number;
+    storedTimeoutMs?: number;
     /** The project's models a topic clustering draft calls. */
     models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   }>;
@@ -87,7 +94,7 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, limit, window, traceIds, conversationIds } = input;
+    const { projectId, limit, window, traceIds, conversationIds, monitorId } = input;
     const { signal, bounded } = this.startDeadline();
     const draft = await bounded(this.deps.examples.taught({ projectId, draft: input.draft }));
     const asksBudgets = this.budgetStopOf({ projectId, draft });
@@ -101,13 +108,40 @@ export class EvaluationDraftTestService {
       userId: by.id,
       signal,
     });
-    const budgetStop = await asksBudgets;
-    const result = budgetStop ? { ...judged, budgetStop } : judged;
+    const [budgetStop, traces] = await Promise.all([
+      asksBudgets,
+      this.comparedTraces({ projectId, monitorId, draft, traces: judged.traces }),
+    ]);
+    const result = { ...judged, traces, ...(budgetStop ? { budgetStop } : {}) };
     const protections = await this.deps.traces.resolveViewerProtections({
       projectId,
       userId: by.id,
     });
     return protections.canSeeCosts === true ? result : withoutCost(result);
+  }
+
+  /**
+   * The judged traces beside the verdicts the saved evaluation's current version stored; as they
+   * were judged for a new evaluation, for topics, or when the stored ones cannot be read.
+   */
+  private async comparedTraces({
+    projectId,
+    monitorId,
+    draft,
+    traces,
+  }: {
+    projectId: string;
+    monitorId: string | undefined;
+    draft: Draft;
+    traces: OnlineEvaluationTestTrace[];
+  }): Promise<OnlineEvaluationTestTrace[]> {
+    if (monitorId === undefined || isTopicClusteringEngine(draft.engine)) return traces;
+    const deadlineMs = this.deps.storedTimeoutMs ?? STORED_TIMEOUT_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
+    const read = this.deps.stored
+      .savedEvaluation({ projectId, monitorId })
+      .then((saved) => this.deps.stored.compared({ saved, draft, traces }));
+    return beforeDeadline({ read, signal, deadlineMs }).catch(() => traces);
   }
 
   /** The spent budget that skips the draft's online runs; nothing when it cannot be read. */

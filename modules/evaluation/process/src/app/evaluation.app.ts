@@ -152,6 +152,7 @@ import { EvaluationResultColumnsService } from "../features/execution/services/e
 import { EvaluationRetiredEvaluatorService } from "../features/execution/services/evaluation-retired-evaluator.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
+import { EvaluationStoredVerdictService } from "../features/execution/services/evaluation-stored-verdict.service.ts";
 import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
 import { EvaluationTraceBacktestService } from "../features/execution/services/evaluation-trace-backtest.service.ts";
 import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
@@ -848,7 +849,13 @@ export class EvaluationModule implements EvaluationApiContract {
     const draftExamples = EvaluationDraftExamplesService.create({
       evaluators: dependencies.evaluators,
     });
+    const storedVerdicts = EvaluationStoredVerdictService.create({
+      runs: repositories.runs,
+      monitors: dependencies.monitors,
+      authz: dependencies.authz,
+    });
     const draftTests = EvaluationDraftTestService.create({
+      stored: storedVerdicts,
       flag: editorFlag,
       examples: draftExamples,
       preconditions: EvaluationDraftPreconditionService.create({ traces: dependencies.traces }),
@@ -1092,9 +1099,7 @@ export class EvaluationModule implements EvaluationApiContract {
           tests: draftTests,
           traceBacktests: EvaluationTraceBacktestService.create({
             tests: draftTests,
-            runs: repositories.runs,
-            monitors: dependencies.monitors,
-            authz: dependencies.authz,
+            stored: storedVerdicts,
             traces: dependencies.traces,
           }),
         }),

@@ -435,6 +435,25 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member tests it
     Then the judge reads that example
 
+  # --- Beside what the saved evaluation answered ---
+
+  @unit
+  Scenario: A test of a saved evaluation sets each verdict beside its stored one
+    Given a saved evaluation whose current version stored a verdict for two traces
+    When the member tests a changed draft of it and names the saved evaluation
+    Then each trace carries its stored verdict and whether the draft's agrees with it
+
+  @unit
+  Scenario: A test of a new evaluation compares nothing
+    When the member tests a draft without naming a saved evaluation
+    Then no stored verdict is read and no trace says whether it agrees
+
+  @unit
+  Scenario: Stored verdicts that cannot be read leave the test's own verdicts
+    Given reading the stored verdicts does not answer in time
+    When the member tests a draft of a saved evaluation
+    Then the draft's verdicts are answered without a comparison
+
   @unit
   Scenario: The flag off refuses the test
     Given a project with release_online_evaluations_editor off
