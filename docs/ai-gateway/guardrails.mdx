@@ -106,7 +106,7 @@ A key without guardrails gets neither.
 | `POST /v1/single-use-token/{token_type}` | Mint (ElevenLabs) |
 | `POST /v1/live/sessions`, `POST /v1/realtime/calls` | WebRTC call setup (OpenAI) |
 | `GET /v1/realtime` | Relayed socket (OpenAI Realtime) |
-| `GET /v1/live/sessions` | Relayed socket (OpenAI Live) |
+| `GET /v1/live/sessions` | Relayed socket (OpenAI Live, on OpenAI or Azure) |
 | `GET /v1beta/interactions/live` | Relayed socket (Gemini Live Interactions) |
 | `GET /v1/text-to-speech/{voice_id}/stream-input`, `.../multi-stream-input`, `/v1/text-to-dialogue/stream-input`, `/v1/speech-to-text/realtime` | Relayed socket (ElevenLabs) |
 
@@ -187,7 +187,9 @@ LangWatch checks the version at the label on every request. When the label moves
 
 A code evaluator or a workflow has the variables it declares. A decision model or an LLM judge has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read. A name that appears only inside its own condition, such as `{% if policy %}{{policy}}{% endif %}`, can stay without one.
 
-An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
+An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns no pass, fail, score or label.
+
+An evaluator that returns only a category lets the call through. To block on a category, set the failing categories of the evaluator, or return `passed` from its code.
 
 PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 

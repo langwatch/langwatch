@@ -54,6 +54,7 @@ function setup() {
       {
         assertModelEnabled: async () => undefined,
         isLangevalsAzure: async () => false,
+        chatModelsOf: () => ({ canCall: async () => true, findOwn: async () => [] }),
         judge,
       },
       "llmJudge",

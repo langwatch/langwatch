@@ -6,6 +6,7 @@ import {
   callSettingsOver,
   parseDispatchSettings,
   pickGenerationParams,
+  withGivenModelOnly,
   withSavedPiiSwitchesRead,
 } from "../evaluator-settings.rules.ts";
 import { findMissingGuardrailVariables } from "../guardrail-call.rules.ts";
@@ -274,5 +275,40 @@ describe("withSavedPiiSwitchesRead", () => {
         settings,
       );
     });
+  });
+});
+
+describe("withGivenModelOnly", () => {
+  const model = "anthropic/claude-sonnet-5-5";
+
+  /** @scenario "A check whose old settings held no model runs on the model it is given" */
+  it.each([
+    "langevals/sentiment",
+    "langevals/similarity",
+    "ragas/bleu_score",
+    "ragas/rouge_score",
+    "lingua/language_detection",
+  ])("puts back the model %s was given, which its old settings drop", (checkType) => {
+    expect(withGivenModelOnly({ checkType, given: { model }, settings: { value: "a" } })).toEqual({
+      value: "a",
+      model,
+    });
+  });
+
+  /** @scenario "A check whose old settings held no model runs on the model it is given" */
+  it("drops the default an old check was not given", () => {
+    const settings = { model: "openai/gpt-6-luna", max_tokens: 1 };
+
+    expect(withGivenModelOnly({ checkType: "langevals/off_topic", given: {}, settings })).toEqual({
+      max_tokens: 1,
+    });
+  });
+
+  it("leaves any other evaluator's settings as they are", () => {
+    const settings = { model: "openai/gpt-6-luna" };
+
+    expect(withGivenModelOnly({ checkType: "langevals/llm_boolean", given: {}, settings })).toBe(
+      settings,
+    );
   });
 });

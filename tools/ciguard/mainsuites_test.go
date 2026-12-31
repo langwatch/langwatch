@@ -45,6 +45,34 @@ func breakEach(t *testing.T, good string, cases map[string][2]string) {
 	}
 }
 
+const suiteShards = "shard: ${{ fromJSON(needs.affected.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}"
+
+// @scenario "The package suites job reads the selection and falls back to everything"
+func TestTheSuiteSelectionFallsBackToEverything(t *testing.T) {
+	breakEach(t, realAppCI(t), map[string][2]string{
+		"a shard list with no fallback": {
+			suiteShards,
+			"shard: ${{ fromJSON(needs.affected.outputs.shards) }}",
+		},
+		"a selection on every event": {
+			"id: reach\n        if: steps.pick.outputs.narrowed == 'true'\n",
+			"id: reach\n",
+		},
+		"a selection whose failure fails the job": {
+			"id: reach\n        if: steps.pick.outputs.narrowed == 'true'\n        continue-on-error: true\n",
+			"id: reach\n        if: steps.pick.outputs.narrowed == 'true'\n",
+		},
+		"projects with no fallback": {
+			"steps.reach.outputs.projects || steps.pick.outputs.projects",
+			"steps.reach.outputs.projects",
+		},
+		"shards from another step": {
+			"shards: ${{ steps.reach.outputs.shards }}",
+			"shards: ${{ steps.pick.outputs.shards }}",
+		},
+	})
+}
+
 // @scenario "A push to main splits the package suites over eight jobs"
 func TestMainSplitsThePackageSuitesLikeAPullRequest(t *testing.T) {
 	good := realAppCI(t)
@@ -58,11 +86,11 @@ func TestMainSplitsThePackageSuitesLikeAPullRequest(t *testing.T) {
 			"cancel-in-progress: true",
 		},
 		"one shard on main": {
-			"shard: [1, 2, 3, 4, 5, 6, 7, 8]",
+			suiteShards,
 			"shard: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}",
 		},
 		"a split read from another job": {
-			"shard: [1, 2, 3, 4, 5, 6, 7, 8]",
+			suiteShards,
 			"shard: ${{ fromJSON(needs.changes.outputs.shards) }}",
 		},
 		"a longer timeout on main": {
@@ -92,7 +120,7 @@ func TestMainSuitesReportsRatherThanFailsOnOtherLegalShapes(t *testing.T) {
 			"concurrency: one-group\nx-old-concurrency:\n",
 		},
 		"a matrix that is one expression": {
-			"matrix:\n        shard: [1, 2, 3, 4, 5, 6, 7, 8]",
+			"matrix:\n        " + suiteShards,
 			"matrix: ${{ fromJSON(needs.changes.outputs.suites-matrix) }}",
 		},
 	} {

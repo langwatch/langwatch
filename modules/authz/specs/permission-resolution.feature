@@ -346,6 +346,12 @@ Feature: Permission resolution
     Then both are permitted by the one authorization service
     And the declared decision names the caller's organization role
 
+  @integration
+  Scenario: A permission check reads only the caller's own grants
+    Given an organization holding many thousands of live grants
+    When a check collects the bindings of one user or one API key
+    Then it finds that caller's grants without reading the organization's other grants
+
   Scenario: A team scope names whether it is a personal workspace
     Given a personal team
     When its scope is resolved

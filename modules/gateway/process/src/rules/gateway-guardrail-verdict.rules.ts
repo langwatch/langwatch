@@ -129,7 +129,7 @@ export function guardrailVerdictOf({
   if (hasNoVerdict(result)) {
     return guardrailFailureVerdict({
       guardrail,
-      reason: `Guardrail "${guardrail.name}" got no pass, fail or score from its evaluator`,
+      reason: `Guardrail "${guardrail.name}" got no pass, fail, score or label from its evaluator`,
     });
   }
 

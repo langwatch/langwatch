@@ -75,11 +75,15 @@ export type GuardrailConversationReading =
   | (GuardrailConversation & Readonly<{ kind: "read" }>)
   | Readonly<{ kind: "hidden" }>;
 
-/** Whether a finished evaluator said nothing a guardrail can act on, such as only a label. */
+/**
+ * Whether a finished evaluator said nothing at all. A label alone is an answer: a category that
+ * counts as a fail has set `passed` by now, so one that did not has no failing categories set.
+ */
 export function hasNoVerdict(result: SingleEvaluationResult): boolean {
   return (
     result.status === "processed" &&
     typeof result.passed !== "boolean" &&
-    !Number.isFinite(result.score)
+    !Number.isFinite(result.score) &&
+    !result.label?.trim()
   );
 }

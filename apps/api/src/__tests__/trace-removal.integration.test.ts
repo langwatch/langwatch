@@ -5,6 +5,7 @@
  * @see modules/trace/specs/trace-removal.feature
  */
 import { generate } from "@langwatch/ksuid";
+import { giveClockBack, waitPastDelay } from "@langwatch/test-harness/test-clock";
 import type {
   ErasureRequestDetail,
   ErasureRequestList,
@@ -49,6 +50,8 @@ const QUERIES: readonly (keyof Answers)[] = [
   "removalState",
 ];
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Longer than trace holds an erasure back, `TRACE_ERASURE_FIRST_RUN_MS`, private to it. */
+const ERASURE_HELD_MS = 100_000;
 const RETENTION_DAYS = 91;
 const TRACE_CONTENT = "Find the order for jane@acme.com";
 
@@ -314,6 +317,7 @@ describe.skipIf(!liveStoresConfigured)("removing traces on the served api", () =
     }
     await removeSignedUpRows({ prisma, userIds, organizationIds });
     await database?.close();
+    giveClockBack();
   }, 120_000);
 
   describe("given Ben, a Member of every project", () => {
@@ -502,14 +506,15 @@ describe.skipIf(!liveStoresConfigured)("removing traces on the served api", () =
         });
         expect(filed.traceCount).toBe(5);
         const requestInput = { organizationId: acmeId, requestId: filed.requestId };
-        const record = await vi.waitFor(
-          async () => {
+        const record = await waitPastDelay({
+          check: async () => {
             const detail = await removal({ name: "getErasureRequest", input: requestInput });
             expect(detail.status).toBe("done");
             return detail;
           },
-          { timeout: 240_000, interval: 1000 },
-        );
+          delayMs: ERASURE_HELD_MS,
+          timeoutMs: 240_000,
+        });
 
         expect(record).toMatchObject({
           reference: "DSR-2291",
@@ -567,16 +572,17 @@ describe.skipIf(!liveStoresConfigured)("removing traces on the served api", () =
           },
         });
         expect(filed.traceCount).toBe(1);
-        await vi.waitFor(
-          async () => {
+        await waitPastDelay({
+          check: async () => {
             const detail = await removal({
               name: "getErasureRequest",
               input: { organizationId: acmeId, requestId: filed.requestId },
             });
             expect(detail.status).toBe("done");
           },
-          { timeout: 240_000, interval: 1000 },
-        );
+          delayMs: ERASURE_HELD_MS,
+          timeoutMs: 240_000,
+        });
 
         expect(await storedRows({ projectId: outsider.id, traceIds: theirs })).toMatchObject({
           spans: 1,

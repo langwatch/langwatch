@@ -50,6 +50,22 @@ export function hasPromptValue({ name, data }: { name: string; data: Fields }): 
   return LIST_FIELDS.has(name) ? hasText(toLangevalsContexts(value)) : hasText(value);
 }
 
+/** Whether a judge has anything to read under that name: its text, or a file it is sent. */
+export function hasJudgedValue({
+  name,
+  data,
+  traceMedia,
+}: {
+  name: string;
+  data: Fields;
+  /** The files of the trace's input and output, which its captured text leaves out. */
+  traceMedia?: JudgeTraceMedia | undefined;
+}): boolean {
+  if (hasPromptValue({ name, data })) return true;
+  if (traceMedia === undefined || !Object.hasOwn(data, name)) return false;
+  return traceFilesOf({ field: name, value: data[name], traceMedia }).length > 0;
+}
+
 /** The prompt as this run reads it; a field the judge is sent a file of counts as a value. */
 export function settledJudgePromptOf({
   prompt,
@@ -58,15 +74,10 @@ export function settledJudgePromptOf({
 }: {
   prompt: string;
   data: Fields;
-  /** The files of the trace's input and output, which its captured text leaves out. */
   traceMedia?: JudgeTraceMedia | undefined;
 }): string {
-  const hasFile = (name: string) =>
-    traceMedia !== undefined &&
-    Object.hasOwn(data, name) &&
-    traceFilesOf({ field: name, value: data[name], traceMedia }).length > 0;
   return settledPromptOf({
     prompt,
-    hasValue: (name) => hasPromptValue({ name, data }) || hasFile(name),
+    hasValue: (name) => hasJudgedValue({ name, data, traceMedia }),
   });
 }

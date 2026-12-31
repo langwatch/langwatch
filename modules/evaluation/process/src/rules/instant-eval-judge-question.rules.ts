@@ -14,6 +14,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { cutToEstimatedTokensKeepingEnds } from "@langwatch/trace-contract";
 
+import { isEmptyValue } from "./evaluation-empty-field.rules.ts";
 import { decisionExamplesTextOf } from "./evaluation-judge-examples.rules.ts";
 
 /** The one question a judge call asks; its verdict is read back by this id. */
@@ -87,6 +88,22 @@ type InstantEvalJudgeRequest =
   /** The questions leave no room for any text: judging would read nothing. */
   | { readonly kind: "no_room_for_text" };
 
+/** Whether there is nothing to judge: every text is blank and a list is the text `[]` at most. */
+function areJudgeInputsEmpty({
+  input,
+  output,
+  contexts = [],
+  named = [],
+}: InstantEvalJudgeInputs): boolean {
+  const read = [
+    { field: "input", value: input },
+    { field: "output", value: output },
+    ...contexts.map((value) => ({ field: "contexts", value })),
+    ...named.map(({ name, text }) => ({ field: name, value: text })),
+  ];
+  return read.every(({ field, value = "" }) => isEmptyValue({ field, value }));
+}
+
 /** The score range a judge's settings name, with unset bounds read as 0 to 1. */
 type InstantEvalJudgeScoreRange = Pick<SettingsOf<"langevals/llm_score">, "min" | "max">;
 
@@ -106,7 +123,7 @@ export function buildInstantEvalJudgeRequest({
   limits?: InstantEvalClassifierLimits;
 }): InstantEvalJudgeRequest {
   const sections = sectionsOf(inputs);
-  if (sections.length === 0) return { kind: "nothing_to_judge" };
+  if (sections.length === 0 || areJudgeInputsEmpty(inputs)) return { kind: "nothing_to_judge" };
   const examples = examplesOf ? examplesTextOf({ engine: examplesOf, judge, limits }) : "";
   const question = instantEvalVerdictQuestionOf({ judge, named: inputs.named ?? [], examples });
   const questions = [question, ...extraQuestions];

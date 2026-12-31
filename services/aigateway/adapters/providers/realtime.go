@@ -163,6 +163,7 @@ func (r *BifrostRouter) postClientSecret(ctx context.Context, body []byte, cred 
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set(domain.RealtimeAuth(cred))
+	domain.SetAzureExtraHeaders(httpReq.Header, cred)
 	return r.doRealtimeMint(ctx, httpReq)
 }
 
