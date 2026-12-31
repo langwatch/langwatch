@@ -36,7 +36,8 @@ type EngineMoveAction =
 export type EngineMovePlan =
   | (EngineMoveAction & Readonly<{ evaluatorType: string }>)
   /** Becomes the judge its id and settings mean (ADR-286). */
-  | (Extract<RetiredEvaluatorReading, { kind: "retired" }> & Readonly<{ evaluatorType: string }>)
+  | (Extract<RetiredEvaluatorReading, { kind: "retired" }> &
+      Readonly<{ evaluatorType: string; savedModel?: string | undefined }>)
   /** Nothing to move (native, code, workflow, query, unknown). */
   | Readonly<{ kind: "not_candidate" }>;
 
@@ -102,11 +103,14 @@ function retiredPlanOf({
     if (reading.kind !== "retired") continue;
     readings.set(JSON.stringify([reading.prompt, reading.categories ?? []]), reading);
   }
+  const models = new Set(settings.map((each) => recordOf(each).model));
+  const [model] = models.size === 1 ? models : [];
+  const savedModel = typeof model === "string" ? model : undefined;
   const [reading, other] = readings.values();
   if (!reading) return { kind: "not_candidate" };
   return other
     ? { ...left("monitor_settings_differ"), evaluatorType }
-    : { ...reading, evaluatorType };
+    : { ...reading, evaluatorType, savedModel };
 }
 
 function recordOf(value: unknown): Record<string, unknown> {

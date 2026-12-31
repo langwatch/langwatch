@@ -1247,6 +1247,7 @@ async function mergeEvaluatorSettings({
     return {
       settings: parseDispatchSettings({
         checkType,
+        given: asked,
         schema: settingsSchema.found ? settingsSchema.schema : undefined,
         settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
       }),

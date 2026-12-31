@@ -72,6 +72,7 @@ import type {
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
+import type { EvaluationRetiredEvaluatorDeps } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -112,10 +113,8 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
-  llmJudge?: Pick<
-    EvaluationLlmJudgeService,
-    "judgeHere" | "judge" | "assertModelEnabled" | "isOn" | "isLangevalsAzure"
-  >;
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled"> &
+    NonNullable<EvaluationRetiredEvaluatorDeps["llmJudge"]>;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
@@ -214,6 +213,8 @@ export type RunEvaluationParams = {
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
+  /** Whether the choice of the judge's model just found that the project can call it. */
+  isModelChecked?: boolean | undefined;
   onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The statement's variables as selected; the LLM judge reads its stable ones here. */
   variables?: Readonly<Record<string, unknown>> | undefined;
@@ -441,14 +442,12 @@ export class EvaluationExecutionService {
   }
 
   /** Langevals answers a check on Azure, or the judge a retired check became there (ADR-292). */
-  private async runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const [sent] = await this.modelJudges.langevalsRunsOf(run);
-    if (sent) return this.langevalsRun.runAsSaved(sent);
-    const runEvaluator = async (asked: RunEvaluationParams) => {
-      const [rewritten] = asked === run ? [] : await this.modelJudges.langevalsRunsOf(asked);
-      return rewritten ? this.langevalsRun.runAsSaved(rewritten) : this.runEvaluator(asked);
-    };
-    return this.modelJudges.answer({ run, runEvaluator });
+  private runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    return this.modelJudges.answer({
+      run,
+      runAtLangevals: (sent) => this.langevalsRun.runAsSaved(sent),
+      runEvaluator: (asked) => this.runEvaluator(asked),
+    });
   }
 
   private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
