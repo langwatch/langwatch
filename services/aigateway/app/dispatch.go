@@ -8,6 +8,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/retry"
 	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
@@ -258,6 +259,7 @@ func (a *App) recordDispatch(ctx context.Context, call *pipeline.Call, creds []d
 	// to debit provider-filtered budgets; without it they never accrue.
 	if slotID := dispatchedSlotID(el); slotID != "" {
 		call.Meta.Update(func(m *pipeline.Meta) { m.DispatchedProviderID = slotID })
+		logCredential(ctx, findCredential(creds, slotID))
 	}
 
 	var previousSlot string
@@ -293,6 +295,14 @@ func dispatchedSlotID(el *retry.EventLog) string {
 		}
 	}
 	return ""
+}
+
+// logCredential names the credential that served or refused the request on its
+// log lines. Its provider is the one that answered, which a model's own prefix
+// need not be.
+func logCredential(ctx context.Context, cred domain.Credential) {
+	clog.AddCompletion(ctx, clog.FieldProvider, string(cred.ProviderID))
+	clog.AddCompletion(ctx, clog.FieldCredentialID, cred.ID)
 }
 
 // dispatchProvider names the provider this request went to. An explicit

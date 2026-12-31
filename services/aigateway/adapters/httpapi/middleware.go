@@ -49,6 +49,7 @@ func AuthMiddleware(resolver app.AuthResolver) func(http.Handler) http.Handler {
 				TeamID:         bundle.TeamID,
 				OrganizationID: bundle.OrganizationID,
 			})
+			clog.AddCompletion(ctx, clog.FieldOrganizationID, bundle.OrganizationID)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

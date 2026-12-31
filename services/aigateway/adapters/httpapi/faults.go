@@ -8,6 +8,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
 	"github.com/langwatch/langwatch/pkg/logsafe"
@@ -158,6 +159,11 @@ func logRequestError(logger *zap.Logger, ctx context.Context, failure requestErr
 			zap.String("organization_id", bundle.OrganizationID),
 			zap.String("virtual_key_id", bundle.VirtualKeyID),
 		)
+	}
+	// Whose account was refused: a platform credential is LangWatch's own even
+	// when a customer's organization made the call.
+	if credentialID := clog.CompletionValue(ctx, clog.FieldCredentialID); credentialID != "" {
+		fields = append(fields, zap.String(clog.FieldCredentialID, credentialID))
 	}
 	logger.Log(failure.fault.level(), "gateway_request_failed", fields...)
 }

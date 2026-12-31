@@ -16,7 +16,7 @@ import {
   type InstantEvalClassifierLimits,
   type InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { type Dispatcher, Pool, fetch as undiciFetch } from "undici";
 
@@ -32,6 +32,7 @@ import {
   instantEvalTextFittingOf,
   prepareInstantEvalText,
 } from "../../rules/instant-eval-classifier-text.rules.ts";
+import { isKeyRefusal } from "../../rules/instant-eval-decision-wire.rules.ts";
 import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import type {
   InstantEvalClassifierChannel,
@@ -70,6 +71,8 @@ interface HttpInstantEvalClassifierOptions {
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Epoch milliseconds for the breaker; injected by suites. */
   readonly now?: () => number;
+  /** Injected by suites; this channel's own logger otherwise. */
+  readonly logger?: Pick<Logger, "error">;
 }
 
 /** What one attempt came back as. */
@@ -322,6 +325,13 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
         return { kind: "retry", waitMs: backoffMs(attempt), isRateLimited: false };
       }
       return readAnswer({ body: answer.body, request, isTruncated });
+    }
+    // The key is LangWatch's own, so only an operator can add credit or replace it.
+    if (isKeyRefusal(response.status)) {
+      (this.options.logger ?? logger).error(
+        { provider: "typesafe", status: response.status },
+        "TypeSafe refused our own key",
+      );
     }
     return classifyFailure({ response, attempt });
   }

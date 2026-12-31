@@ -725,6 +725,44 @@ describe("given a judge that rate limits or refuses every send", () => {
   });
 });
 
+describe("given a judge that answers with an error status", () => {
+  async function loggedFor(status: number) {
+    endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(status, "").persist();
+    const error = vi.fn();
+    const channel = HttpInstantEvalClassifierChannel.create({
+      apiKey: "test-key",
+      dispatcher: agent,
+      sleep: async () => {},
+      logger: { error },
+    });
+    await channel
+      .classify({
+        projectId: "project-1",
+        text: "hello",
+        questions: [QUESTION],
+        limiter: MemoryInstantEvalRateLimiter.create(),
+      })
+      .catch(() => undefined);
+    return error.mock.calls;
+  }
+
+  describe.each([401, 402, 403])("when it refuses LangWatch's own key with %i", (status) => {
+    /** @scenario "A refusal of LangWatch's own classifier key is logged for the operator" */
+    it("logs the provider and the status, and nothing of the answer", async () => {
+      expect(await loggedFor(status)).toEqual([
+        [{ provider: "typesafe", status }, "TypeSafe refused our own key"],
+      ]);
+    });
+  });
+
+  describe.each([400, 429, 500])("when it answers %i", (status) => {
+    /** @scenario "A refusal of LangWatch's own classifier key is logged for the operator" */
+    it("does not call it a refused key", async () => {
+      expect(await loggedFor(status)).toEqual([]);
+    });
+  });
+});
+
 describe("given a limiter that records what each permit asks for", () => {
   describe("when a text is classified", () => {
     /** @scenario "A classification takes its estimated tokens from one bucket shared by every pod" */

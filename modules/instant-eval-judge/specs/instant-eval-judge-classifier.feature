@@ -15,3 +15,12 @@ Feature: Which classifier the Instant Evals judge holds
     Given the judge installed on the live tier on LangWatch Cloud with no JEV_API_KEY
     When its channels are built
     Then it holds no classifier
+
+  # The classifier is called with LangWatch's own key, so no customer can add
+  # credit or replace the key, and an alert reads this line.
+  @unit
+  Scenario: A refusal of LangWatch's own classifier key is logged for the operator
+    Given the classifier refuses the key with 401, 402 or 403
+    When a text is classified
+    Then an error log names the provider and the status
+    And any other status is not logged as a refused key

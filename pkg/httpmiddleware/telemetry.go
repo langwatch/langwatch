@@ -18,14 +18,15 @@ import (
 // Telemetry is a request lifecycle middleware. It:
 //   - Enriches the context logger with request fields (method, path, remote, request_id)
 //   - Logs request start at debug level
-//   - Logs request completion at info level with status, bytes, and duration
+//   - Logs request completion at info level with status, bytes, duration and
+//     what handlers added with clog.AddCompletion
 func Telemetry() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			requestID := GetRequestID(r.Context())
 
-			ctx := clog.With(r.Context(),
+			ctx := clog.With(clog.WithCompletion(r.Context()),
 				zap.String("method", r.Method),
 				zap.String("path", r.URL.Path),
 				zap.String("remote", r.RemoteAddr),
@@ -45,6 +46,7 @@ func Telemetry() func(http.Handler) http.Handler {
 			if rec.hijacked {
 				fields = append(fields, zap.Bool("hijacked", true))
 			}
+			fields = append(fields, clog.CompletionFields(ctx)...)
 
 			// Level follows fault attribution, the same rule the TS boundaries
 			// (tRPC, Hono, SSE) apply: a handled error with a customer fault is
