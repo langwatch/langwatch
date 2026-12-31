@@ -26710,7 +26710,7 @@ Manage online evaluation monitors that automatically evaluate traces as they arr
 
 ---
 title: "Preview the traces an online evaluation picks"
-openapi: "POST /api/v1/monitors/preview"
+openapi: "POST /api/v1/monitors/preview-traces"
 ---
 
 ---
@@ -44617,7 +44617,7 @@ langwatch monitor backtest --evaluator-id <evaluatorId> --dataset answers \
 
 | To do | CLI | MCP tool | REST API |
 |-------|-----|----------|----------|
-| See the traces and variables, no judge | `monitor preview` | `platform_preview_monitor` | `POST /api/v1/monitors/preview` |
+| See the traces and variables, no judge | `monitor preview` | `platform_preview_monitor` | `POST /api/v1/monitors/preview-traces` |
 | Judge the newest matches | `monitor test` | `platform_test_monitor` | `POST /api/v1/monitors/test` |
 | Judge past traces beside the stored results | `monitor backtest` | `platform_backtest_monitor` | `POST /api/v1/monitors/backtest` |
 | Judge rows you send beside the answers you expect | `evaluator test` | `platform_test_evaluator` | `POST /api/v1/evaluators/test` |

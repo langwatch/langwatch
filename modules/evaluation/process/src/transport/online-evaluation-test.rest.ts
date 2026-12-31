@@ -80,7 +80,7 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   .withVersion(MANAGEMENT_API_VERSION)
   .withCredential("project")
 
-  .post("/preview", "postApiMonitorsPreview")
+  .post("/preview-traces", "postApiMonitorsPreview")
   .keepsRecords()
   .withSharedPath({
     owner: "monitor",

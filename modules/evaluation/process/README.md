@@ -736,13 +736,13 @@ type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src
 | Credential  | project                                           |
 | Versions    | `2026-08-07`                                      |
 
-#### `POST /preview` · `postApiMonitorsPreview`
+#### `POST /preview-traces` · `postApiMonitorsPreview`
 
 Preview the traces an online evaluation picks
 
 Permission `evaluations:manage and traces:view`. Declared at `src/transport/online-evaluation-test.rest.ts:83`.
 
-Answers at `/api/monitors/preview`, `/api/v1/monitors/preview`; also, undocumented, `/api/monitors/2026-08-07/preview`, `/api/v1/monitors/2026-08-07/preview`, `/api/monitors/latest/preview`, `/api/v1/monitors/latest/preview`.
+Answers at `/api/monitors/preview-traces`, `/api/v1/monitors/preview-traces`; also, undocumented, `/api/monitors/2026-08-07/preview-traces`, `/api/v1/monitors/2026-08-07/preview-traces`, `/api/monitors/latest/preview-traces`, `/api/v1/monitors/latest/preview-traces`.
 
 ```typescript
 type Body = z.infer<typeof onlineEvaluationRestPreviewInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:123

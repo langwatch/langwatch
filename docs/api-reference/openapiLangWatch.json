@@ -61245,7 +61245,7 @@
         ]
       }
     },
-    "/api/v1/monitors/preview": {
+    "/api/v1/monitors/preview-traces": {
       "post": {
         "operationId": "postApiMonitorsPreview",
         "responses": {
