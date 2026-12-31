@@ -560,7 +560,7 @@ Feature: Instant Evals decision model column in Default models
     Then its full name opens with the provider, such as "Inception Mercury Decide"
     And OpenAI's and Azure OpenAI's Decisions models read "Decisions API" beside their provider icon
     And their full names, "OpenAI Decisions" and "Azure OpenAI Decisions", name the provider and the API, not the model
-    And LangWatch's hosted model reads "LangWatch Instant (preview)", described as "Optimized for search and quick classification"
+    And LangWatch's hosted model reads "LangWatch Instant (preview)", described by its published result
 
   @integration
   Scenario: The drawer offers only decision models for the Instant Evals column
@@ -585,7 +585,7 @@ Feature: Instant Evals decision model column in Default models
     And with the judge router flag on, "LangWatch Judge (preview)" follows it, listed but not pickable yet
     And "LangWatch Evals (preview)" is never listed in the column, which no judge router answers for
     And no row is a provider heading or a separate "Default" row
-    And every row shows its provider icon, its title and a one-line description
+    And every row shows its provider icon, its title and a description
 
   @integration
   Scenario: Picking LangWatch Instant (preview) stores it, so a wider scope cannot take the column over
@@ -618,17 +618,24 @@ Feature: Instant Evals decision model column in Default models
     And it cannot be picked
 
   @unit
+  Scenario: LangWatch's own judge models are listed with their published result
+    When a picker lists LangWatch's own models
+    Then "LangWatch Instant (preview)" reads "12x faster than GPT-6 Luna"
+    And "LangWatch Evals (preview)" reads "As accurate as Claude Opus 5.5, 34x cheaper"
+    And "LangWatch Judge (preview)" reads "+13% accuracy over Claude Opus 5.5 on long traces, 3x cheaper"
+
+  @unit
   Scenario: LangWatch Instant (preview) reads the same whether or not the judge router flag is on
     Given the judge router flag is on for my organization
     When the Instant Evals choices are built
-    Then "LangWatch Instant (preview)" reads "Optimized for search and quick classification"
+    Then "LangWatch Instant (preview)" reads its published result
     And it reads the same with the router flag off
 
   @integration
   Scenario: An LLM judge is offered one LangWatch model, named by the judge router flag
     Given LangWatch's hosted model is released for my project
     When I open an LLM judge's model picker with the judge router flag on
-    Then only "LangWatch Evals (preview)" is listed of LangWatch's models, described as "Optimized for evals"
+    Then only "LangWatch Evals (preview)" is listed of LangWatch's models, described by its published result
     And with the router flag off only "LangWatch Instant (preview)" is listed
     And either one saves the judge as "langwatch/instant-evals", the id the previous release reads
 
@@ -673,7 +680,7 @@ Feature: Instant Evals decision model column in Default models
   @unit
   Scenario: Picking LangWatch Evals (preview) by its id finds the hosted judge router
     When the decision model "langwatch/evals-preview" is looked up
-    Then it is LangWatch's hosted "LangWatch Evals (preview)", described as "Optimized for evals"
+    Then it is LangWatch's hosted "LangWatch Evals (preview)", described by its published result
     And it is not an own decision model
 
   @unit

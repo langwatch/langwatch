@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { LANGWATCH_MODEL_CLAIMS } from "../catalog/decision-models.ts";
 import {
   BUILT_IN_MODELS_GROUP_KEY,
   isServedOnlyAsBuiltIn,
@@ -54,8 +55,8 @@ describe("modelSelectionFrom", () => {
           ],
         }).selectOptions[0]?.subtitle;
 
-      expect(line("Optimized for evals")).toBe("Optimized for evals");
-      expect(line()).toBe("Optimized for search and quick classification");
+      expect(line(LANGWATCH_MODEL_CLAIMS.evals)).toBe(LANGWATCH_MODEL_CLAIMS.evals);
+      expect(line()).toBe(LANGWATCH_MODEL_CLAIMS.instant);
     });
   });
 

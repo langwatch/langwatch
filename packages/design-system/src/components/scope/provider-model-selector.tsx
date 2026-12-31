@@ -14,7 +14,7 @@ const MODEL_ICON_SIZE_SM = "14px";
 export type ModelPickerOption = {
   label: string;
   value: string;
-  /** One line under the title, cut with an ellipsis. */
+  /** What the model is, under the title; it wraps rather than being cut. */
   subtitle?: string;
   /** Listed and described, but not pickable. */
   disabled?: boolean;
@@ -204,9 +204,9 @@ function InheritItem({
 }
 
 /**
- * One row: the provider icon, then a title and, when given, a one-line description cut with an
- * ellipsis. A described row is a named entry (a decision model, an alias) and reads in the body
- * font; a bare model id reads in mono.
+ * One row: the provider icon, then a title and, when given, a description that wraps under it. A
+ * described row is a named entry (a decision model, an alias) and reads in the body font; a bare
+ * model id reads in mono.
  */
 function ModelItem({ item, size }: { item: ModelOption; size: SelectorSize }) {
   const isDescribed = !!item.subtitle;
@@ -257,7 +257,6 @@ function ModelItem({ item, size }: { item: ModelOption; size: SelectorSize }) {
                 fontSize="xs"
                 lineHeight="short"
                 color="fg.muted"
-                truncate
                 data-testid="model-option-subtitle"
               >
                 {item.subtitle}

@@ -18,6 +18,7 @@ import {
   LANGWATCH_DECISION_MODEL_ID,
   LANGWATCH_DECISION_PREVIEWS,
   LANGWATCH_EVALS_MODEL_ID,
+  LANGWATCH_MODEL_CLAIMS,
   LANGWATCH_WRITTEN_MODEL_ID,
   LEGACY_LANGWATCH_MODEL_IDS,
   writtenModelId,
@@ -41,7 +42,7 @@ describe("LangWatch model ids", () => {
     expect(findDecisionModel("langwatch/evals-preview")).toMatchObject({
       id: "langwatch/evals-preview",
       label: "LangWatch Evals (preview)",
-      description: "Optimized for evals",
+      description: LANGWATCH_MODEL_CLAIMS.evals,
       provider: "langwatch",
     });
     expect(isOwnDecisionModelId("langwatch/evals-preview")).toBe(false);

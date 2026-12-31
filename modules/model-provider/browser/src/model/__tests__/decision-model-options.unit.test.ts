@@ -1,4 +1,7 @@
-import { LANGWATCH_DECISION_MODEL_ID } from "@langwatch/model-provider-contract";
+import {
+  LANGWATCH_DECISION_MODEL_ID,
+  LANGWATCH_MODEL_CLAIMS,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -19,9 +22,9 @@ describe("decisionModelPickerOptions", () => {
     )?.subtitle;
 
   /** @scenario "LangWatch Instant (preview) reads the same whether or not the judge router flag is on" */
-  it("reads Optimized for search and quick classification with the router flag on or off", () => {
-    expect(hostedSubtitle(true)).toBe("Optimized for search and quick classification");
-    expect(hostedSubtitle(false)).toBe("Optimized for search and quick classification");
+  it("reads its published result with the router flag on or off", () => {
+    expect(hostedSubtitle(true)).toBe(LANGWATCH_MODEL_CLAIMS.instant);
+    expect(hostedSubtitle(false)).toBe(LANGWATCH_MODEL_CLAIMS.instant);
   });
 
   /** @scenario "The column picker lists only the new LangWatch model ids" */

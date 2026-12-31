@@ -14,6 +14,7 @@ import {
   isLangWatchModelFillingRole,
   LANGWATCH_DECISION_PREVIEWS,
   LANGWATCH_JUDGE_MODEL_ID,
+  LANGWATCH_MODEL_CLAIMS,
   picksLangWatchJudgeModel,
   writtenModelId,
 } from "../decision-models.ts";
@@ -58,7 +59,7 @@ describe("judgePickerOptions", () => {
       {
         label: "LangWatch Judge (preview)",
         value: "langwatch/judge-preview",
-        subtitle: "Optimized for scenario judge",
+        subtitle: LANGWATCH_MODEL_CLAIMS.judge,
       },
       ...llmOptions,
     ]);

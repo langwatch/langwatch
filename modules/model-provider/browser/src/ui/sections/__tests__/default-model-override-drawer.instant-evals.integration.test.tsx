@@ -6,6 +6,7 @@
  */
 import type * as actualModule from "@langwatch/design-system/scope-chip-picker";
 import { NOT_TARGETED } from "@langwatch/feature-flag-contract";
+import { LANGWATCH_MODEL_CLAIMS } from "@langwatch/model-provider-contract";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -324,7 +325,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       ).toBe(false);
       expect(options[1]).toHaveAttribute("aria-disabled", "true");
       expect(options[1]).toHaveTextContent("Coming soon");
-      expect(options[0]).toHaveTextContent("Optimized for search and quick classification");
+      expect(options[0]).toHaveTextContent(LANGWATCH_MODEL_CLAIMS.instant);
       for (const option of options) {
         expect(option.querySelector("svg, img")).not.toBeNull();
         expect(option.querySelector('[data-testid="model-option-subtitle"]')).not.toBeNull();

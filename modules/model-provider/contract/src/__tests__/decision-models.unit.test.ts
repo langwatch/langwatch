@@ -9,7 +9,7 @@ import {
   DECISION_MODELS,
   decisionModelPickerTitle,
   isOwnDecisionModelId,
-  LANGWATCH_DECISION_MODEL_ID,
+  LANGWATCH_DECISION_PREVIEWS,
 } from "../catalog/decision-models.ts";
 import { findModelProviderDefinition } from "../model-provider-registry.ts";
 
@@ -51,12 +51,18 @@ describe("DECISION_MODELS", () => {
     },
   );
 
-  it("names LangWatch's hosted model for what it is optimized for", () => {
-    const hosted = DECISION_MODELS.find((entry) => entry.id === LANGWATCH_DECISION_MODEL_ID);
-    expect(hosted).toMatchObject({
-      label: "LangWatch Instant (preview)",
-      description: "Optimized for search and quick classification",
-    });
+  /** @scenario "LangWatch's own judge models are listed with their published result" */
+  it("lists LangWatch's own models with their published result", () => {
+    expect(
+      LANGWATCH_DECISION_PREVIEWS.map(({ label, description }) => [label, description]),
+    ).toEqual([
+      ["LangWatch Instant (preview)", "12x faster than GPT-6 Luna"],
+      ["LangWatch Evals (preview)", "As accurate as Claude Opus 5.5, 34x cheaper"],
+      [
+        "LangWatch Judge (preview)",
+        "+13% accuracy over Claude Opus 5.5 on long traces, 3x cheaper",
+      ],
+    ]);
   });
 
   it("never gives two models the same full name, while the picker title (pickerLabel) may repeat", () => {

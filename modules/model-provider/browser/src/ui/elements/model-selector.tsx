@@ -292,17 +292,12 @@ function ModelOptionItem({
             <ProviderIconGlyph provider={provider} size={MODEL_ICON_SIZE} />
           )}
           {item.subtitle ? (
-            // A named entry, such as a decision model: its title, then what it is.
+            // A named entry, such as a decision model: its title, then what it is, in full.
             <Box minWidth={0}>
               <Text textStyle={isSmall ? "caption" : "body"} fontWeight="medium" truncate>
                 {item.label}
               </Text>
-              <Text
-                textStyle="caption"
-                color="fg.muted"
-                truncate
-                data-testid="model-option-subtitle"
-              >
+              <Text textStyle="caption" color="fg.muted" data-testid="model-option-subtitle">
                 {item.subtitle}
               </Text>
             </Box>
