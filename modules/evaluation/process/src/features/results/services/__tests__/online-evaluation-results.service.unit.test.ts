@@ -573,7 +573,7 @@ describe("OnlineEvaluationResultsService", () => {
     });
 
     /** @scenario "A retired check's stop is read on the model that judges it" */
-    it.each<[string, Record<string, unknown>, string | null]>([
+    it.each([
       ["that names no model", {}, "azure/gpt-5-mini"],
       ["whose own model has room", { model: "openai/gpt-5-mini" }, "azure/gpt-5-mini"],
       ["that no model can judge", { model: "openai/gpt-5-mini" }, null],
