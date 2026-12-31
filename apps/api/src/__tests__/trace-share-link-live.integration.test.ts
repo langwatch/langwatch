@@ -9,6 +9,7 @@ import { generateKeyPairSync } from "node:crypto";
 
 import { generate } from "@langwatch/ksuid";
 import { skipTenantCheck } from "@langwatch/prisma-client";
+import { giveClockBack, moveClockOn } from "@langwatch/test-harness/test-clock";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -101,7 +102,10 @@ async function storedSpans({ projectId, traceId }: { projectId: string; traceId:
   return Number(row?.n);
 }
 
-afterAll(() => database?.close());
+afterAll(async () => {
+  await database?.close();
+  giveClockBack();
+});
 
 describe.skipIf(!liveStoresConfigured)("given traces shared through the API", () => {
   const signing = generateKeyPairSync("rsa", {
@@ -589,14 +593,15 @@ describe.skipIf(!liveStoresConfigured)("given traces shared through the API", ()
         data: { revokedAt: new Date() },
       });
 
+      // Whose a project is, is held for up to a minute.
+      moveClockOn({ ms: 60_000 });
       await vi.waitFor(
         async () => {
           const page = await open(path);
           expect(page.status, page.body).toBe(404);
           expect(page.body).toContain("share_link_not_found");
         },
-        // Whose a project is, is held for up to a minute.
-        { timeout: 90_000, interval: 2_000 },
+        { timeout: 30_000, interval: 250 },
       );
     }, 150_000);
   });

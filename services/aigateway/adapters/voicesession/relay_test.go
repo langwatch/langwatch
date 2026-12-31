@@ -657,6 +657,43 @@ func TestRelayLiveReportsSecondsAndAsksTheVendorToClose(t *testing.T) {
 	assert.InDelta(t, 15.5, seconds, 0.001)
 }
 
+// @scenario "A Live event that is not sent on ends the session with its final seconds billed"
+func TestRelayEndsALiveSessionWhoseEventIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newRelayRig(t, domain.RealtimeKindLive, nil)
+	r.shape = func(call *RelayCall) {
+		call.Path, call.RawQuery = "/v1/live/sessions", ""
+		call.Check = func(_ context.Context, frame []byte) *EventRefusal {
+			if PeekEventType(frame) != "session.update" {
+				return nil
+			}
+			return &EventRefusal{Frame: []byte(`{"type":"error"}`), Code: websocket.StatusPolicyViolation, Reason: "model_not_allowed"}
+		}
+	}
+	client, vendor := r.dial()
+	send(t, client, websocket.MessageText, []byte(`{"type":"session.input_audio.append","audio":"QUJD"}`))
+	r.vendor.frame()
+
+	send(t, client, websocket.MessageText, []byte(`{"type":"session.update"}`))
+	assert.JSONEq(t, `{"type":"session.close"}`, string(r.vendor.frame().data), "the event itself is not sent on")
+	send(t, vendor, websocket.MessageText,
+		[]byte(`{"type":"session.closed","reason":"close_requested","usage":{"seconds":7.5}}`))
+	go func() { _ = vendor.Close(websocket.StatusNormalClosure, "") }()
+
+	assert.JSONEq(t, `{"type":"error"}`, string(readFrame(t, client).data))
+	closed := readClose(t, client)
+	assert.Equal(t, websocket.StatusPolicyViolation, closed.Code)
+	assert.Equal(t, "model_not_allowed", closed.Reason)
+	assert.Equal(t, ReasonEventRefused, r.metrics.awaitEnded(t))
+	var seconds float64
+	for _, report := range r.registry.snapshot() {
+		if report.Usage != nil {
+			seconds += report.Usage.AudioSeconds
+		}
+	}
+	assert.InDelta(t, 7.5, seconds, 0.001)
+}
+
 // @scenario "An ElevenLabs speech socket is metered by the characters the client sends"
 func TestRelayCountsSpeechCharacters(t *testing.T) {
 	t.Parallel()

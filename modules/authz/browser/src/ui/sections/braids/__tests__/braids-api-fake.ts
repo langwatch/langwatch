@@ -274,7 +274,7 @@ export function liveBraid(overrides: Partial<Braid> = {}): Braid {
     readerProjectId: "p-orch",
     where: 'attributes["orchestrator"] == "web"',
     fromMs: Date.UTC(2026, 9, 1),
-    expiresAtMs: Date.UTC(2026, 11, 31),
+    expiresAtMs: Date.UTC(2099, 11, 31),
     createdByUserId: "u-ana",
     createdAtMs: Date.UTC(2026, 9, 2),
     ...overrides,

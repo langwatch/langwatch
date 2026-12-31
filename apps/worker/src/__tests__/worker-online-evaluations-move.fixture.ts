@@ -31,7 +31,7 @@ export const OPERATOR = { id: "user_operator" };
 export const REDIS_DB_INDEX = "13";
 export const PII_TYPE = "presidio/pii_detection";
 /** What judges a language check here: the project holds no decision model. */
-export const NORMAL_MODEL = "openai/gpt-5-mini";
+export const NORMAL_MODEL = "openai/gpt-6-luna";
 /** How long the PII check keeps an organization's licence answer, plus a margin. */
 export const LICENCE_ANSWER_KEPT_MS = 62_000;
 /** How long a step waits for the worker's own pass to let the organization go. */

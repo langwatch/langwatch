@@ -16,7 +16,11 @@ import (
 // how a request authenticates and how a model is named: Azure routes on the
 // customer's deployment names. Everything that tells the two apart is here.
 
-const realtimeTranscriptionModelField = "session.audio.input.transcription.model"
+const (
+	realtimeSessionModelField       = "session.model"
+	realtimeTranscriptionModelField = "session.audio.input.transcription.model"
+	liveDelegatedModelField         = "session.delegation.responses.model"
+)
 
 // RealtimeAuth is the header that authenticates a Realtime request with the
 // provider key.
@@ -36,9 +40,10 @@ func RealtimeWireModel(cred Credential, model string) string {
 	return WithDeploymentSelfMap(cred, model).DeploymentMap[model]
 }
 
-// realtimeWireTranscriber is the name the vendor knows a transcription model
-// by. Extra["deployment"] names the session's own model, so it never applies.
-func realtimeWireTranscriber(cred Credential, model string) string {
+// realtimeWireSecondModel is the name the vendor knows a model by that runs
+// beside the session's own: the transcriber, or the one a Live session
+// delegates to. Extra["deployment"] names the session's model, so it never applies.
+func realtimeWireSecondModel(cred Credential, model string) string {
 	if cred.ProviderID != ProviderAzure {
 		return model
 	}
@@ -54,11 +59,31 @@ func realtimeWireTranscriber(cred Credential, model string) string {
 // names none, or already uses that name, is returned as it came.
 func WithRealtimeWireTranscriber(cred Credential, body []byte) []byte {
 	model := gjson.GetBytes(body, realtimeTranscriptionModelField).String()
-	wire := realtimeWireTranscriber(cred, model)
-	if model == "" || wire == model {
+	return withWireModel(body, realtimeTranscriptionModelField, realtimeWireSecondModel(cred, model))
+}
+
+// WithLiveWireModels writes the vendor's names into a Live client event. The
+// session's model is the booked one by whichever of its names the client gave,
+// and every other model named is one the session delegates to. OpenAI takes the
+// names as they are, so its events are returned as they came.
+func WithLiveWireModels(cred Credential, booked string, event []byte) []byte {
+	if cred.ProviderID != ProviderAzure || !namesField(event, "model") {
+		return event
+	}
+	event = withWireModel(event, realtimeSessionModelField, RealtimeWireModel(cred, booked))
+	for _, field := range liveDelegatedModelFields {
+		model := strings.TrimSpace(gjson.GetBytes(event, field).String())
+		event = withWireModel(event, field, realtimeWireSecondModel(cred, model))
+	}
+	return event
+}
+
+// withWireModel writes the vendor's name into a field that names a model.
+func withWireModel(body []byte, field, wire string) []byte {
+	if model := gjson.GetBytes(body, field).String(); model == "" || wire == model {
 		return body
 	}
-	out, err := sjson.SetBytes(body, realtimeTranscriptionModelField, wire)
+	out, err := sjson.SetBytes(body, field, wire)
 	if err != nil {
 		return body
 	}

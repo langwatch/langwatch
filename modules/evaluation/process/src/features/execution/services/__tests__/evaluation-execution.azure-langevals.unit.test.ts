@@ -20,6 +20,11 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import {
+  openAiOff,
+  ownAnthropic,
+  ownAzure,
+} from "../../../../__tests__/support/provider-rows.fixtures.ts";
 import type { LangevalsEvaluateParams } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
@@ -52,6 +57,8 @@ type Setup = {
   /** What the judge in the app does with the project's address, before it fails. */
   callInApp?: () => Promise<unknown>;
   projectModel?: string;
+  /** The project's provider rows. */
+  providers?: Awaited<ReturnType<ModelProviderApi["getExecutionProviders"]>>;
   /** Whether the project's Azure provider is on. */
   isAzureOn?: boolean;
 };
@@ -66,16 +73,23 @@ function setup({
   callInApp = async () => undefined,
   projectModel = MODEL,
   isAzureOn = true,
+  providers = {},
 }: Setup = {}) {
   const langevals: LangevalsEvaluateParams[] = [];
   const asked: (string | undefined)[] = [];
+  const read: string[] = [];
   const compared: string[] = [];
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const models = createApiFixture<ModelProviderApi>({
     assertEvaluatorModelEnabled: async ({ model }) => {
-      if (isAzureOn || !model.startsWith("azure/")) return;
-      throw new EvaluatorConfigError("Provider azure is not enabled");
+      const isOff = providers[model.split("/")[0] ?? ""]?.enabled === false;
+      if (!isOff && (isAzureOn || !model.startsWith("azure/"))) return;
+      throw new EvaluatorConfigError("The model's provider is not enabled");
+    },
+    getExecutionProviders: async ({ projectId }) => {
+      read.push(projectId);
+      return providers;
     },
     judgeStructured: async ({ model }) => {
       asked.push(model);
@@ -91,7 +105,13 @@ function setup({
     media: judgeFiles(),
     hasLangevals,
   });
-  const modelEnvResolver = { resolveForEvaluator: async () => ({ ...GATEWAY, env }) };
+  const modelEnvResolver = {
+    resolveForEvaluator: async ({ settings }: { settings?: Record<string, unknown> | null }) => {
+      const model = settings?.model;
+      const names = "X_LITELLM_model" in env && typeof model === "string";
+      return { ...GATEWAY, env: names ? { ...env, X_LITELLM_model: model } : env };
+    },
+  };
   const judgeModels = {
     decisionModels: createApiFixture<ModelProviderApi>({
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
@@ -145,6 +165,7 @@ function setup({
     langevals,
     asked,
     compared,
+    read,
     retired: EvaluationRetiredEvaluatorService.create(judgeModels),
   };
 }
@@ -382,6 +403,37 @@ describe("a check whose model is on Azure", () => {
       expect(judge?.settings.model).toBe(projectModel);
     });
 
+    /** @scenario "The project's providers are read once to choose a model" */
+    it("reads the providers once to leave langevals and find a model that runs", async () => {
+      const { run, langevals, asked, read } = setup({ isAzureOn: false, providers: ownAnthropic });
+      const check = { evaluatorType: "langevals/off_topic", settings: { model: MODEL } };
+
+      await run(check).catch(() => undefined);
+
+      expect(langevals).toEqual([]);
+      expect(asked).toEqual([expect.stringMatching(/^anthropic\//)]);
+      expect(read).toEqual(["project-1"]);
+    });
+
+    /** @scenario "A check that ends on an Azure model goes where Azure models go" */
+    it("sends the judge of a check on the only provider the project has on, Azure", async () => {
+      const { run, langevals, asked } = setup({
+        projectModel: "openai/gpt-6-luna",
+        providers: { ...openAiOff, ...ownAzure },
+      });
+
+      await run({ evaluatorType: "langevals/sentiment", settings: {} });
+
+      expect(langevals).toEqual([
+        expect.objectContaining({
+          evaluatorType: "langevals/llm_category",
+          settings: expect.objectContaining({ model: "azure/gpt-6-luna" }),
+          env: { ...GATEWAY.env, X_LITELLM_model: "azure/gpt-6-luna" },
+        }),
+      ]);
+      expect(asked).toEqual([]);
+    });
+
     /** @scenario "A saved judge sends langevals the same request after the upgrade moved it" */
     it.each([
       ["langevals/llm_boolean", PASS_FAIL],
@@ -475,15 +527,19 @@ describe("a check whose model is on Azure", () => {
     });
 
     /** @scenario "A retired check on the project's own Azure model reaches langevals when it can" */
-    it.each(["ragas/bleu_score", "ragas/rouge_score"])(
-      "judges %s in the app, as langevals reads no expected output",
-      async (evaluatorType) => {
+    it.each(
+      ["ragas/bleu_score", "ragas/rouge_score"].flatMap((evaluatorType) =>
+        [{}, { model: MODEL }].map((settings) => ({ evaluatorType, settings })),
+      ),
+    )(
+      "judges $evaluatorType in the app with settings $settings, as langevals reads no expected output",
+      async ({ evaluatorType, settings }) => {
         const { run, langevals, asked } = setup();
         const data = { ...DATA, expected_output: "Hi" };
 
         await run({
           evaluatorType,
-          settings: {},
+          settings,
           data: { type: "default", data },
         }).catch(() => undefined);
 

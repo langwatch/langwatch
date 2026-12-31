@@ -299,6 +299,11 @@ export function readRetiredEvaluator({
   };
 }
 
+/** Every id that was retired. */
+export function retiredEvaluatorTypes(): string[] {
+  return Object.keys(RETIRED_EVALUATORS);
+}
+
 export function isRetiredEvaluatorType(evaluatorType: string): boolean {
   return retiredRows(evaluatorType).length > 0;
 }
