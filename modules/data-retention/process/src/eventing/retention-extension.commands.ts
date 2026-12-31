@@ -5,6 +5,7 @@ import { GroupQueueError } from "@langwatch/group-queue";
 
 import type { DataRetentionService } from "../services/data-retention.service.ts";
 import type { StoredRetentionHoldService } from "../services/stored-retention-hold.service.ts";
+import { StoredRetentionRewriteDeferredError } from "../services/stored-retention-pace.service.ts";
 import {
   type ApplyRetentionExtensionCommandData,
   APPLY_RETENTION_EXTENSION_COMMAND_TYPE,
@@ -215,6 +216,29 @@ export class RetentionRewriteStillRunningError extends GroupQueueError {
   }
 }
 
+/** Its server has no room yet. The queue re-runs the command without spending an attempt. */
+export class StoredRetentionRewritePacedError extends GroupQueueError {
+  constructor({
+    category,
+    retryAfterMs,
+    cause,
+  }: {
+    category: string;
+    retryAfterMs: number;
+    cause: StoredRetentionRewriteDeferredError;
+  }) {
+    super({
+      queueName: RETENTION_EXTENSION_PIPELINE_NAME,
+      operation: "applyRetentionExtension",
+      message: `${category} waits its turn: ${cause.message}`,
+      cause,
+      waiting: true,
+      retryAfterMs,
+    });
+    this.name = "StoredRetentionRewritePacedError";
+  }
+}
+
 /** Five to ten minutes: a hold lasts hours or days, so waiting commands ask rarely. */
 const holdWaitMs = (): number => 300_000 + Math.floor(Math.random() * 300_000);
 
@@ -234,8 +258,8 @@ export class StoredRetentionRewriteHeldError extends GroupQueueError {
 
 /**
  * Raises (or, asked to apply, rewrites) one project's stored rows in one category to its resolved
- * retention and records it. While its server's rewrites are held, or one still runs, it waits,
- * re-run by the queue without spending an attempt, until it applies.
+ * retention and records it. While its server's rewrites are held or too many are unfinished, or
+ * one of its own still runs, it waits, re-run without spending an attempt, until it applies.
  */
 export class ApplyRetentionExtensionCommand implements CommandHandler<
   Command<ApplyRetentionExtensionCommandData>,
@@ -261,7 +285,7 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
   }: {
     retention: StoredRetentionWriter;
     hold: Pick<StoredRetentionHoldService, "isHeld" | "noteHeld">;
-    /** How long a command refused by a running rewrite waits before it re-runs. */
+    /** How long a command refused by a running rewrite, or without room, waits to re-run. */
     waitMs?: () => number;
     /** How long a command waits before it asks again whether rewrites are held. */
     heldWaitMs?: () => number;
@@ -329,6 +353,11 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
         ? await this.retention.applyStoredRetention({ projectId, category, askedRetentionDays })
         : await this.retention.raiseStoredRetention({ projectId, category });
     } catch (error) {
+      if (error instanceof StoredRetentionRewriteDeferredError) {
+        // A tenth, three to six seconds, while another change is only being started.
+        const retryAfterMs = Math.ceil(this.waits.rewriteMs() / (error.startsSoon ? 10 : 1));
+        throw new StoredRetentionRewritePacedError({ category, retryAfterMs, cause: error });
+      }
       if (!(error instanceof RetroactiveMutationInProgressError)) throw error;
       throw new RetentionRewriteStillRunningError({
         category,

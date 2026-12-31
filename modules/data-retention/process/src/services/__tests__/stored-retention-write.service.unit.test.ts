@@ -11,6 +11,7 @@ import { StoredRetentionWriteService } from "../stored-retention-write.service.t
 function writer() {
   const sent: RetentionAppliedToExistingDataEventData[] = [];
   const service = StoredRetentionWriteService.create({
+    pace: { run: ({ rewrite }) => rewrite() },
     retention: {
       triggerRetroactiveUpdate: async () => ({ tables: ["stored_spans"] }),
       raiseStoredRetention: async () => ({ tables: ["stored_spans"], retentionDays: 90 }),
@@ -62,6 +63,7 @@ describe("StoredRetentionWriteService", () => {
   describe("when the facts pipeline is not registered", () => {
     it("refuses before rewriting anything", async () => {
       const service = StoredRetentionWriteService.create({
+        pace: { run: ({ rewrite }) => rewrite() },
         retention: {
           triggerRetroactiveUpdate: async () => {
             throw new Error("must not rewrite");
