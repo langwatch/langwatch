@@ -20,27 +20,25 @@ import type { EvaluatorJudgeResultType } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken } from "@langwatch/model-provider-client";
 import { allModelOptions } from "@langwatch/model-provider-contract";
 import {
-  codeForVariables,
   engineTileOf,
-  exactCheckMissingOf,
   isExactCheck,
   isMessagesJudge,
-  isStarterCode,
   type JudgeDraft,
   type JudgeEngineKind,
   type JudgeIssue,
   type JudgeMessage,
   type JudgePromptMode,
   type SavedEvaluator,
+  TOPICS_NEED_BATCH,
   withMessages,
   withPrompt,
   withPromptMode,
-  withQueryColumnFor,
   withResultType,
 } from "@langwatch/monitor-contract/draft";
 import { PromptTextareaToken } from "@langwatch/prompt-client";
 import { useId, useState, type ReactNode } from "react";
 
+import type { QueryFixes } from "../../behavior/query-fixes.ts";
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
 import type { DefaultJudgeModel } from "../../behavior/use-default-judge-model.ts";
 import {
@@ -53,19 +51,21 @@ import {
   decisionModelsListedOf,
   HOSTED_DECISION_MODEL,
 } from "../../model/decision-models.ts";
+import { engineOfTile, withEngine } from "../../model/judge-engine-pick.ts";
+import { missingVariablesOf } from "../../model/judge-missing-variables.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
 import { CodeJudgeBody } from "../blocks/code-judge-body.tsx";
 import { type EngineKind, EnginePicker } from "../blocks/engine-picker.tsx";
-import { ExactCheckPicker, ExactChecksBody } from "../blocks/exact-checks-body.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
 import { OwnInputsNote } from "../blocks/own-inputs-note.tsx";
 import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
-import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 import { RowField } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
 import { PromptModeSwitch } from "../elements/prompt-mode-switch.tsx";
+import { QueryFixButton } from "../elements/query-fix-button.tsx";
+import { ExactChecksJudge } from "./exact-checks-judge.tsx";
 import { JudgeExamplesField } from "./judge-examples-field.tsx";
 import { SavedEvaluatorJudge } from "./saved-evaluator-judge.tsx";
 import type { UsesVersion } from "./version-history-dialog.tsx";
@@ -235,9 +235,12 @@ function JudgeBody({
   issues,
   modelPrice,
   defaultModel,
+  fixMissing,
 }: {
   projectId: string;
   evaluatorId: string | undefined;
+  /** What selects the names a prompt reads and the query does not. */
+  fixMissing: QueryFixes["missing"] | undefined;
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
@@ -301,6 +304,7 @@ function JudgeBody({
             onChange: (prompt: string) => onChange(withPrompt({ judge, prompt })),
             variables,
             hasError: !!promptError,
+            ...(fixMissing ? { fixMissing } : {}),
             minHeight: "96px",
             "aria-label": "Prompt",
             ...(promptError ? { "aria-describedby": promptErrorId } : {}),
@@ -353,104 +357,19 @@ function PiiBody({
   );
 }
 
-/** Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). */
-function TopicsBody({ error }: { error?: string | undefined }) {
-  if (!error) return null;
-  return (
-    <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
-      {error}
-    </Text>
-  );
-}
-
-/** The draft with the engine picked, its body seeded from the query where it reads one. */
-function withEngine({
-  judge,
-  engine,
-  variables,
-}: {
-  judge: JudgeDraft;
-  engine: JudgeEngineKind;
-  variables: readonly string[];
-}): JudgeDraft {
-  if (engine === "code" && isStarterCode(judge.code)) {
-    return { ...judge, engine, code: codeForVariables({ code: judge.code, variables }) };
-  }
-  if (engine === "query") {
-    return { ...judge, engine, query: withQueryColumnFor(judge.query, variables) };
-  }
-  return { ...judge, engine };
-}
-
 /**
- * The engine a tile opens on: Exact checks opens on the check last picked, else on Exact match
- * where the query selects what it compares, and on Text rules where it does not.
+ * Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). Off
+ * batch level it cannot run, which it says at once with the way back.
  */
-function engineOfTile({
-  judge,
-  tile,
-  lastCheck,
-  variables,
-}: {
-  judge: JudgeDraft;
-  tile: EngineKind;
-  /** The check picked before another tile was. */
-  lastCheck: JudgeEngineKind | undefined;
-  variables: readonly string[];
-}): JudgeEngineKind {
-  if (tile !== "exact_checks") return tile;
-  if (judge.engine && engineTileOf(judge.engine) === tile) return judge.engine;
-  if (judge.ownCode) return judge.ownCode.check;
-  if (lastCheck) return lastCheck;
-  return variables.includes("expected_output") ? "exact_match" : "text_rules";
-}
-
-/** Exact checks: the check picked, then its own form (ADR-247 for Query result). */
-function ExactChecks({
-  judge,
-  onChange,
-  variables,
-  issues,
-  offersQueryResult,
-  isMicrobatchEnabled,
-  onShowCode,
-}: {
-  judge: JudgeDraft;
-  onChange: (judge: JudgeDraft) => void;
-  variables: readonly string[];
-  issues: readonly JudgeIssue[];
-  offersQueryResult: boolean;
-  isMicrobatchEnabled: boolean;
-  onShowCode: (() => void) | undefined;
-}) {
-  const { engine } = judge;
-  if (engine !== "query" && !isExactCheck(engine)) return null;
+function TopicsBody({ isBatch, query }: { isBatch: boolean; query: QueryFixes | undefined }) {
+  if (isBatch) return null;
   return (
-    <>
-      <ExactCheckPicker
-        value={engine}
-        onChange={(picked) => onChange(withEngine({ judge, engine: picked, variables }))}
-        offersQueryResult={offersQueryResult}
-        isMicrobatchEnabled={isMicrobatchEnabled}
-      />
-      {engine === "query" ? (
-        <QueryJudgeBody
-          judge={judge.query}
-          onChange={(query) => onChange({ ...judge, query })}
-          variables={variables}
-          error={issueOf(issues, "column")}
-        />
-      ) : (
-        <ExactChecksBody
-          check={engine}
-          checks={judge.exact}
-          onChange={(exact) => onChange({ ...judge, exact })}
-          error={issueOf(issues, "exact")}
-          missing={exactCheckMissingOf({ check: engine, checks: judge.exact, variables })[0]}
-          onShowCode={onShowCode}
-        />
-      )}
-    </>
+    <HStack gap={2} flexWrap="wrap" role="alert" data-testid="topics-error">
+      <Text textStyle="sm" color="fg.error">
+        {TOPICS_NEED_BATCH}
+      </Text>
+      <QueryFixButton fix={query && { label: "Switch to batch", onFix: query.switchToBatch }} />
+    </HStack>
   );
 }
 
@@ -468,8 +387,11 @@ export function HowToJudgeSection({
   defaultModel,
   ownInputs,
   isBatch = false,
+  query,
   standalone,
 }: {
+  /** What the section can put right in the query; absent on an evaluator's own page. */
+  query?: QueryFixes | undefined;
   /** Set where the judge is edited with no query before it, on an evaluator's own page. */
   standalone?:
     | Readonly<{
@@ -507,6 +429,14 @@ export function HowToJudgeSection({
   const isMicrobatchEnabled = host.isEditorEnabled() === true;
   const [isCodeShown, setCodeShown] = useState(false);
   const [lastCheck, setLastCheck] = useState<JudgeEngineKind | undefined>(undefined);
+  const missing = missingVariablesOf({ judge, variables, level: query?.level ?? "trace" });
+  const fix = query?.missing(missing);
+  // The bodies that say what they lack in their own error leave its button to the section.
+  const showsFix = !!(
+    issueOf(issues, "pii") ??
+    issueOf(issues, "saved") ??
+    issueOf(issues, "code")
+  );
   const showsCode = judge.engine === "code" || (isCodeShown && isExactCheck(judge.engine));
   return (
     <EditorSection number={standalone ? undefined : 2} title="How to judge" testId="how-to-judge">
@@ -517,6 +447,7 @@ export function HowToJudgeSection({
           isBatch={isBatch}
           engines={standalone?.engines}
           onOpenSpecialised={standalone?.onOpenSpecialised}
+          onSwitchToBatch={query?.switchToBatch}
           onChange={(tile) => {
             const { engine } = judge;
             if (engine && engineTileOf(engine) === "exact_checks") setLastCheck(engine);
@@ -550,14 +481,17 @@ export function HowToJudgeSection({
             issues={issues}
             modelPrice={modelPrice}
             defaultModel={defaultModel}
+            fixMissing={query?.missing}
           />
         )}
-        <ExactChecks
+        <ExactChecksJudge
+          projectId={projectId}
           judge={judge}
           onChange={onChange}
           variables={variables}
-          issues={issues}
-          offersQueryResult={!standalone}
+          columnError={issueOf(issues, "column")}
+          error={issueOf(issues, "exact")}
+          query={query}
           isMicrobatchEnabled={isMicrobatchEnabled}
           onShowCode={isCodeShown ? undefined : () => setCodeShown(true)}
         />
@@ -582,7 +516,7 @@ export function HowToJudgeSection({
             uses={uses}
           />
         )}
-        {judge.engine === "topics" && <TopicsBody error={engineError} />}
+        {judge.engine === "topics" && <TopicsBody isBatch={isBatch} query={query} />}
         {showsCode && (
           <CodeJudgeBody
             judge={judge}
@@ -594,10 +528,14 @@ export function HowToJudgeSection({
           />
         )}
         {!standalone && variables.length === 0 && readsVariables(judge) && (
-          <Text textStyle="xs" color="fg.muted" data-testid="nothing-read">
-            Nothing reaches the judge yet. Add a variable in What to evaluate.
-          </Text>
+          <HStack gap={2} flexWrap="wrap">
+            <Text textStyle="xs" color="fg.muted" data-testid="nothing-read">
+              Nothing reaches the judge yet.
+            </Text>
+            <QueryFixButton fix={fix} />
+          </HStack>
         )}
+        {variables.length > 0 && showsFix && <QueryFixButton fix={fix} />}
       </VStack>
     </EditorSection>
   );

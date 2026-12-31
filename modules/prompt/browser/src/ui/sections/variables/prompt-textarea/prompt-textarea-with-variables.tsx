@@ -365,6 +365,7 @@ export const PromptTextAreaWithVariables = ({
   availableSources: externalSources = [],
   variables = [],
   onCreateVariable,
+  fixMissing,
   onSetVariableMapping,
   disabled = false,
   showAddContextButton = true,
@@ -573,6 +574,7 @@ export const PromptTextAreaWithVariables = ({
             invalidVariables={invalidVariables}
             borderless={borderless}
             onCreateVariable={onCreateVariable}
+            fixMissing={fixMissing}
           />
 
           {/* Add variable and Add logic buttons */}

@@ -25,7 +25,7 @@ describe("judgeIssuesOf a picked evaluator", () => {
   it("names the missing field and where to add it", () => {
     const fields = [{ identifier: "output" }, { identifier: "contexts" }];
     expect(issuesOf(fields, ["input", "output"])).toEqual([
-      "Answer check reads contexts, which the query does not select. Add it in What to evaluate.",
+      "Answer check reads contexts, which the query does not select.",
     ]);
   });
 
@@ -37,7 +37,7 @@ describe("judgeIssuesOf a picked evaluator", () => {
     ];
     expect(issuesOf(fields, ["output"])).toEqual([]);
     expect(issuesOf(fields, ["question"])).toEqual([
-      "Answer check reads output, contexts, and the query selects none. Add one in What to evaluate.",
+      "Answer check reads output, contexts, and the query selects none.",
     ]);
   });
 });

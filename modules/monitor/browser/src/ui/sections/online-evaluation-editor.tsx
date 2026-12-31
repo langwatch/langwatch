@@ -32,6 +32,7 @@ import {
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
 import { useEvaluationDraft } from "../../behavior/open-drafts.store.ts";
+import { queryFixesOf } from "../../behavior/query-fixes.ts";
 import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
@@ -545,6 +546,17 @@ function batchItemsOf(what: WhatToEvaluate): string | undefined {
   return what.level === "conversation" ? "conversations" : "traces";
 }
 
+/** The press that judges each item as it arrives again, rather than in batches. */
+function leaveBatchOf(what: WhatToEvaluate) {
+  const items = what.level === "conversation" ? "conversations" : "traces";
+  return { label: `Switch to ${items}`, onFix: () => what.setLevel(what.level) };
+}
+
+/** Whether this member can have Langy write the query, as the Query tab offers it. */
+function canAskLangyOf(host: ReturnType<typeof useMonitorHost>): boolean {
+  return host.isEditorEnabled() === true && host.hasPermission("evaluations:manage");
+}
+
 /** At batch level, the limit note when the estimate matches more a window than a batch judges. */
 function batchLimitNoteFor({
   what,
@@ -877,6 +889,7 @@ export function OnlineEvaluationEditor({
                     savedNote={form.keepsEvaluator ? edit?.judgeReadOnlyReason : undefined}
                     uses={pickedUses}
                     isBatch={what.isBatch}
+                    query={queryFixesOf({ what, langy, canAskLangy: canAskLangyOf(host) })}
                     modelPrice={modelPriceOf({ estimate, engine: running.engine })}
                   />
                 </LangyLight>
@@ -899,6 +912,7 @@ export function OnlineEvaluationEditor({
                         onBlockedChange={followUps.setBlocked}
                         onChangedChange={followUps.setChanged}
                         isBatch={what.isBatch}
+                        leaveBatch={leaveBatchOf(what)}
                         scoreRange={scoreRangeOf(running)}
                         answers={answersOf(running)}
                       />

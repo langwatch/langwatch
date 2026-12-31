@@ -695,7 +695,7 @@ function ownCodeMissingOf({
   return [
     {
       field: "code",
-      message: `The code takes ${missing.join(" and ")}, which the query does not select. Add ${them} in What to evaluate, or take ${them} out of the code.`,
+      message: `The code takes ${missing.join(" and ")}, which the query does not select. Add ${them}, or take ${them} out of the code.`,
     },
   ];
 }
@@ -784,9 +784,7 @@ export function judgeIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
     }).map((message) => ({ field: "pii" as const, message }));
   }
   if (judge.engine === "topics") {
-    return isBatch
-      ? []
-      : [{ field: "engine", message: `${TOPICS_NEED_BATCH} Pick Batch in What to evaluate.` }];
+    return isBatch ? [] : [{ field: "engine", message: TOPICS_NEED_BATCH }];
   }
   if (judge.engine === "code") return codeIssuesOf(judge, variables);
   if (isExactCheck(judge.engine)) {

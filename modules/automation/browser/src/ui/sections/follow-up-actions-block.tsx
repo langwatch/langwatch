@@ -290,6 +290,9 @@ function AnnotationSettings({
   );
 }
 
+const OFF_AT_BATCH =
+  "This works on one result at a time, so not while the evaluation runs in batches.";
+
 /** Whether an action needs one result, so is off here; one already stored can be taken off. */
 function isOffAtBatchLevel({
   kind,
@@ -337,6 +340,7 @@ function FollowUpChips({
   canEmail,
   canEdit,
   isBatch,
+  leaveBatch,
   scoreLine,
 }: {
   projectId: string;
@@ -354,6 +358,7 @@ function FollowUpChips({
   /** Without triggers:update and triggers:delete the row only shows what is stored. */
   canEdit: boolean;
   isBatch: boolean;
+  leaveBatch: OnlineEvaluationFollowUpActionsProps["leaveBatch"];
   /** Where an average score alert starts. */
   scoreLine: number;
 }) {
@@ -388,7 +393,9 @@ function FollowUpChips({
           checked={state[kind].on}
           summary={state[kind].on && open !== kind ? summaries[kind] : undefined}
           issueId={shownIssue(kind) ? issueIdOf(kind) : undefined}
-          disabled={!canEdit || isOffAtBatch(kind)}
+          disabled={!canEdit}
+          offReason={isOffAtBatch(kind) ? OFF_AT_BATCH : undefined}
+          offFix={leaveBatch}
           onCheckedChange={(on) => tick(kind, on)}
           onOpen={canEdit ? () => setOpen(kind) : undefined}
         />
@@ -398,12 +405,6 @@ function FollowUpChips({
           line={state.failLine.line}
           onChange={canEdit ? (line) => setState({ ...state, failLine: { line } }) : undefined}
         />
-      )}
-      {isBatch && KINDS.some(isOffAtBatch) && (
-        <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-batch-reason">
-          The other actions act on one result at a time, so they work at trace and conversation
-          level.
-        </Text>
       )}
       {open === "alert" && state.alert.on && (
         <AlertSettings
@@ -578,6 +579,7 @@ export function FollowUpActionsBlock({
   onBlockedChange,
   onChangedChange,
   isBatch = false,
+  leaveBatch,
   scoreRange,
   answers,
 }: OnlineEvaluationFollowUpActionsProps) {
@@ -702,6 +704,7 @@ export function FollowUpActionsBlock({
       canEmail={canEmail}
       canEdit={canEdit}
       isBatch={isBatch}
+      leaveBatch={leaveBatch}
       scoreLine={scoreLine}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`

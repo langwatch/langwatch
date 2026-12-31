@@ -70,6 +70,8 @@ export type LangyEdit = Readonly<{
   /** What Langy took out, when the sentence has nothing new to light. */
   removed: RemovedParts | undefined;
   open: () => void;
+  /** Opens the request on the Query tab with this already written in it. */
+  openWith: (request: string) => void;
   close: () => void;
   keep: () => void;
   undo: () => void;
@@ -310,6 +312,12 @@ export function useLangyEdit({
     },
     ...shownChangeOf({ what, before, litParts: changedParts }),
     open: () => setAsking(true),
+    openWith: (text) => {
+      keepWhat();
+      setTab("query");
+      setAsking(true);
+      request.write(text);
+    },
     close: () => setAsking(false),
     keep: () => {
       keepWhat();

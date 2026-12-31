@@ -1,5 +1,6 @@
 import type { BoxProps } from "@langwatch/design-system/primitives";
 import type { AvailableSource, RenderSourceIcon } from "@langwatch/design-system/variable-mapping";
+import type { PromptTextareaProps } from "@langwatch/prompt-client";
 
 import type { Variable } from "../variables-section.tsx";
 
@@ -25,6 +26,8 @@ export type PromptTextAreaWithVariablesProps = {
   variables?: Variable[];
   /** Callback when a new variable should be created */
   onCreateVariable?: (variable: Variable) => void;
+  /** What the undefined variables banner offers in place of creating the first one. */
+  fixMissing?: PromptTextareaProps["fixMissing"];
   /** Callback when a variable mapping should be set */
   onSetVariableMapping?: (identifier: string, sourceId: string, field: string) => void;
   /** Whether the textarea is disabled */

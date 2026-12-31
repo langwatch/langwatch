@@ -26,7 +26,7 @@ import {
   TRACE_ID,
 } from "./online-evaluation-editor-moved.fixture.ts";
 
-const NOTHING = "Nothing reaches the judge yet. Add a variable in What to evaluate.";
+const NOTHING = "Nothing reaches the judge yet.";
 
 vi.mock("@langwatch/dataset-client", () => ({
   datasetClient: createApiFixture(

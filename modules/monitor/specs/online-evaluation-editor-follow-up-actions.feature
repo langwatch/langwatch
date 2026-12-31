@@ -385,7 +385,7 @@ Feature: Follow-up actions in the online evaluation editor
       Given a batch-level evaluation with no follow-up actions
       When the member ticks Send alert
       Then Send alert opens with When set to the pass rate under 90%
-      And the actions on one result show switched off, with a line saying which levels they work at
+      And each action on one result is off, saying why on hover with a button that leaves batches
       And the conditions are the pass rate, the average score, fewer judged than a line, and an early stop
       And saving the evaluation saves one alert named "<evaluation>: batch alert" with its batch rule
 

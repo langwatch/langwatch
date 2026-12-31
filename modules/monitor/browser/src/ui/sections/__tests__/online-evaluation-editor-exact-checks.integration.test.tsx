@@ -169,18 +169,41 @@ describe("given Exact checks on a new evaluation", () => {
     await pickCheck("Exact match");
     await save();
     expect(screen.getByTestId("exact-checks-body")).toHaveTextContent(
-      "Exact match compares expected_output, which the query does not select. Add it in What to evaluate.",
+      "Pick the two fields to compare.",
     );
     expect(wrote("evaluators.create")).toEqual([]);
   });
 
-  /** @scenario "A check says what the query does not select before anyone saves" */
-  it("says at once that the query does not select the expected output", async () => {
+  /** @scenario "Exact match shows the two fields it compares and takes another" */
+  it("shows the output beside an empty field, which one pick fills", async () => {
     await openNew();
     await pickCheck("Exact match");
-    expect(screen.getByTestId("exact-check-missing")).toHaveTextContent("expected_output");
-    await pickCheck("Text rules");
+    expect(screen.getByTestId("compared-output")).toHaveTextContent("Output");
+    expect(screen.getByTestId("exact-check-missing")).toHaveTextContent("Pick the two fields");
+
+    await user().click(screen.getByTestId("compared-expected_output-input"));
+    await user().click(await screen.findByText("Tools called"));
+    await pause();
     expect(screen.queryByTestId("exact-check-missing")).toBeNull();
+    expect(screen.getByTestId("compared-expected_output")).toHaveTextContent("Tools called");
+
+    const cleared = within(screen.getByTestId("compared-expected_output"));
+    await user().click(cleared.getByTestId("clear-mapping-button"));
+    await pause();
+    expect(screen.getByTestId("exact-check-missing")).toBeInTheDocument();
+  });
+
+  /** @scenario "A field Text rules reads is added with one press" */
+  it("adds the input a rule reads to the query", async () => {
+    await openNew({ statement: "SELECT TraceId, CapturedOutput AS output FROM traces" });
+    fireEvent.change(screen.getByLabelText("Rule 1 reads"), { target: { value: "input" } });
+    expect(screen.getByTestId("exact-check-missing")).toHaveTextContent("Text rules read input");
+    await user().click(screen.getByRole("button", { name: "Add input" }));
+    await pause();
+    expect(screen.queryByTestId("exact-check-missing")).toBeNull();
+    expect(screen.getByTestId<HTMLTextAreaElement>("query-statement").value).toContain(
+      "CapturedInput AS input",
+    );
   });
 
   /** @scenario "Text rules saves its rules" */

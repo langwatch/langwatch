@@ -118,46 +118,55 @@ function PromptTextareaDouble({
   hasError,
   minHeight: _minHeight,
   messages,
+  fixMissing,
   ...rest
 }: PromptTextareaProps) {
-  const prompt = (
-    <textarea
-      value={value}
-      data-variables={variables.join(",")}
-      aria-invalid={hasError || undefined}
-      onChange={(event) => onChange(event.target.value)}
-      {...rest}
-    />
+  const text = messages ? messages.value.map(({ content }) => content).join("\n") : value;
+  const read = [...text.matchAll(/{{\s*(\w+)\s*}}/g)].map(([, name = ""]) => name);
+  const missing = [...new Set(read)].filter((name) => !variables.includes(name));
+  const fix = missing.length > 0 ? fixMissing?.(missing) : undefined;
+  const banner = fix && (
+    <button type="button" data-testid="fix-missing-variables" onClick={fix.onFix}>
+      {fix.label}
+    </button>
   );
-  if (!messages) return prompt;
+  if (!messages) {
+    return (
+      <>
+        <textarea
+          value={value}
+          data-variables={variables.join(",")}
+          aria-invalid={hasError || undefined}
+          onChange={(event) => onChange(event.target.value)}
+          {...rest}
+        />
+        {banner}
+      </>
+    );
+  }
   const edit = (index: number, content: string) =>
     messages.onChange(
       messages.value.map((message, at) => (at === index ? { ...message, content } : message)),
     );
   return (
-    <div>
-      {messages.mode === "prompt" ? (
-        prompt
-      ) : (
-        <div data-testid="judge-messages" data-variables={variables.join(",")}>
-          {messages.value.map((message, index) => (
-            <textarea
-              key={index}
-              aria-label={`${message.role} message`}
-              data-testid={`judge-message-${index}`}
-              value={message.content}
-              onChange={(event) => edit(index, event.target.value)}
-            />
-          ))}
-          <button
-            type="button"
-            data-testid="add-user-message"
-            onClick={() => messages.onChange([...messages.value, { role: "user", content: "" }])}
-          >
-            Add user message
-          </button>
-        </div>
-      )}
+    <div data-testid="judge-messages" data-variables={variables.join(",")}>
+      {messages.value.map((message, index) => (
+        <textarea
+          key={index}
+          aria-label={`${message.role} message`}
+          data-testid={`judge-message-${index}`}
+          value={message.content}
+          onChange={(event) => edit(index, event.target.value)}
+        />
+      ))}
+      <button
+        type="button"
+        data-testid="add-user-message"
+        onClick={() => messages.onChange([...messages.value, { role: "user", content: "" }])}
+      >
+        Add user message
+      </button>
+      {banner}
     </div>
   );
 }

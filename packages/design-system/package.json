@@ -323,6 +323,10 @@
       "types": "./dist/components/overlays/action-row.d.ts",
       "default": "./src/components/overlays/action-row.tsx"
     },
+    "./disabled-reason": {
+      "types": "./dist/components/overlays/disabled-reason.d.ts",
+      "default": "./src/components/overlays/disabled-reason.tsx"
+    },
     "./display-formatters": {
       "types": "./dist/display-formatters.d.ts",
       "default": "./src/display-formatters.ts"

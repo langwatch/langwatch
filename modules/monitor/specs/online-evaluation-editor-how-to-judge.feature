@@ -282,6 +282,31 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the prompt says {{context}} is not one of the query's variables
 
   @integration
+  Scenario: The names a prompt reads and the query lacks are added with one press
+    Given the evaluation judges whole conversations and the prompt reads {{input}} and {{output}}
+    When the member presses Add input and output beside the names
+    Then the query selects both, each from the field that usually holds it
+    And the prompt no longer names an undefined variable
+
+  @integration
+  Scenario: A name with no usual field is handed to Langy
+    Given the prompt reads {{refund_policy}}, which no field of a trace holds
+    When the member presses Fix with Langy
+    Then the Query tab opens with the request to select refund_policy already written
+
+  @unit
+  Scenario: A variable's usual field follows the level
+    Then input, question and user_input read a trace's input, and the first message of a conversation
+    And output, answer and response read a trace's output, and the last trace of a conversation
+    And a name with no usual field adds nothing, whatever stands beside it
+
+  @integration
+  Scenario: A judge that nothing reaches is given its usual variables with one press
+    Given the member removed every variable of the query
+    When the member presses Add input and output under the judge
+    Then the query selects both again
+
+  @integration
   Scenario: A decision model judge asks only the question in its prompt
     Given the project has a decision model
     When the member picks Decision model and that model

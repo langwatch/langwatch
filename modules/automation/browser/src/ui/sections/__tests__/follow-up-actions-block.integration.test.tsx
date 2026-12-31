@@ -113,6 +113,7 @@ function renderBlock(
     showIssues = false,
     permissions = EDITOR,
     isBatch = false,
+    leaveBatch,
     scoreRange,
     answers,
   }: {
@@ -120,6 +121,7 @@ function renderBlock(
     showIssues?: boolean;
     permissions?: readonly string[];
     isBatch?: boolean;
+    leaveBatch?: { label: string; onFix: () => void };
     scoreRange?: { min: number; max: number };
     answers?: "score" | "verdict" | "unknown";
   } = {
@@ -144,6 +146,7 @@ function renderBlock(
           }}
           showIssues={showIssues}
           isBatch={isBatch}
+          leaveBatch={leaveBatch}
           scoreRange={range}
           answers={read === "unknown" ? undefined : read}
           onBlockedChange={(blocked: boolean) => {
@@ -992,13 +995,20 @@ describe("FollowUpActionsBlock", () => {
     /** @scenario "At batch level the alert offers the batch conditions and saves a batch alert" */
     it("sets up only the alert on the batch results and saves its batch rule", async () => {
       reads.slack = [];
-      const { registered } = renderBlock({ monitorId: MONITOR, isBatch: true });
+      const onLeave = vi.fn();
+      const { registered } = renderBlock({
+        monitorId: MONITOR,
+        isBatch: true,
+        leaveBatch: { label: "Switch to traces", onFix: onLeave },
+      });
       expect(screen.getByRole("checkbox", { name: "Add to dataset" })).toBeDisabled();
       expect(screen.getByRole("checkbox", { name: "Add a label" })).toBeDisabled();
       expect(screen.getByRole("checkbox", { name: "Add to annotation queue" })).toBeDisabled();
-      expect(screen.getByTestId("follow-up-batch-reason")).toHaveTextContent(
-        "they work at trace and conversation level",
+      await userEvent.hover(
+        screen.getByRole("group", { name: /^Add a label\. This works on one/ }),
       );
+      await userEvent.click(await screen.findByRole("button", { name: "Switch to traces" }));
+      expect(onLeave).toHaveBeenCalledOnce();
       await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
       await userEvent.type(
         screen.getByRole("textbox", { name: "Email addresses" }),

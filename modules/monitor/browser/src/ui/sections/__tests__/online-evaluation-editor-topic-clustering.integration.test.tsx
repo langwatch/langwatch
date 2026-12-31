@@ -244,6 +244,8 @@ describe("given a new online evaluation", () => {
       expect(
         await screen.findByText("Topic clustering runs only at batch level."),
       ).toBeInTheDocument();
+      await user().click(screen.getByRole("button", { name: "Switch to batch" }));
+      expect(screen.getByTestId("engine-topics")).toBeEnabled();
     });
   });
 
@@ -262,8 +264,10 @@ describe("given a new online evaluation", () => {
       expect(wrote("evaluators.create")).toEqual([]);
       expect(wrote("monitors.create")).toEqual([]);
       expect(screen.getByTestId("topics-error")).toHaveTextContent(
-        "Topic clustering runs only at batch level. Pick Batch in What to evaluate.",
+        "Topic clustering runs only at batch level.",
       );
+      await user().click(screen.getByRole("button", { name: "Switch to batch" }));
+      expect(screen.queryByTestId("topics-error")).toBeNull();
     });
   });
 });

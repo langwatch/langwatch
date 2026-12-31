@@ -70,12 +70,11 @@ export function describeMissingFields({
   );
   if (missing.length > 0) {
     const names = missing.map(({ identifier }) => identifier).join(", ");
-    const it = missing.length === 1 ? "it" : "them";
-    return `${saved.name} reads ${names}, which the query does not select. Add ${it} in What to evaluate.`;
+    return `${saved.name} reads ${names}, which the query does not select.`;
   }
   if (fields.length === 0 || fields.some(({ identifier }) => variables.includes(identifier))) {
     return undefined;
   }
   const names = fields.map(({ identifier }) => identifier).join(", ");
-  return `${saved.name} reads ${names}, and the query selects none. Add one in What to evaluate.`;
+  return `${saved.name} reads ${names}, and the query selects none.`;
 }

@@ -317,7 +317,7 @@ describe("given a new online evaluation", () => {
       renderNew();
       await ask();
       await waitFor(() => expect(statementBox()).toHaveValue(GROUPED));
-      expect(screen.getByRole("radio", { name: "Simple" })).toBeDisabled();
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Simple" })).toBeDisabled());
 
       await user().click(screen.getByTestId("langy-undo"));
 
@@ -512,12 +512,63 @@ describe("given a new online evaluation", () => {
   /** @scenario "A batch sends the statement bounded by its window" */
   it("sends a batch's bounded statement and its schedule", async () => {
     renderNew();
+    await openTab("Variables");
     await user().click(within(screen.getByTestId("level-picker")).getByText("Batch"));
     await ask();
 
     const [input] = asked();
     expect(input).toMatchObject({ level: "batch", schedule: { cron: expect.any(String) } });
     expect(input?.query).toContain("{dashboard_context_period_start:DateTime64(3)}");
+  });
+
+  describe("when the prompt reads what the query does not select", () => {
+    async function readInPrompt(prompt: string) {
+      await user().click(screen.getByTestId("engine-llm_judge"));
+      fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: prompt } });
+    }
+
+    /** @scenario "The names a prompt reads and the query lacks are added with one press" */
+    it("selects both from a conversation's usual fields", async () => {
+      renderNew();
+      await openTab("Variables");
+      await user().click(within(screen.getByTestId("level-picker")).getByText("Conversation"));
+      await readInPrompt("Asked: {{input}}. Said: {{output}}.");
+
+      await user().click(screen.getByRole("button", { name: "Add input and output" }));
+
+      expect(screen.queryByTestId("fix-missing-variables")).toBeNull();
+      await openTab("Query");
+      expect(statementBox().value).toContain("first_user_message(ConversationId) AS input");
+      expect(statementBox().value).toContain("llm_readable_trace(TraceId, 8000) AS output");
+    });
+
+    /** @scenario "A name with no usual field is handed to Langy" */
+    it("opens the Query tab with the request written for Langy", async () => {
+      renderNew();
+      await readInPrompt("Does {{output}} follow {{refund_policy}}?");
+
+      await user().click(screen.getByRole("button", { name: "Fix with Langy" }));
+
+      expect(screen.getByTestId("langy-request")).toHaveValue(
+        "Also select refund_policy as a variable",
+      );
+      expect(statementBox()).toBeInTheDocument();
+    });
+
+    /** @scenario "A judge that nothing reaches is given its usual variables with one press" */
+    it("gives back the usual variables to a query that selects none", async () => {
+      renderNew();
+      await openTab("Query");
+      fireEvent.change(statementBox(), { target: { value: "SELECT TraceId FROM traces" } });
+      await user().click(screen.getByTestId("engine-llm_judge"));
+
+      await screen.findByTestId("nothing-read");
+      await user().click(await screen.findByTestId("query-fix"));
+
+      expect(screen.queryByTestId("nothing-read")).toBeNull();
+      expect(statementBox().value).toContain("CapturedInput AS input");
+      expect(statementBox().value).toContain("CapturedOutput AS output");
+    });
   });
 
   /** @scenario "Edit with Langy shows only to a member who may manage evaluations" */

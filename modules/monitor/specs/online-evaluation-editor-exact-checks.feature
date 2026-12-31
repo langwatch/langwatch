@@ -49,13 +49,21 @@ Feature: Exact checks in the online evaluation editor
     Given the query selects only the trace's input and output
     When the member picks Exact match and presses Save
     Then nothing is written
-    And Exact match says the query does not select expected_output
+    And Exact match asks to pick the two fields to compare
 
   @integration
-  Scenario: A check says what the query does not select before anyone saves
+  Scenario: Exact match shows the two fields it compares and takes another
     Given the query selects only the trace's input and output
     When the member picks Exact match
-    Then it says the query does not select expected_output
+    Then Compare shows the output beside an empty field
+    And picking a field there selects it as expected_output, and nothing is missing any more
+    And clearing a field takes it out of the query
+
+  @integration
+  Scenario: A field Text rules reads is added with one press
+    Given a query that selects only the output, and a rule on the input
+    When the member presses Add input
+    Then the query selects the input and nothing is missing any more
 
   @integration
   Scenario: Text rules saves its rules

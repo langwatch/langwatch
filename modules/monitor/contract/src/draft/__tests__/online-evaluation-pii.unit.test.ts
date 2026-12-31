@@ -104,8 +104,7 @@ describe("what stops a PII draft from saving", () => {
     expect(judgeIssuesOf({ judge: piiDraft({}), variables: ["conversation"] })).toEqual([
       {
         field: "pii",
-        message:
-          "PII detection reads input and output. Select at least one of them in What to evaluate.",
+        message: "PII detection reads input and output, and the query selects neither.",
       },
     ]);
     expect(judgeIssuesOf({ judge: piiDraft({}), variables: ["output"] })).toEqual([]);

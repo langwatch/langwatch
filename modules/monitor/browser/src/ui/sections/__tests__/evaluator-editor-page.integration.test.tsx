@@ -606,6 +606,7 @@ async function writeStatement(statement: string) {
 }
 
 async function askLangy() {
+  await user().click(await screen.findByText("Query", { selector: "span" }));
   await user().click(await screen.findByTestId("edit-with-langy"));
   await user().type(screen.getByTestId("langy-request"), "only support");
   await user().click(screen.getByTestId("langy-ask"));

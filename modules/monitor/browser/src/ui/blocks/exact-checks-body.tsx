@@ -29,9 +29,11 @@ import {
   type TextRule,
 } from "@langwatch/monitor-contract/draft";
 import { Plus, X } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { EditorRow } from "../elements/editor-row.tsx";
 import { FieldGroup } from "../elements/field-group.tsx";
+import { QueryFixButton } from "../elements/query-fix-button.tsx";
 
 type CheckEngine = (typeof EXACT_CHECK_CHOICES)[number]["engine"];
 
@@ -183,16 +185,18 @@ function TextRules({
 }
 
 function ExactMatchSwitches({
+  label,
   match,
   onChange,
   error,
 }: {
+  label: string;
   match: ExactChecks["match"];
   onChange: (match: ExactChecks["match"]) => void;
   error?: string | undefined;
 }) {
   return (
-    <FieldGroup label="Compare" error={error}>
+    <FieldGroup label={label} error={error}>
       <VStack align="start" gap={2} paddingTop={1}>
         {EXACT_MATCH_CHOICES.map(({ key, label }) => (
           <Switch
@@ -218,6 +222,8 @@ export function ExactChecksBody({
   onChange,
   error,
   missing,
+  fix,
+  compared,
   onShowCode,
 }: {
   check: ExactCheckKind;
@@ -226,13 +232,19 @@ export function ExactChecksBody({
   error?: string | undefined;
   /** What the check reads and the query does not select, said before anyone tries to save. */
   missing?: string | undefined;
+  /** What selects it, where one press can. */
+  fix?: ComponentProps<typeof QueryFixButton>["fix"];
+  /** The two fields Exact match compares; absent where no query is edited. */
+  compared?: ReactNode;
   /** Absent while the code is already open. */
   onShowCode?: (() => void) | undefined;
 }) {
   return (
     <VStack align="stretch" gap={3} data-testid="exact-checks-body">
+      {check === "exact_match" && compared}
       {check === "exact_match" ? (
         <ExactMatchSwitches
+          label={compared ? "Allow" : "Compare"}
           match={checks.match}
           onChange={(match) => onChange({ ...checks, match })}
           error={error}
@@ -244,10 +256,11 @@ export function ExactChecksBody({
           error={error}
         />
       )}
-      {missing && !error && (
-        <Alert.Root status="info" size="sm" data-testid="exact-check-missing">
+      {missing && (!error || fix) && (
+        <Alert.Root status="info" size="sm" alignItems="center" data-testid="exact-check-missing">
           <Alert.Indicator />
-          <Alert.Title>{missing}</Alert.Title>
+          <Alert.Title flex={1}>{missing}</Alert.Title>
+          <QueryFixButton fix={fix} />
         </Alert.Root>
       )}
       {onShowCode && (

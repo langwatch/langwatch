@@ -4,6 +4,7 @@
  */
 import { VALUE_ALERT_DEFAULT_MIN_RESULTS } from "@langwatch/automation-contract";
 import { Checkbox } from "@langwatch/design-system/checkbox";
+import { DisabledReason, type DisabledReasonFix } from "@langwatch/design-system/disabled-reason";
 import {
   Box,
   Button,
@@ -85,19 +86,25 @@ export function FollowUpActionChip({
   summary,
   issueId,
   disabled = false,
+  offReason,
+  offFix,
   onCheckedChange,
   onOpen,
 }: {
   label: string;
   checked: boolean;
   disabled?: boolean;
+  /** Why the action cannot be ticked here, said on hover; absent where it can. */
+  offReason?: string | undefined;
+  /** What makes it tickable, offered only to a member who may tick it. */
+  offFix?: DisabledReasonFix | undefined;
   summary?: string | undefined;
   /** The id of the line saying what this ticked action misses, while it is shown. */
   issueId?: string | undefined;
   onCheckedChange: (checked: boolean) => void;
   onOpen?: (() => void) | undefined;
 }) {
-  return (
+  const chip = (
     <HStack
       gap={2}
       height="30px"
@@ -113,7 +120,7 @@ export function FollowUpActionChip({
         size="sm"
         colorPalette="orange"
         checked={checked}
-        disabled={disabled}
+        disabled={disabled || offReason !== undefined}
         aria-label={label}
         invalid={!!issueId}
         inputProps={{ "aria-describedby": issueId }}
@@ -143,6 +150,12 @@ export function FollowUpActionChip({
         </Text>
       )}
     </HStack>
+  );
+  if (offReason === undefined) return chip;
+  return (
+    <DisabledReason label={label} reason={offReason} fix={disabled ? undefined : offFix}>
+      {chip}
+    </DisabledReason>
   );
 }
 

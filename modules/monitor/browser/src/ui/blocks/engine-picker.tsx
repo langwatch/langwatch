@@ -2,6 +2,7 @@
  * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
  * says on hover or focus what its engine is good for, or why it cannot be picked here.
  */
+import { DisabledReason } from "@langwatch/design-system/disabled-reason";
 import {
   JudgeEngineMark,
   type JudgeEngineMarkKind,
@@ -14,7 +15,7 @@ import {
   type EngineTile,
   isEngineOffered,
 } from "@langwatch/monitor-contract/draft";
-import type { FocusEvent } from "react";
+import type { FocusEvent, ReactNode } from "react";
 
 export type EngineKind = EngineTile;
 
@@ -45,14 +46,57 @@ function keepHintOnTileChange(event: FocusEvent<HTMLElement>): void {
   }
 }
 
+/** A tile with what it says on hover or focus: what its engine is for, or why it is off. */
+function HintedTile({
+  choice,
+  hint,
+  isOff,
+  onSwitchToBatch,
+  children,
+}: {
+  choice: (typeof ENGINE_CHOICES)[number];
+  hint: string;
+  isOff: boolean;
+  onSwitchToBatch: (() => void) | undefined;
+  children: ReactNode;
+}) {
+  const testId = `engine-hint-${choice.kind}`;
+  if (isOff) {
+    return (
+      <DisabledReason
+        label={choice.label}
+        reason={hint}
+        fix={onSwitchToBatch && { label: "Switch to batch", onFix: onSwitchToBatch }}
+        height="full"
+        onBlur={keepHintOnTileChange}
+        data-testid={testId}
+      >
+        {children}
+      </DisabledReason>
+    );
+  }
+  return (
+    <Tooltip content={hint} showArrow positioning={{ placement: "top" }}>
+      <Box height="full" data-testid={testId}>
+        <Box height="full" onBlur={keepHintOnTileChange}>
+          {children}
+        </Box>
+      </Box>
+    </Tooltip>
+  );
+}
+
 export function EnginePicker({
   value,
   onChange,
   disabled,
   isBatch = false,
   onOpenSpecialised,
+  onSwitchToBatch,
   engines,
 }: {
+  /** Moves the evaluation to batch level, offered on a tile that is off without it. */
+  onSwitchToBatch?: (() => void) | undefined;
   /** The engines shown; absent, all of them. */
   engines?: readonly EngineKind[] | undefined;
   /** Whether the evaluation runs at batch level, which Topic clustering needs. */
@@ -127,24 +171,16 @@ export function EnginePicker({
               {choice.label}
             </Button>
           );
-          const isOff = disabled || !isOffered;
           return (
-            <Tooltip key={choice.kind} content={hint} showArrow positioning={{ placement: "top" }}>
-              <Box height="full" data-testid={`engine-hint-${choice.kind}`}>
-                <Box
-                  height="full"
-                  borderRadius="md"
-                  cursor={isOff ? "not-allowed" : undefined}
-                  onBlur={keepHintOnTileChange}
-                  // A disabled button takes no focus or hover, so its wrapper does.
-                  {...(isOff
-                    ? { tabIndex: 0, role: "group", "aria-label": `${choice.label}. ${hint}` }
-                    : {})}
-                >
-                  {tile}
-                </Box>
-              </Box>
-            </Tooltip>
+            <HintedTile
+              key={choice.kind}
+              choice={choice}
+              hint={hint}
+              isOff={disabled === true || !isOffered}
+              onSwitchToBatch={disabled || isOffered ? undefined : onSwitchToBatch}
+            >
+              {tile}
+            </HintedTile>
           );
         })}
       </Grid>

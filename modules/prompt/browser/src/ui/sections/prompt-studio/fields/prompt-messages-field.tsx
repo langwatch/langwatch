@@ -12,6 +12,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { VerticalFormControl } from "@langwatch/design-system/vertical-form-control";
+import type { PromptTextareaProps } from "@langwatch/prompt-client";
 import { type PromptConfigFormValues } from "@langwatch/prompt-contract";
 import { type AvailableSource } from "@langwatch/workflow-contract";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -64,6 +65,7 @@ type MessageRowShared = {
   describedBy: string | undefined;
   getMessageError: (index: number, key: "role" | "content") => { message?: string } | undefined;
   onCreateVariable: (variable: Variable) => void;
+  fixMissing: PromptTextareaProps["fixMissing"];
   /** Callback when a variable mapping should be set */
   onSetVariableMapping?: (identifier: string, sourceId: string, field: string) => void;
   /** Whether to render textareas in borderless mode (for horizontal layout) */
@@ -132,6 +134,7 @@ function MessageContent({
           onChange={controllerField.onChange}
           hasError={shared.hasError || !!shared.getMessageError(idx, "content")}
           onCreateVariable={shared.onCreateVariable}
+          fixMissing={shared.fixMissing}
           onSetVariableMapping={shared.onSetVariableMapping}
           showAddContextButton
           borderless={shared.borderless}
@@ -402,6 +405,7 @@ export function PromptMessagesField({
   hasError = false,
   label,
   describedBy,
+  fixMissing,
 }: {
   messageFields: MessageFieldArray;
   /** Whether the caller, which shows the reason, found an error in the messages. */
@@ -410,6 +414,8 @@ export function PromptMessagesField({
   label?: string | undefined;
   /** The id of the line saying what is wrong with the messages. */
   describedBy?: string | undefined;
+  /** What a caller that keeps the variables itself offers for the ones a message lacks. */
+  fixMissing?: PromptTextareaProps["fixMissing"];
   /** A mode the caller switches; the field then draws no heading, the caller does. */
   fixedMode?: PromptEditingMode;
   /** Available variables with their types */
@@ -438,6 +444,7 @@ export function PromptMessagesField({
     label,
     describedBy,
     onCreateVariable,
+    fixMissing,
     onSetVariableMapping,
     borderless,
   };

@@ -177,6 +177,63 @@ export function fieldExpressionOf({
   return expressionOfPath({ path: [name], level });
 }
 
+/** The names prompts give the item's texts, by the field each one usually means. */
+const USUAL_NAMES: Readonly<Record<EditorLevel, Readonly<Record<string, string>>>> = {
+  trace: {
+    question: "input",
+    query: "input",
+    request: "input",
+    user_input: "input",
+    user_message: "input",
+    answer: "output",
+    response: "output",
+    completion: "output",
+    actual_output: "output",
+    tool_calls: "tools",
+    tools_called: "tools",
+  },
+  conversation: {
+    input: "first_message",
+    question: "first_message",
+    user_input: "first_message",
+    output: "last_trace",
+    answer: "last_trace",
+    response: "last_trace",
+    messages: "conversation",
+    transcript: "conversation",
+    history: "conversation",
+  },
+};
+
+/** The expression a variable of this name usually reads; undefined for a name with no usual one. */
+function usualExpressionOf({
+  name,
+  level,
+}: {
+  name: string;
+  level: EditorLevel;
+}): string | undefined {
+  const field = USUAL_NAMES[level][name.toLowerCase()] ?? name;
+  return fieldExpressionOf({ name: field, level });
+}
+
+/** The parts also reading each name from its usual field; undefined when one name has none. */
+export function withUsualVariables({
+  parts,
+  names,
+  level,
+}: {
+  parts: QueryParts;
+  names: readonly string[];
+  level: EditorLevel;
+}): QueryParts | undefined {
+  const added = names.map((name) => ({ name, expression: usualExpressionOf({ name, level }) }));
+  if (!added.every((variable): variable is QueryVariable => variable.expression !== undefined)) {
+    return undefined;
+  }
+  return { ...parts, variables: [...parts.variables, ...added] };
+}
+
 /** What a variable reads in a word or two: its field's name, or its expression. */
 export function fieldLabelOf({
   variable,

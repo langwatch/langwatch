@@ -179,9 +179,14 @@ export type PromptTextareaProps = {
   "aria-label"?: string;
   "aria-describedby"?: string;
   "data-testid"?: string;
+  /** What puts the variables the text reads and `variables` lacks there; undefined for nothing. */
+  fixMissing?: (names: readonly string[]) => MissingVariablesFix | undefined;
   /** Given, the field is the Prompts page's messages editor over these, not over `value`. */
   messages?: PromptTextareaMessages;
 };
+
+/** The button beside the names a prompt reads and is not given. */
+export type MissingVariablesFix = { label: string; onFix: () => void };
 
 /** One message of the messages editor. */
 export type PromptTextareaMessage = { role: "system" | "user" | "assistant"; content: string };

@@ -60,6 +60,7 @@ function LentMessagesEditor({
   label,
   describedBy,
   hasError,
+  fixMissing,
 }: {
   messages: PromptTextareaMessages;
   variables: readonly string[];
@@ -67,6 +68,7 @@ function LentMessagesEditor({
   label: string | undefined;
   describedBy: string | undefined;
   hasError: boolean;
+  fixMissing: PromptTextareaProps["fixMissing"];
 }) {
   const form = useForm<PromptConfigFormValues>({
     defaultValues: { version: { configData: { messages: [...messages.value], inputs: [] } } },
@@ -115,6 +117,7 @@ function LentMessagesEditor({
           hasError={hasError}
           label={label}
           describedBy={describedBy}
+          fixMissing={fixMissing}
         />
       </Box>
     </FormProvider>
@@ -140,6 +143,7 @@ export function LentPromptTextarea({ messages, ...props }: PromptTextareaProps) 
         label={props["aria-label"]}
         describedBy={props["aria-describedby"]}
         hasError={props.hasError ?? false}
+        fixMissing={props.fixMissing}
       />
     </Box>
   );

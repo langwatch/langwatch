@@ -56,6 +56,29 @@ describe("LentPromptTextarea in messages mode", () => {
     );
   });
 
+  /** @scenario "The names a prompt reads and the query lacks are added with one press" */
+  it("offers its owner's fix for every name a message lacks", async () => {
+    const onFix = vi.fn();
+    const fixMissing = vi.fn(() => ({ label: "Add input and policy", onFix }));
+    renderWithDesignSystem(
+      <LentPromptTextarea
+        value=""
+        onChange={vi.fn()}
+        variables={["output"]}
+        messages={{
+          value: [{ role: "system", content: "{{input}} {{output}} {{policy}}" }],
+          onChange: vi.fn(),
+        }}
+        fixMissing={fixMissing}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add input and policy" }));
+
+    expect(fixMissing).toHaveBeenCalledWith(["input", "policy"]);
+    expect(onFix).toHaveBeenCalledOnce();
+  });
+
   /** @scenario "An edited message is sent once and stays as written" */
   it("sends an edit once, and keeps it when the owner hands it back or renders again", async () => {
     const onSent = vi.fn();

@@ -26,6 +26,7 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     When the member looks at How to judge
     Then Topic clustering is dimmed and cannot be picked
     And hovering its tile says Topic clustering runs only at batch level
+    And the button there moves the evaluation to batch level
 
   @integration
   Scenario: Saving a topic clustering evaluation writes the topic clustering evaluator
@@ -39,7 +40,7 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Given Topic clustering was picked at batch level
     When the member moves the evaluation to trace level and saves
     Then nothing is saved
-    And How to judge says Topic clustering runs only at batch level
+    And How to judge says Topic clustering runs only at batch level, with a button to switch to batch
 
   @integration
   Scenario: A saved topic clustering evaluation opens with Topic clustering picked
