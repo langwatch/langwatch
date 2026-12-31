@@ -21,6 +21,12 @@ describe("given a statement a wrapper reads as a subquery", () => {
       },
     );
 
+    it("reads a name spelt with an escape as ClickHouse does", () => {
+      const sql = "SELECT 'q' AS label, 7 AS `\\x71_2` FROM traces";
+
+      expect(wrapperAlias({ sql, base: "q" })).toBe("q_3");
+    });
+
     it("skips a numbered name the statement holds too", () => {
       expect(wrapperAlias({ sql: "SELECT 1 AS q, 2 AS q_2", base: "q" })).toBe("q_3");
     });
