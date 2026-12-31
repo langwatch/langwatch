@@ -313,7 +313,7 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
       expect(sent[0]?.html).toContain("Check 4");
       expect(sent[0]?.html).not.toContain("Check 5");
       expect(sent[0]?.html).toMatch(
-        /and <a href="https:\/\/app\.acme\.test\/support-agent\/online-evaluations"[^>]*>2 more</,
+        /and <a [^>]*href="https:\/\/app\.acme\.test\/support-agent\/online-evaluations"[^>]*>2 more</,
       );
     });
   });
