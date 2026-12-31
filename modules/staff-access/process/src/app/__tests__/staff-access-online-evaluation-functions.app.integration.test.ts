@@ -13,8 +13,8 @@ import {
   ACME_PROJECT,
   builtIn,
   closePostgres,
-  connection,
   evaluator,
+  hasPostgres,
   itemsOf,
   judge,
   JUDGE_DEFAULT,
@@ -261,7 +261,7 @@ describe("org.online_evaluations", () => {
   });
 });
 
-describe.skipIf(!connection)("org.online_evaluations on Postgres", () => {
+describe.skipIf(!hasPostgres)("org.online_evaluations on Postgres", () => {
   beforeAll(removeTestRows);
   afterAll(closePostgres);
 

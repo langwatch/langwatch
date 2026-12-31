@@ -10,9 +10,9 @@ import type { StaffAccessRepositories } from "../../repositories/staff-access.re
 import {
   ACME_PROJECT,
   closePostgres,
-  connection,
   EDITOR_FLAG,
   GLOBEX_PROJECT,
+  hasPostgres,
   itemsOf,
   judge,
   monitor,
@@ -161,7 +161,7 @@ describe("org.online_evaluations", () => {
   });
 });
 
-describe.skipIf(!connection)("org.online_evaluations on Postgres", () => {
+describe.skipIf(!hasPostgres)("org.online_evaluations on Postgres", () => {
   beforeAll(removeTestRows);
   afterAll(closePostgres);
 
