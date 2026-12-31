@@ -14,7 +14,7 @@ Feature: Isolated jsdom test files share a worker instead of starting a process 
 
   @unit
   Scenario: Isolated files share a worker and get a fresh window each
-    Given the suite's config asks for isolation in vm contexts
+    Given a jsdom suite
     When the suite's config is resolved
     Then the isolated files run on the vmForks pool, with a memory limit per worker
     And the files that share modules stay where they were
@@ -29,8 +29,22 @@ Feature: Isolated jsdom test files share a worker instead of starting a process 
     And no file runs in both places
 
   @unit
-  Scenario: A suite that does not ask for vm contexts keeps a process per isolated file
-    Given the suite's config does not ask for isolation in vm contexts
+  Scenario: A file in a vm context finds the globals of a process of its own
+    Given a test file that runs in a vm context
+    When it reads a global that Node has and jsdom has not, such as ReadableStream
+    Then it finds the worker's own
+    And what it clones is made of its own context's objects
+
+  @unit
+  Scenario: A file that ends while it still loads something does not fail the run
+    Given a test file in a vm context whose component is still loading a colour theme
+    When the file's tests have all passed and its context is gone
+    Then the import that is refused does not fail the run
+    But any other error that no test catches still does
+
+  @unit
+  Scenario: A suite without a window, or one that asks for processes, keeps a process per isolated file
+    Given a node suite whose config does not ask for vm contexts, or a jsdom suite whose config asks for processes
     When the suite's config is resolved
     Then its isolated files run on the forks pool, a process each
 

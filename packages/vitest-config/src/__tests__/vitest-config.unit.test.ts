@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   BROWSER_TEST_GLOB,
@@ -12,6 +12,8 @@ import {
 
 // An empty root, so asking for isolation has no test files to split.
 const root = mkdtempSync(join(tmpdir(), "vitest-config-"));
+
+afterEach(() => void vi.unstubAllEnvs());
 
 describe("moduleVitestTestOptions", () => {
   describe("given the node kind", () => {
@@ -70,6 +72,20 @@ describe("moduleVitestTestOptions", () => {
 
     it("keeps vitest's own hook timeout, as no jsdom suite opens a datastore", () => {
       expect("hookTimeout" in (moduleVitestTestOptions({ kind: "jsdom" }) ?? {})).toBe(false);
+    });
+
+    /** @scenario "A jsdom suite skips waits unless it asks for real time" */
+    it("skips waits, unless the suite asks for real time or fast mode is off", () => {
+      const skipping = expect.arrayContaining([
+        expect.stringMatching(/fast-forward-clock\.ts$/),
+      ]) as unknown;
+
+      expect(moduleVitestTestOptions({ kind: "jsdom" })?.setupFiles).toEqual(skipping);
+      expect(moduleVitestTestOptions({ kind: "jsdom", clock: "real" })?.setupFiles).not.toEqual(
+        skipping,
+      );
+      vi.stubEnv("LANGWATCH_VITEST_FAST", "0");
+      expect(moduleVitestTestOptions({ kind: "jsdom" })?.setupFiles).not.toEqual(skipping);
     });
   });
 
@@ -147,6 +163,7 @@ describe("moduleVitestTestOptions", () => {
       expect(single?.setupFiles).toEqual([
         expect.stringMatching(/logger-setup\.ts$/),
         expect.stringMatching(/timer-guard\.ts$/),
+        expect.stringMatching(/fast-forward-clock\.ts$/),
         "./src/__tests__/setup.ts",
       ]);
     });

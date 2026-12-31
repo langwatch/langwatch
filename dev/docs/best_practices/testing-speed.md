@@ -180,16 +180,16 @@ or `window` puts back exactly what it changed, not a blanket reset.
 
 An isolated file on the forks pool gets a process of its own, and every one of
 those processes loads jsdom's code again: about 700ms of CPU, against about
-6ms to build another window once jsdom is loaded. `isolateIn: "vm-context"`
-runs a suite's isolated files on `vmForks` instead. A worker loads jsdom once,
-and each file still gets a fresh module registry and a fresh window, in a `vm`
-context of its own. The files that share modules stay on forks. See ADR-184.
+6ms to build another window once jsdom is loaded. A `kind: "jsdom"` suite runs
+its isolated files on `vmForks` instead. A worker loads jsdom once, and each
+file still gets a fresh module registry and a fresh window, in a `vm` context of
+its own. The files that share modules stay on forks. `isolateIn: "process"`
+gives the suite a process per isolated file. See ADR-184.
 
 ```ts
 export default defineModuleVitestConfig({
   kind: "jsdom",
   isolate: true,
-  isolateIn: "vm-context",
   needsOwnProcess: [
     // Stubs `window.location`, which a vm context's window will not let go.
     "src/__tests__/reload.integration.test.tsx",
@@ -206,12 +206,37 @@ and say why; they run under `own-process`, a process each:
   `String` or `RegExp`, such as Vite's bundler (`Value is none of these types`).
 
 A file that asks for `@vitest-environment node` gets a process without being
-listed. Each worker restarts once its heap passes 1 GB after a file. The trace
-UI suite and `apps/ui` opt in; fast mode off keeps a process per file.
+listed. Each worker restarts once its heap passes 1 GB after a file. Fast mode
+off keeps a process per file.
 
 With isolation off, the summary's "environment" share overstates the cost:
 vitest sets the environment up once per worker but adds that one setup time to
 every file the worker runs.
+
+## A jsdom suite does not wait for timers
+
+A screen test spends much of its time idle: a debounce, a menu that animates
+closed, a hover delay, a fixed pause. A `kind: "jsdom"` suite runs on a clock
+that skips those waits. The clock keeps up with real time while the test works,
+and jumps to the next timer once nothing else is ready to run. Timers keep their
+order and their gaps, so "nothing was saved before 400 ms" still holds.
+
+- **What it covers.** `setTimeout`, `setInterval`, animation frames and `Date`.
+  `performance.now()` stays real.
+- **What stays in real time.** The limit of a `waitFor` or `findBy`, since a
+  component that loads on demand takes real time, and any timer over ten
+  seconds, such as a cache's expiry.
+- **A test's own timers.** `vi.useFakeTimers()` and `vi.useRealTimers()` in a
+  test win over this clock until the next test.
+- **Files without a window.** A file that asks for `@vitest-environment node` keeps
+  real time.
+- **Switching it off.** `clock: "real"` in the package's config, with the reason
+  next to it. `packages/browser-host` does: its tests sleep while WebCrypto or a
+  `MessageChannel` works outside the timer queue, and the clock would skip the
+  sleep before that work lands. Fast mode off drops it too.
+
+A test that counted on time passing by itself between two steps fails on this
+clock. Wait for what the test needs, with `findBy` or `waitFor`.
 
 ## Reading `vitest doctor`
 
