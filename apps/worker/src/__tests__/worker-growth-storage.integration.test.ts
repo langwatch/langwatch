@@ -6,13 +6,13 @@
  */
 import { DataRetentionApi, retentionCategories } from "@langwatch/data-retention-contract";
 import { BillingApi, type HandleEventResult } from "@langwatch/enterprise-billing-contract";
-import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
 import { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ProjectApi } from "@langwatch/project-contract";
 import { UserApi } from "@langwatch/user-contract";
+import { Redis } from "ioredis";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -37,7 +37,8 @@ const LAUNCH_PRICE = "price_1R9LHnIMsTw08cudoc9eO4L8";
 const GROWTH = 91;
 /** The shortest Growth pick, which only ever fills a category that still has no rule. */
 const SHORTEST_PICK = 35;
-const HOLD_FLAG = "ops_stored_retention_rewrites_held";
+/** A held rewrite asks again after five to ten minutes, far past any other wait of the queue. */
+const HELD_WAIT_AT_LEAST_MS = 4 * 60_000;
 
 /** Billing's Stripe callback, which its REST door calls and its contract does not offer peers. */
 type BillingStripeCallback = BillingApi & {
@@ -70,6 +71,7 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
     let worker: IsolatedLiveWorker;
     let paymentsim: LivePaymentsim;
     let prisma: PrismaClient;
+    let redis: Redis;
 
     const billing = () => worker.application.service(BillingApi);
     const stripeCallback = () => billing() as BillingStripeCallback;
@@ -130,6 +132,21 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
       return savedRetention(organizationId);
     }
 
+    /** The rewrites of the organization's stored rows its queue keeps for a held switch. */
+    async function waitingRewrites(organizationId: string): Promise<number> {
+      const project = await prisma.project.findFirstOrThrow({
+        where: { team: { organizationId } },
+        select: { id: true },
+      });
+      const groups = await redis.keys(
+        `*:gq:group:${project.id}/command/applyRetentionExtension/*:jobs`,
+      );
+      const waiting = await Promise.all(
+        groups.map((group) => redis.zcount(group, Date.now() + HELD_WAIT_AT_LEAST_MS, "+inf")),
+      );
+      return waiting.reduce((sum, count) => sum + count, 0);
+    }
+
     async function payForGrowth(organizationId: string, choice: CheckoutChoice = {}) {
       const checkout = await openCheckout(organizationId, choice);
       await paymentsim.pay(checkout);
@@ -146,9 +163,11 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
       prisma = new PrismaClient({
         adapter: PrismaDriverAdapterService.create().create(worker.databaseUrl).adapter,
       });
+      redis = new Redis(process.env.LANGWATCH_TEST_REDIS_URL ?? "", { db: Number(REDIS_DB_INDEX) });
     }, ISOLATED_BOOT_TIMEOUT_MS);
 
     afterAll(async () => {
+      await redis?.quit();
       await prisma?.$disconnect();
       await worker?.close();
       await paymentsim?.close();
@@ -237,26 +256,19 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
       it(
         "activates the plan and saves 91 days while the stored rows wait",
         async () => {
-          const switches = vi.spyOn(
-            worker.application.service(FeatureFlagApi),
-            "resolveEnabledState",
-          );
           const organizationId = await organizationOnFree();
 
           const subscriptionId = await payForGrowth(organizationId);
 
           expect(await savedAfterPaying(organizationId)).toEqual(everyCategory(GROWTH));
           expect((await planOf(subscriptionId)).status).toBe("ACTIVE");
-          // One rewrite per category asks the switch, is told it is on, and waits.
-          await vi.waitFor(async () => {
-            const answers = await Promise.all(
-              switches.mock.calls.flatMap(([flag], index) =>
-                flag === HOLD_FLAG ? [switches.mock.results[index]?.value] : [],
+          await vi.waitFor(
+            async () =>
+              expect(await waitingRewrites(organizationId)).toBeGreaterThanOrEqual(
+                retentionCategories.length,
               ),
-            );
-            expect(answers.length).toBeGreaterThanOrEqual(retentionCategories.length);
-            expect(new Set(answers)).toEqual(new Set(["on"]));
-          }, POLL);
+            POLL,
+          );
           const statuses = await prisma.retentionApplyStatus.findMany({
             where: { organizationId },
           });
