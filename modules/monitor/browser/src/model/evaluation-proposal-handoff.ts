@@ -1,6 +1,6 @@
 /**
- * What Describe it holds in this tab: the member's description and what Langy proposed. The address
- * only names each, so their words reach neither browser history nor page analytics. ADR-265.
+ * What the start page holds in this tab: the member's description and what Langy proposed.
+ * The address only names each, so their words reach neither browser history nor page analytics.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import { evaluatorProposalSchema, type EvaluatorProposal } from "@langwatch/evaluator-contract";

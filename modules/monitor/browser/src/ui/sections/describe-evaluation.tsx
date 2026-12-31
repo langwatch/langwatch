@@ -12,8 +12,8 @@ import {
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { EVALUATOR_PROPOSAL_DESCRIPTION_MAX } from "@langwatch/evaluator-contract";
 /**
- * Describe it: the member says what good or bad looks like, Langy proposes the evaluation and the
- * editor opens on it, unsaved, for the member to check and try before turning it on.
+ * What evaluator do you want to build: the member says what to look for, Langy proposes the
+ * evaluation and the editor opens on it, unsaved, for the member to check and try.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import { Sparkles } from "lucide-react";
@@ -21,18 +21,18 @@ import { useState } from "react";
 
 import { useProposeEvaluation } from "../../behavior/use-evaluator-templates.ts";
 import {
-  heldDescriptionOf,
   holdDescription,
   holdProposal,
+  newHandoffId,
 } from "../../model/evaluation-proposal-handoff.ts";
 import { canAskAgain } from "../../model/langy-retry.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { proposalEditorHrefOf } from "../../model/online-evaluation-templates.ts";
+import { describedHrefOf, proposalEditorHrefOf } from "../../model/online-evaluation-templates.ts";
 
 const EXAMPLES = [
-  "The agent made up an opening time or a price",
-  "The user asked for a person and did not get one",
-  "The agent said sorry, I cannot help, when it could",
+  "User frustration",
+  "Check that a tool was called",
+  "The agent refused to help when it could",
 ];
 
 const DESCRIPTION_MIN = 3;
@@ -51,26 +51,24 @@ function descriptionIssueOf(description: string): string | undefined {
 export function DescribeEvaluation({
   projectId,
   listHref,
-  draftId,
+  text,
+  onText,
 }: {
   projectId: string;
   listHref: string;
-  /** The draft the address names, holding what the member wrote or searched before. */
-  draftId: string | undefined;
+  /** What the member wrote, kept by the page while a category or a search hides the box. */
+  text: string;
+  onText: (text: string) => void;
 }) {
   const host = useMonitorHost();
   const propose = useProposeEvaluation();
-  const [text, setText] = useState(() =>
-    draftId ? heldDescriptionOf({ id: draftId, projectId }) : "",
-  );
   const [hasAttempted, setHasAttempted] = useState(false);
   const description = text.trim();
   const issue = descriptionIssueOf(description);
   const shownIssue = hasAttempted ? issue : undefined;
 
   const edit = (next: string) => {
-    setText(next);
-    if (draftId) holdDescription({ id: draftId, projectId, words: next });
+    onText(next);
     setHasAttempted(false);
     if (propose.isError) propose.reset();
   };
@@ -79,6 +77,11 @@ export function DescribeEvaluation({
     if (propose.isPending) return;
     setHasAttempted(true);
     if (issue) return;
+    // Names the words in the address, so Back from the editor finds them.
+    const { draft } = host.route().query;
+    const draftId = draft ?? newHandoffId();
+    holdDescription({ id: draftId, projectId, words: text });
+    if (!draft) host.navigate(describedHrefOf({ listHref, draftId }));
     propose.mutate(
       { projectId, description },
       {
@@ -89,34 +92,42 @@ export function DescribeEvaluation({
   };
 
   return (
-    <VStack align="center" width="full" paddingX={4} paddingY={11} data-testid="describe-it">
-      <VStack align="stretch" gap={3.5} width="full" maxWidth="720px">
-        <Text as="h2" textStyle="xl" fontWeight="medium" letterSpacing="-0.015em">
-          Explain what good or bad looks like
-        </Text>
-        <Field.Root invalid={!!shownIssue}>
-          <Textarea
-            value={text}
-            onChange={(event) => edit(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit();
-            }}
-            placeholder="For example: flag chats where the agent made up a store opening time"
-            minHeight="104px"
-            fontSize="md"
-            lineHeight="24px"
-            paddingX={4}
-            paddingY={3.5}
-            borderRadius="lg"
-            boxShadow="xs"
-            maxLength={EVALUATOR_PROPOSAL_DESCRIPTION_MAX}
-            aria-label="What good or bad looks like"
-            data-testid="describe-text"
-          />
-          {shownIssue && <Field.ErrorText>{shownIssue}</Field.ErrorText>}
-        </Field.Root>
-        <HStack gap={2} flexWrap="wrap" textStyle="xs" color="fg.subtle">
-          <Text as="span">Examples:</Text>
+    <VStack
+      align="stretch"
+      gap={3.5}
+      width="full"
+      maxWidth="720px"
+      marginX="auto"
+      paddingTop={6}
+      paddingBottom={4}
+      data-testid="describe-it"
+    >
+      <Text as="h2" textStyle="xl" fontWeight="medium" letterSpacing="-0.015em" textAlign="center">
+        What evaluator do you want to build?
+      </Text>
+      <Field.Root invalid={!!shownIssue}>
+        <Textarea
+          value={text}
+          onChange={(event) => edit(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit();
+          }}
+          placeholder="For example: flag replies that ignore what the user asked"
+          minHeight="104px"
+          fontSize="md"
+          lineHeight="24px"
+          paddingX={4}
+          paddingY={3.5}
+          borderRadius="lg"
+          boxShadow="xs"
+          maxLength={EVALUATOR_PROPOSAL_DESCRIPTION_MAX}
+          aria-label="What evaluator do you want to build?"
+          data-testid="describe-text"
+        />
+        {shownIssue && <Field.ErrorText>{shownIssue}</Field.ErrorText>}
+      </Field.Root>
+      <HStack gap={3} align="flex-start">
+        <HStack gap={2} flexWrap="wrap" flex={1} minWidth={0} data-testid="describe-examples">
           {EXAMPLES.map((example) => (
             <Button
               key={example}
@@ -130,35 +141,34 @@ export function DescribeEvaluation({
             </Button>
           ))}
         </HStack>
-        {propose.isPending && (
-          <Card padding="sm" data-testid="describe-proposing">
-            <HStack gap={3}>
-              <AISparklesLoader size={20} color="orange.500" />
-              <Text textStyle="sm" fontWeight="medium">
-                Langy is proposing it
-              </Text>
-            </HStack>
-          </Card>
-        )}
-        {propose.isError && (
-          <Box data-testid="describe-failed">
-            <HandledErrorAlert
-              error={propose.error}
-              {...(canAskAgain(propose.error) ? { onRetry: submit } : {})}
-            />
-          </Box>
-        )}
-        <HStack justify="flex-end">
-          <Button
-            colorPalette="orange"
-            onClick={submit}
-            loading={propose.isPending}
-            data-testid="describe-propose"
-          >
-            <Sparkles size={14} aria-hidden /> Propose it
-          </Button>
-        </HStack>
-      </VStack>
+        <Button
+          size="sm"
+          colorPalette="orange"
+          onClick={submit}
+          loading={propose.isPending}
+          data-testid="describe-propose"
+        >
+          <Sparkles size={14} aria-hidden /> Propose it
+        </Button>
+      </HStack>
+      {propose.isPending && (
+        <Card padding="sm" data-testid="describe-proposing">
+          <HStack gap={3}>
+            <AISparklesLoader size={20} color="orange.500" />
+            <Text textStyle="sm" fontWeight="medium">
+              Langy is proposing it
+            </Text>
+          </HStack>
+        </Card>
+      )}
+      {propose.isError && (
+        <Box data-testid="describe-failed">
+          <HandledErrorAlert
+            error={propose.error}
+            {...(canAskAgain(propose.error) ? { onRetry: submit } : {})}
+          />
+        </Box>
+      )}
     </VStack>
   );
 }

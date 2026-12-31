@@ -1,11 +1,11 @@
-import { Box, Skeleton } from "@langwatch/design-system/primitives";
+import { Skeleton } from "@langwatch/design-system/primitives";
 import {
   SectionNavigationRail,
   type SectionNavigationLink,
 } from "@langwatch/design-system/section-navigation-frame";
 /**
- * The gallery's left rail: All templates, then each use case, Security and Your evaluators, one
- * list, each entry with its own icon and colour and how many it lists.
+ * The gallery's left rail: Your evaluators when the project has any, All templates, then each use
+ * case and Security, each entry with its icon and how many it lists.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import {
@@ -29,39 +29,19 @@ import type {
   GallerySectionEntry,
 } from "../../model/online-evaluation-templates.ts";
 
-const SECTION_LOOKS: Readonly<Record<GallerySection, { icon: LucideIcon; palette: string }>> = {
-  all: { icon: LayoutGrid, palette: "orange" },
-  support: { icon: MessageCircle, palette: "blue" },
-  voice: { icon: Phone, palette: "green" },
-  knowledge: { icon: Database, palette: "purple" },
-  copilot: { icon: BarChart3, palette: "cyan" },
-  financial: { icon: Landmark, palette: "yellow" },
-  workflow: { icon: Workflow, palette: "teal" },
-  coding: { icon: Code, palette: "gray" },
-  sales: { icon: Users, palette: "pink" },
-  security: { icon: ShieldCheck, palette: "red" },
-  evaluators: { icon: ListChecks, palette: "orange" },
+const SECTION_ICONS: Readonly<Record<GallerySection, LucideIcon>> = {
+  evaluators: ListChecks,
+  all: LayoutGrid,
+  support: MessageCircle,
+  voice: Phone,
+  knowledge: Database,
+  copilot: BarChart3,
+  financial: Landmark,
+  workflow: Workflow,
+  coding: Code,
+  sales: Users,
+  security: ShieldCheck,
 };
-
-function SectionIcon({ section }: { section: GallerySection }) {
-  const { icon: Icon, palette } = SECTION_LOOKS[section];
-  return (
-    <Box
-      colorPalette={palette}
-      bg="colorPalette.subtle"
-      color="colorPalette.fg"
-      borderRadius="md"
-      width="28px"
-      height="28px"
-      display="flex"
-      alignItems="center"
-      justifyContent="center"
-      aria-hidden
-    >
-      <Icon size={16} />
-    </Box>
-  );
-}
 
 /** How many templates an entry lists: a placeholder until they are read, nothing if they cannot. */
 function countBadgeOf({ section, count }: GallerySectionEntry): ReactNode {
@@ -99,14 +79,18 @@ export function TemplateSectionRail({
   /** The search over what the rail lists, at its top. */
   search: ReactNode;
 }) {
-  const linkOf = (entry: GallerySectionEntry): SectionNavigationLink => ({
-    label: entry.label,
-    href: sectionHrefOf({ base, section: entry.section }),
-    icon: <SectionIcon section={entry.section} />,
-    badge: countBadgeOf(entry),
-    testId: `template-section-${entry.section}`,
-  });
-  const [all, ...rest] = entries;
+  const linkOf = (entry: GallerySectionEntry): SectionNavigationLink => {
+    const Icon = SECTION_ICONS[entry.section];
+    return {
+      label: entry.label,
+      href: sectionHrefOf({ base, section: entry.section }),
+      icon: <Icon size={16} aria-hidden />,
+      badge: countBadgeOf(entry),
+      testId: `template-section-${entry.section}`,
+    };
+  };
+  const isWhole = ({ section: named }: GallerySectionEntry) =>
+    named === "all" || named === "evaluators";
   const bySectionHref = new Map(
     entries.map((entry) => [sectionHrefOf({ base, section: entry.section }), entry.section]),
   );
@@ -117,8 +101,13 @@ export function TemplateSectionRail({
       size="lg"
       showIcons
       top={search}
-      links={all ? [linkOf(all)] : []}
-      groups={[{ label: "Your use case", links: rest.map(linkOf) }]}
+      links={entries.filter(isWhole).map(linkOf)}
+      groups={[
+        {
+          label: "Your use case",
+          links: entries.filter((entry) => !isWhole(entry)).map(linkOf),
+        },
+      ]}
       activeHref={sectionHrefOf({ base, section })}
       onNavigate={(href) => onPick(bySectionHref.get(href) ?? "all")}
     />

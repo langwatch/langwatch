@@ -4,6 +4,7 @@
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import {
+  EVALUATOR_TEMPLATE_RESULTS,
   EVALUATOR_TEMPLATE_USE_CASES,
   type EvaluatorProposal,
   fillTemplateQuery,
@@ -11,6 +12,7 @@ import {
   type EvaluatorTemplate,
   type EvaluatorTemplateJudge,
   type EvaluatorTemplateRef,
+  type EvaluatorTemplateResult,
   type EvaluatorTemplateUseCase,
 } from "@langwatch/evaluator-contract";
 import {
@@ -26,16 +28,16 @@ import {
 import { type DecisionModelOption, HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
 
-/** The use cases as the gallery names them. */
+/** The use cases as the rail names them and a card says whom it is for. */
 export const USE_CASE_LABELS: Readonly<Record<EvaluatorTemplateUseCase, string>> = {
-  support: "Customer support agent",
-  voice: "Inbound voice agent",
-  knowledge: "Knowledge assistant",
-  copilot: "Analytics copilot",
-  financial: "Regulated financial assistant",
-  workflow: "Workflow automation agent",
+  support: "Customer support agents",
+  voice: "Inbound voice agents",
+  knowledge: "Knowledge assistants",
+  copilot: "Analytics copilots",
+  financial: "Regulated financial assistants",
+  workflow: "Workflow automation agents",
   coding: "Internal coding agents",
-  sales: "Sales and lead qualification",
+  sales: "Sales and lead qualification agents",
 };
 
 /** A group of templates in the left rail: every one, one use case or Security. */
@@ -78,7 +80,10 @@ export function isInSection({
   return template.useCases.includes(section);
 }
 
-/** The rail's entries: All templates, each use case but an empty one, Security, Your evaluators. */
+/**
+ * The rail's entries: Your evaluators when the project has any, All templates, each use case but
+ * an empty one, Security. Evaluators that cannot be read stay listed, so Retry can be reached.
+ */
 export function gallerySectionsOf({
   templates,
   evaluators,
@@ -93,11 +98,14 @@ export function gallerySectionsOf({
     label: USE_CASE_LABELS[useCase],
     count: count(useCase),
   })).filter((entry) => entry.count !== 0);
+  const own = countOf(evaluators);
   return [
+    ...(own === "loading" || own === 0
+      ? []
+      : [{ section: "evaluators", label: "Your evaluators", count: own } as const]),
     { section: "all", label: "All templates", count: count("all") },
     ...useCases,
     { section: "security", label: "Security", count: count("security") },
-    { section: "evaluators", label: "Your evaluators", count: countOf(evaluators) },
   ];
 }
 
@@ -155,10 +163,25 @@ export function hiddenMatchOf({
   );
 }
 
+/** What our test of the template came to; undefined when none ran on the version that ships. */
+export function templateResultOf(template: EvaluatorTemplate): EvaluatorTemplateResult | undefined {
+  const result = EVALUATOR_TEMPLATE_RESULTS[template.id];
+  return result?.templateVersion === template.version ? result : undefined;
+}
+
+/** The share of cases a test answered right, in whole percent, rounded down. */
+export function accuracyPercentOf({ right, total }: EvaluatorTemplateResult): number {
+  return Math.floor((right * 100) / total);
+}
+
+/** Whom a template is for: the use cases it is listed under. */
+export function audienceOf(template: EvaluatorTemplate): readonly string[] {
+  return template.useCases.map((useCase) => USE_CASE_LABELS[useCase]);
+}
+
 /** Where a template is listed: its use cases, then Security. */
-export function sectionNamesOf(template: EvaluatorTemplate): readonly string[] {
-  const names = template.useCases.map((useCase) => USE_CASE_LABELS[useCase]);
-  return [...names, ...(template.security ? ["Security"] : [])];
+function sectionNamesOf(template: EvaluatorTemplate): readonly string[] {
+  return [...audienceOf(template), ...(template.security ? ["Security"] : [])];
 }
 
 /** A piece of a card's text, marked when it is what the search typed. */
@@ -186,14 +209,6 @@ export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
   return { ...badge, name: label ?? badge.name };
 }
 
-/** How a new online evaluation starts, as the page's tabs name it. */
-export type GalleryTab = "templates" | "describe";
-
-/** The tab the address names; templates when it names none. */
-export function galleryTabOf(value: string | undefined): GalleryTab {
-  return value === "describe" ? value : "templates";
-}
-
 /** A saved evaluator's engine chip; some specialised ones read as their own kind. */
 export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
   const kind = judge.engine ?? "llm_judge";
@@ -210,21 +225,6 @@ export function usedByLineOf(entry: SavedEvaluatorEntry): string {
   if (entry.usedBy.length === 0) return "Not in an online evaluation yet";
   const [first, ...rest] = entry.usedBy;
   return rest.length === 0 ? `Runs in ${first}` : `Runs in ${first} and ${rest.length} more`;
-}
-
-export function levelLabelOf(template: EvaluatorTemplate): string {
-  return template.level === "conversation" ? "Conversation" : "Trace";
-}
-
-/** What one run answers. */
-export function resultLabelOf(judge: EvaluatorTemplateJudge): string {
-  if (judge.engine === "code") return "Pass or fail";
-  if (judge.engine === "query") {
-    return judge.resultType === "score" ? "Score" : "Matched or no match";
-  }
-  if (judge.resultType === "score") return "Score";
-  if (judge.resultType === "category") return "Category";
-  return "Pass or fail";
 }
 
 /** The editor address a template opens at, unsaved. */
@@ -387,15 +387,15 @@ export function savedEvaluatorStartOf(entry: SavedEvaluatorEntry): TemplateStart
   };
 }
 
-/** The address of Describe it, naming the draft this tab holds the description under. */
-export function describeHrefOf({
+/** The gallery's address naming the draft this tab holds the description under, for Back. */
+export function describedHrefOf({
   listHref,
   draftId,
 }: {
   listHref: string;
   draftId: string;
 }): string {
-  return `${listHref}/templates?${new URLSearchParams({ tab: "describe", draft: draftId }).toString()}`;
+  return `${listHref}/templates?${new URLSearchParams({ draft: draftId }).toString()}`;
 }
 
 /** The editor address for a saved evaluator. */
