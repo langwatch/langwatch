@@ -5,6 +5,7 @@ import { createClient, type ClickHouseClient } from "@clickhouse/client";
 import {
   migrateTestClickHouseOnce,
   nativeClickHouseBaseUrl,
+  startEmptyTableCopies,
   startTestClickHouseEndpoints,
 } from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
@@ -87,6 +88,28 @@ export async function startMigratedTraceClickHouse(): Promise<ClickHouseClient> 
   return localClient;
 }
 
+/**
+ * A client on empty copies of `tables`, for a suite that stops merges: files of this lane run at
+ * the same time, and stopping them on a shared table cancels the mutations other files wait for.
+ */
+export async function startOwnTraceTables({
+  tables,
+}: {
+  tables: readonly string[];
+}): Promise<{ client: ClickHouseClient; drop: () => Promise<void> }> {
+  await startMigratedTraceClickHouse();
+  if (!migratedUrl) throw new Error("The migrated ClickHouse has no URL to copy tables from");
+  const copies = await startEmptyTableCopies({ url: migratedUrl, suite: "trace-own", tables });
+  const client = openClient(copies.url);
+  return {
+    client,
+    drop: async () => {
+      await client.close();
+      await copies.drop();
+    },
+  };
+}
+
 /** An impatient second client on the server {@link startMigratedTraceClickHouse} names. */
 export function migratedTraceClickHouseWithTimeout(requestTimeoutMs: number): ClickHouseClient {
   if (!migratedUrl) throw new Error("Start the migrated ClickHouse before a second client on it");
@@ -95,6 +118,10 @@ export function migratedTraceClickHouseWithTimeout(requestTimeoutMs: number): Cl
 
 function clientFor(url: string, requestTimeoutMs?: number): ClickHouseClient {
   migratedUrl = url;
+  return openClient(url, requestTimeoutMs);
+}
+
+function openClient(url: string, requestTimeoutMs?: number): ClickHouseClient {
   return createClient({
     url,
     ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),

@@ -378,6 +378,15 @@ Feature: A package's integration suite runs in CI when it declares one
       Then it holds those tables and the views that name no other table
       And a name the template has no table for is refused
 
+    # Stopping merges on a table cancels the mutations that run on it. Files of one lane share the
+    # migrated database and can run at the same time, so another file's mutation would then fail.
+    @integration
+    Scenario: A suite that stops merges works on empty copies of its tables
+      Given a migrated database that holds rows and that other test files use
+      When a suite takes copies of the tables it names and stops merges on them
+      Then the copies hold no rows and the suite keeps every part it writes
+      And a mutation on the shared table finishes while merges are stopped on the copy
+
     @unit
     Scenario: A copied statement keeps its string literals
       Given a template view whose query holds the template's name in a string literal

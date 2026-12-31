@@ -393,6 +393,38 @@ export async function startTestDatabase({
   return ensureEndpoint({ baseUrl: url, database: databaseName({ suite, name }) });
 }
 
+/**
+ * Empty copies of `tables` in a database of a new name beside `url`'s, without its views. For a
+ * suite that stops merges: `SYSTEM STOP MERGES` on a table other files use makes ClickHouse cancel
+ * the mutation they wait for. Spec: specs/ci/package-suite-integration-lane.feature
+ */
+export async function startEmptyTableCopies({
+  url,
+  suite,
+  tables,
+}: {
+  /** A migrated test database, as its own URL names it. */
+  url: string;
+  suite: string;
+  tables: readonly string[];
+}): Promise<TestClickHouseEndpoint & { drop: () => Promise<void> }> {
+  const source = decodeURIComponent(new URL(url).pathname.slice(1)) || "default";
+  const name = randomBytes(8).toString("hex");
+  const endpoint = await ensureEndpoint({ baseUrl: url, database: databaseName({ suite, name }) });
+  const run = async (statements: readonly string[]): Promise<void> => {
+    const root = createClient({ url: rootUrl(url) });
+    try {
+      for (const query of statements) await root.command({ query });
+    } finally {
+      await root.close();
+    }
+  };
+  await run(
+    tables.map((table) => `CREATE TABLE ${endpoint.database}.${table} AS ${source}.${table}`),
+  );
+  return { ...endpoint, drop: () => run([`DROP DATABASE IF EXISTS ${endpoint.database} SYNC`]) };
+}
+
 /** One database per endpoint on the shared native server. */
 async function startNativeEndpoints({
   suite,

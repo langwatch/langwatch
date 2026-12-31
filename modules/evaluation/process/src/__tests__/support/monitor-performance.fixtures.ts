@@ -6,6 +6,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { DEFAULT_CLICKHOUSE_SETTINGS } from "@langwatch/clickhouse-client";
 import {
   migrateTestClickHouseOnce,
+  startEmptyTableCopies,
   startTestClickHouseEndpoints,
 } from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
@@ -59,15 +60,45 @@ export async function startMigratedClickHouse(): Promise<ClickHouseClient> {
 
   migrated = {
     url: provisioned.url,
-    client: createClient({
-      url: provisioned.url,
-      clickhouse_settings: {
-        ...DEFAULT_CLICKHOUSE_SETTINGS,
-        date_time_input_format: "best_effort",
-      },
-    }),
+    client: openClient(provisioned.url),
   };
   return migrated.client;
+}
+
+function openClient(url: string): ClickHouseClient {
+  return createClient({
+    url,
+    clickhouse_settings: {
+      ...DEFAULT_CLICKHOUSE_SETTINGS,
+      date_time_input_format: "best_effort",
+    },
+  });
+}
+
+/**
+ * A client on empty copies of `tables`, for a suite that stops merges: files of this lane run at
+ * the same time, and stopping them on a shared table cancels the mutations other files wait for.
+ */
+export async function startOwnTables({
+  tables,
+}: {
+  tables: readonly string[];
+}): Promise<{ client: ClickHouseClient; drop: () => Promise<void> }> {
+  await startMigratedClickHouse();
+  if (!migrated) throw new Error("The migrated ClickHouse has no URL to copy tables from");
+  const copies = await startEmptyTableCopies({
+    url: migrated.url,
+    suite: "evaluation-own",
+    tables,
+  });
+  const client = openClient(copies.url);
+  return {
+    client,
+    drop: async () => {
+      await client.close();
+      await copies.drop();
+    },
+  };
 }
 
 /** Deletes one tenant's seeded rows from the shared migrated database. */

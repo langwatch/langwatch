@@ -10,7 +10,7 @@ import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  startMigratedTraceClickHouse,
+  startOwnTraceTables,
   testClickHouseConfigured,
 } from "./support/clickhouse-endpoint.support.ts";
 
@@ -20,13 +20,10 @@ const SEED_SLICE = 200_000;
 const READ_SETTINGS = { max_threads: 2, max_memory_usage: "900000000" } as const;
 
 let ch: ClickHouseClient;
-
-const seededTenants: string[] = [];
+let dropTables: (() => Promise<void>) | undefined;
 
 function freshTenant(): string {
-  const tenant = `project_${nanoid(21).replace(/[^A-Za-z0-9]/g, "x")}`;
-  seededTenants.push(tenant);
-  return tenant;
+  return `project_${nanoid(21).replace(/[^A-Za-z0-9]/g, "x")}`;
 }
 
 function windowOf(tenant: string): string {
@@ -103,20 +100,13 @@ async function countLatest({
 
 describe.skipIf(!clickHouseConfigured)("given trace_summaries with superseded versions", () => {
   beforeAll(async () => {
-    ch = await startMigratedTraceClickHouse();
+    ({ client: ch, drop: dropTables } = await startOwnTraceTables({ tables: ["trace_summaries"] }));
     // Unmerged parts keep every seeded version until the reads finish.
     await ch.command({ query: "SYSTEM STOP MERGES trace_summaries" });
   });
 
   afterAll(async () => {
-    if (!ch) return;
-    await ch.command({ query: "SYSTEM START MERGES trace_summaries" });
-    for (const tenantId of seededTenants) {
-      await ch.command({
-        query: "ALTER TABLE trace_summaries DELETE WHERE TenantId = {tenantId:String}",
-        query_params: { tenantId },
-      });
-    }
+    await dropTables?.();
   });
 
   describe("when a trace has one version inside the window and a newer one after it", () => {
