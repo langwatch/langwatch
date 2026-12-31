@@ -11,7 +11,7 @@ Data retention: the retention policy per scope, the pins that keep data past it,
 | Classification | core (`modules/catalogue.json`)                                                                                                  |
 | Subjects       | data-retention                                                                                                                   |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                         |
-| Api token      | `DataRetentionApi` = `moduleApi<DataRetentionApi>()("data-retention")`, `contract/src/data-retention.api.ts:145` (30 operations) |
+| Api token      | `DataRetentionApi` = `moduleApi<DataRetentionApi>()("data-retention")`, `contract/src/data-retention.api.ts:150` (31 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                                       |
 
 ## What data-retention owns

@@ -16,12 +16,17 @@ const organizationId = retentionTestGraph.organizationId ?? "";
 function appWithSenders() {
   const app = createDataRetentionTestApp();
   const record = vi.fn(async () => undefined);
-  const send = async () => undefined;
+  const sender = (send: () => Promise<void> = async () => undefined) => ({
+    send,
+    sendBatch: async () => undefined,
+    close: async () => undefined,
+    waitUntilReady: async () => undefined,
+  });
   app.connectRetentionExtensionCommands({
-    recordRetentionExtension: { send: record },
-    requestStoredRetentionApply: { send },
-    recordRetentionPolicyChange: { send },
-    applyRetentionExtension: { send },
+    recordRetentionExtension: sender(record),
+    requestStoredRetentionApply: sender(),
+    recordRetentionPolicyChange: sender(),
+    applyRetentionExtension: sender(),
   });
   return { app, record };
 }
