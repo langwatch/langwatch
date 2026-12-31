@@ -6,6 +6,20 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestLiveEventAddresses(t *testing.T) {
+	t.Parallel()
+	addresses, problem := LiveEventAddresses([]byte(`{"n":1e999,"u":"HTTPS:\/\/a.example"}`))
+	assert.Empty(t, problem)
+	assert.JSONEq(t, `{"addresses":["https://a.example"]}`, string(addresses))
+	for _, event := range []string{
+		`{"type":"response.create"`, `{} {}`, "\ufeff" + `{"u":"https:\/\/a.example"}`, `{"n":01,"u":"https:\/\/a.example"}`,
+		`{} x "https:\/\/a.example"`, `{"u":"https:\/\/a.example`, `{"a":"\q","u":"https:\/\/a.example"}`,
+	} {
+		_, problem := LiveEventAddresses([]byte(event))
+		assert.NotEmpty(t, problem, event)
+	}
+}
+
 func TestReadLiveModels(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

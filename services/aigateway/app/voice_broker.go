@@ -144,15 +144,19 @@ func liveAddressRules(rules []domain.PolicyRule) []domain.PolicyRule {
 }
 
 // checkLiveAddresses applies the address rules to the decoded text of a Live
-// client event.
+// client event. An event that cannot be read to its end is refused.
 func (a *App) checkLiveAddresses(ctx context.Context, rules []domain.PolicyRule, event []byte) error {
 	if a.policy == nil || len(rules) == 0 {
 		return nil
 	}
-	if addresses := domain.LiveEventAddresses(event); addresses != nil {
-		return a.policy.Check(ctx, rules, addresses)
+	addresses, problem := domain.LiveEventAddresses(event)
+	if problem != "" {
+		return herr.New(ctx, domain.ErrBadRequest, herr.M{"message": problem, "fault": "customer"})
 	}
-	return nil
+	if addresses == nil {
+		return nil
+	}
+	return a.policy.Check(ctx, rules, addresses)
 }
 
 // checkEventModels checks the models one event names. The session keeps the

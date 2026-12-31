@@ -269,6 +269,36 @@ func TestLiveAddressRuleThatDoesNotCompile(t *testing.T) {
 	assert.Zero(t, g.vendor.dialed())
 }
 
+// @scenario "Address rules on a Live session read the decoded text of every event"
+func TestLiveAddressRulesReadAnEventToItsEnd(t *testing.T) {
+	t.Parallel()
+	world := &brokerWorld{config: domain.BundleConfig{PolicyRules: []domain.PolicyRule{
+		{Pattern: "blocked\\.example", Type: domain.PolicyDeny, Target: domain.PolicyTargetURL},
+	}}}
+	g := newAzureSocketGateway(t, world, app.WithPolicy(policy.NewMatcher()))
+	const url = `"u":"https:\/\/blocked.example"`
+	text := websocket.MessageText
+	for _, model := range []string{"gpt-live-1.2", "azure/gpt-live-1.2"} {
+		start := `{"type":"session.start","session":{"model":"` + model + `"}}`
+		g.refusesLiveStart(`{"type":"session.start","n":1e999,"session":{"model":"`+model+`",`+url+`}}`, "policy_violation")
+		for name, tc := range map[string]liveEventCase{
+			"a large number":         {text, `{"type":"response.create","n":1e999,"response":{` + url + `}}`, "policy_violation"},
+			"a large number, update": {text, `{"type":"session.update","n":-1e999,"session":{` + url + `}}`, "policy_violation"},
+			"a byte order mark":      {text, "\ufeff" + `{"type":"response.create","response":{` + url + `}}`, "bad_request"},
+			"text in front":          {text, `x{"type":"response.create","response":{` + url + `}}`, "bad_request"},
+			"text behind":            {text, `{"type":"response.create"}x{` + url + `}`, "bad_request"},
+			"an open string":         {text, `{"type":"response.create","u":"https:\/\/blocked.example`, "bad_request"},
+		} {
+			g.refusesLiveEvent(name, start, tc)
+		}
+		client := g.startLive(start)
+		g.vendor.frame()
+		event := `{"type":"response.create","n":1e999,"response":{"u":"https:\/\/ok.example"}}`
+		require.NoError(t, client.Write(context.Background(), text, []byte(event)))
+		assert.Equal(t, event, g.vendor.frame())
+	}
+}
+
 // refusesLiveStart checks that a session.start is refused with this code, and
 // that the vendor is not dialed.
 func (g *socketGateway) refusesLiveStart(start, code string) {

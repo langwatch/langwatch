@@ -3,6 +3,8 @@ package domain
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"regexp"
 	"strings"
 	"unicode"
@@ -69,28 +71,48 @@ var webScheme = regexp.MustCompile(`(?i)https?://`)
 
 // LiveEventAddresses are the web addresses in the decoded text of a Live client
 // event, with their schemes in lower case, as a JSON body. Nil when it has none.
-func LiveEventAddresses(event []byte) []byte {
+// The problem says why an event cannot be read to its end.
+func LiveEventAddresses(event []byte) (addresses []byte, problem string) {
+	if !json.Valid(event) {
+		return nil, liveEventNotJSON
+	}
 	if !bytes.Contains(event, []byte("://")) && bytes.IndexByte(event, '\\') < 0 {
-		return nil
+		return nil, ""
 	}
-	var addresses []string
-	decoder := json.NewDecoder(bytes.NewReader(event))
-	for token, err := decoder.Token(); err == nil; token, err = decoder.Token() {
-		text, _ := token.(string)
-		if webScheme.MatchString(text) {
-			addresses = append(addresses, strings.FieldsFunc(webScheme.ReplaceAllStringFunc(text, strings.ToLower), endsAddress)...)
-		}
+	found, err := findAddresses(event)
+	if err != nil {
+		return nil, liveEventNotJSON
 	}
-	if len(addresses) == 0 {
-		return nil
+	if len(found) == 0 {
+		return nil, ""
 	}
 	var body bytes.Buffer
 	encoder := json.NewEncoder(&body)
 	encoder.SetEscapeHTML(false)
-	if encoder.Encode(map[string][]string{"addresses": addresses}) != nil {
-		return nil
+	if encoder.Encode(map[string][]string{"addresses": found}) != nil {
+		return nil, liveEventNotJSON
 	}
-	return body.Bytes()
+	return body.Bytes(), ""
+}
+
+// findAddresses reads the decoded text of an event to its end.
+func findAddresses(event []byte) ([]string, error) {
+	var found []string
+	decoder := json.NewDecoder(bytes.NewReader(event))
+	decoder.UseNumber()
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return found, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		text, _ := token.(string)
+		if webScheme.MatchString(text) {
+			found = append(found, strings.FieldsFunc(webScheme.ReplaceAllStringFunc(text, strings.ToLower), endsAddress)...)
+		}
+	}
 }
 
 func endsAddress(r rune) bool { return r == '"' || unicode.IsSpace(r) }

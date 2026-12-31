@@ -1025,6 +1025,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When session.start, session.update, response.create or session.context.append holds an address the rule refuses
       Then it is refused in its plain form, with JSON escapes and with the scheme in capitals
       And an event whose addresses the rule allows is sent on as it was written
+      And an event that cannot be read to its end is refused
 
     @unit
     Scenario: On a Live session, deny rules on addresses ignore capitals
