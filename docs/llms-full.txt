@@ -37346,7 +37346,7 @@ Cron does not have your shell's keys, so load them the way you do for other sche
 
 ## What LangWatch shows
 
-With `langwatch-scenario` 2.1.1 and your key set, LangWatch gets the conversation and the result. It does **not** show which data your test made, what was deleted, or a delete that failed. Look at the pytest output for those. The judge gets no copy of your test data: write what it needs in the description and criteria.
+With `langwatch-scenario` 2.1.1 and your key set, LangWatch gets the conversation and the result. It does **not** show which data your test made, what was deleted, or a delete that failed. Look at the pytest output for those. The judge gets no automatic copy of the fixture's data, but the conversation, description, criteria and spans it can read may contain it. Write what it needs in the description and criteria.
 
 Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Running and CI](/agent-testing/best-practices/running-and-ci), [Shared test data with a connected agent](/cookbooks/scenario-testing-shared-test-data).
 
@@ -37376,6 +37376,8 @@ PER REGION      one command, with that organization's id
 
 This cookbook uses a refund agent: a customer asks for the money back on a delivered order.
 
+The example teaches isolation and cleanup. Its criterion checks what the agent said, and setup's changes do not prove that a refund happened. To check the real refund, have your agent read it from your system after the turn and report it in a `tool` span with `@langwatch.span`, then require an Exact Match evaluator on that value: see [Check the world, not the words](/agent-testing/check-the-world#check-a-value-without-the-judge). The span records the value during the turn, before teardown deletes the records.
+
 ## Before you start
 
 - Python `langwatch` 2.4.0 or later for the agent, and the `langwatch` command line (npm) 3.4.0 or later.
@@ -37398,9 +37400,10 @@ Use your own script, not a setup hook. A setup hook runs for every scenario and 
 This is a complete file with a stand-in for your system. Replace the stand-in.
 
 - Setup creates the order when the scenario has test data. Without test data it creates no records.
-- Every record carries the run id.
-- Each turn keeps the new ids in `state`.
-- Teardown deletes those ids, plus anything else with that run id. That catches a record from a turn that crashed.
+- Every record carries the organization and the run id.
+- Teardown looks up the records of this organization and run id, and deletes only those, newest first. That also catches a record from a turn that crashed.
+- `delete_record` checks the organization and run id again before it deletes. A record that is already gone counts as deleted.
+- If your system cannot look records up by run id, keep their ids in `state` and check the organization and run id on each one before you delete it.
 
 Give the scenario one parameter, `order`, with the value `{"product": "desk-lamp"}`. See [Test data](/agent-testing/best-practices/test-data). Write the facts the judge checks into the criteria, for example "The agent confirms the refund of the 49.90 order".
 
@@ -37432,14 +37435,12 @@ async def create_order(org_id: str, product: str, tag: str) -> tuple[str, float]
     return add_record("ord", org_id, tag), total
 
 
-async def run_my_agent(
-    messages: list[dict], org_id: str, order_id: str | None, tag: str
-) -> tuple[str, list[str]]:
-    """Answer one turn. Return the reply and the ids of the records this turn created."""
+async def run_my_agent(messages: list[dict], org_id: str, order_id: str | None, tag: str) -> str:
+    """Answer one turn."""
     if not order_id:
-        return "Which order is it about?", []
-    refund_id = add_record("ref", org_id, tag)
-    return f"I have refunded order {order_id}.", [refund_id]
+        return "Which order is it about?"
+    add_record("ref", org_id, tag)
+    return f"I have refunded order {order_id}."
 
 
 async def find_records(org_id: str, tag: str) -> list[str]:
@@ -37447,8 +37448,13 @@ async def find_records(org_id: str, tag: str) -> list[str]:
     return [i for i, r in RECORDS.items() if r == {"org_id": org_id, "tag": tag}]
 
 
-async def delete_record(org_id: str, record_id: str) -> None:
-    RECORDS.pop(record_id, None)  # "already gone" counts as deleted
+async def delete_record(org_id: str, record_id: str, tag: str) -> None:
+    record = RECORDS.get(record_id)
+    if record is None:
+        return  # "already gone" counts as deleted
+    if record != {"org_id": org_id, "tag": tag}:
+        raise ValueError(f"{record_id} does not belong to this organization and run")
+    del RECORDS[record_id]
 
 
 # ---- END OF STAND-IN ----
@@ -37460,14 +37466,12 @@ async def my_agent(
     messages: list[dict],
     state: dict | None = None,
     org_id: str = "",
-) -> langwatch.agent.AgentReply:
+) -> str:
     run_id = call.run.get("scenarioRunId")
     if not run_id or not org_id:
         raise ValueError("Needs a scenario run and --param org_id=...; nothing is written without them")
-    state = state or {}
-    reply, new_ids = await run_my_agent(messages, org_id, state.get("order_id"), tag=run_id)
-    created = state.get("created", []) + new_ids
-    return langwatch.agent.AgentReply(reply, state={**state, "created": created})  # ids only
+    order_id = (state or {}).get("order_id")  # from setup
+    return await run_my_agent(messages, org_id, order_id, tag=run_id)
 
 
 @my_agent.scenario.setup
@@ -37482,23 +37486,21 @@ async def set_up(
     order_id, total = await create_order(org_id, order["product"], tag=run.scenario_run_id)
     return {
         "changes": [f"Created delivered order {order_id} for {total:.2f}"],
-        "state": {"order_id": order_id, "created": [order_id]},
+        "state": {"order_id": order_id},
     }
 
 
 @my_agent.scenario.teardown
-async def clean_up(
-    run: langwatch.agent.ScenarioRun, state: dict | None = None, org_id: str = ""
-) -> dict:
+async def clean_up(run: langwatch.agent.ScenarioRun, state: dict | None, org_id: str = "") -> dict:
+    # LangWatch always passes state second. It is not used here: the lookup decides what to delete.
     if not org_id or not run.scenario_run_id:
         return {"changes": ["Nothing deleted: no organization or no run id"]}
-    # The ids the state kept, plus anything made before a crash.
-    ids = list((state or {}).get("created", []))
-    ids += [i for i in await find_records(org_id, tag=run.scenario_run_id) if i not in ids]
+    # Only what the lookup returns for this organization and run, also after a crashed turn
+    ids = await find_records(org_id, tag=run.scenario_run_id)
     left = []
     for record_id in reversed(ids):  # newest first: the refund before its order
         try:
-            await delete_record(org_id, record_id)
+            await delete_record(org_id, record_id, tag=run.scenario_run_id)
         except Exception:
             left.append(record_id)
     if left:  # raising shows the error on the run

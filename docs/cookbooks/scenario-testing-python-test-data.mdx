@@ -192,6 +192,6 @@ Cron does not have your shell's keys, so load them the way you do for other sche
 
 ## What LangWatch shows
 
-With `langwatch-scenario` 2.1.1 and your key set, LangWatch gets the conversation and the result. It does **not** show which data your test made, what was deleted, or a delete that failed. Look at the pytest output for those. The judge gets no copy of your test data: write what it needs in the description and criteria.
+With `langwatch-scenario` 2.1.1 and your key set, LangWatch gets the conversation and the result. It does **not** show which data your test made, what was deleted, or a delete that failed. Look at the pytest output for those. The judge gets no automatic copy of the fixture's data, but the conversation, description, criteria and spans it can read may contain it. Write what it needs in the description and criteria.
 
 Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Running and CI](/agent-testing/best-practices/running-and-ci), [Shared test data with a connected agent](/cookbooks/scenario-testing-shared-test-data).
