@@ -69,6 +69,25 @@ describe("splitIsolationByMocking", () => {
       ]);
     });
 
+    /** @scenario "A command's --exclude holds in both halves of a split suite" */
+    it("leaves out of both projects what the command excludes", () => {
+      write({ "src/a.test.ts": MOCKING, "src/a.live.test.ts": MOCKING, "src/b.test.ts": PLAIN });
+      const argv = process.argv;
+      process.argv = [...argv, "--exclude", "**/*.live.test.ts", "--exclude=**/*.slow.test.ts"];
+      try {
+        const test = moduleVitestTestOptions({ kind: "node", isolate: true, root });
+
+        expect(test?.projects?.[0]).toMatchObject({
+          test: {
+            exclude: expect.arrayContaining(["**/*.live.test.ts", "**/*.slow.test.ts"]) as unknown,
+          },
+        });
+        expect(test?.projects?.[1]).toMatchObject({ test: { include: ["src/a.test.ts"] } });
+      } finally {
+        process.argv = argv;
+      }
+    });
+
     /** @scenario "A file that imports a helper which mocks modules runs isolated" */
     it("isolates a file whose relative import mocks, however deep", () => {
       write({

@@ -36,13 +36,16 @@ globalThis.structuredClone = <Value>(
   return copy;
 };
 
-const PROTOTYPES = new Map<object, object>([
-  [main.Object.prototype, Object.prototype],
-  [main.Array.prototype, Array.prototype],
-  [main.Date.prototype, Date.prototype],
-  [main.Map.prototype, Map.prototype],
-  [main.Set.prototype, Set.prototype],
-]);
+const CLONED = [
+  ...(["Object", "Array", "Date", "RegExp", "Map", "Set", "ArrayBuffer", "DataView"] as const),
+  ...(["Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError"] as const),
+  ...(["TypeError", "URIError", "Int8Array", "Uint8Array", "Uint8ClampedArray"] as const),
+  ...(["Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array"] as const),
+  ...(["Float64Array", "BigInt64Array", "BigUint64Array"] as const),
+];
+const PROTOTYPES = new Map<object, object>(
+  CLONED.map((name) => [main[name].prototype, globalThis[name].prototype]),
+);
 
 function adopt(value: unknown, seen: Set<object>): void {
   if (typeof value !== "object" || value === null || seen.has(value)) return;
@@ -50,6 +53,9 @@ function adopt(value: unknown, seen: Set<object>): void {
   const prototype = PROTOTYPES.get(Object.getPrototypeOf(value) as object);
   if (prototype === undefined) return;
   Object.setPrototypeOf(value, prototype);
-  const parts = value instanceof Map || value instanceof Set ? [...value].flat() : [];
-  for (const part of [...parts, ...Object.values(value)]) adopt(part, seen);
+  if (ArrayBuffer.isView(value)) return adopt(value.buffer, seen);
+  if (value instanceof Map) for (const entry of value) entry.forEach((part) => adopt(part, seen));
+  if (value instanceof Set) for (const part of value) adopt(part, seen);
+  // An error's cause is not enumerable.
+  for (const name of Object.getOwnPropertyNames(value)) adopt(Reflect.get(value, name), seen);
 }

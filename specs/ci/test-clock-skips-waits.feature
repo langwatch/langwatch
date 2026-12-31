@@ -32,6 +32,13 @@ Feature: A jsdom suite does not wait for timers
     Then it has
 
   @unit
+  Scenario: What a timer resolved goes on before the next timer
+    Given a suite whose clock skips waits
+    And two timers due at the same time
+    When the first resolves a promise whose continuation cancels the second
+    Then the second does not run
+
+  @unit
   Scenario: A wait for something on the screen gives up in real time
     Given a suite whose clock skips waits
     When a test looks for something that loads on demand

@@ -31,6 +31,36 @@ describe("a suite whose clock is fast-forward", () => {
     expect(save).toHaveBeenCalledOnce();
   });
 
+  /** @scenario "Timers keep their order and their gaps" */
+  it("counts an interval from the present, as a timeout, after work that took a while", async () => {
+    const order: string[] = [];
+    const began = performance.now();
+    while (performance.now() - began < 40);
+
+    const every = setInterval(() => order.push("interval"), 20);
+    setTimeout(() => order.push("timeout"), 10);
+    await wait(45);
+    clearInterval(every);
+
+    expect(order).toEqual(["timeout", "interval", "interval"]);
+  });
+
+  /** @scenario "What a timer resolved goes on before the next timer" */
+  it.each([
+    { clock: "only waits", workMs: 0 },
+    { clock: "catches up with work that took a while", workMs: 40 },
+  ])("lets a timer cancel the next one after a promise when it $clock", async ({ workMs }) => {
+    const second = vi.fn();
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    setTimeout(() => void Promise.resolve().then(() => clearTimeout(pending)), 1);
+    pending = setTimeout(second, 1);
+    const began = performance.now();
+    while (performance.now() - began < workMs);
+
+    await wait(20);
+    expect(second).not.toHaveBeenCalled();
+  });
+
   /** @scenario "A wait for something on the screen gives up in real time" */
   it("times Testing Library's limit in real time, and lets it be cleared", async () => {
     const real = performance.now();

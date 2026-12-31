@@ -20,6 +20,12 @@ Feature: Only the test files that mock modules pay for isolation
     And every other file runs in a project that shares modules across files
 
   @unit
+  Scenario: A command's --exclude holds in both halves of a split suite
+    Given a suite whose files are split between the two projects
+    When the command that runs it excludes a pattern
+    Then neither project collects a file that matches it
+
+  @unit
   Scenario: A file that imports a helper which mocks modules runs isolated
     Given a test file that mocks nothing itself
     And it imports, by relative path, a test harness that calls vi.mock

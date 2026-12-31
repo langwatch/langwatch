@@ -133,6 +133,8 @@ export function moduleVitestTestOptions(
     // A `test.setupFiles` adds to the guards rather than replacing them.
     setupFiles: [...setupFilesOf(options), ...[test?.setupFiles ?? []].flat()],
   };
+  // vitest gives a command's `--exclude` to the root config only, never to the projects of a split.
+  resolved.exclude = [...(resolved.exclude ?? []), ...excludedByCommand(process.argv)];
   // vitest runs a package script from the package directory, its default root.
   const suiteRoot = root ?? process.cwd();
   // Every way of asking for isolation, the `test` override included, isolates
@@ -152,6 +154,14 @@ export function moduleVitestTestOptions(
         needsOwnProcess: options.needsOwnProcess,
       })
     : split;
+}
+
+/** Each `--exclude <glob>` or `--exclude=<glob>` of a command. */
+function excludedByCommand(argv: readonly string[]): string[] {
+  return argv.flatMap((argument, index) => {
+    if (argument === "--exclude") return argv.slice(index + 1, index + 2);
+    return argument.startsWith("--exclude=") ? [argument.slice("--exclude=".length)] : [];
+  });
 }
 
 function setupFilesOf({ kind, clock, setupFiles }: ModuleVitestConfigOptions): string[] {
