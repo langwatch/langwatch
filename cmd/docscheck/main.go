@@ -6,7 +6,9 @@
 // and `mint broken-links` follows links, but an unreferenced page still builds
 // and is still served at its URL, so nothing upstream ever reports it.
 //
-// Usage: docscheck [-root .] [-docs docs] [-chart charts/langwatch/Chart.yaml] [-json]
+// It also checks documented API paths against the committed OpenAPI document.
+//
+// Usage: docscheck [-root .] [-docs docs] [-chart charts/langwatch/Chart.yaml] [-api-paths] [-json]
 //
 // The rules live in pkg/docsscan and the loading in tools/docscheck; this is
 // only the process shell.
