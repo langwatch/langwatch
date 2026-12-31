@@ -129,11 +129,12 @@ function RedactionNote({
 
 /** What runs without the PII model, or what is missing for it, with the way to it. */
 function PiiUnavailableNote({
-  unavailable: { reason, howToEnable, upgrade: isUpgrade, link },
+  unavailable: { reason, howToEnable, upgrade: isUpgrade, link } = {},
   runsSimpleCheck,
   upgrade: { askAdmin, ...plan },
 }: {
-  unavailable: EvaluatorUnavailability;
+  /** Absent where the simple check runs with nothing to enable. */
+  unavailable: Partial<EvaluatorUnavailability> | undefined;
   runsSimpleCheck: boolean;
   upgrade: PlanUpgrade;
 }) {
@@ -183,7 +184,7 @@ export function PiiJudgeBody({
   error?: string | undefined;
   /** Why the PII model cannot run for this project, when it cannot. */
   unavailable?: EvaluatorUnavailability | undefined;
-  /** Whether it is older than the price, so the simple check runs without the model. */
+  /** Whether the simple check answers: it is older than the price, or the server has no model. */
   runsSimpleCheck?: boolean | undefined;
   upgrade: PlanUpgrade;
   redaction: PiiRedaction;
@@ -192,12 +193,7 @@ export function PiiJudgeBody({
   const errorId = useId();
   return (
     <VStack align="stretch" gap={3} data-testid="pii-body">
-      <EditorRow label="Model">
-        <Text textStyle="sm" data-testid="pii-model">
-          {runsSimpleCheck ? "Free simple check" : "LangWatch PII model"}
-        </Text>
-      </EditorRow>
-      {unavailable && (
+      {(unavailable || runsSimpleCheck) && (
         <PiiUnavailableNote
           unavailable={unavailable}
           runsSimpleCheck={runsSimpleCheck}

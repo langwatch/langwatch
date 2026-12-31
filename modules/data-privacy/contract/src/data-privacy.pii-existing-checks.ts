@@ -21,6 +21,9 @@ export function piiChecksPayerSince(since: string = PII_CHECKS_PAYER_SINCE): num
   }
 }
 
+/** The date of a check that keeps its age, whatever the moment the price starts. */
+const BEFORE_EVERY_PRICE = Temporal.Instant.fromEpochMilliseconds(0);
+
 /** What dates an online evaluation's PII check: its own moment, or its evaluator's versions. */
 export type PiiCheckDating =
   | Readonly<{ kind: "own_date"; at: Instant }>
@@ -29,18 +32,22 @@ export type PiiCheckDating =
 /**
  * An online evaluation without a saved evaluator has its own date. So has one that a later edit
  * gave its first evaluator: `movedAt` stays null until it is moved from one evaluator to another,
- * or turned into another check without one.
+ * or turned into another check without one. An older one that is moved keeps its age.
  */
 export function piiCheckDatingOf({
   madeAt,
   movedAt,
   evaluatorMadeAt,
+  keepsAge = false,
 }: {
   madeAt: Instant;
   movedAt: Instant | null;
   /** Null for one that runs no saved evaluator. */
   evaluatorMadeAt: Instant | null;
+  /** It was older than the price when it was moved to the PII evaluator it runs now. */
+  keepsAge?: boolean | undefined;
 }): PiiCheckDating {
+  if (keepsAge) return { kind: "own_date", at: BEFORE_EVERY_PRICE };
   const at = movedAt ?? madeAt;
   const gotEvaluatorLater =
     evaluatorMadeAt !== null &&

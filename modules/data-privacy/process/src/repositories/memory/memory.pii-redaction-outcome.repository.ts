@@ -4,7 +4,12 @@ import type {
 } from "@langwatch/data-privacy-contract";
 
 import type { PiiModelDay } from "../../rules/pii-model-financing.rules.ts";
-import { addedUsage, usageKeyOf, utcDaysOf } from "../../rules/pii-redaction-outcome.rules.ts";
+import {
+  addedUsage,
+  usageKeyOf,
+  utcDaysOf,
+  utcDayStartOf,
+} from "../../rules/pii-redaction-outcome.rules.ts";
 import {
   type PiiCheckCharacters,
   PiiRedactionOutcomeRepository,
@@ -101,6 +106,22 @@ export class MemoryPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       evaluatorCharacters: sumOf(answered.filter((row) => row.use === "evaluator")),
       guardrailCharacters: sumOf(answered.filter((row) => row.use === "guardrail")),
     };
+  }
+
+  async hasCheckUse({
+    organizationId,
+    until,
+  }: {
+    organizationId: string;
+    until: number;
+  }): Promise<boolean> {
+    return [...this.usage.values()].some(
+      (row) =>
+        row.organizationId === organizationId &&
+        (row.use === "evaluator" || row.use === "guardrail") &&
+        (row.batches > 0 || row.characters > 0) &&
+        row.day < utcDayStartOf(until),
+    );
   }
 }
 

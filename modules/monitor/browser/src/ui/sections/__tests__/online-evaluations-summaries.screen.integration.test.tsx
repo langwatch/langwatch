@@ -1150,7 +1150,7 @@ describe("given PII detection in the list", () => {
   it("says the same as the dialog where we cannot charge for it", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitors = [pii({ enabled: true })];
-    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.terms = { kind: "charged", pausedUntil: null };
     const link = { label: "Contact us", href: "mailto:support@langwatch.ai" };
     state.piiUnavailable = { reason: "We cannot charge.", howToEnable: "Contact us.", link };
     renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
@@ -1162,6 +1162,18 @@ describe("given PII detection in the list", () => {
     const dialog = await screen.findByRole("dialog", { name: "Contact us to use PII detection" });
     expect(dialog).toHaveTextContent("We cannot charge.");
     expect(within(dialog).getByRole("link", { name: "Contact us" })).toBeInTheDocument();
+  });
+
+  /** @scenario "The list offers the plan where PII detection needs one" */
+  it("offers the plan also after the price was accepted, and only to one that is on", () => {
+    state.monitors = [pii({ enabled: true }), pii({ id: "mon_off", name: "Off", enabled: false })];
+    state.terms = { kind: "charged", pausedUntil: null };
+    state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const plan = { name: /^Upgrade plan/ };
+    expect(within(rowOf("mon_judge")).getByRole("button", plan)).toBeInTheDocument();
+    expect(within(rowOf("mon_off")).queryByRole("button", plan)).toBeNull();
   });
 
   /** @scenario "The list offers the plan where PII detection needs one" */

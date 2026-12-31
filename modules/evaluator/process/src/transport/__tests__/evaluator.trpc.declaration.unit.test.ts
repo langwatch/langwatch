@@ -74,6 +74,7 @@ describe("the evaluator tRPC declaration", () => {
         ["getAll", "query", "evaluations:view"],
         ["getById", "query", "evaluations:view"],
         ["getBySlug", "query", "evaluations:view"],
+        ["detectedPiiBeforePrice", "query", "evaluations:view"],
         ["listTemplates", "query", "evaluations:view"],
         ["proposeTemplate", "mutation", "evaluations:manage"],
         ["getCreationAllowance", "query", "evaluations:create"],

@@ -43,6 +43,8 @@ const evaluatorCatalogueEntrySchemaDefinition = z.looseObject({
   envVars: z.array(z.string()),
   missingEnvVars: z.array(z.string()),
   unavailable: evaluatorUnavailabilitySchema.optional(),
+  /** PII detection on a server without the PII model: the simple check answers all of it. */
+  runsSimpleCheck: z.boolean().optional(),
 });
 export interface EvaluatorCatalogueEntrySchema extends Named<
   typeof evaluatorCatalogueEntrySchemaDefinition

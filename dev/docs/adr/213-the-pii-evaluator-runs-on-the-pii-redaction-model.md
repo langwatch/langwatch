@@ -36,9 +36,11 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    through unchecked. A check from before `PII_CHECKS_PAYER_SINCE` is answered by
    `evaluatePiiLocally` instead, free (v7): a saved evaluator is dated by its versions, a check
    without one by its online evaluation, else by whether the organization ran evaluators or guardrails
-   before; calls to `/v1/pii` do not count and never get the simple check. An online evaluation whose
+   before, refused checks included; calls to `/v1/pii` do not count and never get the simple check. An online evaluation whose
    first saved evaluator came with a later edit keeps its own date, and one turned into PII detection
-   counts from that change. A check whose
+   counts from that change. An older online evaluation or gateway guardrail moved to a newer PII
+   evaluator keeps its age (`keepsPiiAge`), until it runs another kind of check. One made after the
+   price never gets that mark, so moving a check cannot make it free. A check whose
    age cannot be read counts as older, so a failed read never lets a text through unchecked. Where the
    simple check can look for nothing a guardrail asks for, the check is an error, so the guardrail's
    own failure setting decides; what it did find always counts. Otherwise an organization whose active plan is not

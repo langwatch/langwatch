@@ -1460,15 +1460,10 @@ export class EvaluationModule implements EvaluationApiContract {
     const catalogue: EvaluatorCatalogue = {};
 
     for (const [key, evaluator] of Object.entries(AVAILABLE_EVALUATORS)) {
-      const unavailable =
-        key === PII_DETECTION_EVALUATOR
-          ? piiEvaluatorAvailabilityOf(piiAccess).unavailable
-          : undefined;
-
       catalogue[key] = {
         ...evaluator,
         missingEnvVars: [...evaluator.envVars].filter((name) => !environment[name]),
-        ...(unavailable ? { unavailable } : {}),
+        ...(key === PII_DETECTION_EVALUATOR ? piiEvaluatorAvailabilityOf(piiAccess) : {}),
       };
     }
 

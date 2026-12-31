@@ -54,7 +54,11 @@ export type GatewayGuardrailCreateRow = Omit<
   Pick<GatewayGuardrailResource, "evaluatorLabel" | "variables" | "usesMonitor">;
 
 /** An edit, with the `updatedAt` of the row it was checked against. */
-export type GatewayGuardrailUpdateRow = UpdateGatewayGuardrailInput & { readAt: Instant };
+export type GatewayGuardrailUpdateRow = UpdateGatewayGuardrailInput & {
+  readAt: Instant;
+  /** Whether PII detection older than its price stays so; absent keeps the stored mark. */
+  keepsPiiAge?: boolean;
+};
 
 /** What running one guardrail needs off its row. */
 export type GatewayGuardrailCheckRow = {
@@ -64,5 +68,7 @@ export type GatewayGuardrailCheckRow = {
   evaluatorLabel: string | null;
   variables: GatewayGuardrailVariables | null;
   usesMonitor: boolean;
+  /** PII detection that was older than its price when it was moved to this evaluator. */
+  keepsPiiAge?: boolean | undefined;
   failureMode: string;
 };

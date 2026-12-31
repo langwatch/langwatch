@@ -640,6 +640,7 @@ export class PrismaMonitorRepository
       cappedUntil?: null;
       systemCreated?: false;
       evaluatorSince?: Instant;
+      keepsPiiAge?: boolean;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       read?: MonitorRead;
@@ -704,6 +705,7 @@ export class PrismaMonitorRepository
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
       evaluatorSince?: Instant;
+      keepsPiiAge?: boolean;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {

@@ -105,6 +105,8 @@ export type GuardrailCheckInput = Readonly<{
   workflowId?: string | null | undefined;
   /** The saved evaluator the guardrail runs, so a workflow evaluator runs its pinned version. */
   evaluatorId?: string | null | undefined;
+  /** What a PII check is dated by, in epoch ms, when its evaluator does not date it (ADR-213). */
+  piiDatedAt?: number | undefined;
   direction: GuardrailCheckDirection;
   /** The version a code evaluator runs, as the monitor resolved it; absent, the latest. */
   evaluatorVersion?: number | null;

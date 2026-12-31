@@ -50,4 +50,10 @@ export abstract class PiiRedactionOutcomeRepository {
     since: number;
     until: number;
   }): Promise<PiiCheckCharacters>;
+
+  /**
+   * Whether one organization's PII evaluators or guardrails were asked on a UTC day before the one
+   * `until` falls in, whatever the outcome: a refused check counts too.
+   */
+  abstract hasCheckUse(input: { organizationId: string; until: number }): Promise<boolean>;
 }

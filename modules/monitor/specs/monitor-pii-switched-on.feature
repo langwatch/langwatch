@@ -69,8 +69,34 @@ Feature: PII detection is switched on only with its plan and its price known
   @unit
   Scenario: PII detection that is newer than its price is not switched on without a payer
     Given an evaluation that is off, in an organization without the paid plan
-    When it was made once the price began, runs a newer PII evaluator, or becomes PII detection only now
+    When it was made once the price began, or becomes PII detection only now
     Then switching it on is refused with "pii_model_plan_required"
+
+  @unit
+  Scenario: Older PII detection moved to a newer PII evaluator stays older
+    Given PII detection older than its price, on or off, in an organization without a payer
+    When it is saved with a PII evaluator made after the price began, and its old evaluator is archived or not
+    Then the save asks no price, and the simple check goes on answering it
+    And it keeps its age through later moves and edits, but a copy of it does not
+
+  @unit
+  Scenario: Moving PII detection made since the price does not make it older
+    Given PII detection made after the price began, in an organization without a payer
+    When it runs an older PII evaluator and is moved to a newer one
+    Then the move of one that is on is refused with "pii_model_plan_required"
+    And nothing marks it as older, so it cannot be switched on without a payer either
+
+  @unit
+  Scenario: PII detection turned into another judge no longer keeps its age
+    Given PII detection that kept its age when it was moved
+    When it is saved with an evaluator that does not detect PII, and later with a newer one that does
+    Then it counts as new, and the price is asked
+
+  @unit
+  Scenario: PII detection moved before the price by a version without the mark stays older
+    Given PII detection that a version without the mark moved to an evaluator that detected PII before the price
+    When it is switched on once the price began, in an organization without a payer
+    Then it is on, as its evaluator is older than the price
 
   @unit
   Scenario: Older PII detection that gets its evaluator by an edit stays older
@@ -195,11 +221,12 @@ Feature: PII detection is switched on only with its plan and its price known
     When a member who may edit opens the list
     Then its row says "Upgrade plan" instead of "Confirm price", and opens the same dialog
     And the dialog's title says to upgrade the plan, not to confirm a price
+    And it offers the plan also where the price was accepted before the plan ended
     And until the list knows whether the plan includes it, the row offers neither
 
   @integration
   Scenario: The list offers to contact us where no bill can charge for PII detection
-    Given PII detection that is on in an organization we cannot charge for it yet
+    Given PII detection that is on in an organization that accepted the price and that we cannot charge yet
     When a member who may edit opens the list
     Then its row says "Contact us", as the dialog it opens does, in its title and on its button
 
@@ -428,6 +455,13 @@ Feature: PII detection is switched on only with its plan and its price known
     Given an admin accepted the price while saving a version of PII detection that also moves a label
     When the version is saved, the label is not, and a later save moves it
     Then the price is not asked again, as the yes counts for the whole organization
+
+  @integration
+  Scenario: The evaluator page saves PII detection older than its price without the plan
+    Given a saved evaluator that detected PII before its price, in an organization without the plan
+    When a member changes it on its own page and saves the version
+    Then the version is written, and the page says the free simple check runs
+    And for a newer evaluator the page says PII detection needs the plan, and writes nothing
 
   @integration
   Scenario: The evaluator page writes nothing when the price is declined

@@ -32,6 +32,8 @@ export type PiiModelAccess =
       unavailable: EvaluatorUnavailability | undefined;
       /** Whether the model needs a payer, a plan or a licence, the monthly maximum aside. */
       needsPayer: boolean;
+      /** Whether this server has no PII model, so the simple check answers for everyone. */
+      hasNoModel: boolean;
     }>;
 
 /** Whether the PII model runs for this project, or that it is not known. */
@@ -55,6 +57,7 @@ export function usePiiModelAccess({
     status: "ready",
     unavailable: STILL_CHOSEN.includes(href) ? undefined : read.data,
     needsPayer: read.success && href !== PII_CHECKS_MAXIMUM_MAIL,
+    hasNoModel: catalogue.data[PII_DETECTION_EVALUATOR]?.runsSimpleCheck === true,
   };
 }
 

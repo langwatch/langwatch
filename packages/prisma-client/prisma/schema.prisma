@@ -2434,6 +2434,7 @@ model Monitor {
   evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
   piiEnabledAt      DateTime? // No longer read or written; the move leaves PII detection as it was
   piiPriceConfirmedAt DateTime? // No longer read or written; the price is accepted for the organization
+  keepsPiiAge       Boolean                 @default(false) // Moved from PII detection older than its price to another PII evaluator, so still older (ADR-213)
   preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])
@@ -6630,6 +6631,8 @@ model GatewayGuardrail {
   variables   Json?
   /// Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285.
   usesMonitor Boolean                     @default(true)
+  /// Moved from PII detection older than its price to another PII evaluator, so still older (ADR-213).
+  keepsPiiAge Boolean                     @default(false)
   direction   GatewayGuardrailDirection
   failureMode GatewayGuardrailFailureMode @default(FAIL_CLOSED)
 

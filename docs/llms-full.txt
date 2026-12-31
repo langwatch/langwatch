@@ -13109,9 +13109,9 @@ An evaluator that returns only a category lets the call through. To block on a c
 
 PII Detection that is not paid for is the exception. When your plan does not include it, or when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
-A guardrail whose evaluator detected PII before 12 January 2027, and any PII guardrail on a self-hosted server without the PII model, runs the [simple check](/evaluations/evaluators/built-in-evaluators) instead. When that check can look for none of what the guardrail asks for, for example only names in a Hebrew text, it has no verdict and the guardrail's failure mode decides.
+A guardrail whose evaluator detected PII before 12 January 2027, an older guardrail moved to a newer PII evaluator, and any PII guardrail on a self-hosted server without the PII model, runs the [simple check](/evaluations/evaluators/built-in-evaluators) instead. When that check can look for none of what the guardrail asks for, for example only names in a Hebrew text, it has no verdict and the guardrail's failure mode decides.
 
-Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
+On LangWatch Cloud without the paid plan, and on a self-hosted server that has the PII model but no Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is. A self-hosted server without the PII model needs neither.
 
 Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
 
@@ -24273,7 +24273,7 @@ With the editor off, a plain JSON request can also stay open longer than 30 seco
 
 A new PII check that is not paid for, a PII check at its monthly maximum, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never set up.
 
-On LangWatch Cloud, a PII check from before 12 January 2027 that is not paid for runs the free [simple check](/evaluations/evaluators/built-in-evaluators#pii-detection) instead, which answers `passed: false` when it finds something.
+On LangWatch Cloud, a PII check from before 12 January 2027 that is not paid for, or a call without a saved evaluator from an organization that ran PII checks before that date, runs the free [simple check](/evaluations/evaluators/built-in-evaluators#pii-detection) instead, which answers `passed: false` when it finds something.
 
 To tell an error from a verdict, check the HTTP status first, then the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
@@ -39320,9 +39320,12 @@ What changes in the results:
 - **Guardrail calls with the editor off:** with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or when the editor's flag cannot be read within 2 seconds, other evaluators return `passed: false` only when they time out, their code gets no free slot, or the server cannot run them. `lingua/language_detection` also returns it when it fails or skips. See [Guardrails](/api-reference/evaluations/overview#guardrails).
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **After an upgrade:** the upgrade that moves online evaluations to the new editor does not change whether your PII evaluations and guardrails are on or off.
-- **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
+- **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan there, or the Enterprise license on a server that has the model, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
 - **Switching an older one off and on:** an evaluation from before 12 January 2027 can be switched on again without accepting the price. The page offers the simple check beside it.
-- **What else needs the accepted price:** creating a gateway guardrail that detects PII, moving one to it, or attaching one to a virtual key. A guardrail whose evaluator detected PII before 12 January 2027 can be attached again without it. Also a new evaluator version or a moved label that starts PII detection in an evaluation that is on or in a guardrail. This holds in the app, the API, the MCP server and the CLI.
+- **Moving an older one to another PII evaluator:** an online evaluation or gateway guardrail from before 12 January 2027 keeps running on the simple check when you move it to a newer PII evaluator. A copy, or one that ran another kind of check in between, counts as new.
+- **Direct calls without a saved evaluator:** a call to `presidio/pii_detection` runs the free simple check if your organization ran PII evaluators or guardrails before 12 January 2027. Calls that were refused then count too.
+- **What else needs the accepted price:** creating a gateway guardrail that detects PII, moving one from another check to it, or attaching one to a virtual key. A guardrail whose evaluator detected PII before 12 January 2027, or that kept its age when it was moved, can be attached again without it. This holds in the app, the API, the MCP server and the CLI.
+- **New versions and labels:** a new evaluator version or a moved label that starts PII detection in an evaluation that is on or in a guardrail needs the accepted price too.
 - **Backfill:** on LangWatch Cloud, PII detection judges traces you already have only once an admin has accepted the price, unless your organization has PII checks free. A backfill stops when the monthly maximum for PII checks is reached.
 - **When the terms cannot be read:** these changes are refused with `pii_check_terms_unread`. Try again in a moment.
 - **Switched on without checking yet:** PII detection can also be switched on when the server cannot read the plan. Until it can, its runs do not check the text and are not billed. A check is charged only once your organization has accepted the price.
@@ -43826,7 +43829,9 @@ An evaluator that ran and answered with only a score, and no pass or fail, answe
 
 A category evaluator with no failing categories set answers `passed: true` with the category in `label`. To block on a category, set the categories that fail in the evaluator.
 
-A guardrail you switched off answers `skipped` with `passed: true`. So does a new `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. One from before 12 January 2027 runs the free [simple check](/evaluations/evaluators/built-in-evaluators#pii-detection) instead. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
+A guardrail you switched off answers `skipped` with `passed: true`. So does a new `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. One from before 12 January 2027 runs the free [simple check](/evaluations/evaluators/built-in-evaluators#pii-detection) instead, and so does a call that names no saved evaluator if your organization ran PII checks before that date.
+
+A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
 
 The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`, also when a retry then fails with another error. To block those requests as well, check both fields:
 
@@ -63364,7 +63369,7 @@ This holds while the online evaluations editor is on, as it is by default. On a 
 
 When the request itself fails, for example on a network error, most evaluators return `passed=True`, and a timeout returns `passed=False`. `presidio/pii_detection` returns `passed=False` on every failed request, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
 
-On LangWatch Cloud, a new PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. One from before 12 January 2027 runs the free [simple check](/evaluations/evaluators/built-in-evaluators#pii-detection) instead, which returns `passed=False` when it finds something.
+On LangWatch Cloud, a new PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. One from before 12 January 2027, or a call without a saved evaluator from an organization that ran PII checks before that date, runs the free [simple check](/evaluations/evaluators/built-in-evaluators#pii-detection) instead, which returns `passed=False` when it finds something.
 
 A self-hosted server that has the PII model skips the check when it has no Enterprise license. A skipped check returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
 

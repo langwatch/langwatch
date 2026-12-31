@@ -5,13 +5,30 @@
  */
 import { PII_CHECKS_PAYER_SINCE } from "@langwatch/data-privacy-contract";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { dataPrivacyOverMemory } from "../../__tests__/testing.ts";
 
 const PROJECT = { projectId: "project-1" };
 const START = Temporal.Instant.from(PII_CHECKS_PAYER_SINCE);
 const DAY_BEFORE = START.subtract({ hours: 1 }).toString();
+const CHECK = {
+  ...PROJECT,
+  text: "Reach me at ana@example.com any weekday.",
+  entities: ["email_address"],
+  minThreshold: 0.5,
+};
+
+const setNow = (moment: Temporal.Instant) => vi.setSystemTime(moment.epochMilliseconds);
+
+// Each organization is asked once the price started, unless the case says otherwise.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  setNow(START.add({ hours: 12 }));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("given an organization that is asked whether it ran PII checks before the price", () => {
   /** @scenario "An organization that ran PII checks before the price is known by its use" */
@@ -30,6 +47,48 @@ describe("given an organization that is asked whether it ran PII checks before t
 
     await expect(ranBy("guardrail")).resolves.toBe(true);
     await expect(ranBy("gateway")).resolves.toBe(false);
+  });
+
+  /** @scenario "An organization whose PII checks were refused before the price is known by them" */
+  it.each([false, true])(
+    "says yes when its checks were only refused, guardrail %s",
+    async (guardrail) => {
+      setNow(START.subtract({ minutes: 1 }));
+      const org = await dataPrivacyOverMemory({ paid: false });
+      await expect(org.app.evaluatePiiOnModel({ ...CHECK, guardrail })).rejects.toMatchObject({
+        code: "pii_model_plan_required",
+      });
+      // Reading the usage writes what was counted.
+      const usage = await org.app.findPiiRedactionUsage({ since: 0, until: Date.now() });
+      setNow(START.add({ days: 60 }));
+
+      expect(usage).toMatchObject([{ outcome: "plan_required", batches: 1, characters: 40 }]);
+      await expect(org.app.ranPiiChecksBeforePayer(PROJECT)).resolves.toBe(true);
+    },
+  );
+
+  /** @scenario "A refusal from after the price started does not make an organization older" */
+  it.each([false, true])(
+    "says no when it was refused only later, guardrail %s",
+    async (guardrail) => {
+      const org = await dataPrivacyOverMemory({ paid: false });
+      await expect(org.app.evaluatePiiOnModel({ ...CHECK, guardrail })).rejects.toMatchObject({
+        code: "pii_model_plan_required",
+      });
+      await org.app.findPiiRedactionUsage({ since: 0, until: Date.now() });
+
+      await expect(org.app.ranPiiChecksBeforePayer(PROJECT)).resolves.toBe(false);
+    },
+  );
+
+  /** @scenario "Until the price starts every organization counts as one that ran PII checks" */
+  it("says yes to an organization with no use until the price starts, and no from then on", async () => {
+    setNow(START.subtract({ seconds: 1 }));
+    const org = await dataPrivacyOverMemory({ paid: false });
+    await expect(org.app.ranPiiChecksBeforePayer(PROJECT)).resolves.toBe(true);
+
+    setNow(START.add({ minutes: 2 }));
+    await expect(org.app.ranPiiChecksBeforePayer(PROJECT)).resolves.toBe(false);
   });
 
   /** @scenario "An organization that ran its first PII check later is new" */

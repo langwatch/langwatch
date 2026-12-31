@@ -6,7 +6,7 @@ import { prismaTables, skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type { PiiModelDay } from "../../rules/pii-model-financing.rules.ts";
-import { utcDaysOf } from "../../rules/pii-redaction-outcome.rules.ts";
+import { utcDaysOf, utcDayStartOf } from "../../rules/pii-redaction-outcome.rules.ts";
 import {
   type PiiCheckCharacters,
   PiiRedactionOutcomeRepository,
@@ -206,5 +206,23 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       evaluatorCharacters: Number(row?.evaluatorCharacters ?? 0),
       guardrailCharacters: Number(row?.guardrailCharacters ?? 0),
     };
+  }
+
+  async hasCheckUse({
+    organizationId,
+    until,
+  }: {
+    organizationId: string;
+    until: number;
+  }): Promise<boolean> {
+    const [row] = await this.database.$queryRaw<{ used: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM "PiiRedactionDailyUsage"
+        WHERE "organizationId" = ${organizationId}
+          AND "use" IN ('evaluator', 'guardrail')
+          AND ("batches" > 0 OR "characters" > 0)
+          AND "day" < ${new Date(utcDayStartOf(until))}::date
+      ) AS "used"`;
+    return row?.used === true;
   }
 }

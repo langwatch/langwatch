@@ -59,6 +59,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         evaluatorLabel: true,
         variables: true,
         usesMonitor: true,
+        keepsPiiAge: true,
         failureMode: true,
       },
     });
@@ -179,6 +180,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         variables: input.variables,
         direction: input.direction,
         failureMode: input.failureMode,
+        keepsPiiAge: input.keepsPiiAge,
         updatedById: input.actorUserId,
         updatedAt: toDate(editedAt({ readAt })),
       },
@@ -208,6 +210,7 @@ function toResource(row: GatewayGuardrail): GatewayGuardrailResource {
     evaluatorLabel: row.evaluatorLabel,
     ...storedVariables(row),
     usesMonitor: row.usesMonitor,
+    keepsPiiAge: row.keepsPiiAge,
     direction: row.direction,
     failureMode: row.failureMode,
     createdById: row.createdById,

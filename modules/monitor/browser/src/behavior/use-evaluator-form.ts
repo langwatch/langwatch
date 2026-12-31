@@ -35,7 +35,7 @@ import {
   levelFieldsOf,
   withoutFilledModel,
 } from "./use-online-evaluation-form.ts";
-import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
+import { usePiiSimpleCheck } from "./use-pii-check-terms.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
 /** A saved evaluator the page edits. */
@@ -499,6 +499,21 @@ function dropGoneCorrections({
   void api.utils.evaluationReviews.getCorrections.invalidate({ projectId });
 }
 
+/** Whether a saved evaluator detected PII before its price; one that can't be read counts so. */
+function useIsOlderPiiEvaluator({
+  projectId,
+  saved,
+}: {
+  projectId: string;
+  saved: SavedEvaluator | undefined;
+}): boolean {
+  const read = monitorApi.evaluators.detectedPiiBeforePrice.useQuery(
+    { projectId, id: saved?.id ?? "" },
+    { enabled: saved?.judge.engine === "pii" },
+  );
+  return read.data ?? read.isError;
+}
+
 export function useEvaluatorForm({
   projectId,
   saved,
@@ -538,7 +553,11 @@ export function useEvaluatorForm({
     judge: heldJudge,
     setJudge,
   });
-  const piiUnavailable = usePiiModelUnavailability({ projectId, enabled: judge.engine === "pii" });
+  const { piiUnavailable, runsSimplePiiCheck } = usePiiSimpleCheck({
+    projectId,
+    enabled: judge.engine === "pii",
+    isOlder: useIsOlderPiiEvaluator({ projectId, saved }),
+  });
   const trimmed = name.trim();
   const variables = variablesReadBy({ judge, base: saved?.base });
   const write = writeOf({ judge, saved });
@@ -588,6 +607,8 @@ export function useEvaluatorForm({
     judge,
     setJudge,
     defaultModel,
+    /** Whether PII detection runs the simple check here, without the PII model. */
+    runsSimplePiiCheck,
     variables,
     write,
     /** What stops a save; shown once Save was pressed. */

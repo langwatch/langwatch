@@ -13,8 +13,8 @@ type Write = Parameters<typeof repurposesMonitor>[0]["write"];
 /** The marks a write sets, each absent when the write leaves it as stored. */
 type MonitorWriteMarks = { systemCreated?: false; evaluatorSince?: Instant };
 
-/** Those, and that a query match answers to the preconditions. */
-type StoredMarks = MonitorWriteMarks & { preconditionsAfterQuery?: true };
+/** Those, that a query match answers to the preconditions, and that PII detection keeps its age. */
+type StoredMarks = MonitorWriteMarks & { preconditionsAfterQuery?: true; keepsPiiAge?: boolean };
 
 /**
  * Whether a write makes the evaluation run something else: another evaluator, or without one
@@ -61,12 +61,14 @@ export function markColumnsOf({
   systemCreated,
   evaluatorSince,
   preconditionsAfterQuery,
+  keepsPiiAge,
 }: StoredMarks): Partial<
-  Pick<Monitor, "systemCreated" | "evaluatorSince" | "preconditionsAfterQuery">
+  Pick<Monitor, "systemCreated" | "evaluatorSince" | "preconditionsAfterQuery" | "keepsPiiAge">
 > {
   return {
     ...(systemCreated === false ? { systemCreated } : {}),
     ...(evaluatorSince ? { evaluatorSince: toDate(evaluatorSince) } : {}),
     ...(preconditionsAfterQuery ? { preconditionsAfterQuery } : {}),
+    ...(keepsPiiAge === undefined ? {} : { keepsPiiAge }),
   };
 }

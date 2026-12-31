@@ -8,9 +8,10 @@ import { nowInstant } from "@langwatch/time";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { engineBadgeOf, type PiiStatus } from "../model/online-evaluation-results-words.ts";
+import { runsOlderPiiChecks } from "../model/pii-older-checks.ts";
 import { nextTermsReadMs, piiChecksNothing, piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
-import { usePiiModelAccess } from "./use-pii-redaction.ts";
+import { type PiiModelAccess, usePiiModelAccess } from "./use-pii-redaction.ts";
 
 /** Who data privacy lets accept the price: an organization's admins. */
 const ACCEPT_PRICE_PERMISSION = "organization:manage";
@@ -73,6 +74,35 @@ export function usePiiChecksNothing({
   return (monitor) => piiChecksNothing({ monitor, terms, access });
 }
 
+/**
+ * What the simple check answers of PII detection being edited: all of it on a server without the
+ * PII model, and else one older than its price that has no payer, which can then be saved.
+ */
+export function usePiiSimpleCheck({
+  projectId,
+  enabled,
+  isOlder,
+}: {
+  projectId: string;
+  enabled: boolean;
+  isOlder: boolean;
+}): Readonly<{
+  /** Why the PII model cannot run, where the simple check does not answer instead. */
+  piiUnavailable: Extract<PiiModelAccess, { status: "ready" }>["unavailable"];
+  runsSimplePiiCheck: boolean;
+}> {
+  const read = usePiiModelAccess({ projectId, enabled });
+  const access = read.status === "ready" ? read : undefined;
+  const isUnpaid = access !== undefined && (!!access.unavailable || access.needsPayer);
+  const asksTerms = enabled && isOlder && isUnpaid;
+  const terms = usePiiCheckTerms({ projectId, enabled: asksTerms });
+  const answersOlder = asksTerms && terms.status === "ready" && runsOlderPiiChecks(terms.terms);
+  return {
+    piiUnavailable: answersOlder ? undefined : access?.unavailable,
+    runsSimplePiiCheck: answersOlder || access?.hasNoModel === true,
+  };
+}
+
 /** What a list row says of PII detection: nothing of its price until the plan is read. */
 export function usePiiRowStatus({
   projectId,
@@ -83,16 +113,19 @@ export function usePiiRowStatus({
   const terms = usePiiStatusTerms({ projectId, monitors });
   const checksNothing = usePiiChecksNothing({ projectId, monitors });
   const access = usePiiModelAccess({ projectId: projectId ?? "", enabled: terms !== undefined });
-  const priceStatusOf = (): PiiStatus => {
+  // An accepted price can be left without a payer too, so the plan is asked beside the terms.
+  const payerStatusOf = (status: PiiStatus): PiiStatus => {
     if (access.status === "loading") return null;
     const unavailable = access.status === "ready" ? access.unavailable : undefined;
     if (unavailable?.upgrade) return "plan_required";
-    return unavailable?.link ? "contact_required" : "price_unconfirmed";
+    return unavailable?.link ? "contact_required" : status;
   };
   return (monitor) => {
     const status = piiStatusOf({ ...monitor, terms });
+    const isOnPii = monitor.enabled && engineBadgeOf(monitor)?.kind === "pii";
+    const asksPayer = status === "price_unconfirmed" || (status === null && isOnPii);
     return {
-      piiStatus: status === "price_unconfirmed" ? priceStatusOf() : status,
+      piiStatus: asksPayer ? payerStatusOf(status) : status,
       checksNothing: checksNothing(monitor),
     };
   };

@@ -29,6 +29,7 @@ const BEFORE = toDate(START.subtract({ hours: 1 }));
 const AFTER = toDate(START.add({ hours: 1 }));
 const NO_PLAN: PiiEvaluationAccess = { kind: "plan_required", selfHosted: false };
 const PLAN_REQUIRED = { code: "pii_model_plan_required" };
+const UNREADABLE_AGE = { detectedPii: false, isAgeUnreadable: true };
 
 /** `later` was made once the price began, the others before. */
 class DatedEvaluators extends FakeMonitorEvaluators {
@@ -212,6 +213,96 @@ describe("given older PII detection with no saved evaluator that is off", () => 
   });
 });
 
+describe("given PII detection that is moved to an evaluator from after the price", () => {
+  const PRICE_OPEN = {
+    access: { kind: "not_paid", reason: "price_not_accepted" },
+    terms: { kind: "not_accepted" },
+  } as const;
+  const MADE_SINCE = { createdAt: toDate(START) };
+
+  /** @scenario "Older PII detection moved to a newer PII evaluator stays older" */
+  it.each([
+    { what: "that is on", enabled: true, organization: {} },
+    { what: "that is on, with a price not accepted", enabled: true, organization: PRICE_OPEN },
+    { what: "that is off", enabled: false, organization: {} },
+    { what: "with an age that cannot be read", enabled: true, organization: UNREADABLE_AGE },
+  ])("keeps the age of an older one $what", async ({ enabled, organization }) => {
+    const { app } = await storedOff({ ...organization, row: { enabled } });
+
+    await app.update({ ...SAVE, enabled, evaluatorId: "later" });
+
+    const moved = await app.getById(TARGET);
+    expect(moved).toMatchObject({ enabled, evaluatorId: "later", keepsPiiAge: true });
+  });
+
+  /** @scenario "Older PII detection moved to a newer PII evaluator stays older" */
+  it("keeps the age of an older guardrail moved by a change of its evaluator alone", async () => {
+    const { app } = await storedOff({ row: { enabled: true, executionMode: "AS_GUARDRAIL" } });
+
+    await app.patch({ ...TARGET, changes: { evaluatorId: "later" } });
+
+    expect(await app.getById(TARGET)).toMatchObject({ evaluatorId: "later", keepsPiiAge: true });
+  });
+
+  /** @scenario "Older PII detection moved to a newer PII evaluator stays older" */
+  it("is switched on again without a payer, and read as older", async () => {
+    // The memory store joins no evaluator to a saved row, so the row is seeded as moved.
+    const row = { evaluatorId: "later", evaluatorSince: AFTER, keepsPiiAge: true };
+    const { app, isOn } = await storedOff({ row });
+
+    await app.toggle({ ...TARGET, enabled: true });
+
+    expect(await isOn()).toBe(true);
+    expect((await app.getForReaders(TARGET)).ranPiiBeforePrice).toBe(true);
+  });
+
+  /** @scenario "PII detection moved before the price by a version without the mark stays older" */
+  it("counts one moved before the price without the mark as older by its evaluator", async () => {
+    const row = { evaluatorSince: BEFORE, keepsPiiAge: false };
+    const { app, isOn } = await storedOff({ row });
+
+    await app.toggle({ ...TARGET, enabled: true });
+
+    expect(await isOn()).toBe(true);
+    expect((await app.getForReaders(TARGET)).ranPiiBeforePrice).toBe(true);
+  });
+
+  /** @scenario "Moving PII detection made since the price does not make it older" */
+  it("asks one made since the price for its plan or price when it ran an older one", async () => {
+    const row = { ...MADE_SINCE, enabled: true };
+    const free = await storedOff({ row });
+    const unaccepted = await storedOff({ ...PRICE_OPEN, row });
+    const moved = { ...SAVE, evaluatorId: "later" };
+
+    await expect(free.app.update(moved)).rejects.toMatchObject(PLAN_REQUIRED);
+    await expect(unaccepted.app.update(moved)).rejects.toMatchObject({
+      code: "pii_checks_price_admin_only",
+    });
+    expect((await free.app.getById(TARGET)).evaluatorId).toBe("pii");
+  });
+
+  /** @scenario "Moving PII detection made since the price does not make it older" */
+  it("marks none made since the price, moved while it is off", async () => {
+    const { app, isOn } = await storedOff({ row: MADE_SINCE });
+
+    await app.update({ ...SAVE, enabled: false, evaluatorId: "later" });
+
+    expect((await app.getById(TARGET)).keepsPiiAge).not.toBe(true);
+    await expect(app.toggle({ ...TARGET, enabled: true })).rejects.toMatchObject(PLAN_REQUIRED);
+    expect(await isOn()).toBe(false);
+  });
+
+  /** @scenario "PII detection turned into another judge no longer keeps its age" */
+  it("forgets the age once it becomes an LLM judge", async () => {
+    const row = { evaluatorId: "later", evaluatorSince: AFTER, keepsPiiAge: true };
+    const { app } = await storedOff({ row });
+
+    await app.update({ ...SAVE, enabled: false, checkType: JUDGE_TYPE, evaluatorId: "judge" });
+
+    expect((await app.getById(TARGET)).keepsPiiAge).toBe(false);
+  });
+});
+
 describe("given a reader who opens the list or a page", () => {
   type Read = { what: string; stored: Parameters<typeof storedOff>[0]; older: boolean | undefined };
   const reads: Read[] = [
@@ -318,16 +409,6 @@ describe("given an evaluation that is off and that the simple check does not ans
     });
 
     await expect(app.toggle({ ...TARGET, enabled: true })).rejects.toMatchObject(PLAN_REQUIRED);
-    expect(await isOn()).toBe(false);
-  });
-
-  /** @scenario "PII detection that is newer than its price is not switched on without a payer" */
-  it("refuses an older one moved to an evaluator from after the price", async () => {
-    const { app, isOn } = await storedOff();
-
-    await expect(app.update({ ...SAVE, evaluatorId: "later" })).rejects.toMatchObject(
-      PLAN_REQUIRED,
-    );
     expect(await isOn()).toBe(false);
   });
 

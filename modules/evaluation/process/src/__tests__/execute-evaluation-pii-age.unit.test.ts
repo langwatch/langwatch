@@ -22,11 +22,13 @@ async function runOf({
   createdAt = BEFORE,
   evaluatorSince = null,
   evaluatorCreatedAt = BEFORE,
+  keepsPiiAge,
 }: {
   createdAt?: Date;
   evaluatorSince?: Date | null;
   /** Null for one that runs no saved evaluator. */
   evaluatorCreatedAt?: Date | null;
+  keepsPiiAge?: boolean;
 }) {
   const monitor = buildMonitor({
     id: "monitor_p",
@@ -34,6 +36,7 @@ async function runOf({
     checkType: PII,
     createdAt,
     evaluatorSince,
+    keepsPiiAge,
     evaluatorId: evaluatorCreatedAt && "evaluator_p",
     evaluator: evaluatorCreatedAt && {
       id: "evaluator_p",
@@ -86,6 +89,13 @@ describe("given an online evaluation that runs PII detection", () => {
         evaluatorId: "evaluator_p",
         datedAt: BEFORE.getTime(),
       });
+    });
+
+    /** @scenario "An older PII evaluation moved to a newer PII evaluator stays an older one" */
+    it("hands the run a date before every price once it keeps its age", async () => {
+      const moved = { evaluatorSince: AFTER, evaluatorCreatedAt: AFTER, keepsPiiAge: true };
+
+      await expect(runOf(moved)).resolves.toEqual({ evaluatorId: "evaluator_p", datedAt: 0 });
     });
 
     /** @scenario "An LLM judge that became PII detection counts from the change" */

@@ -32,6 +32,7 @@ import type { GatewayChangeEventsRepository } from "../repositories/gateway-chan
 import type {
   GatewayGuardrailCreateRow,
   GatewayGuardrailRepository,
+  GatewayGuardrailUpdateRow,
 } from "../repositories/gateway-guardrail.repository.ts";
 import type {
   GatewayPersistenceTransaction,
@@ -85,7 +86,7 @@ export class GatewayGuardrailService {
     this.evaluators = input.evaluators;
     this.guardrailEvaluators = input.guardrailEvaluators;
     this.monitors = input.monitors;
-    this.piiPlan = GatewayGuardrailPiiPlanService.create(input.privacy);
+    this.piiPlan = GatewayGuardrailPiiPlanService.create(input);
     this.projects = input.projects;
     this.audit = input.audit;
     this.virtualKeys = input.virtualKeys;
@@ -146,7 +147,7 @@ export class GatewayGuardrailService {
   /**
    * Asked before a key is written, whichever door it came through: a guardrail that detects
    * personal data is attached only where the plan includes it and its price is accepted. One the
-   * key already runs asks nothing, nor one whose evaluator is older than the price.
+   * key already runs asks nothing, nor one that is older than the price.
    */
   async assertMayAttach({
     projectId,
@@ -166,37 +167,11 @@ export class GatewayGuardrailService {
     const guardrails = all.filter(({ id }) => added.has(id));
     const detecting = await this.idsDetectingPii({ projectId, guardrails });
     if (detecting.size === 0) return;
-    const evaluatorIds = new Set(
-      guardrails.filter(({ id }) => detecting.has(id)).map(({ evaluatorId }) => evaluatorId),
-    );
+    const onPii = guardrails.filter(({ id }) => detecting.has(id));
     await this.piiPlan.assertIncluded({
       projectId,
-      isOlderThanPrice: () => this.areOlderThanPrice({ projectId, evaluatorIds }),
+      isOlderThanPrice: () => this.piiPlan.areOlderThanPrice({ projectId, guardrails: onPii }),
     });
-  }
-
-  /** One that cannot be read counts as older, as its run keeps checking then. */
-  private async areOlderThanPrice({
-    projectId,
-    evaluatorIds,
-  }: {
-    projectId: string;
-    evaluatorIds: ReadonlySet<string>;
-  }): Promise<boolean> {
-    const older = await Promise.all(
-      [...evaluatorIds].map((evaluatorId) =>
-        this.evaluators
-          .detectedPiiBeforePayer({ projectId, evaluatorId })
-          .catch((error: unknown) => {
-            logger.warn(
-              { projectId, evaluatorId, error },
-              "could not read whether a PII guardrail is older than its price",
-            );
-            return true;
-          }),
-      ),
-    );
-    return older.every(Boolean);
   }
 
   /** By the version each runs: its own, or that of the online evaluation it was made on. */
@@ -385,15 +360,10 @@ export class GatewayGuardrailService {
   }: {
     input: UpdateGatewayGuardrailInput;
     existing: GatewayGuardrailResource;
-  }): Promise<UpdateGatewayGuardrailInput> {
-    if (existing.usesMonitor) {
-      if (input.evaluatorId !== undefined && input.evaluatorId !== existing.evaluatorId) {
-        await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
-      }
-      return { ...input, evaluatorLabel: undefined, variables: undefined };
-    }
+  }): Promise<Omit<GatewayGuardrailUpdateRow, "readAt">> {
+    const { projectId, evaluatorLabel, variables, direction } = input;
+    if (existing.usesMonitor) return this.changeOnMonitorOf({ input, existing });
 
-    const { evaluatorLabel, variables, direction } = input;
     const choice = [input.evaluatorId, evaluatorLabel, variables, direction];
     if (choice.every((part) => part === undefined)) return input;
 
@@ -401,17 +371,43 @@ export class GatewayGuardrailService {
     const label = evaluatorLabel === undefined ? existing.evaluatorLabel : evaluatorLabel;
     const isSameEvaluator = evaluatorId === existing.evaluatorId;
     const checked = await this.guardrailEvaluators.checkedChoice({
-      projectId: input.projectId,
+      projectId,
       evaluatorId,
       label,
       direction: direction ?? existing.direction,
       variables: variables ?? (isSameEvaluator ? (existing.variables ?? undefined) : undefined),
     });
-    const isSameVersion = isSameEvaluator && label === existing.evaluatorLabel;
-    const startsPii =
-      checked.detectsPii && !isSameVersion && !(await this.guardrailEvaluators.runsPii(existing));
-    if (startsPii) await this.piiPlan.assertIncluded(input);
-    return { ...input, variables: checked.variables };
+    const change = { ...input, variables: checked.variables };
+    if (isSameEvaluator && label === existing.evaluatorLabel) return change;
+    if (!checked.detectsPii) {
+      return { ...change, ...(existing.keepsPiiAge && { keepsPiiAge: false }) };
+    }
+    if (!(await this.guardrailEvaluators.runsPii(existing))) {
+      await this.piiPlan.assertIncluded(input);
+      return change;
+    }
+    if (isSameEvaluator) return change;
+    return { ...change, ...(await this.piiPlan.markMoved({ projectId, guardrail: existing })) };
+  }
+
+  /** One made on an online evaluation names only its evaluator, without a label or variables. */
+  private async changeOnMonitorOf({
+    input,
+    existing,
+  }: {
+    input: UpdateGatewayGuardrailInput;
+    existing: GatewayGuardrailResource;
+  }): Promise<Omit<GatewayGuardrailUpdateRow, "readAt">> {
+    const { projectId, evaluatorId = existing.evaluatorId } = input;
+    const change = { ...input, evaluatorLabel: undefined, variables: undefined };
+    if (evaluatorId === existing.evaluatorId) return change;
+    await this.assertEvaluatorEligible(evaluatorId, projectId);
+    const guardrails = [{ ...existing, evaluatorId }];
+    const isPii = (await this.idsDetectingPii({ projectId, guardrails })).size > 0;
+    if (!isPii) return { ...change, ...(existing.keepsPiiAge && { keepsPiiAge: false }) };
+    const ranPii = (await this.idsDetectingPii({ projectId, guardrails: [existing] })).size > 0;
+    if (!ranPii) return change;
+    return { ...change, ...(await this.piiPlan.markMoved({ projectId, guardrail: existing })) };
   }
 
   private async assertEvaluatorEligible(evaluatorId: string, projectId: string): Promise<void> {

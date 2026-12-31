@@ -8,8 +8,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
   `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
   on Cloud, billed per character at the PII rate (ADR-201), or a licensed one self-hosted. An
   organization on the free plan is refused with an upgrade error. Presidio never answers a check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
-  On a deployment with no model, every check is skipped with the reason and a guardrail lets the text
-  through.
+  On a deployment with no model, the simple check inside LangWatch answers every check.
 
   Rule: A paid organization's check runs on the model and is billed
 
@@ -71,6 +70,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: An older online evaluation that got its evaluator by an edit stays an older one
       Given an older online evaluation with no saved evaluator, in an organization without a payer
       When an edit after the price gives it a saved evaluator, and it checks a text
+      Then the simple check answers
+
+    @unit
+    Scenario: An older PII evaluation moved to a newer PII evaluator stays an older one
+      Given an online evaluation or gateway guardrail older than the price, in an organization without a payer
+      When it was moved to a PII evaluator made after the price, and it checks a text
       Then the simple check answers
 
     @unit
@@ -373,7 +378,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a self-hosted deployment that names no PII model, with or without the licence
       When an online PII evaluation or a guardrail checks a text, a new one too
       Then the simple check answers it, at no cost and never as an error
-      And the picker offers the PII evaluator
+      And the picker offers the PII evaluator, and says that the simple check runs
 
     @unit
     Scenario: A failed check ends the evaluation in error status

@@ -562,7 +562,7 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:188
+type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:190
 
 // monitors.isNameAvailable
 // Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:86
@@ -578,15 +578,15 @@ interface Output {
 
 // monitors.create
 type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:121
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
 
 // monitors.update
 type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:146
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
 
 // monitors.patch
 type Input = z.infer<typeof monitorApiPatchInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:166
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
 
 // monitors.toggle
 // Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:62
@@ -611,7 +611,7 @@ interface Input {
   projectId: string;
   sourceProjectId: string;
 }
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
 
 // monitors.describeQuery
 type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:327

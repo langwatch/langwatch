@@ -288,11 +288,10 @@ export class MonitorService {
     await this.checkUpdate(input);
   }
 
-  private async checkUpdate({
-    keepsCheckType,
-    read,
-    ...input
-  }: MonitorUpdateChecked): Promise<MonitorUpdateInput> {
+  private async checkUpdate({ keepsCheckType, read, ...input }: MonitorUpdateChecked): Promise<{
+    parsed: MonitorUpdateInput;
+    piiAge: Awaited<ReturnType<MonitorPiiSwitchService["onUpdate"]>>;
+  }> {
     const parsed = monitorUpdateInputSchema.parse(input);
     const { evaluatorId, projectId } = parsed;
     if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
@@ -300,12 +299,12 @@ export class MonitorService {
       await this.options.evaluators.getById({ id: evaluatorId, projectId });
     }
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
-    await this.piiSwitch.onUpdate({
+    const piiAge = await this.piiSwitch.onUpdate({
       ...parsed,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
     });
-    return parsed;
+    return { parsed, piiAge };
   }
 
   async update({
@@ -318,7 +317,7 @@ export class MonitorService {
     read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
-    const parsed = await this.checkUpdate({
+    const { parsed, piiAge } = await this.checkUpdate({
       ...input,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
@@ -331,6 +330,7 @@ export class MonitorService {
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
       ...(evaluatorSince === undefined ? {} : { evaluatorSince }),
+      ...piiAge,
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
@@ -397,7 +397,7 @@ export class MonitorService {
       experimentId: given.experimentId,
     });
     const parsed = wasOn && !existing?.enabled ? { ...given, enabled: false } : given;
-    await this.piiSwitch.onPublish({ input: parsed, existing });
+    const piiAge = await this.piiSwitch.onPublish({ input: parsed, existing });
 
     try {
       return await this.options.repository.upsertForExperiment({
@@ -416,6 +416,7 @@ export class MonitorService {
           existing,
         }),
         ...monitorWriteMarksOf({ existing, write: parsed, now: nowInstant() }),
+        ...piiAge,
         ...(existing ? { read: monitorReadOf(existing) } : {}),
       });
     } catch (error) {

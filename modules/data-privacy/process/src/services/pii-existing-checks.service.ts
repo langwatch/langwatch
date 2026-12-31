@@ -1,9 +1,11 @@
 /**
- * Whether an organization ran PII evaluators or guardrails before they needed a payer.
+ * Whether an organization ran PII evaluators or guardrails before they needed a payer. A check
+ * that ran or was refused counts, and until that moment asking is itself such a use.
  * Spec: modules/data-privacy/specs/pii-existing-checks-keep-running.feature
  */
 import { piiChecksPayerSince } from "@langwatch/data-privacy-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { nowInstant } from "@langwatch/time";
 
 import type { PiiRedactionOutcomeRepository } from "../repositories/pii-redaction-outcome.repository.ts";
 import { PII_CHECKS_EXISTING_FLAG } from "../rules/pii-redaction-model.rules.ts";
@@ -15,7 +17,7 @@ const EXISTING_TTL_MS = 60_000;
 
 type ExistingChecksDependencies = {
   scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
-  usage: Pick<PiiRedactionOutcomeRepository, "sumCheckCharacters">;
+  usage: Pick<PiiRedactionOutcomeRepository, "hasCheckUse">;
   featureFlags: Pick<FeatureFlagApi, "resolveEnabledState">;
   now?: () => number;
 };
@@ -26,8 +28,10 @@ export class PiiExistingChecksService {
   }
 
   readonly #ran: ProjectLookupCacheService<boolean>;
+  readonly #now: () => number;
 
   private constructor(private readonly deps: ExistingChecksDependencies) {
+    this.#now = deps.now ?? (() => nowInstant().epochMilliseconds);
     this.#ran = ProjectLookupCacheService.create({ ttlMs: EXISTING_TTL_MS, now: deps.now });
   }
 
@@ -37,14 +41,9 @@ export class PiiExistingChecksService {
 
   async #read({ projectId }: { projectId: string }): Promise<boolean> {
     const until = piiChecksPayerSince();
-    if (!Number.isFinite(until)) return true;
+    if (this.#now() < until) return true;
     const { organizationId } = await this.deps.scopes.getScopeFacts({ projectId });
-    const { evaluatorCharacters, guardrailCharacters } = await this.deps.usage.sumCheckCharacters({
-      organizationId,
-      since: 0,
-      until,
-    });
-    if (evaluatorCharacters + guardrailCharacters > 0) return true;
+    if (await this.deps.usage.hasCheckUse({ organizationId, until })) return true;
     const named = await this.deps.featureFlags.resolveEnabledState(PII_CHECKS_EXISTING_FLAG, {
       kind: "organization",
       organizationId,

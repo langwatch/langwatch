@@ -318,6 +318,8 @@ export class GatewayGuardrailEvaluationService {
         mappings: plan.mappings,
         workflowId: plan.run.workflowId,
         evaluatorId: plan.run.evaluatorId,
+        // Before every price, so its newer evaluator does not date it (ADR-213).
+        ...(guardrail.keepsPiiAge && { piiDatedAt: 0 }),
         direction,
         guardrail: { id: guardrail.id, name: guardrail.name, monitorId: plan.referenceId },
         verdictEngine: plan.run.verdictEngine,

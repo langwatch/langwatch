@@ -45,14 +45,16 @@ const DEFAULT_THRESHOLD =
 export function piiDateFieldsOf({
   createdAt,
   evaluatorSince,
+  keepsPiiAge,
   evaluator,
-}: Pick<MonitorWithEvaluator, "createdAt" | "evaluatorSince"> & {
+}: Pick<MonitorWithEvaluator, "createdAt" | "evaluatorSince" | "keepsPiiAge"> & {
   evaluator?: Pick<Evaluator, "createdAt"> | null | undefined;
 }): Readonly<{ piiDatedAt?: number }> {
   const dating = piiCheckDatingOf({
     madeAt: fromDate(createdAt),
     movedAt: evaluatorSince ? fromDate(evaluatorSince) : null,
     evaluatorMadeAt: evaluator ? fromDate(evaluator.createdAt) : null,
+    keepsAge: keepsPiiAge,
   });
   return dating.kind === "own_date" ? { piiDatedAt: dating.at.epochMilliseconds } : {};
 }
@@ -248,10 +250,11 @@ export const PII_EVALUATION_EMPTY_RESULT: SingleEvaluationResult = {
   cost: { currency: "USD", amount: 0 },
 };
 
-/** Whether the picker can offer the PII evaluator to this organization, and why not when not. */
+/** Whether the picker can offer the PII evaluator, why not when not, and if no model runs here. */
 export function piiEvaluatorAvailabilityOf(
   access: PiiEvaluationAccess,
-): Readonly<{ unavailable?: EvaluatorUnavailability }> {
+): Readonly<{ unavailable?: EvaluatorUnavailability; runsSimpleCheck?: true }> {
+  if (access.kind === "not_configured") return { runsSimpleCheck: true };
   if (access.kind === "plan_required") {
     const unavailable = access.selfHosted
       ? {

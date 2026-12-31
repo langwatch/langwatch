@@ -199,6 +199,7 @@ const store = vi.hoisted(() => ({
     monthlyMaximumNanoUsd?: number | null;
     pausedUntil: number | null;
   },
+  hasNoPiiModel: false,
   piiUnavailable: undefined as
     | {
         reason: string;
@@ -356,7 +357,10 @@ async function answerTest(input: Record<string, unknown>): Promise<unknown> {
 /** The evaluator catalogue as the PII body reads it: whether the PII model runs here. */
 function piiCatalogueRead(_input: unknown, options: { enabled: boolean }) {
   if (!options.enabled) return answeredRead(undefined);
-  const entry = store.piiUnavailable ? { unavailable: store.piiUnavailable } : {};
+  const entry = {
+    ...(store.piiUnavailable ? { unavailable: store.piiUnavailable } : {}),
+    ...(store.hasNoPiiModel ? { runsSimpleCheck: true } : {}),
+  };
   return answeredRead({ "presidio/pii_detection": entry });
 }
 
@@ -831,6 +835,7 @@ beforeEach(() => {
   store.summariesAsked = 0;
   store.piiLevel = "DISABLED";
   store.piiUnavailable = undefined;
+  store.hasNoPiiModel = false;
   store.piiTerms = { kind: "charged", pausedUntil: null };
   store.turnOnRefusal = undefined;
   store.invalidated = [];
@@ -4638,11 +4643,11 @@ describe("given PII detection", () => {
   const MANAGER_GRANTS = new Set([...EDITOR_GRANTS, "project:manage"]);
 
   /** @scenario "Picking PII detection shows what it looks for" */
-  it("names the PII model and ticks names, locations, emails and phone numbers at 0.5", async () => {
+  it("ticks names, locations, emails and phone numbers at 0.5, and names no simple check", async () => {
     renderNew();
     await pickEngine("pii");
 
-    expect(screen.getByTestId("pii-model")).toHaveTextContent("LangWatch PII model");
+    expect(screen.queryByTestId("pii-unavailable")).toBeNull();
     for (const kind of ["person", "location", "email_address", "phone_number"]) {
       expect(within(screen.getByTestId(`pii-kind-${kind}`)).getByRole("checkbox")).toBeChecked();
     }
@@ -5044,17 +5049,50 @@ describe("given PII detection", () => {
     renderEdit();
     await name("Personal data");
     await waitFor(() =>
-      expect(screen.getByTestId("pii-model")).toHaveTextContent(
-        saves ? "Free simple check" : "LangWatch PII model",
+      expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
+        saves ? "This runs the free simple check." : "PII detection needs a paid plan.",
       ),
-    );
-    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
-      saves ? "This runs the free simple check." : "PII detection needs a paid plan.",
     );
     await save();
 
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(saves));
     expect(screen.queryAllByText(/PII detection cannot run here/)).toHaveLength(1 - saves);
+  });
+
+  /** @scenario "The body says when the free simple check runs" */
+  it("says so of an older one on a plan whose price is not accepted", async () => {
+    store.piiTerms = { kind: "not_accepted", pausedUntil: null };
+    store.piiUnavailable = {
+      reason: "PII checks are a paid feature on this plan.",
+      howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+      link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+    };
+    const evaluator = {
+      ...SAVED_JUDGE,
+      config: { evaluatorType: "presidio/pii_detection", settings: {} },
+      engine: null,
+    };
+    const checkType = "presidio/pii_detection";
+    const row = { enabled: true, ranPiiBeforePrice: true, checkType, evaluator };
+    store.saved = { kind: "found", monitor: savedMonitor(row) };
+    renderEdit();
+
+    expect(await screen.findByTestId("pii-unavailable")).toHaveTextContent(
+      "This runs the free simple check. Our PII model also finds names and places it misses.",
+    );
+  });
+
+  /** @scenario "The body says when the free simple check runs" */
+  it("says so of a new one on a server without the PII model, and saves it", async () => {
+    store.hasNoPiiModel = true;
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
+      "This runs the free simple check.",
+    );
+    expect(screen.queryByText(/PII detection cannot run here/)).toBeNull();
   });
 });
 

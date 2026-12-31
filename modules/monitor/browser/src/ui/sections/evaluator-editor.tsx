@@ -402,6 +402,7 @@ export function EvaluatorEditor({
                 variables={form.variables}
                 issues={issues}
                 modelPrice={price.modelPrice}
+                runsSimplePiiCheck={form.runsSimplePiiCheck}
                 standalone={{
                   engines: saved
                     ? EVALUATOR_PAGE_ENGINES.filter((kind) => kind !== "specialised")

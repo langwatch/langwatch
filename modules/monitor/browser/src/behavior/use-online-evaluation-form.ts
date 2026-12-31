@@ -67,7 +67,6 @@ import {
 import {
   keepsEvaluatorOf,
   labelAfterJudge,
-  replacesEvaluatorOf,
   targetEvaluatorOf,
 } from "../model/online-evaluation-evaluator-target.ts";
 import {
@@ -81,7 +80,7 @@ import { savedLabelOf } from "../model/online-evaluation-opened-draft.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import { keptConditionsIssueOf } from "../model/online-evaluation-preconditions.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
-import { isOlderThanPiiPrice, runsOlderPiiChecks } from "../model/pii-older-checks.ts";
+import { isOlderThanPiiPrice } from "../model/pii-older-checks.ts";
 import { piiChecksHavePrice } from "../model/pii-price-words.ts";
 import type { DraftStep } from "./langy/langy-marks.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -91,8 +90,7 @@ import { useDefaultJudgeModel, type DefaultJudgeModel } from "./use-default-judg
 import { useEvaluatorVersions } from "./use-evaluator-versions.ts";
 import { refreshEvaluatorsLeft } from "./use-evaluators-left.ts";
 import { useLatestPastLabel } from "./use-latest-past-label.ts";
-import { usePiiCheckTerms } from "./use-pii-check-terms.ts";
-import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
+import { usePiiCheckTerms, usePiiSimpleCheck } from "./use-pii-check-terms.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
 /** Where Save stands. */
@@ -720,10 +718,10 @@ export function useOnlineEvaluationForm({
     endRuleKey: JSON.stringify(what.sent.endRule),
     onFailed,
   });
-  const { piiUnavailable, runsSimplePiiCheck } = usePiiUnavailableOnSave({
+  const { piiUnavailable, runsSimplePiiCheck } = usePiiSimpleCheck({
     projectId,
-    judge,
-    origin,
+    enabled: judgeRunOf(judge).engine === "pii",
+    isOlder: isOlderThanPiiPrice(origin?.monitor),
   });
   const formIssues = issuesOf({
     piiUnavailableReason: piiUnavailable?.reason,
@@ -861,7 +859,7 @@ export function useOnlineEvaluationForm({
     issues,
     canSave: !isBlocked,
     asksPiiPrice,
-    isOlderThanPiiPrice: staysOlderThanPiiPrice({ judge, origin }),
+    isOlderThanPiiPrice: isOlderThanPiiPrice(origin?.monitor),
     runsSimplePiiCheck,
     isSaving: isBusy,
     hasAttempted,
@@ -903,37 +901,6 @@ function useVersionRunsPii({
     versions: data?.versions ?? [],
     labels: data?.labels ?? [],
   });
-}
-
-/** Whether PII detection is older than its price once saved, which another evaluator is not. */
-function staysOlderThanPiiPrice(input: {
-  judge: JudgeDraft;
-  origin: EditOrigin | undefined;
-}): boolean {
-  return isOlderThanPiiPrice(input.origin?.monitor) && !replacesEvaluatorOf(input);
-}
-
-/** Why PII detection cannot be saved; an older one can be, as the simple check answers it. */
-function usePiiUnavailableOnSave({
-  projectId,
-  judge,
-  origin,
-}: {
-  projectId: string;
-  judge: JudgeDraft;
-  origin: EditOrigin | undefined;
-}): {
-  piiUnavailable: ReturnType<typeof usePiiModelUnavailability>;
-  runsSimplePiiCheck: boolean;
-} {
-  const unavailable = usePiiModelUnavailability({
-    projectId,
-    enabled: judgeRunOf(judge).engine === "pii",
-  });
-  const isOlder = !!unavailable && staysOlderThanPiiPrice({ judge, origin });
-  const read = usePiiCheckTerms({ projectId, enabled: isOlder });
-  const runsSimplePiiCheck = isOlder && read.status === "ready" && runsOlderPiiChecks(read.terms);
-  return { piiUnavailable: runsSimplePiiCheck ? undefined : unavailable, runsSimplePiiCheck };
 }
 
 /**

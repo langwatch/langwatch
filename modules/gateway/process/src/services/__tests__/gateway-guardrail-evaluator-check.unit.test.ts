@@ -161,6 +161,26 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     },
   );
 
+  /** @scenario "A guardrail older than the price stays older on another PII evaluator" */
+  it.each([
+    { keepsPiiAge: true, usesMonitor: false, piiDatedAt: 0 },
+    { keepsPiiAge: true, usesMonitor: true, piiDatedAt: 0 },
+    { keepsPiiAge: false, usesMonitor: false, piiDatedAt: undefined },
+  ])(
+    "dates the check before every price when the guardrail keeps its age: $keepsPiiAge",
+    async ({ piiDatedAt, ...guardrail }) => {
+      const { check, ran } = checkerOf({
+        evaluator: PII,
+        checkType: "presidio/pii_detection",
+        guardrail,
+      });
+
+      await check();
+
+      expect(ran.map((input) => input.piiDatedAt)).toEqual([piiDatedAt]);
+    },
+  );
+
   /** @scenario "The check runs the evaluator version at the label" */
   it("runs the version at the label with its settings and number", async () => {
     const { check, ran } = checkerOf({

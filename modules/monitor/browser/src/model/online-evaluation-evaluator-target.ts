@@ -29,16 +29,6 @@ export function keepsEvaluatorOf(input: {
   return target !== undefined && target === input.origin?.evaluatorId;
 }
 
-/** Whether an edit moves the evaluation from its evaluator to another, which has its own age. */
-export function replacesEvaluatorOf(input: {
-  judge: JudgeDraft;
-  origin: EditOrigin | undefined;
-}): boolean {
-  const from = input.origin?.evaluatorId;
-  const target = targetEvaluatorOf(input);
-  return from !== undefined && target !== undefined && target !== from;
-}
-
 /** A label belongs to one evaluator, so another one starts on its latest version. */
 export function labelAfterJudge({
   label,

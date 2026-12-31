@@ -8,12 +8,26 @@ import { describe, expect, it } from "vitest";
 import {
   isBeforePiiChecksPayer,
   PII_CHECKS_PAYER_SINCE,
+  piiCheckDatingOf,
   piiChecksPayerSince,
 } from "../data-privacy.pii-existing-checks.ts";
 
 const at = (moment: string) => Temporal.Instant.from(moment).epochMilliseconds;
 
 describe("given the moment PII checks start to need a payer", () => {
+  /** @scenario "A check that keeps its age is older than any price" */
+  it("dates a moved check that keeps its age before every price", () => {
+    const later = Temporal.Instant.from("2027-03-01T00:00:00Z");
+    const moved = { madeAt: later, movedAt: later, evaluatorMadeAt: later };
+
+    expect(piiCheckDatingOf({ ...moved, keepsAge: false })).toEqual({ kind: "evaluator_versions" });
+    const dating = piiCheckDatingOf({ ...moved, keepsAge: true });
+    expect(dating.kind).toBe("own_date");
+    if (dating.kind !== "own_date") return;
+    const since = "1999-01-01T00:00:00Z";
+    expect(isBeforePiiChecksPayer({ at: dating.at.epochMilliseconds, since })).toBe(true);
+  });
+
   it("is written as a moment that can be read", () => {
     expect(piiChecksPayerSince()).toBe(at(PII_CHECKS_PAYER_SINCE));
   });

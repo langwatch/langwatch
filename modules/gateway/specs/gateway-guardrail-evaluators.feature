@@ -168,9 +168,35 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @unit
     Scenario: A guardrail that detects PII already moves without its plan
-      Given a guardrail on PII detection in a project whose plan ended
+      Given a guardrail on PII detection from before the price in a project whose plan ended
       When it is moved to another evaluator or label that detects PII too
       Then the edit is saved
+
+    @unit
+    Scenario: A guardrail older than the price stays older on another PII evaluator
+      Given an organization without a payer, and a guardrail that detects PII by its own evaluator or its online evaluation's
+      When it is from before the price and is moved to a PII evaluator made after it
+      Then the simple check goes on answering its checks
+      And it is attached to a key as an older one, also when its old evaluator's age could not be read
+
+    @unit
+    Scenario: A guardrail made since the price is not made older by a move
+      Given an organization without a payer, and a guardrail made after the price began
+      When it runs an older PII evaluator and is moved to a newer one
+      Then the move needs the plan or the accepted price
+      And one that ran a newer evaluator already is moved, and still counts as new
+
+    @unit
+    Scenario: A guardrail turned into another check no longer keeps its age
+      Given a guardrail that kept its age when it was moved
+      When it is moved to an evaluator that does not detect PII
+      Then its age is forgotten, so PII detection on it is new from then on
+
+    @unit
+    Scenario: A guardrail moved before the price by a version without the mark stays older
+      Given a guardrail that a version without the mark moved to an evaluator that detected PII before the price
+      When it is attached to a key once the price began, in an organization without a payer
+      Then it is attached, as its evaluator is older than the price
 
     @integration
     Scenario: The drawer shows the price before a guardrail starts PII detection

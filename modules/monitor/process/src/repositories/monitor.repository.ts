@@ -128,6 +128,8 @@ export interface MonitorRepository {
       systemCreated?: false;
       /** When the write moved the monitor to another evaluator, or without one to another check. */
       evaluatorSince?: Instant;
+      /** Whether PII detection older than its price stays so; absent keeps the stored mark. */
+      keepsPiiAge?: boolean;
       /** True when the write names the preconditions; absent keeps the stored mark. */
       preconditionsAfterQuery?: true;
       /** True when a write does not name the check type; the stored one stays, whatever it is. */
@@ -151,6 +153,8 @@ export interface MonitorRepository {
       executionMode: MonitorExecutionMode;
       /** When the publish made the row another check. */
       evaluatorSince?: Instant;
+      /** False when the publish made older PII detection another check. */
+      keepsPiiAge?: boolean;
       /** The published row as the caller read it; one gone or changed since refuses. */
       read?: MonitorRead;
     },

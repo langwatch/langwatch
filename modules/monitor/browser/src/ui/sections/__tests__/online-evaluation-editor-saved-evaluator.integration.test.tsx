@@ -305,8 +305,8 @@ describe("given Specialised model on a new evaluation", () => {
 });
 
 describe("given PII detection from before its price, in an organization without the plan", () => {
-  /** @scenario "PII detection older than its price is not moved to another evaluator without the plan" */
-  it("is not saved on another PII evaluator, whose age is its own", async () => {
+  /** @scenario "PII detection older than its price is moved to another PII evaluator without the plan" */
+  it("is saved on another PII evaluator, as it keeps its age", async () => {
     store.evaluators = [PERSONAL_DATA, { ...PERSONAL_DATA, id: "evaluator_pii_new" }];
     store.piiUnavailable = {
       reason: "PII detection needs a paid plan.",
@@ -320,13 +320,9 @@ describe("given PII detection from before its price, in an organization without 
     await pick("evaluator_pii_new");
     await save();
 
-    expect(wrote("monitors.update")).toEqual([]);
-    expect(screen.getAllByText(/PII detection cannot run here/)).not.toHaveLength(0);
-
-    await user().click(screen.getByTestId("change-saved-evaluator"));
-    await pick(PERSONAL_DATA.id);
-    await save();
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ evaluatorId: "evaluator_pii_new" });
+    expect(screen.queryByText(/PII detection cannot run here/)).toBeNull();
   });
 });
 

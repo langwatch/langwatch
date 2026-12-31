@@ -33,11 +33,21 @@ type Judged = Pick<Monitor, "checkType" | "evaluatorLabel"> & {
 };
 
 /** An evaluation that already ran PII detection. */
-type Existing = Pick<Monitor, "createdAt" | "evaluatorSince"> & {
+type Existing = Pick<Monitor, "createdAt" | "evaluatorSince" | "keepsPiiAge"> & {
   evaluator?: Pick<Evaluator, "id" | "createdAt"> | null | undefined;
-  /** The other evaluator the write moves it to. */
-  movedTo?: string | undefined;
 };
+
+function isChangedSince({
+  read,
+  existing,
+}: Pick<Parameters<MonitorRepository["update"]>[0], "read"> & {
+  existing: Pick<Monitor, "updatedAt">;
+}): boolean {
+  return !!read && !read.revision.equals(fromDate(existing.updatedAt));
+}
+
+/** What a write stores of the age of PII detection; empty where it stays as stored. */
+type PiiAgeMark = { keepsPiiAge?: boolean };
 
 /**
  * PII detection is paid, so a write that switches it on needs the paid plan or the licence and an
@@ -64,18 +74,40 @@ export class MonitorPiiSwitchService {
     await this.switchOn({ projectId: input.projectId, existing: monitor });
   }
 
-  /** A save of PII detection that is on already switches nothing on. */
+  /**
+   * A save of PII detection that is on already switches nothing on. Moved to another PII evaluator,
+   * a check older than the price stays older; a newer one that ran for free asks for the price.
+   */
   async onUpdate(
     input: MonitorUpdateInput &
       Pick<Parameters<MonitorRepository["update"]>[0], "keepsCheckType" | "read">,
-  ): Promise<void> {
+  ): Promise<PiiAgeMark> {
     const { projectId, evaluatorId } = input;
-    if (input.enabled === false) return;
     const existing = await this.deps.repository.findById(input);
-    if (!existing || !(input.enabled ?? existing.enabled)) return;
     // A row that changed since it was read refuses this write, so it switches nothing on.
-    if (input.read && !input.read.revision.equals(fromDate(existing.updatedAt))) return;
-    if (existing.enabled && (await this.runsPii(existing))) return;
+    if (!existing || isChangedSince({ read: input.read, existing })) return {};
+    const ranPii = await this.runsPii(existing);
+    const isOn = input.enabled ?? existing.enabled;
+    const isMoved = !!evaluatorId && !!existing.evaluator && evaluatorId !== existing.evaluator.id;
+    const switchesOn = isOn && !(existing.enabled && ranPii);
+    if (!switchesOn && !isMoved && !existing.keepsPiiAge) return {};
+    if (!(await this.savesPii({ input, existing }))) {
+      return existing.keepsPiiAge ? { keepsPiiAge: false } : {};
+    }
+    if (switchesOn) await this.switchOn({ projectId, ...(ranPii && { existing }) });
+    if (!isMoved || !ranPii) return {};
+    return this.markMoved({ projectId, existing, ranFree: isOn && !switchesOn });
+  }
+
+  /** Whether the evaluation detects PII once the save is written. */
+  private async savesPii({
+    input,
+    existing,
+  }: {
+    input: MonitorUpdateInput & Pick<Parameters<MonitorRepository["update"]>[0], "keepsCheckType">;
+    existing: MonitorWithEvaluator;
+  }): Promise<boolean> {
+    const { projectId, evaluatorId } = input;
     const evaluator = evaluatorId
       ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
       : existing.evaluator;
@@ -83,14 +115,28 @@ export class MonitorPiiSwitchService {
     const evaluatorLabel =
       input.evaluatorLabel === undefined ? existing.evaluatorLabel : input.evaluatorLabel;
     const isLatestPii = runsPiiDetection({ checkType: existing.checkType, evaluator });
-    const isPii =
+    return (
       savesPiiDetectionNext({ input, existing, isLatestPii }) ||
-      (await this.runsPii({ checkType, evaluator, evaluatorLabel }));
-    if (!isPii) return;
-    const ranPii = await this.runsPii(existing);
-    const isMoved = existing.evaluator && evaluatorId && evaluatorId !== existing.evaluator.id;
-    const movedTo = isMoved ? evaluatorId : undefined;
-    await this.switchOn({ projectId, ...(ranPii && { existing: { ...existing, movedTo } }) });
+      (await this.runsPii({ checkType, evaluator, evaluatorLabel }))
+    );
+  }
+
+  private async markMoved({
+    projectId,
+    existing,
+    ranFree,
+  }: {
+    projectId: string;
+    existing: Existing;
+    /** On before the move and after it, so nothing else asks for the price. */
+    ranFree: boolean;
+  }): Promise<PiiAgeMark> {
+    if (existing.keepsPiiAge) return {};
+    if (await this.isOlderThanPrice({ projectId, existing })) return { keepsPiiAge: true };
+    if (ranFree && (await this.isOlderThanPrice({ projectId, existing, asRun: true }))) {
+      await this.switchOn({ projectId });
+    }
+    return {};
   }
 
   /** Decided on the row the publish writes over, so its write is refused once that changed. */
@@ -100,11 +146,12 @@ export class MonitorPiiSwitchService {
   }: {
     input: MonitorExperimentUpsertInput;
     existing: Monitor | undefined;
-  }): Promise<void> {
-    if (!input.enabled || !runsPiiDetection(input)) return;
+  }): Promise<PiiAgeMark> {
+    if (!runsPiiDetection(input)) return existing?.keepsPiiAge ? { keepsPiiAge: false } : {};
     const ranPii = existing !== undefined && runsPiiDetection(existing);
-    if (ranPii && existing.enabled) return;
+    if (!input.enabled || (ranPii && existing.enabled)) return {};
     await this.switchOn({ projectId: input.projectId, ...(ranPii && { existing }) });
+    return {};
   }
 
   /** Whether PII detection is older than its price: on, as its runs ask; off, as its switch. */
@@ -133,12 +180,12 @@ export class MonitorPiiSwitchService {
   }
 
   /**
-   * By its own date; an evaluator it was moved to, or had before the price, tells its own. One that
-   * cannot be read counts as older, as its run keeps checking then.
+   * By its own date, or by the evaluator it had before the price. One that cannot be read counts as
+   * older, as its run keeps checking then.
    */
   private async isOlderThanPrice({
     projectId,
-    existing: { evaluator, movedTo, ...own },
+    existing: { evaluator, ...own },
     asRun = false,
   }: {
     projectId: string;
@@ -151,11 +198,12 @@ export class MonitorPiiSwitchService {
       madeAt: fromDate(own.createdAt),
       movedAt: own.evaluatorSince ? fromDate(own.evaluatorSince) : null,
       evaluatorMadeAt: evaluator ? fromDate(evaluator.createdAt) : null,
+      keepsAge: own.keepsPiiAge,
     });
-    if (!movedTo && dating.kind === "own_date") {
+    if (dating.kind === "own_date") {
       return isBeforePiiChecksPayer({ at: dating.at.epochMilliseconds });
     }
-    const evaluatorId = movedTo ?? evaluator?.id;
+    const evaluatorId = evaluator?.id;
     if (!evaluatorId) return false;
     return this.deps.evaluators
       .detectedPiiBeforePayer({ projectId, evaluatorId })

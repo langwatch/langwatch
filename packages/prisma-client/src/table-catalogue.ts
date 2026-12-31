@@ -1232,6 +1232,7 @@ export const prismaModelFieldCatalogue = {
     "evaluatorSince",
     "piiEnabledAt",
     "piiPriceConfirmedAt",
+    "keepsPiiAge",
     "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [
@@ -3128,6 +3129,7 @@ export const prismaModelFieldCatalogue = {
     "evaluatorLabel",
     "variables",
     "usesMonitor",
+    "keepsPiiAge",
     "direction",
     "failureMode",
     "archivedAt",

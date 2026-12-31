@@ -5,7 +5,8 @@ Feature: PII checks from before the price keep running on the simple check
   that, so without a payer they run the simple check inside LangWatch, free
   (pii-local-evaluation.feature). An online evaluation with no saved evaluator, or given its first
   one by a later edit, is dated by itself. Any other check is dated by the versions of its saved
-  evaluator, and one that names neither by whether its organization ran PII checks before. What the evaluator and the online evaluation do with the answer:
+  evaluator, unless it kept its age when it was moved to a newer one. A check that names neither is
+  dated by whether its organization ran PII checks before, refused ones included. What the evaluator and the online evaluation do with the answer:
   modules/evaluation/specs/pii-evaluator-on-model.feature and
   modules/monitor/specs/monitor-pii-switched-on.feature.
 
@@ -22,6 +23,12 @@ Feature: PII checks from before the price keep running on the simple check
       Given a start that is mistyped, or a moment in the future
       When the age of a check made today is asked
       Then it is older than the price
+
+    @unit
+    Scenario: A check that keeps its age is older than any price
+      Given an older check that was moved to an evaluator made after the price
+      When its age is asked
+      Then it is older than the price, whatever its evaluator's versions say
 
   Rule: A saved evaluator is dated by its versions
 
@@ -49,8 +56,27 @@ Feature: PII checks from before the price keep running on the simple check
     Scenario: An organization that ran PII checks before the price is known by its use
       Given an organization whose PII evaluators or guardrails checked a text the day before the price started
       When it is asked whether it ran checks before the price
-      Then the answer is yes, for each of its projects
+      Then the answer is yes
       And it is no where only calls to the /v1/pii API ran, which never get the simple check
+
+    @unit
+    Scenario: An organization whose PII checks were refused before the price is known by them
+      Given an organization on the free plan whose PII evaluator or guardrail was only ever refused
+      When it is asked, months after the price started, whether it ran checks before
+      Then the answer is yes, since a refused check is counted as its use
+
+    @unit
+    Scenario: A refusal from after the price started does not make an organization older
+      Given an organization on the free plan whose first check was refused after the price started
+      When it is asked whether it ran checks before the price
+      Then the answer is no
+
+    @unit
+    Scenario: Until the price starts every organization counts as one that ran PII checks
+      Given an organization that never ran a PII check
+      When it is asked before the price starts, and again after
+      Then the answer is yes before, so its first call runs the simple check and is kept as its use
+      And it is no after
 
     @unit
     Scenario: An organization that ran its first PII check later is new
