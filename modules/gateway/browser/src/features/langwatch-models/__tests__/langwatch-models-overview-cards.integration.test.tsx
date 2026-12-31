@@ -22,6 +22,7 @@ const LISTED_AHEAD: LangWatchHostedModel = {
     unit: "tokens",
     inputUsdPer1M: 0.1,
     outputUsdPer1M: 0,
+    isAverage: false,
     tiers: [
       { belowInputTokens: 2000, inputUsdPer1M: 0.1 },
       { inputUsdPer1M: 0.7, chargedFrom: "2028-03-09" },
