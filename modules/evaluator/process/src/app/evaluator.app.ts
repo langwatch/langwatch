@@ -30,6 +30,7 @@ import {
   type EvaluatorEngineMoveInput,
   type EvaluatorEngineMoveReport,
   type EvaluatorHistoryEntry,
+  type EvaluatorLineageScope,
   type EvaluatorIdOrSlugInput,
   type EvaluatorModelCount,
   type EvaluatorModelUse,
@@ -73,6 +74,7 @@ import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
+import { openAiApiKey } from "@langwatch/secrets";
 import type { Trace } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
@@ -205,10 +207,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     privacy: DataPrivacyApi,
   };
 
-  static create(setup: EvaluatorSetup): EvaluatorModule {
-    const graph = EvaluatorLinkedRowsService.create({ workflows: setup.dependencies.workflows });
+  static readonly secrets = { openAi: openAiApiKey } as const;
 
-    return EvaluatorModule.createWithGraph(setup, graph);
+  static async create(setup: EvaluatorSetup): Promise<EvaluatorModule> {
+    const graph = EvaluatorLinkedRowsService.create({ workflows: setup.dependencies.workflows });
+    const isOpenAiKeySet = await setup.secrets.into(EvaluatorModule.secrets.openAi, Boolean);
+
+    return EvaluatorModule.createWithGraph(setup, graph, { isOpenAiKeySet });
   }
 
   /**
@@ -216,7 +221,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    * the workflow graph without a real database — the graph interface
    * is this module's own seam, not a process member.
    */
-  static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
+  static createWithGraph(
+    setup: EvaluatorSetup,
+    graph: EvaluatorGraph,
+    { isOpenAiKeySet }: Readonly<{ isOpenAiKeySet: boolean }> = { isOpenAiKeySet: false },
+  ): EvaluatorModule {
     const { dependencies, repositories, channels, config } = setup;
     const engines = EvaluatorEngineService.create({
       flags: dependencies.flags,
@@ -311,6 +320,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         privacy: dependencies.privacy,
         models: dependencies.modelProviders,
         isSaas: config.isSaas,
+        isOpenAiKeySet,
       }),
       examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
       piiStart: EvaluatorPiiStartService.create({
@@ -455,6 +465,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.versions.listVersions(input);
   }
 
+  findRetiredTypes(
+    input: EvaluatorLineageScope & { version?: number | null | undefined },
+  ): Promise<string[]> {
+    return this.#dependencies.versions.findRetiredTypes(input);
+  }
+
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
   async restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
@@ -525,7 +541,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   /** The evaluator as given, with the variables the version it holds reads. */
   describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields> {
-    return this.#dependencies.evaluators.enrichWithFields(input.evaluator);
+    return this.#dependencies.evaluators.enrichWithFields(input);
   }
 
   /** The latest version, the labels and the people behind each row. */
@@ -602,7 +618,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       label: input.label,
       version: input.version,
     });
-    const withFields = await this.#dependencies.evaluators.enrichWithFields(evaluator);
+    const withFields = await this.#dependencies.evaluators.enrichWithFields({
+      evaluator,
+      version: pinned,
+    });
     const [enriched] = await this.#enrich({ projectId: input.projectId, evaluators: [withFields] });
     return { ...enriched!, version: pinned ?? enriched!.version };
   }

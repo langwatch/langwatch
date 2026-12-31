@@ -558,3 +558,106 @@ LangWatch, so it can't show that. It also leaves out experiments, guardrails and
   over the pods Prometheus scraped, so check that every app and worker pod was scraped meanwhile.
 - The counters cover LangWatch's own processes. Someone calling a self-hosted langevals directly is
   not counted.
+
+## Amendment 2026-12-27: which projects drop content and what is stored that still holds it
+
+**Status:** Accepted
+
+### Context
+
+A project can choose to drop content before it is stored. Logs, metric points and Claude Code's own
+span fields did not follow that choice at first, so their text was stored all the same. Staff need
+to know which projects that touched and how much is stored, before anyone decides what to do about
+it, without reading any of it.
+
+### Decision
+
+- **`privacy.drop_rules_with_logs` answers it in one platform function**, so under `ops:read`. A
+  project is listed only when its rules drop something.
+- **Settings:** the dropped categories, and per rule its level, its categories and its created and
+  updated times. A custom pattern can name a person's own attribute, so patterns are only counted.
+- **Four kinds, counted apart:** coding agent log records, log records of other apps, metric points,
+  and Claude Code spans under Claude Code's own field names. Each has a count and an oldest date per
+  project, summed per organization and over the page in `totals`.
+- **The rule that decides is the one that drops at ingest.** data-privacy names the fields and
+  judges each scope, name and set of fields; log, metric and trace each count their own table.
+- **No text is read:** `AttributeKeys`, `PointAttributeKeys` and the key columns of the span maps hold
+  field names alone. Where a log's body is itself the message, its type says whether there is one.
+- **Bounds:** a read covers one project's records dated from its first drop rule on, so only those weekly
+  partitions are read; two threads and 25 seconds per read, without `FINAL`. At most four projects
+  are counted at once over a whole call, and only for the organizations the page answers.
+- **An organization's projects stop at 200**, most records first. Naming the organization reads only
+  that one, and `limit` and `cursor` then page its projects by id, so a count that grows meanwhile
+  hides none. Each of those pages repeats the counts over all of them.
+- **Ids only:** no organization, project or person is named, though a project id can contain the
+  project's name.
+
+### Consequences
+
+- A rule keeps no history, so its dates do not say when it began to drop: a rule first written for
+  another setting is older than that. `recordsSinceChange` counts from the last change of any of the
+  project's drop rules, so those were stored while every listed rule stood as it is now.
+- Not counted: what custom patterns drop, text in a coding agent log's body, attributes of the
+  resource or scope, a metric's metadata and exemplars, records dated before the first drop rule,
+  content under the general GenAI names on spans and on span links, the older `stored_log_records`
+  table, and the copies in the event log. Nor what only the text or an attribute's value would show:
+  part of a field that mostly holds another category (system turns or tool calls in a conversation,
+  answers in a raw request), text nested inside another attribute, and a log record that only its
+  second event name marks as content. The description and every answer name them all, so a 0 is not
+  read as nothing stored.
+- Codex names a record after a place in its source code, and the name that says what it holds is an
+  attribute, whose value is not read. Such a record counts for any content field it has, so the count
+  can be too high when a rule drops only some categories.
+- A log record that carries `langwatch.privacy.dropped` is left out, as the drop already ran on it: a
+  value it only shortened keeps its name and would count. One that holds a category dropped later is
+  left out as well, and the list says so.
+- A kind that cannot be read answers null and its project counts in `projectsUnread`. A project with
+  more than 5,000 groups of logs or metrics is one of those, as a cut sum would be wrong.
+- Each dropping project costs three queries; a call checks 500 organizations.
+
+## Amendment 2026-12-29: how long stored rows are kept, beside the setting
+
+### Context
+
+Every stored row carries the days it is kept, stamped when it was written, and ClickHouse deletes it
+on that stamp. A project's setting can say something else, and staff could not count the rows where
+the two differ without reading the servers directly.
+
+### Decision
+
+- **`platform.stored_retention`** answers, per project and table, the days its rows are stamped with,
+  the days the setting asks for, row counts, how many rows are past their date and the oldest stored
+  day. By default it answers only the tables that hold rows on fewer days than the setting or lost
+  days already; `show` asks for rows on more days, every difference, or every table.
+- **`gone` names what already left too early:** the days inside the setting on which the usage meter
+  (`billable_events`, 13 months) counted events of the table's kind and the table holds no row.
+- **data-retention counts**, on whichever ClickHouse server holds the project. It asks the server
+  which tables have a retention column, so a table missing from the retention table list is counted
+  too, and marked, as is a table where no rule deletes rows.
+- **A page of projects per call:** 100 by default, at most 200, archived projects included. A read is
+  one table for at most 100 projects, three at a time, on four threads and at most 25 seconds. One
+  that stops at its limit is asked again for ten projects, for one, then for one partition at a time.
+- **A call reads stored rows, settings and the meter for at most 20 seconds**, counted from its start,
+  and names what it did not reach in `unread`. The cursor is answered all the same; ask for the unread
+  projects again, fewer at a time.
+- **Days, dates and counts only:** no text and no row id. A project id can contain the project's name.
+
+### Consequences
+
+- Every partition of every table is read for the asked projects, because the rows about to expire sit
+  in the oldest ones.
+- `maxMissingDays` is an upper bound: a project that sent nothing on those days lost nothing. It counts
+  from the project's creation when that is later than the first day the setting covers.
+- `gone` names days to check, not proof. A day that kept one row counts as kept. A day counts as gone
+  though its rows may be stored when its events all started two days or more before they arrived,
+  when they were new events on a trace or run that started that much earlier, or when its evaluations
+  were written again later (that table is dated by its last write). Only the trace, span, evaluation,
+  scenario run and experiment run tables are followed. It reads the setting as it is now, so days
+  that rightly left under an earlier, shorter setting count too, as do days whose traces were deleted
+  on request or sent with an older date. A self-hosted install has no meter, so it answers no gone day.
+- Rows of a project whose record is gone are not counted: no setting is left to compare them with.
+- An id index is compared with the setting of the table it indexes. Its rows are counted as stored, before
+  parts merge, so a trace can count more than once, and they rightly stay longer after a shorter apply:
+  an index row is never lowered. The daily drift check leaves the id indexes out for that reason.
+- A table that could not be read whole for a project is named in `unread`, and none of that project's
+  rows in it are counted.

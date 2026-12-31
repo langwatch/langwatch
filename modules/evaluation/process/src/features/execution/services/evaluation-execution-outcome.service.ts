@@ -2,11 +2,14 @@ import {
   parseEvaluatorFailureCause,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
+  type ExecuteEvaluationCommand,
   type ExecuteEvaluationCommandData,
   deriveVerdictPassed,
   deriveVerdictScore,
   isEvaluationReportedEvent,
+  paidBeforeFailureOf,
 } from "@langwatch/evaluation-contract";
+import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
 import { nowInstant } from "@langwatch/time";
 
 import { BACKFILL_ENDED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
@@ -38,6 +41,24 @@ import type { EvaluationExecutionReceiptService } from "./evaluation-execution-r
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.service.ts";
+
+/** The saved evaluator a run reads: its workflow, its code, or the check a judge came from. */
+function savedEvaluatorOf({
+  evaluatorType,
+  evaluatorVersion,
+  monitor: { evaluator },
+}: PreparedEvaluation): Pick<
+  ExecuteEvaluationCommand,
+  "workflowId" | "evaluatorId" | "evaluatorVersion"
+> {
+  if (evaluator?.type === "code") return { evaluatorVersion };
+  if (evaluator?.type === "workflow") {
+    return { workflowId: evaluator.workflowId, evaluatorId: evaluator.id, evaluatorVersion };
+  }
+  return evaluator && isLlmJudgeEvaluator(evaluatorType)
+    ? { evaluatorId: evaluator.id, evaluatorVersion }
+    : {};
+}
 
 export class EvaluationExecutionOutcomeService {
   static create(input: {
@@ -159,9 +180,13 @@ export class EvaluationExecutionOutcomeService {
       return this.reportStopped({ data, prepared, skip: budgetStopSkipOf(budget.stop) });
     }
     const promptCache = await this.promptCacheOf({ data, prepared });
-    const execution = await this.deps.executionReceipt.execute(
-      this.receiptRequest({ data, prepared, promptCache }),
-    );
+    const execution = await this.deps.executionReceipt
+      .execute(this.receiptRequest({ data, prepared, promptCache }))
+      .catch(async (error: unknown) => {
+        const { cost } = paidBeforeFailureOf(error);
+        await this.deps.backfills?.addUnrecordedSpend({ data, cost });
+        throw error;
+      });
     // Every engine's answer reads the judge's failing answers the same way (ADR-238).
     const result = failOnApplied({ engine: prepared.engine, result: execution.result });
     // A trace that cannot be evaluated records no run: bulk re-evaluations would
@@ -302,32 +327,22 @@ export class EvaluationExecutionOutcomeService {
       tenantId: data.tenantId,
       evaluationId: data.evaluationId,
       operationKey,
+      attempt: data.attempt ?? 1,
       command: {
         projectId: data.tenantId,
         traceId: data.traceId,
         evaluatorType: prepared.evaluatorType,
-        settings: prepared.settings ?? null,
+        settings: prepared.savedSettings ?? prepared.settings ?? null,
         mappings: prepared.monitor.mappings ?? null,
         level: prepared.monitor.level === "thread" ? "thread" : "trace",
-        workflowId:
-          prepared.monitor.evaluator?.type === "workflow"
-            ? prepared.monitor.evaluator.workflowId
-            : undefined,
-        evaluatorId:
-          prepared.monitor.evaluator?.type === "workflow"
-            ? prepared.monitor.evaluator.id
-            : undefined,
-        evaluatorVersion:
-          prepared.monitor.evaluator?.type === "code" ||
-          prepared.monitor.evaluator?.type === "workflow"
-            ? prepared.evaluatorVersion
-            : undefined,
+        ...savedEvaluatorOf(prepared),
         idempotencyKey: operationKey,
         ...judgedInputsOf({ variables: prepared.variables, dependency: data.dependency }),
         monitor: {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
+          ...(prepared.monitor.evaluator?.engine ? {} : { isEngineDerived: true }),
           ...(promptCache ? { promptCache } : {}),
           queued: true,
         },

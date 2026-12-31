@@ -329,10 +329,28 @@ Feature: Instant Evals decision model column in Default models
     Then the judgement reports no billed tokens
 
   @unit
+  Scenario: An own decision model's answer carries the size of a text it was given cut
+    Given a text longer than the decision model's budget
+    When an own decision model answers
+    Then the judgement carries the size of the text before and after the cut, in estimated tokens
+    And a text within the budget carries no such size
+
+  @unit
   Scenario: A refused key is not retried and names the key as the reason
     When the provider answers 401
     Then the text is skipped as "classifier_key_invalid" after one attempt
     And the provider's error text is not read
+
+  @unit
+  Scenario: A dead Gemini key answered with a 400 names the key as the reason
+    When the provider answers 400 with the machine reason "API_KEY_INVALID"
+    Then the text is skipped as "classifier_key_invalid" after one attempt
+    And the provider's error text is not read
+
+  @unit
+  Scenario: Any other 400 stays a failed read
+    When the provider answers 400 with any other reason
+    Then the text is skipped as "classifier_failed" after one attempt
 
   @unit
   Scenario: A model or deployment the account does not hold is skipped as not configured
@@ -524,6 +542,13 @@ Feature: Instant Evals decision model column in Default models
     Then the Default models table is shown, so I can see and change what runs Instant Evals
     But where LangWatch Instant (preview) is not offered, the empty table stays hidden
 
+  @integration
+  Scenario: A project with no model provider still sees Default models where only LangWatch Judge (preview) is offered
+    Given my project has no model provider and no default model rule
+    And LangWatch Instant (preview) is not offered, but the judge preview flag is on for my organization
+    When I open Settings, Model providers
+    Then the Default models table is shown, so I can see and change the Judge default
+
   @unit
   Scenario: A decision model is described in a line a picker can show whole
     When Gemini Decision 2 is listed in a picker
@@ -611,7 +636,7 @@ Feature: Instant Evals decision model column in Default models
   Scenario: An evaluator Instant Evals does not answer is offered no decision model
     Given LangWatch's hosted model is released for my project
     And my project has an own decision model
-    When I open the model picker of an Off Topic evaluator
+    When I open the model picker of an evaluator that Instant Evals does not answer
     Then no LangWatch model and no decision model is listed
 
   @unit

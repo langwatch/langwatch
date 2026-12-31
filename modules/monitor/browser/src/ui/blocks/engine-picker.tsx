@@ -23,11 +23,15 @@ function markOf(tile: EngineTile): JudgeEngineMarkKind {
   return tile === "exact_checks" ? "query" : tile;
 }
 
-/** Equal tiles, except where a label's longest word needs more ("Specialised"). */
+/**
+ * One row of tiles where the form gives each 62px, else rows of four. Equal tiles, except where a
+ * label's longest word needs more ("Specialised").
+ */
 function tileColumnsOf(count: number) {
+  const columnsOf = (tiles: number) => `repeat(${tiles}, minmax(min-content, 1fr))`;
   return {
-    base: `repeat(${Math.min(count, 4)}, minmax(min-content, 1fr))`,
-    md: `repeat(${count}, minmax(min-content, 1fr))`,
+    gridTemplateColumns: columnsOf(Math.min(count, 4)),
+    [`@container (min-width: ${count * 62}px)`]: { gridTemplateColumns: columnsOf(count) },
   };
 }
 
@@ -61,87 +65,89 @@ export function EnginePicker({
 }) {
   const choices = ENGINE_CHOICES.filter(({ kind }) => !engines || engines.includes(kind));
   return (
-    <Grid
-      templateColumns={tileColumnsOf(choices.length)}
-      gap={1.5}
-      as="fieldset"
-      border="none"
-      padding={0}
-      margin={0}
-      minWidth={0}
-      aria-label="How to judge"
-      data-testid="engine-picker"
-    >
-      {choices.map((choice) => {
-        const isPicked = value === choice.kind;
-        const isOffered = isEngineOffered({
-          needs: choice.needs,
-          isBatch,
-        });
-        const hint = engineHintOf({ kind: choice.kind, isBatch });
-        const tile = (
-          <Button
-            variant="outline"
-            height="full"
-            width="full"
-            paddingX={1}
-            minHeight="66px"
-            paddingY={1.5}
-            flexDirection="column"
-            alignItems="center"
-            justifyContent="center"
-            gap={1}
-            whiteSpace="normal"
-            borderRadius="md"
-            bg="bg.panel"
-            borderColor={isPicked ? "orange.solid" : "border"}
-            borderStyle={value === null ? "dashed" : "solid"}
-            outline={isPicked ? "1px solid" : "none"}
-            outlineColor="orange.solid"
-            color={isPicked ? "fg" : "fg.muted"}
-            fontWeight={isPicked ? "medium" : "normal"}
-            textStyle="xs"
-            lineHeight="14px"
-            textAlign="center"
-            _hover={{ bg: "bg.subtle", color: "fg" }}
-            _disabled={{
-              opacity: 1,
-              pointerEvents: "none",
-              _hover: { bg: "bg.panel", color: "fg.muted" },
-            }}
-            aria-pressed={isPicked}
-            disabled={disabled || !isOffered}
-            onClick={() => {
-              if (!isOffered) return;
-              if (choice.kind === "specialised" && onOpenSpecialised) onOpenSpecialised();
-              else onChange(choice.kind);
-            }}
-            data-testid={`engine-${choice.kind}`}
-          >
-            <JudgeEngineMark kind={markOf(choice.kind)} dimmed={!isOffered} />
-            {choice.label}
-          </Button>
-        );
-        const isOff = disabled || !isOffered;
-        return (
-          <Tooltip key={choice.kind} content={hint} showArrow positioning={{ placement: "top" }}>
-            <Box height="full" data-testid={`engine-hint-${choice.kind}`}>
-              <Box
-                height="full"
-                borderRadius="md"
-                cursor={isOff ? "not-allowed" : undefined}
-                onBlur={keepHintOnTileChange}
-                // A disabled button takes no focus or hover, so its wrapper does.
-                {...(isOff
-                  ? { tabIndex: 0, role: "group", "aria-label": `${choice.label}. ${hint}` }
-                  : {})}
-              >
-                {tile}
+    <Box containerType="inline-size" width="full">
+      <Grid
+        css={tileColumnsOf(choices.length)}
+        gap={1.5}
+        as="fieldset"
+        border="none"
+        padding={0}
+        margin={0}
+        minWidth={0}
+        aria-label="How to judge"
+        data-testid="engine-picker"
+      >
+        {choices.map((choice) => {
+          const isPicked = value === choice.kind;
+          const isOffered = isEngineOffered({
+            needs: choice.needs,
+            isBatch,
+          });
+          const hint = engineHintOf({ kind: choice.kind, isBatch });
+          const tile = (
+            <Button
+              variant="outline"
+              height="full"
+              width="full"
+              paddingX={1}
+              minHeight="66px"
+              paddingY={1.5}
+              flexDirection="column"
+              alignItems="center"
+              justifyContent="center"
+              gap={1}
+              whiteSpace="normal"
+              borderRadius="md"
+              bg="bg.panel"
+              borderColor={isPicked ? "orange.solid" : "border"}
+              borderStyle={value === null ? "dashed" : "solid"}
+              outline={isPicked ? "1px solid" : "none"}
+              outlineColor="orange.solid"
+              color={isPicked ? "fg" : "fg.muted"}
+              fontWeight={isPicked ? "medium" : "normal"}
+              textStyle="xs"
+              lineHeight="14px"
+              textAlign="center"
+              _hover={{ bg: "bg.subtle", color: "fg" }}
+              _disabled={{
+                opacity: 1,
+                pointerEvents: "none",
+                _hover: { bg: "bg.panel", color: "fg.muted" },
+              }}
+              aria-pressed={isPicked}
+              disabled={disabled || !isOffered}
+              onClick={() => {
+                if (!isOffered) return;
+                if (choice.kind === "specialised" && onOpenSpecialised) onOpenSpecialised();
+                else onChange(choice.kind);
+              }}
+              data-testid={`engine-${choice.kind}`}
+            >
+              <JudgeEngineMark kind={markOf(choice.kind)} dimmed={!isOffered} />
+              {choice.label}
+            </Button>
+          );
+          const isOff = disabled || !isOffered;
+          return (
+            <Tooltip key={choice.kind} content={hint} showArrow positioning={{ placement: "top" }}>
+              <Box height="full" data-testid={`engine-hint-${choice.kind}`}>
+                <Box
+                  height="full"
+                  borderRadius="md"
+                  cursor={isOff ? "not-allowed" : undefined}
+                  onBlur={keepHintOnTileChange}
+                  // A disabled button takes no focus or hover, so its wrapper does.
+                  {...(isOff
+                    ? { tabIndex: 0, role: "group", "aria-label": `${choice.label}. ${hint}` }
+                    : {})}
+                >
+                  {tile}
+                </Box>
               </Box>
-            </Box>
-          </Tooltip>
-        );
-      })}
-    </Grid>
+            </Tooltip>
+          );
+        })}
+      </Grid>
+    </Box>
   );
 }

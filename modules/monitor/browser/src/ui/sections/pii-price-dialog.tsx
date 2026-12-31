@@ -4,6 +4,7 @@
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import { Dialog } from "@langwatch/design-system/dialog";
+import type { Currency } from "@langwatch/enterprise-billing-contract";
 import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
 import { useEffect, useRef } from "react";
 
@@ -98,13 +99,14 @@ function AcceptPriceDialog({
 }) {
   const { mayAccept, isAccepting, accept } = useAcceptPiiPrice({ projectId });
   if (mayAccept) {
-    const confirm: Asked["confirm"] = (answer) => void accept(() => asked.confirm(answer));
+    const confirm: Asked["confirm"] = (answer) =>
+      void accept({ onAccepted: () => asked.confirm(answer), onNotChargeable: asked.close });
     return (
       <QuotedPriceDialog
         isReady={isReady}
         isAccepting={isAccepting}
         asked={{ ...asked, confirm }}
-        accepts={piiYesTextOf(terms)}
+        accepts={terms}
       />
     );
   }
@@ -130,6 +132,18 @@ function AskAnAdminDialog({ asked }: { asked: AskedNow }) {
   );
 }
 
+/** The price and, where the yes accepts it for the organization, what that starts. */
+function quoteOf({
+  currency,
+  accepts,
+}: {
+  currency: Currency;
+  accepts: MonitorPiiCheckTerms | undefined;
+}): string {
+  const price = piiDetectionPriceOf(currency);
+  return accepts ? `${price} ${piiYesTextOf({ ...accepts, currency })}` : price;
+}
+
 function QuotedPriceDialog({
   isReady,
   isAccepting = false,
@@ -140,8 +154,8 @@ function QuotedPriceDialog({
   /** The yes is on its way: it can no longer be taken back, so the dialog cannot be closed. */
   isAccepting?: boolean;
   asked: AskedNow;
-  /** What the yes starts, where it also accepts the price for the whole organization. */
-  accepts?: string;
+  /** The terms the yes starts, where it also accepts the price for the whole organization. */
+  accepts?: MonitorPiiCheckTerms;
 }) {
   const { currency, readAgain } = usePiiPriceCurrency();
   if (currency === "unknown") {
@@ -150,12 +164,11 @@ function QuotedPriceDialog({
     );
   }
   const isWaiting = currency === "loading";
-  const starts = accepts ? ` ${accepts}` : "";
   return (
     <PriceDialog
       asked={asked}
       busy={isAccepting}
-      description={isWaiting ? "Loading price" : `${piiDetectionPriceOf(currency)}${starts}`}
+      description={isWaiting ? "Loading price" : quoteOf({ currency, accepts })}
       primaryAction={{
         label: asked.pending.isOn ? "Confirm price" : "Switch on",
         onClick: () => asked.confirm({}),

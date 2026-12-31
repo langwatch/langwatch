@@ -14,7 +14,7 @@ import {
 import type { JudgeMessage } from "@langwatch/model-provider-contract";
 import { estimateTokensFromBytes } from "@langwatch/trace-contract";
 
-import type { LlmJudgeVerdict } from "./evaluation-llm-judge.rules.ts";
+import type { LlmJudgeSingleVerdict } from "./evaluation-llm-judge.rules.ts";
 import { reviewedJudgeOf } from "./evaluation-review.rules.ts";
 
 /** A judge without its examples. */
@@ -72,7 +72,7 @@ function answersOf({
 }: {
   engine: EvaluatorJudgeEngine;
   example: JudgeExample;
-}): LlmJudgeVerdict[] {
+}): LlmJudgeSingleVerdict[] {
   const reasoning = note || NO_NOTE;
   if (expected.passed !== undefined && engine.resultType === "pass_fail") {
     const failsOnTrue = engine.failOn?.includes("true") ?? false;
@@ -87,7 +87,7 @@ function answersOf({
   return [];
 }
 
-type Taught = { text: string; answer: LlmJudgeVerdict };
+type Taught = { text: string; answer: LlmJudgeSingleVerdict };
 
 /** The examples the judge can answer, oldest first, each as its text and its answer. */
 function taughtOf(engine: EvaluatorJudgeEngine): Taught[] {
@@ -118,11 +118,15 @@ function newestWithin<Item extends { size: number }>({
 export function llmJudgeExampleTurnsOf({
   engine,
   budget,
+  isScored = true,
 }: {
   engine: EvaluatorJudgeEngine;
   /** The tokens the whole call may take. */
   budget: number;
+  /** False for a judge that lists its verdicts: it never gives the answer an example holds. */
+  isScored?: boolean;
 }): { messages: JudgeMessage[]; tokens: number } {
+  if (!isScored) return { messages: [], tokens: 0 };
   const items = taughtOf(engine).map(({ text, answer }) => {
     const reply = JSON.stringify(answer);
     return { text, reply, size: estimateTokensFromBytes(text) + estimateTokensFromBytes(reply) };
@@ -150,7 +154,7 @@ function saidOf({
   answer,
   askedScoreOf,
 }: {
-  answer: LlmJudgeVerdict;
+  answer: LlmJudgeSingleVerdict;
   askedScoreOf: (score: number) => number;
 }): string {
   if ("result" in answer) return String(answer.result);

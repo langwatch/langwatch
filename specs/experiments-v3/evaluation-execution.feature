@@ -189,7 +189,6 @@ Feature: Evaluation execution - UI
     Given the workbench reads the fields of "exact_match" from the evaluator catalog
     When it classifies each field as required or optional
     Then "output" and "expected_output" are both required
-    And the same holds for "llm_answer_match", whose judge needs both answers
 
   Scenario: A comparison the user has not finished configuring says what to fix
     Given a comparison column with fewer than 2 columns picked to compare

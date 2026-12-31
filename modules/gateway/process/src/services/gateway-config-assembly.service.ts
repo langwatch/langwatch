@@ -13,6 +13,7 @@ import type {
 import {
   apiKeyHeaderValue,
   bareModelIdOf,
+  DEFAULT_AZURE_GATEWAY_API_VERSION,
   getModelsForProvider,
   toLegacyCompatibleCustomModels,
 } from "@langwatch/model-provider-contract";
@@ -238,7 +239,10 @@ function azureCredentials(
       pick("api-key") ||
       (gatewayOnly ? apiKeyHeaderValue(extraHeaders) : ""),
     endpoint: pick("AZURE_OPENAI_ENDPOINT") || pick("AZURE_API_GATEWAY_BASE_URL"),
-    api_version: pick("AZURE_OPENAI_API_VERSION") || pick("AZURE_API_GATEWAY_VERSION"),
+    api_version:
+      pick("AZURE_OPENAI_API_VERSION") ||
+      pick("AZURE_API_GATEWAY_VERSION") ||
+      (gatewayOnly ? DEFAULT_AZURE_GATEWAY_API_VERSION : ""),
   };
 }
 

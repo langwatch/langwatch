@@ -7,6 +7,7 @@ import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuditLogApi, RecordAuditLogCommand } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DashboardApi } from "@langwatch/dashboard-contract";
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -110,6 +111,9 @@ export async function installInsight({
       analytics: peers.analytics ?? createApiFixture<AnalyticsApi>(),
       organization: peers.organization ?? createApiFixture<OrganizationApi>(),
       notification,
+      "data-retention": createApiFixture<DataRetentionApi>({
+        getResolvedForProject: async () => ({ traces: 91, scenarios: 91, experiments: 91 }),
+      }),
       "audit-log": createApiFixture<AuditLogApi>({
         record: async (line) => {
           const known = auditLines.some((held) => held.idempotencyKey === line.idempotencyKey);

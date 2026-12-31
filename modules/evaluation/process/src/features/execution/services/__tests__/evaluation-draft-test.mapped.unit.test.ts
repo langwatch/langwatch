@@ -55,6 +55,7 @@ const passed = async () => ({ status: "processed" as const, score: 1, passed: tr
 function executionOver(lost: string[] = []): EvaluationExecutionService {
   const read = { ...trace, privacy: { droppedCategories: lost } };
   return EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },

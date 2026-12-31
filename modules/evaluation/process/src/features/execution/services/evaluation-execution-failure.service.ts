@@ -14,7 +14,10 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import { BACKFILL_MAX_ATTEMPTS } from "../../../rules/evaluation-backfill.rules.ts";
+import {
+  BACKFILL_MAX_ATTEMPTS,
+  isNotRunSkipReason,
+} from "../../../rules/evaluation-backfill.rules.ts";
 import {
   columnsFieldOf,
   deriveStoredThrownCause,
@@ -162,7 +165,7 @@ export class EvaluationExecutionFailureService {
         status: "skipped",
         details: error.message,
         evaluatorVersion,
-        ...columnsFieldOf({ columns, reason: cause }),
+        ...columnsFieldOf({ columns, reason: isNotRunSkipReason(error.code) ? error.code : cause }),
       });
     }
 

@@ -1,13 +1,19 @@
+import { EvaluatorNotFoundError } from "@langwatch/evaluation-contract";
 import {
-  type AVAILABLE_EVALUATORS,
   type EvaluatorApi,
-  type EvaluatorTypes,
+  type EvaluatorDefinition,
+  findEvaluatorDefinitions,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 
+import {
+  langevalsAzureEnvOf,
+  langevalsSettingsOf,
+} from "../../../rules/evaluation-langevals-azure.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
+import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 
 type EvaluationLangevalsRunDeps = {
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
@@ -23,6 +29,25 @@ export class EvaluationLangevalsRunService {
 
   private constructor(private readonly deps: EvaluationLangevalsRunDeps) {}
 
+  /** A run on Azure sent with its own type and settings, a retired type's too (ADR-292). */
+  runAsSaved(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    const { projectId, evaluatorType, data, settings, idempotencyKey, signal } = params;
+    const [evaluator] = findEvaluatorDefinitions(evaluatorType);
+    if (!evaluator) throw new EvaluatorNotFoundError(evaluatorType);
+    return this.run({
+      projectId,
+      evaluatorType,
+      evaluator,
+      data: data.data,
+      settings,
+      idempotencyKey,
+      signal,
+      droppedCategories: params.droppedCategories ?? params.trace?.privacy?.droppedCategories ?? [],
+      onlineEvaluation: params.onlineEvaluation,
+      isOnAzure: true,
+    });
+  }
+
   /** The evaluator's result, augmented as every built-in evaluator's is. */
   async run({
     projectId,
@@ -34,10 +59,11 @@ export class EvaluationLangevalsRunService {
     signal,
     droppedCategories,
     onlineEvaluation,
+    isOnAzure = false,
   }: {
     projectId: string;
-    evaluatorType: EvaluatorTypes;
-    evaluator: (typeof AVAILABLE_EVALUATORS)[EvaluatorTypes];
+    evaluatorType: string;
+    evaluator: EvaluatorDefinition;
     data: Record<string, unknown>;
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
@@ -45,6 +71,8 @@ export class EvaluationLangevalsRunService {
     droppedCategories: string[];
     /** The online evaluation the run's spend rows name (ADR-275). */
     onlineEvaluation: OnlineEvaluationSpendReference | undefined;
+    /** A check langevals answers because its model is on Azure (ADR-292). */
+    isOnAzure?: boolean;
   }): Promise<SingleEvaluationResult> {
     const { env, headers } = await this.deps.modelEnvResolver.resolveForEvaluator({
       evaluatorType,
@@ -52,13 +80,11 @@ export class EvaluationLangevalsRunService {
       projectId,
       settings,
     });
-    // langevals knows no judge messages: it reads the saved prompt, the messages joined.
-    const { messages: _judgeMessages, ...langevalsSettings } = settings ?? {};
     const result = await this.deps.langevalsClient.evaluate({
       evaluatorType,
       data,
-      settings: langevalsSettings,
-      env,
+      settings: langevalsSettingsOf({ evaluatorType, settings }),
+      env: isOnAzure ? langevalsAzureEnvOf(env) : env,
       headers,
       idempotencyKey,
       projectId,

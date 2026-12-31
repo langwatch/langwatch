@@ -107,6 +107,7 @@ async function gatewayApp({ modelsOrgRpm }: { modelsOrgRpm: number }): Promise<G
       instantEvalJudge: peer("instantEvalJudge"),
       dataPrivacy: peer("dataPrivacy"),
       billing: peer("billing"),
+      retention: peer("retention"),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"net/url"
 	"os"
@@ -114,6 +115,10 @@ type BifrostRouter struct {
 	ambientAWS bool
 	// allowedBedrockRegions is BifrostOptions.BedrockAllowedRegions.
 	allowedBedrockRegions []string
+	// azureRoutes keeps which route an own Azure address answered on.
+	azureRoutes *azureRouteMemory
+	// azureEndpoints holds the own Azure addresses behind derived provider keys.
+	azureEndpoints *anthropicCompatRegistry
 	// privateProxy tunnels calls pinned to a private endpoint (ADR-203);
 	// see private_endpoint_bifrost.go. Shared with the account.
 	privateProxy *privateEndpointProxy
@@ -169,6 +174,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		pool = 1000
 	}
 	compatEndpoints := newAnthropicCompatRegistry(anthropicCompatMaxEndpoints)
+	azureEndpoints := newAnthropicCompatRegistry(azureMaxEndpoints)
 	endpointPolicy := newCustomerEndpointPolicy(
 		opts.BlockLocalHTTPCalls,
 		opts.RequireHTTPSCustomerEndpoints,
@@ -186,9 +192,9 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	bf, err := bifrost.Init(ctx, bfschemas.BifrostConfig{
 		Account: &account{
 			anthropicCompat:          compatEndpoints,
+			azureEndpoints:           azureEndpoints,
 			openAIBaseURL:            opts.OpenAIBackendURL,
 			mistralBaseURL:           opts.MistralBackendURL,
-			logger:                   opts.Logger,
 			egressProxy:              egressProxy,
 			privateProxy:             privateProxy,
 			privateEndpointCACertPEM: opts.privateEndpointSeam.caCertPEM,
@@ -208,13 +214,15 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	// that triggered the eviction. RemoveProvider errors when the provider
 	// was registered but never dispatched to (no pool exists) — nothing to
 	// release, so only log it.
-	compatEndpoints.onEvict = func(key bfschemas.ModelProvider) {
-		go compatEndpoints.releaseEvicted(key, func(evictedKey bfschemas.ModelProvider) {
-			if rmErr := bf.RemoveProvider(evictedKey); rmErr != nil {
-				opts.Logger.Debug("anthropic-compat provider teardown skipped",
-					zap.String("provider", string(evictedKey)), zap.Error(rmErr))
-			}
-		})
+	for _, registry := range []*anthropicCompatRegistry{compatEndpoints, azureEndpoints} {
+		registry.onEvict = func(key bfschemas.ModelProvider) {
+			go registry.releaseEvicted(key, func(evictedKey bfschemas.ModelProvider) {
+				if rmErr := bf.RemoveProvider(evictedKey); rmErr != nil {
+					opts.Logger.Debug("derived provider teardown skipped",
+						zap.String("provider", string(evictedKey)), zap.Error(rmErr))
+				}
+			})
+		}
 	}
 	codexURL := opts.CodexBackendURL
 	if codexURL == "" {
@@ -242,6 +250,8 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		ambientAWS:         opts.AllowAmbientBedrockCredentials,
 
 		allowedBedrockRegions: opts.BedrockAllowedRegions,
+		azureRoutes:           newAzureRouteMemory(),
+		azureEndpoints:        azureEndpoints,
 		privateProxy:          privateProxy,
 		privateClients:        newPrivateEndpointClients(opts.privateEndpointSeam),
 	}, nil
@@ -338,6 +348,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		model = req.Resolved.ModelID
 	}
 	cred = domain.WithDeploymentSelfMap(cred, model)
+	if err := azureNameGap(ctx, cred, azureNamedCall{model, req.Type}); err != nil {
+		return nil, err
+	}
 	req = requestWithResolvedDeployment(req, cred, model)
 
 	// Voyage is not a Bifrost ModelProvider (its enum doesn't include
@@ -389,7 +402,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		if responsesNeedTranslation(cred, model) {
 			return r.dispatchResponsesTranslated(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 		}
-		return r.dispatchResponses(ctx, req, r.responsesProvider(cred, provider), model, cred)
+		return r.dispatchNativeResponses(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 	}
 
 	if req.Type == domain.RequestTypeEmbeddings {
@@ -619,7 +632,7 @@ func (r *BifrostRouter) dispatchResponses(
 		return &domain.Response{
 			Body:       rawBody,
 			StatusCode: http.StatusOK,
-			Usage:      extractResponsesUsage(resp),
+			Usage:      extractResponsesUsage(resp, webSearchStepsOf(cred.ProviderID)),
 		}, nil
 	}
 
@@ -627,7 +640,7 @@ func (r *BifrostRouter) dispatchResponses(
 	return &domain.Response{
 		Body:       body,
 		StatusCode: http.StatusOK,
-		Usage:      extractResponsesUsage(resp),
+		Usage:      extractResponsesUsage(resp, webSearchStepsOf(cred.ProviderID)),
 	}, nil
 }
 
@@ -655,7 +668,10 @@ func (r *BifrostRouter) dispatchEmbeddings(
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	resp, berr := r.bf.EmbeddingRequest(bfCtx, bfReq)
+	call := azureDispatch{ctx: bfCtx, cred: cred, op: azureEmbeddingsOp, provider: &bfReq.Provider, model: &bfReq.Model}
+	resp, berr := sendAzure(r, call, func() (*bfschemas.BifrostEmbeddingResponse, *bfschemas.BifrostError) {
+		return r.bf.EmbeddingRequest(bfCtx, bfReq)
+	})
 	if berr != nil {
 		if answer, ok := r.responseFromBifrostError(berr, bfCtx, req.Type); ok {
 			return answer, nil
@@ -780,6 +796,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		model = req.Resolved.ModelID
 	}
 	cred = domain.WithDeploymentSelfMap(cred, model)
+	if err := azureNameGap(ctx, cred, azureNamedCall{model, req.Type}); err != nil {
+		return nil, err
+	}
 	req = requestWithResolvedDeployment(req, cred, model)
 
 	// The image routes answer with one JSON body, so no credential and no
@@ -851,7 +870,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		if responsesNeedTranslation(cred, model) {
 			return r.dispatchResponsesTranslatedStream(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 		}
-		return r.dispatchResponsesStream(ctx, req, r.responsesProvider(cred, provider), model, cred)
+		return r.dispatchNativeResponsesStream(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 	}
 
 	if req.Type == domain.RequestTypePassthrough {
@@ -915,9 +934,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, stream: true, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
 		return nil, err
 	}
-	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
+	ch, berr := r.streamChat(bfCtx, bfReq, cred)
 	if berr != nil {
-		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 	if err := emptyStream(ch); err != nil {
 		return nil, err
@@ -1006,6 +1025,9 @@ func (r *BifrostRouter) dispatchMessagesStream(
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
 
 	ch, berr := r.bf.PassthroughStream(bfCtx, r.pinnedProvider(cred, provider), bfReq)
+	if cutRead(berr) {
+		return nil, emptyMessagesStream(nil)
+	}
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
@@ -1145,12 +1167,12 @@ func (r *BifrostRouter) dispatchResponsesStream(
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
-		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 	if err := emptyStream(ch); err != nil {
-		return nil, err
+		return nil, notAPIAnswerError{err}
 	}
-	return &bifrostStreamIterator{ch: ch}, nil
+	return &bifrostStreamIterator{ch: ch, searchSteps: webSearchStepsOf(cred.ProviderID)}, nil
 }
 
 // dispatchPassthrough routes /v1beta/models/... (Gemini-native shape,
@@ -1377,7 +1399,7 @@ type rawUpstreamBody struct {
 //     gap in the engine must not turn a good answer into a 502 with zero
 //     spend.
 //   - Anything else with no status: 502.
-func rawResponseFromBifrostError(berr *bfschemas.BifrostError, reqType domain.RequestType) (rawUpstreamBody, bool) {
+func rawResponseFromBifrostError(berr *bfschemas.BifrostError, reqType domain.RequestType, steps webSearchSteps) (rawUpstreamBody, bool) {
 	if berr == nil {
 		return rawUpstreamBody{}, false
 	}
@@ -1389,10 +1411,11 @@ func rawResponseFromBifrostError(berr *bfschemas.BifrostError, reqType domain.Re
 		return rawUpstreamBody{body: body, status: status}, true
 	}
 	if parseFailure, ok := bfSchemaParseFailure(berr); ok {
+		body = bytes.TrimPrefix(body, []byte(byteOrderMark))
 		return rawUpstreamBody{
 			body:         body,
 			status:       http.StatusOK,
-			usage:        usageFromRawJSON(body, reqType),
+			usage:        usageFromRawJSON(body, reqType, steps),
 			parseFailure: parseFailure,
 		}, true
 	}
@@ -1424,7 +1447,10 @@ func (r *BifrostRouter) responseFromBifrostError(
 	bfCtx *bfschemas.BifrostContext,
 	reqType domain.RequestType,
 ) (*domain.Response, bool) {
-	raw, ok := rawResponseFromBifrostError(berr, reqType)
+	if bfNotAPIAnswer(berr) && credentialFromContext(bfCtx).ProviderID == domain.ProviderAzure {
+		return nil, false
+	}
+	raw, ok := rawResponseFromBifrostError(berr, reqType, webSearchStepsOf(credentialFromContext(bfCtx).ProviderID))
 	if !ok {
 		return nil, false
 	}
@@ -1461,17 +1487,22 @@ func schemaMismatch(err error) string {
 // (prompt_tokens / completion_tokens) and images (input_tokens / output_tokens
 // with image_tokens and text_tokens details). Image counts are taken out of
 // the totals on the same terms extractImageUsage states.
-func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
+func usageFromRawJSON(body []byte, reqType domain.RequestType, steps webSearchSteps) domain.Usage {
 	isImage := reqType == domain.RequestTypeImageGeneration || reqType == domain.RequestTypeImageEdit
 	usage := gjson.GetBytes(body, "usage")
 	if !usage.IsObject() {
 		if isImage {
 			return domain.Usage{ImageCount: imageCountFromRawJSON(body)}
 		}
-		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body)}
+		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body, steps)}
+	}
+	if reqType == domain.RequestTypeMessages && gjson.GetBytes(body, "type").String() == "message" {
+		u := anthropicStreamedUsage(usage)
+		u.TotalTokens = u.PromptTokens + u.CompletionTokens
+		return u
 	}
 	u := openAIUsage(usage)
-	u.WebSearchRequests = webSearchRequestsFromRawJSON(body)
+	u.WebSearchRequests = webSearchRequestsFromRawJSON(body, steps)
 	split := domain.ImageTokenSplit{
 		InputImage:  int(usage.Get("input_tokens_details.image_tokens").Int()),
 		InputText:   int(usage.Get("input_tokens_details.text_tokens").Int()),
@@ -1505,14 +1536,13 @@ func imageCountFromRawJSON(body []byte) int {
 }
 
 // webSearchRequestsFromRawJSON counts the server-side web searches a raw
-// provider body reports: Anthropic states the count in
-// usage.server_tool_use.web_search_requests, an OpenAI Responses answer
-// carries one web_search_call item per search in its output.
-func webSearchRequestsFromRawJSON(body []byte) int {
-	if n := gjson.GetBytes(body, "usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
-		return max(int(n.Int()), 0)
+// provider body reports: the count the provider states, else the
+// web_search_call items of a Responses answer its provider bills.
+func webSearchRequestsFromRawJSON(body []byte, steps webSearchSteps) int {
+	if n, ok := statedWebSearches(body); ok {
+		return n
 	}
-	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
+	return steps.countRaw(gjson.GetBytes(body, "output"))
 }
 
 // openAIUsage reads an OpenAI usage object under the names of either dialect:
@@ -1553,7 +1583,7 @@ func firstInt(usage gjson.Result, paths ...string) int {
 type credCtxKey struct{}
 
 func withCredential(ctx context.Context, cred domain.Credential) context.Context {
-	return context.WithValue(ctx, credCtxKey{}, cred)
+	return withAzureExtraHeaders(context.WithValue(ctx, credCtxKey{}, cred), cred)
 }
 
 func credentialFromContext(ctx context.Context) domain.Credential {
@@ -1569,21 +1599,14 @@ type account struct {
 	// their endpoints. Shared with the router, which registers endpoints
 	// at dispatch time.
 	anthropicCompat *anthropicCompatRegistry
+	// azureEndpoints is the same for the own Azure addresses, which have their
+	// own bound. Shared with the router.
+	azureEndpoints *anthropicCompatRegistry
 	// openAIBaseURL redirects bifrost's native OpenAI provider to a local
 	// server in tests. Empty in production. See BifrostOptions.OpenAIBackendURL.
 	openAIBaseURL string
 	// mistralBaseURL replaces mistralEUBaseURL in tests. Empty in production.
 	mistralBaseURL string
-	// logger is passed to credentialToBifrostKey for the dropped
-	// api_version warning. May be nil.
-	logger *zap.Logger
-	// warnedAzureAPIVersionIDs tracks credential IDs that have already
-	// logged the dropped-api_version warning, so a long-lived account
-	// (dispatched to concurrently by bifrost's worker pool) warns at most
-	// once per credential rather than once per dispatch. Bounded by the
-	// number of distinct Azure credential IDs seen over this process's
-	// lifetime, not by request volume.
-	warnedAzureAPIVersionIDs sync.Map
 	// egressProxy carries every provider connection. Bifrost's own dialer
 	// resolves the host again and always admits loopback; a proxy dial
 	// replaces it, so the egress policy is the only rule (allowlist included).
@@ -1612,27 +1635,8 @@ func (a *account) GetKeysForProvider(ctx context.Context, provider bfschemas.Mod
 			keyProvider = endpoint.baseType
 		}
 	}
-	key := credentialToBifrostKey(cred, keyProvider, a.azureAPIVersionWarnLogger(cred))
+	key := credentialToBifrostKey(cred, keyProvider)
 	return []bfschemas.Key{key}, nil
-}
-
-// azureAPIVersionWarnLogger returns the account's logger only on the first
-// sight of a credential that carries an api-version override, and nil
-// thereafter. GetKeysForProvider sits on bifrost's per-request key-selection
-// path, so without this a static configuration fact would be logged on every
-// dispatch. LoadOrStore is the atomic check-and-set: exactly one of a set of
-// concurrent first dispatches keeps the logger. Suppressing by nil-ing the
-// logger is only sound while credentialToBifrostKey uses it for that one
-// warning — if it ever logs anything else, move this dedup into
-// warnIgnoredAzureAPIVersion instead.
-func (a *account) azureAPIVersionWarnLogger(cred domain.Credential) *zap.Logger {
-	if cred.Extra["api_version"] == "" {
-		return a.logger
-	}
-	if _, alreadyWarned := a.warnedAzureAPIVersionIDs.LoadOrStore(cred.ID, struct{}{}); alreadyWarned {
-		return nil
-	}
-	return a.logger
 }
 
 // ProviderRequestTimeoutSeconds is the gateway-wide upstream request timeout,
@@ -1644,6 +1648,10 @@ func (a *account) azureAPIVersionWarnLogger(cred domain.Credential) *zap.Logger 
 // minutes is the useful ceiling: long enough for any realistic completion,
 // one minute of margin under the caller's cap.
 const ProviderRequestTimeoutSeconds = 14 * 60
+
+// noEndpointRegistered starts the error of a derived provider whose endpoint is
+// not, or no longer, registered.
+const noEndpointRegistered = "no endpoint registered for URL-derived provider"
 
 func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfschemas.ProviderConfig, error) {
 	cfg := &bfschemas.ProviderConfig{}
@@ -1667,9 +1675,13 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		BufferSize:  standardProviderBufferSize,
 	}
 	if isURLDerivedProvider(provider) || isPrivateEndpointProvider(provider) {
-		endpoint, ok := a.anthropicCompat.lookup(string(provider))
+		registry := a.anthropicCompat
+		if strings.HasPrefix(string(provider), azureOwnPrefix) {
+			registry = a.azureEndpoints
+		}
+		endpoint, ok := registry.lookup(string(provider))
 		if !ok {
-			return nil, fmt.Errorf("no endpoint registered for URL-derived provider %q", provider)
+			return nil, fmt.Errorf("%s %q", noEndpointRegistered, provider)
 		}
 		cfg.NetworkConfig.BaseURL = endpoint.baseURL
 		cfg.CustomProviderConfig = &bfschemas.CustomProviderConfig{
@@ -1757,19 +1769,9 @@ func (a *account) egressProxyConfig() *bfschemas.ProxyConfig {
 	return &bfschemas.ProxyConfig{Type: bfschemas.HTTPProxy, URL: &proxyURL, Username: &user, Password: &password}
 }
 
-// warnIgnoredAzureAPIVersion logs when a caller supplied an Azure api_version
-// override that bifrost no longer forwards. logger may be nil.
-func warnIgnoredAzureAPIVersion(cred domain.Credential, logger *zap.Logger) {
-	if v := cred.Extra["api_version"]; v != "" && logger != nil {
-		logger.Warn("azure api_version override is ignored: bifrost sets api-version itself",
-			zap.String("api_version", v))
-	}
-}
-
 // credentialToBifrostKey converts a domain.Credential into bifrost's Key
-// format. logger may be nil (e.g. bare tests); used only to warn on a
-// dropped api_version override.
-func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProvider, logger *zap.Logger) bfschemas.Key {
+// format.
+func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProvider) bfschemas.Key {
 	k := bfschemas.Key{
 		ID:     cred.ID,
 		Name:   cred.ID,
@@ -1793,10 +1795,6 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// with an empty endpoint → Bifrost "endpoint not set" (#5760). Mirrors the
 		// dual-name tolerance credBaseURL already applies to vLLM.
 		endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
-		// bifrost v1.5 dropped the per-key api-version field; the Azure
-		// provider now injects its own and a caller-supplied override is
-		// no longer forwarded (see the warning below).
-		warnIgnoredAzureAPIVersion(cred, logger)
 		// bifrost v1.5 moved model->deployment mapping off AzureKeyConfig onto
 		// Key.Aliases, resolved uniformly via Aliases.Resolve.
 		k.Aliases = keyAliases(cred.DeploymentMap)
@@ -1967,7 +1965,7 @@ func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider,
 		}
 		base = endpoint.baseType
 	}
-	key := credentialToBifrostKey(cred, provider, nil)
+	key := credentialToBifrostKey(cred, provider)
 	if endpointRequiredAndMissing(base, key) {
 		return domain.ConfigProblemEndpointMissing
 	}
@@ -2196,6 +2194,9 @@ type anthropicCompatRegistry struct {
 	// drained its provider: a request still running there may open a new
 	// tunnel, and the proxy authorizes it by key. Counted per eviction.
 	draining map[string]*drainingPin
+	// leaving counts the teardowns running per key. Bifrost holds a key's lock
+	// until its last call ends, so a new call to that endpoint takes another key.
+	leaving map[string]int
 }
 
 type drainingPin struct {
@@ -2214,6 +2215,7 @@ func newAnthropicCompatRegistry(capacity int) *anthropicCompatRegistry {
 		entries:  make(map[string]*list.Element),
 		order:    list.New(),
 		draining: make(map[string]*drainingPin),
+		leaving:  make(map[string]int),
 	}
 }
 
@@ -2224,9 +2226,13 @@ func (reg *anthropicCompatRegistry) register(cred domain.Credential) bfschemas.M
 	return reg.registerEndpoint(endpoint, key)
 }
 
-// registerEndpoint is register for an endpoint the caller derived itself.
+// registerEndpoint is register for an endpoint the caller derived itself. The
+// key it returns differs from the given one while that one is torn down.
 func (reg *anthropicCompatRegistry) registerEndpoint(endpoint anthropicCompatEndpoint, key bfschemas.ModelProvider) bfschemas.ModelProvider {
 	reg.mu.Lock()
+	for derived, n := key, 2; reg.leaving[string(key)] > 0; n++ {
+		key = bfschemas.ModelProvider(fmt.Sprintf("%s-%d", derived, n))
+	}
 	if el, ok := reg.entries[string(key)]; ok {
 		reg.order.MoveToFront(el)
 		reg.mu.Unlock()
@@ -2271,10 +2277,30 @@ func (reg *anthropicCompatRegistry) registerEndpoint(endpoint anthropicCompatEnd
 // because the next eviction of that key schedules the teardown again.
 func (reg *anthropicCompatRegistry) releaseEvicted(key bfschemas.ModelProvider, release func(bfschemas.ModelProvider)) {
 	defer reg.drained(string(key))
-	if _, live := reg.lookup(string(key)); live {
+	if !reg.leave(string(key)) {
 		return
 	}
+	defer reg.left(string(key))
 	release(key)
+}
+
+// leave starts the teardown of a key that is not in the live set.
+func (reg *anthropicCompatRegistry) leave(key string) bool {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if _, live := reg.entries[key]; live {
+		return false
+	}
+	reg.leaving[key]++
+	return true
+}
+
+func (reg *anthropicCompatRegistry) left(key string) {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if reg.leaving[key]--; reg.leaving[key] <= 0 {
+		delete(reg.leaving, key)
+	}
 }
 
 // drained ends one eviction's hold on a private endpoint binding.
@@ -2434,7 +2460,8 @@ const mistralEUBaseURL = "https://api.eu.mistral.ai"
 func isURLDerivedProvider(provider bfschemas.ModelProvider) bool {
 	return strings.HasPrefix(string(provider), anthropicCompatPrefix) ||
 		strings.HasPrefix(string(provider), geminiCompatPrefix) ||
-		strings.HasPrefix(string(provider), openAICompatPrefix)
+		strings.HasPrefix(string(provider), openAICompatPrefix) ||
+		strings.HasPrefix(string(provider), azureOwnPrefix)
 }
 
 // credentialIsAgentPlatform reports whether a Gemini credential names the
@@ -2489,28 +2516,35 @@ func extractUsage(resp *bfschemas.BifrostChatResponse) domain.Usage {
 	}
 	if d := resp.Usage.CompletionTokensDetails; d != nil {
 		u.ReasoningTokens = d.ReasoningTokens
+		if d.NumSearchQueries != nil {
+			u.WebSearchRequests = *d.NumSearchQueries
+		}
 		split.OutputAudio = d.AudioTokens
 		split.OutputText = d.TextTokens
 	}
-	return u.SplitAudioTokens(split)
+	var searches searchTally
+	searches.read(rawResponseBytes(resp))
+	return searches.settle(u).SplitAudioTokens(split)
 }
 
 // extractResponsesUsage maps the Responses-API usage block onto the
 // gateway's neutral domain.Usage. The Responses API uses
 // input/output/total_tokens (not prompt/completion) — same numeric
 // content, different names.
-func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usage {
+func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse, steps webSearchSteps) domain.Usage {
 	if resp == nil {
 		return domain.Usage{}
 	}
+	var searches searchTally
+	searches.read(rawResponseBytesResp(resp))
 	if resp.Usage == nil {
-		return domain.Usage{WebSearchRequests: countWebSearchCalls(resp.Output)}
+		return searches.settle(domain.Usage{WebSearchRequests: steps.count(resp.Output)})
 	}
 	u := domain.Usage{
 		PromptTokens:      resp.Usage.InputTokens,
 		CompletionTokens:  resp.Usage.OutputTokens,
 		TotalTokens:       resp.Usage.TotalTokens,
-		WebSearchRequests: countWebSearchCalls(resp.Output),
+		WebSearchRequests: steps.count(resp.Output),
 	}
 	var split domain.AudioTokenSplit
 	if d := resp.Usage.InputTokensDetails; d != nil {
@@ -2524,22 +2558,14 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 	}
 	if d := resp.Usage.OutputTokensDetails; d != nil {
 		u.ReasoningTokens = d.ReasoningTokens
+		if d.NumSearchQueries != nil {
+			// A stated count wins over the items, as in webSearchRequestsFromRawJSON.
+			u.WebSearchRequests = *d.NumSearchQueries
+		}
 		split.OutputAudio = d.AudioTokens
 		split.OutputText = d.TextTokens
 	}
-	return u.ReconcileCacheWrites().SplitAudioTokens(split)
-}
-
-// countWebSearchCalls is how many web searches a Responses answer ran: one
-// web_search_call output item per query, which is what OpenAI bills.
-func countWebSearchCalls(output []bfschemas.ResponsesMessage) int {
-	count := 0
-	for i := range output {
-		if kind := output[i].Type; kind != nil && *kind == bfschemas.ResponsesMessageTypeWebSearchCall {
-			count++
-		}
-	}
-	return count
+	return searches.settle(u).ReconcileCacheWrites().SplitAudioTokens(split)
 }
 
 // extractEmbeddingUsage maps Bifrost's embedding usage block. Embedding
@@ -2601,11 +2627,15 @@ type bifrostStreamIterator struct {
 	// pending is a chunk already taken off ch (openPassthroughStream reads
 	// the first one for its status), handed out before ch is read again.
 	pending *bfschemas.BifrostStreamChunk
+	// searchSteps is which web_search_call items of a Responses stream count.
+	searchSteps webSearchSteps
 	// finished marks that the stream's final event arrived (stream_end.go).
 	finished bool
 	// judgeRaw has a passthrough stream judged on its final event too. Off for
 	// the Gemini-native passthrough, which forwards Google's stream unjudged.
 	judgeRaw bool
+	// searches is the search count the provider states on the chunks' raw events.
+	searches searchTally
 }
 
 func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
@@ -2614,7 +2644,7 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 		switch {
 		case it.done:
 			return false
-		case !open:
+		case !open || (it.judged() && cutRead(chunk.BifrostError)):
 			return it.closed(ctx)
 		case !it.take(chunk):
 			return false
@@ -2635,11 +2665,16 @@ func (it *bifrostStreamIterator) receive(ctx context.Context) (*bfschemas.Bifros
 	case <-ctx.Done():
 		it.err = ctx.Err()
 		it.done = true
+		it.readHeld()
 		return nil, false
 	case chunk, ok := <-it.ch:
 		return chunk, ok
 	}
 }
+
+// judged reports a stream whose end is judged: every stream but a raw
+// passthrough the gateway forwards unjudged (judgeRaw off).
+func (it *bifrostStreamIterator) judged() bool { return !it.rawFraming || it.judgeRaw }
 
 // closed ends the stream when ch closes. A judged raw stream that ended whole
 // gives the bytes it still held; one that ended early drops its cut event.
@@ -2648,14 +2683,24 @@ func (it *bifrostStreamIterator) closed(ctx context.Context) bool {
 		return true
 	}
 	it.done = true
+	held := it.readHeld()
 	it.err = endedEarly(ctx, it.finished)
-	held := it.usageTail
-	it.usageTail = nil
 	if it.err != nil || !it.judgeRaw || len(held) == 0 {
 		return false
 	}
 	it.current = held
 	return true
+}
+
+// readHeld reads usage off the bytes a passthrough stream still holds without
+// their blank line, once, whichever way the stream ends, and hands them back.
+func (it *bifrostStreamIterator) readHeld() []byte {
+	held := it.usageTail
+	it.usageTail = nil
+	if len(held) > 0 {
+		it.readPassthroughFrames(held)
+	}
+	return held
 }
 
 // showHeld gives the words an asked schema tool still held when the stream ends
@@ -2677,6 +2722,7 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true
+		it.readHeld()
 		return false
 	}
 	it.finished = it.finished || chunkEnds(chunk)
@@ -2699,6 +2745,8 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 			data = injectParamsDropped(data, it.paramsDropped)
 		}
 		it.current = data
+		it.searches.readEvent(chunk.BifrostChatResponse.ExtraFields.RawResponse)
+		it.usage = it.searches.settle(it.usage)
 	} else if chunk.BifrostResponsesStreamResponse != nil {
 		// Responses API stream frames (response.created /
 		// response.output_text.delta / response.completed / ...).
@@ -2709,8 +2757,13 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 		it.current = data
 		//nolint:staticcheck // explicit embedded-field reference matches the parallel branches above for readability.
 		if resp := chunk.BifrostResponsesStreamResponse.Response; resp != nil && resp.Usage != nil {
-			it.usage = extractResponsesUsage(resp)
+			it.usage = extractResponsesUsage(resp, it.searchSteps)
+		} else if resp != nil {
+			// A final response with no usage block still lists its searches.
+			it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, it.searchSteps.count(resp.Output))
 		}
+		it.searches.readEvent(chunk.BifrostResponsesStreamResponse.ExtraFields.RawResponse)
+		it.usage = it.searches.settle(it.usage)
 	} else if chunk.BifrostPassthroughResponse != nil {
 		//nolint:staticcheck // explicit embedded-field reference matches the parallel branches above for readability.
 		it.takePassthrough(chunk.BifrostPassthroughResponse.Body)
@@ -2720,27 +2773,61 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 
 // takePassthrough forwards a passthrough chunk's raw upstream bytes verbatim
 // (the writer does not re-wrap them when rawFraming is set) and reads usage
-// off them. A chunk boundary is a socket read, not an SSE frame, so the
-// unterminated remainder of the previous chunk is prepended before parsing.
+// off them. A chunk boundary is a socket read, not an SSE frame, so a frame is
+// parsed once, when a read completes it; closed parses a last unended one.
 func (it *bifrostStreamIterator) takePassthrough(body []byte) {
+	from := max(len(it.usageTail)-3, 0)
+	it.usageTail = append(it.usageTail, body...)
+	scan := it.usageTail
+	end := passthroughFramesEnd(scan, from)
+	it.current = body
+	it.finished = it.finished || !it.judgeRaw
+	if end < 0 {
+		if len(scan) > maxUsageTailBytes {
+			// Past the cap the cut frame is given up: forwarded, never parsed.
+			it.usageTail = nil
+			if it.judgeRaw {
+				it.current = scan
+				it.finished = it.finished || sseEnds(scan)
+			}
+		} else if it.judgeRaw {
+			it.current = nil
+		}
+		return
+	}
+	whole := scan[:end]
+	it.usageTail = nil
+	if end < len(scan) && len(scan)-end <= maxUsageTailBytes {
+		it.usageTail = append([]byte(nil), scan[end:]...)
+	}
+	if it.judgeRaw {
+		// A judged stream forwards whole events only and holds the rest back.
+		it.current = whole
+		if it.usageTail == nil {
+			it.current = scan
+		}
+	}
+	it.readPassthroughFrames(whole)
+}
+
+// readPassthroughFrames reads usage, searches and the stream's end off whole
+// frames.
+func (it *bifrostStreamIterator) readPassthroughFrames(whole []byte) {
 	parser := it.parseUsage
 	if parser == nil {
 		parser = parseGeminiPassthroughUsage
 	}
-	scan := body
-	if len(it.usageTail) > 0 {
-		scan = append(it.usageTail, scan...)
+	if it.judgeRaw && !it.finished {
+		it.finished = sseEnds(whole)
 	}
-	it.usageTail = passthroughUsageTail(scan)
-	it.current = body
-	if it.judgeRaw {
-		// A judged stream forwards whole events only and holds the rest back.
-		it.current = scan[:len(scan)-len(it.usageTail)]
-	}
-	it.finished = it.finished || !it.judgeRaw || sseEnds(scan)
-	if u, ok := parser(scan); ok {
+	if u, ok := parser(whole); ok {
 		it.mergePassthroughUsage(u)
 	}
+	// Searches are counted over the whole events of the stream, never a part.
+	for frame := range sseDataFrames(whole) {
+		it.searches.read(frame, true)
+	}
+	it.usage = it.searches.settle(it.usage)
 }
 
 // mergePassthroughUsage adds one chunk's counts to the running usage.
@@ -2763,12 +2850,14 @@ func mergeStreamedUsage(total *domain.Usage, u domain.Usage) {
 	keepNonZero(&total.InputAudioTokens, u.InputAudioTokens)
 	keepNonZero(&total.OutputAudioTokens, u.OutputAudioTokens)
 	keepNonZero(&total.ReasoningTokens, u.ReasoningTokens)
-	keepNonZero(&total.WebSearchRequests, u.WebSearchRequests)
+	// Search counts are a running total: the largest wins across reads.
+	total.WebSearchRequests = max(total.WebSearchRequests, u.WebSearchRequests)
 	// Prefer the parser's total: Gemini's totalTokenCount can exceed
 	// prompt+completion (thinking tokens). Anthropic reports none on the wire.
 	if u.TotalTokens > 0 {
 		total.TotalTokens = u.TotalTokens
-	} else if total.PromptTokens > 0 || total.CompletionTokens > 0 {
+	} else if u.PromptTokens > 0 || u.CompletionTokens > 0 {
+		// A chunk with no token counts (a search-only frame) leaves the total.
 		total.TotalTokens = total.PromptTokens + total.CompletionTokens
 	}
 	// The two cache-write counters merge independently across
@@ -2783,68 +2872,80 @@ func keepNonZero(dst *int, v int) {
 	}
 }
 
-// maxUsageTailBytes caps the carry-over buffer between passthrough
-// chunks. A well-formed SSE frame closes within a few socket reads; a
-// pathological stream that never closes one must not grow the tail
-// without bound, so past the cap the tail is dropped, losing at worst
-// that one frame's usage.
-const maxUsageTailBytes = 64 * 1024
+// maxUsageTailBytes caps the carry-over buffer between passthrough chunks.
+// It fits a grounded Gemini frame with a long answer, so its usage and searches
+// still count; a stream that never closes a frame cannot grow the tail without
+// bound: past the cap the tail is dropped, losing at worst that frame's usage.
+const maxUsageTailBytes = 1024 * 1024
 
-// passthroughUsageTail returns the bytes after the last complete SSE
-// frame in scan: everything past the final blank-line terminator
-// ("\n\n", or "\r\n\r\n" on CRLF wires). Frames before that point were
-// already handed to the usage parser, so only the unterminated
-// remainder carries over to the next chunk.
-func passthroughUsageTail(scan []byte) []byte {
-	start := 0
-	if i := bytes.LastIndex(scan, []byte("\n\n")); i >= 0 {
-		start = i + 2
+// passthroughFramesEnd returns where the last complete SSE frame in scan ends:
+// past its blank-line terminator ("\n\n", or "\r\n\r\n" on CRLF wires),
+// looking only at scan[from:], or -1 when no frame ends there.
+func passthroughFramesEnd(scan []byte, from int) int {
+	end := -1
+	if i := bytes.LastIndex(scan[from:], []byte("\n\n")); i >= 0 {
+		end = from + i + 2
 	}
-	if i := bytes.LastIndex(scan, []byte("\r\n\r\n")); i >= 0 && i+4 > start {
-		start = i + 4
+	if i := bytes.LastIndex(scan[from:], []byte("\r\n\r\n")); i >= 0 && from+i+4 > end {
+		end = from + i + 4
 	}
-	tail := scan[start:]
-	if len(tail) == 0 || len(tail) > maxUsageTailBytes {
-		return nil
-	}
-	return append([]byte(nil), tail...)
+	return end
 }
 
-// parseGeminiPassthroughUsage extracts Gemini's `usageMetadata` block from a
-// raw streamGenerateContent SSE chunk body. Lines have the form
-//
-//	data: {"candidates":[…],"usageMetadata":{…},"modelVersion":"…"}\n\n
-//
-// gjson tolerates the `data: ` prefix because we strip leading non-JSON
-// bytes before searching. Returns (Usage{}, false) when the chunk doesn't
-// carry usageMetadata (intermediate chunks); the iterator keeps its prior
-// last-seen value so the FINAL chunk's totals win.
+// parseGeminiPassthroughUsage reads Gemini's usageMetadata off a whole
+// generateContent body or a streamed read of `data: {...}` frames. A read may
+// hold several frames: the last usage wins and the searches are counted over
+// all of them. ok is false when no frame states either.
 func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
-	if len(body) == 0 {
-		return domain.Usage{}, false
+	// A frame starts a line, and no line of a JSON body starts with "data:",
+	// so answer text that says "data:" never reads as a frame.
+	if !bytes.HasPrefix(bytes.TrimSpace(body), []byte("data:")) && !bytes.Contains(body, []byte("\ndata:")) {
+		return geminiFrameUsage(body)
 	}
-	// Strip leading `data: ` framing if present so gjson can parse the
-	// embedded JSON object directly.
-	scan := body
+	var usage domain.Usage
+	var matched bool
+	var searches searchTally
+	for frame := range sseDataFrames(body) {
+		searches.read(frame, true)
+		if u, ok := geminiFrameUsage(frame); ok && u.TotalTokens > 0 {
+			usage, matched = u, true
+		}
+	}
+	if n, ok := searches.stated(); ok {
+		usage.WebSearchRequests, matched = n, true
+	}
+	return usage, matched
+}
+
+// sseDataFrames yields the payload of each `data:` line of a stream read.
+func sseDataFrames(body []byte) iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		for line := range bytes.Lines(body) {
+			if frame, isData := bytes.CutPrefix(line, []byte("data:")); isData && !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
+// geminiFrameUsage reads the usage and the search queries of the one JSON
+// object a Gemini frame starts with. A grounded frame may carry no usage, and a
+// usage-only frame no grounding; ok is false when it states neither.
+func geminiFrameUsage(frame []byte) (domain.Usage, bool) {
+	scan := frame
 	if i := bytes.IndexByte(scan, '{'); i > 0 {
 		scan = scan[i:]
 	}
+	searches, _ := statedWebSearches(scan)
 	usage := gjson.GetBytes(scan, "usageMetadata")
-	if !usage.Exists() {
-		return domain.Usage{}, false
-	}
 	prompt := int(usage.Get("promptTokenCount").Int())
-	// Gemini reports its thinking tokens OUTSIDE candidatesTokenCount
-	// (totalTokenCount = promptTokenCount + candidatesTokenCount +
-	// thoughtsTokenCount), unlike OpenAI, whose completion total already
-	// contains them. Google bills thoughts at the output rate, so the
-	// completion total has to carry them or every thinking call under-bills:
-	// a 47-token answer with 196 thinking tokens billed for 47.
+	// Google bills thinking tokens at the output rate and reports them outside
+	// candidatesTokenCount, so the completion total carries them.
 	thoughts := int(usage.Get("thoughtsTokenCount").Int())
 	completion := int(usage.Get("candidatesTokenCount").Int()) + thoughts
 	total := int(usage.Get("totalTokenCount").Int())
 	if prompt == 0 && completion == 0 && total == 0 {
-		return domain.Usage{}, false
+		return domain.Usage{WebSearchRequests: searches}, searches > 0
 	}
 	if total == 0 {
 		total = prompt + completion
@@ -2858,7 +2959,8 @@ func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
 		TotalTokens:      total,
 		CacheReadTokens:  int(usage.Get("cachedContentTokenCount").Int()),
 		// The reported subset of the completion total, never priced on its own.
-		ReasoningTokens: thoughts,
+		ReasoningTokens:   thoughts,
+		WebSearchRequests: searches,
 	}, true
 }
 
@@ -2935,7 +3037,7 @@ func anthropicStreamedUsage(counts gjson.Result) domain.Usage {
 		// Present only when the request asked for the hour-long lifetime;
 		// absent leaves it zero and the writes price short-lived.
 		CacheCreation1hTokens: int(counts.Get("cache_creation.ephemeral_1h_input_tokens").Int()),
-		WebSearchRequests:     int(counts.Get("server_tool_use.web_search_requests").Int()),
+		WebSearchRequests:     max(int(counts.Get("server_tool_use.web_search_requests").Int()), 0),
 	}.ReconcileCacheWrites()
 	u.PromptTokens = int(counts.Get("input_tokens").Int()) + u.CacheReadTokens + u.CacheCreationTokens
 	return u

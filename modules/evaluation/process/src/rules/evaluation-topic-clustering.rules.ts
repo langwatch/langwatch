@@ -8,6 +8,8 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
+import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { TOPIC_TRACE_INPUT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 
 /**
  * A topic clustering item's result (ADR-262): its window's answer read as the topic's name, or
@@ -32,6 +34,16 @@ export const TOPIC_SKIP = {
 
 export function isTopicClusteringEngine(engine: EvaluatorEngine | null | undefined): boolean {
   return engine?.kind === "specialised" && engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE;
+}
+
+/** What LangWatch's topic evaluation reads where a rule refuses its saved query. */
+export function topicTraceReadOf(plan: MonitorMatchPlan): {
+  query: string;
+  plan: MonitorMatchPlan;
+} {
+  const { name, column } = TOPIC_TRACE_INPUT;
+  const variables = [{ name, appFunction: null, text: column, source: null }];
+  return { query: TOPIC_TRACE_STATEMENT, plan: { ...plan, variables } };
 }
 
 /** The item's result from its window's answer; a conversation item reads "conversation". */

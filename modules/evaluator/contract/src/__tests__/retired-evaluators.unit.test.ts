@@ -7,8 +7,10 @@ import {
   evaluatorSettingsSchemaFor,
   LANGUAGE_DETECTION,
   RIGHT_LANGUAGE_PROMPT,
+  SAME_MEANING_PROMPT,
   findEvaluatorDefinitions,
   readRetiredEvaluator,
+  refusedEvaluatorTypeMessage,
   savedEvaluatorSettingsOf,
 } from "../index.ts";
 
@@ -28,6 +30,30 @@ describe("the retired evaluators table", () => {
       { name: "Language Detection", requiredFields: ["output"], optionalFields: ["input"] },
     ]);
   });
+
+  /** @scenario "A retired evaluator with no template says to create a judge" */
+  it.each(["ragas/bleu_score", "ragas/rouge_score"])("refuses a new %s", (evaluatorType) => {
+    expect(Object.keys(AVAILABLE_EVALUATORS)).not.toContain(evaluatorType);
+    expect(refusedEvaluatorTypeMessage(evaluatorType)).toBe(
+      `${evaluatorType} is no longer an evaluator. Create an LLM judge with your own question instead.`,
+    );
+    expect(refusedEvaluatorTypeMessage(LANGUAGE_DETECTION)).toContain("template");
+  });
+
+  /** @scenario "The BLEU and ROUGE scores ask whether the two texts say the same" */
+  it.each(["ragas/bleu_score", "ragas/rouge_score"])(
+    "asks one question for %s",
+    (evaluatorType) => {
+      const read = readRetiredEvaluator({ evaluatorType, settings: { rouge_type: "rougeL" } });
+      if (read.kind !== "retired") throw new Error("expected a retired evaluator");
+
+      expect(read.judgeOn({ model: "openai/gpt-6-luna", kind: "llm_judge" })).toEqual({
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "openai/gpt-6-luna", prompt: SAME_MEANING_PROMPT },
+        engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["false"] },
+      });
+    },
+  );
 
   it("answers current for an evaluator that still runs as itself", () => {
     for (const evaluatorType of ["langevals/llm_boolean", "toString"]) {

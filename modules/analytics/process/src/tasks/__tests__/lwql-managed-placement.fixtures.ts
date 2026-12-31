@@ -38,10 +38,15 @@ export interface ManagedPlacement {
   /** The named collection that the upgrade keeps the login in. */
   readonly collection: string;
   readonly login: LwqlPostgresCredentials;
-  /** The upgrade's step for this server. */
-  converge(input: { keyMapMode: LwqlKeyMapMode; login?: LwqlPostgresCredentials }): Promise<void>;
+  /** The upgrade's step for this server; `null` runs it without the variable of the login. */
+  converge(input: {
+    keyMapMode: LwqlKeyMapMode;
+    login?: LwqlPostgresCredentials | null;
+  }): Promise<void>;
   /** The plain hash of a project's key, as PostgreSQL holds the key now. */
   hashOf(project: string): Promise<string>;
+  /** The project's key itself, as PostgreSQL holds it now. */
+  keyOf(project: string): Promise<string>;
   stop(): Promise<void>;
 }
 
@@ -79,6 +84,8 @@ export async function startManagedPlacement({
     password: LOGIN_PASSWORD,
   };
   const capability = LangWatchQLCapabilityService.create();
+  const keyOf = (project: string) =>
+    scope.admin(`SELECT "lwqlKey" FROM ${SCHEMA}."Project" WHERE id = '${project}'`);
   return {
     clickHouse,
     scope,
@@ -91,14 +98,10 @@ export async function startManagedPlacement({
         organizationId: placementId,
         reader,
         keyMapMode,
-        postgresLogin,
+        ...(postgresLogin === null ? {} : { postgresLogin }),
       }),
-    hashOf: async (project) =>
-      capability.tenantCapability({
-        secret: await scope.admin(
-          `SELECT "lwqlKey" FROM ${SCHEMA}."Project" WHERE id = '${project}'`,
-        ),
-      }),
+    keyOf,
+    hashOf: async (project) => capability.tenantCapability({ secret: await keyOf(project) }),
     stop: async () => {
       await dropManagedReader({ harness: clickHouse, reader });
       await clickHouse.applyAsAdmin([`DROP DATABASE IF EXISTS ${database} SYNC`]);

@@ -329,11 +329,11 @@ function EvaluatorChoiceCard({
             {evaluator.requiredFields.includes("contexts") && (
               <Link
                 asChild
-                href="https://docs.langwatch.ai/rags/rags-context-tracking"
+                href="https://langwatch.ai/docs/integration/python/tutorials/capturing-rag"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <NextLink href="https://docs.langwatch.ai/rags/rags-context-tracking">
+                <NextLink href="https://langwatch.ai/docs/integration/python/tutorials/capturing-rag">
                   <Tooltip
                     content="Only messages with contexts can run this evaluation, click for more info"
                     positioning={{ placement: "top" }}
@@ -348,11 +348,11 @@ function EvaluatorChoiceCard({
             {evaluator.requiredFields.includes("expected_output") && (
               <Link
                 asChild
-                href="https://docs.langwatch.ai/docs/expected_output"
+                href="https://langwatch.ai/docs/evaluations/evaluators/overview#evaluator-inputs"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <NextLink href="https://docs.langwatch.ai/docs/expected_output">
+                <NextLink href="https://langwatch.ai/docs/evaluations/evaluators/overview#evaluator-inputs">
                   <Tooltip
                     content="Only messages with expected outputs can run this evaluation, click for more info"
                     positioning={{ placement: "top" }}
@@ -372,11 +372,11 @@ function EvaluatorChoiceCard({
             {evaluator.requiredFields.includes("expected_contexts") && (
               <Link
                 asChild
-                href="https://docs.langwatch.ai/docs/expected_contexts"
+                href="https://langwatch.ai/docs/evaluations/evaluators/overview#evaluator-inputs"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <NextLink href="https://docs.langwatch.ai/docs/expected_contexts">
+                <NextLink href="https://langwatch.ai/docs/evaluations/evaluators/overview#evaluator-inputs">
                   <Tooltip
                     content="Only messages with expected contexts can run this evaluation, click for more info"
                     positioning={{ placement: "top" }}

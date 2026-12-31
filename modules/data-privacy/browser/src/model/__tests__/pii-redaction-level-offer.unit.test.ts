@@ -113,7 +113,7 @@ describe("given the deployment and the PII redaction model flags", () => {
         freeFlag,
         splitFlag = false,
       }: {
-        modelFlag: boolean;
+        modelFlag: boolean | undefined;
         freeFlag: boolean;
         splitFlag?: boolean;
       }) =>
@@ -127,7 +127,11 @@ describe("given the deployment and the PII redaction model flags", () => {
           currency: "USD",
           readPrice,
         });
-      expect(cloud({ modelFlag: false, freeFlag: true })).toBeNull();
+      expect(cloud({ modelFlag: undefined, freeFlag: true })).toBeNull();
+      expect(cloud({ modelFlag: false, freeFlag: true })).toEqual({
+        kind: "rule-based",
+        note: "cloud",
+      });
       expect(cloud({ modelFlag: true, freeFlag: false })).toEqual({
         kind: "model",
         free: false,
@@ -492,8 +496,8 @@ describe("given the fallback note", () => {
     expect(note).toContain(
       `over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters in total`,
     );
-    expect(note).toContain("rule-based detector (Presidio)");
-    expect(note).toContain("Google Cloud DLP");
+    expect(note).toContain("rule-based detector");
+    expect(note).not.toMatch(/Presidio|Google/);
     expect(note).not.toContain("several parts");
   });
 
@@ -550,6 +554,21 @@ describe("given a rule saved from the drawer", () => {
     });
   });
 
+  /** @scenario "Under a rule that hides names already no price is asked" */
+  it.each([
+    { config: { pii: { level: "strict" as const } } },
+    { config: { pii: { level: "custom" as const, entities: ["PERSON"] } } },
+  ])("asks no price for $config.pii.level where Strict already applies", ({ config }) => {
+    const step = ruleSaveStep({
+      offer: model,
+      acceptance: "can-accept",
+      before: undefined,
+      wider: { level: "strict" },
+      after: config,
+    });
+    expect(step).toEqual({ kind: "save" });
+  });
+
   describe("when it turns Strict on before the subscription's currency is read", () => {
     /** @scenario "A Strict rule save waits for the subscription's currency" */
     it("waits rather than saving unasked, and its message quotes no price", () => {
@@ -598,13 +617,35 @@ describe("given a rule saved from the drawer", () => {
         after: { pii: { level: "essential" } },
       }),
     ).toEqual(save);
-    // Strict saved by a member who cannot accept stays rule-based, so nothing is billed.
+    // A member who cannot accept is not asked: the server refuses the save until an admin accepts.
     expect(ruleSaveStep({ offer: model, acceptance: "awaiting-admin", ...turnsStrictOn })).toEqual(
       save,
     );
     expect(
       ruleSaveStep({ offer: priceUnknown, acceptance: "awaiting-admin", ...turnsStrictOn }),
     ).toEqual(save);
+  });
+});
+
+describe("given a Custom rule saved from the drawer", () => {
+  const model = { kind: "model", free: false, split: false, currency: "USD" } as const;
+  const custom = (...entities: string[]) => ({ pii: { level: "custom" as const, entities } });
+  const names = { before: custom("EMAIL_ADDRESS"), after: custom("EMAIL_ADDRESS", "PERSON") };
+
+  /** @scenario Saving a rule asks for the price only when it turns Strict on at a price */
+  it("asks only an admin who starts hiding names before the price is accepted", () => {
+    const stepOf = (input: Partial<Parameters<typeof ruleSaveStep>[0]>) =>
+      ruleSaveStep({ offer: model, acceptance: "can-accept", ...names, ...input }).kind;
+
+    expect(stepOf({})).toBe("ask");
+    expect(stepOf({ offer: { ...model, currency: "unknown", loading: false, readPrice } })).toBe(
+      "wait",
+    );
+    expect(stepOf({ acceptance: "accepted" })).toBe("save");
+    expect(stepOf({ acceptance: "awaiting-admin" })).toBe("save");
+    expect(stepOf({ before: { pii: { level: "strict" } } })).toBe("save");
+    expect(stepOf({ after: custom("EMAIL_ADDRESS") })).toBe("save");
+    expect(stepOf({ offer: { kind: "rule-based", note: "cloud" } })).toBe("save");
   });
 });
 

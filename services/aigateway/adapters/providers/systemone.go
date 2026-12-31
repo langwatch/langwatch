@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -63,6 +64,8 @@ type systemOneTarget struct {
 	model     string
 	keyHeader string
 	keyValue  string
+	// extra are the headers an Azure credential saved.
+	extra map[string][]string
 }
 
 // systemOneCall is one System One call on the credential the walk chose.
@@ -108,6 +111,7 @@ func (r *BifrostRouter) dispatchAzureSystemOne(ctx context.Context, call systemO
 		model:     deployment,
 		keyHeader: "api-key",
 		keyValue:  call.cred.APIKey,
+		extra:     azureV1Headers(call.cred),
 	})
 }
 
@@ -127,6 +131,7 @@ func (r *BifrostRouter) relaySystemOne(ctx context.Context, req *domain.Request,
 	if err != nil {
 		return nil, fmt.Errorf("%s request: %w", target.provider, err)
 	}
+	maps.Copy(httpReq.Header, target.extra)
 	httpReq.Header.Set(target.keyHeader, target.keyValue)
 	httpReq.Header.Set("Content-Type", "application/json")
 
@@ -215,6 +220,10 @@ func azureSystemOneEndpoint(cred domain.Credential) string {
 		return endpoint + azureSystemOnePath
 	}
 	if !isAzureResourceHost(endpoint) {
+		// A gateway may take its own key or tenant in the query.
+		_, query := azureAddress(credExtra(cred, "endpoint", "api_base"))
+		query.Del(azureVersionParam)
+		u.RawQuery = query.Encode()
 		return u.JoinPath(azureSystemOnePath).String()
 	}
 	resource, _, _ := strings.Cut(u.Hostname(), ".")

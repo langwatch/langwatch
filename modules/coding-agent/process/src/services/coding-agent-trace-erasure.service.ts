@@ -1,4 +1,4 @@
-import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
+import type { EventingCommands, OwnEventStore, RetentionPolicyResolver } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   isErasureRetried,
@@ -41,14 +41,31 @@ export class CodingAgentTraceErasureService {
   #sessionEvents: OwnEventStore | undefined;
   #erasureEvents: OwnEventStore | undefined;
 
-  private constructor(private readonly rows: TraceSessionRows) {
+  private readonly rows: TraceSessionRows;
+
+  private constructor({
+    rows,
+    retention,
+  }: {
+    rows: TraceSessionRows;
+    retention: RetentionPolicyResolver;
+  }) {
+    this.rows = rows;
     this.pipeline = buildCodingAgentTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
+      retention,
     });
   }
 
-  static create({ rows }: { rows: TraceSessionRows }): CodingAgentTraceErasureService {
-    return new CodingAgentTraceErasureService(rows);
+  static create({
+    rows,
+    retention,
+  }: {
+    rows: TraceSessionRows;
+    /** Each project's retention, stamped on this erasure's own event rows. */
+    retention: RetentionPolicyResolver;
+  }): CodingAgentTraceErasureService {
+    return new CodingAgentTraceErasureService({ rows, retention });
   }
 
   /** The session pipeline's own event store, handed over when coding_agent_processing installs. */

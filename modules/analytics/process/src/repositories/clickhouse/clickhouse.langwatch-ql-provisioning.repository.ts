@@ -1,5 +1,11 @@
 import { createClient } from "@clickhouse/client";
-import { THREAD_CAP_QUERY, threadCapOf } from "@langwatch/clickhouse-client";
+import {
+  FINAL_PRUNING_QUERY,
+  FINAL_PRUNING_SETTING,
+  opensEveryPartition,
+  THREAD_CAP_QUERY,
+  threadCapOf,
+} from "@langwatch/clickhouse-client";
 import { type BusyWait, busyRetryingClient } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
 
@@ -248,7 +254,8 @@ function postgresSource({
 
 /**
  * `information_schema.applicable_roles` holds a direct membership as grantee and role, which is
- * what the scoped views ask. A login sees its own there, so another login's answer has no row.
+ * what the scoped views ask. A login sees its own there, so another login's answer has no row. A
+ * login whose name is not known is the holder that is no role of its own: a role between is one.
  */
 async function readLoginOnEveryReplica({
   client,
@@ -283,9 +290,14 @@ async function readLoginOnEveryReplica({
     schema: "information_schema",
   });
   const replica = cluster === undefined ? "1" : "_shard_num";
+  const isDirect =
+    member === undefined
+      ? "arrayExists(holder -> NOT has(roles, holder), holders)"
+      : "has(holders, {member:String})";
   const [held] = await client.rows(
-    `SELECT uniqExact(${replica}) AS n ${from(roles.source)} WHERE role_name = {role:String}` +
-      (member === undefined ? "" : " AND grantee = {member:String}"),
+    `SELECT count() AS n FROM (SELECT ${replica} AS replica, groupUniqArray(role_name) AS roles, ` +
+      `groupUniqArrayIf(grantee, role_name = {role:String}) AS holders ` +
+      `${from(roles.source)} GROUP BY replica) WHERE ${isDirect}`,
     { ...roles.params, ...scope, role, ...(member === undefined ? {} : { member }) },
   );
   const members = Number(held?.n);
@@ -531,6 +543,41 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   async getThreadCap({ wanted }: { wanted: number }): Promise<number> {
     const cap = threadCapOf(await this.client.rows(THREAD_CAP_QUERY));
     return Math.min(wanted, cap ?? wanted);
+  }
+
+  async holdsFinalPruning({ profile }: { profile: string }): Promise<boolean> {
+    const rows = await this.client.rows(
+      "SELECT setting_name FROM system.settings_profile_elements " +
+        "WHERE profile_name = {profile:String} AND setting_name = {setting:String}",
+      { profile, setting: FINAL_PRUNING_SETTING },
+    );
+    return rows.length > 0;
+  }
+
+  async opensEveryPartition({
+    cluster,
+    hosts,
+  }: {
+    cluster: string | undefined;
+    hosts: number;
+  }): Promise<boolean> {
+    if (cluster === undefined) {
+      return opensEveryPartition(await this.client.rows(FINAL_PRUNING_QUERY));
+    }
+    const rows = await this.client.rows(
+      "SELECT toString(max(value)) AS value, toString(uniqExact(hostName())) AS hosts " +
+        "FROM clusterAllReplicas({cluster:String}, system.settings) " +
+        "WHERE name = {setting:String} AND readonly = 0",
+      { cluster, setting: FINAL_PRUNING_SETTING },
+    );
+    return opensEveryPartition(rows) && Number(rows[0]?.hosts) >= hosts;
+  }
+
+  /** The servers that know the setting (26.3 on) all know `ADD SETTINGS`. */
+  addFinalPruning({ profile }: { profile: string }): Promise<void> {
+    return this.client.command(
+      `ALTER SETTINGS PROFILE ${profile} ADD SETTINGS ${FINAL_PRUNING_SETTING} = 0 CONST`,
+    );
   }
 
   async findRowPolicies({ tables }: { tables: readonly string[] }): Promise<LwqlRowPolicy[]> {

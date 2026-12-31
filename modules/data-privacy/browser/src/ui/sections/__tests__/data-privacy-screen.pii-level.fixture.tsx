@@ -44,7 +44,7 @@ type Procedures = Api["dataPrivacy"];
 export type ActivePlanReading = {
   isLoading: boolean;
   isError: boolean;
-  data?: { type: string };
+  data?: { type: string; free: boolean };
   refetch: () => Promise<unknown>;
 };
 
@@ -56,7 +56,7 @@ export const api = {
   activePlan: vi.fn((): ActivePlanReading => ({
     isLoading: false,
     isError: false,
-    data: { type: "FREE" },
+    data: { type: "FREE", free: true },
     refetch: async () => ({}),
   })),
   acceptPiiRedactionModel: vi.fn(async (_input: unknown) => undefined),
@@ -186,6 +186,7 @@ export class TestPrivacyHost extends DataPrivacyHostApi {
       mayManageLicence: boolean;
       billingCurrency?: PrivacyBillingCurrencyReading;
       strictCredits?: PrivacyStrictCredits;
+      isOnFreePlan?: boolean;
     } = {
       licence: "enterprise",
       mayManageLicence: true,
@@ -203,6 +204,10 @@ export class TestPrivacyHost extends DataPrivacyHostApi {
 
   override strictCredits(): PrivacyStrictCredits {
     return this.plan.strictCredits ?? NOT_SHOWN_CREDITS;
+  }
+
+  override isOnFreePlan(): boolean {
+    return this.plan.isOnFreePlan ?? false;
   }
 
   billingCurrency(): PrivacyBillingCurrencyReading {
@@ -267,6 +272,7 @@ export function renderScreen({
   mayManageLicence = true,
   billingCurrency = "USD",
   strictCredits = NOT_SHOWN_CREDITS,
+  isOnFreePlan = false,
   query = {},
 }: {
   screenElement: ReactElement;
@@ -280,6 +286,7 @@ export function renderScreen({
   billingCurrency?: PrivacyBillingCurrencyReading;
   /** Who pays for Strict, as billing answers it while prepaid credits are released. */
   strictCredits?: PrivacyStrictCredits;
+  isOnFreePlan?: boolean;
   query?: Record<string, string>;
 }) {
   const host = new TestPrivacyHost(query, {
@@ -287,6 +294,7 @@ export function renderScreen({
     mayManageLicence,
     billingCurrency,
     strictCredits,
+    isOnFreePlan,
   });
   let mounted = host;
   const flagsAnswering = (answers: Readonly<Record<string, boolean>>): UiFlags => ({
@@ -324,6 +332,7 @@ export function renderScreen({
       mayManageLicence,
       billingCurrency: answered,
       strictCredits,
+      isOnFreePlan,
     });
     result.rerender(tree());
   };

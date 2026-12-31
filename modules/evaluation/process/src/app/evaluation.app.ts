@@ -7,12 +7,10 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
-  AZURE_SAFETY_ENV_VARS,
   deriveEvaluatorId,
   EvaluationApi,
   evaluationBrowserConfig,
   evaluationConfig,
-  isAzureEvaluatorType,
   type CustomEvaluator,
   type EvaluationServerConfig,
   type DatasetEvaluationRow,
@@ -122,6 +120,7 @@ import { LangevalsProviderSpendHandOffService } from "../features/evaluators/ser
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
 import { LangevalsRequestCountService } from "../features/evaluators/services/langevals-request-count.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
+import { EvaluationComparisonService } from "../features/execution/services/evaluation-comparison.service.ts";
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
@@ -461,7 +460,6 @@ export class EvaluationModule implements EvaluationApiContract {
   } as const;
 
   readonly #service: EvaluationService;
-  readonly #azureSafety: AzureSafetyCredentialsService;
   /** Whether the PII evaluator runs for a project's organization (ADR-213). */
   readonly #privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   readonly #environment: Pick<EvaluatorEnvironmentService, "read">;
@@ -639,7 +637,6 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#executionIntent = executionIntent;
     this.#eventing = eventing;
     this.#erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
-    this.#azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);
     this.#privacy = dependencies.privacy;
     this.#environment = members.environment;
     this.#customEvaluators = members.customEvaluators;
@@ -789,17 +786,27 @@ export class EvaluationModule implements EvaluationApiContract {
       storedObjects: dependencies.storedObjects,
       links: channels.mediaLinks,
     });
+    const modelEnvResolver = EvaluatorModelEnvService.create({
+      modelProviders: dependencies.modelProviders,
+      azureSafety,
+      environment,
+    });
+    const llmJudge = EvaluationLlmJudgeService.create({
+      models: dependencies.modelProviders,
+      flags: dependencies.featureFlags,
+      projects: dependencies.projects,
+      evaluators: dependencies.evaluators,
+      media,
+      stableBlocks: monitorErrorRates,
+      hasLangevals: Boolean(config.langevalsEndpoint),
+    });
     const execution = EvaluationExecutionService.create({
       media,
       traces: dependencies.traces,
       runs: repositories.runs,
       authz: dependencies.authz,
       spanDigest: EvaluationSpanDigestService.create(dependencies.traces),
-      modelEnvResolver: EvaluatorModelEnvService.create({
-        modelProviders: dependencies.modelProviders,
-        azureSafety,
-        environment,
-      }),
+      modelEnvResolver,
       langevalsClient: LangevalsEvaluatorService.create({
         langevals,
         staging,
@@ -827,14 +834,11 @@ export class EvaluationModule implements EvaluationApiContract {
       projects: dependencies.projects,
       plans: dependencies.plans,
       telemetry,
-      llmJudge: EvaluationLlmJudgeService.create({
+      comparisons: EvaluationComparisonService.create({
         models: dependencies.modelProviders,
-        flags: dependencies.featureFlags,
-        projects: dependencies.projects,
         evaluators: dependencies.evaluators,
-        media,
-        stableBlocks: monitorErrorRates,
       }),
+      llmJudge,
       editorFlag,
     });
     const runner = EvaluationVerdictRunService.create({ execution });
@@ -892,6 +896,8 @@ export class EvaluationModule implements EvaluationApiContract {
       retiredJudges: EvaluationRetiredEvaluatorService.create({
         decisionModels: dependencies.modelProviders,
         projectModels: models,
+        llmJudge,
+        modelEnvResolver,
         isSaas: config.isSaas,
       }),
       queryMatch: EvaluationQueryMatchService.create({
@@ -965,6 +971,7 @@ export class EvaluationModule implements EvaluationApiContract {
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
         pages: backfillPages,
         preconditions,
+        privacy: dependencies.privacy,
       }),
       clock: EvaluationBatchClockService.create({
         backfills: repositories.backfills,
@@ -1053,6 +1060,7 @@ export class EvaluationModule implements EvaluationApiContract {
         inputResolution: EvaluationBatchItemInputsService.create({
           stored: inputs,
           monitors: dependencies.monitors,
+          windows: repositories.batchWindows,
           analytics: dependencies.analytics,
         }),
         environment,
@@ -1461,12 +1469,6 @@ export class EvaluationModule implements EvaluationApiContract {
   }
 
   async listEvaluators(input: EvaluationProjectScope): Promise<EvaluatorCatalogue> {
-    // Azure Safety evaluators resolve their credentials solely from the
-    // project's azure_safety model provider. There is no environment fallback,
-    // so an unconfigured provider reports them as missing. Resolved once and
-    // reused for all three Azure evaluator types.
-    const azure = await this.#azureSafety.resolveForTenant({ tenantId: input.projectId });
-    const azureMissing = azure.kind === "configured" ? [] : [...AZURE_SAFETY_ENV_VARS];
     const environment = this.#environment.read();
     const piiAccess = await this.#privacy.getPiiEvaluationAccess({ projectId: input.projectId });
     const catalogue: EvaluatorCatalogue = {};
@@ -1479,9 +1481,7 @@ export class EvaluationModule implements EvaluationApiContract {
 
       catalogue[key] = {
         ...evaluator,
-        missingEnvVars: isAzureEvaluatorType(key)
-          ? azureMissing
-          : [...evaluator.envVars].filter((name) => !environment[name]),
+        missingEnvVars: [...evaluator.envVars].filter((name) => !environment[name]),
         ...(unavailable ? { unavailable } : {}),
       };
     }

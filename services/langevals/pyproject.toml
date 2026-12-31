@@ -81,8 +81,9 @@ override-dependencies = [
   "langchain-openai>=1.1.14",
   "langchain-text-splitters>=1.1.2",
   # security: GHSA-f4xh-w4cj-qxq8 — LangSmith SDK TracingMiddleware arbitrary
-  # server-side file read; patched in 0.8.18.
-  "langsmith>=0.8.18",
+  # server-side file read; patched in 0.8.18. 0.16.11 dropped orjson, which has
+  # no release fixing CVE-2026-120506, CVE-2026-111182 and CVE-2026-111189.
+  "langsmith>=0.16.12",
   # strawberry-graphql: the highest fix across its advisories is 0.338.0
   # (GHSA-xh55-3p42-7v2h). graphql-core: CVE-2026-134795, fixed in 3.3.2 on the
   # 3.3 line strawberry 0.338 needs. Nothing here pulls either today; the floors
@@ -161,7 +162,7 @@ constraint-dependencies = [
   "datasets>=5.0.1", # datasets advisory covering <5.0.1; 4.x also caps fsspec below its fix
   "mako>=1.4.2", # Mako advisory covering <=1.4.1
   "multidict>=6.9.1", # multidict advisory covering 6.7.0-6.9.0
-  "langgraph-sdk>=0.4.6", # langgraph-sdk advisories covering <=0.4.3 and 0.4.0-0.4.5 (#3301)
+  "langgraph-sdk>=0.4.17", # langgraph-sdk advisories covering <=0.4.3 and 0.4.0-0.4.5 (#3301); 0.4.16 dropped orjson (CVE-2026-120506)
   "langgraph>=1.2.14", # LangGraph SDK v3 streaming identifiers advisory (#3302)
   "langgraph-checkpoint>=4.4.1", # GHSA-p437-qqcj-92cc covering 4.0.1-4.4.0
   "joserfc>=1.7.7", # joserfc advisories covering <1.7.5 (high) and <1.7.6, then JWE recipients and compact JWS size (#3364, #3365)

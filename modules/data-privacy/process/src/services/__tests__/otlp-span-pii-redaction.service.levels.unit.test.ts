@@ -89,7 +89,6 @@ describe("OtlpSpanPiiRedactionService", () => {
     batchSpy = spy;
     service = OtlpSpanPiiRedactionService.create({
       transport: transportFor(mockBatchClearPII),
-      isLangevalsConfigured: async () => true,
       isProduction: false,
       nativePolicyEnforced: false,
       dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),
@@ -503,7 +502,6 @@ describe("OtlpSpanPiiRedactionService", () => {
         const errorBatchClearPII = vi.fn().mockRejectedValue(new Error("PII service unavailable"));
         const errorService = OtlpSpanPiiRedactionService.create({
           transport: transportFor(errorBatchClearPII),
-          isLangevalsConfigured: async () => true,
           isProduction: false,
           nativePolicyEnforced: false,
           piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
@@ -532,7 +530,6 @@ describe("OtlpSpanPiiRedactionService", () => {
       maxLengthBatchSpy = spy;
       maxLengthService = OtlpSpanPiiRedactionService.create({
         transport: transportFor(mockBatchClearPII),
-        isLangevalsConfigured: async () => true,
         isProduction: false,
         nativePolicyEnforced: false,
         dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),
@@ -607,7 +604,6 @@ describe("OtlpSpanPiiRedactionService", () => {
       const { mockBatchClearPII, batchSpy } = createMockBatchClearPII();
       const defaulted = OtlpSpanPiiRedactionService.create({
         transport: transportFor(mockBatchClearPII),
-        isLangevalsConfigured: async () => true,
         isProduction: false,
         nativePolicyEnforced: false,
         dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),
@@ -637,7 +633,6 @@ describe("OtlpSpanPiiRedactionService", () => {
         batchSpy,
         service: OtlpSpanPiiRedactionService.create({
           transport: transportFor(mockBatchClearPII),
-          isLangevalsConfigured: async () => true,
           isProduction: false,
           nativePolicyEnforced: false,
           dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),

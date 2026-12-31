@@ -1,4 +1,4 @@
-import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
+import type { EventingCommands, OwnEventStore, RetentionPolicyResolver } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   isErasureRetried,
@@ -35,14 +35,31 @@ export class ScenarioTraceErasureService {
   #runEvents: OwnEventStore | undefined;
   #erasureEvents: OwnEventStore | undefined;
 
-  private constructor(private readonly rows: SimulationRunRows) {
+  private readonly rows: SimulationRunRows;
+
+  private constructor({
+    rows,
+    retention,
+  }: {
+    rows: SimulationRunRows;
+    retention: RetentionPolicyResolver;
+  }) {
+    this.rows = rows;
     this.pipeline = buildScenarioTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
+      retention,
     });
   }
 
-  static create({ rows }: { rows: SimulationRunRows }): ScenarioTraceErasureService {
-    return new ScenarioTraceErasureService(rows);
+  static create({
+    rows,
+    retention,
+  }: {
+    rows: SimulationRunRows;
+    /** Each project's retention, stamped on this erasure's own event rows. */
+    retention: RetentionPolicyResolver;
+  }): ScenarioTraceErasureService {
+    return new ScenarioTraceErasureService({ rows, retention });
   }
 
   /** The event store of simulation_processing, handed over when that pipeline installs. */

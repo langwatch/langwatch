@@ -10,7 +10,7 @@ import type {
   OnlineEvaluationTestTrace,
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import { codeEvaluatorConfigSchema } from "@langwatch/evaluator-contract";
+import { codeEvaluatorConfigSchema, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import type { BatchSchedule, JudgeWrite } from "@langwatch/monitor-contract/draft";
 import { useRef, useState } from "react";
@@ -54,6 +54,8 @@ type Draft = Readonly<{
   preconditions?: readonly CheckedCondition[] | undefined;
   /** The saved evaluator whose corrected examples the judge reads; absent, the draft's own. */
   examplesOf?: OnlineEvaluationTestInput["draft"]["examplesOf"];
+  /** The saved evaluator the judge edits or is, whose required fields it keeps. */
+  evaluatorId?: string | undefined;
 }>;
 
 export type StartInput = Draft &
@@ -77,13 +79,18 @@ function readCodeOf({ code, inputs, outputs }: JudgeWrite["config"]) {
 }
 
 /** The unsaved evaluator as a test runs it; code goes along as written, saved or not. */
-export function judgeTestDraftOf(write: JudgeWrite) {
+export function judgeTestDraftOf({
+  write,
+  evaluatorId,
+}: Readonly<{ write: JudgeWrite; evaluatorId?: string | undefined }>) {
   const read = write.type === "code" ? readCodeOf(write.config) : undefined;
+  const isSavedJudge = evaluatorId !== undefined && isLlmJudgeEvaluator(write.evaluatorType);
   return {
     evaluatorType: write.evaluatorType,
     settings: write.settings,
     engine: write.engine,
     ...(read?.success ? { code: read.data } : {}),
+    ...(isSavedJudge ? { evaluatorId } : {}),
   } satisfies EvaluatorTestInput["draft"];
 }
 
@@ -92,7 +99,7 @@ export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft
   const { statement, write, level = "trace" } = input;
   const schedule = level === "batch" ? input.schedule : undefined;
   return {
-    ...judgeTestDraftOf(write),
+    ...judgeTestDraftOf({ write, evaluatorId: input.evaluatorId }),
     level,
     query: statement.trim(),
     ...(input.workflowId === undefined ? {} : { workflowId: input.workflowId }),

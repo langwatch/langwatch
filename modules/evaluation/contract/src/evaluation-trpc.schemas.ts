@@ -92,6 +92,9 @@ const runTraceEvaluationInputSchemaDefinition = z.object({
   traceId: z.string(),
   settings: z.looseObject({}),
   mappings: evaluationRunMappingsSchema,
+  /** The saved judge the settings come from, for the fields a moved check still needs. */
+  evaluatorId: z.string().optional(),
+  evaluatorVersion: z.number().int().optional(),
 });
 export interface RunTraceEvaluationInputSchema extends Named<
   typeof runTraceEvaluationInputSchemaDefinition
@@ -183,6 +186,8 @@ const onlineEvaluationDraftSchemaDefinition = z
     mappings: evaluationRunMappingsSchema.optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
+    /** The saved evaluator a judge under test edits or is, whose required fields it keeps. */
+    evaluatorId: z.string().min(1).optional(),
     /**
      * The saved evaluator the draft edits or picked, whose corrected examples the judge under test
      * reads as its online runs do (ADR-283): at `label`, else the latest.

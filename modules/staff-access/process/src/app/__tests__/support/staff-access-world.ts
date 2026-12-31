@@ -37,6 +37,8 @@ import {
   type LangyTurnOutcomeCount,
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
+import type { LogApi } from "@langwatch/log-contract";
+import type { MetricApi } from "@langwatch/metric-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type {
@@ -88,6 +90,11 @@ import {
 import { privacyPeer, privacyPeerState } from "./staff-access-privacy-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { storedErrorPeer, storedErrorPeerState } from "./staff-access-stored-error-peers.ts";
+import {
+  projectIdPagePeer,
+  storedRetentionPeer,
+  storedRetentionPeerState,
+} from "./staff-access-stored-retention-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
 
@@ -215,6 +222,7 @@ export function staffAccessWorld({
     platform: platformPeerState(),
     experiments: experimentPeerState(),
     storedErrors: storedErrorPeerState(),
+    storedRetention: storedRetentionPeerState(),
     topics: topicPeerState(),
     /** What models.shutdown_projects read, and which projects are quiet. */
     modelRuns: modelRunState(),
@@ -425,6 +433,7 @@ export function staffAccessWorld({
       `${organizationId}_project`,
     ],
     ...platformPeers.projectNames(state.platform),
+    ...projectIdPagePeer(state.storedRetention),
     ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
 
@@ -533,7 +542,7 @@ export function staffAccessWorld({
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
-      dataRetention: platformPeers.dataRetention(),
+      dataRetention: platformPeers.dataRetention(storedRetentionPeer(state.storedRetention)),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (key, target) => flagReadOf({ state, key, target }),
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],
@@ -605,7 +614,10 @@ export function staffAccessWorld({
               ]
             : [],
         ...platformPeers.traceStarts(state.platform),
+        ...platformPeers.storedSpans(state.platform),
       }),
+      logs: createApiFixture<LogApi>(platformPeers.storedLogs(state.platform)),
+      metrics: createApiFixture<MetricApi>(platformPeers.storedMetrics(state.platform)),
       entitlements: createApiFixture<EntitlementApi>({
         getActivePlan: async ({ organizationId }) => peoplePlan({ organizationId }) as never,
         getUsageLimits: async () => ({
@@ -638,6 +650,7 @@ export function staffAccessWorld({
       digest: digestStandIn({ calls: state.digestTests, audit: state.audit }),
       dataPrivacy: createApiFixture<DataPrivacyApi>({
         ...platformPeers.piiOutcomes(state.platform),
+        ...platformPeers.contentDrops(state.platform),
         ...privacyPeer({ state: state.privacy, audit: state.audit }),
       }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),

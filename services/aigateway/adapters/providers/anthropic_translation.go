@@ -84,13 +84,17 @@ func buildMessagesResponsesRequest(
 	if len(anthReq.Messages) == 0 {
 		return nil, fmt.Errorf("anthropic messages body has no messages")
 	}
+	bedrock, mistral := provider == bfschemas.Bedrock, credentialFromContext(bfCtx).ProviderID == domain.ProviderMistral
+	if err := openContentDocuments(anthReq.Messages, bedrock || mistral); err != nil {
+		return nil, err
+	}
 	var toolDocuments heldDocuments
 	switch {
-	case provider == bfschemas.Bedrock:
+	case bedrock:
 		anthReq.Messages = openCompacted(anthReq.Messages)
 		toolDocuments = prepareAnthropicAttachments(bfCtx, anthReq.Messages)
 		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
-	case credentialFromContext(bfCtx).ProviderID == domain.ProviderMistral:
+	case mistral:
 		toolDocuments = prepareMistralDocuments(anthReq.Messages)
 	default:
 		noteToolResultDocuments(bfCtx, anthReq.Messages)
@@ -228,7 +232,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, provider, model)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, refusedBeforeDial(err.Error())
 	}
 
 	// Managed Bedrock with a private runtime endpoint must not reach the
@@ -245,7 +249,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 	}
 
 	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+		return nil, refusedBeforeDial(refusalText(err))
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
@@ -265,7 +269,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 	return &domain.Response{
 		Body:       body,
 		StatusCode: http.StatusOK,
-		Usage:      extractResponsesUsage(resp),
+		Usage:      extractResponsesUsage(resp, webSearchStepsOf(cred.ProviderID)),
 	}, nil
 }
 
@@ -323,7 +327,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, provider, model)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, refusedBeforeDial(err.Error())
 	}
 
 	// Same endpoint pinning as the non-streaming lane above.
@@ -334,14 +338,19 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+		return nil, refusedBeforeDial(refusalText(err))
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	if cred.ProviderID == domain.ProviderMistral || bfReq.Provider == bfschemas.Cerebras {
 		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
 	}
-	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
+	ch, berr := sendAzure(r, azureMessagesCall(bfCtx, bfReq, cred), func() (chan *bfschemas.BifrostStreamChunk, *bfschemas.BifrostError) {
+		return r.bf.ResponsesStreamRequest(bfCtx, bfReq)
+	})
+	if cutRead(berr) {
+		return nil, emptyMessagesStream(nil)
+	}
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
 	}
@@ -350,12 +359,13 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	return &anthropicTranslatedStreamIterator{
-		ch:         ch,
-		bfCtx:      bfCtx,
-		framer:     newAnthropicStreamFramer("", modelForClient(req, model)),
-		logger:     r.logger,
-		gemini:     isGemini(cred, model),
-		wantsUsage: provider == bfschemas.Bedrock,
+		ch:          ch,
+		bfCtx:       bfCtx,
+		framer:      newAnthropicStreamFramer("", modelForClient(req, model)),
+		logger:      r.logger,
+		gemini:      isGemini(cred, model),
+		wantsUsage:  provider == bfschemas.Bedrock,
+		searchSteps: webSearchStepsOf(cred.ProviderID),
 	}, nil
 }
 
@@ -367,7 +377,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 func resolveBedrockConverseEndpoint(cred domain.Credential, model string, policy customerEndpointPolicy) (string, error) {
 	endpoint, err := bedrockConverseEndpoint(cred, model, policy)
 	if err != nil {
-		return "", anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return "", refusedBeforeDial(err.Error())
 	}
 	return endpoint, nil
 }

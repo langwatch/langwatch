@@ -3,6 +3,7 @@
  * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
 import { KSUID_REGEX, parse } from "@langwatch/ksuid";
+import { TOPIC_CONVERSATION_STATEMENT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 import { describe, expect, it } from "vitest";
 
 import { nextDailySlot } from "../topic-clustering-process.rules.ts";
@@ -13,9 +14,29 @@ import {
   topicMoveFirstWindowStartMs,
   topicMoveDailyCapUsd,
   topicMoveObjectId,
+  topicMoveStatement,
 } from "../topic-move.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe("topicMoveStatement", () => {
+  /** @scenario "The move writes the statements every topic evaluation of LangWatch's reads" */
+  it("answers the contract's statement for each level, as earlier releases saved it", () => {
+    expect(topicMoveStatement("trace")).toBe(TOPIC_TRACE_STATEMENT);
+    expect(topicMoveStatement("conversation")).toBe(TOPIC_CONVERSATION_STATEMENT);
+    expect(TOPIC_TRACE_STATEMENT).toBe(
+      "SELECT TraceId,\n  CapturedInput AS input\nFROM traces\n" +
+        "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}\n" +
+        "  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}",
+    );
+    expect(TOPIC_CONVERSATION_STATEMENT).toBe(
+      "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\n" +
+        "FROM conversations\n" +
+        "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)}\n" +
+        "  AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}",
+    );
+  });
+});
 
 describe("topicMoveObjectId", () => {
   /** @scenario "Every pass targets the same evaluator and online evaluation, derived from the project" */

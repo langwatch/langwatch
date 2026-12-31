@@ -304,7 +304,9 @@ func TestPortlessBypassEnsureClickHouseServesDirectHTTP(t *testing.T) {
 	}
 	st := &domain.Stack{Slug: "x"}
 
-	o.ensureClickHouse(context.Background(), st)
+	if err := o.ensureClickHouse(context.Background(), st); err != nil {
+		t.Fatalf("ensureClickHouse: %v", err)
+	}
 
 	ch, ok := serviceByName(st.Services, domain.ClickHouseService)
 	if !ok {
@@ -328,7 +330,9 @@ func TestPortlessEnabledEnsureClickHouseRoutesThroughProxy(t *testing.T) {
 	}
 	st := &domain.Stack{Slug: "x"}
 
-	o.ensureClickHouse(context.Background(), st)
+	if err := o.ensureClickHouse(context.Background(), st); err != nil {
+		t.Fatalf("ensureClickHouse: %v", err)
+	}
 
 	ch, ok := serviceByName(st.Services, domain.ClickHouseService)
 	if !ok {

@@ -17,10 +17,6 @@ const CODE_BLOCK_TIMEOUT = "code_block_timeout";
 const CODE_RUNNER_BUSY = "code_runner_busy";
 /** The node error type for a failure inside the run; a raise leads its message with the class. */
 const CODE_RUNNER_ERROR = "code_runner_error";
-/** A server that runs no code; an older engine follows the colon with what it exposes. */
-const CODE_BLOCKS_DISABLED = /^code blocks are disabled:/;
-const CODE_NOT_AVAILABLE =
-  "Code evaluations are not available on this LangWatch server. Ask your administrator.";
 const PYTHON_CLASS = /^[A-Za-z_][A-Za-z0-9_.]*: /;
 /** Python's classes for code it could not compile; the code block leads its message with one. */
 const SYNTAX_ERROR = /^(SyntaxError|IndentationError|TabError):/;
@@ -69,10 +65,6 @@ export function codeVariablesMissingResultOf(missing: readonly string[]): CodeEn
   });
 }
 
-/** Whether the run was refused because this server runs no code at all. */
-export const isCodeDisabled = (error: { message: string } | undefined): boolean =>
-  error !== undefined && CODE_BLOCKS_DISABLED.test(error.message);
-
 function codeRunnerBusyResultOf(): CodeEngineError {
   return errorOf({
     type: CODE_ENGINE_ERROR_TYPES.busy,
@@ -85,9 +77,6 @@ export function codeRunFailureOf(
   error: { type: string; message: string; traceback?: string | undefined } | undefined,
 ): CodeEngineError {
   if (error?.type === CODE_RUNNER_BUSY) return codeRunnerBusyResultOf();
-  if (isCodeDisabled(error)) {
-    return errorOf({ type: CODE_EVALUATOR_ERROR_TYPE, details: CODE_NOT_AVAILABLE });
-  }
   const isTimeout = error?.type === CODE_BLOCK_TIMEOUT;
   return errorOf({
     type: isTimeout ? CODE_ENGINE_ERROR_TYPES.timeout : CODE_EVALUATOR_ERROR_TYPE,
@@ -123,9 +112,6 @@ export function codeEngineFailureOf({
   timeoutMs: number;
 }): CodeEngineError {
   if (error?.type === CODE_RUNNER_BUSY) return codeRunnerBusyResultOf();
-  if (isCodeDisabled(error)) {
-    return errorOf({ type: CODE_ENGINE_ERROR_TYPES.engineFailed, details: CODE_NOT_AVAILABLE });
-  }
   if (error?.type === CODE_BLOCK_TIMEOUT) {
     const seconds = Math.round(timeoutMs / 100) / 10;
     return errorOf({

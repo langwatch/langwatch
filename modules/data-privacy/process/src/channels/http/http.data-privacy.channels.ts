@@ -1,6 +1,9 @@
 import { LambdaClient } from "@aws-sdk/client-lambda";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { DataPrivacyServerConfig } from "@langwatch/data-privacy-contract";
+import {
+  type DataPrivacyServerConfig,
+  presidioChannelSettingsOf,
+} from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { BoundApis } from "@langwatch/process";
 import type { ScopedSecrets } from "@langwatch/secrets";
@@ -37,7 +40,7 @@ export class HttpDataPrivacyChannels {
       }),
     );
     return {
-      presidio: HttpPresidioChannel.create({ endpoint: config.langevalsEndpoint }),
+      presidio: HttpPresidioChannel.create(presidioChannelSettingsOf({ config })),
       piiRedactionModel: piiRedactionModelChannel({ config }),
       dlp,
       apiKeys: bound.apiKeys,

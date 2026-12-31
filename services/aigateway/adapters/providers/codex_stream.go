@@ -29,6 +29,9 @@ type codexStreamIterator struct {
 	done    bool
 	// finished marks that the answer's final event arrived (stream_end.go).
 	finished bool
+	// searches counts finished web_search_call items; listed is how many the
+	// completed response lists, the same items when it lists any.
+	searches, listed int
 }
 
 func (it *codexStreamIterator) Next(ctx context.Context) bool {
@@ -74,9 +77,31 @@ func (it *codexStreamIterator) Next(ctx context.Context) bool {
 func (it *codexStreamIterator) emit(frame []byte) {
 	it.current = frame
 	it.finished = it.finished || sseEnds(frame)
-	if usage, ok := parseCodexUsage(frame); ok {
+	payload, ok := codexFrameData(frame)
+	if !ok {
+		return
+	}
+	if usage, ok := codexPayloadUsage(payload); ok {
 		it.usage = usage
 	}
+	if isWebSearchDone(payload) {
+		it.searches++
+	}
+	if response := gjson.GetBytes(payload, "response"); response.Exists() {
+		it.listed = codexSearchSteps.countRaw(response.Get("output"))
+	}
+	it.usage.WebSearchRequests = max(it.searches, it.listed)
+}
+
+// codexSearchSteps is Codex's rule for its web_search_call items, OpenAI's.
+var codexSearchSteps = webSearchStepsOf(domain.ProviderOpenAICodex)
+
+// isWebSearchDone is a finished web_search_call item that counts as a search.
+// The backend's completed frame carries an empty output, so the items are
+// counted as they finish.
+func isWebSearchDone(payload []byte) bool {
+	return gjson.GetBytes(payload, "type").String() == "response.output_item.done" &&
+		codexSearchSteps.billedRaw(gjson.GetBytes(payload, "item"))
 }
 
 func (it *codexStreamIterator) close() {
@@ -126,18 +151,10 @@ func codexFrameData(frame []byte) ([]byte, bool) {
 	return nil, false
 }
 
-// parseCodexUsage reads token usage from a `response.completed` frame's data
-// payload. The codex backend reports usage the Responses-API way:
-// `response.usage.{input_tokens,output_tokens}`, with the prompt-cache hit
-// and write counts nested in `input_tokens_details`. Per the Responses
-// convention, input_tokens INCLUDES both, matching the
-// domain.Usage contract (PromptTokens is the full prompt total; the trace
-// bridge derives the fresh remainder from the cache breakdown).
-func parseCodexUsage(frame []byte) (domain.Usage, bool) {
-	payload, ok := codexFrameData(frame)
-	if !ok {
-		return domain.Usage{}, false
-	}
+// codexPayloadUsage reads token usage from a `response.completed` frame's data
+// payload, the Responses way: input_tokens includes the cache hits and writes
+// nested in input_tokens_details, as domain.Usage's PromptTokens does.
+func codexPayloadUsage(payload []byte) (domain.Usage, bool) {
 	eventType := gjson.GetBytes(payload, "type").String()
 	if eventType != "response.completed" && eventType != "response.done" {
 		return domain.Usage{}, false

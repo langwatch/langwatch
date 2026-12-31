@@ -217,6 +217,7 @@ const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   spanNames: [] as { name: string; count: number }[],
   evaluators: [] as unknown[],
+  templatesRead: "ready" as "ready" | "loading" | "failed",
   /** Called after `evaluators` changes under an open page, as a refetch does. */
   evaluatorReaders: new Set<() => void>(),
   monitors: [] as unknown[],
@@ -317,7 +318,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         update: mutation("monitors.update", (input) => ({ id: input.id })),
       },
       evaluators: {
-        listTemplates: { useQuery: () => answered(TEMPLATES) },
+        listTemplates: {
+          useQuery: () => ({
+            ...answered(store.templatesRead === "ready" ? TEMPLATES : undefined),
+            isError: store.templatesRead === "failed",
+            error: store.templatesRead === "failed" ? new Error("no templates") : null,
+          }),
+        },
         getAll: {
           useQuery: () =>
             answered(
@@ -434,6 +441,7 @@ beforeEach(() => {
   store.provider = "openai";
   store.spanNames = [];
   store.evaluators = [];
+  store.templatesRead = "ready";
   store.monitors = [];
   store.proposal = undefined;
   store.proposeError = undefined;
@@ -507,6 +515,34 @@ async function search(words: string) {
 
 describe("given a project with the online evaluation editor on", () => {
   describe("when a member opens New online evaluation", () => {
+    /** @scenario "The rail shows no count before it is read" */
+    it("holds each count's place while the templates load, and counts them once read", () => {
+      store.templatesRead = "loading";
+      const { unmount } = renderGallery();
+
+      for (const section of ["all", "support", "copilot", "security"]) {
+        const entry = screen.getByTestId(`template-section-${section}`);
+        expect(within(entry).getByTestId(`template-count-loading-${section}`)).toBeInTheDocument();
+        expect(entry).not.toHaveTextContent(/\d/);
+      }
+
+      unmount();
+      store.templatesRead = "ready";
+      renderGallery();
+      expect(screen.getByTestId("template-section-all")).toHaveTextContent(`${TEMPLATES.length}`);
+      expect(screen.getByTestId("template-section-security")).toHaveTextContent("2");
+      expect(screen.queryByTestId(/^template-count-loading-/)).toBeNull();
+    });
+
+    /** @scenario "The rail shows no count before it is read" */
+    it("shows no count of templates that cannot be read", () => {
+      store.templatesRead = "failed";
+      renderGallery();
+
+      expect(screen.getByTestId("template-section-all")).toHaveTextContent(/^All templates$/);
+      expect(screen.queryByTestId(/^template-count-loading-/)).toBeNull();
+    });
+
     /** @scenario "The gallery lists templates by use case, Security among them" */
     it("lists the use cases and Security in one list with icons, and a use case shows its templates with engine, level and result", async () => {
       renderGallery();

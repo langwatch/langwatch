@@ -166,6 +166,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation whose 8 runs this week all errored before judging
       When the viewer opens the online evaluations list
       Then its last seven days read "8 traces failed with an error"
+      And the row warns that it is not judging
+
+    @integration
+    Scenario: An evaluation that started failing this week warns beside its pass rate
+      Given an evaluation that passed 40 of 40 traces this week and then failed with an error on 8
+      When the viewer opens the online evaluations list
+      Then its row reads "8 traces failed with an error" beside the pass rate
 
     @integration
     Scenario: An evaluation whose runs were all skipped says why instead of waiting for traces
@@ -558,6 +565,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a PII check skipped with the code "pii_monthly_maximum_reached"
       When a member reads why it was skipped
       Then it reads "The monthly maximum for PII checks is reached", and never as a pass
+
+    @unit
+    Scenario: A PII check skipped with no PII model says so
+      Given a PII check skipped with the code "pii_model_not_configured"
+      When a member reads why it was skipped
+      Then it reads "The PII model is not set up on this server"
 
     @unit @regression
     Scenario: A skip code we do not know reads as it was stored

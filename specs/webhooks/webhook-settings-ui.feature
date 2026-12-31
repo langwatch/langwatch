@@ -119,6 +119,13 @@ Feature: Webhook settings and the billing events ledger
       Then a row renders its token class summary, rated cost, provider, and a trace drill-through
 
     @integration
+    Scenario: A ledger row with no known cost says so
+      Given a request that settled with no usage reported
+      And a request whose reported usage has no price
+      Then both rows show their cost as "Not known" and not as an amount
+      And the settled row's status and tokens say the usage was not reported
+
+    @integration
     Scenario: Changing a ledger filter resets pagination
       When an equality filter changes
       Then the query restarts from the first page

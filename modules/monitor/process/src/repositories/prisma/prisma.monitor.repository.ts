@@ -40,7 +40,7 @@ import type {
   MonitorModelRunRow,
   MonitorOwnModelRow,
 } from "../../rules/monitor-model-count.rules.ts";
-import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
+import { switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
@@ -120,8 +120,12 @@ function normalizeRow(row: unknown): unknown {
     return row;
   }
   const mappings = row.mappings === null ? null : monitorMappingsInputSchema.parse(row.mappings);
-  // Nothing reads this column any more; the previous release still does.
-  const { piiPriceConfirmedAt: _unread, ...stored } = row as Record<string, unknown>;
+  // Nothing reads these columns any more; the previous release still does.
+  const {
+    piiPriceConfirmedAt: _confirmed,
+    piiEnabledAt: _enabled,
+    ...stored
+  } = row as Record<string, unknown>;
   return {
     ...stored,
     mappings,
@@ -442,14 +446,13 @@ export class PrismaMonitorRepository
     return row?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
+  async setEnabled(input: MonitorToggleInput): Promise<void> {
     await whenPresent(input.id, () =>
       this.prisma.monitor.update({
         where: { id: input.id, projectId: input.projectId },
         data: {
           enabled: input.enabled,
           ...clearedWhenSwitched(input.enabled),
-          ...piiSwitchOf(input),
         },
       }),
     );
@@ -487,7 +490,6 @@ export class PrismaMonitorRepository
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
-      piiEnabledAt?: Instant;
     },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
@@ -512,7 +514,6 @@ export class PrismaMonitorRepository
         systemCreated: input.systemCreated ?? false,
         batchStartsAt: input.batchStartsAt ?? null,
         preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
-        ...piiSwitchOf(input),
         ...queryColumns(input),
       },
     });
@@ -646,7 +647,6 @@ export class PrismaMonitorRepository
       evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
-      piiEnabledAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -708,7 +708,6 @@ export class PrismaMonitorRepository
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
-      piiEnabledAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -725,7 +724,6 @@ export class PrismaMonitorRepository
       enabled: input.enabled,
       executionMode: input.executionMode,
       ...clearedWhenSwitched(input.enabled),
-      ...piiSwitchOf(input),
     };
 
     const where = { experimentId: input.experimentId, projectId: input.projectId };

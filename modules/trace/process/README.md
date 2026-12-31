@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:248`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:253`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`, `FailedTraceErasureApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -1341,6 +1341,14 @@ A staff investigation's ingestion figures (ADR-202): one row per asked project, 
 countIngestionByProject(input: { projectIds: string[]; since: number; until: number; }): Promise<TraceIngestionCount[]>;
 ```
 
+#### `countStoredSpanContent`
+
+One project's stored Claude Code spans that hold a field of a dropped category under a name of Claude Code's own, for staff (ADR-202). Reads attribute names, never a value.
+
+```typescript
+countStoredSpanContent(input: StoredSpanContentQuery): Promise<StoredSpanContentCount>;
+```
+
 #### `findTracePresence`
 
 Whether a trace id is stored in the project, with counts and arrival times only (ADR-202).
@@ -1451,7 +1459,7 @@ type Response = unknown;
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/trace-legacy.rest.ts:375` |
+| Declared at | `src/transport/trace-legacy.rest.ts:384` |
 | Base URL    | none: each route's path is its address   |
 | Addressing  | literal                                  |
 | Credential  | project                                  |
@@ -1460,7 +1468,7 @@ type Response = unknown;
 
 Returns single trace details based on the ID supplied
 
-Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:382`.
+Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:391`.
 
 Answers at `/api/trace/:id`.
 
@@ -1474,7 +1482,7 @@ interface Query {
   format?: string;
   llmMode?: string;
 }
-// Response: inline, src/transport/trace-legacy.rest.ts:387
+// Response: inline, src/transport/trace-legacy.rest.ts:396
 type Response = unknown;
 ```
 
@@ -1482,13 +1490,13 @@ type Response = unknown;
 
 Returns a public path for a trace
 
-Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:407`.
+Permission `traces:share and traces:view`. Credential `project`. Declared at `src/transport/trace-legacy.rest.ts:416`.
 
 Answers at `/api/trace/:id/share`.
 
 ```typescript
 type Params = z.infer<typeof traceLegacyIdParamsSchema>; // ../contract/src/trace-rest.schemas.ts:159
-// Response: inline, src/transport/trace-legacy.rest.ts:412
+// Response: inline, src/transport/trace-legacy.rest.ts:423
 type Response = unknown;
 ```
 
@@ -1496,13 +1504,13 @@ type Response = unknown;
 
 Deletes a public path for a trace
 
-Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:428`.
+Permission `traces:share`. Declared at `src/transport/trace-legacy.rest.ts:441`.
 
 Answers at `/api/trace/:id/unshare`.
 
 ```typescript
 type Params = z.infer<typeof traceLegacyIdParamsSchema>; // ../contract/src/trace-rest.schemas.ts:159
-// Response: inline, src/transport/trace-legacy.rest.ts:433
+// Response: inline, src/transport/trace-legacy.rest.ts:446
 type Response = unknown;
 ```
 
@@ -1510,20 +1518,20 @@ type Response = unknown;
 
 Search traces
 
-Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:452`.
+Permission `traces:view`. Declared at `src/transport/trace-legacy.rest.ts:465`.
 
 Answers at `/api/trace/search`.
 
 ```typescript
-// Body: inline, src/transport/trace-legacy.rest.ts:455
+// Body: inline, src/transport/trace-legacy.rest.ts:468
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/trace-legacy.rest.ts:459
+// Response: inline, src/transport/trace-legacy.rest.ts:472
 type Response = unknown;
 ```
 
 #### `GET /api/thread/:threadId` · `getLegacyThread`
 
-Permission `traces:view`. Hidden from the OpenAPI document. Declared at `src/transport/trace-legacy.rest.ts:481`.
+Permission `traces:view`. Hidden from the OpenAPI document. Declared at `src/transport/trace-legacy.rest.ts:494`.
 
 Answers at `/api/thread/:threadId`.
 
@@ -1532,7 +1540,7 @@ Answers at `/api/thread/:threadId`.
 interface Params {
   threadId: string;
 }
-// Response: inline, src/transport/trace-legacy.rest.ts:485
+// Response: inline, src/transport/trace-legacy.rest.ts:498
 type Response = unknown;
 ```
 
@@ -1887,7 +1895,7 @@ type Output = z.infer<typeof traceErasureFiledSchema>; // ../contract/src/trace.
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof erasureRequestListSchema>; // ../contract/src/trace.ts:270
+type Output = z.infer<typeof erasureRequestListSchema>; // ../contract/src/trace.ts:274
 
 // traceRemoval.getErasureRequest
 // Input: erasureRequestInputSchema, ../contract/src/trace.ts:222
@@ -1895,7 +1903,7 @@ interface Input {
   organizationId: string;
   requestId: string;
 }
-type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/trace.ts:300
+type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/trace.ts:304
 
 // traceRemoval.retryErasure
 type Input = z.infer<typeof erasureRequestInputSchema>; // ../contract/src/trace.ts:222
@@ -1906,12 +1914,12 @@ interface Output {
 }
 
 // traceRemoval.removalState
-// Input: traceRemovalStateInputSchema, ../contract/src/trace.ts:311
+// Input: traceRemovalStateInputSchema, ../contract/src/trace.ts:315
 interface Input {
   projectId: string;
   traceId: string;
 }
-// Output: traceRemovalStateSchema, ../contract/src/trace.ts:323
+// Output: traceRemovalStateSchema, ../contract/src/trace.ts:327
 interface Output {
   state: "visible" | "archived" | "deleted";
   removedAt: number | null;
@@ -2249,8 +2257,8 @@ type Output =
     };
 
 // traces.routeSearch
-type Input = z.infer<typeof routeSearchInputSchema>; // ../contract/src/features/query/trace-search-route.ts:75
-type Output = z.infer<typeof routeSearchResultSchema>; // ../contract/src/features/query/trace-search-route.ts:134
+type Input = z.infer<typeof routeSearchInputSchema>; // ../contract/src/features/query/trace-search-route.ts:76
+type Output = z.infer<typeof routeSearchResultSchema>; // ../contract/src/features/query/trace-search-route.ts:135
 
 // traces.header
 // Input: inline, ../contract/src/traces.trpc.ts:477

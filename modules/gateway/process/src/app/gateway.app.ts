@@ -12,6 +12,7 @@ import {
 } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
@@ -23,6 +24,7 @@ import type {
   OwnEventStore,
   Projection,
   RegisteredCommand,
+  RetentionPolicyResolver,
   StaticPipelineDefinition,
 } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -147,6 +149,7 @@ import {
   type ListedGatewayGuardrail,
   type GatewayBudgetResource,
   type GatewayBudgetDetail,
+  type GatewayBudgetUnreportedSessions,
   type GatewayBudgetScopeTarget,
   type GatewayCacheRuleResource,
   type GatewayBudgetScopeReachResult,
@@ -238,6 +241,7 @@ import { GatewayBudgetChangeDedupeService } from "../features/budget/services/ga
 import { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
 import { GatewayBudgetLedgerService } from "../features/budget/services/gateway-budget-ledger.service.ts";
 import { BudgetOverviewService } from "../features/budget/services/gateway-budget-overview.service.ts";
+import { GatewayBudgetUnreportedSessionsService } from "../features/budget/services/gateway-budget-unreported-sessions.service.ts";
 /**
  * The gateway feature's application: the one typed thing every door is given. A caller arrives
  * as {@link GatewayActor}, an argument rather than read from session/request, so one check
@@ -594,6 +598,7 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
    * copies of the same tables, so a rule written through one was invisible to the other.
    */
   budgetDecisions: GatewayService;
+  budgetUnreportedSessions: GatewayBudgetUnreportedSessionsService;
   onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService;
   /** The A2A target registry the `/a2a/{name}` proxy reads through the config bundle. */
   a2aTargets: GatewayA2aTargetService;
@@ -843,6 +848,8 @@ type GatewaySpendPipelineParts = Readonly<{
   /** Absent without the ClickHouse budget ledger, the only store a debit lands in. */
   debits: GatewaySpendDebitService | undefined;
   erasedSpend: GatewayErasedSpendService;
+  /** Each project's retention, stamped on its spend event rows. */
+  retention: RetentionPolicyResolver;
 }>;
 
 type GatewaySpendDefinition = StaticPipelineDefinition<
@@ -1001,6 +1008,10 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
   return {
     virtualKeys,
     budgetDecisions,
+    budgetUnreportedSessions: GatewayBudgetUnreportedSessionsService.create({
+      sessions: repositories.realtimeSessions,
+      scopes: budgetDecisions,
+    }),
     onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService.create({
       projects,
       budgets: budgetDecisions,
@@ -1322,6 +1333,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     dataPrivacy: DataPrivacyApi,
     /** Who pays for a LangWatch models call: prepaid credits or the monthly bill (ADR-252). */
     billing: BillingApi,
+    /** Each project's retention, which its spend event rows are stamped with. */
+    retention: DataRetentionApi,
   };
   static readonly config = gatewayConfig;
   static readonly publicConfig = gatewayBrowserConfig.project;
@@ -1608,6 +1621,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         foldCache: repositories.spendFoldCache,
         debits: spendDebits,
         erasedSpend,
+        retention: {
+          resolve: (tenantId) =>
+            setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
+        },
       },
       spend: {
         spendScope: repositories.spendScope,
@@ -1777,6 +1794,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const processing = EventingGatewaySpendAdapter.create({
       spendEvents: parts.ledger,
       cacheStore: (inner) => foldCache.cached(inner),
+      retention: parts.retention,
       erasedSpend,
       gatewayDebits: debits
         ? {
@@ -2151,7 +2169,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     confirmed: number;
     expired: number;
     settled: number;
-    estimated: number;
+    unreported: number;
   }> {
     return this.#voice.reconciliation.poll();
   }
@@ -2420,6 +2438,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const detail = await this.findBudgetDetail(input);
     if (!detail) throw new GatewayBudgetNotFoundError();
     return detail;
+  }
+
+  findBudgetUnreportedSessions(input: {
+    budget: GatewayBudgetResource;
+  }): Promise<GatewayBudgetUnreportedSessions | null> {
+    return this.#dependencies.budgetUnreportedSessions.findForBudget(input);
   }
 
   createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource> {

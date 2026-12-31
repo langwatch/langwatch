@@ -4,7 +4,11 @@
  * @see modules/evaluation/specs/evaluator-test-on-rows.feature
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
-import type { Evaluator, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  type Evaluator,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type {
@@ -225,6 +229,33 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
     });
   });
 
+  describe("given code that is the untouched program of a context check", () => {
+    const program = exactCheckProgramOf({ evaluatorType: "ragas/context_recall", settings: {} });
+    if (program.kind !== "code") throw new Error("the settings were refused");
+    const unsaved = program.config;
+
+    /** @scenario "A check answered in our process starts no code" */
+    it("answers from the lists it is given, with no run", async () => {
+      const { service, started } = buildService();
+      const data = { contexts: ["Paris"], expected_contexts: ["Paris", "Rome"] };
+      const run = { projectId: PROJECT_ID, evaluatorId: "", unsaved, data };
+
+      expect(await service.execute(run)).toMatchObject({ status: "processed", score: 0.5 });
+      expect(started).toEqual([]);
+    });
+
+    /** @scenario "Contexts that take long to compare run in the sandbox" */
+    it("hands lists that take long to compare to the sandbox as JSON text", async () => {
+      const { service, started } = buildService();
+      const contexts = Array.from({ length: 400 }, () => "a");
+      const data = { contexts, expected_contexts: contexts };
+      await service.execute({ projectId: PROJECT_ID, evaluatorId: "", unsaved, data });
+
+      const text = JSON.stringify(contexts);
+      expect(payloadOf(started[0]).inputs).toEqual([{ contexts: text, expected_contexts: text }]);
+    });
+  });
+
   describe("given a code evaluator run without the code engine's checks", () => {
     /** @scenario Outside the code engine a missing variable still reads as empty text */
     it("runs the code with expected as empty text and no time limit of its own", async () => {
@@ -343,31 +374,40 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
     it.each([
       "code blocks are disabled: this LangWatch server cannot run code, ask your administrator",
       "code blocks are disabled: process 12 holds SOME_VARIABLE",
-    ])("says code evaluations are not available for %j", async (message) => {
+    ])("says running code is switched off for %j", async (message) => {
       const { result } = await runEngine({
         answer: { status: "error", error: { type: "code_runner_error", message, traceback: "t" } },
       });
 
       expect(result).toEqual({
         status: "error",
-        error_type: "CodeEngineFailed",
+        error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
         details:
-          "Code evaluations are not available on this LangWatch server. Ask your administrator.",
+          "This check runs as code, and running code is switched off on this LangWatch server.",
         traceback: [],
       });
     });
 
     /** @scenario A failure of the engine itself is not blamed on the code */
-    it.each([
-      ["code_runner_error", "the code block returned no result"],
-      ["code_runner_unavailable", "ValueError: the code runner is not configured"],
-    ])("records CodeEngineFailed for a %s reporting %j", async (type, message) => {
+    it("records CodeEngineFailed with the sandbox's message", async () => {
+      const message = "the code block returned no result";
       const { result } = await runEngine({
-        answer: { status: "error", error: { type, message } },
+        answer: { status: "error", error: { type: "code_runner_error", message } },
       });
 
       expect(errorTypeOf(result)).toBe("CodeEngineFailed");
       expect(result.details).toBe(message);
+    });
+
+    /** @scenario "A code evaluator or a workflow this server cannot run says what is missing" */
+    it("names the missing Python where the server has no code runner", async () => {
+      const message = "ValueError: the code runner is not configured";
+      const { result } = await runEngine({
+        answer: { status: "error", error: { type: "code_runner_unavailable", message } },
+      });
+
+      expect(errorTypeOf(result)).toBe(EXACT_CHECK_ENGINE_UNAVAILABLE);
+      expect(result.details).toContain("no Python to run it");
     });
   });
 
