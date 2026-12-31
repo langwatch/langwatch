@@ -19,7 +19,7 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and deletes nothing. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
+The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and removes no record. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
 
 If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 

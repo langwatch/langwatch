@@ -42,7 +42,9 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 - **Safe on partial data.** Teardown can run after a failed setup, with partial state or none, so check each id exists before you delete it, and remove everything you can.
 - **Safe to run twice.** Treat "already gone" as success.
-- **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made. The exception is a setup that ran to its end and fails on what it returned: a hook with a change that is not a string, or a block whose answer breaks a rule, such as a state over 64 KiB. Teardown then gets the state setup returned.
+- **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made.
+
+  The exception is a setup that ran to its end and fails on what it returned: a hook with a change that is not a string, or a block whose answer breaks a rule, such as a state over 64 KiB. Teardown then gets the state setup returned.
 - **Throw when the data cannot be made.** A setup that catches the error and returns an empty state makes the agent face data that does not exist. A setup that fails marks the run **Not scored** instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.

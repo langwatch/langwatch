@@ -535,7 +535,9 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 - **Safe on partial data.** Teardown can run after a failed setup, with partial state or none, so check each id exists before you delete it, and remove everything you can.
 - **Safe to run twice.** Treat "already gone" as success.
-- **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made. The exception is a setup that ran to its end and fails on what it returned: a hook with a change that is not a string, or a block whose answer breaks a rule, such as a state over 64 KiB. Teardown then gets the state setup returned.
+- **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made.
+
+  The exception is a setup that ran to its end and fails on what it returned: a hook with a change that is not a string, or a block whose answer breaks a rule, such as a state over 64 KiB. Teardown then gets the state setup returned.
 - **Throw when the data cannot be made.** A setup that catches the error and returns an empty state makes the agent face data that does not exist. A setup that fails marks the run **Not scored** instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
@@ -36107,12 +36109,12 @@ The running example is the same: Anna, a gold customer with a delivered order of
 ## Before you start
 
 <Note>
-  **SDK versions:** hooks that return `{ changes, state }` need TypeScript `langwatch` 3.4.0 or later, or Python `langwatch` 2.4.0 or later. An earlier SDK sends the whole returned object as the state, so the run lists no changes, and the agent and teardown find no `customer` or `order` in the state: teardown deletes nothing.
+  **SDK versions:** hooks that return `{ changes, state }` need TypeScript `langwatch` 3.4.0 or later, or Python `langwatch` 2.4.0 or later. An earlier SDK sends the whole returned object as the state, so the run lists no changes, and the agent and teardown find no `customer` or `order` in the state: teardown leaves every record in place.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it.
 
-The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and deletes nothing. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
+The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and removes no record. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
 
 Install the packages on a first run:
 
@@ -36851,7 +36853,7 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and deletes nothing. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
+The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and removes no record. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
 
 If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 
