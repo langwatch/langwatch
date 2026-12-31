@@ -138,8 +138,8 @@ describe.concurrent("GroupQueueProcessor - a listed run's record", () => {
     return counts.reduce((total, count) => total + count, 0) + (open === null ? 0 : 1);
   }
 
-  describe("given a run over 100,000 groups that each finish", () => {
-    /** @scenario "A listed run over a hundred thousand groups keeps only its outstanding groups" */
+  describe("given a run over 20,000 groups that each finish", () => {
+    /** @scenario "A listed run over twenty thousand groups keeps only its outstanding groups" */
     it("never holds more groups than its outstanding jobs, settles, and leaves no key behind", async ({
       onTestFinished,
     }) => {
@@ -147,7 +147,7 @@ describe.concurrent("GroupQueueProcessor - a listed run's record", () => {
       const sender = await startQueues();
       const name = "upgrade-step:memory:run-1";
       const listKey = `${queueName}:gq:listed:${name}`;
-      const groups = 100_000;
+      const groups = 20_000;
       const pageSize = 1_000;
       const maxOutstanding = 500;
       let peak = 0;

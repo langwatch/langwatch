@@ -9,10 +9,18 @@ import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 
 const TRANSACTION_TIMEOUT_MS = 20_000;
 const POLL_INTERVAL_MS = 25;
-const POLL_ATTEMPTS = 400;
+const DEFAULT_WAIT_MS = 10_000;
 
-async function waitUntil(ready: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
+async function waitUntil({
+  ready,
+  what,
+  waitMs,
+}: {
+  ready: () => boolean | Promise<boolean>;
+  what: string;
+  waitMs: number;
+}): Promise<void> {
+  for (let attempt = 0; attempt < waitMs / POLL_INTERVAL_MS; attempt++) {
     if (await ready()) return;
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
@@ -46,17 +54,20 @@ async function updatesWaitingOnALock({
 /**
  * Runs `first`, waits until `parked` UPDATEs (one by default) from `second` wait on the row
  * lock, then commits `first`. A `second` that sends several writes at once names how many.
+ * It gives up once the UPDATEs have not all parked within `parkWaitMs`.
  */
 export async function raceOnOneRow<T>({
   prisma,
   table,
   parked = 1,
+  parkWaitMs = DEFAULT_WAIT_MS,
   first,
   second,
 }: {
   prisma: PrismaClient;
   table: string;
   parked?: number;
+  parkWaitMs?: number;
   first: (tx: Prisma.TransactionClient) => Promise<T>;
   second: (tx: Prisma.TransactionClient) => Promise<T>;
 }): Promise<{ first: T; second: T }> {
@@ -84,23 +95,28 @@ export async function raceOnOneRow<T>({
 
   let secondRuns: Promise<T> | undefined;
   try {
-    await waitUntil(() => {
-      stillRunning();
-      return firstAnswer !== undefined;
-    }, "the first write to land");
+    await waitUntil({
+      ready: () => {
+        stillRunning();
+        return firstAnswer !== undefined;
+      },
+      what: "the first write to land",
+      waitMs: DEFAULT_WAIT_MS,
+    });
 
     secondRuns = prisma.$transaction(async (tx) => second(tx), {
       timeout: TRANSACTION_TIMEOUT_MS,
     });
     secondRuns.catch(() => void 0);
 
-    await waitUntil(
-      async () => {
+    await waitUntil({
+      ready: async () => {
         stillRunning();
         return (await updatesWaitingOnALock({ prisma, table })) >= parked;
       },
-      `${parked} UPDATE${parked === 1 ? "" : "s"} of ${table} to park on the row lock`,
-    );
+      what: `${parked} UPDATE${parked === 1 ? "" : "s"} of ${table} to park on the row lock`,
+      waitMs: parkWaitMs,
+    });
   } finally {
     release();
   }

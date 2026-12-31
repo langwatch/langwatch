@@ -1,4 +1,9 @@
+import { raiseWorkerCountInCI } from "@langwatch/test-harness/integration-file-concurrency";
 import { configDefaults, defineConfig } from "vitest/config";
+
+// Its files mostly wait on queue timers, and each keeps to a queue name of its own.
+// Spec: specs/ci/package-suite-integration-lane.feature
+raiseWorkerCountInCI({ env: process.env, workers: 3 });
 
 /**
  * Integration lane: `*.integration.test.ts` under `src/`, excluded from the
@@ -14,7 +19,8 @@ export default defineConfig({
       "src/__tests__/memory-cap-script-flags.integration.test.ts",
     ],
     pool: "forks",
-    fileParallelism: false,
+    fileParallelism: true,
+    maxWorkers: 2,
     testTimeout: 60_000,
     hookTimeout: 60_000,
     teardownTimeout: 30_000,
