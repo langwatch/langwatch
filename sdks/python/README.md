@@ -263,11 +263,11 @@ a missing argument or an empty secret, still raises `TypeError` or
 
 Our Python SDK supports the following auto-instrumentors.
 
-- [OpenAI](https://docs.langwatch.ai/integration/python/guide#open-ai)
-- [Azure](https://docs.langwatch.ai/integration/python/guide#azure)
-- [LiteLLM](https://docs.langwatch.ai/integration/python/guide#lite-llm)
-- [DSPy](https://docs.langwatch.ai/integration/python/guide#ds-py)
-- [LangChain](https://docs.langwatch.ai/integration/python/guide#lang-chain)
+- [OpenAI](https://langwatch.ai/docs/integration/python/integrations/open-ai)
+- [Azure](https://langwatch.ai/docs/integration/python/integrations/open-ai-azure)
+- [LiteLLM](https://langwatch.ai/docs/integration/python/integrations/lite-llm)
+- [DSPy](https://langwatch.ai/docs/integration/python/integrations/dspy)
+- [LangChain](https://langwatch.ai/docs/integration/python/integrations/langchain)
 
 Though OpenTelemetry, we also support all the frameworks and providers that support them, such as:
 

@@ -15,6 +15,8 @@ import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness
 type Client = MoveHarness["own"];
 
 const MEMORY_MIB = 500;
+/** One insert of the large payloads takes over 30 seconds where other files share the server. */
+const REQUEST_TIMEOUT_MS = 120_000;
 /** For the rows the tests make up, which are not what is measured. One large payload a block. */
 const UNLIMITED = { max_memory_usage: "0", max_block_size: "1", max_threads: 1 };
 const LARGE = { ...UNLIMITED, min_insert_block_size_rows: "1", min_insert_block_size_bytes: "1" };
@@ -44,7 +46,10 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open({ memoryMib: MEMORY_MIB });
+    harness = await MoveHarness.open({
+      memoryMib: MEMORY_MIB,
+      requestTimeoutMs: REQUEST_TIMEOUT_MS,
+    });
   }, 180_000);
   afterEach(() => harness.close(), 60_000);
 

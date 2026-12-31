@@ -63,7 +63,7 @@ export class EvaluationMonitorLookupService {
     };
   }
 
-  /** PII only: it is paid, so the upgrade switched it off, and off it must let text through. */
+  /** PII only: it is paid, so a member may switch it off, and off it must let text through. */
   async isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean> {
     const guardrails = await this.deps.monitors.findGuardrailsByEvaluator(input);
     if (guardrails.length === 0) return false;

@@ -390,7 +390,13 @@ export class ScenarioModule implements ScenarioApi {
     });
 
     return new ScenarioModule({
-      traceErasure: ScenarioTraceErasureService.create({ rows: repositories.simulations }),
+      traceErasure: ScenarioTraceErasureService.create({
+        rows: repositories.simulations,
+        retention: {
+          resolve: (tenantId) =>
+            setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
+        },
+      }),
       storedErrors: SimulationStoredErrorRedactionService.create({
         storedErrors: repositories.storedErrors,
         traces: peers.traces,

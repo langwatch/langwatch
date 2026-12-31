@@ -2,6 +2,7 @@
  * The terms PII checks run under in this organization, and an admin's yes to their price.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
 import { nowInstant } from "@langwatch/time";
 
@@ -66,11 +67,19 @@ export function useAcceptPiiPrice({ projectId }: { projectId: string }) {
   return {
     mayAccept: host.hasPermission(ACCEPT_PRICE_PERMISSION),
     isAccepting: mutation.isPending,
-    accept: async (onAccepted: () => void) => {
+    accept: async ({
+      onAccepted,
+      onNotChargeable,
+    }: {
+      onAccepted: () => void;
+      /** No bill can charge this organization, so asking again would be refused again. */
+      onNotChargeable: () => void;
+    }) => {
       try {
         await mutation.mutateAsync({ projectId });
       } catch (error) {
         host.failed({ error, fallbackTitle: "Couldn't accept the price" });
+        if (readHandledError(error)?.code === "pii_financing_not_chargeable") onNotChargeable();
         return;
       }
       // Written first: a read that fails now must not leave the price as still to accept.

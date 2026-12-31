@@ -118,6 +118,8 @@ const modelProviderExecutionSchemaDefinition = modelProviderSchema
     disabledByDefault: z.boolean().optional(),
     isSystem: z.boolean(),
     embeddingsUnsupported: z.boolean(),
+    /** The address in the server's settings that calls go to, where the row saves none. */
+    serverAddress: z.string().optional(),
   })
   .strict();
 export interface ModelProviderExecutionSchema extends Named<

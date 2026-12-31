@@ -27,7 +27,11 @@ const REACHABLE_PROJECTS_LISTED = 50;
 
 type LookupApiKeys = Pick<
   ApiKeyApi,
-  "findResolvedToken" | "resolveOrganizationToken" | "getOrgProjects" | "markUsed"
+  | "findResolvedToken"
+  | "resolveOrganizationToken"
+  | "getOrgProjects"
+  | "markUsed"
+  | "recordLegacyKeyRefusal"
 >;
 type LookupAuthz = Pick<AuthzApi, "findClosedPersonalProjects">;
 
@@ -50,7 +54,7 @@ export class ProjectMcpProjectLookupService {
   readonly #apiKeys: LookupApiKeys;
   readonly #authorization: LookupAuthz;
   readonly #featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-  readonly #logger: Pick<Logger, "info" | "warn">;
+  readonly #logger: Pick<Logger, "info" | "warn" | "error">;
   /** One legacy key line per project per window in this process. */
   readonly #window = createWarnThrottle(LEGACY_PROJECT_KEY_LOG_WINDOW_MS);
 
@@ -63,7 +67,7 @@ export class ProjectMcpProjectLookupService {
     apiKeys: LookupApiKeys;
     authorization: LookupAuthz;
     featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-    logger: Pick<Logger, "info" | "warn">;
+    logger: Pick<Logger, "info" | "warn" | "error">;
   }) {
     this.#apiKeys = apiKeys;
     this.#authorization = authorization;
@@ -80,7 +84,7 @@ export class ProjectMcpProjectLookupService {
     apiKeys: LookupApiKeys;
     authorization: LookupAuthz;
     featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-    logger?: Pick<Logger, "info" | "warn">;
+    logger?: Pick<Logger, "info" | "warn" | "error">;
   }): ProjectMcpProjectLookupService {
     return new ProjectMcpProjectLookupService({ apiKeys, authorization, featureFlags, logger });
   }
@@ -166,6 +170,7 @@ export class ProjectMcpProjectLookupService {
   async #legacyKeyLookup(identity: ProjectIdentity): Promise<McpLiveProjectLookup> {
     if (await this.#isClosed(identity)) {
       this.#recordOutsideScope({ project: identity, enforced: true });
+      this.#rememberRefusal(identity);
       return { kind: "ingestion_only", personalProject: true };
     }
 
@@ -178,6 +183,13 @@ export class ProjectMcpProjectLookupService {
     this.#recordOutsideScope({ project: identity, enforced });
 
     return enforced ? { kind: "ingestion_only", personalProject: false } : live;
+  }
+
+  /** Not awaited, as on the REST door: the refusal is never slower, and never fails, for it. */
+  #rememberRefusal({ id }: { id: string }): void {
+    this.#apiKeys.recordLegacyKeyRefusal({ projectId: id }).catch((error: unknown) => {
+      this.#logger.error({ error, projectId: id }, "a legacy key refusal was not recorded");
+    });
   }
 
   /** The key names nobody, so a personal project is closed to it whatever the flags say. */

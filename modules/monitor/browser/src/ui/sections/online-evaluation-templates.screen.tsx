@@ -286,8 +286,8 @@ function Gallery({
   const [search, setSearch] = useState("");
 
   const entries = gallerySectionsOf({
-    templates: templates.data ?? [],
-    evaluatorCount: saved.entries?.length,
+    templates: { items: templates.data, isError: templates.isError },
+    evaluators: { items: saved.entries, isError: saved.isError },
   });
   const searchLabel = section === "evaluators" ? "Search your evaluators" : "Search all templates";
 

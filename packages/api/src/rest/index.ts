@@ -202,6 +202,7 @@ export {
   projectRequestContextOf,
   projectOf,
   type ProjectScopedContext,
+  recordAuditedPerson,
   recordBrowserCaller,
   keyPrincipalOfApiKey,
   recordKeyCredential,
@@ -338,7 +339,12 @@ export {
   undeclaredRoutes,
 } from "./security.ts";
 
-export { BrowserSessionIdentity, BrowserOriginRefusedError } from "./browser-session.ts";
+export {
+  BrowserSessionIdentity,
+  BrowserOriginRefusedError,
+  parseOrigin,
+} from "./browser-session.ts";
+export { callerAddressBucket } from "./caller-address-bucket.ts";
 
 export { bindRestCredential, type RestCredentialBinding, type RestDoor } from "./request.ts";
 export {

@@ -1,6 +1,7 @@
 import {
   LangyUiExperimentRequiredError,
   LangyUiHandlerFailedError,
+  LangyUiNoBrowserError,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -131,6 +132,7 @@ export class LangyUiActionBackendService {
     payload,
     experimentSlug,
     canReadDatasets,
+    ownTabOnly = false,
   }: {
     projectId: string;
     /** The tenant's address, which is what an away link is built from. */
@@ -141,6 +143,8 @@ export class LangyUiActionBackendService {
     payload: unknown;
     experimentSlug?: string;
     canReadDatasets: boolean;
+    /** A team turn's: with no page open it may answer a link, and touches no saved document. */
+    ownTabOnly?: boolean;
   }): Promise<unknown> {
     // The Explorer has no saved document to edit, so its away form is a link
     // rather than a write, and it needs no experiment named.
@@ -149,6 +153,7 @@ export class LangyUiActionBackendService {
     }
 
     if (isMonitorKind(kind)) return monitorEditorLink({ projectSlug });
+    if (ownTabOnly) throw new LangyUiNoBrowserError(kind);
 
     if (!experimentSlug) {
       throw new LangyUiExperimentRequiredError(kind);

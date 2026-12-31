@@ -422,6 +422,22 @@ function capturedFilesOf({
   );
 }
 
+/** The trace's own files that go with a field: those of the side its text was captured from. */
+export function traceFilesOf({
+  field,
+  value,
+  traceMedia,
+}: {
+  field: string;
+  value: unknown;
+  traceMedia: JudgeTraceMedia;
+}): readonly JudgeMediaFile[] {
+  const { capturedAs } = traceMedia;
+  const source = capturedAs && Object.hasOwn(capturedAs, field) ? capturedAs[field] : undefined;
+  const text = typeof value === "string" ? value : "";
+  return capturedFilesOf({ field, text: source ?? text, traceMedia });
+}
+
 /** The captured text with the trace's own files after it, for a field that is that text. */
 function withTraceFiles({
   files,
@@ -438,9 +454,7 @@ function withTraceFiles({
 }): unknown {
   if (!traceMedia) return scanned;
   const text = typeof value === "string" ? value : "";
-  const { capturedAs } = traceMedia;
-  const source = capturedAs && Object.hasOwn(capturedAs, field) ? capturedAs[field] : undefined;
-  const captured = capturedFilesOf({ field, text: source ?? text, traceMedia });
+  const captured = traceFilesOf({ field, value, traceMedia });
   if (captured.length === 0) return scanned;
   // A file another field also holds is sent once and labelled in both.
   const present = typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? "");

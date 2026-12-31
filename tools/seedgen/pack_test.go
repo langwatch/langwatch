@@ -154,7 +154,7 @@ func TestTierMRequestCount(t *testing.T) {
 		t.Skip("walks the medium plan")
 	}
 	if raceDetector {
-		// One goroutine walks a million records; go-ci runs this test without -race.
+		// One goroutine walks a million records; seedgen-memory.yml runs this test without -race.
 		t.Skip("a single-goroutine count has nothing for the race detector")
 	}
 	plan := mustPlan(t, "--size", "medium", "--private", "0", "--seed", "1")

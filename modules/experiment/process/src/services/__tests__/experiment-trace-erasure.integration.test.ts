@@ -260,6 +260,7 @@ describe.skipIf(!clickHouseUrl)("erasing an experiment run's results (real Click
         erasureClient: routed,
       }),
       feedback: MemoryExperimentResultFeedbackRepository.create(),
+      retention: { resolve: () => Promise.resolve(null) },
     });
     const erased: unknown[] = [];
     const sender = {

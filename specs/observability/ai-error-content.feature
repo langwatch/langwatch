@@ -212,7 +212,7 @@ Feature: A failed AI call leaves its facts in the log, never its content
   Scenario: A failed judge call is logged by its cause and its model
     Given a judge model whose provider refuses with the marker
     When the evaluation records the failure
-    Then the line holds the cause, the model and the reference the run shows
+    Then the line holds the cause, the model, the provider's HTTP status and the reference the run shows
     And the marker is nowhere in the line
 
   @unit

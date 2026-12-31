@@ -166,7 +166,10 @@ describe("BillingModule Credits box with auto top-up", () => {
         },
         stripe: {
           channels: {
-            webhooks: MemoryStripeWebhooksChannel.create({ signingSecret: undefined }),
+            webhooks: MemoryStripeWebhooksChannel.create({
+              signingSecret: undefined,
+              secretKey: "sk_test_memory",
+            }),
             customers: MemoryStripeCustomersChannel.create(),
             subscriptions: MemoryStripeSubscriptionsChannel.create(),
             invoices: MemoryStripeInvoicesChannel.create(),

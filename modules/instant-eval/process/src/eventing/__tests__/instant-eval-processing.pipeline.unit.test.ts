@@ -40,6 +40,7 @@ function pipeline(): InstantEvalProcessingPipelineDefinition {
       executor: createApiFixture<InstantEvalRunExecutor>({}, "executor"),
       commands: () => createApiFixture<InstantEvalOutcomeCommands>({}, "commands"),
     },
+    retention: { resolve: () => Promise.resolve(null) },
   });
 }
 

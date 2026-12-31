@@ -21,6 +21,7 @@ import {
   type UnpinTraceInput,
   unpinTraceInputSchema,
 } from "@langwatch/data-retention-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
 import {
   AggregateProjectIsReadOnlyError,
   isAggregateProjectKind,
@@ -31,6 +32,13 @@ import type { DataRetentionProjectScopeRepository } from "../repositories/data-r
 import type { DataRetentionRepository } from "../repositories/data-retention.repository.ts";
 import type { PinnedTraceRepository } from "../repositories/pinned-trace.repository.ts";
 import type { RetroactiveRetentionRepository } from "../repositories/retroactive-retention.repository.ts";
+import {
+  lengthensRetention,
+  longerRetentionDays,
+  sameRetention,
+  shortensRetention,
+  unknownProjectRetention,
+} from "../rules/retention-period.rules.ts";
 import type { StorageMeterService } from "./storage-meter.service.ts";
 
 type DataRetentionServiceOptions = Readonly<{
@@ -47,25 +55,15 @@ type DataRetentionServiceOptions = Readonly<{
   retroactive: RetroactiveRetentionRepository;
   cache: DataRetentionCacheRepository;
   storageMeter: StorageMeterService;
+  logger?: Pick<Logger, "warn">;
 }>;
-
-/** Whether moving a rule from `from` days (none when undefined) to `to` may keep rows longer. */
-function lengthensRetention({ from, to }: { from: number | undefined; to: number }): boolean {
-  if (from === undefined) return true;
-  if (from === 0) return false;
-  return to === 0 || to > from;
-}
-
-/** Whether a save keeps fewer days than the scope resolved to before; an unchanged one does not. */
-function shortensRetention({ from, to }: { from: number | undefined; to: number }): boolean {
-  if (from === undefined || from === to) return false;
-  return !lengthensRetention({ from, to });
-}
 
 /** Projects whose placements one retention lookup reads at once. */
 const RETENTION_LOOKUP_CHUNK = 1_000;
 
 export class DataRetentionService {
+  readonly #logger: Pick<Logger, "warn">;
+
   static create(options: DataRetentionServiceOptions): DataRetentionService {
     return new DataRetentionService({
       ...options,
@@ -73,7 +71,9 @@ export class DataRetentionService {
     });
   }
 
-  private constructor(private readonly options: DataRetentionServiceOptions) {}
+  private constructor(private readonly options: DataRetentionServiceOptions) {
+    this.#logger = options.logger ?? createLogger("langwatch:data-retention");
+  }
 
   /** The days a row with no override in its cascade is kept for. */
   getPlatformDefaultRetentionDays(): number {
@@ -86,10 +86,13 @@ export class DataRetentionService {
       return cached.value;
     }
 
-    // A project with no row (deleted, or not yet visible) gets the default, never cached,
-    // so a job for it neither retries forever nor keeps the default once the row exists.
+    // A project with no row (deleted, or not yet visible) is never cached, so a job for it
+    // neither retries forever nor keeps this answer once the row exists.
     const context = await this.findProjectContext(input.projectId);
-    if (!context) return this.defaultRetention();
+    if (!context) {
+      this.#logger.warn({ projectId: input.projectId }, "no project row, its rows are kept long");
+      return unknownProjectRetention(this.options.defaultRetentionDays);
+    }
     const chain = resolveScopeChain(context);
     const resolved = resolveRetention({
       rows: await this.options.policies.findForProjectChain({
@@ -109,7 +112,6 @@ export class DataRetentionService {
     category: RetentionCategory;
   }): Promise<number> {
     const retention = await this.getResolvedForProject({ projectId: input.projectId });
-
     return retention[input.category];
   }
 
@@ -145,7 +147,7 @@ export class DataRetentionService {
   }): Promise<ResolvedRetention> {
     const chain = await this.findScopeChain(input);
     if (!chain) {
-      return this.defaultRetention();
+      return sameRetention(this.options.defaultRetentionDays);
     }
 
     const rows = await this.options.policies.findAllInOrganization({
@@ -309,21 +311,22 @@ export class DataRetentionService {
 
   /**
    * Rewrites one project's stored rows in `category` to exactly the retention its cascade resolves
-   * to now, shortening included; answers the tables rewritten and the days applied.
+   * to now, shortening included, but never shorter than `askedRetentionDays`, the period the apply
+   * was asked with; answers the tables rewritten and the days applied.
    */
   async applyStoredRetention({
     projectId,
     category,
+    askedRetentionDays,
   }: {
     projectId: string;
     category: RetentionCategory;
+    askedRetentionDays?: number;
   }): Promise<{ tables: string[]; retentionDays: number }> {
-    const retentionDays = await this.getRetentionDays({ projectId, category });
-    const { tables } = await this.options.retroactive.triggerUpdate({
-      projectId,
-      category,
-      newRetentionDays: retentionDays,
-    });
+    const inForce = await this.getRetentionDays({ projectId, category });
+    const retentionDays = longerRetentionDays(inForce, askedRetentionDays);
+    const rewrite = { projectId, category, newRetentionDays: retentionDays };
+    const { tables } = await this.options.retroactive.triggerUpdate(rewrite);
     return { tables, retentionDays };
   }
 
@@ -421,14 +424,6 @@ export class DataRetentionService {
       }
     }
     return resolved;
-  }
-
-  private defaultRetention(): ResolvedRetention {
-    return {
-      traces: this.options.defaultRetentionDays,
-      scenarios: this.options.defaultRetentionDays,
-      experiments: this.options.defaultRetentionDays,
-    };
   }
 
   private async invalidateForScope(input: {

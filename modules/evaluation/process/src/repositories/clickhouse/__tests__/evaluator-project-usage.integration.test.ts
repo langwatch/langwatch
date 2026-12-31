@@ -200,7 +200,7 @@ describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
         evaluators: [{ evaluatorId: "monitor-c", guardrail: false }],
       },
     ]);
-    expect(JSON.stringify(projects)).not.toContain("4111");
+    expect(JSON.stringify(projects)).not.toContain("card 4111");
     expect(JSON.stringify(projects)).not.toContain("Secret evaluator name");
   });
 

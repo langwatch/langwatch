@@ -5,8 +5,6 @@ import type {
 } from "@langwatch/data-retention-contract";
 import { z } from "zod";
 
-import type { RetentionDriftWindow, StoredRetentionStamp } from "../rules/retention-drift.rules.ts";
-
 /** One `system.mutations` row for the event log's keep-forever rewrite on one target. */
 export const keepForeverRewriteSchema = z.object({
   mutationId: z.string(),
@@ -52,21 +50,14 @@ export interface RetroactiveRetentionRepository {
   }): Promise<number>;
   findMutationProgress(input: { projectId: string }): Promise<RetroactiveMutationProgress[]>;
   killMutation(input: { projectId: string; mutationId: string }): Promise<void>;
+  /** The target a project's statements land on now; throws where the project has no known one. */
+  getProjectTarget(input: { projectId: string }): Promise<ClickHouseTarget>;
   /** The shared target, then each private dataplane this process routes to. */
   keepForeverTargets(): readonly ClickHouseTarget[];
   /** The event log's keep-forever rewrites on one target, newest first. */
   findKeepForeverRewrites(input: ClickHouseTarget): Promise<KeepForeverRewrite[]>;
   /** Re-stamps every never-expiring event-log row on one target to be kept forever. */
   startKeepForeverRewrite(input: ClickHouseTarget): Promise<void>;
-  /**
-   * The category's stamps in the given windows, with their row counts: a sample read over the
-   * tenant's primary key and the partitions the windows touch, never the whole table.
-   */
-  sampleStoredRetention(input: {
-    projectId: string;
-    category: RetentionCategory;
-    windows: readonly RetentionDriftWindow[];
-  }): Promise<StoredRetentionStamp[]>;
   /** The id indexes among `indexes` that retention governs and the target already holds. */
   findHeldIdIndexes(input: ClickHouseTarget & { indexes: readonly string[] }): Promise<string[]>;
   /** The tenants with rows in any of the named id indexes on one target. */

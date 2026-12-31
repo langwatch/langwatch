@@ -110,6 +110,7 @@ const TRACE: Trace = {
 /** The real execution service, whose engines fail the way each monitor's does in production. */
 function executionService(): EvaluationExecutionService {
   return EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },

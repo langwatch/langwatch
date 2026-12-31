@@ -9,6 +9,7 @@ import {
   EvaluatorVersionSelectorConflictError,
   evaluatorSchema,
   parseEvaluatorAddress,
+  retiredEvaluatorTypes,
   type Evaluator,
   type EvaluatorCaller,
   type EvaluatorLabel,
@@ -24,6 +25,7 @@ import type {
   EvaluatorVersionRecord,
 } from "../repositories/evaluator.repository.ts";
 import { evaluatorAtVersion } from "../rules/evaluator-at-version.rules.ts";
+import { retiredTypesMovedFrom } from "../rules/evaluator-moved-from.rules.ts";
 
 /** An evaluator as a version holds it; `pinned` is the version selected, null for the head. */
 type ResolvedEvaluatorVersion = { evaluator: Evaluator; pinned: number | null };
@@ -84,6 +86,51 @@ export class EvaluatorVersionService {
         ...new Set([...EVALUATOR_SEEDED_LABELS, ...labels.map((row) => row.label)]),
       ],
     };
+  }
+
+  /** Those of the evaluators worth asking what they were moved from: one read for a whole list. */
+  async findIdsMaybeMoved({
+    projectId,
+    evaluators,
+  }: {
+    projectId: string;
+    evaluators: readonly Evaluator[];
+  }): Promise<string[]> {
+    if (evaluators.length === 0) return [];
+    const copies = evaluators.filter(({ copiedFromEvaluatorId }) => copiedFromEvaluatorId);
+    const held = await this.#deps.repository.findIdsHoldingTypes({
+      projectId,
+      ids: evaluators.map(({ id }) => id),
+      evaluatorTypes: retiredEvaluatorTypes(),
+    });
+    return [...copies.map(({ id }) => id), ...held];
+  }
+
+  /** The retired type the evaluator was moved from; a copy without one asks its source. */
+  async findRetiredTypes({
+    projectId,
+    evaluatorId,
+    version = null,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    version?: number | null | undefined;
+  }): Promise<string[]> {
+    const { repository } = this.#deps;
+    const seen = new Set<string>();
+    let evaluator = await repository.findById({ id: evaluatorId, projectId });
+    let upTo = version;
+    while (evaluator && !seen.has(evaluator.id)) {
+      seen.add(evaluator.id);
+      const scope = { projectId: evaluator.projectId, evaluatorId: evaluator.id };
+      const versions = await repository.findVersions(scope);
+      const types = retiredTypesMovedFrom({ versions, upTo });
+      if (types.length > 0) return types;
+      const sourceId: string | null | undefined = evaluator.copiedFromEvaluatorId;
+      evaluator = sourceId ? await repository.findByIdAcrossProjects(sourceId) : undefined;
+      upTo = null;
+    }
+    return [];
   }
 
   /**

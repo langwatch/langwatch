@@ -1070,6 +1070,16 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     });
   });
 
+  describe("given a draft of a saved judge", () => {
+    /** @scenario "Every run of a saved moved check keeps its required fields" */
+    it("names the judge it edits to each run", async () => {
+      const { service, runs } = harness();
+      await service.test({ input: inputOf({ evaluatorId: "evaluator-1" }), by: USER });
+
+      expect(new Set(runs.map((run) => run.evaluatorId))).toEqual(new Set(["evaluator-1"]));
+    });
+  });
+
   describe("given a code evaluator whose code the member changed and did not save", () => {
     /** @scenario "A test reads the edited code on traces too" */
     it("runs the changed code on each trace the query matches", async () => {

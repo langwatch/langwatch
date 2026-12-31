@@ -7,7 +7,7 @@ import {
   type ModelImportOutcome,
 } from "@langwatch/model-provider-contract";
 import { useCallback, useState } from "react";
-import { type ZodError, z } from "zod";
+import { ZodError, z } from "zod";
 import { fromZodError } from "zod-validation-error";
 
 import {
@@ -20,6 +20,7 @@ import {
   headersForWire,
   keysForValidation,
   keysForWire,
+  refusalsOfTypedValues,
 } from "../model/provider-secret-write.ts";
 import { api } from "./model-provider-api.ts";
 import {
@@ -250,7 +251,8 @@ function findCustomKeysRefusal({
   const parsed = keysSchema.safeParse(keysToValidate);
   if (parsed.success) return null;
 
-  return fromZodError(parsed.error as ZodError).message;
+  const issues = refusalsOfTypedValues({ issues: parsed.error.issues, values: keysToValidate });
+  return issues.length === 0 ? null : fromZodError(new ZodError(issues)).message;
 }
 
 /**

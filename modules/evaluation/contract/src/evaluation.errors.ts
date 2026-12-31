@@ -211,6 +211,8 @@ const BACKFILL_REFUSALS: Readonly<Record<OnlineEvaluationBackfillRefusal, string
   outdated_query: "The evaluation's query was saved by an earlier version. Save it again first.",
   batch_level: "A scheduled evaluation cannot be backfilled.",
   runs_after_another: "An evaluation that runs after another one cannot be backfilled.",
+  pii_price_not_accepted:
+    "PII detection can be backfilled once an organization admin accepted the price of PII checks.",
 };
 
 /** A start of a backfill whose evaluation is no longer the one its preview counted. */
@@ -469,6 +471,8 @@ export class EvaluatorInputTooLargeError extends HandledError {
 
 export class EvaluatorExecutionError extends HandledError {
   declare readonly code: "evaluator_execution_error";
+  /** What the run paid before it failed, for the caller's cost record. */
+  spentUsd?: number | undefined;
 
   /** `httpStatus` 503 with `retryable` marks an evaluator service that is not up yet. */
   constructor(message: string, options: HandledErrorOptions & { httpStatus?: number } = {}) {
@@ -482,6 +486,14 @@ export class EvaluatorExecutionError extends HandledError {
     });
     this.name = "EvaluatorExecutionError";
   }
+}
+
+/** What a failed run paid before it failed, such as the answered pass of a comparison. */
+export function paidBeforeFailureOf(error: unknown): {
+  cost?: { currency: string; amount: number };
+} {
+  if (!(error instanceof EvaluatorExecutionError) || !error.spentUsd) return {};
+  return { cost: { currency: "USD", amount: error.spentUsd } };
 }
 
 /**

@@ -126,14 +126,6 @@ export class PiiCheckTermsService {
     }
   }
 
-  /** Read without the cache: a wrong yes or no would leave the caller's change in place. */
-  async isLeftOn({ projectId }: { projectId: string }): Promise<boolean> {
-    if (this.deps.selfHosted) return false;
-    const { organizationId } = await this.deps.scopes.getScopeFacts({ projectId });
-    const { terms } = await this.#termsOf({ organizationId });
-    return terms.kind !== "not_accepted";
-  }
-
   /** An admin's acceptance for checks alone: saved once this returns, and not when it throws. */
   async accept({ projectId, userId }: { projectId: string; userId: string | null }): Promise<void> {
     if (this.deps.selfHosted) return;

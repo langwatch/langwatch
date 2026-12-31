@@ -269,7 +269,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 	return &domain.Response{
 		Body:       body,
 		StatusCode: http.StatusOK,
-		Usage:      extractResponsesUsage(resp),
+		Usage:      extractResponsesUsage(resp, webSearchStepsOf(cred.ProviderID)),
 	}, nil
 }
 
@@ -345,7 +345,12 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	if cred.ProviderID == domain.ProviderMistral || bfReq.Provider == bfschemas.Cerebras {
 		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
 	}
-	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
+	ch, berr := sendAzure(r, azureMessagesCall(bfCtx, bfReq, cred), func() (chan *bfschemas.BifrostStreamChunk, *bfschemas.BifrostError) {
+		return r.bf.ResponsesStreamRequest(bfCtx, bfReq)
+	})
+	if cutRead(berr) {
+		return nil, emptyMessagesStream(nil)
+	}
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
 	}
@@ -354,12 +359,13 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	return &anthropicTranslatedStreamIterator{
-		ch:         ch,
-		bfCtx:      bfCtx,
-		framer:     newAnthropicStreamFramer("", modelForClient(req, model)),
-		logger:     r.logger,
-		gemini:     isGemini(cred, model),
-		wantsUsage: provider == bfschemas.Bedrock,
+		ch:          ch,
+		bfCtx:       bfCtx,
+		framer:      newAnthropicStreamFramer("", modelForClient(req, model)),
+		logger:      r.logger,
+		gemini:      isGemini(cred, model),
+		wantsUsage:  provider == bfschemas.Bedrock,
+		searchSteps: webSearchStepsOf(cred.ProviderID),
 	}, nil
 }
 

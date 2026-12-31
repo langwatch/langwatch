@@ -81,6 +81,11 @@ func Load(root, docsDir, chartPath string) (docsscan.Inputs, error) {
 	in.VersionRefs = content.refs
 	in.DocumentedCommands = content.commands
 	in.DocumentedTools = content.tools
+	in.PageAnchors = content.anchors
+	in.SiteAssets, err = findAssets(docsRoot)
+	if err != nil {
+		return in, fmt.Errorf("walk %s: %w", docsDir, err)
+	}
 
 	chart, err := os.ReadFile(filepath.Join(root, chartPath))
 	if err != nil {
@@ -148,6 +153,8 @@ type content struct {
 	refs     []docsscan.VersionRef
 	commands []docsscan.Mention
 	tools    []docsscan.Mention
+	// anchors is each page's heading anchors, by slug.
+	anchors map[string][]string
 }
 
 // walkContent reads every servable page.
@@ -163,7 +170,14 @@ func walkContent(docsRoot, docsDir string) (content, error) {
 		return out, fmt.Errorf("walk %s: %w", docsDir, err)
 	}
 
+	docs, err := os.OpenRoot(docsRoot)
+	if err != nil {
+		return out, fmt.Errorf("open %s: %w", docsDir, err)
+	}
+	defer func() { _ = docs.Close() }()
+
 	out.slugs = make([]string, 0, len(found))
+	out.anchors = make(map[string][]string, len(found))
 	for _, page := range found {
 		out.slugs = append(out.slugs, page.slug)
 		contents, err := os.ReadFile(page.path)
@@ -175,6 +189,7 @@ func walkContent(docsRoot, docsDir string) (content, error) {
 		commands, tools := docsscan.FindMentions(file, string(contents))
 		out.commands = append(out.commands, commands...)
 		out.tools = append(out.tools, tools...)
+		out.anchors[page.slug] = docsscan.HeadingAnchors(withSnippets(docs, string(contents)))
 	}
 	return out, nil
 }
@@ -223,4 +238,50 @@ func isContentFile(entry fs.DirEntry) bool {
 	}
 	// A README is repository documentation, not a published page.
 	return !strings.EqualFold(entry.Name(), "README"+extension)
+}
+
+// snippetImport is a page importing a snippet it renders as a component.
+var snippetImport = regexp.MustCompile(`(?m)^import\s+(\w+)\s+from\s+["'](/snippets/[^"']+\.mdx?)["'];?`)
+
+// withSnippets puts each imported snippet where the page renders it, so the
+// snippet's headings count as the page's, as they do on the site. The read
+// goes through an os.Root, so a path in a page cannot leave docs/.
+func withSnippets(docs *os.Root, page string) string {
+	for _, match := range snippetImport.FindAllStringSubmatch(page, -1) {
+		raw, err := docs.ReadFile(strings.TrimPrefix(match[2], "/"))
+		if err != nil {
+			continue
+		}
+		use := regexp.MustCompile(`<` + match[1] + `\s*/>`)
+		page = use.ReplaceAllLiteralString(page, string(raw))
+	}
+	return page
+}
+
+// findAssets lists the files the docs build publishes as they are: every
+// file under docs/ that is not a page, outside tooling and dot folders.
+func findAssets(docsRoot string) ([]string, error) {
+	var assets []string
+	err := filepath.WalkDir(docsRoot, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return assetDir(path == docsRoot, entry.Name())
+		}
+		if slices.Contains(pageExtensions, filepath.Ext(entry.Name())) {
+			return nil
+		}
+		rel, err := filepath.Rel(docsRoot, path)
+		assets = append(assets, filepath.ToSlash(rel))
+		return err
+	})
+	return assets, err
+}
+
+func assetDir(isRoot bool, name string) error {
+	if !isRoot && (name == "node_modules" || name == "scripts" || strings.HasPrefix(name, ".")) {
+		return fs.SkipDir
+	}
+	return nil
 }

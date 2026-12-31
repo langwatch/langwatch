@@ -16,6 +16,7 @@ import { EventingAuthzReadRepository } from "../eventing.authz-read.repository.t
 const ns = `authz-rolekey-${randomUUID().slice(0, 8)}`;
 const organizationId = `${ns}-org`;
 const apiKeyId = `${ns}-key`;
+const memberId = `${ns}-member`;
 const roleId = `${ns}-role`;
 
 /**
@@ -103,6 +104,21 @@ describe.skipIf(!DB_URL)("given an organization holding many live grants", () =>
       `custom:${roleId}`,
     );
 
+    // A current member with a grant of their own: a check reads it only for a member.
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "OrganizationUser" ("userId", "organizationId", role, "createdAt", "updatedAt")
+       VALUES ($1, $2, 'MEMBER', now(), now())`,
+      memberId,
+      organizationId,
+    );
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "Grant" (id, "organizationId", "principalType", "principalId", "roleKey", source, "scopeType", "scopeId", "occurredAt", "createdAt", "updatedAt")
+       VALUES ($1, $2, 'USER', $3, 'member', 'grants-service', 'ORGANIZATION', $2, now(), now(), now())`,
+      `${ns}-member-own`,
+      organizationId,
+      memberId,
+    );
+
     // Everything else the organization holds. Distinct role keys on purpose:
     // the column is selective, which is exactly why not indexing it costs.
     await prisma.$executeRawUnsafe(
@@ -124,10 +140,43 @@ describe.skipIf(!DB_URL)("given an organization holding many live grants", () =>
       organizationId,
     );
     await prisma.$executeRawUnsafe(
+      `DELETE FROM "OrganizationUser" WHERE "organizationId" = $1`,
+      organizationId,
+    );
+    await prisma.$executeRawUnsafe(
       `DELETE FROM "Role" WHERE "organizationId" = $1`,
       organizationId,
     );
     await prisma.$disconnect();
+  });
+
+  /** Runs the logged query again under EXPLAIN and counts the grants it touched. */
+  async function rowsExaminedBy(query: LoggedQuery | undefined): Promise<number> {
+    if (!query) throw new Error("the grant read should have run");
+    const explained = await prisma.$queryRawUnsafe<{ "QUERY PLAN": { Plan: PlanNode }[] }[]>(
+      `EXPLAIN (ANALYZE, FORMAT JSON) ${query.sql}`,
+      ...query.params,
+    );
+    return grantRowsExamined(explained[0]!["QUERY PLAN"][0]!.Plan);
+  }
+
+  describe("when a permission check collects one caller's bindings", () => {
+    /** @scenario "A permission check reads only the caller's own grants" */
+    it.each([
+      { caller: "API key", principalId: apiKeyId },
+      { caller: "user", principalId: memberId },
+    ])("finds the $caller's grant without reading every grant", async ({ caller, principalId }) => {
+      const repository = EventingAuthzReadRepository.create(prisma);
+
+      grantQueries.length = 0;
+      const bindings =
+        caller === "user"
+          ? await repository.findUserBindings({ userId: principalId, organizationId })
+          : await repository.findApiKeyBindings({ apiKeyId: principalId, organizationId });
+
+      expect(bindings).toHaveLength(1);
+      expect(await rowsExaminedBy(grantQueries[0])).toBeLessThan(ROWS_A_CHECK_MAY_EXAMINE);
+    });
   });
 
   describe("when an API key asks which of its custom roles it holds alone", () => {
@@ -148,14 +197,7 @@ describe.skipIf(!DB_URL)("given an organization holding many live grants", () =>
       expect(permissions.map((row) => row.id)).toEqual([roleId]);
 
       const holderQuery = grantQueries.find((query) => query.sql.includes(`"roleKey"`));
-      expect(holderQuery, "the holder lookup should have run").toBeDefined();
-
-      const explained = await prisma.$queryRawUnsafe<
-        { "QUERY PLAN": PlanNode[] | { Plan: PlanNode }[] }[]
-      >(`EXPLAIN (ANALYZE, FORMAT JSON) ${holderQuery!.sql}`, ...holderQuery!.params);
-
-      const root = explained[0]!["QUERY PLAN"][0] as { Plan: PlanNode };
-      expect(grantRowsExamined(root.Plan)).toBeLessThan(ROWS_A_CHECK_MAY_EXAMINE);
+      expect(await rowsExaminedBy(holderQuery)).toBeLessThan(ROWS_A_CHECK_MAY_EXAMINE);
     });
   });
 });

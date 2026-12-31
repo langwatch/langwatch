@@ -144,6 +144,11 @@ import {
 } from "../rules/analytics-filter-catalogue.rules.ts";
 import { readLegacyTimeseriesBody } from "../rules/analytics-legacy-body.rules.ts";
 import { savedWorkbenchChartPlatformUrl as savedWorkbenchChartPlatformUrl_ } from "../rules/analytics-platform-url.rules.ts";
+import {
+  isPickerHidden,
+  readsAttributes,
+  visibleOptions,
+} from "../rules/filter-option-attributes.rules.ts";
 import type { LwqlAccessModelOwner } from "../rules/langwatch-ql-config-store.rules.ts";
 import { langWatchQLJudgementCalls } from "../rules/langwatch-ql-judgement-questions.rules.ts";
 import {
@@ -1118,6 +1123,10 @@ export class AnalyticsModule
     if (filterFieldRequiresSubkey(request.field) && !request.subkey) {
       throw new ValidationError(`Field ${request.field} requires a subkey to be defined`);
     }
+    const hiddenAttributes = readsAttributes(request)
+      ? await this.#hiddenAttributesFor({ projectId: request.projectId, authorization })
+      : [];
+    if (isPickerHidden({ request, hiddenAttributes })) return [];
     const scopeFilters = Object.fromEntries(
       Object.entries(request.filters ?? {}).filter(([name]) => name !== request.field),
     );
@@ -1132,7 +1141,7 @@ export class AnalyticsModule
       ...floorField,
     });
 
-    return this.#dependencies.filterOptions.getFilterOptions({
+    const options = await this.#dependencies.filterOptions.getFilterOptions({
       projectId: request.projectId,
       field: request.field,
       ...(request.query === undefined ? {} : { query: request.query }),
@@ -1144,6 +1153,23 @@ export class AnalyticsModule
       authorization,
       ...floorField,
     });
+    return visibleOptions({ request, options, hiddenAttributes });
+  }
+
+  /** The attributes the data-privacy rules restrict from this reader. */
+  async #hiddenAttributesFor({
+    projectId,
+    authorization,
+  }: {
+    projectId: string;
+    authorization: Authorization;
+  }): Promise<readonly string[]> {
+    const { principal } = authorization;
+    const { hiddenAttributes = [] } =
+      principal.type === "user"
+        ? await this.resolveProtections({ userId: principal.id, projectId, authorization })
+        : await this.resolveProjectProtections({ projectId });
+    return hiddenAttributes;
   }
 
   /**
@@ -1525,7 +1551,7 @@ export class AnalyticsModule
 
   /**
    * Judged with the project's own protections, less the cost its saver may not see. The tools gate
-   * is included, unless it is judged as a background run.
+   * is included, unless it is judged as a background run. LangWatch's own statement meets no rule.
    */
   async describeLangWatchQLStatement(
     input: Readonly<{
@@ -1533,14 +1559,17 @@ export class AnalyticsModule
       sql: string;
       saver?: LangWatchQLStatementSaver;
       isBackgroundRun?: boolean;
+      isSystemStatement?: boolean;
     }>,
   ): Promise<LangWatchQLStatementDescription> {
-    const { projectId, sql, saver, isBackgroundRun = false } = input;
-    const protections = await this.#protections.resolveSavedStatementProtections({
-      projectId,
-      saver,
-      isBackgroundRun,
-    });
+    const { projectId, sql, saver, isBackgroundRun = false, isSystemStatement = false } = input;
+    const protections = isSystemStatement
+      ? await this.#protections.resolveSystemStatementProtections({ projectId })
+      : await this.#protections.resolveSavedStatementProtections({
+          projectId,
+          saver,
+          isBackgroundRun,
+        });
     const isInstantEvalsEnabled =
       statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
     return this.#statementDescription.describe({
@@ -1745,6 +1774,13 @@ export class AnalyticsModule
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections> {
     return this.#protections.resolveSavedBackgroundQueryProtections({ projectId: input.projectId });
+  }
+
+  /** What a statement whose text is LangWatch's own reads as, for a worker only. */
+  resolveSystemStatementProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections> {
+    return this.#protections.resolveSystemStatementProtections({ projectId: input.projectId });
   }
 
   /**
