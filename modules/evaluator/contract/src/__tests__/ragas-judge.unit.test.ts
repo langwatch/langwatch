@@ -248,7 +248,8 @@ describe("ragasJudgesOf", () => {
     { evaluatorType: RAGAS_FAITHFULNESS, asks: true },
     { evaluatorType: "langevals/off_topic", asks: true },
     { evaluatorType: "langevals/exact_match", asks: false },
-    { evaluatorType: "ragas/bleu_score", asks: false },
+    { evaluatorType: "ragas/bleu_score", asks: true },
+    { evaluatorType: "langevals/basic", asks: false },
   ])("$evaluatorType asks a judge model: $asks", ({ evaluatorType, asks }) => {
     expect(asksJudgeModel(evaluatorType)).toBe(asks);
   });

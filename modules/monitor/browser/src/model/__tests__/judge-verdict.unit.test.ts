@@ -15,7 +15,7 @@ describe("Feature: How to judge, Test it and Save in the online evaluation edito
   it.each([
     { evaluatorType: "ragas/faithfulness", asksJudge: true },
     { evaluatorType: "langevals/off_topic", asksJudge: true },
-    { evaluatorType: "ragas/bleu_score", asksJudge: false },
+    { evaluatorType: "langevals/exact_match", asksJudge: false },
   ])("reads asksJudge $asksJudge for a picked $evaluatorType", ({ evaluatorType, asksJudge }) => {
     expect(verdictReadingOf(pickedOf(evaluatorType))).toMatchObject({ asksJudge });
   });
