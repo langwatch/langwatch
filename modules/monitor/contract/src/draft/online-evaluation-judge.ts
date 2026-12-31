@@ -66,7 +66,7 @@ import {
   type SavedEvaluator,
 } from "./online-evaluation-saved-evaluator.ts";
 
-/** The engines the picker offers; Specialised model runs an evaluator the project already has. */
+/** The engines the picker offers; "specialised" runs an evaluator the project already has. */
 export const WRITABLE_ENGINES = [
   "llm_judge",
   "decision",
@@ -111,7 +111,7 @@ function savedSentenceOf(judge: JudgeDraft): SentenceReading {
 /**
  * Every tile the picker shows, in the order the mocks draw them. Exact checks holds the checks in
  * {@link EXACT_CHECK_CHOICES}. Topic clustering groups a whole window (ADR-262), so it is offered
- * only at batch level. Specialised model picks one of the project's evaluators.
+ * only at batch level. Workflow picks one of the project's workflow evaluators.
  */
 export const ENGINE_CHOICES = [
   { kind: "llm_judge", label: "LLM judge", needs: null },
@@ -120,7 +120,7 @@ export const ENGINE_CHOICES = [
   { kind: "exact_checks", label: "Exact checks", needs: null },
   { kind: "pii", label: "PII detection", needs: null },
   { kind: "topics", label: "Topic clustering", needs: "batch" },
-  { kind: "specialised", label: "Specialised model", needs: null },
+  { kind: "specialised", label: "Workflow", needs: null },
 ] as const;
 
 /** A tile of the picker: an engine of its own, or Exact checks, which holds three. */
@@ -205,7 +205,7 @@ const ENGINE_PURPOSE: Readonly<Record<EngineTile, string>> = {
     "Checks with one right answer: the same text, rules on the text, or a query result.",
   pii: "Finds personal data such as names, emails and card numbers.",
   topics: "Groups the traces of each batch by what they are about.",
-  specialised: "Ready-made evaluators, such as RAG checks and content safety.",
+  specialised: "An evaluator built as a workflow in this project.",
 };
 
 /** What an engine's tile says on hover or focus: what it is good for, or why it is off here. */
@@ -257,7 +257,7 @@ export type JudgeDraft = Readonly<{
   query: QueryJudge;
   /** The kinds of personal data PII detection looks for, and the confidence it needs. */
   pii: PiiJudge;
-  /** The project's own evaluator Specialised model runs; null until one is picked. */
+  /** The project's own evaluator the evaluation runs as it is; null until one is picked. */
   saved: SavedEvaluator | null;
   /** The marks and reasons of the result types left, given back when one is picked again. */
   setAside?: Readonly<{

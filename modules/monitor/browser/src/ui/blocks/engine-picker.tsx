@@ -1,6 +1,6 @@
 /**
- * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
- * says on hover or focus what its engine is good for, or why it cannot be picked here.
+ * The engine row of How to judge: one compact tile per engine, each with its engine's colour.
+ * Every tile says on hover or focus what its engine is good for, or why it is off here.
  */
 import { DisabledReason } from "@langwatch/design-system/disabled-reason";
 import {
@@ -17,16 +17,19 @@ import {
 } from "@langwatch/monitor-contract/draft";
 import type { FocusEvent, ReactNode } from "react";
 
+import type { SavedTile } from "../../model/online-evaluation-evaluator-picker.ts";
+
 export type EngineKind = EngineTile;
 
 /** The mark a tile draws; Exact checks has the one its evaluators' badges have. */
-function markOf(tile: EngineTile): JudgeEngineMarkKind {
+function markOf(tile: EngineTile, savedTile: SavedTile | undefined): JudgeEngineMarkKind {
+  if (tile === "specialised" && savedTile) return savedTile.kind;
   return tile === "exact_checks" ? "query" : tile;
 }
 
 /**
  * One row of tiles where the form gives each 62px, else rows of four. Equal tiles, except where a
- * label's longest word needs more ("Specialised").
+ * label's longest word needs more.
  */
 function tileColumnsOf(count: number) {
   const columnsOf = (tiles: number) => `repeat(${tiles}, minmax(min-content, 1fr))`;
@@ -54,7 +57,7 @@ function HintedTile({
   onSwitchToBatch,
   children,
 }: {
-  choice: (typeof ENGINE_CHOICES)[number];
+  choice: Readonly<{ kind: EngineTile; label: string }>;
   hint: string;
   isOff: boolean;
   onSwitchToBatch: (() => void) | undefined;
@@ -91,7 +94,7 @@ export function EnginePicker({
   onChange,
   disabled,
   isBatch = false,
-  onOpenSpecialised,
+  savedTile,
   onSwitchToBatch,
   engines,
 }: {
@@ -103,11 +106,17 @@ export function EnginePicker({
   isBatch?: boolean;
   value: EngineTile | null;
   onChange: (tile: EngineTile) => void;
-  /** Opens the ready-made evaluators where Specialised model is no engine of this form. */
-  onOpenSpecialised?: (() => void) | undefined;
+  /** The last tile, for an evaluator run as it is; absent where the project has none. */
+  savedTile?: SavedTile | undefined;
   disabled?: boolean;
 }) {
-  const choices = ENGINE_CHOICES.filter(({ kind }) => !engines || engines.includes(kind));
+  const choices = ENGINE_CHOICES.filter(({ kind }) =>
+    kind === "specialised" ? savedTile : !engines || engines.includes(kind),
+  ).map(({ kind, label, needs }) =>
+    kind === "specialised" && savedTile
+      ? { kind, needs, label: savedTile.label, hint: savedTile.hint }
+      : { kind, needs, label, hint: engineHintOf({ kind, isBatch }) },
+  );
   return (
     <Box containerType="inline-size" width="full">
       <Grid
@@ -127,7 +136,6 @@ export function EnginePicker({
             needs: choice.needs,
             isBatch,
           });
-          const hint = engineHintOf({ kind: choice.kind, isBatch });
           const tile = (
             <Button
               variant="outline"
@@ -161,13 +169,11 @@ export function EnginePicker({
               aria-pressed={isPicked}
               disabled={disabled || !isOffered}
               onClick={() => {
-                if (!isOffered) return;
-                if (choice.kind === "specialised" && onOpenSpecialised) onOpenSpecialised();
-                else onChange(choice.kind);
+                if (isOffered) onChange(choice.kind);
               }}
               data-testid={`engine-${choice.kind}`}
             >
-              <JudgeEngineMark kind={markOf(choice.kind)} dimmed={!isOffered} />
+              <JudgeEngineMark kind={markOf(choice.kind, savedTile)} dimmed={!isOffered} />
               {choice.label}
             </Button>
           );
@@ -175,7 +181,7 @@ export function EnginePicker({
             <HintedTile
               key={choice.kind}
               choice={choice}
-              hint={hint}
+              hint={choice.hint}
               isOff={disabled === true || !isOffered}
               onSwitchToBatch={disabled || isOffered ? undefined : onSwitchToBatch}
             >

@@ -1,6 +1,5 @@
 /**
  * @vitest-environment jsdom
- * @see modules/monitor/specs/online-evaluation-editor-saved-evaluator.feature
  * @see modules/monitor/specs/evaluator-editor.feature
  */
 import { getFlowCallbacks } from "@langwatch/browser-host/drawer";
@@ -17,7 +16,6 @@ const scopeHost = vi.hoisted(() => ({
   project: () => ({ id: "project-1", slug: "project-1" }),
   organization: () => ({ id: "organization-1" }),
 }));
-const onCreated = vi.fn();
 
 vi.mock("@langwatch/browser-host/drawer", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -31,15 +29,6 @@ vi.mock("@langwatch/browser-host/capabilities", () => ({
 vi.mock("@langwatch/browser-host/feature-flag", () => ({
   useUiFlags: () => ({ flag: () => false }),
 }));
-
-function CreateButton() {
-  const host = useMonitorHost();
-  return (
-    <button onClick={() => host.createEvaluator({ onCreated, inputs: ["input", "output"] })}>
-      Create
-    </button>
-  );
-}
 
 const ROWS = [{ input: "Where is my order?", output: "It ships today." }];
 
@@ -65,43 +54,5 @@ describe("adding rows to a dataset", () => {
       { resetStack: true },
     );
     expect(getFlowCallbacks(AddDatasetRecordDrawerToken)?.readRows?.()).toBe(ROWS);
-  });
-});
-
-describe("creating an evaluator from the editor", () => {
-  /** @scenario "A new workflow evaluator reads what the query selects" */
-  it("tells the workflow step what the evaluation gives its judge", async () => {
-    render(
-      <MonitorHostMount>
-        <CreateButton />
-      </MonitorHostMount>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    const step = getFlowCallbacks("workflowSelectorForEvaluator");
-    const readInputs = step?.readInputs as (() => readonly string[]) | undefined;
-    expect(readInputs?.()).toEqual(["input", "output"]);
-  });
-
-  /** @scenario "An evaluator created from the editor comes back picked" */
-  /** @scenario "A workflow evaluator created from the editor does not leave it" */
-  it.each([
-    ["evaluatorEditor", "onSave"],
-    ["codeEvaluatorEditor", "onSave"],
-    ["workflowSelectorForEvaluator", "onCreated"],
-  ])("closes the steps and hands over what %s saved", async (step, callback) => {
-    render(
-      <MonitorHostMount>
-        <CreateButton />
-      </MonitorHostMount>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(drawer.openDrawer).toHaveBeenCalledWith("evaluatorCategorySelector", undefined, {
-      resetStack: true,
-    });
-
-    const handOver = getFlowCallbacks(step)?.[callback] as (saved: { id: string }) => unknown;
-    expect(handOver({ id: "evaluator_1" })).toBe(true);
-    expect(drawer.closeDrawer).toHaveBeenCalled();
-    expect(onCreated).toHaveBeenCalledWith("evaluator_1");
   });
 });

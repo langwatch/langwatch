@@ -623,7 +623,7 @@ describe("given a new evaluator", () => {
     renderNew();
     expect(await screen.findByTestId("judge-prompt")).toHaveDisplayValue(/\{\{input\}\}/);
     expect(screen.getByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
-    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
@@ -665,14 +665,6 @@ describe("given a new evaluator", () => {
       await screen.findByText("$0.40 per 1,000 decisions", {}, { timeout: 3_000 }),
     ).toBeVisible();
     expect(screen.getByTestId("judge-test-summary")).toHaveTextContent("to run");
-  });
-
-  /** @scenario "Specialised model opens the ready-made evaluators" */
-  it("opens the ready-made evaluators and keeps the engine", async () => {
-    const { host } = renderNew();
-    await user().click(await screen.findByTestId("engine-specialised"));
-    expect(host.overlays).toEqual([{ drawer: "evaluatorCategorySelector" }]);
-    expect(screen.getByTestId("judge-prompt")).toBeInTheDocument();
   });
 
   /** @scenario "Typing a variable in the prompt adds its column" */

@@ -67,7 +67,7 @@ async function save() {
 }
 
 const isPicked = (engine: string) =>
-  expect(screen.getByTestId(`engine-${engine}`)).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByTestId(`engine-${engine}`)).toHaveAttribute("aria-pressed", "true");
 
 beforeEach(resetStore);
 

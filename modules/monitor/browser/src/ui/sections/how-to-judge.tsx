@@ -1,7 +1,7 @@
 /**
  * The editor's "How to judge" section: the engine, then its body. LLM judge and Decision model
  * share a prompt and answers; code takes the query's variables; Exact checks holds three checks;
- * Specialised model picks an evaluator. @see online-evaluation-editor-how-to-judge.feature
+ * Workflow picks an evaluator of the project. @see online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
 import {
@@ -48,6 +48,7 @@ import {
   usePiiModelUnavailability,
   usePiiRedaction,
 } from "../../behavior/use-pii-redaction.ts";
+import { useWorkflowEvaluators } from "../../behavior/use-workflow-evaluators.ts";
 import {
   decisionModelRowsOf,
   decisionModelsListedOf,
@@ -58,6 +59,7 @@ import {
 import { engineOfTile, withEngine } from "../../model/judge-engine-pick.ts";
 import { missingVariablesOf } from "../../model/judge-missing-variables.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { savedTileShownOf, shownTileOf } from "../../model/online-evaluation-evaluator-picker.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
 import { CodeJudgeBody } from "../blocks/code-judge-body.tsx";
 import { type EngineKind, EnginePicker } from "../blocks/engine-picker.tsx";
@@ -413,7 +415,6 @@ export function HowToJudgeSection({
         engines: readonly EngineKind[];
         /** Names the prompt completes beside the ones it already reads. */
         offered: readonly string[];
-        onOpenSpecialised: () => void;
       }>
     | undefined;
   projectId: string;
@@ -423,7 +424,7 @@ export function HowToJudgeSection({
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
-  /** The picked evaluator as it was read again, where Specialised model is an engine here. */
+  /** The picked evaluator as it was read again, where the evaluation runs one. */
   onEvaluatorRead?: ((saved: SavedEvaluator) => void) | undefined;
   variables: readonly string[];
   /** What the judge reads while the query of a saved evaluation selects no variable. */
@@ -434,7 +435,7 @@ export function HowToJudgeSection({
   issues: readonly JudgeIssue[];
   /** Why the evaluator the evaluation runs is not edited in this form, when it is not. */
   savedNote?: string | undefined;
-  /** The version Specialised model runs of the evaluator picked, where it is an engine here. */
+  /** The version that runs of the evaluator picked, where the evaluation runs one. */
   uses?: UsesVersion | undefined;
   /** What the picked model costs per 1,000 judged traces, once the strip has priced it. */
   modelPrice?: string | undefined;
@@ -444,6 +445,18 @@ export function HowToJudgeSection({
   const isMicrobatchEnabled = host.isEditorEnabled() === true;
   const [isCodeShown, setCodeShown] = useState(false);
   const [lastCheck, setLastCheck] = useState<JudgeEngineKind | undefined>(undefined);
+  const evaluators = useWorkflowEvaluators({
+    projectId,
+    enabled: standalone === undefined,
+    isPicking: judge.engine === "specialised",
+  });
+  const hasWorkflows = evaluators.isFailed || !!evaluators.workflows?.length;
+  const pickTile = (tile: EngineKind, from: JudgeDraft = judge) => {
+    const { engine } = from;
+    if (engine && engineTileOf(engine) === "exact_checks") setLastCheck(engine);
+    const opened = engineOfTile({ judge: from, tile, lastCheck, variables });
+    onChange(withEngine({ judge: from, engine: opened, variables }));
+  };
   const missing = missingVariablesOf({ judge, variables, level: query?.level ?? "trace" });
   const fix = query?.missing(missing);
   // The bodies that say what they lack in their own error leave its button to the section.
@@ -458,17 +471,12 @@ export function HowToJudgeSection({
       <VStack align="stretch" gap={3}>
         {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         <EnginePicker
-          value={judge.engine && engineTileOf(judge.engine)}
+          value={shownTileOf(judge)}
           isBatch={isBatch}
           engines={standalone?.engines}
-          onOpenSpecialised={standalone?.onOpenSpecialised}
+          savedTile={savedTileShownOf({ judge, hasWorkflows })}
           onSwitchToBatch={query?.switchToBatch}
-          onChange={(tile) => {
-            const { engine } = judge;
-            if (engine && engineTileOf(engine) === "exact_checks") setLastCheck(engine);
-            const opened = engineOfTile({ judge, tile, lastCheck, variables });
-            onChange(withEngine({ judge, engine: opened, variables }));
-          }}
+          onChange={(tile) => pickTile(tile)}
         />
         {!judge.engine && (
           <Text
@@ -520,11 +528,13 @@ export function HowToJudgeSection({
         )}
         {judge.engine === "specialised" && uses && (
           <SavedEvaluatorJudge
-            projectId={projectId}
             projectSlug={host.scope().projectSlug ?? ""}
             judge={judge}
-            variables={variables}
+            evaluators={evaluators}
             onChange={onChange}
+            onStartOver={() =>
+              pickTile(shownTileOf(judge) ?? "llm_judge", { ...judge, saved: null })
+            }
             onRead={onEvaluatorRead}
             error={issueOf(issues, "saved")}
             note={savedNote}

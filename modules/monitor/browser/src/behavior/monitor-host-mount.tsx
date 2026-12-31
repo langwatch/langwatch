@@ -31,9 +31,6 @@ import {
   type MonitorSuccessNotice,
 } from "../model/monitor-host.ts";
 
-/** The drawers a new evaluator is written and saved in. */
-const EVALUATOR_CREATE_DRAWERS = ["evaluatorEditor", "codeEvaluatorEditor"];
-
 class HostServiceMonitorHost extends MonitorHostApi {
   private readonly hostScope: MonitorScope;
   private readonly session: UiSession;
@@ -120,22 +117,6 @@ class HostServiceMonitorHost extends MonitorHostApi {
     next["drawer.open"] = request.drawer;
     for (const [key, value] of Object.entries(request.params ?? {})) next[`drawer.${key}`] = value;
     this.uiRoute.setQuery(next);
-  }
-
-  createEvaluator({ onCreated, inputs }: Parameters<MonitorHostApi["createEvaluator"]>[0]): void {
-    const onSave = (evaluator: { id: string }) => {
-      this.drawer.closeDrawer();
-      onCreated(evaluator.id);
-      // Tells the editor drawer this flow has moved on, so it does not go back a step.
-      return true;
-    };
-    this.drawer.openDrawer("evaluatorCategorySelector", undefined, { resetStack: true });
-    for (const drawer of EVALUATOR_CREATE_DRAWERS) setFlowCallbacks(drawer, { onSave });
-    // A workflow's opens the studio once saved, unless its opener takes over.
-    setFlowCallbacks("workflowSelectorForEvaluator", {
-      onCreated: onSave,
-      readInputs: () => inputs,
-    });
   }
 
   addToDataset(rows: readonly DatasetRowValues[]): void {

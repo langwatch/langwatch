@@ -941,9 +941,9 @@ async function expectCostHelp(text: string | RegExp) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers five engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
+  it("offers five engines, no agent judge, and asks to pick one", () => {
     renderNew({ editorEnabled: true });
-    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.queryByTestId("engine-agent")).not.toBeInTheDocument();
@@ -2859,19 +2859,6 @@ describe("given Save on a new evaluation", () => {
     expect(off).toHaveAttribute("tabindex", "0");
     await user().hover(off);
     expect(await screen.findByText(why)).toBeInTheDocument();
-  });
-
-  /** @scenario "Specialised model lists the project's evaluators" */
-  it("lists the project's evaluators from Specialised model and opens no drawer", async () => {
-    const view = renderNew({ editorEnabled: true });
-    await user().hover(screen.getByTestId("engine-hint-specialised"));
-    expect(
-      await screen.findByText("Ready-made evaluators, such as RAG checks and content safety."),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("engine-picker")).not.toHaveTextContent(/cannot be set up/);
-    await user().click(screen.getByTestId("engine-specialised"));
-    expect(screen.getByTestId("saved-evaluators")).toHaveTextContent("Unsafe content");
-    expect(view.host.overlays).toEqual([]);
   });
 
   /** @scenario "The editor has no Cancel button" */

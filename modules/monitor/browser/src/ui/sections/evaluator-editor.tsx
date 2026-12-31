@@ -404,12 +404,8 @@ export function EvaluatorEditor({
                 issues={issues}
                 modelPrice={price.modelPrice}
                 standalone={{
-                  engines: saved
-                    ? EVALUATOR_PAGE_ENGINES.filter((kind) => kind !== "specialised")
-                    : EVALUATOR_PAGE_ENGINES,
+                  engines: EVALUATOR_PAGE_ENGINES,
                   offered: OFFERED_NAMES,
-                  onOpenSpecialised: () =>
-                    host.openOverlay({ drawer: "evaluatorCategorySelector" }),
                 }}
               />
               {uses.length > 0 && (

@@ -18,7 +18,7 @@ Feature: The evaluator editor
   Scenario: A new evaluator starts as an LLM judge
     When the page opens on a new evaluator
     Then How to judge has LLM judge picked, with a prompt reading input and output
-    And it offers LLM judge, Decision model, Code, Exact checks, PII detection and Specialised model
+    And it offers LLM judge, Decision model, Code, Exact checks and PII detection
     And it does not offer Topic clustering, which reads a whole window
     And Exact checks holds Exact match and Text rules there, without Query result, which reads a query
 
@@ -27,11 +27,6 @@ Feature: The evaluator editor
     When the member picks Decision model
     Then LangWatch Instant is picked, and its price per 1,000 decisions shows beside it
     And Test it says what a run costs
-
-  @integration
-  Scenario: Specialised model opens the ready-made evaluators
-    When the member picks Specialised model
-    Then the drawer with the ready-made evaluators opens and the picked engine does not change
 
   @unit
   Scenario: The variables are the ones the judge reads

@@ -1,34 +1,60 @@
 Feature: An online evaluation runs an evaluator the project already has
   As a LangWatch user with evaluators in my library
   I want an online evaluation to run one of them as it is
-  So that a specialised, workflow or shared evaluator needs no second copy
+  So that a workflow or shared evaluator needs no second copy
 
-  Specialised model in How to judge lists the project's evaluators. Picking one points the online
-  evaluation at it: saving writes the evaluation, never the evaluator. An evaluation whose
-  evaluator this form does not write, such as a workflow, opens with it already picked. Behind
-  release_online_evaluations_editor.
+  Workflow in How to judge lists the project's workflow evaluators, and shows only where it has one.
+  Picking one points the online evaluation at it: saving writes the evaluation, never the evaluator.
+  An evaluator the form can write starts a new evaluation from Your evaluators on the start page
+  (online-evaluation-templates.feature). An evaluation whose evaluator the form does not write opens
+  with it already picked. Behind release_online_evaluations_editor.
 
   Background:
     Given a project with release_online_evaluations_editor on
 
+  @integration
+  Scenario: Workflow is offered only where the project has a workflow evaluator
+    Given a project whose evaluators are all LLM judges, code or ready-made checks
+    When the editor opens
+    Then How to judge has no tile to pick one of the project's evaluators, and nothing to search or create one
+    Given a project with a workflow evaluator too
+    Then Workflow is offered and lists only the workflow evaluators
+    And where the evaluators could not be read, it says so and offers Retry
+
   @unit
-  Scenario: The list holds the evaluators that can judge one trace
-    Given a project with built-in, code and workflow evaluators, and one that compares two outputs
-    When its evaluators are offered
-    Then each is named with its kind
-    And the one that compares two outputs is left out
-    And a search narrows the list by name or by kind
+  Scenario: An evaluator shows as the engine it runs
+    Given evaluators that run an LLM judge, a decision model, code, PII detection, a workflow and a ready-made check
+    When an evaluation runs each as it is
+    Then the tile picked is that engine's own
+    And only the ready-made check, which no engine here writes, shows as Ready-made check
+
+  @integration
+  Scenario: A judge the form cannot show is kept, and can be written again
+    Given a saved evaluation on a decision judge whose reasons on fail have descriptions
+    When the member opens it
+    Then Decision model is picked, over the evaluator it runs
+    When the member picks another engine and comes back
+    Then the evaluator is still there
+    When the member picks Change
+    Then a decision judge of the evaluation's own is written in its place
+
+  @integration
+  Scenario: An older evaluation keeps its ready-made check
+    Given a saved evaluation on a ready-made content safety check
+    When the member opens it
+    Then Ready-made check is picked and names it, with nothing else to pick there
+    And a new evaluation is never offered it
 
   @integration
   Scenario: A new evaluation runs an evaluator from the project
-    Given a project with a specialised evaluator
-    When the member picks Specialised model, then that evaluator, and turns the evaluation on
+    Given a project with a workflow evaluator
+    When the member picks Workflow, then that evaluator, and turns the evaluation on
     Then the online evaluation is created on that evaluator with the evaluator's own check type
     And no evaluator is created or changed
 
   @integration
   Scenario: Save asks for an evaluator while none is picked
-    Given Specialised model with no evaluator picked
+    Given Workflow with no evaluator picked
     When the member turns the evaluation on
     Then How to judge asks to pick an evaluator, and nothing is saved
 
@@ -44,38 +70,6 @@ Feature: An online evaluation runs an evaluator the project already has
     Given an evaluator that needs a field the query does not select
     When the member picks it
     Then How to judge names the missing field before any save, and Test it stays blocked
-
-  @integration
-  Scenario: An evaluator created from the editor comes back picked
-    Given Specialised model with no evaluator picked
-    When the member picks Create an evaluator and saves one
-    Then the editor shows it picked, with the rest of the form as it was
-    And a new evaluator that cannot be read, or is gone, is said to have failed to load
-
-  @integration
-  Scenario: A workflow evaluator created from the editor does not leave it
-    Given the steps to create an evaluator opened from the editor
-    When the member creates a workflow evaluator
-    Then the steps close and the editor picks it, without opening the studio
-
-  @integration
-  Scenario: A new workflow evaluator reads what the query selects
-    Given the steps to create an evaluator opened from an evaluation whose query selects input and output
-    When the member creates a workflow evaluator
-    Then its workflow starts on input and output instead of a question, and its sample judge reads the output
-
-  @integration
-  Scenario: What the member changes while a new evaluator is read stays
-    Given an evaluator just created from the editor and still being read
-    When the member picks another way to judge
-    Then the evaluator read afterwards does not replace it
-
-  @integration
-  Scenario: The list says when it is empty or could not be read
-    Given a project with no evaluator, and one whose evaluators fail to load
-    When the member picks Specialised model
-    Then the first says there is no evaluator to pick yet
-    And the second says the evaluators could not be loaded and offers Retry
 
   @integration
   Scenario: A picked evaluator with labels lets the member pick the version
@@ -107,7 +101,7 @@ Feature: An online evaluation runs an evaluator the project already has
   Scenario: A workflow evaluation shows its evaluator and leaves it alone
     Given a saved evaluation whose evaluator is a workflow
     When the member opens its edit address
-    Then Specialised model is picked and names the evaluator, its kind and a link to its workflow
+    Then Workflow is picked and names the evaluator, its kind and a link to its workflow
     And saving writes the query and keeps the evaluator, its check type and its settings
 
   @integration
@@ -119,6 +113,6 @@ Feature: An online evaluation runs an evaluator the project already has
 
   @integration
   Scenario: Test it runs the evaluator picked
-    Given a workflow evaluator and a specialised one
-    When the member picks each and runs the test
+    Given an evaluation on a workflow evaluator and one on a ready-made check
+    When the member runs the test of each
     Then the test names that evaluator's type, its settings and its workflow

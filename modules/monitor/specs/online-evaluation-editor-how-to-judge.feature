@@ -24,7 +24,6 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
     Then How to judge offers LLM judge, Decision model, Code, Exact checks and PII detection
-    And Specialised model is shown as a way to the form for ready-made evaluators
     And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
 
@@ -48,17 +47,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: Every engine's tile says what the engine is good for
     Given an evaluation where every engine can be picked
-    When the member hovers any of the seven tiles, or moves keyboard focus to it
+    When the member hovers any of the tiles, or moves keyboard focus to it
     Then a tooltip above the tile says in one line what that engine is good for
     And a tile that is switched off says why instead
-
-  @integration
-  Scenario: Specialised model lists the project's evaluators
-    When the editor opens
-    Then hovering Specialised model says it holds ready-made evaluators such as RAG checks and content safety
-    And no line says an engine cannot be set up here yet
-    When the member picks Specialised model
-    Then the project's evaluators are listed to pick from, and no drawer opens
 
   @integration
   Scenario: The editor offers Query result
@@ -1150,7 +1141,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A decision judge whose reasons carry descriptions is kept as it is
     Given a saved decision judge whose reasons on fail have descriptions
     When the member opens its edit address
-    Then Specialised model shows it picked and says why, so a save cannot drop the descriptions
+    Then Decision model shows it picked and says why, so a save cannot drop the descriptions
 
   @unit
   Scenario: Compare shows what a deterministic version changed

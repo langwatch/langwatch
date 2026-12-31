@@ -15,6 +15,7 @@ import {
   ScanFace,
   Shapes,
   Shield,
+  Workflow,
   Sigma,
   Zap,
   type LucideIcon,
@@ -94,6 +95,7 @@ const ENGINE_ICONS: Record<EngineBadgeKind, LucideIcon> = {
   specialised: Shield,
   topics: Shapes,
   pii: ScanFace,
+  workflow: Workflow,
 };
 
 export function EngineChip({ engine }: { engine: EngineBadge | null }) {

@@ -20,12 +20,18 @@ const PURPOSES = {
     "Checks with one right answer: the same text, rules on the text, or a query result.",
   pii: "Finds personal data such as names, emails and card numbers.",
   topics: "Groups the traces of each batch by what they are about.",
-  specialised: "Ready-made evaluators, such as RAG checks and content safety.",
+  specialised: "An evaluator built as a workflow in this project.",
 } as const;
 
 function renderPicker({ isBatch = true, disabled = false } = {}) {
   renderWithMonitorHost(
-    <EnginePicker value={null} onChange={vi.fn()} isBatch={isBatch} disabled={disabled} />,
+    <EnginePicker
+      value={null}
+      onChange={vi.fn()}
+      isBatch={isBatch}
+      disabled={disabled}
+      savedTile={{ kind: "workflow", label: "Workflow", hint: PURPOSES.specialised }}
+    />,
   );
   return userEvent.setup({ pointerEventsCheck: 0 });
 }

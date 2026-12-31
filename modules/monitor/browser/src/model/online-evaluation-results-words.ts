@@ -62,7 +62,7 @@ const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {
   agent: "Agent judge",
   code: "Code",
   query: "Exact checks",
-  specialised: "Specialised model",
+  specialised: "Ready-made check",
 };
 
 /** Each engine keeps one badge colour everywhere it shows. */
@@ -76,7 +76,7 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
 };
 
 /** What an engine badge draws: its kind picks the icon, the palette its colour. */
-export type EngineBadgeKind = EvaluatorEngineKind | "topics" | "pii";
+export type EngineBadgeKind = EvaluatorEngineKind | "topics" | "pii" | "workflow";
 export type EngineBadge = { kind: EngineBadgeKind; name: string; palette: string };
 
 /** One engine's badge, as every screen names and colours it. */
@@ -93,6 +93,9 @@ const TOPIC_CLUSTERING_BADGE: EngineBadge = {
 
 /** PII detection runs the specialised engine but reads as its own kind, as the editor shows it. */
 const PII_DETECTION_BADGE: EngineBadge = { kind: "pii", name: "PII detection", palette: "pink" };
+
+/** A workflow runs as code but is built in Studio, so it reads as its own kind. */
+const WORKFLOW_BADGE: EngineBadge = { kind: "workflow", name: "Workflow", palette: "gray" };
 
 /** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
 export function engineBadgeOf({
@@ -120,6 +123,7 @@ export function engineBadgeOf({
     return PII_DETECTION_BADGE;
   }
   const { engine } = read;
+  if (engine.kind === "code" && engine.source === "workflow") return WORKFLOW_BADGE;
   if (engine.kind === "specialised" && PLAIN_CHECK_TYPES.has(engine.evaluatorType)) {
     return engineBadgeOfKind("query");
   }

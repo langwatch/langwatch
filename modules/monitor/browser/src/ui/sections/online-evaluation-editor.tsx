@@ -227,7 +227,7 @@ function testEstimateOf({
   };
 }
 
-/** The project's evaluator Specialised model runs, once one is picked. */
+/** The project's evaluator the evaluation runs as it is, once one is picked. */
 function pickedEvaluatorOf({ engine, saved }: OnlineEvaluationForm["judge"]) {
   return engine === "specialised" ? saved : null;
 }

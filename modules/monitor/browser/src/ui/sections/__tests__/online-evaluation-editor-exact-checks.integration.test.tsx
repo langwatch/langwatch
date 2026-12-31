@@ -185,7 +185,7 @@ describe("given Exact checks on a new evaluation", () => {
     await user().click(await screen.findByText("Tools called"));
     await pause();
     expect(screen.queryByTestId("exact-check-missing")).toBeNull();
-    expect(screen.getByTestId("compared-expected_output")).toHaveTextContent("Tools called");
+    expect(screen.getByTestId("compared-expected_output")).toHaveTextContent("tools");
 
     const cleared = within(screen.getByTestId("compared-expected_output"));
     await user().click(cleared.getByTestId("clear-mapping-button"));

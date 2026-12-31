@@ -728,7 +728,7 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(within(rowOf("mon_judge")).getByText("Code")).toBeInTheDocument();
-      expect(within(rowOf("mon_judge")).queryByText("Specialised model")).toBeNull();
+      expect(within(rowOf("mon_judge")).queryByText("Ready-made check")).toBeNull();
     });
 
     /** @scenario A deterministic evaluation reads as matches, at no cost */

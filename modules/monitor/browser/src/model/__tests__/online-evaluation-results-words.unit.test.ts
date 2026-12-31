@@ -399,8 +399,10 @@ describe("engineBadgeOf and levelNameOf", () => {
       "PII detection",
     );
     expect(engineBadgeOf({ checkType: "azure/content_safety", evaluator: null })?.name).toBe(
-      "Specialised model",
+      "Ready-made check",
     );
+    const workflow = { type: "workflow", config: {}, workflowId: "workflow_7" };
+    expect(engineBadgeOf({ checkType: "workflow", evaluator: workflow })?.name).toBe("Workflow");
     expect(
       engineBadgeOf({
         checkType: "langevals/llm_boolean",

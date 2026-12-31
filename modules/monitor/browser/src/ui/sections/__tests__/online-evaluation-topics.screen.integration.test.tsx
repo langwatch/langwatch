@@ -228,7 +228,7 @@ describe("given a topic clustering evaluation", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
       expect(screen.getByText("Topic clustering")).toBeInTheDocument();
-      expect(screen.queryByText("Specialised model")).not.toBeInTheDocument();
+      expect(screen.queryByText("Ready-made check")).not.toBeInTheDocument();
       const headline = screen.getByTestId("results-headline");
       expect(headline).toHaveTextContent(/^Topics2/);
       expect(headline).toHaveTextContent("largest Refund requests, 40% of 10 conversations");

@@ -9,6 +9,8 @@ import {
   withQueryColumnFor,
 } from "@langwatch/monitor-contract/draft";
 
+import { savedTileOf } from "./online-evaluation-evaluator-picker.ts";
+
 /** The draft with the engine picked, its body seeded from the query where it reads one. */
 export function withEngine({
   judge,
@@ -44,6 +46,8 @@ export function engineOfTile({
   lastCheck: JudgeEngineKind | undefined;
   variables: readonly string[];
 }): JudgeEngineKind {
+  // Back on the tile of an evaluator it runs as it is.
+  if (judge.saved && savedTileOf(judge.saved) === tile) return "specialised";
   if (tile !== "exact_checks") return tile;
   if (judge.engine && engineTileOf(judge.engine) === tile) return judge.engine;
   if (judge.ownCode) return judge.ownCode.check;
