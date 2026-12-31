@@ -62,6 +62,8 @@ import {
   type ModelProviderExecutionPrepareInput,
   type ModelProviderJudgeStructuredInput,
   type ModelProviderJudgeStructuredResult,
+  type ModelProviderJudgeWithToolsInput,
+  type ModelProviderJudgeWithToolsResult,
   type ModelProviderStructuredGenerationInput,
   type ModelProviderTextGenerationInput,
   type ModelProviderEmbeddingInput,
@@ -171,6 +173,7 @@ import { ModelProviderAuthorizationService } from "../services/model-provider-au
 import { ModelProviderEmbeddingService } from "../services/model-provider-embedding.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../services/model-provider-judge-structured.service.ts";
+import { ModelProviderJudgeWithToolsService } from "../services/model-provider-judge-with-tools.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
 import { ModelProviderLangevalsExecutionService } from "../services/model-provider-langevals-execution.service.ts";
 import { ModelProviderOpsFactsService } from "../services/model-provider-ops-facts.service.ts";
@@ -555,6 +558,7 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #judgeStructured: ModelProviderJudgeStructuredService;
+  readonly #judgeWithTools: ModelProviderJudgeWithToolsService;
   readonly #textGeneration: ModelProviderTextGenerationService;
   readonly #embedding: ModelProviderEmbeddingService;
   /** Staff investigation reads of the organization's provider rows (ADR-202). */
@@ -706,12 +710,14 @@ export class ModelProviderModule implements ModelProviderApi {
       metering,
       isNlpServiceMissing,
     });
-    this.#judgeStructured = ModelProviderJudgeStructuredService.create({
+    const judging = {
       execution,
       aiCallFailures: this.#aiCallFailures,
       costRules: this.#modelProviders,
       isNlpServiceMissing,
-    });
+    };
+    this.#judgeStructured = ModelProviderJudgeStructuredService.create(judging);
+    this.#judgeWithTools = ModelProviderJudgeWithToolsService.create(judging);
   }
 
   /** The platform-spend retry pipeline this module registers, built once in the constructor. */
@@ -798,6 +804,12 @@ export class ModelProviderModule implements ModelProviderApi {
     input: ModelProviderJudgeStructuredInput<Schema>,
   ): Promise<ModelProviderJudgeStructuredResult<z.infer<Schema>>> {
     return this.#judgeStructured.judge(input);
+  }
+
+  judgeWithTools<Schema extends z.ZodType>(
+    input: ModelProviderJudgeWithToolsInput<Schema>,
+  ): Promise<ModelProviderJudgeWithToolsResult<z.infer<Schema>>> {
+    return this.#judgeWithTools.judge(input);
   }
 
   runPlaygroundCompletion(

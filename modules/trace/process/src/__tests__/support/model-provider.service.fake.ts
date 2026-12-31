@@ -114,6 +114,9 @@ export class TestModelProviderService implements ModelProviderApi {
   judgeStructured(): Promise<never> {
     throw new Error("Not used by Trace tests.");
   }
+  judgeWithTools(): Promise<never> {
+    throw new Error("Not used by Trace tests.");
+  }
   generateText(): Promise<never> {
     throw new Error("Not used by trace tests.");
   }

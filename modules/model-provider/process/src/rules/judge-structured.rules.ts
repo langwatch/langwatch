@@ -102,6 +102,19 @@ export function judgeModelMessagesOf(
   });
 }
 
+/** The turns so far with the marker on the last one, so the next step reads them from the cache. */
+export function judgeTurnsMarkedOf({
+  messages,
+  cache,
+}: {
+  messages: ModelMessage[];
+  cache?: JudgePromptCache;
+}): ModelMessage[] {
+  const last = messages.at(-1);
+  if (cache?.dialect !== "anthropic_messages" || !cache.ttl || !last) return messages;
+  return [...messages.slice(0, -1), { ...last, providerOptions: breakpointOf(cache.ttl) }];
+}
+
 /**
  * The system turn: on the Messages route it ends in a breakpoint when no part carries one, so the
  * instructions and the verdict tool are still reused.

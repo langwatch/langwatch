@@ -13,6 +13,11 @@ export function askedToolInstruction(toolName: string): string {
   return `Answer only by calling the ${toolName} tool, exactly once. Write no other text.`;
 }
 
+/** What a model that cannot be forced is told when it may look things up first. */
+export function toolLoopInstruction(toolName: string): string {
+  return `Call the other tools first when you need them. End by calling the ${toolName} tool, exactly once.`;
+}
+
 export function judgeVerdictWireOf(model: string): JudgeVerdictWire {
   if (refusesForcedTools(model)) return "asked_tool";
   return refusesToolsWhileReasoning(model) ? "json_schema" : "forced_tool";
