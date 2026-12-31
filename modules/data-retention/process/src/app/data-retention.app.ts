@@ -470,6 +470,15 @@ export class DataRetentionModule implements DataRetentionApiContract {
     return this.#retention.setForScope(input);
   }
 
+  applyGrowthRetention({ organizationId }: { organizationId: string }): Promise<void> {
+    const at = nowInstant().epochMilliseconds;
+    return this.#extensions.extendFromActivation({
+      organizationId,
+      extensionId: `growth:${organizationId}:${at}`,
+      at,
+    });
+  }
+
   pin(input: PinTraceInput): Promise<PinnedTrace> {
     return this.#retention.pin(input);
   }

@@ -3,7 +3,7 @@
  * @see ../../../../specs/admin.feature
  */
 import type { AdminOperationInput } from "@langwatch/ops-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryInstanceAdminRepository } from "../../repositories/memory/memory.instance-admin.repository.ts";
 import { MemoryOpsStore } from "../../repositories/memory/memory.ops.store.ts";
@@ -31,7 +31,11 @@ type Seed = (data: Record<string, unknown>) => Promise<unknown>;
 
 async function cloudAdmin({
   landsAfterCheck,
-}: { landsAfterCheck?: (seed: Seed) => Promise<void> } = {}) {
+  applyGrowthRetention = vi.fn(async () => undefined),
+}: {
+  landsAfterCheck?: (seed: Seed) => Promise<void>;
+  applyGrowthRetention?: (input: { organizationId: string }) => Promise<void>;
+} = {}) {
   const store = MemoryOpsStore.create();
   const repository = MemoryInstanceAdminRepository.create({ store });
   const seed: Seed = (data) => repository.execute(subscriptionWrite("create", { data }));
@@ -48,6 +52,7 @@ async function cloudAdmin({
       rows: async () => [...(store.adminRows.get("subscription")?.values() ?? [])].map(planSlotOf),
       ...(landsAfterCheck ? { landsAfterCheck: () => landsAfterCheck(seed) } : {}),
     }),
+    retention: { applyGrowthRetention },
     audit,
   });
   await seed(linked("sub_live", "ACTIVE"));
@@ -59,7 +64,7 @@ async function cloudAdmin({
       status: string;
       maxMembers?: number;
     };
-  return { service, audit, rowOf, store };
+  return { service, audit, rowOf, store, seed, applyGrowthRetention };
 }
 
 describe("given an organization with a live seat plan linked to Stripe", () => {
@@ -195,6 +200,68 @@ describe("given an organization with a live seat plan linked to Stripe", () => {
       );
 
       expect(await rowOf("sub_tiered")).toMatchObject({ status: "ACTIVE", maxMembers: 4 });
+    });
+  });
+});
+
+describe("given an organization whose Growth plan starts without a payment", () => {
+  const pending = {
+    id: "sub_manual",
+    organizationId: "org_manual",
+    status: "PENDING",
+    plan: "GROWTH_SEAT_USD_ANNUAL",
+  };
+
+  describe("when an operator sets it active", () => {
+    /** @scenario "Growth set active by hand keeps data as a paid start does" */
+    it.each([
+      ["an edit", "update", { id: pending.id, data: { status: "ACTIVE" } }],
+      ["a bulk edit", "updateMany", { ids: [pending.id], data: { status: "ACTIVE" } }],
+      ["a create", "create", { data: { ...pending, id: "sub_new", status: "ACTIVE" } }],
+    ] as const)("asks data-retention once on %s", async (_case, method, params) => {
+      const { service, seed, applyGrowthRetention } = await cloudAdmin();
+      await seed(pending);
+
+      await service.execute(subscriptionWrite(method, { ...params }));
+
+      expect(applyGrowthRetention).toHaveBeenCalledExactlyOnceWith({
+        organizationId: "org_manual",
+      });
+    });
+
+    /** @scenario "Growth stays inactive when its retention cannot be saved" */
+    it("leaves it pending when the retention cannot be saved", async () => {
+      const { service, seed, rowOf } = await cloudAdmin({
+        applyGrowthRetention: () => Promise.reject(new Error("retention store down")),
+      });
+      await seed(pending);
+
+      await expect(
+        service.execute(
+          subscriptionWrite("update", { id: pending.id, data: { status: "ACTIVE" } }),
+        ),
+      ).rejects.toThrow("retention store down");
+      expect((await rowOf(pending.id)).status).toBe("PENDING");
+    });
+  });
+
+  describe("when an operator makes any other edit", () => {
+    /** @scenario "Other subscription edits by hand set no retention" */
+    it.each([
+      ["the limits of a live Growth plan", "sub_live", { status: "ACTIVE", maxMembers: 9 }],
+      ["the billing period of a live Growth plan", "sub_live", { plan: "GROWTH_SEAT_EUR_ANNUAL" }],
+      ["a cancellation", "sub_live", { status: "CANCELLED" }],
+      ["a pending plan's limits", pending.id, { maxMembers: 9 }],
+      ["another plan set active", pending.id, { plan: "ENTERPRISE", status: "ACTIVE" }],
+      ["the retired Growth plan set active", pending.id, { plan: "GROWTH", status: "ACTIVE" }],
+      ["a row that does not exist", "sub_none", { plan: pending.plan, status: "ACTIVE" }],
+    ])("asks nothing for %s", async (_case, id, data) => {
+      const { service, seed, applyGrowthRetention } = await cloudAdmin();
+      await seed(pending);
+
+      await service.execute(subscriptionWrite("update", { id, data }));
+
+      expect(applyGrowthRetention).not.toHaveBeenCalled();
     });
   });
 });

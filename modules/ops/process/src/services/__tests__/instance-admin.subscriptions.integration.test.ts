@@ -64,6 +64,7 @@ describe.skipIf(!DB_URL)("Cloud admin's subscription writes on Postgres", () => 
           ).map(planSlotOf),
         ...(landsAfterCheck ? { landsAfterCheck } : {}),
       }),
+      retention: { applyGrowthRetention: async () => undefined },
       audit: new SilentAudit(),
     });
 
