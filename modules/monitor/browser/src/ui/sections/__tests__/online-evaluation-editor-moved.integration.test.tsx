@@ -108,12 +108,10 @@ const SERVICES: UiHostServices = {
   ]),
 };
 
-async function open(monitor: unknown) {
+async function open(monitor: unknown, screenShown = <EditOnlineEvaluationScreen />) {
   store.saved = monitor;
   renderWithMonitorHost(
-    <UiHostServicesContextProvider value={SERVICES}>
-      <EditOnlineEvaluationScreen />
-    </UiHostServicesContextProvider>,
+    screenShown,
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
       grants: GRANTS,
@@ -270,7 +268,12 @@ describe("given a moved evaluation whose prompt reads a field its mapping fills"
   /** @scenario "A moved evaluation of a conversation saves with another model" */
   it("saves with another model, and keeps its prompt, mappings and query", async () => {
     const monitor = saved(conversation);
-    await open(monitor);
+    await open(
+      monitor,
+      <UiHostServicesContextProvider value={SERVICES}>
+        <EditOnlineEvaluationScreen />
+      </UiHostServicesContextProvider>,
+    );
     expect(screen.getByTestId("own-inputs")).toHaveTextContent(
       "conversation from the whole conversation",
     );
