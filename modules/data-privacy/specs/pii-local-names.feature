@@ -62,6 +62,7 @@ Feature: Finding names and places inside the process
     Given form text with a label such as "NAME:", "SURNAME:" or "PATIENT:"
     When the name after it is written in capitals and its surname is a common word or an abbreviation
     Then the whole name is hidden, as in "NAME: JOHN DOE"
+    And the next field on the same line does not keep the surname readable, as in "NAME: JOHN DOE AGE: 42"
     And capitals that are no name stay readable, such as "FIELD" in a sentence about form fields
     And the check does not get slower on long texts
 

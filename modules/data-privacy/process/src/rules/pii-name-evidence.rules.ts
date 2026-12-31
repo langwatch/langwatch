@@ -15,6 +15,7 @@ import {
 import {
   type Cues,
   evidenceOf,
+  isFieldLabel,
   NO_RUN,
   type Reading,
   COUNTRY_CODES,
@@ -361,7 +362,14 @@ function runsOf(tokens: readonly NameToken[]): Run[] {
   let first = 0;
   while (first < tokens.length) {
     let end = first;
-    while (isInRun({ token: tokens[end], isFirst: end === first })) end += 1;
+    while (
+      isInRun({
+        token: tokens[end],
+        isFirst: end === first,
+        isLabel: isFieldLabel({ tokens, at: end }),
+      })
+    )
+      end += 1;
     const members = tokens.slice(first, end);
     const ordinary = members.filter(({ kind }) => kind === "o").length;
     const hasName = members.some((word) => !isDateOrProduct(word) && "GSg".includes(word.kind));
@@ -378,8 +386,18 @@ function runsOf(tokens: readonly NameToken[]): Run[] {
   return runs;
 }
 
-function isInRun({ token, isFirst }: { token: NameToken | undefined; isFirst: boolean }): boolean {
+function isInRun({
+  token,
+  isFirst,
+  isLabel,
+}: {
+  token: NameToken | undefined;
+  isFirst: boolean;
+  isLabel: boolean;
+}): boolean {
   if (!token || ["small", "uncased", "number", "inner-capital"].includes(token.shape)) return false;
+  // The next field's label starts its own row: "NAME: JOHN DOE AGE: 42".
+  if (isLabel && !isFirst) return false;
   return isFirst || RUN_GAP.test(token.gap);
 }
 
