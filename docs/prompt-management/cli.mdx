@@ -398,7 +398,7 @@ Use this when you want to update your local materialized files without pushing a
 
 ### `langwatch prompt push`
 
-Push local prompts to the server. Does not pull any remote changes.
+Push local prompts to the server. Does not pull remote prompts.
 
 ```bash
 langwatch prompt push
@@ -409,9 +409,10 @@ langwatch prompt push
 - Pushes local prompt changes (those declared as `file:` dependencies) to the server
 - Handles conflict resolution interactively if remote has diverged
 - Updates `prompts-lock.json` with new version info
-- Does **not** fetch or update remote prompts locally
+- Brings the newer version into a local file you have not edited since its locked version
+- Does **not** fetch or update remote prompts (those not declared as `file:` dependencies)
 
-Use this when you want to publish your local prompt changes without fetching remote updates.
+Use this when you want to publish your local prompt changes without updating your remote prompts.
 
 ### `langwatch prompt list`
 

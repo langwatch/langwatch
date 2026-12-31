@@ -49,6 +49,47 @@ Feature: Prompt sync fidelity between the platform and local YAML
   # platform UI is the right place to stop materializing a value the user
   # never chose; the sync layer faithfully propagates whatever was stored.
 
+  # --- The lock file only names a version whose text the local file has ---
+  # The server answers "up_to_date" for an unedited file even when it holds a
+  # newer version. Locking that version while the file keeps the old text would
+  # make the next push save the old text over the newer version.
+
+  @unit
+  Scenario: Pushing a file that equals the server's version changes nothing
+    Given a local prompt file on the server's latest version with the same text
+    When the prompt is pushed
+    Then the file and its version in the lock file stay as they are
+
+  @unit
+  Scenario: Pushing an unchanged file that is behind the server brings the newer text into the file
+    Given a local prompt file on version 2, not edited since
+    And a teammate saved version 3 on the platform
+    When the prompt is pushed
+    Then the file holds the text, model parameters, structured output and runtime parameters of version 3
+    And the lock file names version 3
+    And the prompt is reported as pulled
+
+  @unit
+  Scenario: The push after that does not bring the old text back
+    Given a push brought version 3 into the local file
+    When the prompt is pushed again
+    Then the sync payload has the text of version 3
+
+  @unit
+  Scenario: Taking the server's version in a conflict keeps its structured output
+    Given a local prompt file on version 2 with edits
+    And version 3 on the platform has structured outputs
+    When the prompt is pushed and the conflict is resolved with the remote version
+    Then the file has the response_format of version 3
+    And the lock file names version 3
+
+  @unit
+  Scenario: Aborting a conflict leaves the file and the locked version alone
+    Given a local prompt file on version 2 with edits
+    And a teammate saved version 3 on the platform
+    When the prompt is pushed and the person aborts
+    Then the file and its version in the lock file stay as they are
+
   # --- New prompts start modern ---
 
   @unit

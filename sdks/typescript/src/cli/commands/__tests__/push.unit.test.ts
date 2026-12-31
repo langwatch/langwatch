@@ -7,8 +7,12 @@ import type { PromptsApiService } from "@/client-sdk/services/prompts";
 
 import type { PromptsConfig, PromptsLock, SyncResult } from "../../types";
 
-const { mockWriteFileSync } = vi.hoisted(() => ({
+const { mockQuestion, mockWriteFileSync } = vi.hoisted(() => ({
+  mockQuestion: vi.fn(),
   mockWriteFileSync: vi.fn(),
+}));
+vi.mock("node:readline", () => ({
+  default: { createInterface: () => ({ question: mockQuestion, close: vi.fn() }) },
 }));
 vi.mock("fs", async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
@@ -396,6 +400,178 @@ describe("pushPrompts", () => {
       const writtenYaml = mockWriteFileSync.mock.calls[0]?.[1] as string;
       expect(yaml.load(writtenYaml)).toMatchObject({
         parameters: { remote: true },
+      });
+    });
+  });
+
+  describe("when the server already holds a version of the prompt", () => {
+    const filePath = "prompts/support.prompt.yaml";
+    const baseFile = {
+      model: "openai/gpt-5-mini",
+      messages: [{ role: "system", content: "base text" }],
+      parameters: {},
+    };
+    const outputs = [
+      { identifier: "category", type: "str" },
+      { identifier: "score", type: "float" },
+    ];
+    const teammatePrompt = {
+      version: 3,
+      versionId: "version_3",
+      model: "openai/gpt-5-mini",
+      prompt: "teammate text",
+      messages: [
+        { role: "system", content: "teammate text" },
+        { role: "user", content: "{{input}}" },
+      ],
+      maxTokens: 200,
+      inputs: [{ identifier: "input", type: "str" }],
+      outputs,
+      parameters: { tone: "formal" },
+    };
+    const config: PromptsConfig = { prompts: { support: `file:${filePath}` } };
+
+    let lock: PromptsLock;
+    let result: SyncResult;
+
+    const newResult = (): SyncResult => ({
+      fetched: [],
+      pushed: [],
+      unchanged: [],
+      cleaned: [],
+      errors: [],
+    });
+
+    const writtenFile = () => {
+      const [write] = mockWriteFileSync.mock.calls;
+      return write && yaml.load(write[1] as string);
+    };
+
+    beforeEach(() => {
+      vi.mocked(FileManager.loadLocalPrompt).mockReturnValue(baseFile as any);
+      result = newResult();
+      lock = {
+        lockfileVersion: 1,
+        prompts: { support: { version: 2, versionId: "version_2", materialized: filePath } },
+      };
+    });
+
+    describe("when the file and the server are on the same version with the same text", () => {
+      beforeEach(async () => {
+        mockSync.mockResolvedValue({
+          action: "up_to_date",
+          prompt: { ...teammatePrompt, version: 2, versionId: "version_2", prompt: "base text" },
+        });
+        await pushPrompts({ config, lock, promptsApiService, result });
+      });
+
+      /** @scenario Pushing a file that equals the server's version changes nothing */
+      it("leaves the file and the locked version alone", () => {
+        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(lock.prompts.support?.version).toBe(2);
+        expect(result.unchanged).toEqual(["support"]);
+      });
+    });
+
+    describe("when the file is behind the server and unchanged since its version", () => {
+      beforeEach(async () => {
+        mockSync.mockResolvedValue({ action: "up_to_date", prompt: teammatePrompt });
+        await pushPrompts({ config, lock, promptsApiService, result });
+      });
+
+      /** @scenario Pushing an unchanged file that is behind the server brings the newer text into the file */
+      it("writes the newer version into the file before locking it", () => {
+        expect(mockWriteFileSync.mock.calls[0]?.[0]).toBe(filePath);
+        expect(writtenFile()).toEqual({
+          model: "openai/gpt-5-mini",
+          modelParameters: { max_tokens: 200 },
+          messages: teammatePrompt.messages,
+          response_format: {
+            name: "support",
+            schema: {
+              type: "object",
+              properties: { category: { type: "string" }, score: { type: "number" } },
+              required: ["category", "score"],
+              additionalProperties: false,
+            },
+          },
+          parameters: { tone: "formal" },
+        });
+        expect(lock.prompts.support).toEqual({
+          version: 3,
+          versionId: "version_3",
+          materialized: filePath,
+        });
+      });
+
+      it("reports the prompt as pulled", () => {
+        expect(result.fetched).toEqual([{ name: "support", version: 3, versionSpec: "latest" }]);
+        expect(result.unchanged).toEqual([]);
+        expect(result.pushed).toEqual([]);
+      });
+
+      /** @scenario The push after that does not bring the old text back */
+      it("sends the newer text on the next push", async () => {
+        vi.mocked(FileManager.loadLocalPrompt).mockReturnValue((writtenFile() ?? baseFile) as any);
+        await pushPrompts({ config, lock, promptsApiService, result: newResult() });
+
+        expect(mockSync).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            localVersion: 3,
+            configData: expect.objectContaining({
+              prompt: "teammate text",
+              messages: [{ role: "user", content: "{{input}}" }],
+              max_tokens: 200,
+              outputs,
+            }),
+            parameters: { tone: "formal" },
+          }),
+        );
+      });
+    });
+
+    describe("when the file is behind the server and changed since its version", () => {
+      beforeEach(() => {
+        mockSync.mockResolvedValue({
+          action: "conflict",
+          conflictInfo: {
+            localVersion: 2,
+            remoteVersion: 3,
+            differences: ["prompt content changed"],
+            remoteConfigData: {
+              model: "openai/gpt-5-mini",
+              prompt: "teammate text",
+              messages: [{ role: "user", content: "{{input}}" }],
+              inputs: [{ identifier: "input", type: "str" }],
+              outputs,
+              max_tokens: 200,
+            },
+            remoteParameters: {},
+          },
+        });
+      });
+
+      /** @scenario Taking the server's version in a conflict keeps its structured output */
+      it("keeps the response_format of the remote version it locks", async () => {
+        await pushPrompts({ config, lock, promptsApiService, result, forceResolution: "remote" });
+
+        expect(writtenFile()).toMatchObject({
+          messages: teammatePrompt.messages,
+          response_format: { name: "support" },
+        });
+        expect(lock.prompts.support?.version).toBe(3);
+      });
+
+      /** @scenario Aborting a conflict leaves the file and the locked version alone */
+      it("keeps the locked version when the person aborts", async () => {
+        mockQuestion.mockImplementation((_text: string, answer: (choice: string) => void) =>
+          answer("a"),
+        );
+        await pushPrompts({ config, lock, promptsApiService, result });
+
+        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(lock.prompts.support?.version).toBe(2);
+        expect(result.errors).toEqual([{ name: "support", error: "Push aborted due to conflict" }]);
       });
     });
   });
