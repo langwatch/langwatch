@@ -8,6 +8,7 @@
 //
 //	go run ./cmd/suiteweights             # the newest 3 green runs
 //	go run ./cmd/suiteweights -runs 5
+//	go run ./cmd/suiteweights -run 123    # one run, a pull request's too
 package main
 
 import (
@@ -26,9 +27,13 @@ func main() {
 	runs := flag.Int("runs", 3, "how many green main runs to take the median over")
 	repo := flag.String("repo", "langwatch/langwatch", "the GitHub repository")
 	workflow := flag.String("workflow", "langwatch-app-ci.yml", "the workflow holding the package-suites job")
+	one := flag.Int64("run", 0, "read this run only, for example a pull request's that ran every suite")
 	flag.Parse()
+	if *one != 0 {
+		*runs = 1
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	err := run(*runs, suiteweights.GitHub{Ctx: ctx, Repo: *repo, Workflow: *workflow})
+	err := run(*runs, suiteweights.GitHub{Ctx: ctx, Repo: *repo, Workflow: *workflow, Run: *one})
 	cancel()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "suiteweights: %v\n", err)

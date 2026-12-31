@@ -26,7 +26,8 @@ type Source interface {
 	Log(job int64) (string, error)
 }
 
-var shardName = regexp.MustCompile(`^package-suites \((\d+)/(\d+)\)$`)
+// A pull request calls the app CI from pr.yml, which puts "app / " before the job name.
+var shardName = regexp.MustCompile(`^(?:app / )?package-suites \((\d+)/(\d+)\)$`)
 
 // suiteJobs returns the run's package-suites jobs when every shard ran and
 // passed. A failed or cancelled shard stops early or reruns nothing, so its
@@ -170,6 +171,8 @@ type GitHub struct {
 	Ctx      context.Context
 	Repo     string
 	Workflow string
+	// Run, when set, is the only run read: a pull request's, before main has run its change.
+	Run int64
 }
 
 func (g GitHub) gh(args ...string) (string, error) {
@@ -183,8 +186,11 @@ func (g GitHub) gh(args ...string) (string, error) {
 	return string(out), nil
 }
 
-// MainRuns lists the newest completed push runs on main.
+// MainRuns lists the newest completed push runs on main, or the one run asked for.
 func (g GitHub) MainRuns() ([]int64, error) {
+	if g.Run != 0 {
+		return []int64{g.Run}, nil
+	}
 	out, err := g.gh("api", fmt.Sprintf(
 		"repos/%s/actions/workflows/%s/runs?branch=main&event=push&status=completed&per_page=100", g.Repo, g.Workflow),
 		"--jq", ".workflow_runs[].id")

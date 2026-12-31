@@ -171,6 +171,20 @@ func TestCollectSkipsARunWithAFailedShard(t *testing.T) {
 	assert.Equal(t, []Measurement{m("a", "test", 10, false), m("b", "test", 20, false)}, measured[0])
 }
 
+// @scenario "One named run can be measured, a pull request's too"
+func TestANamedPullRequestRunIsMeasured(t *testing.T) {
+	runs, err := GitHub{Run: 42}.MainRuns()
+	require.NoError(t, err)
+	assert.Equal(t, []int64{42}, runs)
+
+	jobs, complete := suiteJobs([]Job{
+		{ID: 1, Name: "app / package-suites (1/2)", Conclusion: "success"},
+		{ID: 2, Name: "app / package-suites (2/2)", Conclusion: "success"},
+	})
+	assert.True(t, complete)
+	assert.Len(t, jobs, 2)
+}
+
 // @scenario "Too few green runs is an error rather than a thin file"
 func TestCollectRefusesTooFewGreenRuns(t *testing.T) {
 	src := fakeSource{
@@ -211,7 +225,7 @@ func TestRenderListsHeaviestFirstAndNamesTheRuns(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"@x/c  300", "@x/a  120", "@x/b  120"}, body)
-	assert.Contains(t, out, "main runs 11, 22")
+	assert.Contains(t, out, "runs 11, 22")
 	assert.Contains(t, out, "measured in runs 7")
 }
 
