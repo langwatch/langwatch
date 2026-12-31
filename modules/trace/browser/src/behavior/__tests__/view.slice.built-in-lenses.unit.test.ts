@@ -13,6 +13,8 @@ function selectBuiltIn(id: string) {
 }
 
 beforeEach(() => {
+  // A lens keeps the edits another file made to it.
+  useExplorerStore.setState({ draftState: new Map() });
   const store = useExplorerStore.getState();
   store.selectLens("all-traces", { persist: false });
   store.clearAll();
