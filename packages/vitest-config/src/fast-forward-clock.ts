@@ -1,3 +1,5 @@
+import { nextTick } from "node:process";
+
 import { afterAll, beforeEach, vi } from "vitest";
 
 type FakeTimers = NonNullable<Parameters<typeof vi.useFakeTimers>[0]>;
@@ -9,6 +11,14 @@ interface FakeClock {
   next(): number;
   tick(ms: number): number;
   countTimers(): number;
+}
+
+type FrameCallback = (time: number) => void;
+
+/** The two functions of a window that a package without the DOM's types does not know. */
+export interface Frames {
+  requestAnimationFrame: (run: FrameCallback) => number;
+  cancelAnimationFrame: (id: number) => void;
 }
 
 // jsdom draws its frames from an interval, so frames follow the same clock.
@@ -79,6 +89,7 @@ function install(): void {
         : fromThePresent(() => fake.setInterval(run, Math.max(1, delay), ...input)),
     fake.setInterval,
   );
+  Object.assign(globalThis, framesOf(framesNow()));
   installed = globalThis.setTimeout = Object.assign(
     (run: () => void, delay = 1, ...input: []) =>
       delay > LONGEST_WAIT_MS || isSearchLimit(run)
@@ -87,6 +98,50 @@ function install(): void {
     fake.setTimeout,
   );
   keepAhead(clock);
+}
+
+export function framesNow(): Frames {
+  return {
+    requestAnimationFrame: Reflect.get(globalThis, "requestAnimationFrame"),
+    cancelAnimationFrame: Reflect.get(globalThis, "cancelAnimationFrame"),
+  };
+}
+
+/**
+ * A browser runs every callback of a frame in a row, and between two of them only what a promise
+ * resolved: no timer, message or test step. One asked for meanwhile waits for the next frame.
+ */
+function framesOf(fake: Frames): Frames {
+  let next = new Map<number, FrameCallback>();
+  let current = new Map<number, FrameCallback>();
+  const runCurrent = (time: number) => {
+    const [first] = current;
+    if (first === undefined) return;
+    current.delete(first[0]);
+    try {
+      first[1](time);
+    } finally {
+      // A tick queued by a microtask comes once all microtasks are done, before any other task.
+      if (current.size > 0) queueMicrotask(() => nextTick(runCurrent, time));
+    }
+  };
+  return {
+    requestAnimationFrame: (run) => {
+      const frame = next;
+      const id = fake.requestAnimationFrame((time) => {
+        if (frame !== next) return;
+        [current, next] = [new Map([...current, ...frame]), new Map()];
+        runCurrent(time);
+      });
+      frame.set(id, run);
+      return id;
+    },
+    cancelAnimationFrame: (id) => {
+      fake.cancelAnimationFrame(id);
+      next.delete(id);
+      current.delete(id);
+    },
+  };
 }
 
 /**

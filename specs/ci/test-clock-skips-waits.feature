@@ -39,6 +39,13 @@ Feature: A jsdom suite does not wait for timers
     Then the second does not run
 
   @unit
+  Scenario: The callbacks of a frame run in a row
+    Given a suite whose clock skips waits
+    And two callbacks asked for the same animation frame
+    When the first resolves a promise, sends a message and starts a timer
+    Then only the promise's continuation runs before the second, as in a browser
+
+  @unit
   Scenario: A wait for something on the screen gives up in real time
     Given a suite whose clock skips waits
     When a test looks for something that loads on demand

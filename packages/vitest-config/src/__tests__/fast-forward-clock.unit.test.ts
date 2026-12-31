@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
-import "../fast-forward-clock.ts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { framesNow } from "../fast-forward-clock.ts";
 
 const WAIT_MS = 9_000;
 
@@ -59,6 +60,32 @@ describe("a suite whose clock is fast-forward", () => {
 
     await wait(20);
     expect(second).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The callbacks of a frame run in a row" */
+  it("lets only promises run between two callbacks of a frame, and keeps a cancelled one out", async () => {
+    const { requestAnimationFrame, cancelAnimationFrame } = framesNow();
+    const order: string[] = [];
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => order.push("message");
+    let cancelled = 0;
+    requestAnimationFrame(() => {
+      order.push("first");
+      cancelAnimationFrame(cancelled);
+      port2.postMessage(undefined);
+      setTimeout(() => order.push("timer"), 0);
+      requestAnimationFrame(() => order.push("next frame"));
+      void Promise.resolve()
+        .then(() => undefined)
+        .then(() => order.push("promise"));
+    });
+    cancelled = requestAnimationFrame(() => order.push("cancelled"));
+    requestAnimationFrame(() => order.push("second"));
+    await wait(60);
+    port1.close();
+
+    expect(order.slice(0, 3)).toEqual(["first", "promise", "second"]);
+    expect(order.slice(3).toSorted()).toEqual(["message", "next frame", "timer"]);
   });
 
   /** @scenario "A wait for something on the screen gives up in real time" */
