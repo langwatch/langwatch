@@ -25,7 +25,6 @@ import { z } from "zod";
 import {
   cacheOptionOf,
   executionRequestOf,
-  judgeAbortSignal,
   pricedCallOf,
   refuseUnsendableMedia,
 } from "../rules/judge-call.rules.ts";
@@ -168,6 +167,21 @@ type JudgeStructuredDependencies = {
 const TEMPERATURE_REFUSAL_LIMIT = 1_000;
 
 export class ModelProviderJudgeStructuredService {
+  /** The call's deadline, cut short when the caller's own signal aborts first. */
+  static abortSignalOf({
+    timeoutMs,
+    signal,
+  }: Pick<ModelProviderJudgeStructuredInput<z.ZodType>, "timeoutMs" | "signal">): AbortSignal {
+    const deadline = AbortSignal.timeout(timeoutMs);
+    if (!signal) return deadline;
+    const controller = new AbortController();
+    const abort = (reason: unknown) => controller.abort(reason);
+    if (signal.aborted) abort(signal.reason);
+    signal.addEventListener("abort", () => abort(signal.reason), { once: true });
+    deadline.addEventListener("abort", () => abort(deadline.reason), { once: true });
+    return controller.signal;
+  }
+
   static create(
     input: Omit<JudgeStructuredDependencies, "logger"> & { logger?: Logger },
   ): ModelProviderJudgeStructuredService {
@@ -225,7 +239,7 @@ export class ModelProviderJudgeStructuredService {
           ...cacheOptionOf({ input, dialect, model }),
           reasoningEffort: input.reasoningEffort,
         }),
-        abortSignal: judgeAbortSignal(input),
+        abortSignal: ModelProviderJudgeStructuredService.abortSignalOf(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...judgeTemperatureOptionOf({
           model,

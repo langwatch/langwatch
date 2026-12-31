@@ -241,7 +241,7 @@ export function editJudge({
   });
 }
 
-/** The share of matches a new agent judge starts on: one run may take eight model calls (ADR-293). */
+/** The share of matches a new agent judge starts on: a run may take eight model calls (ADR-293). */
 export const AGENT_JUDGE_START_SAMPLE = 0.02;
 
 /** Whether the draft is a new evaluation on every match, which an agent judge starts lower than. */
@@ -303,7 +303,7 @@ export function acceptQuery({
   return { ...draft, form: { ...draft.form, judge, fittedTo: isFitted ? fittedTo : given } };
 }
 
-/** The page's own correction: a new judge's empty language model filled in with the project's own. */
+/** The page's own correction: a new judge's empty language model becomes the project's own. */
 export function fillModel({
   draft,
   model,

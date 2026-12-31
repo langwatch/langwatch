@@ -1008,7 +1008,7 @@ export type JudgeTool = Readonly<{
    * The answer the model is given, for an input the schema accepted. What it throws never reaches
    * the model, which is told only that the tool could not be used.
    */
-  answer(call: Readonly<{ id: string; input: unknown; signal: AbortSignal }>): Promise<string>;
+  answer(call: Readonly<{ id: string; input: unknown; signal: JudgeCallSignal }>): Promise<string>;
 }>;
 
 /** One model call of a judge with tools: what it asked for, how long it took and what it cost. */

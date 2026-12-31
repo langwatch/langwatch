@@ -8,8 +8,14 @@ import { promptCacheLifetimeMsOf } from "../../../rules/evaluation-prompt-cache.
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 
-/** A monitor's stable block, by the digest of its text as sent. */
-export type StableBlock = { projectId: string; monitorId: string; digest: string };
+/** The cache marker a call carries, and what to do once the provider answered it. */
+export type StableBlockMarker = Readonly<{
+  ttl?: EvaluationMonitorPromptCache["ttl"];
+  /** Only a block the provider answered counts as sent; a refused call leaves no record. */
+  answered: () => Promise<void>;
+}>;
+
+const UNMARKED: StableBlockMarker = { answered: async () => {} };
 
 type EvaluationStableBlockDeps = Readonly<{
   /** Whether a monitor's stable block repeats; without it, no cache marker is sent. */
@@ -23,41 +29,31 @@ export class EvaluationStableBlockService {
 
   private constructor(private readonly deps: EvaluationStableBlockDeps) {}
 
-  /** The monitor's stable block by digest; none for a draft run or a request with no block. */
-  blockOf({
+  /**
+   * The marker a monitor's stable block earns: the rate's lifetime, kept only when the monitor sent
+   * this same block within it, so a block that differs on every trace never pays the write premium.
+   * None for a draft run or a request with no block.
+   */
+  async markerOf({
     projectId,
     monitorId,
     stableText,
+    ttl,
   }: {
     projectId: string;
     monitorId: string | undefined;
     stableText: string;
-  }): StableBlock | undefined {
-    if (!stableText || monitorId === undefined) return undefined;
-    return { projectId, monitorId, digest: createHash("sha256").update(stableText).digest("hex") };
-  }
-
-  /**
-   * The marker's lifetime: the rate's pick, kept only when the monitor sent this same stable block
-   * within that lifetime, so a block that differs on every trace, or returns after its cache
-   * expired, never pays the write premium.
-   */
-  async ttlOf({
-    block,
-    ttl,
-  }: {
-    block: StableBlock | undefined;
     ttl: EvaluationMonitorPromptCache["ttl"];
-  }): Promise<EvaluationMonitorPromptCache["ttl"]> {
-    if (!ttl || !block || !this.deps.stableBlocks) return undefined;
+  }): Promise<StableBlockMarker> {
+    const { stableBlocks } = this.deps;
+    if (!ttl || !stableText || monitorId === undefined || !stableBlocks) return UNMARKED;
+    const digest = createHash("sha256").update(stableText).digest("hex");
+    const block = { projectId, monitorId, digest };
     const withinMs = promptCacheLifetimeMsOf(ttl);
-    return (await this.deps.stableBlocks.stableBlockRepeats({ ...block, withinMs }))
-      ? ttl
-      : undefined;
-  }
-
-  /** Only a block the provider answered counts as sent; a refused call leaves no record. */
-  async sent(block: StableBlock): Promise<void> {
-    await this.deps.stableBlocks?.stableBlockSent(block);
+    const isRepeated = await stableBlocks.stableBlockRepeats({ ...block, withinMs });
+    return {
+      ...(isRepeated ? { ttl } : {}),
+      answered: () => stableBlocks.stableBlockSent(block),
+    };
   }
 }

@@ -178,7 +178,9 @@ describe("AnalyticsModule.executeLangWatchQL", () => {
       expect(await execute("project-free", "backfill_preview")).toBe("lwql_rate_limited");
     });
   });
+});
 
+describe("AnalyticsModule.executeLangWatchQL on budgets beside the backfill's", () => {
   describe("given the agent judges' own budget", () => {
     it("leaves the members' whole window once its own is spent", async () => {
       const { execute } = await harness();

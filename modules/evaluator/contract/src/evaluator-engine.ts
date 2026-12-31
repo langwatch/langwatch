@@ -326,7 +326,7 @@ export function keptJudgeExamplesOf({
   return kept.length > 0 ? { examples: kept } : {};
 }
 
-/** The legacy `evaluatorType` of an agent judge, which looks things up before it judges (ADR-293). */
+/** The legacy `evaluatorType` of an agent judge, which looks things up first (ADR-293). */
 export const AGENT_JUDGE_EVALUATOR_TYPE = "langwatch/agent_judge";
 
 /**

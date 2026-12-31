@@ -7,7 +7,7 @@
 import type { AnalyticsApi, LangWatchQLSchema } from "@langwatch/analytics-contract";
 import type { AgentJudgeTool } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
-import type { JudgeTool } from "@langwatch/model-provider-contract";
+import type { JudgeCallSignal, JudgeTool } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { Protections, Span, TraceApi } from "@langwatch/trace-contract";
 import { z } from "zod";
@@ -62,6 +62,14 @@ const queryInputSchema = z.object({
 const linkInputSchema = z.object({
   url: z.string().describe("The address, exactly as the content writes it."),
 });
+
+/** The run's signal as the one a fetch or a query takes. */
+function abortSignalOf(signal: JudgeCallSignal): AbortSignal {
+  const controller = new AbortController();
+  if (signal.aborted) controller.abort(signal.reason);
+  signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+  return controller.signal;
+}
 
 export type AgentJudgeToolsDeps = Readonly<{
   traces: Pick<
@@ -161,7 +169,7 @@ export class EvaluationAgentJudgeToolsService {
         const asked = JSON.stringify(input) ?? "";
         calls.set(id, { tool: name, asked, characters: 0 });
         const text = cutToEnds({
-          text: await answer(inputSchema.parse(input), signal),
+          text: await answer(inputSchema.parse(input), abortSignalOf(signal)),
           max: AGENT_JUDGE_ANSWER_CHARACTERS,
         });
         calls.set(id, { tool: name, asked, characters: text.length });

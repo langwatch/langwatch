@@ -38,6 +38,8 @@ import type {
   ModelProviderExecutionPrepareInput,
   ModelProviderJudgeStructuredInput,
   ModelProviderJudgeStructuredResult,
+  ModelProviderJudgeWithToolsInput,
+  ModelProviderJudgeWithToolsResult,
   ModelProviderStructuredGenerationInput,
   ModelProviderTextGenerationInput,
   ModelProviderListOrganizationInput,

@@ -37,6 +37,7 @@ import {
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
 import {
   callResultOf,
+  llmJudgeModelCallOf,
   runEngineReadingOf,
   sentFieldsOf,
 } from "../../../rules/evaluation-llm-judge-call.rules.ts";
@@ -71,11 +72,6 @@ import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.servi
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 import { EvaluationProjectChatModelsService } from "./evaluation-project-chat-models.service.ts";
 import { EvaluationStableBlockService } from "./evaluation-stable-block.service.ts";
-
-/** The feature the judge call names in the spend ledger; the evaluator's own model runs. */
-const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
-/** One judge call's ceiling, the provider's own retries included. */
-const LLM_JUDGE_TIMEOUT_MS = 120_000;
 
 type EvaluationLlmJudgeDeps = Readonly<{
   models: Pick<
@@ -268,10 +264,8 @@ export class EvaluationLlmJudgeService {
         ? savedSettings
         : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
     if (!isModelChecked) await this.assertModelEnabled({ projectId, settings });
-    if (!monitor) {
-      const check = this.refusals.checkCall({ settings, data });
-      if (check.kind === "skip") return { kind: "judged", result: check.result };
-    }
+    const check = monitor ? ELSEWHERE : this.refusals.checkCall({ settings, data });
+    if (check.kind === "skip") return { kind: "judged", result: check.result };
     const stable = judgeStableContextOf({
       variables,
       stableVariables: monitor?.promptCache?.stableVariables,
@@ -448,30 +442,23 @@ export class EvaluationLlmJudgeService {
     });
     if (request.kind === "skip") return request;
     signal?.throwIfAborted();
-    const block = this.stableBlocks.blockOf({
+    const marker = await this.stableBlocks.markerOf({
       projectId,
       monitorId,
       stableText: request.stableText,
+      ttl: promptCache?.ttl,
     });
-    const ttl = await this.stableBlocks.ttlOf({ block, ttl: promptCache?.ttl });
-    const call = {
+    const call = llmJudgeModelCallOf({
       projectId,
-      featureKey: LLM_JUDGE_FEATURE_KEY,
-      ...(settings.model === undefined ? {} : { model: settings.model }),
-      system: request.system,
-      messages: [...examples.messages, ...request.messages],
-      schema: request.schema,
-      timeoutMs: LLM_JUDGE_TIMEOUT_MS,
-      deterministic: true,
-      ...(settings.temperature === undefined ? {} : { temperature: settings.temperature }),
-      ...(settings.reasoningEffort === undefined
-        ? {}
-        : { reasoningEffort: settings.reasoningEffort }),
-      promptCache: { key: `${projectId}:${monitorId ?? "draft"}`, ...(ttl ? { ttl } : {}) },
-      ...(signal ? { signal } : {}),
-      ...(queued ? { maxRetries: 0 } : {}),
-      ...(onlineEvaluation ? { onlineEvaluation } : {}),
-    };
+      monitorId,
+      settings,
+      request,
+      examples: examples.messages,
+      ttl: marker.ttl,
+      queued,
+      onlineEvaluation,
+      signal,
+    });
 
     let answered: LlmJudgeAnswer;
     let agentNote = "";
@@ -488,7 +475,7 @@ export class EvaluationLlmJudgeService {
     } catch (error) {
       return { kind: "refused", error };
     }
-    if (block && promptCache?.ttl) await this.stableBlocks.sent(block);
+    await marker.answered();
     const note = [request.note, view.note, agentNote].filter(Boolean).join(" ");
     return { kind: "answered", answered, note, judgedOn: view.judgedOn };
   }

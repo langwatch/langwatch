@@ -121,6 +121,15 @@ function exampleFieldText({
   return [judged, [`Should be ${expected}`, note].filter(Boolean).join(". ")].join("\n");
 }
 
+function setAgentTools(
+  fields: Map<string, { label: string; kind: "text" | "value"; text: string }>,
+  judge: JudgeDraft,
+): void {
+  if (judge.engine !== "agent") return;
+  const tools = judge.tools.map((tool) => AGENT_TOOL_LABELS[tool]).join(", ");
+  fields.set("tools", { label: "Tools", kind: "value", text: tools || "None" });
+}
+
 /** Each part of a judge a reader compares, as words; absent when the version does not have it. */
 function fieldsOf(
   judge: JudgeDraft,
@@ -147,10 +156,7 @@ function fieldsOf(
   });
   fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
   fields.set("prompt", { label: "Prompt", kind: "text", text: promptFieldText(judge) });
-  if (judge.engine === "agent") {
-    const tools = judge.tools.map((tool) => AGENT_TOOL_LABELS[tool]).join(", ");
-    fields.set("tools", { label: "Tools", kind: "value", text: tools || "None" });
-  }
+  setAgentTools(fields, judge);
   if (judge.resultType === "category") {
     fields.set("answers", {
       label: "Answers",

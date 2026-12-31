@@ -51,11 +51,11 @@ const spanOf = (span: Partial<Span> & Pick<Span, "span_id" | "trace_id">): Span 
   }) as Span;
 
 /** A judged trace whose agent called a refund tool, in a conversation with one earlier trace. */
-export const JUDGED_TRACE = {
+export const JUDGED_TRACE: Trace = {
   trace_id: TRACE,
   project_id: PROJECT,
   metadata: { thread_id: "thread-1" },
-  timestamps: { started_at: AT, inserted_at: AT },
+  timestamps: { started_at: AT, inserted_at: AT, updated_at: AT },
   spans: [
     spanOf({
       span_id: ROOT_SPAN,
@@ -75,13 +75,13 @@ export const JUDGED_TRACE = {
       output: { type: "text", value: "refund declined" },
     }),
   ],
-} as unknown as Trace;
+};
 
-const EARLIER = {
+const EARLIER: Trace = {
   trace_id: EARLIER_TRACE,
   project_id: PROJECT,
   metadata: { thread_id: "thread-1" },
-  timestamps: { started_at: AT - 60_000, inserted_at: AT },
+  timestamps: { started_at: AT - 60_000, inserted_at: AT, updated_at: AT },
   spans: [
     spanOf({
       span_id: EARLIER_SPAN,
@@ -92,7 +92,7 @@ const EARLIER = {
       input: { type: "text", value: "I sent order 812 back" },
     }),
   ],
-} as unknown as Trace;
+};
 
 export const VISIBLE: Protections = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
 

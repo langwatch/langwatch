@@ -934,16 +934,17 @@ function agentReadingOf({
   };
 }
 
-function storedEngineOf(
+/** The engine an evaluator was saved with; none when it names no evaluator this build knows. */
+function findStoredEngine(
   evaluator: Readonly<{ type: string; config: unknown; engine?: unknown }>,
-): EvaluatorEngine | null {
+): EvaluatorEngine[] {
   const reading = readEvaluatorEngine({
     type: evaluator.type,
     config: evaluator.config,
     engine: evaluator.engine,
     isDecisionModel: isDecisionModelId,
   });
-  return reading.kind === "engine" ? reading.engine : null;
+  return reading.kind === "engine" ? [reading.engine] : [];
 }
 
 const failOnOf = (engine: EvaluatorEngine | null) =>
@@ -965,7 +966,7 @@ export function judgeOfEvaluator(evaluator: {
   const legacyType = typeof config.evaluatorType === "string" ? config.evaluatorType : "";
   const specialised = parseSpecialisedReading({ legacyType, config });
   if (specialised) return specialised;
-  const engine = storedEngineOf(evaluator);
+  const [engine = null] = findStoredEngine(evaluator);
   if (legacyType === AGENT_JUDGE_EVALUATOR_TYPE) {
     return agentReadingOf({ config, failOn: failOnOf(engine) });
   }

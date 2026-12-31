@@ -64,9 +64,9 @@ export function agentJudgeNoteOf({
   ].join(" ");
 }
 
-const UNANSWERED: Readonly<
-  Record<"steps_used" | "timed_out", { details: string; reason: EvaluatorFailureCause }>
-> = {
+type Unanswered = Readonly<{ details: string; reason: EvaluatorFailureCause }>;
+
+const UNANSWERED: Readonly<Record<"steps_used" | "timed_out", Unanswered>> = {
   steps_used: {
     details: `The agent judge gave no verdict in ${AGENT_JUDGE_MAX_STEPS} steps`,
     reason: "evaluator_no_verdict",
@@ -78,14 +78,14 @@ const UNANSWERED: Readonly<
 };
 
 /** Why a run without a verdict is an error. */
-export const agentJudgeUnansweredOf = (why: keyof typeof UNANSWERED) => UNANSWERED[why];
+export const agentJudgeUnansweredOf = (why: keyof typeof UNANSWERED): Unanswered => UNANSWERED[why];
 
 /** An address, as far as the characters that cannot be part of one. */
 const ADDRESS = /https?:\/\/[^\s"'<>\\^`{|}]+/gi;
 /** Punctuation that ends the sentence around an address rather than the address. */
 const SENTENCE_END = ".,;:!?)]*";
 
-/** The address without the sentence's punctuation, read from its end: a trace can hold a long run. */
+/** The address without the sentence's punctuation, read from its end, as a run can be long. */
 function withoutSentenceEnd(link: string): string {
   let end = link.length;
   while (end > 0 && SENTENCE_END.includes(link.charAt(end - 1))) end -= 1;

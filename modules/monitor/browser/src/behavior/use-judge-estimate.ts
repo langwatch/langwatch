@@ -59,7 +59,7 @@ export function modelPriceOf({
 }
 
 /**
- * Whether the project can call the judge's language model: the provider in front of its id is enabled.
+ * Whether the project can call the judge's language model: its provider is enabled.
  * While the providers load, or if they cannot be read, the model is taken as callable, so a slow
  * read never hides a price that is real.
  */

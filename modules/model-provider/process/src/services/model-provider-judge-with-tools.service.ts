@@ -7,6 +7,7 @@ import {
   AiCallFailedError,
   EvaluatorConfigError,
   findFeatureByKey,
+  type JudgeMessage,
   judgeMessageSchema,
   type JudgeStep,
   type JudgeTool,
@@ -28,7 +29,6 @@ import { z } from "zod";
 import {
   cacheOptionOf,
   executionRequestOf,
-  judgeAbortSignal,
   pricedCallOf,
   refuseUnsendableMedia,
 } from "../rules/judge-call.rules.ts";
@@ -53,6 +53,7 @@ import {
   type JudgeCostRules,
   ModelProviderJudgeRatesService,
 } from "./model-provider-judge-rates.service.ts";
+import { ModelProviderJudgeStructuredService } from "./model-provider-judge-structured.service.ts";
 
 const judgeMessagesSchema = z.array(judgeMessageSchema).min(1);
 export const VERDICT_TOOL = "submit_verdict";
@@ -109,11 +110,72 @@ function abortOf(signal: AbortSignal): Promise<never> {
 }
 
 /** The finished steps' cost together; null when one has no price. */
-function costOf(steps: readonly JudgeStep[]): number | null {
-  return steps.reduce<number | null>(
-    (sum, { costUsd }) => (sum === null || costUsd === null ? null : sum + costUsd),
+function costOf(steps: readonly JudgeStep[]): Pick<JudgeStep, "costUsd"> {
+  const costUsd = steps.reduce<number | null>(
+    (sum, step) => (sum === null || step.costUsd === null ? null : sum + step.costUsd),
     0,
   );
+  return { costUsd };
+}
+
+type ToolChoice = "auto" | "required" | { type: "tool"; toolName: string };
+
+/** What a step must do: a model that cannot be forced is only asked for its verdict. */
+function toolChoiceOf({
+  wire,
+  hasToEnd,
+}: {
+  wire: JudgeVerdictWire;
+  hasToEnd: boolean;
+}): ToolChoice {
+  if (wire !== "forced_tool") return "auto";
+  return hasToEnd ? { type: "tool", toolName: VERDICT_TOOL } : "required";
+}
+
+type Resolved = Awaited<ReturnType<ModelProviderExecutionHandleService["resolveWithModel"]>>;
+
+/** The loop's first request: what every step sends, and what it is priced with. */
+function loopOf({
+  input,
+  messages,
+  resolved: { handle, model, dialect, projectRates },
+  wire,
+  isPriced,
+}: {
+  input: ModelProviderJudgeWithToolsInput<z.ZodType>;
+  messages: JudgeMessage[];
+  resolved: Resolved;
+  wire: JudgeVerdictWire;
+  /** False when the project's rates could not be read, which leaves the calls unpriced. */
+  isPriced: boolean;
+}): Loop {
+  const { cache } = cacheOptionOf({ input, dialect, model });
+  const { temperature, deterministic, reasoningEffort, maxRetries, timeoutMs, signal } = input;
+  const asked = wire === "asked_tool" ? `\n\n${toolLoopInstruction(VERDICT_TOOL)}` : "";
+  const { messages: turns, ...prompt } = judgePromptOf({
+    model,
+    system: `${input.system}${asked}`,
+    messages,
+    ...(cache ? { cache } : {}),
+    reasoningEffort,
+  });
+  return {
+    call: {
+      model: handle,
+      ...prompt,
+      ...(maxRetries === undefined ? {} : { maxRetries }),
+      ...judgeTemperatureOptionOf({ model, temperature, deterministic }),
+    },
+    messages: turns,
+    cache,
+    model,
+    wire,
+    signal: ModelProviderJudgeStructuredService.abortSignalOf({
+      timeoutMs,
+      ...(signal ? { signal } : {}),
+    }),
+    projectRates: isPriced ? projectRates : undefined,
+  };
 }
 
 type JudgeWithToolsDependencies = {
@@ -160,7 +222,7 @@ export class ModelProviderJudgeWithToolsService {
         executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
       ),
     );
-    const { handle, model, dialect } = resolved;
+    const { model } = resolved;
     if (this.#deps.isNlpServiceMissing) refuseMissingNlpService(model);
     const wire = judgeVerdictWireOf(model);
     if (wire === "json_schema") throw toolsRefused(model);
@@ -169,51 +231,19 @@ export class ModelProviderJudgeWithToolsService {
     try {
       const ended = await this.#deps.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
         refuseUnsendableMedia({ model, messages });
-        const { cache } = cacheOptionOf({ input, dialect, model });
-        const { messages: turns, ...prompt } = judgePromptOf({
-          model,
-          system:
-            wire === "asked_tool"
-              ? `${input.system}\n\n${toolLoopInstruction(VERDICT_TOOL)}`
-              : input.system,
-          messages,
-          ...(cache ? { cache } : {}),
-          reasoningEffort: input.reasoningEffort,
-        });
-        const { temperature, deterministic } = input;
-        const verdict = await this.#verdictOf({
-          input,
-          steps,
-          loop: {
-            call: {
-              model: handle,
-              ...prompt,
-              ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
-              ...judgeTemperatureOptionOf({ model, temperature, deterministic }),
-            },
-            messages: turns,
-            cache,
-            model,
-            wire,
-            signal: judgeAbortSignal({
-              timeoutMs: input.timeoutMs,
-              ...(input.signal ? { signal: input.signal } : {}),
-            }),
-            projectRates: rules.readable ? resolved.projectRates : undefined,
-          },
-        });
-        return verdict;
+        const loop = loopOf({ input, messages, resolved, wire, isPriced: rules.readable });
+        return this.#verdictOf({ input, steps, loop });
       });
       if (ended === TOOLS_REFUSED) throw toolsRefused(model);
-      const ran = { model, costUsd: costOf(steps) };
+      const ran = { model, ...costOf(steps) };
       if (ended.length === 0) return { ...ran, outcome: "no_verdict", reason: "steps_used" };
       // The SDK parsed the verdict with the schema and types a generic one's as unknown.
       return { ...ran, outcome: "verdict", object: ended[0] as z.infer<Schema> };
     } catch (error) {
       if (deadline.aborted && !input.signal?.aborted) {
-        return { model, costUsd: costOf(steps), outcome: "no_verdict", reason: "timed_out" };
+        return { model, ...costOf(steps), outcome: "no_verdict", reason: "timed_out" };
       }
-      throw withStepsCost({ error, costUsd: costOf(steps) });
+      throw withStepsCost({ error, ...costOf(steps) });
     }
   }
 
@@ -255,7 +285,6 @@ export class ModelProviderJudgeWithToolsService {
     loop: Loop;
     steps: JudgeStep[];
   }): Promise<{ verdict: unknown[]; messages: ModelMessage[] }> {
-    const isForced = loop.wire === "forced_tool";
     let startedAt = this.#deps.clock();
     const result = await generateText({
       ...loop.call,
@@ -278,11 +307,7 @@ export class ModelProviderJudgeWithToolsService {
             ...(loop.cache ? { cache: loop.cache } : {}),
           }),
           ...(hasToEnd ? { activeTools: [VERDICT_TOOL] } : {}),
-          toolChoice: !isForced
-            ? "auto"
-            : hasToEnd
-              ? { type: "tool", toolName: VERDICT_TOOL }
-              : "required",
+          toolChoice: toolChoiceOf({ wire: loop.wire, hasToEnd }),
         };
       },
       onStepFinish: (step) => {

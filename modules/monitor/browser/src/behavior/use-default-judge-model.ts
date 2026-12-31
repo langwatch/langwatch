@@ -1,6 +1,6 @@
 /**
- * The model a new LLM judge or agent judge starts on: one this project's providers can answer, never a name
- * written into the editor. @see online-evaluation-editor-how-to-judge.feature
+ * The model a new LLM or agent judge starts on: one this project's providers can answer, never a
+ * name written into the editor. @see online-evaluation-editor-how-to-judge.feature
  */
 import { defaultChatModelOf } from "@langwatch/model-provider-contract";
 import { asksLanguageModel, type JudgeDraft } from "@langwatch/monitor-contract/draft";

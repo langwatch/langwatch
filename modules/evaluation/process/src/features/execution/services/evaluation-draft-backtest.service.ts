@@ -281,7 +281,7 @@ export class EvaluationDraftBacktestService {
             : {}),
           ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
           ...(traceMedia === undefined ? {} : { traceMedia }),
-          ...(traceId === undefined ? {} : { traceId }),
+          traceId,
           signal,
         }),
       )

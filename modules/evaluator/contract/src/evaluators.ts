@@ -127,7 +127,7 @@ export const isPromptJudgeEvaluator = (evaluatorType: string): boolean =>
   isLlmJudgeEvaluator(evaluatorType) || evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE;
 
 /** The definitions whose fields a check reads: an agent judge reads what an LLM judge does. */
-export const findFieldDefinitions = (evaluatorType: string) =>
+export const findFieldDefinitions = (evaluatorType: string): EvaluatorDefinition[] =>
   findEvaluatorDefinitions(
     evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE ? "langevals/llm_boolean" : evaluatorType,
   );

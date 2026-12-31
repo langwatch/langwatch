@@ -19,7 +19,7 @@ import {
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "./judge-structured.rules.ts";
-import { hourCacheWritesOf, inputAudioTokensOf } from "./vercel-provider-usage.rules.ts";
+import { inputAudioTokensOf } from "./vercel-provider-usage.rules.ts";
 
 /** The fields of a judge call that every way of asking it reads. */
 type JudgeCallInput = Omit<ModelProviderJudgeStructuredInput<z.ZodType>, "schema">;
@@ -38,21 +38,6 @@ export function refuseUnsendableMedia({
   }
   const kinds = unreadableMediaKindsOf({ model, messages });
   if (kinds.length > 0) throw new ModelInputUnsupportedError({ model, kinds });
-}
-
-/** The call's deadline, cut short when the caller's own signal aborts first. */
-export function judgeAbortSignal({
-  timeoutMs,
-  signal,
-}: Pick<JudgeCallInput, "timeoutMs" | "signal">): AbortSignal {
-  const deadline = AbortSignal.timeout(timeoutMs);
-  if (!signal) return deadline;
-  const controller = new AbortController();
-  const abort = (reason: unknown) => controller.abort(reason);
-  if (signal.aborted) abort(signal.reason);
-  signal.addEventListener("abort", () => abort(signal.reason), { once: true });
-  deadline.addEventListener("abort", () => abort(deadline.reason), { once: true });
-  return controller.signal;
 }
 
 /**
@@ -110,7 +95,7 @@ export function pricedCallOf({
     usage: LanguageModelUsage | undefined;
     /** The provider's own answer, which reports what the SDK's usage leaves out. */
     responseBody?: unknown;
-    hourWrites: ReturnType<typeof hourCacheWritesOf>;
+    hourWrites: number;
   };
   /** Absent when the project's rules could not be read, which leaves the call unpriced. */
   projectRates: readonly ModelCostRate[] | undefined;

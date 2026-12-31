@@ -271,8 +271,9 @@ export class EvaluationExecutionOutcomeService {
   }
 
   /**
-   * An LLM or agent judge's automatic prompt cache (ADR-249): the variables that repeat across traces go
-   * ahead of the rest, and the marker lasts as long as the monitor's last hour of runs earns.
+   * An LLM or agent judge's automatic prompt cache (ADR-249): the variables that repeat across
+   * traces go ahead of the rest, and the marker lasts as long as the monitor's last hour of runs
+   * earns.
    */
   private async promptCacheOf({
     data,
