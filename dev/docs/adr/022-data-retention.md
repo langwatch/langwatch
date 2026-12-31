@@ -164,7 +164,9 @@ toDateTime(<coldCol>) + INTERVAL <hotDays> DAY TO VOLUME 'cold'
 `MODIFY TTL` is atomic — it replaces the whole expression. So for managed
 tables we always re-emit both clauses when the cold-storage one is in
 play; otherwise bumping a hot-days env var silently drops the retention
-DELETE clause. An earlier P1 had retention gated on cold storage too —
+DELETE clause. A retention clause the table already stores is re-emitted
+exactly as stored, with or without `WHERE _retention_days > 0` behind it:
+both forms are correct, and the reconciler never turns one into the other. An earlier P1 had retention gated on cold storage too —
 fixed: retention reconciles whenever CH is configured, cold-storage only
 when `CLICKHOUSE_COLD_STORAGE_ENABLED=true`.
 

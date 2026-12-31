@@ -170,7 +170,8 @@ run on prod (tiered) and local dev (default policy).
 if (storage_policy !== "local_primary" || !COLD_STORAGE_ENABLED) {
   // retention-only branch: install/refresh DELETE clause if missing
 } else {
-  // tiered branch: re-emit BOTH cold MOVE + retention DELETE atomically
+  // tiered branch: re-emit BOTH cold MOVE + retention DELETE atomically,
+  // the DELETE exactly as the table stores it
 }
 ```
 
