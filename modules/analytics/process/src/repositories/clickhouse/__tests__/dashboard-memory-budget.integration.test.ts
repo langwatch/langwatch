@@ -49,7 +49,7 @@ const MODEL_GROUPED_SETTINGS = {
 /** The spilling panels peak at 60 to 90 MiB, and at 135 to 290 MiB once they stop spilling. */
 const CAPPED_SETTINGS = {
   max_threads: 2,
-  max_memory_usage: "140000000",
+  max_memory_usage: "115000000",
   max_bytes_before_external_group_by: "15000000",
 } as const;
 
