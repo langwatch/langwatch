@@ -139,6 +139,39 @@ describe("SystemMigrationPassService's steps that reopen for a new project", () 
     expect(ran).toEqual([`${STAYS} ${ORGANIZATION}`]);
   });
 
+  /** @scenario "A first project wakes the re-drive when nothing else waits" */
+  it("wakes the re-drive for a first project, and only until its step ran", async () => {
+    let hasFirstProject = false;
+    const { passes, ran } = await passOver({
+      reopen: async (state, names) => {
+        if (!hasFirstProject) return 0;
+        hasFirstProject = false;
+        return opens(state, names);
+      },
+    });
+    await passes.runPass({});
+    await expect(passes.hasTenantAwaitingRedrive()).resolves.toBe(false);
+
+    hasFirstProject = true;
+    await expect(passes.hasTenantAwaitingRedrive()).resolves.toBe(true);
+    await passes.runPass({});
+
+    expect(ran).toEqual([`${REOPENS} ${ORGANIZATION}`]);
+    await expect(passes.hasTenantAwaitingRedrive()).resolves.toBe(false);
+  });
+
+  /** @scenario "A first project wakes the re-drive when nothing else waits" */
+  it("asks again at the next re-drive when the records could not be read", async () => {
+    const answers = [
+      async () => Promise.reject(new Error("canceling statement due to lock timeout")),
+      async () => 1,
+    ];
+    const { passes } = await passOver({ reopen: async () => (await answers.shift()?.()) ?? 0 });
+
+    await expect(passes.hasTenantAwaitingRedrive()).resolves.toBe(false);
+    await expect(passes.hasTenantAwaitingRedrive()).resolves.toBe(true);
+  });
+
   /** @scenario "A step that waits for an older image opens nothing yet" */
   it("opens nothing while an older image is live", async () => {
     const { passes, ran, asked } = await passOver({ reopen: opens, oldWritersGone: false });

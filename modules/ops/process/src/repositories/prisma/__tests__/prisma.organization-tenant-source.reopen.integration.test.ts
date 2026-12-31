@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
+  type PrismaConnection,
   PrismaConnectionService,
   PrismaTenancyGuardService,
   skipTenantCheck,
@@ -26,6 +27,7 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
 describe.skipIf(!DB_URL)("the finished records a new project opens again, on Postgres", () => {
+  let connection: PrismaConnection;
   let prisma: PrismaClient;
   let ledger: UpgradePostgres;
   const ns = `reopen-${randomUUID().slice(0, 8)}`;
@@ -104,11 +106,11 @@ describe.skipIf(!DB_URL)("the finished records a new project opens again, on Pos
   };
 
   beforeAll(async () => {
-    const connection = PrismaConnectionService.create({
+    connection = PrismaConnectionService.create({
       guard: PrismaTenancyGuardService.create(),
       logger: createLogger("langwatch:ops:test:reopen-tenant-source"),
     }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
-    prisma = connection.client as PrismaClient;
+    prisma = connection.client;
     ledger = {
       query: async <Row extends object>(text: string, values: unknown[] = []) => ({
         rows: await prisma.$queryRawUnsafe<Row[]>(`${LEDGER_TENANCY}${text}`, ...values),
@@ -126,10 +128,13 @@ describe.skipIf(!DB_URL)("the finished records a new project opens again, on Pos
   });
   beforeEach(clear);
   afterAll(async () => {
-    await clear();
-    await prisma.team.deleteMany({ where: { id: TEAM, organizationId: ORGANIZATION } });
-    await prisma.organization.deleteMany({ where: { id: ORGANIZATION } });
-    await prisma.$disconnect();
+    try {
+      await clear();
+      await prisma.team.deleteMany({ where: { id: TEAM, organizationId: ORGANIZATION } });
+      await prisma.organization.deleteMany({ where: { id: ORGANIZATION } });
+    } finally {
+      await connection.closeOnce();
+    }
   });
 
   /** @scenario "An organization that finished before its first project is opened again" */

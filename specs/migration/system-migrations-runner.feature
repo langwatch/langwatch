@@ -138,7 +138,7 @@ Feature: Running system migrations across organizations
   Scenario: A record stored before reports counted projects is opened by a project created since
     Given "org_acme" finished on an earlier release, whose report does not count projects
     When a pass runs
-    Then it is opened only if a project was created after it finished
+    Then it is opened only if a project was created after it finished, or in the minute before
 
   @integration
   Scenario: Only finished records of the steps that ask for it are opened again
@@ -616,6 +616,14 @@ Feature: Running system migrations across organizations
     Given a step whose only held tenant waits on a person
     When the worker asks whether a pass could still move a tenant
     Then it answers yes, so the tenant moves once the person acts
+
+  @unit
+  Scenario: A first project wakes the re-drive when nothing else waits
+    Given every tenant is finalized, and "org_acme" finished a step that reopens for a new project before its first project
+    When the worker asks whether a pass could still move a tenant
+    Then it answers yes, and the pass runs that step for "org_acme"
+    And it answers no once the step looked at the project
+    And it answers no when the records cannot be read, and asks again at the next re-drive
 
   # A steady step's settled tenant may move once its condition clears; this costs a
   # steady step such as identity:secret-heal one pass an hour (ADR-274).

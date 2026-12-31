@@ -174,14 +174,14 @@ export class SystemMigrationPassService {
     return merged;
   }
 
-  /** Never fatal: what stays finished is asked again by the next pass. */
+  /** Whether it opened any. Never fatal: the next re-drive asks again. */
   private async reopenForNewProjects({
     steps,
   }: {
     steps: readonly TenantMigrationStep[];
-  }): Promise<void> {
+  }): Promise<boolean> {
     const reopening = steps.filter((step) => step.reopensForNewProject);
-    if (reopening.length === 0) return;
+    if (reopening.length === 0) return false;
     const migrationNames = reopening.map(({ id }) => id);
     try {
       const { organizationTenants } = this.options.repositories;
@@ -189,8 +189,10 @@ export class SystemMigrationPassService {
       if (reopened > 0) {
         logger.info({ migrationNames, reopened }, "opened steps finished before a first project");
       }
+      return reopened > 0;
     } catch (error) {
       logger.warn({ error, migrationNames }, "could not open steps finished without a project");
+      return false;
     }
   }
 
@@ -287,9 +289,9 @@ export class SystemMigrationPassService {
   }
 
   /**
-   * Whether a pass on this installation could still move or discover a tenant, asked only about
-   * the steps it runs: a held (a person's hold too) or parked tenant, a step this process's last
-   * pass left pending, or an automatic step no tenant has finished yet (a new declaration).
+   * Whether a pass here could still move or discover a tenant, asked only about the steps it runs:
+   * a held (a person's hold too) or parked tenant, a step this process's last pass left pending, an
+   * automatic step no tenant has finished yet, or a finished one a new project just opened again.
    */
   async hasTenantAwaitingRedrive(): Promise<boolean> {
     const isSaaS = this.options.isSaaS();
@@ -308,7 +310,7 @@ export class SystemMigrationPassService {
       });
       if (pinned.length === 0) return true;
     }
-    return false;
+    return this.reopenForNewProjects({ steps: await this.runnableDeclaredSteps() });
   }
 
   /**
