@@ -44,7 +44,7 @@ describe("the /api/triggers declaration", () => {
     const permissions = Object.fromEntries(
       createAutomationRest()
         .router()
-        .routes.map((route) => [route.operation, route.permission]),
+        .routes.map((route) => [route.operation, route.permissions ?? route.permission]),
     );
 
     expect(permissions).toEqual({
