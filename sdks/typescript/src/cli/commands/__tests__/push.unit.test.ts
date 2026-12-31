@@ -542,6 +542,20 @@ describe("pushPrompts", () => {
         });
       });
 
+      it("writes the file while the lock still names the old version", async () => {
+        lock.prompts.support = { version: 2, versionId: "version_2", materialized: filePath };
+        const versionsAtWrite: (number | undefined)[] = [];
+        mockWriteFileSync.mockImplementationOnce(() => {
+          versionsAtWrite.push(lock.prompts.support?.version);
+          throw new Error("disk full");
+        });
+        await pushPrompts({ config, lock, promptsApiService, result });
+
+        expect(versionsAtWrite).toEqual([2]);
+        expect(lock.prompts.support.version).toBe(2);
+        expect(result.errors).toEqual([{ name: "support", error: "disk full" }]);
+      });
+
       it("reports the prompt as pulled", () => {
         expect(result.fetched).toEqual([{ name: "support", version: 3, versionSpec: "latest" }]);
         expect(result.unchanged).toEqual([]);
@@ -565,6 +579,139 @@ describe("pushPrompts", () => {
             parameters: { tone: "formal" },
           }),
         );
+      });
+    });
+
+    describe("when pulling the newer version would damage the file", () => {
+      const expectNothingChanged = () => {
+        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(lock.prompts.support?.version).toBe(2);
+        expect(result.errors.map(({ name }) => name)).toEqual(["support"]);
+      };
+
+      /** @scenario An edit saved while the push is running is kept */
+      it("keeps an edit saved while the sync request was pending", async () => {
+        mockSync.mockImplementation(() => {
+          vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
+            ...baseFile,
+            messages: [{ role: "system", content: "edited meanwhile" }],
+          } as any);
+          return Promise.resolve({ action: "up_to_date", prompt: teammatePrompt });
+        });
+        await pushPrompts({ config, lock, promptsApiService, result });
+
+        expectNothingChanged();
+      });
+
+      /** @scenario A version the CLI could not load again is not written */
+      it("refuses a version with a message without text", async () => {
+        mockSync.mockResolvedValue({
+          action: "up_to_date",
+          prompt: { ...teammatePrompt, messages: [{ role: "user", content: "" }] },
+        });
+        await pushPrompts({ config, lock, promptsApiService, result });
+
+        expectNothingChanged();
+      });
+    });
+
+    describe("when a local file cannot hold all of the newer version", () => {
+      const defaultJsonOutput = {
+        identifier: "answer",
+        type: "json_schema",
+        json_schema: {
+          type: "object",
+          properties: { result: { type: "string" } },
+          required: ["result"],
+        },
+      };
+      const newerPrompt = (overrides: Record<string, unknown>) => ({
+        version: 3,
+        versionId: "version_3",
+        model: "openai/gpt-5-mini",
+        prompt: "look at {{photo}}",
+        messages: [{ role: "system", content: "look at {{photo}}" }],
+        inputs: [
+          { identifier: "input", type: "str" },
+          { identifier: "photo", type: "str" },
+        ],
+        outputs: [{ identifier: "output", type: "str" }],
+        parameters: {},
+        ...overrides,
+      });
+      const imageInputs = [
+        { identifier: "input", type: "str" },
+        { identifier: "photo", type: "image" },
+      ];
+
+      beforeEach(() => {
+        vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
+          ...baseFile,
+          messages: [{ role: "system", content: "look at {{photo}}" }],
+        } as any);
+      });
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      /** @scenario A newer version a local file cannot hold is not pulled or locked */
+      it.each([
+        ["outputs", { outputs: [defaultJsonOutput] }],
+        ["outputs", { outputs: [{ identifier: "note", type: "str" }, defaultJsonOutput] }],
+        ["inputs", { inputs: imageInputs }],
+        ["inputs", { inputs: [...imageInputs.slice(0, 1), { identifier: "unused", type: "str" }] }],
+      ])("leaves the file and the lock alone and names the %s", async (part, overrides) => {
+        const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+        mockSync.mockResolvedValue({ action: "up_to_date", prompt: newerPrompt(overrides) });
+        await pushPrompts({ config, lock, promptsApiService, result });
+
+        expect(mockWriteFileSync).not.toHaveBeenCalled();
+        expect(lock.prompts.support?.version).toBe(2);
+        expect(result.unchanged).toEqual(["support"]);
+        expect(log.mock.calls.flat().join("\n")).toContain(`cannot hold: ${part}`);
+      });
+
+      /** @scenario A newer version whose variables all are text is pulled */
+      it("pulls it, and leaves out a setting that a push never sends", async () => {
+        mockSync.mockResolvedValue({
+          action: "up_to_date",
+          prompt: newerPrompt({ temperature: 0.2, topP: 0.9 }),
+        });
+        await pushPrompts({ config, lock, promptsApiService, result });
+
+        expect(writtenFile()).toMatchObject({ modelParameters: { temperature: 0.2 } });
+        expect(lock.prompts.support?.version).toBe(3);
+      });
+
+      /** @scenario Taking the server's version warns about the parts a local file cannot hold */
+      it.each([
+        ["up_to_date", { prompt: newerPrompt({ inputs: imageInputs }) }],
+        [
+          "conflict",
+          {
+            conflictInfo: {
+              localVersion: 2,
+              remoteVersion: 3,
+              differences: [],
+              remoteConfigData: {
+                model: "openai/gpt-5-mini",
+                prompt: "look at {{photo}}",
+                messages: [],
+                inputs: imageInputs,
+                outputs: [{ identifier: "output", type: "str" }],
+              },
+              remoteParameters: {},
+            },
+          },
+        ],
+      ])("warns when the remote version is forced on %s", async (action, answer) => {
+        const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+        mockSync.mockResolvedValue({ action, ...answer });
+        await pushPrompts({ config, lock, promptsApiService, result, forceResolution: "remote" });
+
+        expect(lock.prompts.support?.version).toBe(3);
+        expect(log.mock.calls.flat().join("\n")).toContain("cannot hold: inputs");
       });
     });
 
@@ -617,6 +764,32 @@ describe("pushPrompts", () => {
           expect.objectContaining({ outputs: [{ identifier: "reply", type: "str" }] }),
         );
         expect(lock.prompts.support?.version).toBe(4);
+      });
+
+      /** @scenario Taking the local version keeps a JSON Schema output nobody edited */
+      it("keeps the platform's JSON Schema output when the file has the same schema", async () => {
+        const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+        const schema = { type: "object", properties: { answer: { type: "string" } } };
+        const remoteOutputs = [{ identifier: "reply", type: "json_schema", json_schema: schema }];
+        const answer = await promptsApiService.sync({ name: "support", configData: {} as any });
+        answer.conflictInfo!.remoteConfigData.outputs = remoteOutputs as any;
+        vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
+          ...baseFile,
+          response_format: { name: "reply", schema },
+        } as any);
+        mockUpdate.mockResolvedValue({
+          version: 4,
+          versionId: "version_4",
+          outputs: remoteOutputs,
+        });
+        await pushPrompts({ config, lock, promptsApiService, result, forceResolution: "local" });
+
+        expect(mockUpdate).toHaveBeenCalledWith(
+          "support",
+          expect.objectContaining({ outputs: remoteOutputs }),
+        );
+        expect(log.mock.calls.flat().join("\n")).toContain("cannot hold: outputs");
+        log.mockRestore();
       });
 
       /** @scenario Taking a local version without structured output removes it on the server */

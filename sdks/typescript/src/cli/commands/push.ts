@@ -8,7 +8,11 @@ import * as yaml from "js-yaml";
 import type { Ora } from "ora";
 
 import { PromptConverter } from "@/cli/utils/promptConverter";
-import { type CliOutput, outputsToResponseFormat } from "@/cli/utils/responseFormat";
+import {
+  type CliOutput,
+  normalizeResponseFormat,
+  outputsToResponseFormat,
+} from "@/cli/utils/responseFormat";
 import { formatApiErrorMessage } from "@/client-sdk/services/_shared/format-api-error";
 import {
   type ConfigData,
@@ -19,9 +23,11 @@ import {
 import type { PromptResponse } from "@/client-sdk/services/prompts/types";
 
 import type { PromptsConfig, PromptsLock, RuntimeParameters, SyncResult } from "../types";
+import { localPromptConfigSchema } from "../types-prompt";
 import { resolveCredentials } from "../utils/apiKey";
 import { FileManager } from "../utils/fileManager";
 import { ensureProjectInitialized } from "../utils/init";
+import { fieldsLocalFileCannotHold } from "../utils/promptFileFidelity";
 import { createSpinner } from "../utils/spinner";
 
 // Handle conflict resolution - show diff and ask user to choose
@@ -111,45 +117,45 @@ const configDataFrom = (localConfig: LocalPromptContent): ConfigData => {
 };
 
 /** What the server holds for a prompt, however its answer spelled it. */
-type RemotePrompt = Pick<
-  ConfigData,
-  "model" | "prompt" | "messages" | "temperature" | "max_tokens" | "outputs"
-> & { parameters?: RuntimeParameters };
+type RemotePrompt = { configData: ConfigData; parameters?: RuntimeParameters };
 
 const remotePromptFromConflict = (
   conflictInfo: NonNullable<PromptSyncResult["conflictInfo"]>,
 ): RemotePrompt => ({
-  ...conflictInfo.remoteConfigData,
+  configData: conflictInfo.remoteConfigData,
   parameters: conflictInfo.remoteParameters,
 });
 
 const remotePromptFromResponse = (prompt: PromptResponse): RemotePrompt => ({
-  model: prompt.model,
-  prompt: prompt.prompt,
-  messages: PromptConverter.filterNonSystemMessages(prompt.messages),
-  temperature: prompt.temperature,
-  max_tokens: prompt.maxTokens,
-  outputs: prompt.outputs,
+  configData: {
+    model: prompt.model,
+    prompt: prompt.prompt,
+    messages: PromptConverter.filterNonSystemMessages(prompt.messages),
+    inputs: prompt.inputs,
+    outputs: prompt.outputs,
+    temperature: prompt.temperature,
+    max_tokens: prompt.maxTokens,
+  },
   parameters: prompt.parameters,
 });
 
 /** The server's prompt as a local file spells it. */
 const localFileFrom = ({ promptName, remote }: { promptName: string; remote: RemotePrompt }) => {
-  const parameters = remote.parameters ?? {};
+  const { configData, parameters = {} } = remote;
   const responseFormat = outputsToResponseFormat(
-    remote.outputs as CliOutput[] | undefined,
+    configData.outputs as CliOutput[] | undefined,
     promptName,
   );
   return {
-    model: remote.model,
+    model: configData.model,
     modelParameters: {
-      temperature: remote.temperature,
-      max_tokens: remote.max_tokens,
+      temperature: configData.temperature,
+      max_tokens: configData.max_tokens,
     },
     messages: [
       // A local file refuses a message without text, so an empty system prompt is left out.
-      ...(remote.prompt ? [{ role: "system" as const, content: remote.prompt }] : []),
-      ...(remote.messages ?? []),
+      ...(configData.prompt ? [{ role: "system" as const, content: configData.prompt }] : []),
+      ...(configData.messages ?? []),
     ],
     ...(responseFormat ? { response_format: responseFormat } : {}),
     // Only write `parameters` when present, matching
@@ -168,13 +174,79 @@ const writeRemotePrompt = ({
   filePath: string;
   remote: RemotePrompt;
 }): void => {
-  const yamlContent = yaml.dump(localFileFrom({ promptName, remote }), {
+  const remotePrompt = localFileFrom({ promptName, remote });
+  // The platform allows a message without text, which would leave a file the CLI cannot load.
+  const parsed = localPromptConfigSchema.safeParse(remotePrompt);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((issue) => issue.message).join(", ");
+    throw new Error(
+      `The platform's version does not fit a local file, so it was not pulled: ${problems}`,
+    );
+  }
+
+  const yamlContent = yaml.dump(remotePrompt, {
     lineWidth: -1,
     noRefs: true,
     sortKeys: false,
   });
 
   fs.writeFileSync(filePath, yamlContent);
+};
+
+/**
+ * The outputs to save for the local file. A simple schema reads the same whether the platform holds
+ * it as a JSON Schema output or as text fields, so an unedited one keeps the platform's outputs.
+ */
+const outputsForLocalVersion = ({
+  promptName,
+  localConfig,
+  remoteOutputs,
+}: {
+  promptName: string;
+  localConfig: LocalPromptConfig;
+  remoteOutputs: ConfigData["outputs"] | undefined;
+}): ReturnType<typeof PromptConverter.outputsFromLocal> => {
+  const isUnedited =
+    remoteOutputs !== undefined &&
+    isDeepStrictEqual(
+      outputsToResponseFormat(remoteOutputs as CliOutput[], promptName),
+      normalizeResponseFormat(localConfig.response_format),
+    );
+  return isUnedited ? remoteOutputs : PromptConverter.outputsFromLocal(localConfig.response_format);
+};
+
+const fieldsNotKept = ({
+  promptName,
+  remote,
+}: {
+  promptName: string;
+  remote: RemotePrompt;
+}): string[] =>
+  fieldsLocalFileCannotHold({
+    sent: configDataFrom(localFileFrom({ promptName, remote })),
+    remote: remote.configData,
+  });
+
+const warnNotKept = ({
+  promptName,
+  version,
+  fields,
+  isTaken,
+}: {
+  promptName: string;
+  version: number;
+  fields: string[];
+  isTaken: boolean;
+}): void => {
+  const consequence = isTaken
+    ? "They are not in the file, so the next push drops them on the platform."
+    : "The file and its version in prompts-lock.json stay as they are. To take the version without them, run: langwatch prompt push --force-remote";
+  console.log(
+    chalk.yellow(
+      `\n⚠ Version ${version} of ${chalk.cyan(promptName)} has parts a local file cannot hold: ${fields.join(", ")}`,
+    ),
+  );
+  console.log(chalk.gray(`  ${consequence}`));
 };
 
 const recordLockEntry = async ({
@@ -212,8 +284,20 @@ const recordLockEntry = async ({
       const formattedConfig = PromptConverter.fromLocalToApiFormat(localConfig);
       const updatedPrompt = await promptsApiService.update(promptName, {
         ...formattedConfig,
+        outputs: outputsForLocalVersion({
+          promptName,
+          localConfig,
+          remoteOutputs: syncResult.conflictInfo?.remoteConfigData.outputs,
+        }),
         commitMessage: `Updated via CLI: synced from local file`,
       });
+      const fields = fieldsLocalFileCannotHold({
+        sent: configDataFrom(localConfig),
+        remote: { inputs: updatedPrompt.inputs, outputs: updatedPrompt.outputs },
+      });
+      if (fields.length > 0) {
+        warnNotKept({ promptName, version: updatedPrompt.version, fields, isTaken: true });
+      }
       lock.prompts[promptName] = {
         version: updatedPrompt.version,
         versionId: updatedPrompt.versionId,
@@ -279,29 +363,61 @@ const recordAction = ({
   return actionText;
 };
 
+/** Whether a local file already says everything it can say about the server's prompt. */
+const hasSameContent = ({
+  localConfig,
+  serverFile,
+}: {
+  localConfig: LocalPromptConfig;
+  serverFile: ReturnType<typeof localFileFrom>;
+}): boolean =>
+  isDeepStrictEqual(configDataFrom(serverFile), configDataFrom(localConfig)) &&
+  isDeepStrictEqual(serverFile.parameters ?? {}, localConfig.parameters ?? {});
+
 /**
- * `up_to_date` also answers a file nobody edited while the server moved on. Returns the newer
- * prompt when the file lacks its content, and nothing when only the version number moved.
+ * `up_to_date` also answers a file nobody edited while the server moved on. Brings the newer
+ * version into the file, unless the file cannot hold it: `skipped` keeps the old lock then, so
+ * the server still knows which version the file has.
  */
-const newerServerPrompt = ({
+const pullNewerVersion = ({
   promptName,
+  filePath,
   localConfig,
   syncResult,
   currentVersion,
+  forceResolution,
+  pushSpinner,
 }: {
   promptName: string;
+  filePath: string;
   localConfig: LocalPromptConfig;
   syncResult: PromptSyncResult;
   currentVersion: number | undefined;
-}): PromptResponse | undefined => {
+  forceResolution?: "local" | "remote";
+  pushSpinner: Ora;
+}): "none" | "pulled" | "skipped" => {
   const { action, prompt } = syncResult;
-  if (action !== "up_to_date" || !prompt || prompt.version === currentVersion) return undefined;
+  if (action !== "up_to_date" || !prompt || prompt.version === currentVersion) return "none";
 
-  const serverFile = localFileFrom({ promptName, remote: remotePromptFromResponse(prompt) });
-  const isSameContent =
-    isDeepStrictEqual(configDataFrom(serverFile), configDataFrom(localConfig)) &&
-    isDeepStrictEqual(serverFile.parameters ?? {}, localConfig.parameters ?? {});
-  return isSameContent ? undefined : prompt;
+  const remote = remotePromptFromResponse(prompt);
+  const fields = fieldsNotKept({ promptName, remote });
+  const isTaken = fields.length === 0 || forceResolution === "remote";
+  if (fields.length > 0) {
+    pushSpinner.stop();
+    warnNotKept({ promptName, version: prompt.version, fields, isTaken });
+    pushSpinner.start();
+  }
+  if (!isTaken) return "skipped";
+  if (hasSameContent({ localConfig, serverFile: localFileFrom({ promptName, remote }) })) {
+    return "none";
+  }
+  if (!isDeepStrictEqual(FileManager.loadLocalPrompt(filePath), localConfig)) {
+    throw new Error(
+      `${filePath} changed while it was being pushed, so it was left alone. Push again`,
+    );
+  }
+  writeRemotePrompt({ promptName, filePath, remote });
+  return "pulled";
 };
 
 const pushLocalPrompt = async ({
@@ -354,20 +470,32 @@ const pushLocalPrompt = async ({
     }
 
     if (conflictResolution === "remote" && syncResult.conflictInfo) {
-      writeRemotePrompt({
-        promptName,
-        filePath,
-        remote: remotePromptFromConflict(syncResult.conflictInfo),
-      });
+      const remote = remotePromptFromConflict(syncResult.conflictInfo);
+      const fields = fieldsNotKept({ promptName, remote });
+      if (fields.length > 0) {
+        const version = syncResult.conflictInfo.remoteVersion;
+        warnNotKept({ promptName, version, fields, isTaken: true });
+      }
+      writeRemotePrompt({ promptName, filePath, remote });
     }
 
     pushSpinner.start();
   }
 
-  const newerPrompt = newerServerPrompt({ promptName, localConfig, syncResult, currentVersion });
-  if (newerPrompt) {
-    writeRemotePrompt({ promptName, filePath, remote: remotePromptFromResponse(newerPrompt) });
+  const pull = pullNewerVersion({
+    promptName,
+    filePath,
+    localConfig,
+    syncResult,
+    currentVersion,
+    forceResolution,
+    pushSpinner,
+  });
+  if (pull === "skipped") {
+    result.unchanged.push(promptName);
+    return;
   }
+  const newerPrompt = pull === "pulled" ? syncResult.prompt : undefined;
 
   await recordLockEntry({
     promptName,

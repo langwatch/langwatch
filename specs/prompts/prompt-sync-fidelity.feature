@@ -93,6 +93,42 @@ Feature: Prompt sync fidelity between the platform and local YAML
     Then the sync payload has the text of version 3
 
   @unit
+  Scenario: A newer version a local file cannot hold is not pulled or locked
+    Given a local prompt file on version 2, not edited since
+    And version 3 on the platform has a part the file format has no place for, such as an image input or a JSON Schema output the file would send back as text fields
+    When the prompt is pushed
+    Then the file and its version in the lock file stay as they are
+    And the person is told which parts of version 3 a local file cannot hold
+
+  @unit
+  Scenario: An edit saved while the push is running is kept
+    Given a local prompt file that is behind the server
+    When the person saves an edit before the server answers the push
+    Then the edited file and its version in the lock file stay as they are
+    And the push reports an error for that prompt
+
+  @unit
+  Scenario: A version the CLI could not load again is not written
+    Given version 3 on the platform has a message without text
+    When the prompt is pushed
+    Then the file and its version in the lock file stay as they are
+    And the push reports an error for that prompt
+
+  @unit
+  Scenario: A newer version whose variables all are text is pulled
+    Given a local prompt file on version 2, not edited since
+    And the inputs of version 3 are the text variables its messages name
+    When the prompt is pushed
+    Then the file holds version 3 and the lock file names it
+
+  @unit
+  Scenario: Taking the server's version warns about the parts a local file cannot hold
+    Given version 3 on the platform has an image input
+    When the prompt is pushed with the remote version forced
+    Then the lock file names version 3
+    And the person is told that the next push removes the image input on the platform
+
+  @unit
   Scenario: Taking the server's version in a conflict keeps its structured output
     Given a local prompt file on version 2 with edits
     And version 3 on the platform has structured outputs
@@ -106,6 +142,14 @@ Feature: Prompt sync fidelity between the platform and local YAML
     And a teammate saved version 3 on the platform
     When the prompt is pushed and the conflict is resolved with the local version
     Then the new version on the platform has the outputs of that response_format
+
+  @unit
+  Scenario: Taking the local version keeps a JSON Schema output nobody edited
+    Given version 3 on the platform has a JSON Schema output with simple fields
+    And the local file has the same schema in its response_format
+    When the prompt is pushed and the conflict is resolved with the local version
+    Then the new version on the platform still has the JSON Schema output
+    And the person is told that the next push turns it into text fields
 
   @unit
   Scenario: Taking a local version without structured output removes it on the server

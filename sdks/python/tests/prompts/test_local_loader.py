@@ -157,6 +157,7 @@ def test_load_prompt_reads_sampling_parameters(tmp_path: Path, parameters: str):
     assert result.temperature == 0.2
     assert result.max_tokens == 200
 
+
 def test_load_prompt_returns_none_when_no_prompts_json():
     """
     GIVEN no prompts.json file exists

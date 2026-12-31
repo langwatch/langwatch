@@ -360,6 +360,7 @@ langwatch prompt sync
 
 - Fetches remote prompts if new versions available
 - Pushes local prompt changes to server
+- Brings the newer version into a local file you have not edited since its locked version
 - Handles conflict resolution interactively
 - Cleans up orphaned materialized files
 - Reports what was synced
@@ -410,6 +411,7 @@ langwatch prompt push
 - Handles conflict resolution interactively if remote has diverged
 - Updates `prompts-lock.json` with new version info
 - Brings the newer version into a local file you have not edited since its locked version
+- Leaves the file and its locked version alone when the newer version has a part the file cannot hold, such as an image input, and names that part. `--force-remote` takes the version without it
 - Does **not** fetch or update remote prompts (those not declared as `file:` dependencies)
 
 Use this when you want to publish your local prompt changes without updating your remote prompts.
