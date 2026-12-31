@@ -7,12 +7,13 @@ Feature: Seat subscription provisions an organization retention policy
 
   # Retention is default-on (ADR-021): with no override anywhere in a project's
   # scope cascade, every category resolves to the platform default window
-  # (49 days / 7 weeks). A paid Growth Seat subscription stamps that same window
-  # as an explicit organization-scoped override for every category (traces,
-  # scenarios, experiments — evaluation runs live under traces, simulation runs
-  # under scenarios), so the entitlement is recorded rather than implied — it
-  # survives any future lowering of the platform default that an org without an
-  # override would otherwise drift down to. Provisioning is idempotent (one
+  # (49 days / 7 weeks). A paid Growth Seat subscription stamps the 90 days
+  # Growth includes, stored as 91, as an explicit organization-scoped override
+  # for every category that has none (traces, scenarios, experiments: evaluation
+  # runs live under traces, simulation runs under scenarios). A buyer's pick at
+  # upgrade is used instead: retention-at-upgrade.feature. Only the start of a
+  # subscription provisions; an existing customer's rules stay as they are.
+  # A self-hosted license keeps the platform default. Provisioning is idempotent (one
   # override per scope + category) and data-retention applies it from billing's
   # subscription_started fact (round 37 D4): a retention failure is retried on
   # data-retention's side and can never fail the Stripe webhook or leave the
@@ -25,7 +26,78 @@ Feature: Seat subscription provisions an organization retention policy
   Scenario: A first paid Growth Seat activation provisions the organization policies
     Given a pending Growth Seat subscription for the organization
     When the subscription is activated by a successful payment
-    Then an organization-scoped retention policy is set to the platform default for every category
+    Then an organization-scoped retention policy of 91 days is set for every category
+    And that holds for monthly and annual Growth, in euros and in dollars
+
+  @unit
+  Scenario: A payment without a pick keeps every rule the organization already has
+    Given the organization keeps traces for 49 days, scenarios for 63 days and experiments forever
+    When a Growth Seat subscription without a retention pick is activated
+    Then all three rules stay as they are
+
+  @integration
+  Scenario: Paying for Growth without a retention pick keeps data for 91 days
+    Given an organization on Free opens a Growth checkout that carries no retention
+    When the checkout is paid
+    Then every retention category of the organization is set to 91 days
+
+  @integration
+  Scenario: Paying for Growth with a retention Growth does not offer keeps data for 91 days
+    Given a pending Growth subscription that carries a retention of 40 days
+    When its checkout is paid
+    Then every retention category of the organization is set to 91 days
+
+  @integration
+  Scenario: A Growth checkout paid after an abandoned one keeps data for 91 days
+    Given an organization opens a Growth checkout and leaves it unpaid
+    When it opens a second Growth checkout and pays that one
+    Then every retention category of the organization is set to 91 days
+
+  @integration
+  Scenario: A retention set before paying for Growth is kept
+    Given an organization whose own traces retention is 63 days
+    When it pays for Growth without a retention pick
+    Then traces stay at 63 days
+    And the categories that had no rule are set to 91 days
+
+  @integration
+  Scenario: An existing Growth organization keeps its retention on later billing messages
+    Given a Growth organization that keeps data for 49 days and one that has no rule
+    When their seats change, their subscriptions renew and Stripe sends every message again
+    Then the first still keeps data for 49 days and the second still has no rule
+
+  @integration
+  Scenario: Paying for another plan sets no retention
+    Given an organization with a pending Launch subscription
+    When its checkout is paid
+    Then the plan is active and the organization has no retention rule
+
+  # Rewrites of stored rows can be held by the operator (retention-rewrite-hold.feature).
+  @integration
+  Scenario: A held rewrite of stored data never delays the new retention
+    Given rewrites of stored retention are held
+    When a Free organization with a project pays for Growth
+    Then the plan is active and every retention category is set to 91 days
+    And no stored data is recorded as rewritten while the hold stands
+
+  @unit
+  Scenario: The start of a Growth subscription is told in whatever order Stripe's messages arrive
+    Given a pending Growth subscription
+    When the checkout, subscription-active and payment messages arrive together in any order
+    Then the start is recorded
+    And a renewal, a seat change or a repeated message records no start
+
+  @unit
+  Scenario: The start of a Growth subscription is told even when its trial licence cannot be cleared
+    Given a pending Growth subscription and a licence read that fails
+    When the subscription becomes active
+    Then the start is still recorded
+
+  @unit
+  Scenario: A start that cannot be recorded at first is sent again
+    Given the event store refuses the started fact twice
+    When a subscription becomes active
+    Then the started fact is recorded once, at the third attempt
 
   @unit
   Scenario: A renewal does not re-provision the policy

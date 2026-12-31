@@ -1,6 +1,6 @@
 import {
+  GROWTH_INCLUDED_RETENTION_DAYS,
   growthRetentionDaysSchema,
-  PLATFORM_DEFAULT_RETENTION_DAYS,
   retentionCategories,
   type RetentionCategory,
 } from "@langwatch/data-retention-contract";
@@ -9,7 +9,7 @@ import type { DataRetentionService } from "./data-retention.service.ts";
 
 /**
  * A paid Growth Seat activation records retention as explicit organization policies: the
- * buyer's pick where it keeps data longer, or, without one, the platform default where none is set.
+ * buyer's pick where it keeps data longer, or, without one, what Growth includes where none is set.
  * Spec: specs/billing/seat-subscription-retention-policy.feature
  */
 export class SeatRetentionPolicyService {
@@ -52,7 +52,7 @@ export class SeatRetentionPolicyService {
         provisioned.push({ category, retentionDays: current });
         continue;
       }
-      const days = pick ?? PLATFORM_DEFAULT_RETENTION_DAYS;
+      const days = pick ?? GROWTH_INCLUDED_RETENTION_DAYS;
       await this.rules.setForScope({
         organizationId,
         scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
