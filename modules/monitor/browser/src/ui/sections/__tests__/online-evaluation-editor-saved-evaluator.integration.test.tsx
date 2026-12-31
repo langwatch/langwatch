@@ -113,7 +113,7 @@ function runs(
   const checkType = typeof evaluatorType === "string" ? evaluatorType : "workflow";
   const evaluator = { ...row, fields: undefined };
   return saved(
-    { ...JUDGE, checkType, evaluator, mappings: null },
+    { ...JUDGE, checkType, mappings: null },
     { evaluatorId: row.id, evaluator, ...overrides },
   );
 }

@@ -6,6 +6,10 @@
 import type { WireOf } from "@langwatch/api/web";
 import { hasEvaluatorPage, type EvaluatorWithFields } from "@langwatch/evaluator-contract";
 import {
+  COMPARISON_EVALUATOR_TYPE,
+  LEGACY_PAIRWISE_EVALUATOR_TYPE,
+} from "@langwatch/experiment-contract";
+import {
   configuredTypeOf,
   engineHintOf,
   type EngineTile,
@@ -26,6 +30,16 @@ export type SavedEvaluatorRow = Pick<
 export function savedEvaluatorOf(row: SavedEvaluatorRow): SavedEvaluator {
   const { id, name, type, config, engine, workflowId, version, fields } = row;
   return { id, name, type, config, engine, workflowId, version, fields };
+}
+
+/** Evaluators that compare two outputs, which one trace does not have. */
+const COMPARES_OUTPUTS: ReadonlySet<string> = new Set([
+  COMPARISON_EVALUATOR_TYPE,
+  LEGACY_PAIRWISE_EVALUATOR_TYPE,
+]);
+
+export function canRunOnTraces({ config }: Pick<SavedEvaluatorRow, "config">): boolean {
+  return !COMPARES_OUTPUTS.has(configuredTypeOf(config));
 }
 
 /** The evaluators the editor lists: the workflow ones, which have no other way in. */

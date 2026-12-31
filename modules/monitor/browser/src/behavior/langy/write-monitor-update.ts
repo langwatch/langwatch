@@ -24,7 +24,7 @@ import {
 } from "@langwatch/monitor-contract/draft";
 
 import {
-  offeredEvaluatorsOf,
+  canRunOnTraces,
   savedEvaluatorOf,
 } from "../../model/online-evaluation-evaluator-picker.ts";
 import { labelAfterJudge } from "../../model/online-evaluation-evaluator-target.ts";
@@ -139,7 +139,7 @@ async function pickedBy({
     const message = "This project has no evaluator with that id.";
     return refusedFor({ field: "evaluatorId", message });
   }
-  if (offeredEvaluatorsOf({ rows: [row], search: "" }).length === 0) {
+  if (!canRunOnTraces(row)) {
     const message = "An online evaluation cannot run that evaluator.";
     return refusedFor({ field: "evaluatorId", message });
   }
