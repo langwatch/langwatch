@@ -35,6 +35,13 @@ Feature: Isolated jsdom test files share a worker instead of starting a process 
     Then it finds the worker's own
     And what it clones is made of its own context's objects
 
+  @integration
+  Scenario: Each file that shares modules gets its setup, whatever filled the module cache
+    Given a suite with files in vm contexts and files that share modules
+    And a module cache that only a file in a vm context has filled
+    When two files that share modules run in one worker
+    Then the setup files run for each of them
+
   @unit
   Scenario: A file that ends while it still loads something does not fail the run
     Given a test file in a vm context whose component is still loading a colour theme

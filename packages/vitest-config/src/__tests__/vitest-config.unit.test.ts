@@ -173,7 +173,7 @@ describe("moduleVitestTestOptions", () => {
 describe("defineModuleVitestConfig", () => {
   it("wraps the options in a vitest config object", () => {
     expect(defineModuleVitestConfig({ kind: "node" })).toEqual({
-      plugins: [],
+      plugins: [expect.objectContaining({ name: "langwatch:setup-files-cache-key" })],
       test: moduleVitestTestOptions({ kind: "node" }),
     });
   });

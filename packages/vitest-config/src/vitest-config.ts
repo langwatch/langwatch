@@ -5,6 +5,7 @@ import { defineConfig, type ViteUserConfig } from "vitest/config";
 
 import { isolateInVmContexts } from "./isolate-in-vm-contexts.ts";
 import { moduleLoadingCacheExecArgv } from "./module-loading-cache.ts";
+import { setupFilesCacheKey } from "./setup-files-cache-key.ts";
 import { splitIsolationByMocking } from "./split-isolation-by-mocking.ts";
 
 // Absolute so it resolves the same regardless of the consuming package's cwd.
@@ -185,7 +186,10 @@ export function defineModuleVitestConfig(options: ModuleVitestConfigOptions): Vi
   return defineConfig({
     ...(options.root === undefined ? {} : { root: options.root }),
     // The UI ships through the React Compiler (apps/ui/vite.config.ts); jsdom tests match it.
-    plugins: options.kind === "jsdom" ? [react({ compiler: true })] : [],
+    plugins: [
+      setupFilesCacheKey(),
+      ...(options.kind === "jsdom" ? [react({ compiler: true })] : []),
+    ],
     test,
   });
 }
