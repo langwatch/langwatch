@@ -30,9 +30,9 @@ export const VENDOR_ATTRIBUTES = ["gen_ai.provider.name", "gen_ai.system"];
 export const TOOL_NAME_ATTRIBUTES = ["gen_ai.tool.name", "tool_name", "tool.name"];
 export const AGENT_NAME_ATTRIBUTES = ["gen_ai.agent.name", "gen_ai.agent.id", "agent.name"];
 
-/** The search fields that hold one attribute's values; a facet is named as its field is. */
+/** The search fields that hold one attribute's values, and what only `has:` asks by name. */
 const FIELD_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map<
-  KnownField,
+  KnownField | "feedback",
   readonly string[]
 >([
   ["user", ["langwatch.user_id"]],
@@ -47,7 +47,6 @@ const FIELD_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map<
   ["lastUsedPrompt", PROMPT_ATTRIBUTES],
   ["promptVersion", PROMPT_VERSION_ATTRIBUTES],
   ["event", [EVENT_TYPE_ATTRIBUTE]],
-  // Asked only as `has:feedback`: whether an event of the feedback type is there.
   ["feedback", [EVENT_TYPE_ATTRIBUTE]],
   ["spanType", ["langwatch.span.type"]],
   ["rootSpanType", ["langwatch.span.type"]],
