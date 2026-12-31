@@ -179,6 +179,25 @@ describe("WorkflowEvaluationService.run", () => {
     });
   });
 
+  describe("given a model node failed with a 500", () => {
+    /** @scenario "A model provider's own 500 is filed as the provider being unavailable" */
+    it.each([
+      ["the provider answered", { upstream_status: 500 }, "evaluator_provider_unavailable"],
+      ["no provider answered", {}, "evaluator_internal_error"],
+    ] as const)("files a 500 %s by who failed", async (_label, status, reason) => {
+      const error = { type: "llm_error", message: "500 Internal Server Error", ...status };
+      const workflows = stubWorkflows(() => Promise.resolve({ status: "error", error } as never));
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).toMatchObject({ reason, details: evaluatorFailureHintOf(reason) });
+    });
+  });
+
   describe("given the code of a node got no turn in the sandbox", () => {
     /** @scenario "A workflow evaluator whose code got no turn is busy like a code evaluator" */
     it("reads as busy, with what to do", async () => {

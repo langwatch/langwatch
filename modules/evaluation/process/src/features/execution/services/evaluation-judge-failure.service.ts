@@ -7,7 +7,6 @@
 import {
   EvaluatorExecutionError,
   evaluatorFailureHintOf,
-  evaluatorFailureOf,
   type EvaluatorFailure,
   type EvaluatorFailureCause,
   providerErrorTextOf,
@@ -16,7 +15,10 @@ import { generate } from "@langwatch/ksuid";
 import { AiCallFailedError, AiContentFilteredError } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 
-import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
+import {
+  type CausedEvaluationResult,
+  modelCallFailureOf,
+} from "../../../rules/evaluation-failure-cause.rules.ts";
 import { judgeProviderNameOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:llm-judge");
@@ -95,7 +97,8 @@ export class EvaluationJudgeFailureService {
       };
     }
     if (!AiCallFailedError.is(error)) throw error;
-    const failure = evaluatorFailureOf(error.originalErrorMessage);
+    const { originalErrorMessage, providerStatus } = error;
+    const failure = modelCallFailureOf({ message: originalErrorMessage, providerStatus });
     // A call that found no NLP service never reached the provider, so its text names none.
     const isProviders = failure.cause !== "evaluator_cannot_run";
     const provider = isProviders ? judgeProviderNameOf(error.model ?? model) : "";
@@ -104,7 +107,6 @@ export class EvaluationJudgeFailureService {
     if (queued && retryable) throw judgeProviderUnavailable({ cause: error, failure, provider });
     // A provider's text can echo a key or the judged content: neither the run nor the log keeps it.
     const reference = generate("evaluation").toString();
-    const { providerStatus } = error;
     logger.warn(
       { projectId, reference, cause: failure.cause, model: error.model ?? model, providerStatus },
       "The LLM judge's model call failed",

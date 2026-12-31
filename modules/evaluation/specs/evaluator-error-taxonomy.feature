@@ -112,6 +112,13 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And a code node of the same workflow keeps its own message and evaluator_error
 
   @unit
+  Scenario: A model provider's own 500 is filed as the provider being unavailable
+    Given an LLM judge, or a workflow evaluator with a model node, whose provider answers 500
+    When its error is stored
+    Then it is filed under evaluator_provider_unavailable, and says to try again shortly
+    But a 500 no provider answered, or that our own engine wrote, is still filed as ours
+
+  @unit
   Scenario: A run the engine never finished is not filed as the customer's own error
     Given a code or workflow evaluator whose engine fails on our side, cannot be reached or answers too late
     When its error is stored

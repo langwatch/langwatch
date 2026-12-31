@@ -143,6 +143,23 @@ describe("AiCallFailureService", () => {
       expect(await wrapped(failure)).toMatchObject({ providerStatus: 404 });
     });
 
+    /** @scenario "A model provider's own 500 is filed as the provider being unavailable" */
+    it.each(["X-LangWatch-Handled-Error", "x-langwatch-handled-error"])(
+      "keeps no provider status of an answer our own engine marked with %s",
+      async (header) => {
+        const own = new APICallError({
+          message: "Internal Server Error",
+          url: "https://engine.example.test/go/proxy/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 500,
+          responseHeaders: { [header]: "internal_error" },
+        });
+
+        expect(await wrapped(own)).toMatchObject({ providerStatus: undefined });
+        expect(await wrapped(providerAnswered(500))).toMatchObject({ providerStatus: 500 });
+      },
+    );
+
     /** @scenario "A content filter refusal logs the filters that fired and not the answer" */
     it("names the filters that fired", async () => {
       const body = JSON.stringify({

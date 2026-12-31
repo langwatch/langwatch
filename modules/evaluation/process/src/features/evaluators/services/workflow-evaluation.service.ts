@@ -1,7 +1,6 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import {
   evaluatorErrorTextOf,
-  evaluatorFailureOf,
   type EvaluatorFailureCause,
   WORKFLOW_CANNOT_RUN_TEXT,
 } from "@langwatch/evaluation-contract";
@@ -21,7 +20,10 @@ import {
 } from "@langwatch/workflow-contract";
 import { z } from "zod";
 
-import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
+import {
+  type CausedEvaluationResult,
+  modelCallFailureOf,
+} from "../../../rules/evaluation-failure-cause.rules.ts";
 
 const workflowExecutionResponseSchema = z.object({
   result: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -36,6 +38,12 @@ function workflowErrorMessageOf(error: unknown): string {
     return typeof error.message === "string" ? error.message : "";
   }
   return "";
+}
+
+/** The status a model node's provider answered; the engine sets none for a failure of its own. */
+function readProviderStatus(error: unknown): { providerStatus?: number } {
+  if (typeof error !== "object" || error === null || !("upstream_status" in error)) return {};
+  return typeof error.upstream_status === "number" ? { providerStatus: error.upstream_status } : {};
 }
 
 /** The engine's code for a model node whose provider refused or failed the call. */
@@ -53,7 +61,10 @@ function nodeFailureCauseOf(error: unknown): EvaluatorFailureCause {
     typeof error === "object" && error !== null && "type" in error ? error.type : undefined;
   if (type === CODE_RUNNER_BUSY) return "evaluator_busy";
   return type === MODEL_CALL_FAILED
-    ? evaluatorFailureOf(workflowErrorMessageOf(error)).cause
+    ? modelCallFailureOf({
+        message: workflowErrorMessageOf(error),
+        ...readProviderStatus(error),
+      }).cause
     : "evaluator_error";
 }
 

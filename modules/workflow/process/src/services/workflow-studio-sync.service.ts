@@ -1,6 +1,6 @@
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
-  workflowRunAnswerSchema,
+  workflowEngineAnswerSchema,
   WorkflowExecutionFailedError,
   WorkflowExecutionTimedOutError,
   type StudioClientEvent,
@@ -114,6 +114,6 @@ export class WorkflowStudioSyncService {
       });
     }
 
-    return workflowRunAnswerSchema.parse(await response.json().catch(endIfTimedOut));
+    return workflowEngineAnswerSchema.parse(await response.json().catch(endIfTimedOut));
   }
 }

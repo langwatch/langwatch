@@ -4,7 +4,7 @@
  * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
+import { evaluatorFailureHintOf, evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
@@ -430,6 +430,32 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(result.error).toMatch(
           /^OpenAI: The judge model call failed\. Run it again, or pick another model\. \(reference evaluation_\w+\)$/,
         );
+      });
+    });
+
+    describe("when the judge call fails with a 500", () => {
+      /** @scenario "A model provider's own 500 is filed as the provider being unavailable" */
+      it.each([
+        ["the provider answered", { providerStatus: 500 }, "evaluator_provider_unavailable"],
+        ["no provider answered", {}, "evaluator_internal_error"],
+      ] as const)("files a 500 %s by who failed", async (_label, status, cause) => {
+        logged.length = 0;
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage: "Internal Server Error",
+            ...status,
+          });
+        };
+
+        const result = await buildService({ answer }).service.execute(judgeRun);
+
+        expect(result.reason).toBe(cause);
+        expect(result.error).toContain(evaluatorFailureHintOf(cause));
+        const line = logged.find(([, message]) => message === "The LLM judge's model call failed");
+        expect(line?.[0]).toMatchObject({ cause });
       });
     });
 
