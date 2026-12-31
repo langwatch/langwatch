@@ -49,7 +49,7 @@ const VIRTUAL_KEYS = new Map(
 const API_KEYS = new Map(
   Object.entries({
     "key-made-by-held": { userId: null, createdByUserId: HELD, lineageUserId: null },
-    "key-owned-by-held": { userId: HELD, createdByUserId: HELD, lineageUserId: HELD },
+    "key-owned-by-held": { userId: HELD, createdByUserId: null, lineageUserId: null },
     "key-descending-from-held": { userId: null, createdByUserId: SETTLED, lineageUserId: HELD },
     "key-owned-by-settled": { userId: SETTLED, createdByUserId: SETTLED, lineageUserId: SETTLED },
   }),
