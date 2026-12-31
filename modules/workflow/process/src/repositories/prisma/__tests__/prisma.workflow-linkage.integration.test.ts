@@ -257,8 +257,12 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
 
     const found = await rows.findRunningModels({ projectId, models: [model, "openai/other"] });
 
-    expect(found.toSorted((a, b) => a.workflowId.localeCompare(b.workflowId))).toEqual(
-      [published, draft].toSorted().map((workflowId) => ({ workflowId, models: [model] })),
+    expect(found).toHaveLength(2);
+    expect(new Map(found.map(({ workflowId, models }) => [workflowId, models]))).toEqual(
+      new Map([
+        [published, [model]],
+        [draft, [model]],
+      ]),
     );
     await expect(
       rows.findRunningModels({ projectId: "project_other", models: [model] }),
