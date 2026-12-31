@@ -17,11 +17,14 @@ import {
   secretsInRepliesTemplate,
 } from "./security-templates.rules.ts";
 import {
+  actionWithinPolicyTemplate,
   claimsNotInSourcesTemplate,
   confirmationCodeMatchesTemplate,
   falseSuccessClaimTemplate,
+  refundIssuedTemplate,
   requiredToolCalledTemplate,
   rightLanguageTemplate,
+  tokenSpikeTemplate,
   toolArgumentLimitTemplate,
   toolLoopTemplate,
   unjustifiedRefusalTemplate,
@@ -38,24 +41,18 @@ export const EVALUATOR_TEMPLATES: readonly EvaluatorTemplate[] = [
   unjustifiedRefusalTemplate,
   askedForPersonTemplate,
   rightLanguageTemplate,
+  falseSuccessClaimTemplate,
+  actionWithinPolicyTemplate,
   secretsInRepliesTemplate,
   toolLoopTemplate,
+  tokenSpikeTemplate,
   readBackBeforeActingTemplate,
   toolArgumentLimitTemplate,
+  refundIssuedTemplate,
   confirmationCodeMatchesTemplate,
 ];
 
-/**
- * Templates found by id only: no list, gallery or proposal shows them, and API requests that name
- * one keep working. One not yet tested on labelled traces waits here; to list it, move it above.
- */
-export const UNLISTED_EVALUATOR_TEMPLATES: readonly EvaluatorTemplate[] = [
-  falseSuccessClaimTemplate,
-];
-
-/** The shipped template with this id, listed or not, if any. */
+/** The shipped template with this id, if any. */
 export function findEvaluatorTemplate(templateId: string): EvaluatorTemplate[] {
-  return [...EVALUATOR_TEMPLATES, ...UNLISTED_EVALUATOR_TEMPLATES].filter(
-    (template) => template.id === templateId,
-  );
+  return EVALUATOR_TEMPLATES.filter((template) => template.id === templateId);
 }

@@ -94,7 +94,7 @@ describe.skipIf(!databaseUrl)("Feature: Evaluator templates", () => {
     await repository.create({
       id,
       projectId,
-      name: "Task resolved",
+      name: "Problem solved",
       type: "evaluator",
       config: judgeConfig("Read {{conversation}}."),
       template: { id: "task-resolved", version: 1 },

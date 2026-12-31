@@ -69,7 +69,7 @@ describe("EvaluatorTemplateService.propose()", () => {
     });
   });
 
-  /** @scenario "Describe it is refused without the online evaluations editor" */
+  /** @scenario "A proposal is refused without the online evaluations editor" */
   it("refuses with the editor flag off and never calls the model", async () => {
     const { service, generateStructured } = serviceWith({
       enabled: false,

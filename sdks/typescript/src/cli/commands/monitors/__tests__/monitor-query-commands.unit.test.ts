@@ -871,13 +871,13 @@ describe("the template commands", () => {
   const templates = [
     {
       id: "task-resolved",
-      name: "Task resolved",
+      name: "Problem solved",
       question: "Was it solved?",
       level: "conversation",
     },
     {
       id: "required-tool-called",
-      name: "Required tool called",
+      name: "Tool was called",
       question: "Was the tool called?",
       level: "trace",
       span: { kind: "tool", example: "search" },
@@ -921,7 +921,7 @@ describe("the template commands", () => {
       templateId: "required-tool-called",
       monitorId: "monitor_9",
       evaluatorId: "evaluator_9",
-      name: "Required tool called",
+      name: "Tool was called",
     };
     const api = platform({
       "POST /api/v1/monitors/templates/apply": () => ({

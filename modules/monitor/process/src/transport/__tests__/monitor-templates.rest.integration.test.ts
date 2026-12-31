@@ -195,24 +195,6 @@ describe("turning evaluator templates on over REST", () => {
     });
   });
 
-  describe("when a request names a template that is out of the gallery", () => {
-    /** @scenario "A template taken out of the gallery is still turned on by its id" */
-    it("turns it on beside a listed one", async () => {
-      const { api } = mount();
-
-      const response = await api.post(APPLY, {
-        templates: [{ templateId: "false-success-claim" }, { templateId: "task-resolved" }],
-      });
-
-      expect(response.status).toBe(201);
-      const body: Applied = await response.json();
-      expect(body.created.map((one) => one.templateId)).toEqual([
-        "false-success-claim",
-        "task-resolved",
-      ]);
-    });
-  });
-
   describe("when a member turns on a conversation-level template", () => {
     /** @scenario "A conversation-level template turns on with the default end rule" */
     it("runs it at conversation level, ending on the attribute or 30 quiet minutes", async () => {

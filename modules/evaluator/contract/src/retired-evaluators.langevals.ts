@@ -290,7 +290,7 @@ const queryResolution: RetiredEvaluator = {
   evaluatorType: "langevals/llm_boolean",
   verdict: failsOn("false"),
   promptOf: queryResolutionPromptOf,
-  templateName: "Task resolved",
+  templateName: "Problem solved",
 };
 
 const POSITIVE = "Comment of a very happy and satisfied user";
