@@ -10,6 +10,7 @@ import {
   hidesNames,
 } from "@langwatch/data-privacy-contract";
 
+import type { PrivacyLicence } from "./data-privacy-host.ts";
 import { inheritedBaselineForScope, teamBaselineForProject } from "./data-privacy-rule-config.ts";
 import {
   awaitsAcceptance,
@@ -27,21 +28,27 @@ export const NAMES_BACK_NEEDS_LICENSE = `${NAMES_STOP_HIDDEN} To hide them again
 /** What hiding names again would need; null where the way back is open. */
 export function namesBackNote({
   offer,
+  licence,
   acceptance,
   credits,
   isOnFreePlan,
 }: {
   offer: PiiRedactionModelOffer;
+  /**
+   * Null where no license is asked, as on Cloud. While it is not read the note shows too: that
+   * the way back needs one is true with or without it.
+   */
+  licence: PrivacyLicence | null;
   acceptance: ModelAcceptance;
   credits: PrivacyStrictCredits;
   isOnFreePlan: boolean;
 }): string | null {
+  if (licence !== null) return licence === "enterprise" ? null : NAMES_BACK_NEEDS_LICENSE;
   if (awaitsAcceptance(acceptance)) return NAMES_BACK_NEEDS_PRICE;
   // On Cloud without the model, names are part of a paid plan and credits do not buy them.
   if (offer?.kind === "rule-based" && offer.note === "cloud") {
     return isOnFreePlan ? NAMES_BACK_NEEDS_PLAN : null;
   }
-  if (offer?.kind === "rule-based" && offer.note === "licence") return NAMES_BACK_NEEDS_LICENSE;
   return acceptance === "accepted" && credits.kind === "empty" ? NAMES_BACK_NEEDS_CREDITS : null;
 }
 

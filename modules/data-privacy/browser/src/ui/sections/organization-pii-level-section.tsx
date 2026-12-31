@@ -394,8 +394,10 @@ export function OrganizationPiiLevelSection({
   const ready = !!organizationId && !!snapshot.effectiveOrganization;
   const credits = host.strictCredits();
   const cancelledCheckout = host.route().query[CREDITS_QUERY_KEY] === "cancelled";
+  const isOnFreePlan = host.isOnFreePlan();
+  // This picker shows only where the model is offered: self-hosted that is with the license.
   const leavingNote = hidesNames(snapshot.effectiveOrganization?.pii)
-    ? namesBackNote({ offer: model, acceptance, credits, isOnFreePlan: host.isOnFreePlan() })
+    ? namesBackNote({ offer: model, licence: null, acceptance, credits, isOnFreePlan })
     : null;
   useApplyWaitingChoice({
     asking,

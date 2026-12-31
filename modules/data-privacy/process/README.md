@@ -446,7 +446,7 @@ Contract `../contract/src/data-privacy.trpc.ts:104`, router `src/transport/data-
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:135
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:140
 
 // dataPrivacy.setForScope
 // Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, ...acceptsPaidPii, config: dataPr… (inline, ../contract/src/data-privacy.trpc.ts:121)
@@ -469,7 +469,7 @@ interface Input {
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:135
+type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:140
 
 // dataPrivacy.setForOrganizationScope
 // Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, ...acceptsPaidPii, co… (inline, ../contract/src/data-privacy.trpc.ts:153)

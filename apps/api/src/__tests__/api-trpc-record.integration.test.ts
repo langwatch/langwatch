@@ -268,9 +268,9 @@ describe.skipIf(!liveStoresConfigured)("the api's tRPC record", () => {
             session,
           });
         expect(
-          (await rule("ORGANIZATION", organization.id, { pii: { level: "essential" } })).status,
+          (await rule("ORGANIZATION", organization.id, { pii: { level: "disabled" } })).status,
         ).toBe(200);
-        expect((await rule("TEAM", team.id, { pii: { level: "strict" } })).status).toBe(200);
+        expect((await rule("TEAM", team.id, { pii: { level: "essential" } })).status).toBe(200);
         expect((await rule("PROJECT", project.id, { secrets: { enabled: false } })).status).toBe(
           200,
         );
@@ -294,9 +294,9 @@ describe.skipIf(!liveStoresConfigured)("the api's tRPC record", () => {
             projects: { id: string }[];
           };
         };
-        expect(snapshot.effectiveOrganization.pii.level).toBe("essential");
-        expect(snapshot.effectiveTeam.pii.level).toBe("strict");
-        expect(snapshot.effective.pii.level).toBe("strict");
+        expect(snapshot.effectiveOrganization.pii.level).toBe("disabled");
+        expect(snapshot.effectiveTeam.pii.level).toBe("essential");
+        expect(snapshot.effective.pii.level).toBe("essential");
         expect(snapshot.effective.secrets.enabled).toBe(false);
         expect(snapshot.effectiveTeam.secrets.enabled).toBe(true);
         expect(

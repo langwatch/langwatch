@@ -83,11 +83,12 @@ describe("given a self-hosted install without a license, on Essential", () => {
       { what: "Essential", config: ESSENTIAL },
       { what: "Off", config: { pii: { level: "disabled" } } },
     ])("stores $what", async ({ config }) => {
-      const { save, storedPii } = await install();
+      const { app, save } = await install();
 
       await save({ config });
 
-      await expect(storedPii()).resolves.toEqual(config.pii);
+      const rules = await app.listOrganizationRules({ organizationId });
+      expect(rules).toEqual([expect.objectContaining({ ...PROJECT, config })]);
     });
   });
 });

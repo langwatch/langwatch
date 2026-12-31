@@ -3,6 +3,7 @@
  * with URL state managed via ?rule=new or ?rule=<tier>:<id>:<personal>.
  */
 
+import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import {
   type DataPrivacyConfig,
   type DataPrivacyRule,
@@ -100,6 +101,7 @@ export default function DataPrivacyScreen() {
 
 function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: PrivacyAnchor }) {
   const { teamId } = host.scope();
+  const { isSaaS } = useUiDeployment();
   const projectId = anchorProjectId(anchor);
   const snapshotQuery = usePrivacySnapshot(anchor);
   const piiRedactionModelOffer = usePiiRedactionModelOffer({
@@ -173,6 +175,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
 
   const backNote = namesBackNote({
     offer: piiRedactionModelOffer,
+    licence: isSaaS ? null : host.licence(),
     acceptance: modelAcceptance,
     credits: host.strictCredits(),
     isOnFreePlan: host.isOnFreePlan(),

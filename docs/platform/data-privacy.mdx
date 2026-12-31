@@ -142,7 +142,7 @@ On a self-hosted deployment the model is part of the Enterprise license and is n
 
 - **Starting to hide names:** in an organization where no privacy rule hides names or places, the first rule that does, at Strict or at Custom with names or locations ticked, needs an [Enterprise license](/self-hosting/licensing), also where the rule-based check answers it. Without one the save is refused, in the app and with `402 pii_names_license_required` in the API. Off, Essential and a Custom rule without names or locations need no license.
 - **Organizations that already hide names:** while any rule hides names, on the organization, a department, a team or a project, it keeps hiding them, can be edited, and you can add more rules that hide names, all without a license.
-- **Turning it off:** once the last rule that hides names is set to Essential or removed, hiding names again needs the license. The page warns first.
+- **Turning it off:** once the last rule that hides names is set to Essential or removed, hiding names again needs the license. Without one, the page warns first.
 - **When a license ends:** no rule stops hiding names.
 
 **Exceptions** are regular expressions that must not be redacted, for example an internal id format like `00[0-9]{12}`. A rule holds up to 50. LangWatch refuses a pattern that would also match ordinary data such as a card number, an email or a phone number.

@@ -149,16 +149,19 @@ describe("given a self-hosted project at Strict from before", () => {
 
   describe("when there is no license", () => {
     /** @scenario "Self-hosted without a license the page warns before the last rule stops hiding names" */
-    it("warns before the drawer saves Essential", async () => {
-      page({ query: RULE_OPEN });
+    it.each(["none", "loading", "unknown"] as const)(
+      "warns before the drawer saves Essential, the license read as %s",
+      async (licence) => {
+        page({ query: RULE_OPEN, licence });
 
-      await pickInDrawer(/^Essential/);
-      await saveDrawer();
+        await pickInDrawer(/^Essential/);
+        await saveDrawer();
 
-      const warning = await screen.findByRole("dialog", { name: WARNING });
-      expect(warning).toHaveTextContent(NAMES_BACK_NEEDS_LICENSE);
-      expect(api.setForScope).not.toHaveBeenCalled();
-    });
+        const warning = await screen.findByRole("dialog", { name: WARNING });
+        expect(warning).toHaveTextContent(NAMES_BACK_NEEDS_LICENSE);
+        expect(api.setForScope).not.toHaveBeenCalled();
+      },
+    );
 
     /** @scenario "Self-hosted without a license the page warns before the last rule stops hiding names" */
     it("carries the warning in the delete dialog", async () => {

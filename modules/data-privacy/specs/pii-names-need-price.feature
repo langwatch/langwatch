@@ -220,6 +220,7 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       Given a self-hosted install without an Enterprise license, with one rule that hides names, on a project
       When an admin sets the rule to Essential in the drawer, or deletes it
       Then a warning says names will no longer be hidden and that hiding them again needs an Enterprise license
+      And it says so too while the license is not read yet, or cannot be
       And with an Enterprise license, or while another rule hides names, there is no warning
 
   Rule: The page says so before the save
