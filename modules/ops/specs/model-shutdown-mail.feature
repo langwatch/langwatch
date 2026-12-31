@@ -76,6 +76,25 @@ Feature: Email before a model an organization uses shuts down
     Then the email lists none of them
 
   @unit
+  Scenario: Nothing on a provider that is switched off is listed
+    Given an online evaluation, a published workflow, a prompt, an evaluator and a default model of ACME
+    When the project has switched the model's provider off
+    Then the email lists none of them, because none of them calls the model
+
+  @unit
+  Scenario: Who the email would go to is read without sending it
+    When staff access asks who the email about 14 January 2027 would go to
+    Then each organization answers how many admins would get it and how much it would name
+    And it answers whether the release flag is on and which of the emails already went out
+    And no email is sent and nothing is recorded
+
+  @unit
+  Scenario: The names a line leaves out can be found in the list it links to
+    Given 7 online evaluations of one project use the model
+    When the daily run passes on 31 December 2026
+    Then the email names 5 of them, and "2 more" opens the project's online evaluations
+
+  @unit
   Scenario: Every project that uses the model is named
     Given 23 projects of ACME use the model
     When the daily run passes on 31 December 2026

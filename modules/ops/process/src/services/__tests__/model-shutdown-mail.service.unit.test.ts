@@ -233,8 +233,73 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
     });
   });
 
+  describe("when it is asked who the email would go to", () => {
+    /** @scenario "Who the email would go to is read without sending it" */
+    it("answers what the run would send, whatever the flag says, and sends nothing", async () => {
+      const personal = projectOf({ id: "project_eve", isPersonal: true, ownerUserId: "eve" });
+      const monitors = createApiFixture<MonitorApi>({
+        findEnabledOnModels: async () => [
+          monitorOn(),
+          monitorOn({ monitorId: "monitor_eve", projectId: personal.id }),
+        ],
+      });
+      const { sent, recorded, preview } = mailWorld({
+        isReleased: false,
+        admins: [adminOf("ada"), adminOf("eve"), adminOf("noor", { email: null })],
+        uses: usesOver({ projects: [projectOf(), personal], peers: { monitors } }),
+      });
+
+      await expect(preview({ shutdownDate: "2027-01-14" })).resolves.toEqual({
+        unread: [],
+        organizations: [
+          {
+            organizationId: "organization_acme",
+            isReleased: false,
+            sentStages: [],
+            admins: 2,
+            recipients: 2,
+            projects: 2,
+            defaultModels: 0,
+            onlineEvaluations: 2,
+            workflows: 0,
+            prompts: 0,
+            evaluators: 0,
+          },
+        ],
+      });
+      expect([sent, recorded]).toEqual([[], []]);
+    });
+
+    /** @scenario "Who the email would go to is read without sending it" */
+    it("answers the email that already went out, and nothing for a day without a shutdown", async () => {
+      const { runOn, preview } = mailWorld();
+      await runOn("2026-12-31");
+
+      const { organizations } = await preview({ shutdownDate: "2027-01-14" });
+      expect(organizations).toMatchObject([{ isReleased: true, sentStages: ["first"] }]);
+      await expect(preview({ shutdownDate: "2027-01-13" })).resolves.toEqual({
+        organizations: [],
+        unread: [],
+      });
+    });
+
+    /** @scenario "Who the email would go to is read without sending it" */
+    it("names an organization that cannot be read", async () => {
+      const modelProviders = modelProvidersWith({
+        getExecutionProviders: () => Promise.reject(new Error("unreadable")),
+      });
+      const { preview } = mailWorld({ uses: usesOver({ peers: { modelProviders } }) });
+
+      await expect(preview({ shutdownDate: "2027-01-14" })).resolves.toEqual({
+        organizations: [],
+        unread: ["organization_acme"],
+      });
+    });
+  });
+
   describe("when a project has more names than a line shows", () => {
-    it("shows five and counts the rest", async () => {
+    /** @scenario "The names a line leaves out can be found in the list it links to" */
+    it("shows five and links the count of the rest to the list", async () => {
       const monitors = createApiFixture<MonitorApi>({
         findEnabledOnModels: async () =>
           Array.from({ length: 7 }, (_, index) =>
@@ -247,7 +312,9 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
 
       expect(sent[0]?.html).toContain("Check 4");
       expect(sent[0]?.html).not.toContain("Check 5");
-      expect(sent[0]?.html).toContain("and 2 more");
+      expect(sent[0]?.html).toMatch(
+        /and <a href="https:\/\/app\.acme\.test\/support-agent\/online-evaluations"[^>]*>2 more</,
+      );
     });
   });
 

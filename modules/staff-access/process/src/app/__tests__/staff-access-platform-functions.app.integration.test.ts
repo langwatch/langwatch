@@ -513,6 +513,84 @@ describe("the platform ops functions", () => {
     });
   });
 
+  describe("given a redeemed ops:read session naming models.shutdown_mail_recipients", () => {
+    const mailOf = (organizationId: string, isReleased: boolean) => ({
+      organizationId,
+      isReleased,
+      sentStages: isReleased ? (["first"] as const) : [],
+      admins: 3,
+      recipients: 2,
+      projects: 4,
+      defaultModels: 1,
+      onlineEvaluations: 5,
+      workflows: 6,
+      prompts: 7,
+      evaluators: 8,
+    });
+
+    /** @scenario "models.shutdown_mail_recipients answers who the email about a day would go to" */
+    it("answers counts, the flag and the plan, a page of organizations at a time", async () => {
+      const w = world();
+      w.state.platform.shutdownMails = [mailOf(GLOBEX.id, false), mailOf(ACME.id, true)];
+      const call = await opsRead(w, ["models.shutdown_mail_recipients"]);
+      const ask = { shutdownDate: "2027-04-01", limit: 1 };
+
+      const first = await call("models.shutdown_mail_recipients", ask);
+      const { nextCursor } = (first.output as { organizations: { nextCursor: string } })
+        .organizations;
+      const second = await call("models.shutdown_mail_recipients", { ...ask, cursor: nextCursor });
+
+      const counts = {
+        admins: 3,
+        recipients: 2,
+        projects: 4,
+        defaultModels: 1,
+        onlineEvaluations: 5,
+        publishedWorkflows: 6,
+        prompts: 7,
+        evaluators: 8,
+      };
+      expect(first.output).toMatchObject({
+        models: ["openai/gpt-5.4-nano"],
+        organizationsUnread: [],
+        organizations: {
+          items: [
+            {
+              organizationId: ACME.id,
+              plan: "GROWTH_SEAT_EUR_MONTHLY",
+              paid: true,
+              isFlagOn: true,
+              emailsSent: ["first"],
+              ...counts,
+            },
+          ],
+          total: 1,
+          truncated: true,
+        },
+      });
+      expect(second.output).toMatchObject({
+        organizations: {
+          items: [
+            { organizationId: GLOBEX.id, plan: "FREE", paid: false, isFlagOn: false, ...counts },
+          ],
+          nextCursor: null,
+        },
+      });
+      expect(w.state.platform.shutdownMailAsks).toEqual([[ACME.id], [GLOBEX.id]]);
+    });
+
+    /** @scenario "models.shutdown_mail_recipients answers nothing for a day without a shutdown" */
+    it("answers no model and no organization for another day", async () => {
+      const call = await opsRead(world(), ["models.shutdown_mail_recipients"]);
+
+      const answered = await call("models.shutdown_mail_recipients", {
+        shutdownDate: "2027-04-02",
+      });
+
+      expect(answered.output).toMatchObject({ models: [], organizations: { items: [], total: 0 } });
+    });
+  });
+
   describe("given a redeemed ops:read session naming evaluators.prompt_conditions", () => {
     /** @scenario "evaluators.prompt_conditions answers the judges whose prompts hold tags, by form" */
     it("answers how many judges hold each form and which, a page at a time", async () => {

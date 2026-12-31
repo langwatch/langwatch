@@ -7,6 +7,9 @@ export * from "./blob-store.ts";
 export * from "./ops.responses.ts";
 export { OpsApi } from "./ops.api.ts";
 export type {
+  ModelShutdownMailRecipients,
+  ModelShutdownOrganizations,
+  OrganizationModelShutdownMail,
   MoveAllBlockedQueueGroupsToDlqInput,
   MoveAllBlockedQueueGroupsToDlqResult,
   RunBlobCleanupCommand,

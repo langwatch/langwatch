@@ -49,6 +49,7 @@ import { StaffAccessDropRuleReadsService } from "./staff-access-drop-rule-reads.
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 import { StaffAccessJudgePromptReadsService } from "./staff-access-judge-prompt-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
+import { StaffAccessModelShutdownMailService } from "./staff-access-model-shutdown-mail.service.ts";
 import type { StaffAccessModelShutdownProjectsService } from "./staff-access-model-shutdown-projects.service.ts";
 import type { StaffAccessModelShutdownReadsService } from "./staff-access-model-shutdown-reads.service.ts";
 import { StaffAccessOnlineEvaluationReadsService } from "./staff-access-online-evaluation-reads.service.ts";
@@ -65,6 +66,8 @@ type PlatformReadsDeps = Readonly<{
     | "listUpgradeTenants"
     | "listSystemMigrations"
     | "summarizeBugReportScreening"
+    | "findModelShutdownOrganizations"
+    | "findModelShutdownMailRecipients"
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
@@ -127,6 +130,7 @@ export class StaffAccessPlatformFunctionReadsService {
     const onlineEvaluationReads = StaffAccessOnlineEvaluationReadsService.create(deps);
     const upgradeReads = StaffAccessUpgradeReadsService.create(deps);
     const judgePromptReads = StaffAccessJudgePromptReadsService.create(deps);
+    const shutdownMail = StaffAccessModelShutdownMailService.create(deps);
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
@@ -140,6 +144,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "models.shutdown_usage": (call) => this.deps.modelShutdowns.shutdownUsage(call),
       "models.shutdown_projects": (call) => this.deps.modelShutdownProjects.shutdownProjects(call),
+      "models.shutdown_mail_recipients": (call) => shutdownMail.recipients(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
       "pii.usage_by_org": (call) => piiUsageReads.usageByOrg(call),
       "privacy.drop_rules_with_logs": (call) => dropRuleReads.dropRulesWithLogs(call),

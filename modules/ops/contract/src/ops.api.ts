@@ -460,6 +460,38 @@ export type RunBlobCleanupCommand = RunBlobCleanupInput & {
   confirm?: string | undefined;
 };
 
+/** The models that shut down on a day, and the organizations with something saved on one. */
+export type ModelShutdownOrganizations = Readonly<{
+  models: readonly string[];
+  organizationIds: readonly string[];
+}>;
+
+/** What the email about a shutdown day would name in one organization, as counts. */
+export type OrganizationModelShutdownMail = Readonly<{
+  organizationId: string;
+  /** Whether the release flag is on for it, without which the daily run sends nothing. */
+  isReleased: boolean;
+  /** The emails about this day it already got. */
+  sentStages: readonly ("first" | "reminder")[];
+  /** Active admins with an address. */
+  admins: number;
+  /** Those of them the email has something to name for. */
+  recipients: number;
+  projects: number;
+  defaultModels: number;
+  onlineEvaluations: number;
+  workflows: number;
+  prompts: number;
+  evaluators: number;
+}>;
+
+export type ModelShutdownMailRecipients = Readonly<{
+  /** Those asked for that still use one of the models at its provider's own API. */
+  organizations: readonly OrganizationModelShutdownMail[];
+  /** Those that could not be read. */
+  unread: readonly string[];
+}>;
+
 export interface OpsApi {
   startAdminImpersonation(input: StartAdminImpersonationInput): Promise<AdminImpersonationStarted>;
   stopAdminImpersonation(input: StopAdminImpersonationInput): Promise<AdminImpersonationStopped>;
@@ -789,6 +821,14 @@ export interface OpsApi {
   getProjectCheckup(input: { projectId: string }): Promise<ProjectCheckupReport>;
   /** The paid checks over a project key; refused on LangWatch Cloud. */
   runProjectCheckup(input: { projectId: string } & ExplicitCheckInput): Promise<CheckupResult>;
+  findModelShutdownOrganizations(input: {
+    shutdownDate: string;
+  }): Promise<ModelShutdownOrganizations>;
+  /** Who the daily email about a shutdown day would go to; sends and records nothing. */
+  findModelShutdownMailRecipients(input: {
+    shutdownDate: string;
+    organizationIds: readonly string[];
+  }): Promise<ModelShutdownMailRecipients>;
   // -- Ops, Upgrades: the upgrade ledger through UpgradeReader, read only (round 8, U2-API) ---
   getUpgradeStatus(): Promise<OpsUpgradeStatus>;
   /** Self-hosted: whether every signed-in user sees the upgrade needs attention. */

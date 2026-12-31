@@ -282,7 +282,10 @@ export class ModelShutdownUseService {
     return ran;
   }
 
-  /** The announced days hold for a provider's own API, not for an own address or a custom model. */
+  /**
+   * The announced days hold for a provider's own API, not for an own address or a custom model.
+   * With the provider switched off nothing is called, so there is nothing to stop.
+   */
   private async modelsAtVendor({
     projectId,
     models,
@@ -292,11 +295,13 @@ export class ModelShutdownUseService {
   }): Promise<string[]> {
     const rows = await this.peers.modelProviders.getExecutionProviders({ projectId });
     const enabled = Object.fromEntries(Object.entries(rows).filter(([, row]) => row.enabled));
+    const switchedOn = new Set(Object.values(enabled).map(({ provider }) => provider));
     const providers = Object.values(rows).map((row) =>
       toSelectableProvider({ ...row, servedModels: null }),
     );
     return models.filter(
       (modelId) =>
+        switchedOn.has(modelId.split("/")[0] ?? "") &&
         !isCustomModelOf({ modelId: shutdownModelOf(modelId), providers }) &&
         !isAtOwnAddress({ model: modelId, providers: enabled }),
     );

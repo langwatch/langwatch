@@ -253,5 +253,10 @@ export function mailWorld({
   /** The line of an organization the run could not read, so "no email" is never a hidden error. */
   const findSkipped = () => lines.findLine("warn", "skipped an organization");
   const findUnsent = () => lines.findLine("error", "were not emailed");
-  return { sent, recorded, runOn, findSkipped, findUnsent };
+  /** What staff access reads on the day of the first email, without a run. */
+  const preview = async (input: { shutdownDate: string }) => {
+    const { organizationIds } = await service.findOrganizations(input);
+    return service.findRecipients({ ...input, organizationIds });
+  };
+  return { sent, recorded, runOn, preview, findSkipped, findUnsent };
 }

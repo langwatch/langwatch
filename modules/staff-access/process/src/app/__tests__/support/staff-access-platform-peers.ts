@@ -43,6 +43,7 @@ import type {
   OpsUpgradeStep,
   OpsUpgradeStepDetail,
   OpsUpgradeTenantPage,
+  OrganizationModelShutdownMail,
 } from "@langwatch/ops-contract";
 import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -115,6 +116,9 @@ export type PlatformPeerState = {
   /** Each project's stored records that hold dropped content; "fails" makes that store throw. */
   storedContent: Record<string, StoredContentAnswers>;
   storedContentAsks: ({ store: keyof StoredContentAnswers } & StoredContentQuery)[];
+  /** What the ops module answers about a model shutdown email, and the organizations asked for. */
+  shutdownMails: OrganizationModelShutdownMail[];
+  shutdownMailAsks: (readonly string[])[];
 };
 
 export const PII_TYPE = "presidio/pii_detection";
@@ -328,6 +332,8 @@ export function platformPeerState(): PlatformPeerState {
     contentDrops: [],
     storedContent: {},
     storedContentAsks: [],
+    shutdownMails: [],
+    shutdownMailAsks: [],
   };
 }
 
@@ -654,7 +660,25 @@ export const platformPeers = {
     | "listUpgradeTenants"
     | "listSystemMigrations"
     | "summarizeBugReportScreening"
+    | "findModelShutdownOrganizations"
+    | "findModelShutdownMailRecipients"
   > => ({
+    findModelShutdownOrganizations: async ({ shutdownDate }) => ({
+      models: shutdownDate === "2027-04-01" ? ["openai/gpt-5.4-nano"] : [],
+      organizationIds:
+        shutdownDate === "2027-04-01"
+          ? state.shutdownMails.map(({ organizationId }) => organizationId)
+          : [],
+    }),
+    findModelShutdownMailRecipients: async ({ organizationIds }) => {
+      state.shutdownMailAsks.push(organizationIds);
+      return {
+        organizations: state.shutdownMails.filter(({ organizationId }) =>
+          organizationIds.includes(organizationId),
+        ),
+        unread: [],
+      };
+    },
     summarizeBugReportScreening: async (input) => {
       state.bugReportScreeningAsks.push(input);
       return state.bugReportScreening;

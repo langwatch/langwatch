@@ -12,6 +12,11 @@ import {
   type NotificationService as NotificationApi,
 } from "@langwatch/notification-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
+import type {
+  ModelShutdownMailRecipients,
+  ModelShutdownOrganizations,
+  OrganizationModelShutdownMail,
+} from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { type Instant, toDate } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
@@ -19,8 +24,11 @@ import type { UserApi } from "@langwatch/user-contract";
 import {
   type DueModelShutdown,
   findDueModelShutdowns,
+  findModelsShutDownOn,
   findSentStages,
+  MODEL_USE_LIST_PATHS,
   MODEL_SHUTDOWN_NOTIFICATION_TYPE,
+  type ModelShutdownMailStage,
   type ModelShutdownNotification,
   type ModelUseKind,
   shutdownModelOf,
@@ -56,6 +64,13 @@ interface ModelShutdownMailDeps {
 }
 
 type Recipient = Readonly<{ userId: string; email: string }>;
+type RecipientUses = Recipient & Readonly<{ uses: readonly ProjectModelUses[] }>;
+/** What an email about these models would name in an organization, and who would get it. */
+type MailPlan = Readonly<{
+  uses: readonly ProjectModelUses[];
+  admins: readonly Recipient[];
+  recipients: readonly RecipientUses[];
+}>;
 type MailDraft = Omit<ModelShutdownEmailProps, "projects" | "moreProjects" | "modelProvidersUrl">;
 
 export class ModelShutdownMailService {
@@ -87,6 +102,99 @@ export class ModelShutdownMailService {
     }
   }
 
+  /** The organizations with something saved on a model that shuts down on this day. */
+  async findOrganizations({
+    shutdownDate,
+  }: {
+    shutdownDate: string;
+  }): Promise<ModelShutdownOrganizations> {
+    const models = findModelsShutDownOn({ date: shutdownDate });
+    if (models.length === 0) return { models, organizationIds: [] };
+    const candidates = await this.deps.uses.findCandidates({ models });
+    return { models, organizationIds: candidates.map(({ organizationId }) => organizationId) };
+  }
+
+  /**
+   * Who the daily run would email about this day if it were due now, and about how much. It reads
+   * what the run reads, whatever the release flag says, and sends and records nothing.
+   */
+  async findRecipients({
+    shutdownDate,
+    organizationIds,
+  }: {
+    shutdownDate: string;
+    organizationIds: readonly string[];
+  }): Promise<ModelShutdownMailRecipients> {
+    const models = findModelsShutDownOn({ date: shutdownDate });
+    const organizations: OrganizationModelShutdownMail[] = [];
+    const unread: string[] = [];
+    if (models.length === 0 || organizationIds.length === 0) return { organizations, unread };
+    const now = this.deps.now();
+    for (const candidate of await this.deps.uses.findCandidates({ models })) {
+      const { organizationId } = candidate;
+      if (!organizationIds.includes(organizationId)) continue;
+      try {
+        const plan = await this.planFor({ candidate, models, now });
+        if (plan.uses.length === 0) continue;
+        const [isReleased, sentStages] = await Promise.all([
+          this.isReleasedFor({ organizationId }),
+          this.sentStagesOf({ organizationId, date: shutdownDate, now }),
+        ]);
+        organizations.push({ organizationId, isReleased, sentStages, ...countsOf(plan) });
+      } catch (error) {
+        this.deps.logger.warn(
+          { error, organizationId, shutdownDate },
+          "could not read who a model shutdown mail would go to",
+        );
+        unread.push(organizationId);
+      }
+    }
+    return { organizations, unread };
+  }
+
+  private isReleasedFor({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.deps.featureFlags.isEnabled(MODEL_SHUTDOWN_MAIL_FLAG, {
+      kind: "organization",
+      organizationId,
+    });
+  }
+
+  /** The emails about this day the organization already got. */
+  private async sentStagesOf({
+    organizationId,
+    date,
+    now,
+  }: {
+    organizationId: string;
+    date: string;
+    now: Instant;
+  }): Promise<ModelShutdownMailStage[]> {
+    const notifications = await this.deps.notifications.listRecentByOrganization({
+      organizationId,
+      since: toDate(now.subtract({ hours: 24 * 30 })),
+    });
+    return findSentStages({ date, notifications });
+  }
+
+  private async planFor({
+    candidate,
+    models,
+    now,
+  }: {
+    candidate: ModelShutdownCandidate;
+    models: readonly string[];
+    now: Instant;
+  }): Promise<MailPlan> {
+    const until = now.epochMilliseconds;
+    const uses = await this.deps.uses.findUses({ candidate, models, until });
+    if (uses.length === 0) return { uses, admins: [], recipients: [] };
+    const admins = await this.recipientsOf({ organizationId: candidate.organizationId });
+    const recipients = admins
+      .map((recipient) => ({ ...recipient, uses: readableBy({ recipient, uses }) }))
+      .filter((recipient) => recipient.uses.length > 0);
+    return { uses, admins, recipients };
+  }
+
   /** One organization that cannot be read is logged; the run goes on and the next day retries. */
   private async sendOrSkip(input: {
     shutdown: DueModelShutdown;
@@ -96,11 +204,7 @@ export class ModelShutdownMailService {
   }): Promise<void> {
     const { organizationId } = input.candidate;
     try {
-      const isReleased = await this.deps.featureFlags.isEnabled(MODEL_SHUTDOWN_MAIL_FLAG, {
-        kind: "organization",
-        organizationId,
-      });
-      if (isReleased) await this.sendTo(input);
+      if (await this.isReleasedFor({ organizationId })) await this.sendTo(input);
     } catch (error) {
       this.deps.logger.warn(
         { error, organizationId, shutdownDate: input.shutdown.date },
@@ -122,24 +226,10 @@ export class ModelShutdownMailService {
   }): Promise<void> {
     const { organizationId } = candidate;
     const { date, stage, modelIds } = shutdown;
-    const sent = findSentStages({
-      date,
-      notifications: await this.deps.notifications.listRecentByOrganization({
-        organizationId,
-        since: toDate(now.subtract({ hours: 24 * 30 })),
-      }),
-    });
+    const sent = await this.sentStagesOf({ organizationId, date, now });
     if (sent.includes(stage)) return;
 
-    const uses = await this.deps.uses.findUses({
-      candidate,
-      models: modelIds,
-      until: now.epochMilliseconds,
-    });
-    if (uses.length === 0) return;
-    const recipients = (await this.recipientsOf({ organizationId }))
-      .map((recipient) => ({ ...recipient, uses: readableBy({ recipient, uses }) }))
-      .filter((recipient) => recipient.uses.length > 0);
+    const { recipients } = await this.planFor({ candidate, models: modelIds, now });
     if (recipients.length === 0) return;
 
     const { name } = await this.deps.organizations.getProvisioningSummary(organizationId);
@@ -175,7 +265,7 @@ export class ModelShutdownMailService {
     shutdown,
     organizationId,
   }: {
-    recipient: Recipient & Readonly<{ uses: readonly ProjectModelUses[] }>;
+    recipient: RecipientUses;
     draft: Omit<MailDraft, "day" | "models">;
     shutdown: DueModelShutdown;
     organizationId: string;
@@ -201,6 +291,26 @@ export class ModelShutdownMailService {
       email && !deactivatedAt ? [{ userId: id, email }] : [],
     );
   }
+}
+
+/** How much an email plan holds, with no name or address in it. */
+function countsOf({
+  uses,
+  admins,
+  recipients,
+}: MailPlan): Omit<OrganizationModelShutdownMail, "organizationId" | "isReleased" | "sentStages"> {
+  const named = uses.flatMap((project) => project.named);
+  const countOf = (kind: ModelUseKind) => named.filter((use) => use.kind === kind).length;
+  return {
+    admins: admins.length,
+    recipients: recipients.length,
+    projects: uses.length,
+    defaultModels: uses.flatMap(({ defaults }) => defaults).length,
+    onlineEvaluations: countOf("onlineEvaluations"),
+    workflows: countOf("workflows"),
+    prompts: countOf("prompts"),
+    evaluators: countOf("evaluators"),
+  };
 }
 
 /** Somebody's personal project is named to its owner only (ADR-272). */
@@ -239,7 +349,9 @@ function mailPropsOf({
         model: wordsOf(model).model,
         url: `${draft.appUrl}/${project.slug}${path}`,
       }));
-      return { shown: linked, more: own.length - linked.length };
+      const count = own.length - linked.length;
+      const url = `${draft.appUrl}/${project.slug}${MODEL_USE_LIST_PATHS[kind]}`;
+      return { shown: linked, ...(count > 0 ? { more: { count, url } } : {}) };
     };
     return {
       name: project.name,

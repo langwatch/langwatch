@@ -189,7 +189,7 @@ const kinds: { kind: string; peersOn: (model: string) => Partial<ModelShutdownUs
 ];
 
 const bareModel = STOPPING_MODEL.replace("openai/", "");
-/** Every way to call the model other than at OpenAI's own API. */
+/** Every way not to call the model at OpenAI's own API. */
 const routes: {
   route: string;
   model: string;
@@ -205,6 +205,8 @@ const routes: {
     model: STOPPING_MODEL,
     rows: { openai: { customModels: [{ id: bareModel, label: "Ours", type: "chat" }] } },
   },
+  { route: "a provider switched off", model: STOPPING_MODEL, rows: { openai: { enabled: false } } },
+  { route: "no provider at all", model: STOPPING_MODEL, rows: {} },
   ...["azure", "bedrock", "vertex_ai"].map((provider) => ({
     route: provider,
     model: `${provider}/${bareModel}`,
@@ -349,6 +351,7 @@ describe("what an email before a model shutdown names", () => {
     });
 
     /** @scenario "Nothing on a model called through another provider, an own address or a custom model is listed" */
+    /** @scenario "Nothing on a provider that is switched off is listed" */
     it.each(routes)("leaves it out when the project calls it through $route", async (route) => {
       const peers = peersThrough({ peers: peersOn(route.model), rows: route.rows });
 

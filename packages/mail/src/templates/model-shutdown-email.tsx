@@ -10,10 +10,10 @@ const namedUse = z.object({
   model: z.string().min(1),
   url: z.url(),
 });
-/** The names a line shows, and how many more it only counts. */
+/** The names a line shows, and how many more it only counts, with the page that lists them all. */
 const namedUses = z.object({
   shown: z.array(namedUse),
-  more: z.number().int().nonnegative(),
+  more: z.object({ count: z.number().int().positive(), url: z.url() }).optional(),
 });
 type NamedUseList = z.infer<typeof namedUses>;
 
@@ -107,7 +107,12 @@ const NamedUses = ({
           {hasSeveralModels && ` (${model})`}
         </span>
       ))}
-      {uses.more > 0 && ` and ${uses.more} more`}
+      {uses.more && (
+        <>
+          {" and "}
+          <InlineLink href={uses.more.url}>{`${uses.more.count} more`}</InlineLink>
+        </>
+      )}
     </ProjectLine>
   );
 };
@@ -211,13 +216,12 @@ export const ModelShutdownEmail = ({
 const APP = "https://app.langwatch.ai";
 const MINI = "GPT-4.1 Mini";
 
-const NONE: NamedUseList = { shown: [], more: 0 };
+const NONE: NamedUseList = { shown: [] };
 
 const supportAgent: ShutdownProject = {
   name: "Support agent",
   defaults: [{ model: MINI, hasTopicClustering: true, evaluators: 3 }],
   onlineEvaluations: {
-    more: 0,
     shown: [
       {
         name: "Answer relevancy",
@@ -232,7 +236,6 @@ const supportAgent: ShutdownProject = {
     ],
   },
   workflows: {
-    more: 0,
     shown: [
       { name: "Refund check", model: MINI, url: `${APP}/support-agent/studio/workflow_9Qw4rrT2` },
     ],
@@ -247,7 +250,6 @@ const claimsTriage: ShutdownProject = {
   onlineEvaluations: NONE,
   workflows: NONE,
   prompts: {
-    more: 0,
     shown: [
       {
         name: "claims-summary",
@@ -257,7 +259,6 @@ const claimsTriage: ShutdownProject = {
     ],
   },
   evaluators: {
-    more: 0,
     shown: [
       {
         name: "Tone",
@@ -306,7 +307,7 @@ export const modelShutdownEmailTemplate = defineTemplate({
           ...claimsTriage,
           defaults: [{ model: "GPT-4.1", hasTopicClustering: false, evaluators: 1 }],
           prompts: {
-            more: 4,
+            more: { count: 4, url: `${APP}/claims-triage/prompts` },
             shown: Array.from({ length: 5 }, (_, index) => ({
               name: `claims-step-${index + 1}`,
               model: "GPT-4.1",

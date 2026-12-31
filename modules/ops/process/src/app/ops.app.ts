@@ -283,6 +283,8 @@ import {
   type OpsPlusAddressDomainCaller,
   type OpsPlusAddressDomainCeremony,
   type OpsPlusAddressDomainSignedDecision,
+  type ModelShutdownMailRecipients,
+  type ModelShutdownOrganizations,
 } from "@langwatch/ops-contract";
 import {
   OrganizationApi,
@@ -2506,9 +2508,26 @@ export class OpsModule implements OpsApi {
 
   /** One pass of `ops_model_shutdown_mail`: the emails a model shutdown is due for today. */
   async sendModelShutdownMails(): Promise<void> {
+    await this.#modelShutdownMail.sendDue();
+  }
+
+  async findModelShutdownOrganizations(input: {
+    shutdownDate: string;
+  }): Promise<ModelShutdownOrganizations> {
+    return this.#modelShutdownMail.findOrganizations(input);
+  }
+
+  async findModelShutdownMailRecipients(input: {
+    shutdownDate: string;
+    organizationIds: readonly string[];
+  }): Promise<ModelShutdownMailRecipients> {
+    return this.#modelShutdownMail.findRecipients(input);
+  }
+
+  get #modelShutdownMail(): ModelShutdownMailService {
     const { modelShutdownMail } = this.#dependencies;
     if (!modelShutdownMail) throw new OpsCapabilityUnavailableError("the model shutdown email");
-    await modelShutdownMail.sendDue();
+    return modelShutdownMail;
   }
 
   /** Deletes the queue groups stranded long enough that no dispatch still holds them. */

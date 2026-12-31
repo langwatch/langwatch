@@ -333,6 +333,21 @@ Feature: Platform ops functions
     Then the evaluators come first and then the monitor, each once
 
   @integration
+  Scenario: models.shutdown_mail_recipients answers who the email about a day would go to
+    Given a redeemed "ops:read" session naming "models.shutdown_mail_recipients"
+    And two organizations use a model that shuts down on 1 April 2027, one with the release flag on
+    When the agent calls "models.shutdown_mail_recipients" for that day, one organization at a time
+    Then each organization carries its plan, whether the flag is on, the emails it already got, its admins and how many would get one
+    And it carries how many projects and items of each kind the email would name
+    And no address, no name and no content, and no email is sent
+
+  @integration
+  Scenario: models.shutdown_mail_recipients answers nothing for a day without a shutdown
+    Given a redeemed "ops:read" session naming "models.shutdown_mail_recipients"
+    When the agent calls "models.shutdown_mail_recipients" for a day no model shuts down
+    Then it answers no model and no organization
+
+  @integration
   Scenario: models.shutdown_projects reads the guardrail monitor the gateway runs
     Given a gateway guardrail on an evaluator with two guardrail monitors, the older one on another model
     When the agent calls "models.shutdown_projects"

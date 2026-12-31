@@ -44,6 +44,13 @@ export function findDueModelShutdowns({ today }: { today: string }): DueModelShu
     });
 }
 
+/** The models whose announced day is this one, whether it is ahead or behind. */
+export function findModelsShutDownOn({ date }: { date: string }): string[] {
+  return modelsShutDownWithin({ days: 0, today: date })
+    .filter((shutdown) => shutdown.date === date)
+    .map(({ modelId }) => modelId);
+}
+
 const modelShutdownNotificationSchema = z.object({
   type: z.literal(MODEL_SHUTDOWN_NOTIFICATION_TYPE),
   shutdownDate: z.string(),
@@ -96,6 +103,14 @@ export function isPromptUsed({
 }
 
 export type ModelUseKind = "onlineEvaluations" | "workflows" | "prompts" | "evaluators";
+
+/** The page that lists everything of a kind, under the project's address. */
+export const MODEL_USE_LIST_PATHS: Readonly<Record<ModelUseKind, string>> = {
+  onlineEvaluations: "/online-evaluations",
+  workflows: "/workflows",
+  prompts: "/prompts",
+  evaluators: "/evaluators",
+};
 
 /** Where a person opens it, under the project's address. */
 export function modelUsePath({
