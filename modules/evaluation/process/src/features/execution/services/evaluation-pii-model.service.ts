@@ -163,7 +163,12 @@ export class EvaluationPiiModelService {
     entities: string[];
     guardrail: boolean;
   }): Promise<SingleEvaluationResult> {
-    const answer = await this.deps.privacy.evaluatePiiLocally({ projectId, text, entities });
+    const answer = await this.deps.privacy.evaluatePiiLocally({
+      projectId,
+      text,
+      entities,
+      guardrail,
+    });
     return piiEvaluationResultOfLocalAnswer({ answer, entities, guardrail });
   }
 

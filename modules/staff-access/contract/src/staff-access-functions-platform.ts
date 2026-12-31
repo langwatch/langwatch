@@ -92,6 +92,9 @@ const piiTalliedFigures = z
     /** Strict batches that went to Presidio instead, never one stopped at the monthly cap. */
     presidioBatches: z.number().int(),
     presidioCharacters: z.number().int(),
+    /** Checks the free simple check answered; in no other figure, but for a refusal's own. */
+    simpleChecks: z.number().int(),
+    simpleCheckCharacters: z.number().int(),
   })
   .strict();
 
@@ -682,7 +685,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       "release), and the tallied batches of trace masking, evaluators, guardrails and /v1/pii " +
       "apart, with characters, model calls, held repeats, " +
       "spans over 8,000 characters, outcomes and Strict fallbacks to Presidio (tallied from " +
-      "release 2026-12-09 on). Organizations page most estimated cost first, each with who " +
+      "release 2026-12-09 on). Checks the free simple check answered count apart, as simpleChecks; " +
+      "one the model refused is also in the batches, under its reason. Organizations page most estimated cost first, each with who " +
       "pays for its Strict checks: credits, the monthly bill, none, or unknown.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: z

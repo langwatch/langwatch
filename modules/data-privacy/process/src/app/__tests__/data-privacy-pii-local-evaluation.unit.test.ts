@@ -3,6 +3,7 @@
  * An evaluator's text checked inside the process, through the whole module.
  * Spec: modules/data-privacy/specs/pii-local-evaluation.feature
  */
+import { PII_SIMPLE_CHECK_OUTCOME } from "@langwatch/data-privacy-contract";
 import { PRESIDIO_STRICT_ENTITIES } from "@langwatch/redaction";
 import { describe, expect, it } from "vitest";
 
@@ -31,6 +32,32 @@ describe("given an evaluator text checked in the process", () => {
     expect(org.modelCalls()).toEqual([]);
     expect(org.presidioCalls()).toEqual([]);
     expect(await org.priced()).toEqual([]);
+  });
+
+  /** @scenario "A check the simple check answered is tallied for staff" */
+  it.each([
+    { guardrail: false, use: "evaluator" },
+    { guardrail: true, use: "guardrail" },
+  ])("tallies one $use check with its characters", async ({ guardrail, use }) => {
+    const org = await dataPrivacyOverMemory();
+
+    await org.app.evaluatePiiLocally({ ...CHECK, guardrail });
+
+    const usage = await org.app.findPiiRedactionUsage({ since: 0, until: Date.now() + 1 });
+    expect(usage).toEqual([
+      expect.objectContaining({
+        organizationId: "organization-1",
+        use,
+        outcome: PII_SIMPLE_CHECK_OUTCOME,
+        batches: 1,
+        texts: 1,
+        characters: TEXT.length,
+        calls: 0,
+      }),
+    ]);
+    await expect(
+      org.app.countPiiRedactionOutcomes({ since: 0, until: Date.now() + 1 }),
+    ).resolves.toEqual([]);
   });
 
   /** @scenario "Only the asked entities are answered" */

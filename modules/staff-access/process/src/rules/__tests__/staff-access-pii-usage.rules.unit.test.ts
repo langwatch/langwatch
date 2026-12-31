@@ -78,6 +78,13 @@ describe("foldPiiUsage", () => {
         row({ organizationId: "acme", use: "guardrail", outcome: "ok", characters: 30 }),
         row({
           organizationId: "acme",
+          use: "guardrail",
+          outcome: "simple_check",
+          batches: 3,
+          characters: 90,
+        }),
+        row({
+          organizationId: "acme",
           use: "gateway",
           outcome: "price_not_accepted",
           characters: 20,
@@ -114,6 +121,8 @@ describe("foldPiiUsage", () => {
       batchesByOutcome: { ok: 1, "unplaceable-rebuild": 1, financing_capped: 1, busy: 1 },
       presidioBatches: 2,
       presidioCharacters: 12_100,
+      simpleChecks: 0,
+      simpleCheckCharacters: 0,
     });
     expect(fold.evaluator).toMatchObject({
       batches: 1,
@@ -125,6 +134,8 @@ describe("foldPiiUsage", () => {
       batches: 1,
       characters: 30,
       batchesByOutcome: { ok: 1 },
+      simpleChecks: 3,
+      simpleCheckCharacters: 90,
     });
     expect(fold.api).toMatchObject({
       batches: 1,

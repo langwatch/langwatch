@@ -940,6 +940,8 @@ describe("the platform ops functions", () => {
       batchesByOutcome?: Record<string, number>;
       presidioBatches?: number;
       presidioCharacters?: number;
+      simpleChecks?: number;
+      simpleCheckCharacters?: number;
     }) => ({
       batches: 0,
       strings: 0,
@@ -951,6 +953,8 @@ describe("the platform ops functions", () => {
       batchesByOutcome: {},
       presidioBatches: 0,
       presidioCharacters: 0,
+      simpleChecks: 0,
+      simpleCheckCharacters: 0,
       ...figures,
     });
     const acmeStrict = tallied({
@@ -979,6 +983,8 @@ describe("the platform ops functions", () => {
       characters: 320,
       calls: 4,
       batchesByOutcome: { ok: 4 },
+      simpleChecks: 2,
+      simpleCheckCharacters: 60,
     });
     const acmeApi = tallied({
       batches: 2,

@@ -336,8 +336,8 @@ export interface DataPrivacyApi {
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
   /**
    * Checks one evaluator or guardrail text inside this process, for a project nobody pays the PII
-   * model for: never billed and not counted as model usage. Throws `PiiTextTooLongError` past the
-   * model's own limit.
+   * model for: never billed, and tallied for staff apart from model usage. Throws
+   * `PiiTextTooLongError` past the model's own limit.
    */
   evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation>;
   /**

@@ -98,7 +98,12 @@ export type PiiLocalEvaluationInput = Readonly<{
   text: string;
   /** Analyzer entity names, any case: only these are looked for. */
   entities: readonly string[];
+  /** The check runs as a guardrail: counted apart from evaluators in the staff usage counts. */
+  guardrail?: boolean | undefined;
 }>;
+
+/** The outcome a check answered in this process is tallied under, apart from the model's. */
+export const PII_SIMPLE_CHECK_OUTCOME = "simple_check";
 
 /**
  * What the check in this process found, shaped as the model's answer. Its findings have no
