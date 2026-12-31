@@ -184,4 +184,5 @@ func registerErrorStatuses() {
 	herr.RegisterStatus(gatewaydomain.ErrModelNotAllowed, http.StatusBadRequest)
 	herr.RegisterStatus(gatewaydomain.ErrProviderNotBound, http.StatusBadRequest)
 	herr.RegisterStatus(gatewaydomain.ErrModelNotRecognized, http.StatusBadRequest)
+	herr.RegisterStatus(gatewaydomain.ErrProviderConfigInvalid, http.StatusBadRequest)
 }

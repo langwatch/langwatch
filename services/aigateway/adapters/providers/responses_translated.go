@@ -23,7 +23,7 @@ func responsesNeedTranslation(cred domain.Credential, model string) bool {
 	case domain.ProviderOpenAI, domain.ProviderXAI:
 		return false
 	case domain.ProviderAzure:
-		return bfschemas.IsAnthropicModel(model) || bfschemas.IsAnthropicModel(cred.DeploymentMap[model])
+		return isClaudeOnAzure(cred, model)
 	default:
 		return true
 	}

@@ -5,8 +5,8 @@
  */
 import {
   findModelReplacements,
+  isAtOwnAddress,
   isCustomModelOf,
-  isServedAtOwnAddress,
   modelShutdownOf,
   type ModelProviderApi,
   type ModelSaveWarning,
@@ -71,13 +71,14 @@ export class ModelProviderSaveCheckService {
     named: DueModel[];
   }): Promise<DueModel[]> {
     const rows = await this.deps.modelProviders.getExecutionProviders({ projectId });
-    const providers = Object.values(rows).map((row) => ({
-      ...toSelectableProvider({ ...row, servedModels: null }),
-      customKeys: row.customKeys,
-    }));
+    const enabled = Object.fromEntries(Object.entries(rows).filter(([, row]) => row.enabled));
+    const providers = Object.values(rows).map((row) =>
+      toSelectableProvider({ ...row, servedModels: null }),
+    );
     return named.filter(
       ({ modelId }) =>
-        !isCustomModelOf({ modelId, providers }) && !isServedAtOwnAddress({ modelId, providers }),
+        !isCustomModelOf({ modelId, providers }) &&
+        !isAtOwnAddress({ model: modelId, providers: enabled }),
     );
   }
 }

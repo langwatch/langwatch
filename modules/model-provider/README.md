@@ -11,7 +11,7 @@ Model providers: the providers configured per project and organisation, which on
 | Classification | core (`modules/catalogue.json`)                                                                                                  |
 | Subjects       | model-provider                                                                                                                   |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                                      |
-| Api token      | `ModelProviderApi` = `moduleApi<ModelProviderApi>()("model-provider")`, `contract/src/model-provider.api.ts:552` (74 operations) |
+| Api token      | `ModelProviderApi` = `moduleApi<ModelProviderApi>()("model-provider")`, `contract/src/model-provider.api.ts:557` (74 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                                       |
 
 ## What model-provider owns

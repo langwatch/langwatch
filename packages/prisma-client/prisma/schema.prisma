@@ -5682,7 +5682,13 @@ model Grant {
   revokedAt     DateTime?
   revokedReason String?
 
-  // The collector's principal scan is served by
+  // A permission check's read of one principal's live grants is served by
+  // "Grant_organizationId_principalType_principalId_live_idx", partial on
+  // `WHERE "revokedAt" IS NULL`, from migration
+  // 20261230140000_grant_principal_live_index. The index below cannot serve it: Prisma
+  // sends the scope types as casts, so Postgres cannot prove its condition.
+  //
+  // The scan of a principal's grants, revoked ones included, is served by
   // "Grant_organizationId_principalType_principalId_idx", a PARTIAL index
   // (`WHERE "scopeType" <> 'RESOURCE'`) defined in migration
   // 20260817160000_grants_ledger_projections. Prisma has no partial indexes,

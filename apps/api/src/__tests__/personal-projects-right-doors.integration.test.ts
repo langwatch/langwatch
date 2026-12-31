@@ -13,6 +13,7 @@ import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { DATASET_ATTACHMENT_PURPOSE } from "@langwatch/stored-object-contract";
+import { giveClockBack, waitPastDelay } from "@langwatch/test-harness/test-clock";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -567,6 +568,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       await putFlagBack?.();
       await world?.remove();
       if (storage) await rm(storage, { recursive: true, force: true });
+      giveClockBack();
     }
   }, 120_000);
 
@@ -719,8 +721,8 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       const { requestId, traceCount } = z
         .looseObject({ requestId: z.string(), traceCount: z.number() })
         .parse(filed.data);
-      const request = await vi.waitFor(
-        async () => {
+      const request = await waitPastDelay({
+        check: async () => {
           const answer = await inApp.query("adam", "traceRemoval.getErasureRequest", {
             organizationId: world.acmeId,
             requestId,
@@ -728,8 +730,10 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
           expect(answer.body).toContain('"status":"done"');
           return answer;
         },
-        { timeout: 240_000, interval: 1_000 },
-      );
+        // Longer than trace holds an erasure back, which is private to it.
+        delayMs: 100_000,
+        timeoutMs: 240_000,
+      });
 
       expect(traceCount).toBe(1);
       expect(await storedSpans({ projectId, traceId })).toBe(0);

@@ -30,6 +30,7 @@ import {
   type EvaluatorEngineMoveInput,
   type EvaluatorEngineMoveReport,
   type EvaluatorHistoryEntry,
+  type EvaluatorLineageScope,
   type EvaluatorIdOrSlugInput,
   type EvaluatorModelCount,
   type EvaluatorModelUse,
@@ -470,6 +471,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.versions.listVersions(input);
   }
 
+  findRetiredTypes(
+    input: EvaluatorLineageScope & { version?: number | null | undefined },
+  ): Promise<string[]> {
+    return this.#dependencies.versions.findRetiredTypes(input);
+  }
+
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
   async restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
@@ -540,7 +547,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   /** The evaluator as given, with the variables the version it holds reads. */
   describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields> {
-    return this.#dependencies.evaluators.enrichWithFields(input.evaluator);
+    return this.#dependencies.evaluators.enrichWithFields(input);
   }
 
   /** The latest version, the labels and the people behind each row. */
@@ -617,7 +624,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       label: input.label,
       version: input.version,
     });
-    const withFields = await this.#dependencies.evaluators.enrichWithFields(evaluator);
+    const withFields = await this.#dependencies.evaluators.enrichWithFields({
+      evaluator,
+      version: pinned,
+    });
     const [enriched] = await this.#enrich({ projectId: input.projectId, evaluators: [withFields] });
     return { ...enriched!, version: pinned ?? enriched!.version };
   }

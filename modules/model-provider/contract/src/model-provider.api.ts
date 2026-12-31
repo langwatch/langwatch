@@ -310,9 +310,14 @@ export interface ModelProviderApi {
   ): Promise<ModelProviderEvaluatorModelEnv>;
   /**
    * Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose
-   * provider is unconfigured, disabled or does not serve it.
+   * provider is unconfigured, disabled or does not serve it. A caller that already read the
+   * project's `providers` passes them, so that they are not read again.
    */
-  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
+  assertEvaluatorModelEnabled(input: {
+    projectId: string;
+    model: string;
+    providers?: Readonly<Record<string, ModelProviderExecution>>;
+  }): Promise<void>;
   /**
    * Checks the models a create or an update names for the first time, for every public door alike.
    * One its provider shuts down within 30 days is answered with a warning. Only the provider's own

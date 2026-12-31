@@ -127,7 +127,7 @@ func TestVertexKeyCarriesTheSavedServiceAccountKeyFromEveryRoute(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			k := credentialToBifrostKey(test.cred, bfschemas.Vertex, nil)
+			k := credentialToBifrostKey(test.cred, bfschemas.Vertex)
 
 			require.NotNil(t, k.VertexKeyConfig)
 			assert.JSONEq(t, studioServiceAccountKey, k.VertexKeyConfig.AuthCredentials.GetValue())

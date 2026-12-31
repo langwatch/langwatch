@@ -153,41 +153,6 @@ export const isCustomModelOf = ({
   providers: readonly MaybeStoredModelProvider[];
 }): boolean => enabledCustomModelIds(mergeProviderRowsByKey(providers), "chat").includes(modelId);
 
-/** The domains the shutdown dates hold for, regional hosts such as eu.api.openai.com included. */
-const VENDOR_DOMAINS: Readonly<Record<string, string>> = {
-  openai: "openai.com",
-  anthropic: "anthropic.com",
-  mistral: "mistral.ai",
-};
-
-const isVendorAddress = ({ provider, address }: { provider: string; address: string }): boolean => {
-  const domain = VENDOR_DOMAINS[provider];
-  const host = /^https?:\/\/([^/?#:@]+)(?=$|[/?#:])/i.exec(address)?.[1]?.toLowerCase();
-  if (domain === undefined || host === undefined) return false;
-  return host === domain || host.endsWith(`.${domain}`);
-};
-
-/**
- * Whether an enabled provider sends the model's calls to an address that is not its vendor's: a
- * proxy or a server of the customer's own, which may still have a model the vendor shut down.
- */
-export const isServedAtOwnAddress = ({
-  modelId,
-  providers,
-}: {
-  modelId: string;
-  providers: readonly MaybeStoredModelProvider[];
-}): boolean => {
-  const provider = modelId.split("/")[0] ?? "";
-  const endpointKey = findModelProviderDefinition(provider)?.endpointKey;
-  if (endpointKey === undefined) return false;
-  return providers.some((row) => {
-    const address = row.customKeys?.[endpointKey];
-    if (row.provider !== provider || !row.enabled || typeof address !== "string") return false;
-    return address.trim() !== "" && !isVendorAddress({ provider, address: address.trim() });
-  });
-};
-
 /**
  * Why the project cannot run the chosen model, with the remedy that works: re-adding a provider
  * cannot bring back a decision model the catalogue no longer offers, and that provider may well
