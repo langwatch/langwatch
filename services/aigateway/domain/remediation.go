@@ -88,7 +88,7 @@ var providerCredentialTips = map[string][]string{
 		"The IAM principal needs bedrock:InvokeModel on the model you are calling, in the region configured for the provider",
 	},
 	"azure": {
-		"Azure OpenAI needs the API key AND the resource endpoint, and the endpoint must be the resource's own URL",
+		"Azure OpenAI needs the API key AND the resource endpoint, or the address of the gateway or proxy in front of it",
 	},
 	"gemini": {
 		"The Gemini API key must belong to a Google Cloud project with the Generative Language API enabled",

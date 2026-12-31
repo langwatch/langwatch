@@ -94,6 +94,11 @@ const CASES = [
     "User: arn:aws:iam::1:user/x is not authorized to perform: bedrock:InvokeModel",
     "evaluator_credential_invalid",
   ],
+  ["Resource not found", "evaluator_address_not_found"],
+  [
+    "The API deployment for this resource does not exist. If you created it within the last 5 minutes, wait.",
+    "evaluator_address_not_found",
+  ],
   ["The provided model identifier is invalid.", "evaluator_model_retired"],
   ["model: claude-no-such-model", "evaluator_model_retired"],
   ["Invalid model: mistral-no-such-model", "evaluator_model_retired"],
@@ -104,13 +109,19 @@ const CASES = [
   ],
 ] as const;
 
+/** A refusal that names the field it misses is stored with that name. */
+const NAMED_FIELD_SENTENCES: Partial<Record<string, string>> = {
+  "answer is required for ragas/faithfulness evaluator":
+    'The evaluator needs "answer", which is empty or not mapped. Map it, or leave it out of the evaluator.',
+};
+
 describe("evaluatorFailureOf", () => {
   /** @scenario "Each failure cause lands in its own category with a plain message" */
   it.each(CASES)("files %j under %s, stored as its plain sentence", (raw, cause) => {
     expect(evaluatorFailureOf(raw).cause).toBe(cause);
 
     const stored = evaluatorErrorTextOf(raw);
-    expect(stored).toBe(evaluatorFailureHintOf(cause));
+    expect(stored).toBe(NAMED_FIELD_SENTENCES[raw] ?? evaluatorFailureHintOf(cause));
     expect(stored).not.toMatch(/sk-|Error code|litellm|\{|https?:/);
     expect(stored).not.toMatch(/—/);
   });
@@ -134,6 +145,20 @@ describe("evaluatorFailureOf", () => {
     expect(parseEvaluatorFailureHint(earlier)).toBe("evaluator_model_retired");
     expect(evaluatorErrorTextOf(`OpenAI: ${earlier}`)).toBe(`OpenAI: ${today}`);
   });
+
+  /** @scenario "A bare not found asks for the provider's address and the model's name" */
+  it.each(["Not Found", "provider error: Not Found", "404 page not found"])(
+    "names no Azure setting for %j",
+    (raw) => {
+      const stored = evaluatorErrorTextOf(raw);
+
+      expect(evaluatorFailureOf(raw).cause).toBe("evaluator_address_not_found");
+      expect(stored).toContain("Check the provider's address and the model's name");
+      expect(stored).not.toMatch(/deployment|API version/);
+      expect(evaluatorFailureOf(stored).cause).toBe("evaluator_address_not_found");
+      expect(evaluatorErrorTextOf(stored)).toBe(stored);
+    },
+  );
 
   /** @scenario "The native judge's failure names the provider and what to do" */
   it.each(evaluatorFailureCauseSchema.options)("keeps the provider named before %s", (cause) => {

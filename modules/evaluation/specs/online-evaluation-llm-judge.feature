@@ -30,7 +30,7 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given an LLM judge whose user message names {{expected_output}}, which its mapping fills
     When an evaluation runs for a trace, whatever the editor flag says
     Then the judge is asked with that field
-    And a trace that has no expected output is skipped, the skip names the field and no model is asked
+    And a trace that has no expected output is judged too, with that field empty
 
   @unit
   Scenario: A judge model the project did not enable is refused online too

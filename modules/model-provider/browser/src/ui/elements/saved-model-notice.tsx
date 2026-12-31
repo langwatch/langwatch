@@ -3,8 +3,8 @@ import { Box, Text, VisuallyHidden } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { SavedModelNoticeProps } from "@langwatch/model-provider-client";
 import {
+  isAtOwnAddress,
   isCustomModelOf,
-  isServedAtOwnAddress,
   savedModelNoticeOf,
 } from "@langwatch/model-provider-contract";
 import { AlertTriangle, CalendarClock } from "lucide-react";
@@ -26,9 +26,13 @@ export function SavedModelNotice({ models, isMark = false }: SavedModelNoticePro
   );
   if (!providers) return null;
 
+  const isElsewhere = (model: string) =>
+    providers.some(
+      (row) => row.enabled && isAtOwnAddress({ model, providers: { [row.provider]: row } }),
+    );
   return due
     .filter((modelId) => !isCustomModelOf({ modelId, providers }))
-    .filter((modelId) => !isServedAtOwnAddress({ modelId, providers }))
+    .filter((modelId) => !isElsewhere(modelId))
     .map((modelId) =>
       isMark ? (
         <NoticeMark key={modelId} modelId={modelId} />

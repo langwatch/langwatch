@@ -68,6 +68,7 @@ import {
 import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationProjectChatModelsService } from "./evaluation-project-chat-models.service.ts";
 
 /** The feature the judge call names in the spend ledger; the evaluator's own model runs. */
 const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
@@ -204,6 +205,7 @@ export class EvaluationLlmJudgeService {
     onlineEvaluation,
     systemInstructions,
     traceMedia,
+    isModelChecked = false,
   }: {
     projectId: string;
     evaluatorType: string;
@@ -228,6 +230,8 @@ export class EvaluationLlmJudgeService {
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
+    /** Whether the choice of the model just found that the project can call it. */
+    isModelChecked?: boolean | undefined;
   }): Promise<LlmJudgeHere> {
     const reading = runEngineReadingOf({
       engine: monitor?.engine,
@@ -242,7 +246,7 @@ export class EvaluationLlmJudgeService {
       monitor || savedSettings?.model
         ? savedSettings
         : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
-    await this.assertModelEnabled({ projectId, settings });
+    if (!isModelChecked) await this.assertModelEnabled({ projectId, settings });
     if (!monitor) {
       const check = this.refusals.checkCall({ settings, data });
       if (check.kind === "skip") return { kind: "judged", result: check.result };
@@ -293,9 +297,9 @@ export class EvaluationLlmJudgeService {
     return this.refusals.assertModelEnabled(named);
   }
 
-  /** Whether the project's own address or custom model may still answer a shut down model. */
-  mayServeShutDownModel(named: { projectId: string; model: string }): Promise<boolean> {
-    return this.refusals.mayServeShutDownModel(named);
+  /** The project's chat models, for one choice of the model a judge asks. */
+  chatModelsOf({ projectId }: { projectId: string }): EvaluationProjectChatModelsService {
+    return EvaluationProjectChatModelsService.create({ models: this.deps.models, projectId });
   }
 
   /** The monitor's stable block by digest; none for a draft run or a request with no block. */

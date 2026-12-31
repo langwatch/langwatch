@@ -43,7 +43,7 @@ function licenseNaming(services: string[], organizationId: string = ORGANIZATION
         organizationName: "ACME",
         email: "ops@example.com",
         issuedAt: "2025-12-01T00:00:00.000Z",
-        expiresAt: "2027-01-01T00:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
         plan: {
           type: "ENTERPRISE",
           name: "Enterprise",

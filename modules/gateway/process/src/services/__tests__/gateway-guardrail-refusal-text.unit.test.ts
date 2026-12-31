@@ -90,8 +90,8 @@ const NO_VERDICTS: { kind: string; reason: string; result: SingleEvaluationResul
     result: { status: "skipped", details: `Nothing to judge in ${QUOTED}` },
   },
   {
-    kind: "gives no pass, fail or score",
-    reason: 'Guardrail "Policy acme/judge" got no pass, fail or score from its evaluator',
+    kind: "gives no pass, fail, score or label",
+    reason: 'Guardrail "Policy acme/judge" got no pass, fail, score or label from its evaluator',
     result: { status: "processed", details: QUOTED },
   },
 ];

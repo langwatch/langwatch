@@ -402,6 +402,18 @@ describe("Feature: Test an unsaved evaluator on rows", () => {
     expect(result.agreement).toEqual({ matched: 1, compared: 2 });
   });
 
+  /** @scenario "Every run of a saved moved check keeps its required fields" */
+  it("names the saved judge it tests, whose required fields each row keeps", async () => {
+    const { service, runs } = harness();
+    const draft = { ...testOf().draft, evaluatorId: "evaluator-1" };
+    await service.testRows({ input: testOf({ draft }), by: USER });
+    await service.testRows({ input: testOf(), by: USER });
+
+    const [saved, , unsaved] = runs;
+    expect(saved).toMatchObject({ evaluatorId: "evaluator-1" });
+    expect(unsaved).not.toHaveProperty("evaluatorId");
+  });
+
   /** @scenario "Edited code is tested as edited" */
   it("hands the runner the code as edited", async () => {
     const { service, runs } = harness();
