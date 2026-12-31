@@ -17,6 +17,7 @@ import {
   instantEvalTextBudget,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -728,12 +729,12 @@ describe("given a judge that rate limits or refuses every send", () => {
 describe("given a judge that answers with an error status", () => {
   async function loggedFor(status: number) {
     endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(status, "").persist();
-    const error = vi.fn();
+    const { logger, lines } = createTestLogger();
     const channel = HttpInstantEvalClassifierChannel.create({
       apiKey: "test-key",
       dispatcher: agent,
       sleep: async () => {},
-      logger: { error },
+      logger,
     });
     await channel
       .classify({
@@ -743,14 +744,20 @@ describe("given a judge that answers with an error status", () => {
         limiter: MemoryInstantEvalRateLimiter.create(),
       })
       .catch(() => undefined);
-    return error.mock.calls;
+    return lines.map(({ level, msg, provider, status: loggedStatus, ...rest }) => ({
+      level,
+      msg,
+      provider,
+      status: loggedStatus,
+      other: Object.keys(rest).filter((key) => !["time", "pid", "hostname"].includes(key)),
+    }));
   }
 
   describe.each([401, 402, 403])("when it refuses LangWatch's own key with %i", (status) => {
     /** @scenario "A refusal of LangWatch's own classifier key is logged for the operator" */
     it("logs the provider and the status, and nothing of the answer", async () => {
       expect(await loggedFor(status)).toEqual([
-        [{ provider: "typesafe", status }, "TypeSafe refused our own key"],
+        { level: 50, msg: "TypeSafe refused our own key", provider: "typesafe", status, other: [] },
       ]);
     });
   });

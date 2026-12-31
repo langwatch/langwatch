@@ -18,15 +18,15 @@ import (
 // Telemetry is a request lifecycle middleware. It:
 //   - Enriches the context logger with request fields (method, path, remote, request_id)
 //   - Logs request start at debug level
-//   - Logs request completion at info level with status, bytes, duration and
-//     what handlers added with clog.AddCompletion
+//   - Logs request completion at info level with status, bytes, and duration,
+//     plus whatever later middleware gave AddAccessLogFields
 func Telemetry() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			requestID := GetRequestID(r.Context())
 
-			ctx := clog.With(clog.WithCompletion(r.Context()),
+			ctx := clog.With(r.Context(),
 				zap.String("method", r.Method),
 				zap.String("path", r.URL.Path),
 				zap.String("remote", r.RemoteAddr),
@@ -35,8 +35,9 @@ func Telemetry() func(http.Handler) http.Handler {
 
 			clog.Get(ctx).Debug("request_started")
 
+			inner, added := withAccessLogFields(ctx)
 			rec := &responseRecorder{ResponseWriter: w, status: 200}
-			next.ServeHTTP(rec, r.WithContext(ctx))
+			next.ServeHTTP(rec, r.WithContext(inner))
 
 			fields := []zap.Field{
 				zap.Int("status", rec.status),
@@ -46,7 +47,7 @@ func Telemetry() func(http.Handler) http.Handler {
 			if rec.hijacked {
 				fields = append(fields, zap.Bool("hijacked", true))
 			}
-			fields = append(fields, clog.CompletionFields(ctx)...)
+			fields = append(fields, added.all()...)
 
 			// Level follows fault attribution, the same rule the TS boundaries
 			// (tRPC, Hono, SSE) apply: a handled error with a customer fault is

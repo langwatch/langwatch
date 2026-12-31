@@ -63,10 +63,15 @@ func openAILaneRouter(t *testing.T, backendURL string, opts ...app.Option) http.
 }
 
 func openAIChatRequest(stream bool) *http.Request {
-	body := `{"model":"openai/gpt-5-mini","messages":[{"role":"user","content":"hi"}]}`
+	return chatRequest("openai/gpt-5-mini", stream)
+}
+
+func chatRequest(model string, stream bool) *http.Request {
+	body := `{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]`
 	if stream {
-		body = `{"model":"openai/gpt-5-mini","messages":[{"role":"user","content":"hi"}],"stream":true}`
+		body += `,"stream":true`
 	}
+	body += "}"
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader([]byte(body)))
 	req.Header.Set("Authorization", "Bearer vk-lw-test")
 	return req
