@@ -51,6 +51,10 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 
 The connector's blocks run for every scenario against it, so setup creates no records when a scenario has neither parameter. It raises when a scenario has only one, so a misspelled parameter name does not pass silently.
 
+<Note>
+  **Self-hosted:** `changes` needs LangWatch 3.38.0 or newer. On an older release, this setup example fails: return only `state` there.
+</Note>
+
 If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. Each record gets an `externalRef` holding the run id, a field the test data never sets. The app owner can then find a run's leftovers, and teardown deletes only records with this run's tag.
 
 ```python

@@ -102,6 +102,10 @@ Setup can also return run-scoped `secrets`, which the call and teardown blocks c
 
 Each block can return `changes`: a list of plain sentences, one per thing it did, with the ids in it.
 
+<Note>
+  **Self-hosted:** `changes` needs LangWatch 3.38.0 or newer. On an older release, setup fails if it returns `changes`: return only `state` and `secrets` there.
+</Note>
+
 ```python
 # Setup
 return {

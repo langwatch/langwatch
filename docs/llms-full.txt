@@ -5070,6 +5070,10 @@ Setup can also return run-scoped `secrets`, which the call and teardown blocks c
 
 Each block can return `changes`: a list of plain sentences, one per thing it did, with the ids in it.
 
+<Note>
+  **Self-hosted:** `changes` needs LangWatch 3.38.0 or newer. On an older release, setup fails if it returns `changes`: return only `state` and `secrets` there.
+</Note>
+
 ```python
 # Setup
 return {
@@ -36931,6 +36935,10 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 
 The connector's blocks run for every scenario against it, so setup creates no records when a scenario has neither parameter. It raises when a scenario has only one, so a misspelled parameter name does not pass silently.
 
+<Note>
+  **Self-hosted:** `changes` needs LangWatch 3.38.0 or newer. On an older release, this setup example fails: return only `state` there.
+</Note>
+
 If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. Each record gets an `externalRef` holding the run id, a field the test data never sets. The app owner can then find a run's leftovers, and teardown deletes only records with this run's tag.
 
 ```python
@@ -37566,7 +37574,7 @@ To see a teardown, [open the run](/agent-testing/setup-and-teardown-hooks#where-
 
 At the **Strict** or **Custom** level, you can name the JSON fields that the deeper check (names and locations) reads:
 
-1. Go to **Settings > Data Privacy** and add or edit a rule with PII redaction at **Strict** or **Custom**. With **Custom**, also tick what to find under **Deep detection**, for example person names and locations. Without a tick there, deep detection does not run and names stay readable. **Strict** needs no extra step.
+1. Go to **Settings > Data Privacy** and add or edit a rule with PII redaction at **Strict** or **Custom**. With **Custom**, also tick what to find under **Deep detection**, for example person names and locations. Without a tick there, deep detection does not run and names stay readable. **Strict** needs no tick. On LangWatch Cloud, newly switching on hiding names or locations needs a paid plan, at either level.
 2. Under **Deep detection fields**, add the JSON keys that hold personal data, for example `customer_name` and `shipping_address`.
 3. Leave out the keys the judge checks, for example `refund_status`.
 

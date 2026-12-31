@@ -210,7 +210,7 @@ To see a teardown, [open the run](/agent-testing/setup-and-teardown-hooks#where-
 
 At the **Strict** or **Custom** level, you can name the JSON fields that the deeper check (names and locations) reads:
 
-1. Go to **Settings > Data Privacy** and add or edit a rule with PII redaction at **Strict** or **Custom**. With **Custom**, also tick what to find under **Deep detection**, for example person names and locations. Without a tick there, deep detection does not run and names stay readable. **Strict** needs no extra step.
+1. Go to **Settings > Data Privacy** and add or edit a rule with PII redaction at **Strict** or **Custom**. With **Custom**, also tick what to find under **Deep detection**, for example person names and locations. Without a tick there, deep detection does not run and names stay readable. **Strict** needs no tick. On LangWatch Cloud, newly switching on hiding names or locations needs a paid plan, at either level.
 2. Under **Deep detection fields**, add the JSON keys that hold personal data, for example `customer_name` and `shipping_address`.
 3. Leave out the keys the judge checks, for example `refund_status`.
 
