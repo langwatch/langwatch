@@ -44,7 +44,14 @@ Input tokens are the text the judge reads, the questions asked about it and a sm
 
 `POST /api/v1/instant-evals/estimate` returns the price of a run before it starts, from the rows the statement matches and a sample of their size. See [Running an Instant Eval](/api-reference/instant-evals/running-an-instant-eval).
 
-Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit, and Instant Evals are not charged on their invoice yet.
+Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit on runs and judged queries.
+
+Whether Instant Evals are charged on your invoice depends on your LangWatch Cloud plan:
+
+- **Growth bought through our checkout since December 2026**, monthly or annual: charged. The use is its own line on the subscription's invoice, at the prices above.
+- **Every other paid plan**, which is Growth bought before December 2026, tiered plans and Enterprise contracts: not charged on the invoice.
+
+The same line also covers LangWatch Evals, LangWatch Judge and API calls to [LangWatch models](/ai-gateway/langwatch-models), minus what [prepaid credits](/pricing/prepaid-credits) paid.
 
 Every judged query and run is one spend event on the [billing events](/ai-gateway/billing-events) ledger, so a [gateway budget](/ai-gateway/budgets) set on a project or an organization caps Instant Evals the same way it caps gateway traffic.
 

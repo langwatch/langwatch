@@ -47218,7 +47218,7 @@ An online evaluation that judges with LangWatch Instant is refused the same way 
 
 The judge of an online evaluation keeps a 1 USD limit on every plan that is not billed per use, paid tiered plans included. A free organization sees the words above. When an organization on a paid tiered plan reaches it, or its plan cannot be read at that moment, the list shows **Paused: Instant Evals limit reached** and the page says what helps: pick another model for the evaluator, or contact LangWatch. It never offers an upgrade.
 
-A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. Runs and judged queries on a paid tiered plan have no 1 USD limit either.
+A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Growth bought through our checkout since December 2026 is charged for Instant Evals on its invoice; every other paid plan is not. See [Pricing](/pricing#instant-evals). Runs and judged queries on a paid tiered plan have no 1 USD limit either.
 
 On every plan, a gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 
@@ -78302,7 +78302,14 @@ Input tokens are the text the judge reads, the questions asked about it and a sm
 
 `POST /api/v1/instant-evals/estimate` returns the price of a run before it starts, from the rows the statement matches and a sample of their size. See [Running an Instant Eval](/api-reference/instant-evals/running-an-instant-eval).
 
-Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit, and Instant Evals are not charged on their invoice yet.
+Organizations without a paid plan have a **$1 free budget** for Instant Evals in total, across all their projects. Past it, a new run or a judged query is refused until the organization upgrades. Paid plans have no such limit on runs and judged queries.
+
+Whether Instant Evals are charged on your invoice depends on your LangWatch Cloud plan:
+
+- **Growth bought through our checkout since December 2026**, monthly or annual: charged. The use is its own line on the subscription's invoice, at the prices above.
+- **Every other paid plan**, which is Growth bought before December 2026, tiered plans and Enterprise contracts: not charged on the invoice.
+
+The same line also covers LangWatch Evals, LangWatch Judge and API calls to [LangWatch models](/ai-gateway/langwatch-models), minus what [prepaid credits](/pricing/prepaid-credits) paid.
 
 Every judged query and run is one spend event on the [billing events](/ai-gateway/billing-events) ledger, so a [gateway budget](/ai-gateway/budgets) set on a project or an organization caps Instant Evals the same way it caps gateway traffic.
 
@@ -78606,7 +78613,7 @@ The [`/v1/pii` endpoints](/platform/data-privacy#strict-with-the-langwatch-pii-r
 Organisations on a monthly usage plan (Growth) can buy credits too. Credits are spent first, and the monthly bill charges only what credits did not pay:
 
 - The Strict PII line on your invoice shows Strict use minus the part credits paid.
-- The Instant Evals line on your invoice shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
+- The Instant Evals line, on the invoice of a plan that is [charged for Instant Evals](/pricing#instant-evals), shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
 
 When credits run out, use carries on and is billed monthly as before. An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
 
