@@ -1,7 +1,7 @@
 import { createScenario as apiCreateScenario } from "../langwatch-api-scenarios.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 import type { ScenarioFieldValues } from "../schemas/suite-fields.ts";
 import { formatScenarioFields } from "./format-scenario.ts";
-import { modelWarningLines } from "./model-warnings.ts";
 
 /**
  * Handles the platform_create_scenario MCP tool: creates a scenario and

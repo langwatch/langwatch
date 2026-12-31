@@ -1,5 +1,5 @@
 import { makeRequest } from "./langwatch-api.ts";
-import type { ModelWarnings } from "./tools/model-warnings.ts";
+import type { ModelWarnings } from "./model-warnings.ts";
 
 export interface MonitorEndRule {
   onEndedAttribute: boolean;

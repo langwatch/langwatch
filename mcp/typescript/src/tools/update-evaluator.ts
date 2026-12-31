@@ -3,7 +3,7 @@ import {
   updateEvaluator as apiUpdateEvaluator,
   getEvaluatorType,
 } from "../langwatch-api-evaluators.ts";
-import { modelWarningLines } from "./model-warnings.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 
 /**
  * Handles the platform_update_evaluator MCP tool: updates an evaluator

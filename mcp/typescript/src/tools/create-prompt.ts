@@ -1,5 +1,5 @@
 import { createPrompt as apiCreatePrompt } from "../langwatch-api.ts";
-import { modelWarningLines } from "./model-warnings.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 
 const HANDLE_PATTERN = /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?$/;
 

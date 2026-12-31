@@ -7,6 +7,7 @@ import {
   type MonitorSummary,
 } from "../langwatch-api-monitors.ts";
 import { LangWatchApiError } from "../langwatch-api.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 import {
   isConversationLevel,
   monitorToolError,
@@ -15,7 +16,6 @@ import {
   readMonitorDefaults,
 } from "./create-monitor.ts";
 import { monitorLevelLabel, monitorQueryLines, monitorRunLines } from "./format-monitor.ts";
-import { modelWarningLines } from "./model-warnings.ts";
 
 export type UpdateMonitorParams = {
   id: string;

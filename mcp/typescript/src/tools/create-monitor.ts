@@ -8,13 +8,13 @@ import {
   type MonitorSchedule,
 } from "../langwatch-api-monitors.ts";
 import { LangWatchApiError } from "../langwatch-api.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 import {
   monitorLevelLabel,
   monitorQueryLines,
   monitorRunLines,
   variableNames,
 } from "./format-monitor.ts";
-import { modelWarningLines } from "./model-warnings.ts";
 
 export type MonitorToolResult = {
   content: { type: "text"; text: string }[];

@@ -12,11 +12,11 @@ vi.mock("../langwatch-api.ts", async (importOriginal) => {
 });
 
 import { createPrompt, getPrompt, makeRequest, updatePrompt } from "../langwatch-api.ts";
+import type { ModelWarnings } from "../model-warnings.ts";
 import { handleCreateEvaluator } from "../tools/create-evaluator.ts";
 import { handleCreateMonitor } from "../tools/create-monitor.ts";
 import { handleCreatePrompt } from "../tools/create-prompt.ts";
 import { handleCreateScenario } from "../tools/create-scenario.ts";
-import type { ModelWarnings } from "../tools/model-warnings.ts";
 import { handleUpdateEvaluator } from "../tools/update-evaluator.ts";
 import { handleUpdateMonitor } from "../tools/update-monitor.ts";
 import { handleUpdatePrompt } from "../tools/update-prompt.ts";

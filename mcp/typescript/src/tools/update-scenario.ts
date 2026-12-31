@@ -1,7 +1,7 @@
 import { updateScenario as apiUpdateScenario } from "../langwatch-api-scenarios.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 import type { ScenarioFieldValues } from "../schemas/suite-fields.ts";
 import { formatScenarioFields } from "./format-scenario.ts";
-import { modelWarningLines } from "./model-warnings.ts";
 
 /**
  * Handles the platform_update_scenario MCP tool: updates a scenario and

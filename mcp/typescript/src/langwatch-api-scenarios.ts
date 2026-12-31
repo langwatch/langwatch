@@ -1,6 +1,6 @@
 import { makeRequest } from "./langwatch-api.ts";
+import type { ModelWarnings } from "./model-warnings.ts";
 import type { ScenarioFieldValues } from "./schemas/suite-fields.ts";
-import type { ModelWarnings } from "./tools/model-warnings.ts";
 
 // --- Scenario types ---
 

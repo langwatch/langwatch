@@ -3,7 +3,7 @@ import {
   createEvaluator as apiCreateEvaluator,
   getEvaluatorType,
 } from "../langwatch-api-evaluators.ts";
-import { modelWarningLines } from "./model-warnings.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 
 /**
  * Handles the platform_create_evaluator MCP tool: creates an evaluator
