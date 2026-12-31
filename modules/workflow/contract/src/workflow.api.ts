@@ -203,6 +203,8 @@ export type WorkflowModelUse = Readonly<{
   projectId: string;
   workflowId: string;
   name: string;
+  /** Whether one of the asked `pinnedVersionIds` is among its versions on the model. */
+  isPinned: boolean;
 }>;
 
 /**
@@ -479,7 +481,8 @@ export interface WorkflowApi {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
   /**
    * Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a
-   * node on one of the models. `publishedOnly` leaves out the latest and current versions.
+   * node on one of the models. `publishedOnly` leaves out the latest and current versions,
+   * and a workflow that is not published, as its pinned versions do not run either.
    */
   countByModel(input: {
     models: readonly string[];

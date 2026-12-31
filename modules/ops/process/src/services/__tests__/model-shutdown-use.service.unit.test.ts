@@ -80,6 +80,7 @@ const refundCheck = {
   model: STOPPING_MODEL,
   projectId: "project_support",
   workflowId: "workflow_refund",
+  isPinned: false,
   name: "Refund check",
 };
 
@@ -405,13 +406,14 @@ describe("what an email before a model shutdown names", () => {
     });
 
     /** @scenario "A published workflow is named and has to be published again" */
-    it("says to move the evaluator when only the version it stays on is on the model", async () => {
+    it("says to move the evaluator that stays on a version on the model", async () => {
       const html = await mailHtml({
         peers: {
           evaluators: evaluatorsWith({ findPinnedWorkflowVersionIds: async () => ["version_1"] }),
           workflows: createApiFixture<WorkflowApi>({
-            findOnModels: async ({ pinnedVersionIds }) =>
-              pinnedVersionIds.includes("version_1") ? [refundCheck] : [],
+            findOnModels: async ({ pinnedVersionIds }) => [
+              { ...refundCheck, isPinned: pinnedVersionIds.includes("version_1") },
+            ],
           }),
         },
       });

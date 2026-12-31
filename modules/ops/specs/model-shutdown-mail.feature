@@ -177,7 +177,7 @@ Feature: Email before a model an organization uses shuts down
     Given a published workflow of ACME on the model
     When the daily run passes on 31 December 2026
     Then the email names the workflow and says to publish it again after the change
-    When an evaluator stays on an older version of the workflow and only that one is on the model
+    When an evaluator stays on a version of the workflow that is on the model
     Then the email also says to set the evaluator to the new version
 
   @unit

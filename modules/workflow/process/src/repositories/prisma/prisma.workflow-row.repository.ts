@@ -11,7 +11,11 @@ import type {
   WorkflowUsageCount,
 } from "@langwatch/workflow-contract";
 
-import { countWorkflowsByModel, findWorkflowsOnModels } from "../../rules/workflow-models.rules.ts";
+import {
+  countWorkflowsByModel,
+  findWorkflowsOnModels,
+  type WorkflowVersionOnModels,
+} from "../../rules/workflow-models.rules.ts";
 import { WorkflowRowRepository, type WorkflowRowDraft } from "../workflow-row.repository.ts";
 
 /** The one table this repository writes, named structurally, and the raw read over versions. */
@@ -28,8 +32,6 @@ export type WorkflowRowDatabase = Pick<PrismaClient, "$queryRaw"> & {
     }): Promise<{ createdAt: Date } | null>;
   };
 };
-
-type WorkflowVersionRow = { workflowId: string; projectId: string; name: string; dsl: unknown };
 
 export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
   static create(options: { database: WorkflowRowDatabase }): WorkflowRowPrismaRepository {
@@ -65,7 +67,7 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
     pinnedVersionIds: readonly string[];
     publishedOnly?: boolean;
   }): Promise<WorkflowModelUse[]> {
-    const versions = await this.database.$queryRaw<WorkflowVersionRow[]>`
+    const versions = await this.database.$queryRaw<WorkflowVersionOnModels[]>`
       WITH run AS (
         SELECT w."id" AS "workflowId", w."projectId", w."name",
           unnest(
@@ -79,8 +81,9 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
         FROM "WorkflowVersion" v
         JOIN "Workflow" w ON w."id" = v."workflowId" AND w."archivedAt" IS NULL
         WHERE v."id" = ANY(${[...pinnedVersionIds]}::text[])
+          AND (NOT ${publishedOnly} OR w."publishedId" IS NOT NULL)
       )
-      SELECT run."workflowId", run."projectId", run."name", graph."dsl"
+      SELECT run."versionId", run."workflowId", run."projectId", run."name", graph."dsl"
       FROM run
       JOIN "WorkflowVersion" v ON v."id" = run."versionId"
       CROSS JOIN LATERAL (
@@ -108,7 +111,7 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
         SKIP_TENANT_CHECK: true,
       })}
     `;
-    return findWorkflowsOnModels({ versions, models });
+    return findWorkflowsOnModels({ versions, models, pinnedVersionIds });
   }
 
   async countUsage({

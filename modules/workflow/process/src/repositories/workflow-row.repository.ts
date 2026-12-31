@@ -28,7 +28,7 @@ export abstract class WorkflowRowRepository {
 
   /**
    * Unarchived workflows whose latest, current, published or a pinned version names a model, or
-   * only the published and pinned ones.
+   * only the published and pinned ones of a published workflow.
    */
   abstract countByModel(input: {
     models: readonly string[];

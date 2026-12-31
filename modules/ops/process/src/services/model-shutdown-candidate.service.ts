@@ -13,7 +13,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorModelRun } from "@langwatch/monitor-contract";
 import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import type { PromptApi, PromptModelUse } from "@langwatch/prompt-contract";
-import type { WorkflowApi, WorkflowModelUse } from "@langwatch/workflow-contract";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { ModelUseKind } from "../rules/model-shutdown-mail.rules.ts";
 import {
@@ -41,7 +41,7 @@ export type SavedModelUse = Readonly<{
   id: string;
   name: string;
   hasQuery: boolean;
-  /** Whether only the version an evaluator stays on names the model, and not the published one. */
+  /** Whether an evaluator stays on a version that names the model; publishing does not move it. */
   isPinned: boolean;
   needsRun: boolean;
 }>;
@@ -164,16 +164,11 @@ export class ModelShutdownCandidateService {
 
   private async workflowsOn({ models }: { models: readonly string[] }): Promise<SavedModelUse[]> {
     const pinnedVersionIds = await this.peers.evaluators.findPinnedWorkflowVersionIds();
-    const read = (versionIds: string[]) =>
-      this.peers.workflows.findOnModels({
-        models,
-        pinnedVersionIds: versionIds,
-        publishedOnly: true,
-      });
-    const found = await read(pinnedVersionIds);
-    const published = found.length > 0 && pinnedVersionIds.length > 0 ? await read([]) : found;
-    const isPublished = (use: WorkflowModelUse) =>
-      published.some((each) => each.workflowId === use.workflowId && each.model === use.model);
+    const found = await this.peers.workflows.findOnModels({
+      models,
+      pinnedVersionIds,
+      publishedOnly: true,
+    });
     return found.map((use) => ({
       projectId: use.projectId,
       kind: "workflows",
@@ -181,7 +176,7 @@ export class ModelShutdownCandidateService {
       id: use.workflowId,
       name: use.name,
       hasQuery: false,
-      isPinned: !isPublished(use),
+      isPinned: use.isPinned,
       needsRun: false,
     }));
   }

@@ -62,11 +62,12 @@ export class WorkflowRowMemoryRepository extends WorkflowRowRepository {
       const workflow = this.store.workflows.get(workflowId);
       if (!workflow || workflow.archivedAt !== null) return [];
       const { latestVersionId, currentVersionId, publishedId, projectId, name } = workflow;
+      if (publishedOnly && publishedId === null) return [];
       const edited = publishedOnly ? [] : [latestVersionId, currentVersionId];
       const runs = pinned.has(id) || [...edited, publishedId].includes(id);
-      return runs ? [{ workflowId, projectId, name, dsl }] : [];
+      return runs ? [{ versionId: id, workflowId, projectId, name, dsl }] : [];
     });
-    return findWorkflowsOnModels({ versions, models });
+    return findWorkflowsOnModels({ versions, models, pinnedVersionIds });
   }
 
   create(input: WorkflowRowDraft): Promise<void> {
