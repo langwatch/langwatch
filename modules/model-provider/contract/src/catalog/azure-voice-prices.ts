@@ -61,6 +61,10 @@ export const AZURE_VOICE_PRICES = {
     outputCostPerToken: 5.5e-6,
     inputAudioCostPerToken: 3.3e-6,
   },
+  // OpenAI Live, priced by the hour the session is open.
+  "gpt-live-1": { inputCostPerSecond: 3.6 / 3600 },
+  "gpt-live-1.1": { inputCostPerSecond: 3.6 / 3600 },
+  "gpt-live-1.2": { inputCostPerSecond: 3.6 / 3600 },
   // Priced by the hour. Azure lists no Data Zone price for whisper, so it takes OpenAI's.
   "gpt-realtime-translate": { inputCostPerSecond: 2.448 / 3600 },
   "gpt-realtime-whisper": { inputCostPerSecond: 1.02 / 3600 },

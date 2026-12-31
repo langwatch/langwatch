@@ -82,6 +82,13 @@ export default function EditTraceCheck() {
         mappings: check.data.mappings as CheckConfigFormData["mappings"],
       }
     : undefined;
+  const savedEvaluator = check.data?.evaluator
+    ? {
+        checkType: check.data.checkType,
+        id: check.data.evaluator.id,
+        version: check.data.evaluator.version,
+      }
+    : undefined;
   const checkFailed = !check.isLoading && check.isError;
   const checkReady = !check.isLoading && !check.isError;
 
@@ -155,6 +162,7 @@ export default function EditTraceCheck() {
           {checkReady && (
             <CheckConfigForm
               checkId={checkId}
+              savedEvaluator={savedEvaluator}
               defaultValues={defaultValues}
               onSubmit={onSubmit}
               loading={updateCheck.isPending}

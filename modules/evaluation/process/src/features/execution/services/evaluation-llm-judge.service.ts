@@ -68,6 +68,7 @@ import {
 import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationProjectChatModelsService } from "./evaluation-project-chat-models.service.ts";
 
 /** The feature the judge call names in the spend ledger; the evaluator's own model runs. */
 const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
@@ -75,7 +76,10 @@ const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
 const LLM_JUDGE_TIMEOUT_MS = 120_000;
 
 type EvaluationLlmJudgeDeps = Readonly<{
-  models: Pick<ModelProviderApi, "judgeStructured" | "assertEvaluatorModelEnabled">;
+  models: Pick<
+    ModelProviderApi,
+    "judgeStructured" | "assertEvaluatorModelEnabled" | "getExecutionProviders"
+  >;
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
@@ -201,6 +205,7 @@ export class EvaluationLlmJudgeService {
     onlineEvaluation,
     systemInstructions,
     traceMedia,
+    isModelChecked = false,
   }: {
     projectId: string;
     evaluatorType: string;
@@ -225,6 +230,8 @@ export class EvaluationLlmJudgeService {
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
+    /** Whether the choice of the model just found that the project can call it. */
+    isModelChecked?: boolean | undefined;
   }): Promise<LlmJudgeHere> {
     const reading = runEngineReadingOf({
       engine: monitor?.engine,
@@ -239,7 +246,7 @@ export class EvaluationLlmJudgeService {
       monitor || savedSettings?.model
         ? savedSettings
         : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
-    await this.assertModelEnabled({ projectId, settings });
+    if (!isModelChecked) await this.assertModelEnabled({ projectId, settings });
     if (!monitor) {
       const check = this.refusals.checkCall({ settings, data });
       if (check.kind === "skip") return { kind: "judged", result: check.result };
@@ -288,6 +295,11 @@ export class EvaluationLlmJudgeService {
   /** Refuses a model the project did not enable, before it is asked. */
   assertModelEnabled(named: NamedJudgeModel): Promise<void> {
     return this.refusals.assertModelEnabled(named);
+  }
+
+  /** The project's chat models, for one choice of the model a judge asks. */
+  chatModelsOf({ projectId }: { projectId: string }): EvaluationProjectChatModelsService {
+    return EvaluationProjectChatModelsService.create({ models: this.deps.models, projectId });
   }
 
   /** The monitor's stable block by digest; none for a draft run or a request with no block. */

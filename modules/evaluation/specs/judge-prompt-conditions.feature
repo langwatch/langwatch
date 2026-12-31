@@ -109,11 +109,10 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     Then the output is reported as missing and no judge is called
 
   @unit
-  Scenario: A trace is skipped only for a field the side it takes reads
+  Scenario: A trace is judged whichever side of a condition it takes
     Given an online evaluation whose prompt names expected_output in one side and fallback in the other
-    When a trace has an expected_output and no fallback
-    Then it is judged
-    But a trace that has neither is skipped, and the skip names fallback
+    When a trace has an expected_output and no fallback, or neither
+    Then it is judged, and a field it does not have is read as empty
 
   @unit
   Scenario: A gateway guardrail may leave out a variable a condition can do without
