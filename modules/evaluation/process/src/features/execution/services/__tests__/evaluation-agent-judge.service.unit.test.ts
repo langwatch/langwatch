@@ -68,7 +68,7 @@ describe("given a judge that looks something up and then answers", () => {
 
     expect(judged).toMatchObject({
       result: {
-        details: `${PASSES.reasoning} Spans this rests on: ${TOOL_SPAN}, ${EARLIER_SPAN}.`,
+        details: `${PASSES.reasoning}\n\nSpans this rests on: ${TOOL_SPAN}, ${EARLIER_SPAN}.`,
       },
     });
   });
