@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:261`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:263`; nothing else in this package is public.
 
 #### `estimateCost`
 
@@ -118,6 +118,14 @@ One judge verdict (ADR-236): the object parsed by `schema`, the usage, the model
 
 ```typescript
 judgeStructured(input: ModelProviderJudgeStructuredInput<Schema>): Promise<ModelProviderJudgeStructuredResult<z.infer<Schema>>>;
+```
+
+#### `judgeWithTools`
+
+A judge that may call the caller's tools before its verdict (ADR-293). Refuses a model that takes no tools as `evaluator_config_error`; a provider's failure is `ai_call_failed` with what the finished steps cost.
+
+```typescript
+judgeWithTools(input: ModelProviderJudgeWithToolsInput<Schema>): Promise<ModelProviderJudgeWithToolsResult<z.infer<Schema>>>;
 ```
 
 #### `generateText`
@@ -1215,8 +1223,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                         | Environment variable                           | Declared at                                   |
 | ------ | -------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:338`           |
-| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:339`           |
+| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:341`           |
+| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:342`           |
 | config | `blockLocalHttpCalls`                        | `BLOCK_LOCAL_HTTP_CALLS`                       | `../contract/src/model-provider.config.ts:32` |
 | config | `allowedProxyHosts`                          | `ALLOWED_PROXY_HOSTS`                          | `../contract/src/model-provider.config.ts:33` |
 | config | `defaultModel`                               | `LANGWATCH_DEFAULT_MODEL`                      | `../contract/src/model-provider.config.ts:34` |

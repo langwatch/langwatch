@@ -441,10 +441,10 @@ readThreadTraces(input: { projectId: string; threadId: string; protections: unkn
 
 #### `readThreadsTraces`
 
-The named threads' newest traces. `maxTraces` is the ceiling across all of them together; `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed before any span is read, always keeping the newest.
+The threads' newest traces, those from `startedBeforeMs` on left out first. `maxTraces` is the ceiling across all threads; `maxBytesPerThread` cuts each to its newest traces whose stored spans fit, weighed before any span is read, always keeping the newest.
 
 ```typescript
-readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; maxBytesPerThread?: number; }): Promise<Trace[]>;
+readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; maxBytesPerThread?: number; startedBeforeMs?: number; }): Promise<Trace[]>;
 ```
 
 #### `readThreadsTraceIds`
