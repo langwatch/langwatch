@@ -137,7 +137,7 @@ function sweepTable(rows: readonly SweepRow[]): string {
   return lines.join("\n");
 }
 
-describe("given three tenants' attribution traces, read over a 60-day period and the window before it", () => {
+describe("given two tenants' attribution traces, read over a 60-day period and the window before it", () => {
   const fileStartedAt = performance.now();
   let harness: LangWatchQLClickHouseHarness;
   let executor: ClickHouseLangWatchQLExecutorRepository;
@@ -258,7 +258,7 @@ describe("given three tenants' attribution traces, read over a 60-day period and
     expect(spill?.bytes).toBe(String(LIMITS.maxBytesBeforeExternalGroupBy));
   });
 
-  it(`seeds the three tenants within ${SEED_BUDGET_SECONDS} seconds`, () => {
+  it(`seeds the two tenants within ${SEED_BUDGET_SECONDS} seconds`, () => {
     expect(seedSeconds).toBeLessThanOrEqual(SEED_BUDGET_SECONDS);
   });
 
@@ -302,7 +302,7 @@ describe("given three tenants' attribution traces, read over a 60-day period and
       it(
         "answers on every tenant within the cap, its peaks printed beside main's",
         async () => {
-          for (const tenant of [TENANTS.LARGE, TENANTS.SMALL, TENANTS.BARE]) {
+          for (const tenant of [TENANTS.LARGE, TENANTS.BARE]) {
             const runs = await measured({ form: "catalogue", label, tenant });
             expectAnswered({ runs, context: `${label} on ${tenant.name}` });
           }

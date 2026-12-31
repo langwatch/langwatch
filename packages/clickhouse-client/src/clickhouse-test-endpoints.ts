@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
-import { load as loadYaml } from "js-yaml";
+import { dump as dumpYaml, load as loadYaml } from "js-yaml";
 import { customAlphabet } from "nanoid";
 
 export {
@@ -116,15 +116,26 @@ const PROFILE_PINS_PATH = new URL(
 );
 
 /**
+ * What a test server adds to the pins. No test needs a table to survive a power cut, and the disk
+ * sync after each DDL statement is over four fifths of its time.
+ */
+const TEST_ONLY_SETTINGS = { fsync_metadata: 0 } as const;
+
+/**
  * The image's default-profile pins (25.10 query behaviour on 26.8) for a test container, read
  * from the file the image embeds so the two cannot drift, and a label naming their content so a
- * reused container restarts when they change.
+ * reused container restarts when they change. {@link TEST_ONLY_SETTINGS} come with them.
  */
 export function testClickHouseProfilePins(): {
   file: { content: string; target: string };
   label: Record<string, string>;
 } {
-  const content = readFileSync(PROFILE_PINS_PATH, "utf8");
+  const pins = loadYaml(readFileSync(PROFILE_PINS_PATH, "utf8")) as {
+    profiles: { default: Record<string, string | number> };
+  };
+  const content = dumpYaml({
+    profiles: { default: { ...pins.profiles.default, ...TEST_ONLY_SETTINGS } },
+  });
   const digest = createHash("sha256").update(content).digest("hex").slice(0, 16);
   return {
     file: { content, target: "/etc/clickhouse-server/users.d/zz-langwatch-profile-pins.yaml" },

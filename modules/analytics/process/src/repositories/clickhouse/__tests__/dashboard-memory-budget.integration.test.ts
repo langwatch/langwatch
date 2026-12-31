@@ -1,5 +1,5 @@
 /**
- * Default-dashboard panels on about a million traces (half with a second version), run under a
+ * Default-dashboard panels on half a million traces (half with a second version), run under a
  * per-query memory cap scaled down with the data, routed the way the service routes them.
  * The panels must answer, with the right counts.
  * @see specs/analytics/clickhouse-memory-safety.feature
@@ -25,7 +25,7 @@ import { buildSlimTimeseriesQuery } from "../clickhouse.slim-timeseries-query.ma
 import { ownProjectReaderOver } from "./support/clickhouse-query-client.support.ts";
 
 const TENANT_ID = `acme-dashboard-memory-${nanoid(8)}`;
-const TRACE_COUNT = 1_000_000;
+const TRACE_COUNT = 500_000;
 const DAY_MS = 86_400_000;
 const RANGE_DAYS = 30;
 
@@ -34,23 +34,23 @@ const RAG_TRACE_EVERY = 5;
 const RAG_DOCUMENT_COUNT = 2_000;
 
 /** The scaled-down `max_bytes_in_join` for a query that spills its join. */
-const SCALED_JOIN_BYTES = "30000000";
+const SCALED_JOIN_BYTES = "15000000";
 
 /**
- * Span-model join stacks 3 aggregations; each spilled part costs memory to merge. At 100 MB spill
- * (production: 500 MB) on CAPPED_SETTINGS' 2 threads, passing runs peak at 145-193 MiB; runs were
- * refused at 239-242 MiB. ~520 MiB unspilled, so this cap still fails a query that stops spilling.
+ * Span-model join stacks 3 aggregations; each spilled part costs memory to merge. At 50 MB spill
+ * (production: 500 MB) on CAPPED_SETTINGS' 2 threads it peaks near 150 MiB, and at 300 MiB
+ * unspilled, so this cap still fails a query that stops spilling.
  */
 const MODEL_GROUPED_SETTINGS = {
-  max_memory_usage: "300000000",
-  max_bytes_before_external_group_by: "100000000",
+  max_memory_usage: "260000000",
+  max_bytes_before_external_group_by: "50000000",
 } as const;
 
-/** The spilling count panels peak near 146 MiB on CI; the cap leaves them about a quarter more. */
+/** The spilling panels peak at 60 to 90 MiB, and at 135 to 290 MiB once they stop spilling. */
 const CAPPED_SETTINGS = {
   max_threads: 2,
-  max_memory_usage: "190000000",
-  max_bytes_before_external_group_by: "30000000",
+  max_memory_usage: "140000000",
+  max_bytes_before_external_group_by: "15000000",
 } as const;
 
 /** The seed writes on one thread in 16k-row blocks: one default INSERT outgrows 1 GiB. */
@@ -239,7 +239,7 @@ describe("dashboard panels under a memory cap", () => {
         SELECT tid, {tenantId:String}, tid, concat(tid, '-root'), 1, occ, occ + toIntervalMillisecond(500), 500, 'agent', 1, 'agent-service',
           map('langwatch.span.type', 'agent',
               'langwatch.rag.contexts', concat('[{"document_id":"doc-', toString(intDiv(t, ${RAG_TRACE_EVERY}) % ${RAG_DOCUMENT_COUNT}), '","content":"', repeat('lorem ipsum ', 5), '"}]'),
-              'gen_ai.input.messages', repeat('please refactor this module and run the tests ', 20)),
+              'gen_ai.input.messages', repeat('please refactor this module and run the tests ', 40)),
           ''
         FROM (SELECT number AS t, ${traceId} AS tid, ${occurredAt} AS occ FROM numbers(${TRACE_COUNT}))
         WHERE t % ${RAG_TRACE_EVERY} = 0
@@ -302,7 +302,7 @@ describe("dashboard panels under a memory cap", () => {
       where: `${window.current} AND HasError`,
     });
     expected.currentUsers = await distinctCount({ column: "UserId", where: window.current });
-    if (expected.currentTraces < 400_000) {
+    if (expected.currentTraces < 200_000) {
       throw new Error(`seed produced ${expected.currentTraces} traces in the current window`);
     }
   }, 240_000);

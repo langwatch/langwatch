@@ -235,6 +235,45 @@ export const memoryFailures = ({
 
 const isRefused = (runs: readonly Read[]) => runs.some((run) => run.refusal !== undefined);
 
+/** One reading this far inside its bound is outside its noise: more of them change no verdict. */
+const SETTLED_MARGIN = 0.85;
+
+/** Whether one read a tenant already shows `long` clearly inside the history's memory bound. */
+export function isHistorySettled({
+  short,
+  long,
+  waivesMemory,
+}: {
+  short: Read;
+  long: Read;
+  waivesMemory: boolean;
+}): boolean {
+  if (isRefused([short, long])) return false;
+  if (waivesMemory) return SETTLED_MARGIN * long.peakBytes > MEMORY_FLOOR_BYTES;
+  return (
+    long.peakBytes <= SETTLED_MARGIN * MEMORY_FLOOR_BYTES ||
+    long.peakBytes <= SETTLED_MARGIN * MAX_MEMORY_RATIO * short.peakBytes
+  );
+}
+
+/** Whether one read each way already shows `twin` clearly inside its bound over `plain`. */
+export function isWideSettled({
+  twin,
+  plain,
+  waivesMemory,
+}: {
+  twin: Read;
+  plain: Read;
+  waivesMemory: boolean;
+}): boolean {
+  if (isRefused([twin])) return isRefused([plain]);
+  const bound = waivesMemory ? MAX_WAIVED_MEMORY_OVER_PLAIN : WIDE_NOISE_OVER_PLAIN;
+  return (
+    twin.peakBytes <= SETTLED_MARGIN * MEMORY_FLOOR_BYTES ||
+    twin.peakBytes <= SETTLED_MARGIN * bound * plain.peakBytes
+  );
+}
+
 function wideFailure({ peaks, report }: { peaks: WidePeaks; report: Report }): string[] {
   const { name, waivesMemory, twin, plain } = peaks;
   const [twinPeak, plainPeak] = [median(twin), median(plain)];

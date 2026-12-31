@@ -7,8 +7,9 @@ Feature: A metric_points read keeps each point once without grouping the tenant'
   same key and version, and its twin floors before the merge (ADR-082, amendment 2026-12-15).
 
   Background:
-    Given tenants exporting fifty OpenTelemetry metric series a point a minute: sums, a gauge and a histogram
+    Given tenants exporting twenty OpenTelemetry metric series a point a minute: sums, a gauge and a histogram
     And one holding one week of points and one holding eight
+    And the shipped memory cap scaled to 400 MB, as twenty series are to the fifty it is sized for
 
   @unit
   Scenario: metric_points reads FINAL, and its floored twin floors before the merge
@@ -19,7 +20,7 @@ Feature: A metric_points read keeps each point once without grouping the tenant'
   @integration
   Scenario: A dashboard's week of metric points is read within the memory cap however long the history
     When each tenant's dashboard reads its week of usage per hour and metric from metric_points as the service sends it
-    Then every read answers under the shipped 1 GB cap and within the suite's memory budget
+    Then every read answers under the scaled cap and within the suite's memory budget
     And the peak with eight weeks of history is less than twice the peak with one
     And the read with eight weeks of history reads about its week of rows, not the history
 
@@ -27,7 +28,7 @@ Feature: A metric_points read keeps each point once without grouping the tenant'
   Scenario: A metric_points read with no time bound answers within the memory cap where no window is required
     Given a deployment that does not require a time window on metric_points (ADR-010's flag off)
     When the tenant with eight weeks of history reads the latest gauge value of each series with no time bound
-    Then the read answers under the shipped 1 GB cap with one row per gauge series
+    Then the read answers under the scaled cap with one row per gauge series
 
   @integration
   Scenario: A retried or replayed metric point is counted once

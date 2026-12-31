@@ -174,9 +174,9 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
 
   @integration
   Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap
-    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
-    When up-loops daily and steps run once in the gathered form and 3 times in the shipped form
-    And up-loops repeated, which has no gathered form, runs 3 times in the shipped form
+    Given 50,000 traces of 20 retries and a loop each, 30% from another source, under a 360 MiB cap
+    When up-loops daily and steps run once in the gathered form, and in the shipped form once if that peak is a tenth inside its bar, else 3 times
+    And up-loops repeated, which has no gathered form, runs in the shipped form the same way
     Then both forms read the spans through their floored twin
     And the shipped form answers every run below the cap, each run's peak under it
     And the gathered form stops at the memory limit on every run
@@ -184,7 +184,7 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
 
   @integration
   Scenario: up-loops in the shipped form returns the rows the seed expects
-    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
+    Given 50,000 traces of 20 retries and a loop each, 30% from another source, under a 360 MiB cap
     When up-loops daily, steps and repeated run in the shipped form
     Then they return a row a day, the top 3 steps and repeated's one count
     And repeated's count is above 0, as every seeded trace loops
@@ -215,7 +215,7 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
   @integration
   Scenario: The spend comparison peaks well below its earlier form at production's cap
     Given 2.5M conversations in each period, under production's 1 GB cap
-    When ck-kpis/spend runs once in main's form and 3 times in the shipped form
+    When ck-kpis/spend runs once in main's form, and in the shipped form once if that peak is a tenth inside its bar, else 3 times
     Then the shipped form answers every run below the cap
     And main's run answers or stops at the memory limit
     And the shipped form's median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap

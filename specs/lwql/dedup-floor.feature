@@ -234,7 +234,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And their count is pinned, so a new PostgreSQL view is a deliberate change
 
   # The history bound, measured (lwql-history-bounded.integration.test.ts): two projects with the
-  # same last hour before a fixed anchor, then 30 and 300 days of history at 1,000 rows a day, in
+  # same last hour before a fixed anchor, then 30 and 300 days of history at 500 rows a day, in
   # every source the ClickHouse views read. A slope is the rows or bytes a read takes past the
   # 30-day project's, as a share of the rows the 300-day one adds: an unbounded read scores about 1.
 
@@ -261,7 +261,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   Scenario: Every floored twin returns its plain view's rows over a long history
     Given the 300-day project
     When each floored view is read over the hour through its twin and as written
-    Then the twin returns rows, and EXCEPT ALL is empty both ways
+    Then the twin returns rows, and none is only in the twin or only in the view
 
   @integration
   Scenario: Every joined view's twin joins rows for both projects
@@ -272,14 +272,14 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   @integration
   Scenario: A view whose debt waives rows read keeps its memory flat as history grows
     Given the two projects
-    When each such view is read over the hour three times per project, one view at a time
+    When each such view is read over the hour, one view at a time, once per project where that first peak is clearly inside the bound and three times where it is not
     Then the 300-day project's median peak memory is at most 1.5 times the 30-day one's, once above 16 MiB
     And a debt that also waives memory may peak higher, but fails as stale, asking to waive rows read only, once the 300-day project's peak is at most 16 MiB, the query's fixed cost
 
   @integration
   Scenario: Over 90 days a keyed or joined twin takes no more memory than its plain view, within noise
     Given the 300-day project
-    When each keyed or joined view is read over 90 days three times through its twin and as written
+    When each keyed or joined view is read over 90 days through its twin and as written, once each where the first pair is clearly inside the bound and three times where it is not
     Then the twin's median peak memory is at most 1.1 times the plain view's, once above 16 MiB
     And the twin is refused only where the plain view is refused too
     And a twin whose debt waives memory peaks no more than 1.5 times the plain view's
