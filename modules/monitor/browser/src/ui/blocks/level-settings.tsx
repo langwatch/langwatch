@@ -17,6 +17,7 @@ import {
   scheduleOf,
 } from "@langwatch/monitor-contract/draft";
 
+import type { EndsConversation } from "../../model/condition-draft.ts";
 import { SettingRow } from "../elements/setting-row.tsx";
 import { BatchControls } from "./batch-controls.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";
@@ -60,6 +61,15 @@ export function levelChoiceOf(settings: LevelSettingsValue): LevelChoice {
 /** Whether these settings judge each conversation once it ends. */
 export function isConversationLevel(settings: LevelSettingsValue): boolean {
   return !settings.isBatch && settings.level === "conversation";
+}
+
+/** How a trace evaluation starts judging ended conversations; absent at any other level. */
+export function endsConversationOf(settings: LevelSettingsValue): EndsConversation | undefined {
+  if (settings.isBatch || settings.level === "conversation") return undefined;
+  return (endRule) => {
+    settings.onLevelChange("conversation");
+    settings.onEndRuleChange(endRule);
+  };
 }
 
 /** The level popover's body: the picker, then when a conversation ends or when a batch runs. */

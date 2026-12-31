@@ -11,6 +11,7 @@ import {
   defaultPartsFor,
   printStatement,
   VARIABLE_SOURCES,
+  withVariableRead,
 } from "@langwatch/monitor-contract/draft";
 import { History, Play } from "lucide-react";
 import { useRef, useState } from "react";
@@ -392,7 +393,7 @@ export function EvaluatorEditor({
             paddingBottom={24}
           >
             <SaveIssues message={saveMessageOf(form)} />
-            <VStack align="stretch" gap={1.5} maxWidth="760px">
+            <VStack align="stretch" gap={1.5}>
               <HowToJudgeSection
                 projectId={projectId}
                 evaluatorId={saved?.id}
@@ -433,6 +434,9 @@ export function EvaluatorEditor({
               changedIds={form.changedQueries.map(({ origin }) => origin.monitor.id)}
               savedQueries={form.savedQueries}
               onQuery={shared.report}
+              onReadVariable={(name) =>
+                form.setJudge(withVariableRead({ judge: form.judge, name }))
+              }
               costPerCallUsd={host.hasPermission("cost:view") ? price.costPerCallUsd : undefined}
               isWide={isTestWide}
               onWideChange={setIsTestWide}

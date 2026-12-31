@@ -247,8 +247,6 @@ export function templateEditorHrefOf({
  */
 export type TemplateStart = Readonly<{
   ref: EvaluatorTemplateRef | undefined;
-  /** Where it came from, as the editor's badge says it. */
-  origin: string;
   name: string;
   statement: string | undefined;
   level: EvaluatorTemplate["level"] | undefined;
@@ -270,7 +268,6 @@ export function templateStartOf({
   const filled = fillTemplateQuery({ template, span });
   return {
     ref: { id: template.id, version: template.version },
-    origin: `From template: ${template.name}`,
     name: template.name,
     statement: filled.kind === "filled" ? filled.query : template.query,
     level: template.level,
@@ -289,7 +286,6 @@ export function proposalStartOf({
 }): TemplateStart {
   return {
     ref: void 0,
-    origin: "Proposed by Langy",
     name: proposal.name,
     statement: proposal.query,
     level: proposal.level,
@@ -382,7 +378,6 @@ export function savedEvaluatorsShownOf({
 export function savedEvaluatorStartOf(entry: SavedEvaluatorEntry): TemplateStart {
   return {
     ref: void 0,
-    origin: `Reuses evaluator: ${entry.name}`,
     name: entry.name,
     statement: entry.statement,
     level: entry.level,

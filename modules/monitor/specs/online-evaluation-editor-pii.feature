@@ -14,8 +14,7 @@ Feature: PII detection in the online evaluation editor points at Data privacy
   @integration
   Scenario: Picking PII detection shows what it looks for
     When the member picks PII detection
-    Then the body names the LangWatch PII model
-    And it lists the kinds of personal data to find, with person names, locations, email addresses and phone numbers ticked
+    Then the body lists the kinds of personal data to find, with person names, locations, email addresses and phone numbers ticked
     And it shows the confidence a finding needs, 0.5 by default
 
   @unit

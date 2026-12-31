@@ -24,7 +24,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
   Scenario: A variable added to a moved evaluation replaces its mappings
     Given a moved evaluation that maps input and output
     When the member's query selects a variable
-    Then How to judge no longer names the mapped fields, and the variable's row says "Not in the prompt"
+    Then How to judge no longer names the mapped fields, and the variable's row says "Not in the prompt yet"
     And Test it sends no mappings that would replace it with the mapped fields
 
   @integration

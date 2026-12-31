@@ -390,7 +390,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration
     Scenario: The details page has one header row with the name, engine, level, status and Edit
       When a member who may manage evaluations opens an active evaluation's details page
-      Then one header row reads the "Online evaluations" back link, an icon and the evaluation's name, once on the page
+      Then one header row reads the "Online evaluations" back link and the evaluation's name, once on the page, with no icon beside it
       And its engine chip and level chip sit beside the name
       And "Active" as a green badge with the status switch, then Edit, sit at the right
       And there are no tabs and no second title above the results

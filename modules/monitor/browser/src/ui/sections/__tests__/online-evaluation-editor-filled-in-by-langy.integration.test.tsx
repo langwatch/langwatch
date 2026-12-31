@@ -473,11 +473,29 @@ describe("given Langy wrote into the form", () => {
     expect((await read()).draft.evaluatorLabel).toBeNull();
   });
 
+  /** @scenario "A query the words cannot say opens the Query tab, and Undo goes back to Simple" */
+  it("opens Query for a condition without words, and Undo brings back Simple", async () => {
+    await open();
+    const before = (await read()).draft.query;
+    await update({ query: `${before}\n  AND length(CapturedInput) > 100` });
+    await waitFor(() => expect(screen.getByTestId("query-statement")).toBeVisible());
+    const lit = document.querySelectorAll('[data-code-line][data-tone="purple"]');
+    expect([...lit].map((line) => line.textContent)).toEqual(["  AND length(CapturedInput) > 100"]);
+
+    await user().click(screen.getByText("Simple", { selector: "span" }));
+    expect(await screen.findByTestId("plain-words-sentence")).toBeInTheDocument();
+    await user().click(screen.getByTestId("langy-undo"));
+
+    expect((await read()).draft.query).toBe(before);
+    expect(screen.getByTestId("plain-words-sentence")).toBeInTheDocument();
+  });
+
   /** @scenario "Edit with Langy and Langy in the panel share one Undo" */
   it("brings back the query from before both", async () => {
     store.answer = { outcome: "rewritten", query: OTHER_QUERY };
     await open();
     const before = (await read()).draft.query;
+    await queryText();
     await user().click(screen.getByTestId("edit-with-langy"));
     await user().type(screen.getByTestId("langy-request"), "only the bot");
     await user().click(screen.getByTestId("langy-ask"));

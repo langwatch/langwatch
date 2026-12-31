@@ -455,6 +455,31 @@ export function unreadVariablesOf({
   return variables.filter((name) => !read.includes(name));
 }
 
+/** The variable under its own label, as the default prompts write theirs. */
+function labelledVariableOf(name: string): string {
+  const words = name.replace(/[._]+/g, " ").trim();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}:\n{{${name}}}`;
+}
+
+/** The judge reading one more variable: at the end of its prompt, or of its last user message. */
+export function withVariableRead({ judge, name }: { judge: JudgeDraft; name: string }): JudgeDraft {
+  const added = (text: string) => [text.trimEnd(), labelledVariableOf(name)].filter(Boolean);
+  if (!isMessagesJudge(judge)) {
+    return withPrompt({ judge, prompt: added(judge.prompt).join("\n\n") });
+  }
+  const { messages } = judge;
+  const at = Math.max(
+    messages.findLastIndex(({ role }) => role === "user"),
+    0,
+  );
+  return withMessages({
+    judge,
+    messages: messages.map((message, index) =>
+      index === at ? { ...message, content: added(message.content).join("\n\n") } : message,
+    ),
+  });
+}
+
 /** The level's default prompts the prompt is one of, or nothing for a prompt someone wrote. */
 export function detectDefaultPrompts(
   prompt: string,
@@ -676,7 +701,7 @@ function resultIssuesOf(judge: JudgeDraft): JudgeIssue[] {
       : [{ field: "score", message: "The highest score is above the lowest." }];
   }
   if (judge.resultType === "category" && judge.categories.length < 2) {
-    return [{ field: "answers", message: "List at least two answers." }];
+    return [{ field: "answers", message: "List at least two options." }];
   }
   const check = judgeFailOnCheckOf({
     resultType: judge.resultType,

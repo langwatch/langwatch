@@ -497,7 +497,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: The cost strip names no engine before one is picked
     Given an estimate for the default statement
     When no engine is picked yet
-    Then the strip says only the window it estimated on
+    Then the icon beside Estimated cost says only the window it was estimated on
     And it names an engine's price once How to judge picks one
 
   # Test it
@@ -736,8 +736,22 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A variable the prompt never names is marked on its own row
     Given an LLM judge whose prompt reads {{output}} only
     When the member opens Variables
-    Then the row of {{input}} says "Not in the prompt" and the row of {{output}} does not
+    Then "Not in the prompt yet" shows under the row of {{input}} and not under the row of {{output}}
+    And hovering it says the judge does not see the variable until its prompt has it
     And nothing under the prompt says so
+
+  @integration
+  Scenario: A variable is added to the prompt from its row
+    Given an LLM judge whose prompt reads {{output}} only
+    When the member presses "Add to the prompt" under the row of {{input}}
+    Then the prompt ends with {{input}} under its own label
+    And the row of {{input}} no longer says it is not in the prompt
+
+  @unit
+  Scenario: A variable added to a judge written as messages goes in the last user message
+    Given a judge with a system message and a user message
+    When a variable is added to its prompt
+    Then the user message ends with the variable and the system message is unchanged
 
   @integration
   Scenario: A skipped row says why on hover

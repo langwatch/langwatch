@@ -143,7 +143,7 @@ Feature: Start an online evaluation from templates
   Scenario: Describing it opens what Langy proposed in the editor unsaved
     When a member describes what good or bad looks like and presses "Propose it"
     Then Langy proposes the evaluation from the description
-    And the editor opens on it, unsaved, marked "Proposed by Langy"
+    And the editor opens on it, unsaved
     And the editor's address names the proposal without carrying its words
     And saving it creates an evaluator that records no template
 
@@ -159,13 +159,14 @@ Feature: Start an online evaluation from templates
   Scenario: A saved evaluator starts a new online evaluation that reuses it
     Given the project has an evaluator that runs in one online evaluation
     When a member picks Your evaluators in the rail, under Security, and opens it
-    Then the editor opens on its judge and that evaluation's query, marked "Reuses evaluator"
+    Then the editor opens on its judge and that evaluation's query
     And saving it with the judge unchanged creates an online evaluation on the same evaluator
 
   @integration
   Scenario: Clicking a template card opens it in the editor unsaved
     When a member clicks anywhere on the "Prompt injection" card
     Then the editor opens with its name, level, query and judge filled in
+    And no line above the form says which template it came from
     And nothing is turned on until they save it there
     And saving it creates an evaluator that records the template
 

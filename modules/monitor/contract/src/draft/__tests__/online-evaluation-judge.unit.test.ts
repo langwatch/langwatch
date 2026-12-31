@@ -36,6 +36,7 @@ import {
   withResultType,
   type JudgeDraft,
   withMessages,
+  withVariableRead,
   withPrompt,
   withPromptMode,
 } from "../online-evaluation-judge.ts";
@@ -709,6 +710,19 @@ describe("given a judge written as messages", () => {
     const edited = withPrompt({ judge, prompt: "Is {{output}} kind?" });
     expect(withPromptMode({ judge: edited, mode: "messages" }).messages).toEqual([
       { role: "user", content: "Is {{output}} kind?" },
+    ]);
+  });
+
+  /** @scenario "A variable added to a judge written as messages goes in the last user message" */
+  it("adds a variable at the end of the last user message", () => {
+    const messages = [
+      { role: "system" as const, content: "You are strict." },
+      { role: "user" as const, content: "Is {{output}} polite?" },
+    ];
+    const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
+    expect(withVariableRead({ judge, name: "input" }).messages).toEqual([
+      messages[0],
+      { role: "user", content: "Is {{output}} polite?\n\nInput:\n{{input}}" },
     ]);
   });
 

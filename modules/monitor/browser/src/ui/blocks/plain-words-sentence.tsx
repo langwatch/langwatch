@@ -28,6 +28,7 @@ import { Plus } from "lucide-react";
 import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import type { EndsConversation } from "../../model/condition-draft.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
 import {
@@ -39,6 +40,7 @@ import {
 import { SentenceAddLink, SentenceToken } from "../elements/sentence-token.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
 import {
+  endsConversationOf,
   isConversationLevel,
   LevelSettings,
   TRACE_LEVEL,
@@ -180,6 +182,7 @@ function ConditionToken({
   disabled,
   onChange,
   level,
+  onEnds,
   lit,
 }: {
   parts: QueryParts;
@@ -187,6 +190,7 @@ function ConditionToken({
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
   level: EditorLevel;
+  onEnds: EndsConversation | undefined;
   lit: LitParts;
 }) {
   const { nameOf } = useUpstreamEvaluations();
@@ -197,6 +201,7 @@ function ConditionToken({
       condition={condition}
       scope={level}
       disabled={disabled}
+      onEnds={onEnds}
       onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
       onRemove={() => onChange(withoutCondition({ parts, index }))}
       trigger={
@@ -257,6 +262,7 @@ export function PlainWordsSentence({
         disabled={disabled}
         onChange={onChange}
         level={level}
+        onEnds={endsConversationOf(levelSettings)}
         lit={lit}
       />
     ),
@@ -326,10 +332,11 @@ export function PlainWordsSentence({
           />
         </>
       )}
-      .
+      .{" "}
       <ConditionPopover
         disabled={disabled}
         scope={level}
+        onEnds={endsConversationOf(levelSettings)}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={
           <SentenceAddLink
@@ -342,7 +349,7 @@ export function PlainWordsSentence({
             Condition
           </SentenceAddLink>
         }
-      />
+      />{" "}
       <VariableMenu
         disabled={disabled}
         level={level}

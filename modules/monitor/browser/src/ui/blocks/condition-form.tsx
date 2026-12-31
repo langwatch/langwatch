@@ -20,10 +20,11 @@ import {
   type ConditionWords,
   CONVERSATION_ENDED_FIELD_KEY,
   CUSTOM_FIELD_KEY,
-  customConditionWords,
   describeConditionProblem,
   detectProblemInput,
+  endRuleIssuesOf,
   EVALUATION_FIELD_KEY,
+  hasEndRuleIssues,
   isApplicationField,
   isMicrobatchField,
   offeredConditionFields,
@@ -32,15 +33,9 @@ import {
 import { useId, useState } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import type { ConditionDraft, EndsConversation } from "../../model/condition-draft.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-
-const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
-
-function emptyWordsFor(scope: ConditionScope): ConditionWords {
-  return scope === "conversation"
-    ? { ...EMPTY_WORDS, field: "conversation_metadata" }
-    : EMPTY_WORDS;
-}
+import { EndRuleSwitches } from "./end-rule-switches.tsx";
 
 /** A condition the words cannot say: its SQL as written, and Remove. */
 function ConditionSql({
@@ -257,10 +252,47 @@ function ConditionInputs({
   );
 }
 
+/** How a conversation ends; ending on quiet minutes is seen on the conversation, not on a trace. */
+function ConversationEnding({
+  draft,
+  onDraft,
+  isTried,
+}: {
+  draft: ConditionDraft;
+  onDraft: (draft: ConditionDraft) => void;
+  isTried: boolean;
+}) {
+  const { endRule } = draft;
+  const issues = isTried ? endRuleIssuesOf(endRule) : {};
+  const issue = issues.rule ?? issues.quietMinutes;
+  return (
+    <VStack align="stretch" gap={2} data-testid="condition-ending">
+      <EndRuleSwitches
+        endRule={endRule}
+        onChange={(next) => onDraft({ ...draft, endRule: next })}
+        issues={issues}
+      />
+      {issue && (
+        <Text textStyle="xs" color="fg.error" role="alert">
+          {issue}
+        </Text>
+      )}
+      {endRule.isQuietOn && (
+        <Text textStyle="xs" color="fg.muted">
+          Judges each conversation once it ends, not each trace.
+        </Text>
+      )}
+    </VStack>
+  );
+}
+
 export function ConditionForm({
   condition,
   words,
+  draft: held,
+  onDraft,
   onDone,
+  onEnds,
   onRemove,
   scope = "trace",
   title = "Only when",
@@ -269,6 +301,10 @@ export function ConditionForm({
   condition?: QueryCondition;
   /** Its words, when the editor can say it. */
   words?: ConditionWords;
+  draft: ConditionDraft;
+  onDraft: (draft: ConditionDraft) => void;
+  /** Takes how a conversation ends where the evaluation can move to conversations. */
+  onEnds?: EndsConversation | undefined;
   onDone: (words: ConditionWords) => void;
   onRemove?: () => void;
   /** Which fields are offered: a trace's, a conversation's or an end condition's. */
@@ -276,9 +312,9 @@ export function ConditionForm({
   title?: string;
 }) {
   const allowsCustom = useMonitorHost().isEditorEnabled() === true;
-  const [draft, setDraft] = useState<ConditionWords>(
-    words ?? (condition ? customConditionWords(condition) : emptyWordsFor(scope)),
-  );
+  const draft = held.words;
+  const setDraft = (next: ConditionWords) => onDraft({ ...held, words: next });
+  const endsBy = draft.field === CONVERSATION_ENDED_FIELD_KEY ? onEnds : undefined;
   const [isTried, setIsTried] = useState(false);
   const errorId = useId();
 
@@ -298,7 +334,10 @@ export function ConditionForm({
       onSubmit={(event) => {
         event.preventDefault();
         setIsTried(true);
-        if (!problem) onDone(draft);
+        if (problem || (endsBy && hasEndRuleIssues(endRuleIssuesOf(held.endRule)))) return;
+        // The agent's mark is on the trace itself; quiet minutes only the conversation can tell.
+        if (endsBy && held.endRule.isQuietOn) endsBy(held.endRule);
+        else onDone(draft);
       }}
     >
       <Text textStyle="xs" color="fg.subtle">
@@ -311,6 +350,7 @@ export function ConditionForm({
         allowsCustom={allowsCustom}
         scope={scope}
       />
+      {endsBy && <ConversationEnding draft={held} onDraft={onDraft} isTried={isTried} />}
       {isTried && problem && (
         <Text id={errorId} textStyle="xs" color="fg.error" role="alert">
           {problem}

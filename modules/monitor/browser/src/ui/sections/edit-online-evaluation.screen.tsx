@@ -44,7 +44,7 @@ function Frame({
           <PageLayout.Heading>{title}</PageLayout.Heading>
         </HStack>
       </PageLayout.Header>
-      <Box paddingX={6} paddingY={6} maxWidth="760px">
+      <Box paddingX={6} paddingY={6}>
         {children}
       </Box>
     </>

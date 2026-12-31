@@ -142,11 +142,6 @@ export function PiiJudgeBody({
   const errorId = useId();
   return (
     <VStack align="stretch" gap={3} data-testid="pii-body">
-      <EditorRow label="Model">
-        <Text textStyle="sm" data-testid="pii-model">
-          LangWatch PII model
-        </Text>
-      </EditorRow>
       {unavailable && (
         <Alert.Root status="warning" size="sm" data-testid="pii-unavailable">
           <Alert.Indicator />

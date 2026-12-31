@@ -221,6 +221,7 @@ function statementBox() {
 }
 
 async function ask(request = "only the ones that cost more than 1 dollar") {
+  await openTab("Query");
   await user().click(screen.getByTestId("edit-with-langy"));
   await user().type(screen.getByTestId("langy-request"), request);
   await user().click(screen.getByTestId("langy-ask"));
@@ -240,18 +241,31 @@ function litLines() {
 }
 
 describe("given a new online evaluation", () => {
+  /** @scenario "Edit with Langy shows only on the Query tab" */
+  it("shows Edit with Langy in Query, not in Simple or Variables", async () => {
+    renderNew();
+    for (const tab of ["Simple", "Variables"]) {
+      await openTab(tab);
+      expect(screen.queryByTestId("edit-with-langy")).toBeNull();
+    }
+    await openTab("Query");
+    expect(screen.getByTestId("edit-with-langy")).toBeInTheDocument();
+  });
+
   describe("when Langy answers a statement the check accepts", () => {
     /** @scenario "Asking Langy lights the condition it added" */
     it("says the new condition, lit, with Keep and Undo in place of the request", async () => {
       renderNew();
       await ask();
+      expect(await screen.findByTestId("langy-keep")).toHaveFocus();
+      await openTab("Simple");
 
       const added = await screen.findByTestId("plain-condition-1");
       expect(added).toHaveTextContent("$1");
       expect(added).toHaveAttribute("data-lit");
       expect(screen.queryByTestId("langy-removed")).toBeNull();
       expect(screen.getByTestId("plain-condition-0")).not.toHaveAttribute("data-lit");
-      expect(screen.getByTestId("langy-keep")).toHaveFocus();
+      expect(screen.getByTestId("langy-keep")).toBeInTheDocument();
       expect(screen.getByTestId("langy-undo")).toBeInTheDocument();
       expect(screen.queryByTestId("langy-request")).toBeNull();
       expect(asked()).toEqual([
@@ -297,23 +311,8 @@ describe("given a new online evaluation", () => {
       );
     });
 
-    /** @scenario "Undo brings back the statement and the tab" */
-    it("brings back Simple and the member's statement", async () => {
-      store.answer = { outcome: "rewritten", query: BEYOND };
-      renderNew();
-      await ask();
-      await waitFor(() => expect(statementBox()).toHaveValue(BEYOND));
-
-      await user().click(screen.getByTestId("langy-undo"));
-
-      expect(await screen.findByTestId("plain-words-sentence")).toBeInTheDocument();
-      await waitFor(() => expect(screen.queryByTestId("plain-condition-1")).toBeNull());
-      await openTab("Query");
-      expect(statementBox()).toHaveValue(START);
-    });
-
-    /** @scenario "Undo brings back the statement and the tab" */
-    it("brings back Simple after a statement that closed it", async () => {
+    /** @scenario "Undo brings back the statement" */
+    it("brings back the member's statement, and opens Simple a statement closed", async () => {
       store.answer = { outcome: "rewritten", query: GROUPED };
       renderNew();
       await ask();
@@ -322,21 +321,9 @@ describe("given a new online evaluation", () => {
 
       await user().click(screen.getByTestId("langy-undo"));
 
-      expect(await screen.findByTestId("plain-condition-0")).toBeInTheDocument();
-      expect(screen.getByRole("radio", { name: "Simple" })).toBeEnabled();
-    });
-
-    /** @scenario "A change the words cannot say opens the Query tab" */
-    it("opens Query for a condition without words, and lets the member go back", async () => {
-      store.answer = { outcome: "rewritten", query: BEYOND };
-      renderNew();
-      await ask();
-
-      await waitFor(() => expect(statementBox()).toHaveValue(BEYOND));
-      expect(litLines()).toEqual(["  AND length(CapturedInput) > 100"]);
-
-      await openTab("Simple");
-      expect(await screen.findByTestId("plain-condition-1")).toHaveAttribute("data-lit");
+      expect(statementBox()).toHaveValue(START);
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Simple" })).toBeEnabled());
+      expect(screen.getByTestId("edit-with-langy")).toHaveFocus();
     });
 
     /** @scenario "Typing over Langy's statement keeps it" */
@@ -383,10 +370,9 @@ describe("given a new online evaluation", () => {
     });
 
     /** @scenario "A condition Langy only took out is named under the query" */
-    it.each(["Simple", "Query"])("names the removed condition, from %s", async (tab) => {
+    it("names the removed condition", async () => {
       store.answer = { outcome: "rewritten", query: START.split("\nWHERE")[0] };
       renderNew();
-      await openTab(tab);
       await ask();
 
       expect(await screen.findByTestId("langy-removed")).toHaveTextContent(
@@ -526,7 +512,6 @@ describe("given a new online evaluation", () => {
   /** @scenario "A batch sends the statement bounded by its window" */
   it("sends a batch's bounded statement and its schedule", async () => {
     renderNew();
-    await openTab("Variables");
     await user().click(within(screen.getByTestId("level-picker")).getByText("Batch"));
     await ask();
 

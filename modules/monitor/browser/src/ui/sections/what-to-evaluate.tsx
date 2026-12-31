@@ -54,12 +54,14 @@ function VariablesPane({
   projectId,
   upstreamNames,
   unreadNames,
+  onReadVariable,
   levelSettings,
 }: {
   what: WhatToEvaluate;
   projectId: string | undefined;
   upstreamNames: readonly string[];
   unreadNames: readonly string[] | undefined;
+  onReadVariable: ((name: string) => void) | undefined;
   levelSettings: LevelSettingsValue;
 }) {
   const projectFields = useProjectFields({ projectId });
@@ -71,6 +73,7 @@ function VariablesPane({
       onChange={what.editParts}
       upstreamNames={upstreamNames}
       unreadNames={unreadNames}
+      onReadVariable={onReadVariable}
       levelSettings={levelSettings}
       projectFields={projectFields}
     />
@@ -113,14 +116,17 @@ export function WhatToEvaluateSection({
   reading,
   endRuleIssues,
   unreadNames,
+  onReadVariable,
   matched,
   langy,
   renderFrame = numberedFrame,
 }: {
   /** What the tabs and the open one are drawn in; absent, the editor's first section. */
   renderFrame?: StatementTabs["renderFrame"];
-  /** The variables the judge's prompt never names, marked on their rows. */
+  /** The variables the judge's prompt never names, marked under their rows. */
   unreadNames?: readonly string[];
+  /** Writes one of them into the prompt; absent where the prompt is not edited here. */
+  onReadVariable?: ((name: string) => void) | undefined;
   what: WhatToEvaluate;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
@@ -139,6 +145,8 @@ export function WhatToEvaluateSection({
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
   const projectId = host.scope().projectId;
   const canEditWithLangy = isMicrobatchOn && host.hasPermission("evaluations:manage");
+  // What Langy changed is kept or undone from every tab; it is asked under the query it writes.
+  const showsLangy = langy.tab === "query" || langy.stage === "changed";
   const renderInput = lentQueryInput({
     projectId,
     isBatch: what.isBatch,
@@ -190,6 +198,7 @@ export function WhatToEvaluateSection({
             projectId={projectId}
             upstreamNames={upstreamNames}
             unreadNames={unreadNames}
+            onReadVariable={onReadVariable}
             levelSettings={levelSettings}
           />
         ),
@@ -200,7 +209,7 @@ export function WhatToEvaluateSection({
           body: (
             <VStack align="stretch" gap={2}>
               {body}
-              {canEditWithLangy && projectId && (
+              {canEditWithLangy && showsLangy && projectId && (
                 <EditWithLangy edit={langy} what={what} projectId={projectId} matched={matched} />
               )}
             </VStack>

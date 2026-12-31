@@ -11,7 +11,6 @@ import {
   Badge,
   Box,
   HStack,
-  Icon,
   Skeleton,
   Spacer,
   Text,
@@ -22,7 +21,7 @@ import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { nowEpochMs, toEpochMs } from "@langwatch/time";
-import { Activity, CheckSquare, SearchX } from "lucide-react";
+import { Activity, SearchX } from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 
@@ -741,7 +740,6 @@ export default function OnlineEvaluationDetailsScreen() {
           <>
             <HStack gap={3} minWidth={0} flex="1 1 16rem">
               {backLink}
-              <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
               <PageLayout.Heading>{data.name}</PageLayout.Heading>
               <MonitorFacts monitor={data} engine={engine} />
             </HStack>

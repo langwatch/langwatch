@@ -645,7 +645,7 @@ describe("given a project with the online evaluation editor on", () => {
           grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
         }),
       );
-      await screen.findByTestId("template-origin");
+      await screen.findByTestId("evaluation-title");
       await user().click(screen.getByTestId("save-evaluation"));
 
       await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
@@ -677,7 +677,7 @@ describe("given a project with the online evaluation editor on", () => {
             grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
           }),
         );
-        await screen.findByTestId("template-origin");
+        await screen.findByTestId("evaluation-title");
         await user().click(screen.getByTestId("save-evaluation"));
       }
 
@@ -751,10 +751,8 @@ describe("given a project with the online evaluation editor on", () => {
         }),
       );
 
-      expect(await screen.findByTestId("template-origin")).toHaveTextContent(
-        "From template: Prompt injection",
-      );
-      expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Prompt injection");
+      expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("Prompt injection");
+      expect(screen.queryByText(/From template/)).toBeNull();
       expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
         "LangWatch Instant (preview)",
       );
@@ -883,8 +881,9 @@ describe("given a member who does not find the evaluation in the templates", () 
       }),
     );
 
-    expect(await screen.findByTestId("template-origin")).toHaveTextContent("Proposed by Langy");
-    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Made up opening hours");
+    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent(
+      "Made up opening hours",
+    );
     expect(store.writes).toHaveLength(1);
 
     await user().click(screen.getByTestId("save-evaluation"));
@@ -1059,9 +1058,7 @@ describe("given a project with a saved evaluator", () => {
       }),
     );
 
-    expect(await screen.findByTestId("template-origin")).toHaveTextContent(
-      "Reuses evaluator: Polite replies",
-    );
+    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("Polite replies");
     await user().click(screen.getByTestId("edit-evaluation-name"));
     await user().clear(screen.getByTestId("evaluation-name"));
     await user().type(screen.getByTestId("evaluation-name"), "Polite on sales");
@@ -1099,7 +1096,7 @@ describe("given a project with a saved evaluator", () => {
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
     );
-    await screen.findByTestId("template-origin");
+    await screen.findByTestId("evaluation-title");
     await user().click(screen.getByTestId("save-evaluation"));
 
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
@@ -1125,7 +1122,7 @@ describe("given a project with a saved evaluator", () => {
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
     );
-    await screen.findByTestId("template-origin");
+    await screen.findByTestId("evaluation-title");
   }
 
   /** @scenario "Starting from a saved evaluator says nothing about the evaluators left" */

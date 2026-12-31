@@ -927,6 +927,18 @@ async function setPrompt(text: string) {
   fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: text } });
 }
 
+/** What the icon beside the estimated cost says on hover, once the estimate is in. */
+async function expectCostHelp(text: string | RegExp) {
+  const hover = userEvent.setup({ pointerEventsCheck: 0 });
+  await waitFor(
+    async () => {
+      await hover.hover(screen.getByRole("button", { name: "How the cost is estimated" }));
+      expect(screen.getByRole("tooltip")).toHaveTextContent(text);
+    },
+    { timeout: 4000 },
+  );
+}
+
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
   it("offers five engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
@@ -1404,19 +1416,12 @@ describe("given an estimate before an engine is picked", () => {
       isCached: false,
     };
     renderNew();
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "Estimated on the last 7 days",
-      ),
-    );
-    expect(screen.getByTestId("cost-strip-note")).not.toHaveTextContent("priced as");
+    await expectCostHelp("Estimated on the last 7 days");
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("priced as");
+    expect(screen.queryByTestId("cost-strip-note")).toBeNull();
 
     await pickEngine("llm_judge");
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "priced as the LLM judge's model",
-      ),
-    );
+    await expectCostHelp("priced as the LLM judge's model");
   });
 });
 
@@ -1501,13 +1506,8 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/LangWatch Instant/);
-    await waitFor(
-      () => expect(stripNote()).toHaveTextContent("priced at the Instant (preview) rate"),
-      {
-        timeout: 3000,
-      },
-    );
-    expect(stripNote()).toHaveAttribute("title", stripNote().textContent ?? "");
+    await expectCostHelp("priced at the Instant (preview) rate");
+    expect(screen.queryByTestId("cost-strip-note")).toBeNull();
   });
 
   /** @scenario "The cost strip prices no Decision model nobody picked" */
@@ -1531,6 +1531,7 @@ describe("given a priced model", () => {
     );
     expect(stripNote()).not.toHaveTextContent("default");
     expect(stripNote()).not.toHaveTextContent("priced");
+    expect(screen.queryByRole("button", { name: "How the cost is estimated" })).toBeNull();
     expect(strip()).toHaveTextContent("None yet");
     expect(screen.queryByText(/per 1,000/)).toBeNull();
     expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
@@ -1565,9 +1566,7 @@ describe("given a priced model", () => {
       "langwatch/instant-evals",
       new Set(["evaluations:view", "evaluations:manage"]),
     );
-    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the Decision model"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("priced as the Decision model");
     expect(strip()).toHaveTextContent("$0.04 a day");
   });
 
@@ -1617,9 +1616,7 @@ describe("given a priced model", () => {
     store.providers = "fail";
     store.estimate = estimateOf({ pricing: { basis: "model_rate", tokensPerCall: 300 } });
     openSavedJudgeOn("anthropic/claude-opus-5-6");
-    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the LLM judge's model"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("priced as the LLM judge's model");
     expect(strip()).toHaveTextContent("$0.04 a day");
   });
 
@@ -1628,9 +1625,7 @@ describe("given a priced model", () => {
     store.estimate = estimateOf({});
     renderNew();
     await pickEngine("llm_judge");
-    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the LLM judge's model"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("priced as the LLM judge's model");
     expect(strip()).toHaveTextContent("$0.04 a day");
   });
 
@@ -1650,7 +1645,7 @@ describe("given a priced model", () => {
     expect(
       await screen.findByText("$0.40 per 1,000 decisions", undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
-    expect(stripNote()).toHaveTextContent("about 300 tokens a call");
+    await expectCostHelp("about 300 tokens a call");
   });
 
   /** @scenario "An own decision model is not priced at the hosted rate" */
@@ -1669,9 +1664,7 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/GPT-6 Luna decisions/);
-    await waitFor(() => expect(stripNote()).toHaveTextContent("billed by its provider"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("billed by its provider");
     expect(strip()).toHaveTextContent("Not priced");
     expect(screen.queryByText(/per 1,000/)).toBeNull();
     expect(screen.getByTestId("test-plan")).not.toHaveTextContent("billed");
@@ -1709,10 +1702,8 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/LangWatch Instant/);
-    await waitFor(() => expect(stripNote()).toHaveTextContent("size of a call could not be read"), {
-      timeout: 3000,
-    });
-    expect(stripNote()).not.toHaveTextContent("provider");
+    await expectCostHelp("size of a call could not be read");
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("provider");
     expect(strip()).toHaveTextContent("Not priced");
     expect(await screen.findByTestId("test-plan")).toHaveTextContent(
       "Each call is billed as a test",
@@ -1786,10 +1777,8 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/LangWatch Instant/);
-    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the Decision model"), {
-      timeout: 3000,
-    });
-    expect(stripNote()).not.toHaveTextContent("default");
+    await expectCostHelp("priced as the Decision model");
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("default");
   });
 
   /** @scenario "A model with no known price says so" */
@@ -1801,9 +1790,7 @@ describe("given a priced model", () => {
     });
     renderNew();
     await pickEngine("llm_judge");
-    await waitFor(() => expect(stripNote()).toHaveTextContent("this model has no known price"), {
-      timeout: 3000,
-    });
+    await expectCostHelp("this model has no known price");
     expect(strip()).toHaveTextContent("Not priced");
   });
 
@@ -1871,8 +1858,26 @@ describe("given a priced model", () => {
     await pickEngine("llm_judge");
     await setPrompt("Is {{output}} polite?");
     await user().click(screen.getByText("Variables", { selector: "span" }));
-    expect(await screen.findByTestId("variable-note-input")).toHaveTextContent("Not in the prompt");
+    expect(await screen.findByTestId("variable-note-input")).toHaveTextContent(
+      "Not in the prompt yet",
+    );
     expect(screen.queryByTestId("variable-note-output")).toBeNull();
+    await user().hover(screen.getByText("Not in the prompt yet"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("The judge does not see input");
+  });
+
+  /** @scenario "A variable is added to the prompt from its row" */
+  it("adds the variable to the end of the prompt under its label", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite?");
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    await user().click(await screen.findByRole("button", { name: "Add to the prompt" }));
+
+    expect(screen.queryByTestId("variable-note-input")).toBeNull();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(
+      "Is {{output}} polite?\n\nInput:\n{{input}}",
+    );
   });
 });
 
@@ -1895,11 +1900,7 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     store.estimate = estimateOf({ basis: "unpriced", tokensPerCall: 900 });
     renderNew();
     await pickEngine("llm_judge");
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "this model has no known price",
-      ),
-    );
+    await expectCostHelp("this model has no known price");
     const cap = screen.getByTestId("daily-cap");
     expect(cap).toHaveValue("1");
     expect(screen.getByTestId("daily-cap-unpriced")).toBeVisible();
@@ -1932,9 +1933,7 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     const priced = renderNew();
     await pickEngine("llm_judge");
     expect(screen.getByTestId("daily-cap")).toHaveValue("1");
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
-    );
+    await expectCostHelp("LLM judge's model");
     expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
     priced.unmount();
 
@@ -1942,11 +1941,7 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     renderNew();
     await pickEngine("llm_judge");
     expect(screen.getByTestId("daily-cap")).toHaveValue("1");
-    await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-        "the size of a call could not be read",
-      ),
-    );
+    await expectCostHelp("the size of a call could not be read");
     expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
   });
 });
@@ -3192,7 +3187,6 @@ ORDER BY StartTime DESC`;
     expect(cap).toHaveValue("10");
     const { DOCUMENT_POSITION_FOLLOWING: AFTER } = Node;
     expect(strip.getByText("Estimated cost").compareDocumentPosition(cap) & AFTER).toBeTruthy();
-    expect(cap.compareDocumentPosition(strip.getByTestId("cost-strip-note")) & AFTER).toBeTruthy();
     expect(within(screen.getByTestId("when-it-runs")).queryByLabelText("Daily cap")).toBeNull();
   });
 
@@ -4641,11 +4635,10 @@ describe("given PII detection", () => {
   const MANAGER_GRANTS = new Set([...EDITOR_GRANTS, "project:manage"]);
 
   /** @scenario "Picking PII detection shows what it looks for" */
-  it("names the PII model and ticks names, locations, emails and phone numbers at 0.5", async () => {
+  it("ticks names, locations, emails and phone numbers at 0.5", async () => {
     renderNew();
     await pickEngine("pii");
 
-    expect(screen.getByTestId("pii-model")).toHaveTextContent("LangWatch PII model");
     for (const kind of ["person", "location", "email_address", "phone_number"]) {
       expect(within(screen.getByTestId(`pii-kind-${kind}`)).getByRole("checkbox")).toBeChecked();
     }

@@ -186,6 +186,14 @@ Feature: Langy fills in the online evaluation editor
     And after Undo it lists none
 
   @integration
+  Scenario: A query the words cannot say opens the Query tab, and Undo goes back to Simple
+    Given What to evaluate shows Simple
+    When Langy in the panel writes a condition the sentence cannot say
+    Then the Query tab opens with its line lit
+    And the member can still go back to Simple
+    And Undo brings back the query from before and Simple
+
+  @integration
   Scenario: Edit with Langy and Langy in the panel share one Undo
     Given Edit with Langy changed the query
     When Langy in the panel changes it again

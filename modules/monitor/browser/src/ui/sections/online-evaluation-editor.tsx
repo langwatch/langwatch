@@ -18,6 +18,7 @@ import {
   sentenceReadingOf,
   sentSampleOf,
   unreadVariablesOf,
+  withVariableRead,
 } from "@langwatch/monitor-contract/draft";
 import { History } from "lucide-react";
 import { useRef, useState } from "react";
@@ -97,7 +98,7 @@ import { SectionRule } from "../elements/section-rule.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
 import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 import { SavePiiVersionDialog } from "./save-pii-version-dialog.tsx";
-import { TemplateOriginSection } from "./template-origin.tsx";
+import { TemplateSpanPicker } from "./template-span-picker.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { type UsesVersion, VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
@@ -607,7 +608,7 @@ function OpenSavePriceDialog({ projectId, form, origin, asked }: SavePrice) {
 function SaveNotes({ notes }: { notes: readonly string[] }) {
   if (notes.length === 0) return null;
   return (
-    <Box marginX={3} marginBottom={3} maxWidth="736px">
+    <Box marginX={3} marginBottom={3}>
       <Alert.Root status="warning" size="sm" data-testid="save-notes">
         <Alert.Indicator />
         <Alert.Content>
@@ -645,6 +646,12 @@ function isUnpricedJudge({
   if (estimate.status !== "estimated" || estimate.withheld) return false;
   const { basis, tokensPerCall } = estimate.estimate.pricing;
   return estimate.engine === "llm_judge" && basis === "unpriced" && tokensPerCall !== null;
+}
+
+/** Adds a variable to the prompt; a picked evaluator's prompt is edited where it is saved. */
+function readVariableOf({ judge, setJudge }: OnlineEvaluationForm) {
+  if (pickedEvaluatorOf(judge)) return undefined;
+  return (name: string) => setJudge(withVariableRead({ judge, name }));
 }
 
 export function OnlineEvaluationEditor({
@@ -831,13 +838,14 @@ export function OnlineEvaluationEditor({
               {origin && (
                 <SaveNotes notes={[...origin.notes, ...(sharedNote ? [sharedNote] : [])]} />
               )}
-              <VStack align="stretch" gap={1.5} maxWidth="760px">
-                {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
+              <VStack align="stretch" gap={1.5}>
+                {start && <TemplateSpanPicker projectId={projectId} start={start} what={what} />}
                 <WhatToEvaluateSection
                   what={what}
                   reading={sentenceReadingOf(form.judge)}
                   endRuleIssues={form.issues.endRule}
                   unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
+                  onReadVariable={readVariableOf(form)}
                   matched={matched}
                   langy={langy}
                 />

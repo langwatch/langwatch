@@ -1,16 +1,9 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  HStack,
-  NativeSelect,
-  VStack,
-} from "@langwatch/design-system/primitives";
 /**
- * The editor's line for an evaluation started from a template: which template, and while the
- * query still holds the span slot, the tool spans the project sent to fill it with. ADR-265.
+ * While the query a template filled in still holds the span slot: the tool spans the project
+ * sent, to fill it with. ADR-265.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
+import { Alert, Box, Button, NativeSelect } from "@langwatch/design-system/primitives";
 import { EVALUATOR_TEMPLATE_SPAN_SLOT } from "@langwatch/evaluator-contract";
 
 import { useTemplateSpanNames } from "../../behavior/use-evaluator-templates.ts";
@@ -79,7 +72,7 @@ function SpanPicker({ projectId, what }: { projectId: string; what: WhatToEvalua
   );
 }
 
-export function TemplateOriginSection({
+export function TemplateSpanPicker({
   projectId,
   start,
   what,
@@ -88,16 +81,10 @@ export function TemplateOriginSection({
   start: TemplateStart;
   what: WhatToEvaluate;
 }) {
+  if (!start.readsSpan || !hasSpanSlot(what.statement)) return null;
   return (
-    <VStack align="stretch" gap={2} marginX={3} marginBottom={2}>
-      <HStack>
-        <Badge size="sm" variant="subtle" data-testid="template-origin">
-          {start.origin}
-        </Badge>
-      </HStack>
-      {start.readsSpan && hasSpanSlot(what.statement) && (
-        <SpanPicker projectId={projectId} what={what} />
-      )}
-    </VStack>
+    <Box marginX={3} marginBottom={2}>
+      <SpanPicker projectId={projectId} what={what} />
+    </Box>
   );
 }
