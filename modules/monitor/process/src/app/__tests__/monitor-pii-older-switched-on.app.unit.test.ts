@@ -203,6 +203,16 @@ describe("given a reader who opens the list or a page", () => {
       older: false,
     },
     {
+      what: "one made once the price began, on and with an older evaluator",
+      stored: { row: { createdAt: toDate(START), enabled: true } },
+      older: true,
+    },
+    {
+      what: "one made once the price began, on and without an evaluator",
+      stored: { row: { createdAt: toDate(START), enabled: true, evaluatorId: null } },
+      older: false,
+    },
+    {
       what: "one whose older evaluator became PII detection later",
       stored: { detectedPii: false },
       older: false,
@@ -219,7 +229,7 @@ describe("given a reader who opens the list or a page", () => {
     },
   ];
 
-  /** @scenario "A page is told whether PII detection is older than its price, as its switch dates it" */
+  /** @scenario "A page is told whether PII detection is older than its price" */
   it.each(reads)("says $older of $what", async ({ stored, older }) => {
     const { app } = await storedOff(stored);
 

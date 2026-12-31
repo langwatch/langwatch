@@ -380,6 +380,17 @@ describe("given a project with online evaluations and a guardrail", () => {
       expect(screen.queryByText("Active")).toBeNull();
     });
 
+    /** @scenario "The list offers the plan where PII detection needs one" */
+    it("offers the plan where it needs one", () => {
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      state.terms = { kind: "not_accepted", pausedUntil: null };
+      state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.getByRole("button", { name: /^Upgrade plan/ })).toBeInTheDocument();
+      expect(screen.queryByText("Confirm price")).toBeNull();
+    });
+
     /** @scenario "PII detection that is on with no accepted price offers the price again" */
     it("offers nothing once the price is accepted", () => {
       state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];

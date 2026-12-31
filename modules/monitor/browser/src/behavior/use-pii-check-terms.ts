@@ -7,8 +7,8 @@ import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
 import { nowInstant } from "@langwatch/time";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
-import { engineBadgeOf } from "../model/online-evaluation-results-words.ts";
-import { nextTermsReadMs, piiChecksNothing } from "../model/pii-price-words.ts";
+import { engineBadgeOf, type PiiStatus } from "../model/online-evaluation-results-words.ts";
+import { nextTermsReadMs, piiChecksNothing, piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { usePiiModelAccess } from "./use-pii-redaction.ts";
 
@@ -71,6 +71,30 @@ export function usePiiChecksNothing({
   const read = usePiiModelAccess({ projectId: projectId ?? "", enabled: terms !== undefined });
   const access = read.status === "ready" ? read : undefined;
   return (monitor) => piiChecksNothing({ monitor, terms, access });
+}
+
+/** What a list row says of PII detection: nothing of its price until the plan is read. */
+export function usePiiRowStatus({
+  projectId,
+  monitors,
+}: Parameters<typeof usePiiStatusTerms>[0]): (
+  monitor: Parameters<typeof piiChecksNothing>[0]["monitor"],
+) => Readonly<{ piiStatus: PiiStatus; checksNothing: boolean }> {
+  const terms = usePiiStatusTerms({ projectId, monitors });
+  const checksNothing = usePiiChecksNothing({ projectId, monitors });
+  const access = usePiiModelAccess({ projectId: projectId ?? "", enabled: terms !== undefined });
+  const priceStatusOf = (): PiiStatus => {
+    if (access.status === "loading") return null;
+    const needsPlan = access.status === "ready" && access.unavailable?.upgrade;
+    return needsPlan ? "plan_required" : "price_unconfirmed";
+  };
+  return (monitor) => {
+    const status = piiStatusOf({ ...monitor, terms });
+    return {
+      piiStatus: status === "price_unconfirmed" ? priceStatusOf() : status,
+      checksNothing: checksNothing(monitor),
+    };
+  };
 }
 
 /** Whether this member may accept the price for the organization. */

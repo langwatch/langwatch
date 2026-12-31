@@ -24,6 +24,7 @@ const { state, calls } = vi.hoisted(() => ({
       pausedUntil: number | null;
     },
     piiUnavailable: undefined as Record<string, unknown> | undefined,
+    evaluatorsLoading: false,
     summaries: [] as Record<string, unknown>[],
     summariesError: false,
     summariesLoading: false,
@@ -133,7 +134,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       evaluations: {
         availableEvaluators: {
           useQuery: () => ({
-            data: { "presidio/pii_detection": { unavailable: state.piiUnavailable } },
+            data: state.evaluatorsLoading
+              ? undefined
+              : { "presidio/pii_detection": { unavailable: state.piiUnavailable } },
           }),
         },
         getMonitorPerformanceForProject: {
@@ -221,6 +224,7 @@ beforeEach(() => {
   state.monitors = [monitor()];
   state.terms = { kind: "charged", pausedUntil: null };
   state.piiUnavailable = undefined;
+  state.evaluatorsLoading = false;
   state.summaries = [summary()];
   state.summariesError = false;
   state.summariesLoading = false;
@@ -1038,6 +1042,31 @@ describe("given PII detection in the list", () => {
     expect(within(dialog).queryByRole("button", { name: "Confirm price" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Save switched off" })).toBeNull();
     expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The list offers the plan where PII detection needs one" */
+  it("offers the plan where it needs one, in the same dialog", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = { reason: "Needs a plan.", howToEnable: "Upgrade.", upgrade: true };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const row = within(rowOf("mon_judge"));
+    expect(row.queryByText("Confirm price")).toBeNull();
+    await user.click(row.getByRole("button", { name: /^Upgrade plan/ }));
+
+    expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent("Needs a plan.");
+  });
+
+  /** @scenario "The list offers the plan where PII detection needs one" */
+  it("offers neither the plan nor the price until it knows which", () => {
+    state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.evaluatorsLoading = true;
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    expect(screen.queryByTestId("pii-confirm-price")).toBeNull();
   });
 
   /** @scenario "PII detection that is on and checks nothing says so in its status" */

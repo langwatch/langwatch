@@ -1,4 +1,4 @@
-/** In a list row: PII detection that its price or its monthly maximum keeps from checking. */
+/** In a list row: PII detection that its price, plan or monthly maximum keeps from the model. */
 import { Text } from "@langwatch/design-system/primitives";
 
 import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
@@ -20,6 +20,7 @@ export function PiiRowStatus({
       </Text>
     );
   }
-  if (!canManage || row.piiStatus !== "price_unconfirmed") return null;
-  return <ConfirmPiiPrice name={row.name} onConfirm={onConfirmPrice} />;
+  const needsPlan = row.piiStatus === "plan_required";
+  if (!canManage || !(needsPlan || row.piiStatus === "price_unconfirmed")) return null;
+  return <ConfirmPiiPrice name={row.name} needsPlan={needsPlan} onConfirm={onConfirmPrice} />;
 }

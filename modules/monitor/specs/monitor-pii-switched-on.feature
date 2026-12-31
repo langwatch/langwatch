@@ -189,6 +189,13 @@ Feature: PII detection is switched on only with its plan and its price known
     And nothing is offered once the price is accepted
 
   @integration
+  Scenario: The list offers the plan where PII detection needs one
+    Given PII detection that is on in an organization whose plan does not include it
+    When a member who may edit opens the list
+    Then its row says "Upgrade plan" instead of "Confirm price", in the same dialog
+    And until the list knows whether the plan includes it, the row offers neither
+
+  @integration
   Scenario: An admin accepts the price for the organization where a check is switched on
     Given an organization where no admin has accepted the price of PII checks
     When an organization admin switches PII detection on, or saves it switched on, and says yes to the price
@@ -248,11 +255,13 @@ Feature: PII detection is switched on only with its plan and its price known
     And one older than the price, which runs the simple check, reads "Active"
 
   @unit
-  Scenario: A page is told whether PII detection is older than its price, as its switch dates it
+  Scenario: A page is told whether PII detection is older than its price
     Given PII detection made before its price, whose evaluator was an LLM judge until after it
     When a member opens the list or its page
     Then the answer says it is not older than the price, so its status reads "Not checking"
     And one that detected PII before the price is said to be older
+    And so is a newer one that is on and runs an evaluator that did, as its checks run the simple check
+    And that newer one is not while it is off, as it needs a payer to be switched on
 
   @unit
   Scenario: The page is told what the organization used of its maximum

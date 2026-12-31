@@ -104,7 +104,7 @@ export class MonitorPiiSwitchService {
     await this.switchOn({ projectId: input.projectId, ...(ranPii && { existing }) });
   }
 
-  /** Tells of the ones that run PII detection whether they are older than its price. */
+  /** Whether PII detection is older than its price: on, as its runs ask; off, as its switch. */
   async withPiiAge({
     projectId,
     monitors,
@@ -118,7 +118,11 @@ export class MonitorPiiSwitchService {
         runsPiiDetection(monitor)
           ? {
               ...monitor,
-              ranPiiBeforePrice: await this.isOlderThanPrice({ projectId, existing: monitor }),
+              ranPiiBeforePrice: await this.isOlderThanPrice({
+                projectId,
+                existing: monitor,
+                asRun: monitor.enabled,
+              }),
             }
           : monitor,
       ),
@@ -129,11 +133,14 @@ export class MonitorPiiSwitchService {
   private async isOlderThanPrice({
     projectId,
     existing: { evaluator, movedTo, ...own },
+    asRun = false,
   }: {
     projectId: string;
     existing: Existing;
+    /** A run dates a newer evaluation by its evaluator too; a switch refuses it. */
+    asRun?: boolean;
   }): Promise<boolean> {
-    if (!isBeforePiiChecksPayer({ at: own.createdAt.getTime() })) return false;
+    if (!asRun && !isBeforePiiChecksPayer({ at: own.createdAt.getTime() })) return false;
     const dating = piiCheckDatingOf({
       madeAt: fromDate(own.createdAt),
       movedAt: own.evaluatorSince ? fromDate(own.evaluatorSince) : null,
