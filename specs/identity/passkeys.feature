@@ -135,13 +135,13 @@ Feature: Passkeys - the fastest way in, and the one phishing cannot take
 
   # A brand-new account goes straight into onboarding and its guided tour; a
   # dialog over that is in the way. The session that created the account gets
-  # no offer, and the next sign-in does.
+  # no offer, and a later sign-in gets one once the account is a day old.
   @unit
   Scenario: The offer waits past the sign-up session
     Given "sam" has just signed up with a password and holds neither
     When the signed-in shell asks what to offer "sam" on the session the sign-up started
     Then nothing is offered
-    But on a later sign-in the offer is made
+    But on a sign-in once the account is a day old the offer is made
 
   # The sign-up session is not the only way in on the first day: a member who
   # joins by invitation lands on the first page of the product, and a second
