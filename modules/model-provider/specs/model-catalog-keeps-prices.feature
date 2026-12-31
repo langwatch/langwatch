@@ -31,6 +31,20 @@ Feature: The model catalogue keeps the prices traces depend on
       When their cost is looked up in the catalogue
       Then each cache read is priced at the rate on OpenAI's own model page
 
+  Rule: The end of Google's introductory Flash prices is priced from the overlay
+
+    @unit
+    Scenario: A Gemini Flash call costs what Google lists from January 2027
+      Given calls to Gemini 3.8, 3.7 and 3.6 Flash, written with the Gemini or the Vertex prefix
+      When their cost is looked up in the catalogue
+      Then input, output, cache reads and cache writes are priced at Google's list price from 1 January 2027
+
+    @unit
+    Scenario: A Gemini Flash batch call costs half the list price
+      Given the batch entries of Gemini 3.8, 3.7 and 3.6 Flash
+      When their prices are read from the catalogue
+      Then input, output and cache reads are half the standard rate
+
   Rule: A model only verified organisations can call is priced from the overlay
 
     @unit
