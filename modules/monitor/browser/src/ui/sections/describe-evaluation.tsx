@@ -68,7 +68,10 @@ export function DescribeEvaluation({
   const propose = useProposeEvaluation();
   const [hasAttempted, setHasAttempted] = useState(false);
   const [hasFocused, setHasFocused] = useState(false);
-  const suggestions = useEvaluatorSuggestions({ projectId, enabled: hasFocused });
+  const suggestions = useEvaluatorSuggestions({
+    projectId,
+    enabled: hasFocused && host.hasPermission("traces:view"),
+  });
   const examples = suggestions?.length ? suggestions : EXAMPLES;
   const description = text.trim();
   const issue = descriptionIssueOf(description);

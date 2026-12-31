@@ -135,6 +135,31 @@ Feature: Start an online evaluation from templates
     When a member clicks into the box
     Then the examples stay and no error is shown
 
+  @integration
+  Scenario: A member who may not read traces keeps the examples
+    Given a member with evaluations:manage and without traces:view
+    When they click into the box
+    Then the examples stay, no suggestion is asked for and no error is shown
+
+  @unit
+  Scenario: Suggestions need the permission to read traces
+    Given a member with evaluations:manage and without traces:view
+    When suggestions are asked for
+    Then the request is refused as forbidden and no trace is read
+
+  @unit
+  Scenario: A project that hides a text from anyone gets no suggestions
+    Given a privacy rule hides the input, the output or an attribute from some members
+    When suggestions are asked for
+    Then none are answered, no trace is read and no model is called
+    And the same goes while the privacy rules cannot be read
+
+  @unit
+  Scenario: A privacy rule switched on hides the suggestions kept before it
+    Given suggestions kept earlier the same day
+    When a privacy rule then hides the input or the output from some members
+    Then none are answered
+
   @unit
   Scenario: Suggestions are written once a day for a project
     When suggestions are asked for twice on one day

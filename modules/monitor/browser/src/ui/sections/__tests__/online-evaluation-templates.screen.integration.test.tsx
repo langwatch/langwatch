@@ -236,6 +236,7 @@ const store = vi.hoisted(() => ({
   /** What the project's traces suggest; undefined when it could not be made. */
   suggestions: undefined as string[] | undefined,
   suggestionReads: [] as unknown[],
+  readsTraces: true,
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -469,6 +470,7 @@ beforeEach(() => {
   store.hostedReleased = true;
   store.suggestions = undefined;
   store.suggestionReads = [];
+  store.readsTraces = true;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -489,6 +491,10 @@ class RoutedHost extends FakeMonitorHost {
 
   override navigate(to: string): void {
     this.onNavigate(to);
+  }
+
+  override hasPermission(permission: string): boolean {
+    return permission === "traces:view" ? store.readsTraces : super.hasPermission(permission);
   }
 }
 
@@ -1092,6 +1098,19 @@ describe("given Langy cannot propose the evaluation", () => {
     await user().click(screen.getByTestId("describe-text"));
 
     expect(store.suggestionReads.length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "User frustration" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  /** @scenario "A member who may not read traces keeps the examples" */
+  it("asks for no suggestion for a member who may not read traces", async () => {
+    store.readsTraces = false;
+    store.suggestions = ["Promised a refund"];
+    renderGallery();
+
+    await user().click(screen.getByTestId("describe-text"));
+
+    expect(store.suggestionReads).toEqual([]);
     expect(screen.getByRole("button", { name: "User frustration" })).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
   });

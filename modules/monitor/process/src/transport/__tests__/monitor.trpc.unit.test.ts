@@ -240,6 +240,19 @@ describe("the monitors tRPC namespace", () => {
   });
 
   describe("when a user who may not manage evaluations asks Langy to change a query", () => {
+    // Every peer of the mounted app refuses by name, so a read past the door would fail otherwise.
+    /** @scenario "Suggestions need the permission to read traces" */
+    it.each(["traces:view", "evaluations:manage"])(
+      "refuses suggestions without %s",
+      async (missing) => {
+        const { caller } = mount({ permits: (permission) => permission !== missing });
+
+        await expect(caller.evaluatorSuggestions({ projectId: PROJECT_ID })).rejects.toMatchObject({
+          code: "FORBIDDEN",
+        });
+      },
+    );
+
     /** @scenario "Edit with Langy needs the permission to manage evaluations" */
     it("refuses the request before the application is reached", async () => {
       const { caller } = mount({ permits: (permission) => permission !== "evaluations:manage" });

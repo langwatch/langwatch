@@ -141,7 +141,7 @@ export interface MonitorApi {
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /**
    * What to build an evaluator for, from the project's latest traces, kept for a day. Empty, with
-   * no model called, when the project sent none in the last 7 days.
+   * no model called, when the project sent none in the last 7 days or hides a text from anyone.
    * @throws AiCallFailedError, ModelNotConfiguredError when the project's model cannot answer.
    */
   findEvaluatorSuggestions(input: { projectId: string }): Promise<MonitorEvaluatorSuggestions>;

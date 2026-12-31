@@ -2,7 +2,11 @@
  * Suggested evaluators: what is read, what the model is asked, what is kept, and how it fails.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
-import type { AnalyticsApi, LangWatchQLQueryResult } from "@langwatch/analytics-contract";
+import type {
+  AnalyticsApi,
+  LangWatchQLProtections,
+  LangWatchQLQueryResult,
+} from "@langwatch/analytics-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -13,6 +17,14 @@ import { MonitorEvaluatorSuggestionService } from "../monitor-evaluator-suggesti
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PROJECT = { projectId: "project-1" };
 const SUGGESTIONS = ["Promised a refund", "Asked twice for the order", "User frustration"];
+
+/** What a project with no privacy rule answers. */
+const OPEN: LangWatchQLProtections = {
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+  catalogue: { permissions: [] },
+};
 
 function resultOf(rows: Record<string, unknown>[]): LangWatchQLQueryResult {
   return {
@@ -30,12 +42,15 @@ function serviceWith({
   texts = [{ input: "Where is my order?", output: "On its way." }],
   answer = async () => ({ suggestions: SUGGESTIONS }),
   enabled = true,
+  protections = OPEN,
 }: {
   traceIds?: string[];
   texts?: Record<string, unknown>[];
   answer?: () => Promise<unknown>;
   enabled?: boolean;
+  protections?: LangWatchQLProtections;
 } = {}) {
+  const policy = { protections };
   const clock = { nowMs: 0 };
   const statements: string[] = [];
   const generateStructured = vi.fn<ModelProviderApi["generateStructured"]>(answer);
@@ -44,8 +59,7 @@ function serviceWith({
     analytics: createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async () =>
         ({}) as Awaited<ReturnType<AnalyticsApi["resolveApiKeyRunCaller"]>>,
-      resolveProjectProtections: async () =>
-        ({}) as Awaited<ReturnType<AnalyticsApi["resolveProjectProtections"]>>,
+      resolveProjectProtections: async () => policy.protections,
       executeLangWatchQL: async ({ sql }) => {
         statements.push(sql);
         return resultOf(
@@ -56,7 +70,7 @@ function serviceWith({
     models: createApiFixture<ModelProviderApi>({ generateStructured }),
     isEnabled: async () => enabled,
   });
-  return { service, clock, statements, generateStructured };
+  return { service, clock, policy, statements, generateStructured };
 }
 
 describe("MonitorEvaluatorSuggestionService.findSuggestions()", () => {
@@ -126,6 +140,39 @@ describe("MonitorEvaluatorSuggestionService.findSuggestions()", () => {
 
     expect(generateStructured).not.toHaveBeenCalled();
     expect(statements).toHaveLength(readOnce * 2);
+  });
+
+  /** @scenario "A project that hides a text from anyone gets no suggestions" */
+  it.each([
+    { hidden: "the input", rule: { canSeeCapturedInput: false } },
+    { hidden: "the output", rule: { canSeeCapturedOutput: false } },
+    { hidden: "an attribute", rule: { hiddenAttributes: ["customer.*"] } },
+    {
+      hidden: "everything, as its rules cannot be read,",
+      rule: { canSeeCapturedInput: false, canSeeCapturedOutput: false, hiddenAttributes: ["*"] },
+    },
+  ])("reads nothing for a project that hides $hidden from anyone", async ({ rule }) => {
+    const { service, statements, generateStructured } = serviceWith({
+      protections: { ...OPEN, ...rule },
+    });
+
+    await expect(service.findSuggestions(PROJECT)).resolves.toEqual({ suggestions: [] });
+
+    expect(statements).toEqual([]);
+    expect(generateStructured).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A privacy rule switched on hides the suggestions kept before it" */
+  it.each([
+    { hidden: "input", rule: { canSeeCapturedInput: false } },
+    { hidden: "output", rule: { canSeeCapturedOutput: false } },
+  ])("stops showing the kept suggestions once a rule hides the $hidden", async ({ rule }) => {
+    const { service, policy } = serviceWith();
+    await expect(service.findSuggestions(PROJECT)).resolves.toEqual({ suggestions: SUGGESTIONS });
+
+    policy.protections = { ...OPEN, ...rule };
+
+    await expect(service.findSuggestions(PROJECT)).resolves.toEqual({ suggestions: [] });
   });
 
   /** @scenario "Suggestions that could not be made are asked for again" */

@@ -3,7 +3,7 @@
  * One answer serves the project for a day, and a project with no trace calls no model.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
-import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
 import { structuredFailureOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import {
   MonitorTemplatesNotEnabledError,
@@ -42,6 +42,20 @@ const SUGGESTION_FEATURE = {
 const SUGGESTION_TIMEOUT_MS = 10_000;
 const KEPT_SECONDS = 24 * 60 * 60;
 
+/**
+ * Whether no privacy rule hides a text or an attribute from anyone. One answer serves every
+ * member who may read traces, so it is only written from what all of them may read.
+ */
+function isReadByEveryMember({
+  canSeeCapturedInput,
+  canSeeCapturedOutput,
+  hiddenAttributes = [],
+}: LangWatchQLProtections): boolean {
+  return (
+    canSeeCapturedInput === true && canSeeCapturedOutput === true && hiddenAttributes.length === 0
+  );
+}
+
 export class MonitorEvaluatorSuggestionService {
   static create(
     options: MonitorEvaluatorSuggestionServiceOptions,
@@ -57,21 +71,26 @@ export class MonitorEvaluatorSuggestionService {
     projectId: string;
   }): Promise<MonitorEvaluatorSuggestions> {
     if (!(await this.options.isEnabled(projectId))) throw new MonitorTemplatesNotEnabledError();
+    // Asked before the kept answer too, so a rule switched on since hides that one as well.
+    const protections = await this.options.analytics.resolveProjectProtections({ projectId });
+    if (!isReadByEveryMember(protections)) return { suggestions: [] };
     const kept = await this.options.cache.find({ projectId });
     if (kept) return { suggestions: [...kept] };
-    const turns = await this.#latestTurns(projectId);
+    const turns = await this.#latestTurns({ projectId, protections });
     if (turns.length === 0) return { suggestions: [] };
     const suggestions = await this.#suggest({ projectId, turns });
     await this.options.cache.save({ projectId, suggestions, ttlSeconds: KEPT_SECONDS });
     return { suggestions };
   }
 
-  /** Read as the project, so a text its privacy rules hide is not read. */
-  async #latestTurns(projectId: string): Promise<SuggestionTurn[]> {
-    const [project, protections] = await Promise.all([
-      this.options.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.options.analytics.resolveProjectProtections({ projectId }),
-    ]);
+  async #latestTurns({
+    projectId,
+    protections,
+  }: {
+    projectId: string;
+    protections: LangWatchQLProtections;
+  }): Promise<SuggestionTurn[]> {
+    const project = await this.options.analytics.resolveApiKeyRunCaller({ projectId });
     const read = (sql: string) =>
       this.options.analytics.executeLangWatchQL({ project, protections, sql });
     const latest = await read(LATEST_TRACES_SQL);
