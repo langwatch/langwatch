@@ -562,7 +562,7 @@ func TestDirectAudioEndpoint(t *testing.T) {
 	assert.Equal(t, "https://acme.openai.azure.com/openai/deployments/transcribe-prod/audio/transcriptions"+
 		"?api-version="+azureAudioAPIVersion, got.url)
 
-	// Transcription behind a base URL and every other provider answer through
+	// Transcription on a compatible server and every other provider answer through
 	// Bifrost. A keyless or blank Azure credential gets no direct audio
 	// endpoint and is refused by credentialGap.
 	proxied := openAIAudioCredential()
