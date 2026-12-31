@@ -56,10 +56,23 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
   /** Stores the buffer of the whole server, as every move on it does. */
   const flush = () => harness.shared.command({ query: "SYSTEM FLUSH ASYNC INSERT QUEUE" });
 
+  /** Whether the server's buffer holds an insert that goes through the move. */
+  const holdsBuffered = async () => {
+    const waiting = await harness.shared.query({
+      query: "SELECT 1 FROM system.asynchronous_inserts WHERE database = {database:String}",
+      query_params: { database: way.writeDatabase },
+      format: "JSONEachRow",
+    });
+    return (await waiting.json()).length > 0;
+  };
+
   /** Closes the server over a buffered insert, and tells whether that was stored before. */
   const closeOverBuffered = async ({ trace }: { trace: string }) => {
-    const refusal = isRefused(buffered({ trace }));
-    await pause(500);
+    let answered = false;
+    const refusal = isRefused(buffered({ trace })).finally(() => {
+      answered = true;
+    });
+    while (!answered && !(await holdsBuffered())) await pause(10);
     await fence.close({ way, timeoutMs: 10_000 });
     const stored = (await harness.tracesOn(harness.shared)).includes(trace);
     await flush();
@@ -70,7 +83,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
   it("refuses a buffered insert, a new one and a delete, and no other organization", async () => {
     const closes = [await closeOverBuffered({ trace: "buffered_1" })];
     // A move of another suite can store the buffer before the server closes: close it again then.
-    for (let number = 2; number <= 5 && !closes.at(-1)?.refused; number++) {
+    const deadline = performance.now() + 60_000;
+    for (let number = 2; performance.now() < deadline && !closes.at(-1)?.refused; number++) {
       way = await fence.open({ number, timeoutMs: 30_000 });
       closes.push(await closeOverBuffered({ trace: `buffered_${number}` }));
     }
