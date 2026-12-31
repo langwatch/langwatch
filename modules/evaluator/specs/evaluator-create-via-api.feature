@@ -153,6 +153,17 @@ Feature: The public API creates every kind of evaluator the editor can
     And nothing is saved
 
   @integration
+  Scenario: The REST create makes an agent judge
+    When I POST an evaluator with evaluatorType "langwatch/agent_judge", instructions, a model and two tools
+    Then the application is asked to create it with those settings
+
+  @integration
+  Scenario: The REST API refuses a tool an agent judge does not have
+    When I POST or PUT an evaluator with evaluatorType "langwatch/agent_judge" and the tool "run_code"
+    Then the request fails as a validation error on config.settings that lists the tools there are
+    And nothing is saved
+
+  @integration
   Scenario: The REST API refuses an empty list of failing answers
     When I POST or PUT an evaluator with failOn as an empty list
     Then the request fails as a validation error on failOn

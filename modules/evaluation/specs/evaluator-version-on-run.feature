@@ -36,11 +36,11 @@ Feature: An online evaluation runs and records the evaluator version its monitor
     Then the reported result records engine "decision"
 
   @unit
-  Scenario: A version whose engine has no legacy type keeps the monitor's engine
+  Scenario: A version that names its engine alone runs that engine
     Given a monitor whose row names the engine "custom/test"
-    And its evaluator version stores the query engine and names no evaluator type
+    And its evaluator version stores the agent engine and names no evaluator type
     When an evaluation runs for a trace
-    Then the evaluator is called with "custom/test"
+    Then the evaluator is called with "langwatch/agent_judge"
 
   @unit
   Scenario: A workflow version runs as the workflow it names

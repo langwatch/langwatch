@@ -4,6 +4,7 @@ import {
   deriveEvaluatorEngine,
   EvaluatorExamplesUnavailableError,
   isJudgeEngine,
+  isVerdictEngine,
   judgeAnswersOf,
   judgeExamplesOf,
   judgeFailOnCheckOf,
@@ -14,6 +15,7 @@ import {
   type DecisionAsks,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
+  type EvaluatorVerdictEngine,
   type JudgeExample,
   type JudgeExamplesChange,
 } from "@langwatch/evaluator-contract";
@@ -61,6 +63,7 @@ function hasAsks(asks: DecisionAsks | null | undefined): asks is DecisionAsks {
 
 /** Whether an engine holds what no legacy field does: failing answers, asks or examples. */
 function holdsEngineOnlyFields(engine: EvaluatorEngine): boolean {
+  if (engine.kind === "agent") return (engine.failOn?.length ?? 0) > 0;
   if (!isJudgeEngine(engine)) return false;
   const held = (engine.failOn?.length ?? 0) + (engine.examples?.length ?? 0);
   return held > 0 || hasAsks(decisionAsksOf(engine));
@@ -131,15 +134,17 @@ export class EvaluatorEngineService {
     const recording = await this.#isRecording(input.projectId);
     this.#assertRecording({ input, recording, failOn, asks });
     if (!recording) return {};
-    if (!isJudgeEngine(derived.engine)) return { engine: derived.engine };
+    if (!isVerdictEngine(derived.engine)) return { engine: derived.engine };
 
     const kept =
       input.failOn === undefined
         ? this.#keptFailOn({ stored: input.stored, judge: derived.engine, config: input.config })
         : failOn;
+    const marked = kept ? { failOn: [...kept] } : {};
+    if (derived.engine.kind === "agent") return { engine: { ...derived.engine, ...marked } };
     const judge = {
       ...derived.engine,
-      ...(kept ? { failOn: [...kept] } : {}),
+      ...marked,
       ...this.#keptExamples({ from: input.stored, judge: derived.engine, config: input.config }),
     };
     if (judge.kind !== "decision") return { engine: judge };
@@ -212,7 +217,8 @@ export class EvaluatorEngineService {
     asks: DecisionAsks | undefined;
   }): void {
     if (recording) return;
-    const storedFailOn = input.stored && isJudgeEngine(input.stored) ? input.stored.failOn : void 0;
+    const storedFailOn =
+      input.stored && isVerdictEngine(input.stored) ? input.stored.failOn : void 0;
     const clearing = input.failOn !== undefined && !failOn && (storedFailOn?.length ?? 0) > 0;
     if (failOn || clearing) {
       throw failOnRefused(
@@ -264,7 +270,7 @@ export class EvaluatorEngineService {
     config: unknown;
     failOn: readonly string[];
   }): void {
-    if (engine.kind !== "derived" || !isJudgeEngine(engine.engine)) {
+    if (engine.kind !== "derived" || !isVerdictEngine(engine.engine)) {
       throw failOnRefused("Only an LLM judge marks answers as failing.");
     }
     const { resultType } = engine.engine;
@@ -280,10 +286,11 @@ export class EvaluatorEngineService {
     config,
   }: {
     stored: EvaluatorEngine | null | undefined;
-    judge: EvaluatorJudgeEngine;
+    judge: EvaluatorVerdictEngine;
     config: unknown;
   }): string[] | undefined {
-    if (!stored || !isJudgeEngine(stored) || stored.resultType !== judge.resultType) return void 0;
+    if (!stored || !isVerdictEngine(stored) || stored.resultType !== judge.resultType)
+      return void 0;
     const { resultType } = judge;
     const settings = judgeSettingsOfConfig({ resultType, config });
     const answers = judgeAnswersOf({ resultType, settings });

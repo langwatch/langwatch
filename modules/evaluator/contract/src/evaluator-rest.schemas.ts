@@ -3,6 +3,9 @@ import { z } from "zod";
 
 import { codeEvaluatorCreateConfigSchema } from "./code-evaluator.ts";
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  AGENT_JUDGE_TOOLS,
+  agentJudgeSettingsSchema,
   decisionAsksSchema,
   judgeFailOnSchema,
   QUERY_EVALUATOR_TYPE,
@@ -143,6 +146,7 @@ export const recordedEvaluatorEngineSchema: RecordedEvaluatorEngineSchema =
 const validEvaluatorTypes: readonly string[] = [
   ...Object.keys(AVAILABLE_EVALUATORS),
   QUERY_EVALUATOR_TYPE,
+  AGENT_JUDGE_EVALUATOR_TYPE,
 ];
 
 /** A deterministic evaluator (ADR-247) names the column of the query it reads, not a model. */
@@ -155,6 +159,28 @@ function refineQuerySettings(settings: unknown, ctx: z.RefinementCtx): void {
       path: ["config", "settings", ...issue.path],
       message: `${issue.message}. ${QUERY_EVALUATOR_TYPE} takes resultType ("matched" or "score"), column and failOnMatch.`,
     });
+  }
+}
+
+/** An agent judge (ADR-293) names its instructions, its model and the tools it may call. */
+function refineAgentJudgeSettings(settings: unknown, ctx: z.RefinementCtx): void {
+  const parsed = agentJudgeSettingsSchema.safeParse(settings ?? {});
+  if (parsed.success) return;
+  const tools = AGENT_JUDGE_TOOLS.map((tool) => `"${tool}"`).join(", ");
+  for (const issue of parsed.error.issues) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["config", "settings", ...issue.path],
+      message: `${issue.message}. ${AGENT_JUDGE_EVALUATOR_TYPE} takes prompt, model, resultType ("pass_fail", "score" or "category"), categories, min, max, max_tokens and tools (${tools}).`,
+    });
+  }
+}
+
+/** The settings of an engine that has no catalogue entry, checked before they are saved. */
+function refineEngineSettings(config: Record<string, unknown>, ctx: z.RefinementCtx): void {
+  if (config.evaluatorType === QUERY_EVALUATOR_TYPE) refineQuerySettings(config.settings, ctx);
+  if (config.evaluatorType === AGENT_JUDGE_EVALUATOR_TYPE) {
+    refineAgentJudgeSettings(config.settings, ctx);
   }
 }
 
@@ -184,7 +210,7 @@ function refineBuiltInConfig(config: Record<string, unknown>, ctx: z.RefinementC
     });
     return;
   }
-  if (evaluatorType === QUERY_EVALUATOR_TYPE) refineQuerySettings(config.settings, ctx);
+  refineEngineSettings(config, ctx);
 }
 
 /** A code evaluator carries its program on `config`, as the editor saves it. */
@@ -197,7 +223,7 @@ function refineCodeConfig(config: Record<string, unknown>, ctx: z.RefinementCtx)
 }
 
 const FAIL_ON_DESCRIPTION =
-  'The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set.';
+  'The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category; langwatch/agent_judge follows its resultType. A judge of categories passes or fails only when this is set.';
 const DECISION_ASKS_DESCRIPTION =
   "Up to four extra yes/no questions and up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator.";
 
@@ -213,7 +239,7 @@ const createEvaluatorInputSchemaDefinition = z
     config: z
       .record(z.string(), z.unknown())
       .describe(
-        "For a built-in evaluator: { evaluatorType, settings }; langwatch/query judges with no model, by a column of the online evaluation's own query: settings { resultType, column, failOnMatch }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}.",
+        "For a built-in evaluator: { evaluatorType, settings }; langwatch/query judges with no model, by a column of the online evaluation's own query: settings { resultType, column, failOnMatch }; langwatch/agent_judge looks things up with read-only tools before it judges: settings { prompt, model, resultType, tools }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}.",
       ),
     workflowId: z
       .string()
@@ -279,7 +305,7 @@ export const updateEvaluatorInputSchema: UpdateEvaluatorInputSchema =
 const updatedEvaluatorConfigSchemaDefinition = z
   .object({ config: z.record(z.string(), z.unknown()) })
   .superRefine(({ config }, ctx) => {
-    if (config.evaluatorType === QUERY_EVALUATOR_TYPE) refineQuerySettings(config.settings, ctx);
+    refineEngineSettings(config, ctx);
   });
 export interface UpdatedEvaluatorConfigSchema extends Named<
   typeof updatedEvaluatorConfigSchemaDefinition

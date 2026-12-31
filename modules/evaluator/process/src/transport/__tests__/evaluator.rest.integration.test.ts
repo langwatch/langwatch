@@ -13,6 +13,7 @@ import {
 } from "@langwatch/api/rest";
 import type { RestResolvedProjectCredential } from "@langwatch/authorization";
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
   AVAILABLE_EVALUATORS,
   LANGUAGE_DETECTION,
   QUERY_EVALUATOR_TYPE,
@@ -359,7 +360,11 @@ describe("the evaluators REST family", () => {
       expect(reason?.code).toBe("schema_failure");
       expect(reason?.meta.field).toBe("config.evaluatorType");
       expect(reason?.meta.expected).toEqual(
-        [...Object.keys(AVAILABLE_EVALUATORS), QUERY_EVALUATOR_TYPE].toSorted(),
+        [
+          ...Object.keys(AVAILABLE_EVALUATORS),
+          QUERY_EVALUATOR_TYPE,
+          AGENT_JUDGE_EVALUATOR_TYPE,
+        ].toSorted(),
       );
       expect(reason?.meta.received).toBe("ragas/answer_relevancy");
     });
@@ -792,6 +797,52 @@ describe("the evaluators REST family", () => {
           data: { config: { evaluatorType: "langwatch/query", settings } },
         }),
       );
+    });
+  });
+
+  describe("when a write names an agent judge", () => {
+    const settings = {
+      prompt: "Did the agent do what it said?",
+      model: "openai/gpt-6-luna",
+      resultType: "pass_fail",
+      tools: ["spans", "lwql"],
+    };
+    const config = { evaluatorType: "langwatch/agent_judge", settings };
+
+    /** @scenario "The REST create makes an agent judge" */
+    it("hands its instructions, model and tools to the application", async () => {
+      const { hono, mocks } = buildApi();
+
+      const response = await post(hono, { name: "Kept its word", config });
+
+      expect(response.status).toBe(200);
+      expect(mocks.createWithResolvedDefaults).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "evaluator", config }),
+      );
+    });
+
+    /** @scenario "The REST API refuses a tool an agent judge does not have" */
+    it("answers 422 on a create and an update, and saves nothing", async () => {
+      const { hono, mocks } = buildApi({ findById: vi.fn(async () => ({ ...evaluator, config })) });
+      const refusedSettings = { ...settings, tools: ["run_code"] };
+
+      const responses = [
+        await post(hono, {
+          name: "Kept its word",
+          config: { ...config, settings: refusedSettings },
+        }),
+        await put(hono, { config: { settings: refusedSettings } }),
+      ];
+
+      for (const response of responses) {
+        expect(response.status).toBe(422);
+        await expect(response.json()).resolves.toMatchObject({
+          code: "validation_error",
+          meta: { reasons: [{ message: expect.stringContaining('"spans", "lwql", "links"') }] },
+        });
+      }
+      expect(mocks.createWithResolvedDefaults).not.toHaveBeenCalled();
+      expect(mocks.update).not.toHaveBeenCalled();
     });
   });
 
