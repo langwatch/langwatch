@@ -3,7 +3,11 @@
  * of the judge stays as the member left it. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-filled-in-by-langy.feature
  */
-import { decisionAsksSchema, judgeFailOnSchema } from "@langwatch/evaluator-contract";
+import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
+  decisionAsksSchema,
+  judgeFailOnSchema,
+} from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -11,6 +15,7 @@ import { judgeOfFields } from "./online-evaluation-draft-fields.ts";
 import { isExactCheck } from "./online-evaluation-exact-checks.ts";
 import { findUnheldNames } from "./online-evaluation-judge-held.ts";
 import {
+  isPromptedJudge,
   judgeWriteOf,
   withMessages,
   withPrompt,
@@ -29,7 +34,7 @@ const judgeUpdateSchemaDefinition = z
       .record(z.string(), z.unknown())
       .default({})
       .describe(
-        'What the evaluators API takes. An LLM judge: {"evaluatorType": "langevals/llm_boolean" (pass or fail), "langevals/llm_score" or "langevals/llm_category", "settings": {"model", "prompt", "categories": [{"name", "description"}], "min", "max"}}. A decision model is the same with a decision model as the model. The prompt reads the query\'s variables as {{input}}. Code: {"code": "class Code:\\n    def __call__(self, input: str = None):\\n ..."}. Settings left out stay as they are.',
+        'What the evaluators API takes. An LLM judge: {"evaluatorType": "langevals/llm_boolean" (pass or fail), "langevals/llm_score" or "langevals/llm_category", "settings": {"model", "prompt", "categories": [{"name", "description"}], "min", "max"}}. A decision model is the same with a decision model as the model. An agent judge, which looks things up before it judges: {"evaluatorType": "langwatch/agent_judge", "settings": {"model", "prompt", "resultType": "pass_fail", "score" or "category", "tools": any of "spans" (the trace and its conversation), "lwql" (queries on the project) and "links" (pages the trace links to)}}. The prompt reads the query\'s variables as {{input}}. Code: {"code": "class Code:\\n    def __call__(self, input: str = None):\\n ..."}. Settings left out stay as they are.',
       ),
     failOn: judgeFailOnSchema
       .nullish()
@@ -54,21 +59,27 @@ function settingsOf(config: Readonly<Record<string, unknown>>): Record<string, u
     : {};
 }
 
-function isPrompted({ engine }: JudgeDraft): boolean {
-  return engine === "llm_judge" || engine === "decision";
-}
-
 /** The change over what the judge writes today, so what it leaves out reads as it is. */
 function readUpdate({ judge, update }: { judge: JudgeDraft; update: JudgeUpdate }): JudgeReading {
   const { type, failOn = null, decisionAsks = null } = update;
   const isStarted = judge.engine !== null && judge.engine !== "specialised";
   const now = isStarted ? judgeWriteOf({ judge, variables: [] }) : undefined;
   const named = update.config.evaluatorType ?? now?.evaluatorType;
-  const kept = now && (isPrompted(judge) || named === now.evaluatorType) ? now.settings : {};
+  const kept = now && (isPromptedJudge(judge) || named === now.evaluatorType) ? now.settings : {};
   const sent = settingsOf(update.config);
   // Messages kept from before would be read in place of the prompt sent.
   const isPromptAlone = sent.prompt !== undefined && sent.messages === undefined;
-  const settings = { ...kept, ...(isPromptAlone ? { messages: undefined } : {}), ...sent };
+  // An agent judge asked for keeps the answers already on the form.
+  const asked =
+    named === AGENT_JUDGE_EVALUATOR_TYPE
+      ? { resultType: judge.resultType, tools: [...judge.tools] }
+      : {};
+  const settings = {
+    ...asked,
+    ...kept,
+    ...(isPromptAlone ? { messages: undefined } : {}),
+    ...sent,
+  };
   const config = type === "code" ? update.config : { evaluatorType: named, settings };
   return judgeOfFields({ type, config, failOn, decisionAsks });
 }
@@ -99,7 +110,10 @@ function promptJudgeAfter({
   update: JudgeUpdate;
 }): JudgeDraft {
   const sent = settingsOf(update.config);
-  const engine = sent.model === undefined && !isPrompted(judge) ? "llm_judge" : read.engine;
+  const engine =
+    sent.model === undefined && !isPromptedJudge(judge) && read.engine !== "agent"
+      ? "llm_judge"
+      : read.engine;
   const model = engine === "decision" ? "decisionModel" : "llmModel";
   const typed = withResultType({ ...judge, engine }, read.resultType);
   const next = withSentPrompt({ judge: typed, read, sent });
@@ -115,6 +129,7 @@ function promptJudgeAfter({
         }),
     ...(sent.min === undefined ? {} : { scoreMin: read.scoreMin }),
     ...(sent.max === undefined ? {} : { scoreMax: read.scoreMax }),
+    ...(sent.tools === undefined ? {} : { tools: read.tools }),
     ...(update.failOn ? { failOn: update.failOn } : {}),
     ...(update.decisionAsks?.questions ? { questions: read.questions } : {}),
     ...(update.decisionAsks?.reasons ? { reasons: read.reasons } : {}),

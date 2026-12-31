@@ -5,6 +5,7 @@
  */
 
 import {
+  AGENT_TOOL_LABELS,
   EXACT_CHECK_LABELS,
   EXACT_MATCH_CHOICES,
   isExactCheck,
@@ -47,6 +48,7 @@ const ROLE_LABELS = { system: "System", user: "User", assistant: "Assistant" } a
 const ENGINE_LABELS = {
   llm_judge: "LLM judge",
   decision: "Decision model",
+  agent: "Agent judge",
   code: "Code",
   exact_match: EXACT_CHECK_LABELS.exact_match,
   text_rules: EXACT_CHECK_LABELS.text_rules,
@@ -145,6 +147,10 @@ function fieldsOf(
   });
   fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
   fields.set("prompt", { label: "Prompt", kind: "text", text: promptFieldText(judge) });
+  if (judge.engine === "agent") {
+    const tools = judge.tools.map((tool) => AGENT_TOOL_LABELS[tool]).join(", ");
+    fields.set("tools", { label: "Tools", kind: "value", text: tools || "None" });
+  }
   if (judge.resultType === "category") {
     fields.set("answers", {
       label: "Answers",

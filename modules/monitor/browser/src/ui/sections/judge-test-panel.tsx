@@ -14,7 +14,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import { isPromptJudgeEvaluator } from "@langwatch/evaluator-contract";
 import type { JudgeDraft, JudgeWrite } from "@langwatch/monitor-contract/draft";
 import { Maximize2, Minimize2, Play } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -230,7 +230,7 @@ export function JudgeTestPanel({
   const rowEdits = held.rowsOf(source);
   const draft = judgeTestDraftOf({ write, evaluatorId });
   const reading = verdictReadingOf(judge);
-  const readsFiles = isLlmJudgeEvaluator(draft.evaluatorType);
+  const readsFiles = isPromptJudgeEvaluator(draft.evaluatorType);
   const isRunnable = (row: JudgeTestRow) => isRunnableRow({ row, variables, readsFiles });
 
   const pick = (next: string) => {

@@ -1,5 +1,5 @@
 import type { TRACE_MAPPINGS } from "@langwatch/dataset-contract";
-import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import { isPromptJudgeEvaluator } from "@langwatch/evaluator-contract";
 import type { FieldMapping as UIFieldMapping } from "@langwatch/workflow-contract";
 
 /** What auto-inference reads of an evaluator: its type and its field identifiers. */
@@ -31,7 +31,7 @@ export function autoInferMappings({
 }): Record<string, UIFieldMapping> {
   const evaluatorType = (evaluator?.config as { evaluatorType?: unknown } | null | undefined)
     ?.evaluatorType;
-  const judge = typeof evaluatorType === "string" && isLlmJudgeEvaluator(evaluatorType);
+  const judge = typeof evaluatorType === "string" && isPromptJudgeEvaluator(evaluatorType);
   const mappings: Record<string, UIFieldMapping> = {};
   for (const { identifier } of evaluator?.fields ?? []) {
     const mapping = inferFieldMapping({ field: identifier, level, judge });

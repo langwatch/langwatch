@@ -10,6 +10,7 @@ import {
   type ExactCheckKind,
   type ExactChecks,
   isExactCheck,
+  isPromptedJudge,
   type JudgeDraft,
   judgePromptText,
   PII_ENTITY_CHOICES,
@@ -63,7 +64,7 @@ export function judgedOnOf({
   judge: JudgeDraft;
   statement: string;
 }): JudgedOn {
-  if (judge.engine === "llm_judge" || judge.engine === "decision") {
+  if (isPromptedJudge(judge)) {
     return { heading: "The judge's prompt:", text: judgePromptText(judge), change: "the prompt" };
   }
   if (judge.engine === "code") {

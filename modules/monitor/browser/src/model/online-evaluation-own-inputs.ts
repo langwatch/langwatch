@@ -6,13 +6,14 @@
 import { effectiveEvaluatorMappings, type MappingState } from "@langwatch/dataset-contract";
 import {
   findEvaluatorDefinitions,
-  isLlmJudgeEvaluator,
+  isPromptJudgeEvaluator,
   optionalPromptVariablesOf,
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
 import {
   exactCheckReadsOf,
   isExactCheck,
+  isPromptedJudge,
   type JudgeDraft,
   judgePromptText,
   judgeRunOf,
@@ -92,8 +93,7 @@ function namedInputsOf(judge: JudgeDraft): {
   if (isExactCheck(judge.engine)) {
     return { named: exactCheckReadsOf({ check: judge.engine, checks: judge.exact }), optional: [] };
   }
-  const isPrompted = judge.engine === "llm_judge" || judge.engine === "decision";
-  const prompt = isPrompted ? judgePromptText(judge) : "";
+  const prompt = isPromptedJudge(judge) ? judgePromptText(judge) : "";
   return { named: promptVariablesOf(prompt), optional: optionalPromptVariablesOf(prompt) };
 }
 
@@ -112,7 +112,7 @@ function readsOf({
     mappings,
     level: level === "conversation" ? "thread" : "trace",
     isBuiltIn: evaluator !== undefined,
-    readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
+    readsWholeTrace: isPromptJudgeEvaluator(evaluatorType),
   });
   const known = evaluator && [...evaluator.requiredFields, ...evaluator.optionalFields];
   return Object.entries(effective.mapping).flatMap(([field, mapping]) =>

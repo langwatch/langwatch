@@ -4,12 +4,11 @@
  * @see modules/evaluation/specs/online-evaluation-agent-judge.feature
  */
 import type { EvaluatorFailureCause } from "@langwatch/evaluation-contract";
+import { AGENT_JUDGE_MAX_STEPS } from "@langwatch/evaluator-contract";
 import { z } from "zod";
 
 import type { LlmJudgeVerdict } from "./evaluation-llm-judge.rules.ts";
 
-/** The most model calls of one run, the verdict's included. */
-export const AGENT_JUDGE_MAX_STEPS = 8;
 /** How long one run may take, its tools included. */
 export const AGENT_JUDGE_TIMEOUT_MS = 60_000;
 /** The most tool calls of one run: a model may ask for several in one step. */
@@ -84,7 +83,14 @@ export const agentJudgeUnansweredOf = (why: keyof typeof UNANSWERED) => UNANSWER
 /** An address, as far as the characters that cannot be part of one. */
 const ADDRESS = /https?:\/\/[^\s"'<>\\^`{|}]+/gi;
 /** Punctuation that ends the sentence around an address rather than the address. */
-const SENTENCE_END = /[.,;:!?)\]*]+$/;
+const SENTENCE_END = ".,;:!?)]*";
+
+/** The address without the sentence's punctuation, read from its end: a trace can hold a long run. */
+function withoutSentenceEnd(link: string): string {
+  let end = link.length;
+  while (end > 0 && SENTENCE_END.includes(link.charAt(end - 1))) end -= 1;
+  return link.slice(0, end);
+}
 
 /**
  * Every address the content holds, whole: an address cut short, or with anything added, is not one
@@ -93,7 +99,7 @@ const SENTENCE_END = /[.,;:!?)\]*]+$/;
 export function linksOf(content: unknown): Set<string> {
   if (typeof content === "string") {
     const found = content.match(ADDRESS) ?? [];
-    return new Set(found.flatMap((link) => [link, link.replace(SENTENCE_END, "")]));
+    return new Set(found.flatMap((link) => [link, withoutSentenceEnd(link)]));
   }
   if (content === null || typeof content !== "object") return new Set();
   return new Set(Object.values(content).flatMap((value) => [...linksOf(value)]));

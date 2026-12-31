@@ -11,6 +11,7 @@ import {
   exactCheckReadsOf,
   isCallFollowed,
   isExactCheck,
+  isPromptedJudge,
   type JudgeBase,
   type JudgeDraft,
   type JudgeIssue,
@@ -23,6 +24,7 @@ import {
 export const EVALUATOR_PAGE_ENGINES: readonly EngineTile[] = [
   "llm_judge",
   "decision",
+  "agent",
   "code",
   "exact_checks",
   "pii",
@@ -51,7 +53,7 @@ export function variablesReadBy({
   if (isExactCheck(judge.engine)) {
     return [...exactCheckReadsOf({ check: judge.engine, checks: judge.exact })];
   }
-  if (judge.engine !== "llm_judge" && judge.engine !== "decision") return DEFAULT_VARIABLES;
+  if (!isPromptedJudge(judge)) return DEFAULT_VARIABLES;
   const named = [...new Set(promptVariablesOf(judgePromptText(judge)))];
   return named.length > 0 ? named : DEFAULT_VARIABLES;
 }

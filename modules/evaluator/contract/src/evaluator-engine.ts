@@ -336,6 +336,8 @@ export const AGENT_JUDGE_EVALUATOR_TYPE = "langwatch/agent_judge";
  */
 export const AGENT_JUDGE_TOOLS = ["spans", "lwql", "links"] as const;
 export const agentJudgeToolSchema = z.enum(AGENT_JUDGE_TOOLS);
+/** The most model calls of one agent judge run, the verdict's included. */
+export const AGENT_JUDGE_MAX_STEPS = 8;
 export type AgentJudgeTool = z.infer<typeof agentJudgeToolSchema>;
 
 /** The tools a list names, each once and in one order; names there is no tool for are dropped. */

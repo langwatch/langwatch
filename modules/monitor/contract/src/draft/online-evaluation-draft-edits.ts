@@ -28,7 +28,7 @@ import {
   sourceWithRename,
   type JudgeSource,
 } from "./online-evaluation-judge-source.ts";
-import type { JudgeDraft } from "./online-evaluation-judge.ts";
+import { asksLanguageModel, type JudgeDraft } from "./online-evaluation-judge.ts";
 import type { QuerySelection } from "./online-evaluation-prompt-over-query.ts";
 import {
   partsAcrossLevels,
@@ -228,11 +228,25 @@ export function editJudge({
   const changed = changedKeysOf(now, edited);
   if (changed.length === 0) return draft;
   const judge = sourceAfterEdit({ source, next: edited, selection });
+  const startsSampled =
+    changed.includes("engine") && edited.engine === "agent" && startsWhole(draft);
+  const sample = startsSampled ? AGENT_JUDGE_START_SAMPLE : draft.form.sample;
   return marked({
     before: draft,
-    after: { ...draft, form: { ...draft.form, judge } },
-    fields: changed.map((key) => `judge.${key}` as const),
+    after: { ...draft, form: { ...draft.form, judge, sample } },
+    fields: [
+      ...changed.map((key) => `judge.${key}` as const),
+      ...(startsSampled ? (["sample"] as const) : []),
+    ],
   });
+}
+
+/** The share of matches a new agent judge starts on: one run may take eight model calls (ADR-293). */
+export const AGENT_JUDGE_START_SAMPLE = 0.02;
+
+/** Whether the draft is a new evaluation on every match, which an agent judge starts lower than. */
+function startsWhole({ what, form }: EditorDraft): boolean {
+  return !what.isSaved && !what.isBatch && form.sample === 1;
 }
 
 /** A renamed variable read under its new name by the prompt and the code. */
@@ -289,7 +303,7 @@ export function acceptQuery({
   return { ...draft, form: { ...draft.form, judge, fittedTo: isFitted ? fittedTo : given } };
 }
 
-/** The page's own correction: a new LLM judge's empty model filled in with the project's own. */
+/** The page's own correction: a new judge's empty language model filled in with the project's own. */
 export function fillModel({
   draft,
   model,
@@ -300,7 +314,7 @@ export function fillModel({
   selection: QuerySelection;
 }): EditorDraft {
   const { judge: source } = draft.form;
-  if (source.judge.engine !== "llm_judge" || source.judge.llmModel !== "") return draft;
+  if (!asksLanguageModel(source.judge) || source.judge.llmModel !== "") return draft;
   const next = { ...judgeOverSelection({ source, selection }), llmModel: model };
   const judge = sourceAfterEdit({ source, next, selection });
   return { ...draft, form: { ...draft.form, judge, filledModel: model } };

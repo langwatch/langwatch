@@ -1,6 +1,6 @@
 /** How a judge's answer reads on screen: its words, and whether it is a good one. Pure. */
 import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
-import { callsNoModel, type JudgeDraft } from "@langwatch/monitor-contract/draft";
+import { callsNoModel, isPromptedJudge, type JudgeDraft } from "@langwatch/monitor-contract/draft";
 
 export type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
 
@@ -19,7 +19,7 @@ export const VERDICT_PALETTE = { good: "green", bad: "red", neutral: "gray" } as
 
 /** The failing answers of the judge being edited, and whether its answers are categories. */
 export function verdictReadingOf(judge: JudgeDraft): VerdictReading {
-  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
+  const isJudge = isPromptedJudge(judge);
   return {
     failOn: isJudge && judge.resultType !== "score" ? judge.failOn : [],
     isCategory: isJudge && judge.resultType === "category",

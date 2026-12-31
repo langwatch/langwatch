@@ -1,9 +1,10 @@
 /**
  * How a monitor save checks its check type: built-in evaluators against their settings schema, the
- * rest on their type alone: query (ADR-247) and topic clustering (ADR-262), whose settings the
- * evaluator validates, and a retired evaluator (ADR-286), which runs as its judge.
+ * rest on their type alone: query (ADR-247), topic clustering (ADR-262) and an agent judge
+ * (ADR-293), whose settings the evaluator validates, and a retired evaluator (ADR-286).
  */
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
   AVAILABLE_EVALUATORS,
   evaluatorsSchema,
   type EvaluatorTypes,
@@ -20,6 +21,7 @@ export type MonitorCheckKind = "built_in" | "type_only" | "unknown";
 
 export function monitorCheckKindOf(checkType: string): MonitorCheckKind {
   const isTypeOnly =
+    checkType === AGENT_JUDGE_EVALUATOR_TYPE ||
     checkType === QUERY_EVALUATOR_TYPE ||
     checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE ||
     checkType === "workflow" ||

@@ -28,7 +28,7 @@ import {
   evaluatorSettingsSchemaFor,
   findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
-  isLlmJudgeEvaluator,
+  isPromptJudgeEvaluator,
   savedEvaluatorSettingsOf,
   savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
@@ -1310,7 +1310,7 @@ function hasSettingsFields(settingsSchema: unknown): boolean {
 
 /** An LLM judge makes the user name the check themselves. */
 function mustChooseName(evaluatorType: string | undefined): boolean {
-  return evaluatorType !== undefined && isLlmJudgeEvaluator(evaluatorType);
+  return evaluatorType !== undefined && isPromptJudgeEvaluator(evaluatorType);
 }
 
 function defaultNameFor(evaluatorDef: { name: string } | undefined, mustChoose: boolean): string {

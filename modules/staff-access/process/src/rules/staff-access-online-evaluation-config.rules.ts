@@ -140,7 +140,7 @@ export function settingsModelOf({
 
 /** Where a judge's model comes from when the evaluator names none. */
 export function fallbackModelSourceOf(engine: EvaluatorEngine | null): ModelSource {
-  if (engine?.kind === "llm_judge") return "project_default";
+  if (engine?.kind === "llm_judge" || engine?.kind === "agent") return "project_default";
   if (engine?.kind === "decision") return "decision_default";
   return "none";
 }

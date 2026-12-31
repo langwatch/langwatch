@@ -3,6 +3,7 @@
  * model. The online evaluation editor and the evaluator page read their prices from it (ADR-243).
  */
 import {
+  asksLanguageModel,
   deriveEstimateEngine,
   type JudgeDraft,
   judgeRunOf,
@@ -31,7 +32,7 @@ export function useJudgeEstimate({
   const isModelCallable = useModelCallable({
     projectId,
     model: running.llmModel,
-    enabled: running.engine === "llm_judge",
+    enabled: asksLanguageModel(running),
   });
   const estimate = useOnlineEvaluationEstimate({ ...counted, engine: deriveEstimateEngine(judge) });
   if (estimate.status !== "estimated") return estimate;
@@ -58,7 +59,7 @@ export function modelPriceOf({
 }
 
 /**
- * Whether the project can call the LLM judge's model: the provider in front of its id is enabled.
+ * Whether the project can call the judge's language model: the provider in front of its id is enabled.
  * While the providers load, or if they cannot be read, the model is taken as callable, so a slow
  * read never hides a price that is real.
  */
@@ -90,7 +91,7 @@ function withheldOf({
   decisionModels: DecisionModels;
   isModelCallable: boolean;
 }): Extract<CostEstimate, { status: "estimated" }>["withheld"] {
-  if (judge.engine === "llm_judge") return isModelCallable ? undefined : "model_not_callable";
+  if (asksLanguageModel(judge)) return isModelCallable ? undefined : "model_not_callable";
   if (judge.engine !== "decision") return undefined;
   const isPicked = judge.decisionModel !== "";
   if (decisionModels.status === "ready" && decisionModels.models.length === 0) {

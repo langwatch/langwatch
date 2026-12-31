@@ -42,7 +42,9 @@ export function estimateInputOf({
   const said = { ...(isText(model) ? { model } : {}), ...(isText(prompt) ? { prompt } : {}) };
   const priced = (): OnlineEvaluationEstimateInput["engine"] => {
     if (resolved.evaluatorType === PII_DETECTION_EVALUATOR) return { kind: "pii" };
-    if (engine?.kind === "llm_judge") return { kind: "llm_judge", ...said };
+    if (engine?.kind === "llm_judge" || engine?.kind === "agent") {
+      return { kind: engine.kind, ...said };
+    }
     if (engine?.kind !== "decision") return { kind: engine?.kind ?? "specialised" };
     return { kind: "decision", ...said, ...onlineEvaluationEstimateAsksOf({ engine, settings }) };
   };

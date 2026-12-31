@@ -32,10 +32,11 @@ is derived from `langwatch/agent_judge` and aliases back to it.
    `resultType`, `categories`, `min`, `max`, `max_tokens` and `tools`.
 2. **The loop.** The model is asked with the tools of the version and a `submit_verdict` tool whose
    schema is the result type's, as an LLM judge's is. The eighth call, or the first one after the
-   version's token limit is read, is offered the verdict alone. A run that ends with no verdict, or
+   version's token limit is read, is offered the verdict alone. A model may ask for several tools in
+   one call, so a run answers at most 16 tool calls. A run that ends with no verdict, or
    takes over 60 seconds, is an error, never a pass or a fail.
 3. **The tools only read.** `get_span` reads one span and `search_spans` lists spans, both of the
-   judged trace and its conversation. `run_query` runs one LangWatchQL statement, answers at most 200
+   judged trace and its conversation. `describe_view` gives the columns of one view and `run_query` runs one LangWatchQL statement. It answers at most 200
    rows and refuses a statement that calls a paid model. The project comes from the run and is no
    tool parameter. Data privacy rules apply as they do to a project API key, which sees the strictest
    view: content restricted to a group of people stays hidden from the judge. A code tool waits for
@@ -64,11 +65,13 @@ is derived from `langwatch/agent_judge` and aliases back to it.
 ## Consequences
 
 - An evaluation on the agent engine costs up to eight model calls a trace. The editor starts a new
-  one at a 2% sample and asks for a daily cap before it takes every match.
+  one at a 2% sample and asks for a daily cap before it takes every match. The API asks for neither.
 - A judge on a project that restricts content sees less than the people who may read it. The details
   say what was hidden, so a verdict is not read as if everything had been.
-- A link in the content is chosen by whoever wrote it. Opening it tells its host that it was opened,
-  and nothing else.
+- A link in the content is chosen by whoever wrote it. Opening it tells its host that it was opened.
+  Content that holds many links of one host lets that host learn which of them the judge opened, at
+  most three, so the choice itself can carry a little of what the judge read. This is why the tool
+  is off by default and the editor warns when it is ticked.
 
 ## Rejected
 

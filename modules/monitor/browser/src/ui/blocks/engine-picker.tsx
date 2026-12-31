@@ -1,5 +1,5 @@
 /**
- * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
+ * The engine row of How to judge: eight compact tiles, each with its engine's colour. Every tile
  * says on hover or focus what its engine is good for, or why it cannot be picked here.
  */
 import {

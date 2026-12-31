@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 
-import type { EvaluatorAgentEngine } from "@langwatch/evaluator-contract";
+import { AGENT_JUDGE_MAX_STEPS, type EvaluatorAgentEngine } from "@langwatch/evaluator-contract";
 import type {
   JudgeStep,
   JudgeUsage,
@@ -19,7 +19,6 @@ import type { z } from "zod";
 
 import { agentJudgeSpansOf } from "../../../rules/evaluation-agent-judge-span.rules.ts";
 import {
-  AGENT_JUDGE_MAX_STEPS,
   AGENT_JUDGE_TIMEOUT_MS,
   agentJudgeNoteOf,
   agentJudgeSystemOf,

@@ -14,6 +14,7 @@ import {
   describeBatchLimit,
   describeBatchOverlap,
   isExactCheck,
+  isPromptedJudge,
   judgeRunOf,
   sentenceReadingOf,
   sentSampleOf,
@@ -165,8 +166,7 @@ function previewOf({
 
 /** The scores a score judge answers with; undefined for any other result or engine. */
 function scoreRangeOf(judge: OnlineEvaluationForm["judge"]) {
-  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
-  if (!isJudge || judge.resultType !== "score") return undefined;
+  if (!isPromptedJudge(judge) || judge.resultType !== "score") return undefined;
   return { min: judge.scoreMin, max: judge.scoreMax };
 }
 
@@ -176,8 +176,7 @@ type EstimatedDraft = Extract<CostEstimate, { status: "estimated" }>["estimate"]
 function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | undefined {
   if (judge.engine === "query") return judge.query.resultType === "score" ? "score" : "verdict";
   if (isExactCheck(judge.engine)) return "verdict";
-  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
-  if (!isJudge) return undefined;
+  if (!isPromptedJudge(judge)) return undefined;
   return judge.resultType === "score" ? "score" : "verdict";
 }
 
@@ -302,7 +301,7 @@ function useEditorTest({
     projectId,
     traceIds: preview.data?.traces.map((trace) => trace.traceId) ?? [],
     window: reads.window,
-    readsText: !what.isBatch && (engine === "llm_judge" || engine === "decision"),
+    readsText: !what.isBatch && isPromptedJudge({ engine }),
   });
   const picked = pickedEvaluatorOf(form.judge);
   const blockedReason =

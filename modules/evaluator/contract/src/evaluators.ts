@@ -143,7 +143,7 @@ export function hasEvaluatorPage({ type, config }: { type?: string; config: unkn
   if (type === "code") return true;
   const evaluatorType = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
   if (typeof evaluatorType !== "string") return false;
-  if (isLlmJudgeEvaluator(evaluatorType)) return true;
+  if (isPromptJudgeEvaluator(evaluatorType)) return true;
   return evaluatorType === PII_DETECTION_EVALUATOR || PLAIN_CHECK_TYPES.has(evaluatorType);
 }
 
