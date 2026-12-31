@@ -122,6 +122,13 @@ export const LLM_JUDGE_EVALUATOR_TYPES = [
 export const isLlmJudgeEvaluator = (evaluatorType: string): boolean =>
   (LLM_JUDGE_EVALUATOR_TYPES as readonly string[]).includes(evaluatorType);
 
+/**
+ * Whether a run of one names the saved evaluator it runs: a judge reads its examples and required
+ * fields by it, and PII detection its age, which decides whether it runs without a payer.
+ */
+export const runsAsSavedEvaluator = (evaluatorType: string): boolean =>
+  isLlmJudgeEvaluator(evaluatorType) || evaluatorType === PII_DETECTION_EVALUATOR;
+
 /** The checks the evaluator page writes from plain choices: Exact match and Text rules. */
 export const PLAIN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "langevals/exact_match",

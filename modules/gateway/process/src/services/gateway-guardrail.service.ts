@@ -175,6 +175,7 @@ export class GatewayGuardrailService {
     });
   }
 
+  /** One that cannot be read counts as older, as its run keeps checking then. */
   private async areOlderThanPrice({
     projectId,
     evaluatorIds,
@@ -184,7 +185,15 @@ export class GatewayGuardrailService {
   }): Promise<boolean> {
     const older = await Promise.all(
       [...evaluatorIds].map((evaluatorId) =>
-        this.evaluators.detectedPiiBeforePayer({ projectId, evaluatorId }),
+        this.evaluators
+          .detectedPiiBeforePayer({ projectId, evaluatorId })
+          .catch((error: unknown) => {
+            logger.warn(
+              { projectId, evaluatorId, error },
+              "could not read whether a PII guardrail is older than its price",
+            );
+            return true;
+          }),
       ),
     );
     return older.every(Boolean);

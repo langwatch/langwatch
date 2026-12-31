@@ -9,6 +9,7 @@ import type {
 } from "@langwatch/evaluator-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { Trace } from "@langwatch/trace-contract";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
@@ -39,11 +40,14 @@ function unused(member: string) {
 export async function executionOver({
   augment = (input) => input.result,
   detectedPiiBeforePayer = async () => false,
+  trace,
   ...organization
 }: Parameters<typeof dataPrivacyOverMemory>[0] & {
   augment?: (input: EvaluatorResultAugmentationInput) => SingleEvaluationResult;
   /** Whether a saved evaluator is older than the price; none is unless the case says so. */
   detectedPiiBeforePayer?: EvaluatorApi["detectedPiiBeforePayer"];
+  /** The trace a run reads its text from; without one, a run that reads a trace fails. */
+  trace?: Trace;
 } = {}) {
   const { app: privacy, modelCalls, priced } = await dataPrivacyOverMemory(organization);
   const langevalsCalls: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
@@ -53,7 +57,7 @@ export async function executionOver({
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unused("authz.authorizeInternal") },
     traces: {
-      readTracesWithSpans: unused("traces.readTracesWithSpans"),
+      readTracesWithSpans: trace ? async () => [trace] : unused("traces.readTracesWithSpans"),
       readThreadsTraces: unused("traces.readThreadsTraces"),
     },
     spanDigest: { format: unused("spanDigest.format"), formatThread: unused("spanDigest.thread") },

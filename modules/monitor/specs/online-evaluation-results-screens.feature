@@ -261,6 +261,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation its daily cap or a budget stopped, that runs again at midnight
       When the viewer opens the online evaluations list
       Then its row reads "Stopped until tomorrow"
+      And once that time has passed it no longer does, also on a page left open
 
     @integration
     Scenario: A guardrail never reads as capped

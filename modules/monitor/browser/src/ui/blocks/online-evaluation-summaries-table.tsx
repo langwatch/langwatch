@@ -21,6 +21,7 @@ import { Switch } from "@langwatch/design-system/switch";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
+import { useNowUntil } from "../../behavior/use-now-until.ts";
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import {
   idleWordsOf,
@@ -149,6 +150,7 @@ function WeekCell({
   timeZone: string;
   now: number;
 }) {
+  const clock = useNowUntil({ until: row.summary?.cappedUntil });
   if (summariesState === "loading") {
     return (
       <Skeleton height="32px" width="200px" data-testid={`monitor-result-loading-${row.id}`} />
@@ -166,7 +168,7 @@ function WeekCell({
     ? cappedWordsOf({
         cappedUntil: summary.cappedUntil,
         executionMode: row.executionMode,
-        now,
+        now: clock,
         timeZone,
       })
     : null;

@@ -92,6 +92,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the check names the evaluator, so its age is known
 
     @unit
+    Scenario: A test or a new score of an older evaluator is answered by the simple check
+      Given an organization without a payer, and a saved PII evaluator from before the price
+      When a member tests it on traces or rows, or scores a trace with it again
+      Then the run names the evaluator, and the simple check answers
+
+    @unit
     Scenario: A check whose age cannot be read is checked, not let through
       Given an organization without a payer, and an evaluator or a use that cannot be read
       When a guardrail checks a text with an email address

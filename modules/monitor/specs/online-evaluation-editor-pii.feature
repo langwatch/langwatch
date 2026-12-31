@@ -130,6 +130,13 @@ Feature: PII detection in the online evaluation editor points at Data privacy
     And one made since is not saved, and neither is one on a self-hosted server without the licence
 
   @integration
+  Scenario: PII detection older than its price is not moved to another evaluator without the plan
+    Given a saved PII evaluation from before PII checks needed a payer, in an organization without the plan
+    When the member picks another PII evaluator for it and saves
+    Then nothing is saved and the page says PII detection cannot run here, as that evaluator has its own age
+    And with its own evaluator back it is saved
+
+  @integration
   Scenario: An organization without a plan for the PII model is told to upgrade
     Given the organization has no plan the PII model runs on
     When the member picks PII detection

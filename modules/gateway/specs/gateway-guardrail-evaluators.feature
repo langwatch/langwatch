@@ -207,6 +207,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given an organization without a payer, and a guardrail whose evaluator detected PII before the price
       When a virtual key is created with it, or updated to run it again
       Then the key is saved, and the simple check answers its checks
+      And so it is when the evaluator's age cannot be read, as its run checks the text then
       But it is refused together with a guardrail whose evaluator is newer
       And while the PII model would answer it, until an admin accepted the price
 
@@ -316,7 +317,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a request
       Then a fail-closed guardrail blocks and a fail-open one allows, naming the guardrail
       And a guardrail made on a monitor allows, as before
-      And PII detection that is not paid for or has no model allows instead (specs/ai-gateway/guardrails.feature)
+      And PII detection skipped for want of a payer allows instead (specs/ai-gateway/guardrails.feature)
 
     @unit
     Scenario: An evaluator that answers only a category lets the call through

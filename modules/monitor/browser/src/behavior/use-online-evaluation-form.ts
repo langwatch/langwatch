@@ -67,6 +67,7 @@ import {
 import {
   keepsEvaluatorOf,
   labelAfterJudge,
+  replacesEvaluatorOf,
   targetEvaluatorOf,
 } from "../model/online-evaluation-evaluator-target.ts";
 import {
@@ -858,6 +859,7 @@ export function useOnlineEvaluationForm({
     issues,
     canSave: !isBlocked,
     asksPiiPrice,
+    isOlderThanPiiPrice: staysOlderThanPiiPrice({ judge, origin }),
     runsSimplePiiCheck,
     isSaving: isBusy,
     hasAttempted,
@@ -901,6 +903,14 @@ function useVersionRunsPii({
   });
 }
 
+/** Whether PII detection is older than its price once saved, which another evaluator is not. */
+function staysOlderThanPiiPrice(input: {
+  judge: JudgeDraft;
+  origin: EditOrigin | undefined;
+}): boolean {
+  return isOlderThanPiiPrice(input.origin?.monitor) && !replacesEvaluatorOf(input);
+}
+
 /** Why PII detection cannot be saved; an older one can be, as the simple check answers it. */
 function usePiiUnavailableOnSave({
   projectId,
@@ -918,7 +928,7 @@ function usePiiUnavailableOnSave({
     projectId,
     enabled: judgeRunOf(judge).engine === "pii",
   });
-  const isOlder = !!unavailable && isOlderThanPiiPrice(origin?.monitor);
+  const isOlder = !!unavailable && staysOlderThanPiiPrice({ judge, origin });
   const read = usePiiCheckTerms({ projectId, enabled: isOlder });
   const runsSimplePiiCheck = isOlder && read.status === "ready" && runsOlderPiiChecks(read.terms);
   return { piiUnavailable: runsSimplePiiCheck ? undefined : unavailable, runsSimplePiiCheck };

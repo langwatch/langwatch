@@ -373,6 +373,36 @@ describe("given PII detection older than its price, in an organization without a
   });
 
   /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it("offers to read the terms again beside the plan page when they could not be read", async () => {
+    reads.access = accessOf(NO_PLAN);
+    reads.terms = { isError: true };
+    const user = await turnOn({ canUpgrade: true, isOlder: true });
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent("We couldn't check whether this one can run");
+    expect(within(dialog).getByRole("link", { name: "Upgrade plan" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+
+    expect(reads.readAgain).toHaveBeenCalledExactlyOnceWith("terms");
+    expect(reads.run).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
+  it("offers it to an admin also where the currency cannot be read", async () => {
+    reads.access = accessOf(PRICE_NOT_ACCEPTED);
+    reads.terms = termsOf("not_accepted");
+    reads.detected = { isError: true };
+    const user = await turnOn({ isAdmin: true, isOlder: true });
+
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByTestId("pii-switch-on")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Use the simple check" }));
+
+    expect(reads.run).toHaveBeenCalledExactlyOnceWith({});
+    expect(reads.accept).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog offers the simple check to PII detection older than its price" */
   /** @scenario "The dialog says why PII detection cannot be switched on" */
   it.each([
     { isOlder: true, says: UPGRADE },

@@ -304,6 +304,31 @@ describe("given Specialised model on a new evaluation", () => {
   });
 });
 
+describe("given PII detection from before its price, in an organization without the plan", () => {
+  /** @scenario "PII detection older than its price is not moved to another evaluator without the plan" */
+  it("is not saved on another PII evaluator, whose age is its own", async () => {
+    store.evaluators = [PERSONAL_DATA, { ...PERSONAL_DATA, id: "evaluator_pii_new" }];
+    store.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    const older = { ...JUDGE, checkType: "presidio/pii_detection", evaluator: PERSONAL_DATA };
+    const row = { evaluatorId: PERSONAL_DATA.id, enabled: true, ranPiiBeforePrice: true };
+    await openSaved(saved({ ...older, mappings: null }, row));
+    await user().click(screen.getByTestId("engine-specialised"));
+    await pick("evaluator_pii_new");
+    await save();
+
+    expect(wrote("monitors.update")).toEqual([]);
+    expect(screen.getAllByText(/PII detection cannot run here/)).not.toHaveLength(0);
+
+    await pick(PERSONAL_DATA.id);
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+  });
+});
+
 describe("given a saved evaluation with a judge of its own", () => {
   /** @scenario "Dropping a label asks the price when the latest version is PII detection" */
   it("shows the price when it goes from a label at an LLM judge to a latest version at PII", async () => {

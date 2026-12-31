@@ -10,7 +10,7 @@ import type {
   OnlineEvaluationTestTrace,
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import { codeEvaluatorConfigSchema, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import { codeEvaluatorConfigSchema, runsAsSavedEvaluator } from "@langwatch/evaluator-contract";
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import type { BatchSchedule, JudgeWrite } from "@langwatch/monitor-contract/draft";
 import { useRef, useState } from "react";
@@ -84,13 +84,13 @@ export function judgeTestDraftOf({
   evaluatorId,
 }: Readonly<{ write: JudgeWrite; evaluatorId?: string | undefined }>) {
   const read = write.type === "code" ? readCodeOf(write.config) : undefined;
-  const isSavedJudge = evaluatorId !== undefined && isLlmJudgeEvaluator(write.evaluatorType);
+  const isSaved = evaluatorId !== undefined && runsAsSavedEvaluator(write.evaluatorType);
   return {
     evaluatorType: write.evaluatorType,
     settings: write.settings,
     engine: write.engine,
     ...(read?.success ? { code: read.data } : {}),
-    ...(isSavedJudge ? { evaluatorId } : {}),
+    ...(isSaved ? { evaluatorId } : {}),
   } satisfies EvaluatorTestInput["draft"];
 }
 

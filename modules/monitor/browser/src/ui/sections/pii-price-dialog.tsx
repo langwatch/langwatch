@@ -20,6 +20,7 @@ import { runsOlderPiiChecks } from "../../model/pii-older-checks.ts";
 import {
   PII_SIMPLE_CHECK_INSTEAD,
   PII_SIMPLE_CHECK_OFFER,
+  PII_SIMPLE_CHECK_UNREAD,
   piiChecksHavePrice,
   piiDetectionPriceOf,
   piiYesTextOf,
@@ -66,8 +67,16 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
     );
   }
   if (access.status === "ready" && access.unavailable) {
+    const { isOlder } = asked.pending;
+    const retry =
+      isOlder && access.needsPayer && terms.status === "error" ? terms.retry : undefined;
     return (
-      <UnavailableDialog asked={asked} unavailable={access.unavailable} simpleCheck={simpleCheck} />
+      <UnavailableDialog
+        asked={asked}
+        unavailable={access.unavailable}
+        simpleCheck={simpleCheck}
+        readSimpleCheckAgain={retry}
+      />
     );
   }
   if (terms.status === "error") {
@@ -110,10 +119,13 @@ function UnavailableDialog({
   asked,
   unavailable: { reason, howToEnable, upgrade, link },
   simpleCheck,
+  readSimpleCheckAgain,
 }: {
   asked: AskedNow;
   unavailable: EvaluatorUnavailability;
   simpleCheck: SimpleCheck | undefined;
+  /** Set where the terms that say whether the simple check runs here could not be read. */
+  readSimpleCheckAgain: (() => void) | undefined;
 }) {
   const host = useMonitorHost();
   const { askAdmin, ...plan } = usePlanUpgrade();
@@ -123,7 +135,11 @@ function UnavailableDialog({
   const why = upgrade ? reason : `${reason} ${howToEnable}`;
   const offered = simpleCheck ? PII_SIMPLE_CHECK_OFFER : why;
   const says = title ? titled : offered;
-  const text = upgrade && askAdmin ? `${says} ${askAdmin}`.trim() : says;
+  const told = upgrade && askAdmin ? `${says} ${askAdmin}`.trim() : says;
+  const text = readSimpleCheckAgain ? `${told} ${PII_SIMPLE_CHECK_UNREAD}`.trim() : told;
+  const other = readSimpleCheckAgain
+    ? { label: "Try again", onClick: readSimpleCheckAgain, "data-testid": "pii-read-terms-again" }
+    : simpleCheck;
   const planPage = askAdmin
     ? undefined
     : {
@@ -138,8 +154,8 @@ function UnavailableDialog({
       {...(title && { title })}
       {...(text && { description: text })}
       {...(way
-        ? { primaryAction: way, ...(simpleCheck && { secondaryActions: [simpleCheck] }) }
-        : simpleCheck && { primaryAction: simpleCheck })}
+        ? { primaryAction: way, ...(other && { secondaryActions: [other] }) }
+        : other && { primaryAction: other })}
     />
   );
 }
@@ -265,7 +281,11 @@ function QuotedPriceDialog({
   const { currency, readAgain } = usePiiPriceCurrency();
   if (currency === "unknown") {
     return (
-      <PriceDialog asked={asked} error={{ title: "Couldn't load the price", onRetry: readAgain }} />
+      <PriceDialog
+        asked={asked}
+        error={{ title: "Couldn't load the price", onRetry: readAgain }}
+        {...(simpleCheck && { secondaryActions: [simpleCheck] })}
+      />
     );
   }
   const isWaiting = currency === "loading";

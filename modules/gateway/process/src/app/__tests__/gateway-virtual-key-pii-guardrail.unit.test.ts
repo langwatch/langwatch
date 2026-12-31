@@ -68,6 +68,7 @@ async function gatewayUnder(terms: Terms, access?: PiiEvaluationAccess) {
     });
   const pii = await guardrailOn("pii");
   const older = await guardrailOn("older-pii");
+  const unread = await guardrailOn("unread-pii");
   const judge = await guardrailOn("judge");
   const watched = await guardrailOn("judge", true);
   const app = await GatewayModule.create({
@@ -99,6 +100,10 @@ async function gatewayUnder(terms: Terms, access?: PiiEvaluationAccess) {
         "older-pii": {
           versions: [builtIn("presidio/pii_detection")],
           detectedPiiBeforePayer: true,
+        },
+        "unread-pii": {
+          versions: [builtIn("presidio/pii_detection")],
+          detectedPiiBeforePayer: "unreadable",
         },
         judge: { versions: [decisionJudge] },
       }),
@@ -176,7 +181,13 @@ async function gatewayUnder(terms: Terms, access?: PiiEvaluationAccess) {
         config: configOf(...guardrailIds),
       });
   const create = createIn({ traceProjectId: "demo" });
-  const guardrails = { pii: pii.id, older: older.id, judge: judge.id, onMonitor: watched.id };
+  const guardrails = {
+    pii: pii.id,
+    older: older.id,
+    unread: unread.id,
+    judge: judge.id,
+    onMonitor: watched.id,
+  };
   return { app, plan, keys, update, create, createIn, ...guardrails };
 }
 
@@ -276,6 +287,14 @@ describe("given a guardrail whose evaluator detected PII before the price", () =
 
     const attached = (await keys()).map(({ config }) => JSON.stringify(config).includes(older));
     expect(attached).toEqual([true, true]);
+  });
+
+  /** @scenario "A guardrail whose evaluator is older than the price is attached to a key without a payer" */
+  it("is attached when its evaluator cannot be read", async () => {
+    const { update, unread, pii } = await gatewayUnder(NOT_ACCEPTED);
+
+    await expect(update(unread)).resolves.toBeDefined();
+    await expect(update(unread, pii)).rejects.toMatchObject(ADMIN_ONLY);
   });
 
   /** @scenario "A guardrail whose evaluator is older than the price is attached to a key without a payer" */

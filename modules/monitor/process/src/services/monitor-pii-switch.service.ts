@@ -14,10 +14,13 @@ import type {
   MonitorUpdateInput,
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import { fromDate } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { runsPiiDetection, savesPiiDetectionNext } from "../rules/monitor-pii.rules.ts";
+
+const logger = createLogger("langwatch:monitor:pii-switch");
 
 type Deps = Readonly<{
   repository: Pick<MonitorRepository, "findById">;
@@ -129,7 +132,10 @@ export class MonitorPiiSwitchService {
     );
   }
 
-  /** By its own date; an evaluator it was moved to, or had before the price, tells its own. */
+  /**
+   * By its own date; an evaluator it was moved to, or had before the price, tells its own. One that
+   * cannot be read counts as older, as its run keeps checking then.
+   */
   private async isOlderThanPrice({
     projectId,
     existing: { evaluator, movedTo, ...own },
@@ -151,7 +157,15 @@ export class MonitorPiiSwitchService {
     }
     const evaluatorId = movedTo ?? evaluator?.id;
     if (!evaluatorId) return false;
-    return this.deps.evaluators.detectedPiiBeforePayer({ projectId, evaluatorId });
+    return this.deps.evaluators
+      .detectedPiiBeforePayer({ projectId, evaluatorId })
+      .catch((error: unknown) => {
+        logger.warn(
+          { projectId, evaluatorId, error },
+          "could not read whether PII detection is older than its price",
+        );
+        return true;
+      });
   }
 
   /** By the version its label points at; without a label the evaluator is its latest version. */

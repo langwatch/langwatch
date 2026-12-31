@@ -65,9 +65,9 @@ export function guardrailFailureVerdict({
 }
 
 /**
- * PII detection skips only when it is not paid for or the server has no PII model. That never
- * blocks the traffic, whatever the failure mode, and the answer names the guardrail with why its
- * text was not checked.
+ * PII detection skips at its monthly maximum, and without a payer when it is too new for the free
+ * simple check. That never blocks the traffic, whatever the failure mode, and the answer names the
+ * guardrail with why its text was not checked.
  */
 function piiNotCheckedVerdict({
   guardrail,

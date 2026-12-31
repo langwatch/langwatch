@@ -1080,6 +1080,23 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     });
   });
 
+  describe("given a draft of a saved PII evaluator", () => {
+    /** @scenario "A test or a new score of an older evaluator is answered by the simple check" */
+    it("names the evaluator to each run", async () => {
+      const { service, runs } = harness();
+      const evaluatorType = "presidio/pii_detection";
+      const draft = {
+        evaluatorType,
+        evaluatorId: "evaluator-1",
+        settings: {},
+        engine: { kind: "specialised" as const, evaluatorType },
+      };
+      await service.test({ input: inputOf(draft), by: USER });
+
+      expect(new Set(runs.map((run) => run.evaluatorId))).toEqual(new Set(["evaluator-1"]));
+    });
+  });
+
   describe("given a code evaluator whose code the member changed and did not save", () => {
     /** @scenario "A test reads the edited code on traces too" */
     it("runs the changed code on each trace the query matches", async () => {

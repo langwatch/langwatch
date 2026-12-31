@@ -64,6 +64,7 @@ Feature: PII detection is switched on only with its plan and its price known
     And an organization without the paid plan, or where no admin has accepted the price
     When a member switches it on, saves it on, or publishes it again from its experiment
     Then it is on
+    And so it is when its evaluator's age cannot be read, as its run checks the text then
 
   @unit
   Scenario: PII detection that is newer than its price is not switched on without a payer
@@ -329,6 +330,7 @@ Feature: PII detection is switched on only with its plan and its price known
     Then the dialog offers the free simple check, and beside it the plan page or the price of the PII model
     And it says that the PII model also finds names and places the simple check misses
     And choosing it switches it on without accepting the price
+    And where the terms or the price cannot be read, a button reads them again
     And it is not offered for a newer one, on a self-hosted server without the licence, or where the model would answer
 
   @integration

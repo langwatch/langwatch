@@ -24,6 +24,8 @@ export const store = {
   versions: {} as Record<string, unknown>,
   /** The versions and labels could not be read. */
   isVersionsReadFailed: false,
+  /** Why the PII model cannot run here; undefined where it can. */
+  piiUnavailable: undefined as Record<string, unknown> | undefined,
   /** What the server refuses of a query, by a text the query holds. */
   refusals: {} as Record<string, string>,
   /** Settles before a query Langy sends is read, for a check the test holds back. */
@@ -54,6 +56,7 @@ export function resetStore(): void {
   store.monitors = [];
   store.versions = {};
   store.isVersionsReadFailed = false;
+  store.piiUnavailable = undefined;
   store.refuses = [];
   store.evaluatorRead = Promise.resolve();
   store.refusals = {};
@@ -188,7 +191,10 @@ export function monitorApiModule() {
         ),
         evaluations: createApiFixture(
           {
-            availableEvaluators: { useQuery: () => answered({ "presidio/pii_detection": {} }) },
+            availableEvaluators: {
+              useQuery: () =>
+                answered({ "presidio/pii_detection": { unavailable: store.piiUnavailable } }),
+            },
             listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
             estimateOnlineEvaluationCost: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {

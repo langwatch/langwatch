@@ -42,8 +42,8 @@ describe("Feature: hover popovers list a value in every format", () => {
     const ahead = nowEpochMs() + 30_000;
     renderWithDesignSystem(
       <>
-        <FormattedDate value={ahead} display="relative" past />
-        <FormattedDate value={ahead} display="relative" />
+        <FormattedDate value={ahead} display="relative" locale="en-US" past />
+        <FormattedDate value={ahead} display="relative" locale="en-US" />
       </>,
     );
     const [past, any] = screen.getAllByRole("button");

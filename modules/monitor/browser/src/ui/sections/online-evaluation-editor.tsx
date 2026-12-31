@@ -85,7 +85,6 @@ import {
   type TestEstimate,
   testPlanLineOf,
 } from "../../model/online-evaluation-test-range.ts";
-import { isOlderThanPiiPrice } from "../../model/pii-older-checks.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
@@ -774,7 +773,7 @@ export function OnlineEvaluationEditor({
     piiPrice.ask({
       isPii: asksPrice(form),
       offersOff: true,
-      isOlder: isOlderThanPiiPrice(origin?.monitor),
+      isOlder: form.isOlderThanPiiPrice,
       run: (answer) => {
         form.answerPrice(answer);
         save();

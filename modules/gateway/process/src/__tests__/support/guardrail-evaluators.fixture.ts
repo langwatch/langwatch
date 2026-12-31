@@ -74,7 +74,7 @@ export type SeededEvaluator = {
   fields?: EvaluatorField[];
   isArchived?: boolean;
   /** It detected PII before the price of PII checks. */
-  detectedPiiBeforePayer?: boolean;
+  detectedPiiBeforePayer?: boolean | "unreadable";
   /** Every read of the version a check runs waits for ever. */
   isStuck?: boolean;
   /** Every read of the version a check runs fails, as on a database error. */
@@ -157,8 +157,11 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
     atLabelOrLatest: async ({ evaluator, label }) =>
       at({ id: evaluator.id, version: label ? seeds[evaluator.id]?.labels?.[label] : undefined }) ??
       evaluator,
-    detectedPiiBeforePayer: async ({ evaluatorId }) =>
-      seeds[evaluatorId]?.detectedPiiBeforePayer ?? false,
+    detectedPiiBeforePayer: async ({ evaluatorId }) => {
+      const detected = seeds[evaluatorId]?.detectedPiiBeforePayer ?? false;
+      if (detected === "unreadable") throw new Error("the database is not there");
+      return detected;
+    },
     describeFields: async ({ evaluator }) => {
       if (seeds[evaluator.id]?.isStuck) await new Promise<never>(() => undefined);
       if (seeds[evaluator.id]?.isUnreadable) throw new Error("the database is not there");

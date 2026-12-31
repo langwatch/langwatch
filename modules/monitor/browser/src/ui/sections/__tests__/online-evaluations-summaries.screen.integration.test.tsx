@@ -616,6 +616,19 @@ describe("given the online evaluations editor is on", () => {
         expect(lastRan()).toHaveTextContent("5 minutes ago");
       });
 
+      /** @scenario A stopped evaluation reads as stopped until tomorrow */
+      it("reads as stopped only until its cap ends, without a new read", () => {
+        state.summaries = [summary({ cappedUntil: Date.now() + 2 * 60 * 60 * 1000 })];
+        renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+        expect(within(rowOf("mon_judge")).getByText(/^Stopped until/)).toBeInTheDocument();
+
+        act(() => void vi.advanceTimersByTime(60 * 60 * 1000 + 1));
+        expect(within(rowOf("mon_judge")).getByText(/^Stopped until/)).toBeInTheDocument();
+        act(() => void vi.advanceTimersByTime(60 * 60 * 1000));
+
+        expect(within(rowOf("mon_judge")).queryByText(/^Stopped until/)).toBeNull();
+      });
+
       /** @scenario "When it last ran goes by the clock while the page stays open" */
       it("says since when its traces stopped, once a later read brings no run", () => {
         const held = summary({ lastRunAt: Date.now() - 60_000 });

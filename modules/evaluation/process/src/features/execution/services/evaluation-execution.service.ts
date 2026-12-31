@@ -277,7 +277,10 @@ export class EvaluationExecutionService {
     protections: ReadProtections;
   }): Promise<EvaluationRunOutcome> {
     const { evaluatorId, evaluatorVersion, ...run } = input;
-    const saved = isLlmJudgeEvaluator(run.evaluatorType) ? { evaluatorId, evaluatorVersion } : {};
+    const saved = {
+      ...(runsAsSavedEvaluator(run.evaluatorType) ? { evaluatorId } : {}),
+      ...(isLlmJudgeEvaluator(run.evaluatorType) ? { evaluatorVersion } : {}),
+    };
     const scored = await this.scoreTrace({
       ...run,
       ...saved,

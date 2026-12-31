@@ -414,6 +414,21 @@ describe("Feature: Test an unsaved evaluator on rows", () => {
     expect(unsaved).not.toHaveProperty("evaluatorId");
   });
 
+  /** @scenario "A test or a new score of an older evaluator is answered by the simple check" */
+  it("names the saved PII evaluator it tests, which its age is read by", async () => {
+    const { service, runs } = harness();
+    const evaluatorType = "presidio/pii_detection";
+    const draft = {
+      evaluatorType,
+      evaluatorId: "evaluator-1",
+      settings: {},
+      engine: { kind: "specialised" as const, evaluatorType },
+    };
+    await service.testRows({ input: testOf({ draft }), by: USER });
+
+    expect(runs[0]).toMatchObject({ evaluatorType, evaluatorId: "evaluator-1" });
+  });
+
   /** @scenario "Edited code is tested as edited" */
   it("hands the runner the code as edited", async () => {
     const { service, runs } = harness();

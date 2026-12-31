@@ -32,6 +32,14 @@ const PLAN_REQUIRED = { code: "pii_model_plan_required" };
 
 /** `later` was made once the price began, the others before. */
 class DatedEvaluators extends FakeMonitorEvaluators {
+  /** Set where the age of an evaluator cannot be read. */
+  isAgeUnreadable = false;
+
+  override async detectedPiiBeforePayer(input: { evaluatorId: string }) {
+    if (this.isAgeUnreadable) throw new Error("the store is down");
+    return super.detectedPiiBeforePayer(input);
+  }
+
   override async getById(input: { id: string; projectId: string }) {
     const createdAt = input.id === "later" ? AFTER : BEFORE;
     return { ...(await super.getById(input)), createdAt };
@@ -50,11 +58,13 @@ afterEach(() => {
 async function storedOff({
   row = {},
   detectedPii = true,
+  isAgeUnreadable = false,
   access = NO_PLAN,
   terms = { kind: "charged", by: "checks_price", since: 0 },
 }: {
   row?: Partial<Monitor>;
   detectedPii?: boolean;
+  isAgeUnreadable?: boolean;
   access?: PiiEvaluationAccess;
   terms?: PiiCheckTerms["terms"];
 } = {}) {
@@ -64,6 +74,7 @@ async function storedOff({
     later: { evaluatorType: PII_TYPE, settings: {} },
   });
   if (detectedPii) evaluators.detectedPii.add("pii");
+  evaluators.isAgeUnreadable = isAgeUnreadable;
   const stored = monitorRow({
     ...TARGET,
     checkType: PII_TYPE,
@@ -144,6 +155,15 @@ describe("given PII detection from before its price that is off", () => {
   });
 
   /** @scenario "PII detection older than its price is switched on again without a payer" */
+  it("goes on when its evaluator's age cannot be read", async () => {
+    const { app, isOn } = await storedOff({ detectedPii: false, isAgeUnreadable: true });
+
+    await app.toggle({ ...TARGET, enabled: true });
+
+    expect(await isOn()).toBe(true);
+  });
+
+  /** @scenario "PII detection older than its price is switched on again without a payer" */
   it("goes on when its experiment publishes it again", async () => {
     const row = { evaluatorId: null, experimentId: "experiment-1" };
     const { app, isOn } = await storedOff({ row });
@@ -221,6 +241,11 @@ describe("given a reader who opens the list or a page", () => {
       what: "one without an evaluator that became PII detection later",
       stored: { row: { evaluatorId: null, evaluatorSince: AFTER } },
       older: false,
+    },
+    {
+      what: "one whose evaluator's age cannot be read",
+      stored: { detectedPii: false, isAgeUnreadable: true },
+      older: true,
     },
     {
       what: "an LLM judge",

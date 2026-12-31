@@ -44,6 +44,10 @@ export const PII_NEEDS_MODEL = {
 /** The simple check, offered where an older one is switched on. */
 export const PII_SIMPLE_CHECK_OFFER = `This one can run the free simple check. ${PII_MODEL_FINDS_MORE}`;
 
+/** Where it could not be read whether the simple check is offered. */
+export const PII_SIMPLE_CHECK_UNREAD =
+  "We couldn't check whether this one can run the free simple check instead.";
+
 /** The simple check, offered below the price of the PII model. */
 export const PII_SIMPLE_CHECK_INSTEAD =
   "Or keep the free simple check, without the names and places only the model finds.";
@@ -146,7 +150,8 @@ export function piiChecksNothing({
   access: Readonly<{ unavailable: unknown; needsPayer: boolean }> | undefined;
 }): boolean {
   if (!monitor.enabled || engineBadgeOf(monitor)?.kind !== "pii" || !terms) return false;
-  if (piiStatusOf({ ...monitor, terms }) === "maximum_reached") return true;
+  // Also where no price is accepted, which its status names first.
+  if (terms.pausedUntil !== null) return true;
   if (!access || !(access.unavailable || access.needsPayer)) return false;
   return !(runsOlderPiiChecks(terms) && isOlderThanPiiPrice(monitor));
 }

@@ -6,6 +6,7 @@ import { PII_CHECK_REFUSAL_TEXTS, PII_CHECKS_PAYER_SINCE } from "@langwatch/data
 import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
 import { type EvaluatorApi, piiEntitySwitchesOf } from "@langwatch/evaluator-contract";
 import { Temporal } from "@langwatch/time";
+import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import type { RunEvaluationParams } from "../evaluation-execution.service.ts";
@@ -44,6 +45,12 @@ const only = (...asked: string[]) => ({
   ...Object.fromEntries(Object.keys(piiEntitySwitchesOf(undefined)).map((name) => [name, false])),
   ...Object.fromEntries(asked.map((name) => [name, true])),
 });
+
+const SEES_ALL = {
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+};
 
 type Organization = Parameters<typeof executionOver>[0];
 
@@ -163,6 +170,32 @@ describe.each([
       expect(outcome).not.toMatchObject({ status: "processed" });
       expect(run.modelCalls()).toEqual([]);
     }
+  });
+
+  /** @scenario "A test or a new score of an older evaluator is answered by the simple check" */
+  it("scores a trace again with an evaluator from before the price", async () => {
+    const trace: Trace = {
+      trace_id: "trace-1",
+      project_id: PROJECT_ID,
+      metadata: {},
+      input: { value: DATA.input },
+      output: { value: DATA.output },
+      timestamps: { started_at: 1, inserted_at: 1, updated_at: 1 },
+      spans: [],
+    };
+    const { service } = await executionOver({ detectedPiiBeforePayer, trace, ...organization });
+    const input = {
+      projectId: PROJECT_ID,
+      traceId: "trace-1",
+      evaluatorType: PII,
+      evaluatorId: "evaluator-older",
+      settings: {},
+      mappings: null,
+    };
+
+    const outcome = await service.rescoreTrace({ input, protections: SEES_ALL });
+
+    expect(outcome).toMatchObject({ status: "processed", passed: false });
   });
 
   /** @scenario "A check whose age cannot be read is checked, not let through" */
