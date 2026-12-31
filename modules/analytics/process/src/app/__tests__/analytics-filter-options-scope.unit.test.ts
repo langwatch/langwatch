@@ -60,6 +60,7 @@ async function appOver({
     params: { f0_values: ["otlp2"] },
     hasUnsupportedFilters: false,
   }));
+  const policyReads: string[] = [];
   const statements: { sql: string; params: Record<string, unknown> | undefined }[] = [];
   const clickhouse = createApiFixture<ClickHouseQueryClient>({
     query: async (request) => {
@@ -77,7 +78,8 @@ async function appOver({
         },
       }).authz,
       dataPrivacy: createApiFixture<DataPrivacyApi>({
-        getResolvedForProject: async () => {
+        getResolvedForProject: async ({ projectId }) => {
+          policyReads.push(projectId);
           if (isPolicyUnreadable) throw new Error("the policy store is away");
           return policy;
         },
@@ -117,7 +119,7 @@ async function appOver({
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: analyticsTestSecrets(),
   });
-  return { app, translateLegacyFilters, statements };
+  return { app, translateLegacyFilters, statements, policyReads };
 }
 
 describe("AnalyticsModule.filterOptions", () => {
@@ -286,6 +288,18 @@ describe("AnalyticsModule.getTimeseries", () => {
         app.getTimeseries({ ...count, excludeOrigins: ["langy"] }, { authorization }),
       ).resolves.toBeDefined();
       await expect(app.getTimeseries(count, { authorization })).resolves.toBeDefined();
+    });
+
+    /** @scenario "The privacy rules are read once for a chart, and only when it needs them" */
+    it("reads the rules once, and not for a chart that reads no attribute", async () => {
+      const { app, policyReads } = await appOver({ policy: restricting("acme.*") });
+      const authorization = analyticsProof({ projectId: "project-1", userId: "user-1" });
+
+      await app.getTimeseries(byUser, { authorization });
+      expect(policyReads).toEqual(["project-1"]);
+      const plain = { ...byUser, groupBy: undefined, excludeOrigins: ["langy"] };
+      await app.getTimeseries(plain, { authorization });
+      expect(policyReads).toHaveLength(1);
     });
 
     /** @scenario "A chart read with an API key follows the rule's audience" */

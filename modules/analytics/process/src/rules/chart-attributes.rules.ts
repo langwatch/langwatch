@@ -131,6 +131,19 @@ export function refuseRestrictedFields({
   throw new AnalyticsRestrictedAttributeError({ fields: [...fields] });
 }
 
+/** Refuses a chart whose reads need an attribute restricted from the reader. */
+export function refuseRestrictedReads({
+  reads,
+  protections,
+}: {
+  reads: readonly FilterAttributeRead[];
+  protections: Pick<LangWatchQLProtections, "hiddenAttributes" | "isContentPolicyUnreadable">;
+}): void {
+  const { hiddenAttributes = [] } = protections;
+  const fields = findRestrictedFields({ reads, hiddenAttributes });
+  if (fields.length > 0) refuseRestrictedFields({ fields, protections });
+}
+
 /**
  * Whether the reader may see the documents traces retrieved: they are the text of a tool's answer
  * and a part of the prompt, so the rules on captured input, output and tools hide them too.

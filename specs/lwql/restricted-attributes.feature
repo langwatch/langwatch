@@ -173,6 +173,12 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       Then both leave them out, so the two counts cannot be compared
 
     @unit
+    Scenario: The privacy rules are read once for a chart, and only when it needs them
+      When a member opens a chart grouped by an attribute
+      Then the project's rules are read once
+      And they are not read for a chart that reads no attribute and leaves out Langy's own traces
+
+    @unit
     Scenario: A chart measured by a restricted attribute is refused
       When a member outside the rule's audience opens a chart measured by a value taken from the attribute, or counted for one type of event under a rule on the event type
       Then the chart is refused, saying it uses a restricted attribute

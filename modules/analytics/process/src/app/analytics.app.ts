@@ -93,7 +93,6 @@ import {
   TraceApi,
   type ThreadTraceIds,
   type Trace,
-  type FilterAttributeRead,
   TRACE_FILTER_EXAMPLES,
 } from "@langwatch/trace-contract";
 
@@ -148,8 +147,8 @@ import { savedWorkbenchChartPlatformUrl as savedWorkbenchChartPlatformUrl_ } fro
 import {
   canReadDocuments,
   chartAttributeReads,
-  findRestrictedFields,
   refuseRestrictedFields,
+  refuseRestrictedReads,
   visibleFeedbackEvent,
   withFixedOrigins,
 } from "../rules/chart-attributes.rules.ts";
@@ -1084,27 +1083,24 @@ export class AnalyticsModule
     input: AnalyticsTimeseriesInput,
     options?: AnalyticsTimeseriesReadOptions,
   ): Promise<AnalyticsTimeseriesResult> {
-    if (!options?.authorization) {
-      const project = await this.#dependencies.projects.findById(input.projectId);
+    const { projectId } = input;
+    const { authorization, isShownToPeople } = options ?? {};
+    if (!authorization) {
+      const project = await this.#dependencies.projects.findById(projectId);
       if (project && isAggregateProjectKind(project.kind)) {
         throw new AggregateUnattendedReadError();
       }
     }
     // A report or an alert reads for no one, and hides restricted values where it sends them.
-    if (options?.authorization || options?.isShownToPeople) {
-      await this.#refuseRestricted({
-        projectId: input.projectId,
-        reads: chartAttributeReads(input),
-        authorization: options.authorization,
-      });
-    }
-    const { authorization } = options ?? {};
-    if (!authorization || input.excludeOrigins?.length) {
+    const reads = authorization || isShownToPeople ? chartAttributeReads(input) : [];
+    const countsEveryOrigin = authorization !== undefined && !input.excludeOrigins?.length;
+    if (reads.length === 0 && !countsEveryOrigin) {
       return this.#dependencies.analytics.getTimeseries(input, options);
     }
-    const { projectId } = input;
-    const hiddenAttributes = await this.#hiddenAttributesFor({ projectId, authorization });
-    const shown = withFixedOrigins({ input, hiddenAttributes });
+    const protections = await this.#protectionsFor({ projectId, authorization });
+    refuseRestrictedReads({ reads, protections });
+    const { hiddenAttributes = [] } = protections;
+    const shown = countsEveryOrigin ? withFixedOrigins({ input, hiddenAttributes }) : input;
     return this.#dependencies.analytics.getTimeseries(shown, options);
   }
 
@@ -1232,24 +1228,8 @@ export class AnalyticsModule
     return hiddenAttributes;
   }
 
-  /** Refuses a read by an attribute restricted from its reader, whose rules are read only then. */
-  async #refuseRestricted({
-    projectId,
-    reads,
-    authorization,
-  }: {
-    projectId: string;
-    reads: readonly FilterAttributeRead[];
-    authorization: Authorization | undefined;
-  }): Promise<void> {
-    if (reads.length === 0) return;
-    const protections = await this.#protectionsFor({ projectId, authorization });
-    const { hiddenAttributes = [] } = protections;
-    const fields = findRestrictedFields({ reads, hiddenAttributes });
-    if (fields.length > 0) refuseRestrictedFields({ fields, protections });
-  }
-
-  #refuseRestrictedFilters({
+  /** Refuses a filter on an attribute restricted from its reader, whose rules are read only then. */
+  async #refuseRestrictedFilters({
     projectId,
     filters,
     authorization,
@@ -1259,7 +1239,9 @@ export class AnalyticsModule
     authorization: Authorization;
   }): Promise<void> {
     const reads = chartAttributeReads({ filters });
-    return this.#refuseRestricted({ projectId, reads, authorization });
+    if (reads.length === 0) return;
+    const protections = await this.#protectionsFor({ projectId, authorization });
+    refuseRestrictedReads({ reads, protections });
   }
 
   /**
