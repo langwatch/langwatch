@@ -2,6 +2,7 @@ package docsscan
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,11 +15,12 @@ const (
 	StaleAPIPathException Kind = "stale-api-path-exception"
 )
 
-// APIPathRef is a path written on a hand-written API reference page.
+// APIPathRef is a path written on a hand-written docs page.
 type APIPathRef struct {
 	File string
 	Line int
 	Path string
+	Host string
 }
 
 // APIPaths holds the documented paths and the OpenAPI paths they reference.
@@ -28,11 +30,16 @@ type APIPaths struct {
 	Refs     []APIPathRef
 }
 
-// apiPathMention captures the path after an optional HTTP origin or shell
-// variable. Bracketed placeholders are consumed as a unit.
+const anglePlaceholder = `<[\w-]+(?:[ \t]+[\w-]+)*>`
+const templatePlaceholder = `\$\{[\w.-]+\}`
+
+// apiPathMention captures the authority, when present, and the path. Bracketed
+// placeholders are consumed as a unit.
 var apiPathMention = regexp.MustCompile(
-	"(?:__)?(?:(?i:https?)://[^/?#\\s\"'<>\x60]+|\\$[A-Za-z_]\\w*)?" +
-		`(/api/(?:[\w./~%:$*-]|\{[\w-]+\}|\[[\w-]+\]|<[\w-]+>)+)(?:[?#][^\s"'\x60)|\]]*)?`,
+	"(?:__)?(?:(?:(?i:https?|wss?):)?//(" + anglePlaceholder + "|[^/?#\\s\"'<>\x60]+)|" +
+		`\$[A-Za-z_]\w*|` + templatePlaceholder + `)?` +
+		`(/api/(?:` + templatePlaceholder + "|" + anglePlaceholder + `|\{[\w-]+\}|\[[\w-]+\]|[\w./~%:$*-]` +
+		`)+)(?:[?#][^\s"'\x60)|\]]*)?`,
 )
 
 var apiPathContinuation = regexp.MustCompile(`[\w./%-]$`)
@@ -50,7 +57,11 @@ func FindAPIPaths(file, page string) []APIPathRef {
 		for _, match := range apiPathMention.FindAllStringSubmatchIndex(text, -1) {
 			path := extractAPIPath(text, match)
 			if path != "" {
-				refs = append(refs, APIPathRef{File: file, Line: line + 1, Path: path})
+				ref := APIPathRef{File: file, Line: line + 1, Path: path}
+				if match[2] >= 0 {
+					ref.Host = apiPathHost(text[match[2]:match[3]])
+				}
+				refs = append(refs, ref)
 			}
 		}
 	}
@@ -61,8 +72,10 @@ func extractAPIPath(line string, match []int) string {
 	if apiPathContinuation.MatchString(line[:match[0]]) {
 		return ""
 	}
-
-	path := strings.TrimRight(line[match[2]:match[3]], ".:")
+	path := line[match[4]:match[5]]
+	if !strings.HasSuffix(path, "/...") {
+		path = strings.TrimRight(path, ".:")
+	}
 	path = strings.TrimSuffix(path, "**")
 	if strings.HasPrefix(line[match[0]:], "__") {
 		path = strings.TrimSuffix(path, "__")
@@ -74,7 +87,15 @@ func extractAPIPath(line string, match []int) string {
 	return path
 }
 
-var pathParameter = regexp.MustCompile(`^(?:\$?\{[\w-]+\}|[:$][\w-]+|<[\w-]+>|\[[\w-]+\])$`)
+func apiPathHost(authority string) string {
+	origin, err := url.Parse("http://" + authority)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(origin.Hostname()), ".")
+}
+
+var pathParameter = regexp.MustCompile(`^(?:\{[\w-]+\}|[:$][\w-]+|\[[\w-]+\]|` + anglePlaceholder + "|" + templatePlaceholder + `)$`)
 var openAPIParameter = regexp.MustCompile(`^\{[\w-]+\}$`)
 var versionNamespace = regexp.MustCompile(`^/api/(?:v[0-9]*/?)?$`)
 
@@ -100,36 +121,10 @@ func matchesAPIPath(documented, published []string) bool {
 	return true
 }
 
-type apiPathException struct {
-	path      string
-	canonical string
-}
-
-func apiPathExceptions() []apiPathException {
-	exceptions := []apiPathException{
-		{path: "/api/thread/{id}"},             // Deprecated thread read, hidden by the route's OpenAPI metadata.
-		{path: "/api/scim/v2"},                 // Identity providers use this base URL. OpenAPI lists its children.
-		{path: "/api/gateway/v1/openapi.json"}, // Serves the OpenAPI document itself.
-	}
-
-	// These unversioned aliases share their published versioned endpoint.
-	for _, path := range []string{
-		"/api/api-keys", "/api/api-keys/{id}", "/api/graphs", "/api/grants", "/api/monitors",
-		"/api/slack-connections", "/api/trigger/slack", "/api/triggers", "/api/triggers/{id}",
-		"/api/triggers/{id}/disable", "/api/triggers/{id}/enable", "/api/triggers/{id}/fires",
-		"/api/triggers/{id}/test-fire",
-	} {
-		exceptions = append(exceptions, apiPathException{
-			path: path, canonical: "/api/v1" + strings.TrimPrefix(path, "/api"),
-		})
-	}
-	return exceptions
-}
-
 type publishedAPIPaths map[string][]string
 
 func (paths publishedAPIPaths) matches(path string, shape []string) bool {
-	if prefix, family := strings.CutSuffix(path, "*"); family {
+	if prefix, family := apiPathFamily(path); family {
 		return paths.hasFamily(prefix)
 	}
 	for _, candidate := range paths {
@@ -138,6 +133,13 @@ func (paths publishedAPIPaths) matches(path string, shape []string) bool {
 		}
 	}
 	return false
+}
+
+func apiPathFamily(path string) (string, bool) {
+	if strings.HasSuffix(path, "/...") {
+		return strings.TrimSuffix(path, "..."), true
+	}
+	return strings.CutSuffix(path, "*")
 }
 
 func (paths publishedAPIPaths) hasFamily(prefix string) bool {
@@ -162,11 +164,19 @@ func (paths publishedAPIPaths) hasShape(path string) bool {
 	return false
 }
 
+func (paths publishedAPIPaths) hasCanonical(path string) bool {
+	if prefix, family := apiPathFamily(path); family {
+		return paths.hasFamily(prefix)
+	}
+	return paths.hasShape(path)
+}
+
 type apiPathCheck struct {
-	document   string
-	paths      publishedAPIPaths
-	exceptions []apiPathException
-	used       map[string]bool
+	document    string
+	paths       publishedAPIPaths
+	exceptions  []apiPathException
+	used        map[apiPathException]bool
+	vendorHosts map[string]bool
 }
 
 func checkAPIPaths(input APIPaths) []Finding {
@@ -174,7 +184,12 @@ func checkAPIPaths(input APIPaths) []Finding {
 		document:   input.Document,
 		paths:      make(publishedAPIPaths, len(input.Paths)),
 		exceptions: apiPathExceptions(),
-		used:       make(map[string]bool),
+		used:       make(map[apiPathException]bool),
+		// Only known vendor origins qualify. Self-hosted installs can use any domain.
+		vendorHosts: map[string]bool{
+			"developers.openai.com": false, // Vendor documentation URLs.
+			"openrouter.ai":         false, // Vendor inference URLs.
+		},
 	}
 	for _, path := range input.Paths {
 		path = strings.TrimSuffix(path, "/")
@@ -182,7 +197,11 @@ func checkAPIPaths(input APIPaths) []Finding {
 	}
 	var findings []Finding
 	for _, ref := range input.Refs {
-		if fix := check.missingPathFix(ref.Path); fix != "" {
+		if _, vendor := check.vendorHosts[ref.Host]; vendor {
+			check.vendorHosts[ref.Host] = true
+			continue
+		}
+		if fix := check.missingPathFix(ref); fix != "" {
 			findings = append(findings, Finding{
 				Kind:    UnknownAPIPath,
 				Where:   fmt.Sprintf("%s:%d", ref.File, ref.Line),
@@ -194,46 +213,77 @@ func checkAPIPaths(input APIPaths) []Finding {
 	return append(findings, check.staleExceptions()...)
 }
 
-func (check apiPathCheck) missingPathFix(path string) string {
-	shape := apiPathShape(path, pathParameter)
-	if exception, ok := check.useException(path, shape); ok {
-		if exception.canonical == "" || check.paths.hasShape(exception.canonical) {
+func (check apiPathCheck) missingPathFix(ref APIPathRef) string {
+	shape := apiPathShape(ref.Path, pathParameter)
+	if exception, ok := check.useException(ref, shape); ok {
+		if exception.canonical == "" || check.paths.hasCanonical(exception.canonical) {
 			return ""
 		}
 		return fmt.Sprintf("Publish the canonical endpoint %s or update the docs.", exception.canonical)
 	}
-	if check.paths.matches(path, shape) {
+	if check.paths.matches(ref.Path, shape) {
 		return ""
 	}
 	return "Use a path published in OpenAPI."
 }
 
-func (check apiPathCheck) useException(path string, shape []string) (apiPathException, bool) {
-	if !strings.Contains(path, "*") {
-		for _, exception := range check.exceptions {
-			if matchesAPIPath(shape, apiPathShape(exception.path, openAPIParameter)) {
-				check.used[exception.path] = true
-				return exception, true
-			}
+func (check apiPathCheck) useException(ref APIPathRef, shape []string) (apiPathException, bool) {
+	_, family := apiPathFamily(ref.Path)
+	hasPattern := family || strings.Contains(ref.Path, "*")
+	var matched apiPathException
+	for _, exception := range check.exceptions {
+		if exception.file != "" && exception.file != ref.File {
+			continue
+		}
+		if ref.Path == exception.path {
+			matched = exception
+			break
+		}
+		if matched.path == "" && exception.file == "" && !hasPattern &&
+			strings.Contains(exception.path, "{") &&
+			matchesAPIPath(shape, apiPathShape(exception.path, openAPIParameter)) {
+			matched = exception
 		}
 	}
-	return apiPathException{}, false
+	if matched.path == "" {
+		return apiPathException{}, false
+	}
+	check.used[matched] = true
+	return matched, true
 }
 
 func (check apiPathCheck) staleExceptions() []Finding {
 	var findings []Finding
+	for host, used := range check.vendorHosts {
+		if !used {
+			findings = append(findings, Finding{
+				Kind:    StaleAPIPathException,
+				Where:   check.document,
+				Problem: fmt.Sprintf("The exception for host %s is no longer referenced by the docs.", host),
+				Fix:     "Remove the host from pkg/docsscan/api-paths.go.",
+			})
+		}
+	}
 	for _, exception := range check.exceptions {
-		reason := "is no longer referenced by the API docs"
-		if check.paths.hasShape(exception.path) {
+		reason := "is no longer referenced by the docs"
+		published := check.paths.hasCanonical(exception.path)
+		if exception.file != "" {
+			published = check.paths.matches(exception.path, apiPathShape(exception.path, pathParameter))
+		}
+		if published {
 			reason = "is now published"
-		} else if check.used[exception.path] {
+		} else if check.used[exception] {
 			continue
+		}
+		where := check.document
+		if exception.file != "" {
+			where = exception.file
 		}
 		findings = append(findings, Finding{
 			Kind:    StaleAPIPathException,
-			Where:   check.document,
+			Where:   where,
 			Problem: fmt.Sprintf("The exception for %s %s.", exception.path, reason),
-			Fix:     "Remove the exception from pkg/docsscan/api-paths.go.",
+			Fix:     "Remove the exception from pkg/docsscan/api-path-exceptions.go.",
 		})
 	}
 	return findings

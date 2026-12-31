@@ -161,3 +161,99 @@ func assertStaleException(t *testing.T, findings []docsscan.Finding, reason stri
 		t.Errorf("findings = %+v, want stale exception for %s", findings, reason)
 	}
 }
+
+// @scenario "Multiword placeholders and interpolated segments preserve the full path"
+func TestAPIPathsPlaceholderSegments(t *testing.T) {
+	page := "https://<your LangWatch host>/api/auth/sso/callback/<connection id>\n" +
+		"/api/auth/sso/callback/<connection id>/extra\n" +
+		"${BASE}/api/v1/traces/${process.env.TRACE_ID}/metadata\n" +
+		"/api/v1/traces/${ID}/removed\n" +
+		"/api/v1/traces/${ID}/${FIELD}\n"
+	findings := unknownAPIPaths(page, "/api/v1/traces/{id}/metadata")
+	want := []string{
+		"/api/auth/sso/callback/<connection id>/extra",
+		"/api/v1/traces/${ID}/removed",
+		"/api/v1/traces/${ID}/${FIELD}",
+	}
+	assertUnknownPaths(t, findings, want)
+}
+
+// @scenario "Only known third-party URL hosts are skipped"
+func TestAPIPathsThirdPartyHosts(t *testing.T) {
+	page := "https://developers.openai.com/api/reference/resource\n" +
+		"//OpenRouter.ai.:443/api/v1/chat/completions\n" +
+		"https://gateway.langwatch.ai/api/missing-gateway\n" +
+		"https://openrouter.ai@app.langwatch.ai/api/missing-app\n" +
+		"https://openrouter.ai.example.org/api/missing-self-hosted\n" +
+		"http://localhost:5560/api/missing-localhost\n" +
+		"${LANGWATCH_URL}/api/missing-variable\n" +
+		"/api/missing-relative\n"
+	assertUnknownPaths(t, unknownAPIPaths(page), []string{
+		"/api/missing-gateway", "/api/missing-app", "/api/missing-self-hosted",
+		"/api/missing-localhost", "/api/missing-variable", "/api/missing-relative",
+	})
+
+	findings := docsscan.CheckAPIPaths(docsscan.APIPaths{Document: apiDocument})
+	assertStaleException(t, findings, "host openrouter.ai is no longer referenced")
+}
+
+// @scenario "Explicit exceptions keep unknown siblings and aliases visible"
+func TestAPIPathsVerifiedExceptions(t *testing.T) {
+	page := "/api/model-providers/organization\n" +
+		"/api/governance/registry/agents\n" +
+		"/api/governance/registry/unknown\n" +
+		"/api/internal/gateway/*\n" +
+		"/api/internal/gateway/unknown\n" +
+		"/api/v1/governance/registry/...\n" +
+		"/api/v1/governance/missing/...\n" +
+		"/api/v1/...\n"
+	findings := unknownAPIPaths(page, "/api/v1/model-providers/organization", "/api/v1/governance/registry/agents")
+	assertUnknownPaths(t, findings, []string{
+		"/api/governance/registry/unknown", "/api/internal/gateway/unknown",
+		"/api/v1/governance/missing/...", "/api/v1/...",
+	})
+}
+
+// @scenario "A file-scoped exception applies only to its exact mention"
+func TestAPIPathsFileScopedException(t *testing.T) {
+	const securityPage = "docs/self-hosting/security.mdx"
+	const blockedPrefix = "/api/cron"
+	input := docsscan.APIPaths{
+		Document: apiDocument,
+		Refs: append(
+			docsscan.FindAPIPaths(securityPage, blockedPrefix+"\n/api/cron/missing"),
+			docsscan.FindAPIPaths(apiOverview, blockedPrefix)...,
+		),
+	}
+
+	var locations []string
+	for _, finding := range docsscan.CheckAPIPaths(input) {
+		if finding.Kind == docsscan.UnknownAPIPath {
+			locations = append(locations, finding.Where)
+		}
+		if finding.Kind == docsscan.StaleAPIPathException && strings.Contains(finding.Problem, blockedPrefix) {
+			t.Errorf("referenced exception reported as stale: %+v", finding)
+		}
+	}
+	if want := []string{apiOverview + ":1", securityPage + ":2"}; !slices.Equal(locations, want) {
+		t.Errorf("unknown paths reported at %q, want %q", locations, want)
+	}
+
+	input.Refs = docsscan.FindAPIPaths(apiOverview, blockedPrefix)
+	assertStaleException(t, docsscan.CheckAPIPaths(input), blockedPrefix+" is no longer referenced")
+	input.Refs = docsscan.FindAPIPaths(securityPage, blockedPrefix)
+	input.Paths = []string{blockedPrefix}
+	assertStaleException(t, docsscan.CheckAPIPaths(input), blockedPrefix+" is now published")
+}
+
+func assertUnknownPaths(t *testing.T, findings []docsscan.Finding, want []string) {
+	t.Helper()
+	if len(findings) != len(want) {
+		t.Fatalf("findings = %+v, want unknown paths %q", findings, want)
+	}
+	for i, finding := range findings {
+		if !strings.HasPrefix(finding.Problem, want[i]+" is missing") {
+			t.Errorf("finding = %+v, want unknown path %q", finding, want[i])
+		}
+	}
+}

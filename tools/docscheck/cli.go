@@ -36,7 +36,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&site.surfaces.MCPPublished, "mcp-published", "mcp/typescript/tools.published.json",
 		"the tools of the MCP server on npm, relative to root")
 	flags.StringVar(&site.skills, "skills", "skills", "skills sources, relative to root")
-	apiOnly := flags.Bool("api-paths", false, "only check API paths in the API reference")
+	apiOnly := flags.Bool("api-paths", false, "only check API paths in hand-written docs")
 	asJSON := flags.Bool("json", false, "write findings as JSON and exit 0 when inputs are valid")
 	npm := flags.Bool("npm", false, "only compare the published lists' versions with npm (online)")
 	if err := flags.Parse(args); err != nil {

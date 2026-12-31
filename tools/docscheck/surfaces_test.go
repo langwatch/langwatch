@@ -2,6 +2,7 @@ package docscheck
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -12,10 +13,14 @@ func repoWithSurfaces(t *testing.T, page string) string {
 	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, root, productRoots())
-	writeAPIReferenceFixture(t, root)
+	pages := append(writeAPIReferenceFixture(t, root), "a")
+	navigation, err := json.Marshal(map[string]map[string][]string{"navigation": {"pages": pages}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	writeFixture(t, root, map[string]string{
 		"charts/langwatch/Chart.yaml":                 "name: langwatch\nversion: 1.0.0\nappVersion: 3.12.0\n",
-		"docs/docs.json":                              `{"navigation":{"groups":[{"group":"G","pages":["a","api-reference/overview"]}]}}`,
+		"docs/docs.json":                              string(navigation),
 		"docs/a.mdx":                                  page,
 		"skills/tracing/SKILL.mdx":                    "# Tracing\n\nRun `langwatch trace search --since 1d`.\n",
 		"skills/_compiled/cli/tracing/SKILL.md":       "Run `langwatch made-up`.\n",

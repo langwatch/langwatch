@@ -23,22 +23,22 @@ func loadAPIPaths(root, docsDir string) (docsscan.APIPaths, error) {
 	}
 	defer func() { _ = repo.Close() }()
 
-	dir, err := repo.OpenRoot(reference)
+	dir, err := repo.OpenRoot(docsDir)
 	if err != nil {
-		return input, fmt.Errorf("open %s: %w", reference, err)
+		return input, fmt.Errorf("open %s: %w", docsDir, err)
 	}
 	defer func() { _ = dir.Close() }()
 
-	input.Paths, err = readOpenAPIPaths(dir, input.Document)
+	input.Paths, err = readOpenAPIPaths(dir, filepath.Join("api-reference", openAPIFile), input.Document)
 	if err != nil {
 		return input, err
 	}
-	pages, err := listAPIReferencePages(dir.FS())
+	pages, err := listAPIPathPages(dir.FS())
 	if err != nil {
-		return input, fmt.Errorf("walk %s: %w", reference, err)
+		return input, fmt.Errorf("walk %s: %w", docsDir, err)
 	}
 	for _, page := range pages {
-		file := filepath.ToSlash(filepath.Join(reference, page))
+		file := filepath.ToSlash(filepath.Join(docsDir, page))
 		raw, err := dir.ReadFile(page)
 		if err != nil {
 			return input, fmt.Errorf("read %s: %w", file, err)
@@ -48,8 +48,8 @@ func loadAPIPaths(root, docsDir string) (docsscan.APIPaths, error) {
 	return input, nil
 }
 
-func readOpenAPIPaths(dir *os.Root, name string) ([]string, error) {
-	raw, err := dir.ReadFile(openAPIFile)
+func readOpenAPIPaths(dir *os.Root, path, name string) ([]string, error) {
+	raw, err := dir.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", name, err)
 	}
@@ -75,7 +75,7 @@ func readOpenAPIPaths(dir *os.Root, name string) ([]string, error) {
 	return paths, nil
 }
 
-func listAPIReferencePages(dir fs.FS) ([]string, error) {
+func listAPIPathPages(dir fs.FS) ([]string, error) {
 	var pages []string
 	err := fs.WalkDir(dir, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

@@ -3,6 +3,7 @@ package docscheck
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,26 +14,38 @@ import (
 const apiReferenceDir = "docs/api-reference/"
 const apiSpecFile = apiReferenceDir + openAPIFile
 
-func writeAPIReferenceFixture(t *testing.T, root string) {
+// Seed the fixture with path mentions and their OpenAPI targets from the site.
+// Keep file-scoped mentions on their original pages and omit the surrounding prose.
+func writeAPIReferenceFixture(t *testing.T, root string) []string {
 	t.Helper()
-	aliases := []string{
-		"/api/api-keys", "/api/api-keys/{id}", "/api/graphs", "/api/grants", "/api/monitors",
-		"/api/slack-connections", "/api/trigger/slack", "/api/triggers", "/api/triggers/{id}",
-		"/api/triggers/{id}/disable", "/api/triggers/{id}/enable", "/api/triggers/{id}/fires",
-		"/api/triggers/{id}/test-fire",
-	}
-	paths := map[string]json.RawMessage{"/api/trace/{id}/share": json.RawMessage(`{}`)}
-	for _, alias := range aliases {
-		paths["/api/v1"+strings.TrimPrefix(alias, "/api")] = json.RawMessage(`{}`)
-	}
-	data, err := json.Marshal(map[string]any{"paths": paths})
+	site, err := loadAPIPaths("../..", "docs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFixture(t, root, map[string]string{
-		apiSpecFile:                      string(data),
-		apiReferenceDir + "overview.mdx": "/api/thread/{id}\n/api/scim/v2\n/api/gateway/v1/openapi.json\n" + strings.Join(aliases, "\n"),
-	})
+	paths := make(map[string]json.RawMessage, len(site.Paths))
+	for _, path := range site.Paths {
+		paths[path] = json.RawMessage(`{}`)
+	}
+	data, err := json.Marshal(map[string]map[string]json.RawMessage{"paths": paths})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files := map[string]string{apiSpecFile: string(data)}
+	var slugs []string
+	for _, ref := range site.Refs {
+		if _, exists := files[ref.File]; !exists {
+			slug := strings.TrimPrefix(ref.File, "docs/")
+			slugs = append(slugs, strings.TrimSuffix(slug, filepath.Ext(slug)))
+		}
+		mention := ref.Path
+		if ref.Host != "" {
+			mention = "https://" + ref.Host + mention
+		}
+		files[ref.File] += "`" + mention + "`\n"
+	}
+	writeFixture(t, root, files)
+	return slugs
 }
 
 // @scenario "The default check reports handwritten API path drift in text and JSON"
@@ -45,14 +58,7 @@ func TestAPIPathsDefaultCLI(t *testing.T) {
 		t.Fatalf("Run() = %d, %q; want exit 1 with the path finding", code, out)
 	}
 
-	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"-root", root, "-json"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("Run(-json) = %d, %q; want exit 0", code, stderr.String())
-	}
-	var findings []docsscan.Finding
-	if err := json.Unmarshal(stdout.Bytes(), &findings); err != nil {
-		t.Fatalf("parse JSON findings: %v", err)
-	}
+	findings := docscheckJSON(t, root)
 	if !slices.ContainsFunc(findings, func(finding docsscan.Finding) bool {
 		return finding.Kind == docsscan.UnknownAPIPath && finding.Where == page+":3" &&
 			strings.Contains(finding.Problem, "/api/v1/trace/{id}/share")
@@ -70,9 +76,54 @@ func TestAPIPathsFocusedCLI(t *testing.T) {
 		apiReferenceDir + "nested/generated.mdx": "---\nopenapi: 'GET /api/unknown'\n---\nSee /api/also-unknown.",
 	})
 	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"-root", root, "-api-paths", "-json"}, &stdout, &stderr); code != 0 || stdout.String() != "[]\n" {
-		t.Fatalf("Run(-api-paths -json) = %d, stdout %q, stderr %q; want no findings", code, stdout.String(), stderr.String())
+	if code := Run([]string{"-root", root, "-api-paths"}, &stdout, &stderr); code != 0 ||
+		stderr.Len() != 0 || !strings.Contains(stdout.String(), "API path references checked") {
+		t.Fatalf("Run(-api-paths) = %d, stdout %q, stderr %q; want a clean check", code, stdout.String(), stderr.String())
 	}
+	if findings := docscheckJSON(t, root, "-api-paths"); len(findings) != 0 {
+		t.Errorf("Run(-api-paths -json) reported findings: %+v", findings)
+	}
+}
+
+// @scenario "The focused check reports an unknown path outside the API reference"
+func TestAPIPathsOutsideReferenceCLI(t *testing.T) {
+	root := t.TempDir()
+	const page = "docs/ai-governance/api.mdx"
+	writeFixture(t, root, map[string]string{
+		apiSpecFile:                       `{"paths":{"/api/v1/traces/search":{}}}`,
+		page:                              "# Governance\n\nAuth is the same as `/api/v1/trace/*`.\n",
+		"docs/ai-governance/generated.md": "---\nopenapi: 'GET /api/unknown'\n---\nSee /api/also-unknown.\n",
+	})
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"-root", root, "-api-paths"}, &stdout, &stderr); code != 1 ||
+		!strings.Contains(stderr.String(), "unknown-api-path: "+page+":3") ||
+		!strings.Contains(stderr.String(), "/api/v1/trace/* is missing from "+apiSpecFile) {
+		t.Fatalf("Run(-api-paths) = %d, stdout %q, stderr %q; want exit 1 with the unknown path at %s:3", code, stdout.String(), stderr.String(), page)
+	}
+
+	var locations []string
+	for _, finding := range docscheckJSON(t, root, "-api-paths") {
+		if finding.Kind == docsscan.UnknownAPIPath {
+			locations = append(locations, finding.Where)
+		}
+	}
+	if !slices.Equal(locations, []string{page + ":3"}) {
+		t.Errorf("unknown paths reported at %q, want only %s:3", locations, page)
+	}
+}
+
+func docscheckJSON(t *testing.T, root string, flags ...string) []docsscan.Finding {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	args := append([]string{"-root", root, "-json"}, flags...)
+	if code := Run(args, &stdout, &stderr); code != 0 {
+		t.Fatalf("Run(%v) = %d, stderr %q; want exit 0", flags, code, stderr.String())
+	}
+	var findings []docsscan.Finding
+	if err := json.Unmarshal(stdout.Bytes(), &findings); err != nil {
+		t.Fatalf("parse JSON findings: %v", err)
+	}
+	return findings
 }
 
 // @scenario "An unreadable directory or unusable OpenAPI document fails the check"
@@ -82,7 +133,7 @@ func TestAPIPathsInvalidInputs(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		{"missing directory", nil, "open docs/api-reference"},
+		{"missing directory", nil, "open docs:"},
 		{"missing OpenAPI", map[string]string{apiReferenceDir + "overview.mdx": "Examples"}, "read " + apiSpecFile},
 		{"invalid JSON", map[string]string{apiSpecFile: "{"}, "parse " + apiSpecFile},
 		{"invalid paths", map[string]string{apiSpecFile: `{"paths":[]}`}, "parse " + apiSpecFile},

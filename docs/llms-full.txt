@@ -8090,7 +8090,7 @@ Soft archive: preserves ledger history, stops enforcement on new requests. Retur
 
 ## Provider bindings
 
-Provider credentials, rate limits, and fallback priority live on the platform-wide ModelProvider: use `/api/gateway-platform/v1/model-providers` or the Advanced (Gateway) section in the dashboard. Budgets reference providers by ModelProvider id in `provider_key`. The `/providers` routes on this API answer `410`.
+Provider credentials, rate limits, and fallback priority live on the platform-wide ModelProvider: use `/api/v1/model-providers` or the Advanced (Gateway) section in the dashboard. Budgets reference providers by ModelProvider id in `provider_key`. The `/providers` routes on this API answer `410`.
 
 ## Cache rules
 
@@ -18649,30 +18649,30 @@ Both paths call into the same service-layer functions, there is no business-logi
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Mount point | `/api/v1/governance/<resource>`                                                                                                                                                                                                                                                       |
 | Spec        | Emitted into the canonical `openapiLangWatch.json` on the next spec regeneration, every governance route registers via the same `describeRoute` + `hono-openapi` pipeline as the rest of the public REST API                                                                       |
-| Auth        | Project API key, `Authorization: Bearer <projectApiKey>` or `X-Auth-Token`, same as `/api/v1/dataset/*` and `/api/v1/trace/*`. The org for the call derives from the project's team                                                                                                      |
+| Auth        | Project API key, `Authorization: Bearer <projectApiKey>` or `X-Auth-Token`, same as `/api/v1/dataset/*` and `/api/v1/traces/*`. The org for the call derives from the project's team                                                                                                      |
 | RBAC        | Per-route ceiling permission for PAT-authed callers (`aiTools:view` on reads, `aiTools:manage` on writes for ingestion-templates; analogous `<resource>:view`, `<resource>:manage` on other resources). Legacy project tokens bypass the ceiling, same model as `gateway-platform` |
 | Tenancy     | `organizationId` is derived from `project → team → organization`. Cross-org probes collapse to 404 at the service layer (no enumeration vector)                                                                                                                                    |
 | Wire shape  | Paths kebab-case, JSON fields snake_case (e.g. `ottl_rules`, `source_type`, `display_name`) per public-REST convention                                                                                                                                                             |
 
 ## Resource × verb matrix
 
-Governance resources expose the full CRUD set, `list`, `get`, `create`, `update`, `delete`, over Hono, the CLI, and the MCP server, except where the table below names a narrower verb set (`audit-log` is read-only, ingestion keys mint through their own route). The umbrella spec lists the resource set; each resource gets its own OpenAPI path group.
+Governance resources expose operations such as `list`, `get`, `create`, `update`, and `delete`. The umbrella spec lists coverage across REST, the CLI, and the MCP server. The audit log is read-only, and ingestion keys mint through a dedicated route.
 
 Anomaly rules are not in the table: they have no REST surface and no authoring page, see [Anomaly rules](/ai-governance/anomaly-rules).
 
-| Resource | OpenAPI path group | Detail page |
+| Resource | API surface | Detail page |
 |---|---|---|
-| Audit log (read-only) | `/api/governance/audit-log` | [Audit log](/platform/audit-log) |
-| Gateway budgets | `/api/governance/gateway-budgets` | [Control plane](/ai-governance/control-plane) |
-| Ingestion sources | `/api/governance/ingestion-sources` | [Ingestion sources](/ai-governance/ingestion-sources) |
+| Audit log (read-only) | tRPC `organization.getAuditLogs` | [Audit log](/platform/audit-log) |
+| Gateway budgets | `/api/gateway/v1/budgets` | [Control plane](/ai-governance/control-plane) |
+| Ingestion sources | tRPC `ingestionSources` (management), `GET /api/v1/auth/cli/governance/ingest/sources` (CLI inventory) | [Ingestion sources](/ai-governance/ingestion-sources) |
 | Ingestion templates | `/api/governance/ingestion-templates` | [Ingestion templates](/ai-governance/ingestion-templates) |
 | Ingestion keys | `/api/auth/cli/governance/ingestion-key` (mint) + tRPC `ingestionKey` (`list` / `install` / `rotate` / `revoke`) | [Ingestion templates](/ai-governance/ingestion-templates) |
-| Members | `/api/governance/members` | [Members and Teams](/platform/members-and-teams) |
-| Invites | `/api/governance/invites` | [Members and Teams](/platform/members-and-teams) |
-| Role bindings | `/api/governance/role-bindings` | [Access Control (RBAC)](/platform/rbac) |
-| AI tool entries | `/api/governance/ai-tool-entries` | [Personas](/ai-governance/personas) |
-| Sessions | `/api/governance/sessions` | [No-spy mode](/ai-governance/no-spy-mode) (sessions live alongside in `/coding-agents/configure?tab=devices`) |
-| Virtual keys | `/api/governance/virtual-keys` | [Control plane](/ai-governance/control-plane) |
+| Members | `/api/v1/organization/members` | [Members and Teams](/platform/members-and-teams) |
+| Invites | `/api/v1/organization/invites` | [Members and Teams](/platform/members-and-teams) |
+| Role bindings | `/api/v1/role-bindings` | [Access Control (RBAC)](/platform/rbac) |
+| AI tool entries | tRPC `aiTools` | [Personas](/ai-governance/personas) |
+| Sessions | tRPC `personalSessions` | [No-spy mode](/ai-governance/no-spy-mode) (sessions live alongside in `/coding-agents/configure?tab=devices`) |
+| Virtual keys | `/api/gateway/v1/virtual-keys` | [Control plane](/ai-governance/control-plane) |
 
 `audit-log` is intentionally read-only (no create, update, delete), audit rows are emitted by other state-changing routes and are immutable by design.
 
@@ -19015,7 +19015,7 @@ The 401-on-expired-session path also clears the cached token, so the next invoca
 
 ## Error catalog
 
-The `langwatch login` flow itself can fail before the device-flow handshake completes if the org isn't configured for CLI sign-in. Each entry below names the error code returned by `/api/v1/auth/cli/personal-virtual-keys/approve`, the human-readable hint shown to the developer, and the admin remediation.
+The `langwatch login` flow itself can fail before the device-flow handshake completes if the org isn't configured for CLI sign-in. Each entry below names the error code returned by `/api/v1/auth/cli/approve`, the human-readable hint shown to the developer, and the admin remediation.
 
 ### `409 no_default_routing_policy`
 
@@ -22201,10 +22201,10 @@ with the issued state:
 │                                                                     │
 │   Secret: vk-lw-ABCD…XYZ9            [👁 reveal] [📋 copy]          │
 │                                                                     │
-│  Base URL: https://gateway.langwatch.ai/api/v1                     │
+│  Base URL: https://gateway.langwatch.ai/v1                         │
 │                                                                     │
 │  Use it as a drop-in replacement for the OpenAI SDK:                │
-│   $ curl https://gateway.langwatch.ai/api/v1/chat/completions \    │
+│   $ curl https://gateway.langwatch.ai/v1/chat/completions \        │
 │       -H "Authorization: Bearer vk-lw-…" -d '{...}'           [📋] │
 └────────────────────────────────────────────────────────────────────┘
 ```
@@ -86303,7 +86303,7 @@ Do not expose any other gateway path. `/healthz`, `/readyz`, `/startupz` and `/i
 | Idle or read timeout | Above 30 seconds. Streams send a keep-alive every 25 seconds and long polls wait up to 25 seconds. `120` is a good value. | At least 60 seconds. Non-streaming calls send a heartbeat every 45 seconds. The chart nginx default is `3600`. |
 | Total request timeout | Disabled, or longer than your longest stream | Disabled, or above 15 minutes. A provider call can run up to 14 minutes. |
 | Request body size | At least 50 MB | At least 32 MB, the gateway `security.maxRequestBodyBytes` |
-| WebSocket upgrades | Pass through on `/api/trpc-ws` and `/api/v1/agents/connect` | Not used |
+| WebSocket upgrades | Pass through on `/api/v1/agents/connect` | Not used |
 
 ### Uploads through LangWatch
 
@@ -86743,7 +86743,7 @@ LangEvals, NLP and the AI Gateway make outbound calls to external LLM providers 
 
 A [connected agent](/agent-testing/connect-your-agent) is the customer's own process holding an outbound connection to the App, a WebSocket by default with HTTP long polling as the fallback. The first three requirements apply to the WebSocket transport, the last one to long polling:
 
-- **WebSocket upgrade on `/api/v1/agents/connect`.** The App serves it on its normal HTTP listener, next to `/api/trpc-ws`. An ingress that already passes `/api/trpc-ws` needs no change; one that terminates or rewrites upgrades must pass this path through.
+- **WebSocket upgrade on `/api/v1/agents/connect`.** The App serves it on its normal HTTP listener. If your ingress terminates or rewrites WebSocket upgrades, configure it to pass upgrades through on this path.
 - **A read timeout above 15 seconds.** The App pings every 15 seconds to keep the connection alive. A shorter idle timeout closes the connection between pings, and the agent flaps between Online and Offline. The `access-ingress.yaml` overlay sets `proxy-read-timeout: 120`.
 - **Outbound WSS from the customer's side.** The process that runs the agent opens `wss://` to your App's public hostname. The customer's side opens no listening port and needs no inbound rule.
 - **HTTP long polling for a network that blocks WebSockets.** The same frames also travel over `POST /api/v1/agents/connect/register`, `GET /api/v1/agents/connect/poll` and `POST /api/v1/agents/connect/frames`. A poll is held open for up to 25 seconds, so the ingress read timeout must be above that; the `proxy-read-timeout: 120` above covers it. The SDK switches to this path on its own when a proxy answers the upgrade with an HTTP status, or from the start with `LANGWATCH_AGENT_TRANSPORT=http`.

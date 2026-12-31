@@ -33,7 +33,7 @@ Do not expose any other gateway path. `/healthz`, `/readyz`, `/startupz` and `/i
 | Idle or read timeout | Above 30 seconds. Streams send a keep-alive every 25 seconds and long polls wait up to 25 seconds. `120` is a good value. | At least 60 seconds. Non-streaming calls send a heartbeat every 45 seconds. The chart nginx default is `3600`. |
 | Total request timeout | Disabled, or longer than your longest stream | Disabled, or above 15 minutes. A provider call can run up to 14 minutes. |
 | Request body size | At least 50 MB | At least 32 MB, the gateway `security.maxRequestBodyBytes` |
-| WebSocket upgrades | Pass through on `/api/trpc-ws` and `/api/v1/agents/connect` | Not used |
+| WebSocket upgrades | Pass through on `/api/v1/agents/connect` | Not used |
 
 ### Uploads through LangWatch
 
