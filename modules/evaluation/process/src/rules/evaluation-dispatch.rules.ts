@@ -5,6 +5,17 @@ import {
 } from "@langwatch/evaluation-contract";
 import { AVAILABLE_EVALUATORS, getEvaluatorDefaultSettings } from "@langwatch/evaluator-contract";
 
+/** What the evaluator dispatch is handed, in the engine's own terms. */
+export type DataForEvaluation =
+  | {
+      type: "default";
+      data: Record<string, unknown>;
+      placeholders?: Record<string, unknown>;
+      /** The fields a judge's prompt names that the online evaluation maps to nothing. */
+      unmapped?: readonly string[];
+    }
+  | { type: "custom"; data: Record<string, unknown> };
+
 /** A stored mapping in its current shape; a legacy `{ field: "trace.input" }` one is migrated. */
 export function canonicalMappingsOf(mappings: object): MappingState {
   if (isPlainRecord((mappings as { mapping?: unknown }).mapping)) return mappings as MappingState;

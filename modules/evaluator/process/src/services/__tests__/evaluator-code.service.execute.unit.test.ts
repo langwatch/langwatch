@@ -62,6 +62,7 @@ function unusedRepository(): EvaluatorRepository {
     archive: notUsedHere,
     updateNameAndConfig: notUsedHere,
     findVersions: notUsedHere,
+    findIdsHoldingTypes: notUsedHere,
     findVersion: notUsedHere,
     latestVersionNumbers: notUsedHere,
     findLabels: notUsedHere,

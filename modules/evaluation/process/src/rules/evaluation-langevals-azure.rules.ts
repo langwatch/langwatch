@@ -7,6 +7,7 @@ import {
   type EvaluatorEngine,
   isJudgeEngine,
   isLlmJudgeEvaluator,
+  isRetiredEvaluatorType,
   judgeTextOf,
   pickJudgeOptions,
   promptVariablesOf,
@@ -79,7 +80,10 @@ export function isLangevalsAzureCheck(check: LangevalsAzureCheck): boolean {
   if (Object.keys(pickJudgeOptions(settings)).length > 0) return false;
   if (isLlmJudgeEvaluator(evaluatorType)) return isPlainJudge(check);
   if (evaluatorType === NOT_ANSWERED) return false;
-  return evaluatorType.startsWith("ragas/") || ASKING_TYPES.has(evaluatorType);
+  // Those of BLEU and ROUGE only compare words there, so the judge they became is asked.
+  const isAskingRagas =
+    evaluatorType.startsWith("ragas/") && !isRetiredEvaluatorType(evaluatorType);
+  return isAskingRagas || ASKING_TYPES.has(evaluatorType);
 }
 
 /** The resource behind an address of Azure's own that ends in the v1 route; any other as it is. */

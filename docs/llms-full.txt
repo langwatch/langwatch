@@ -6478,6 +6478,8 @@ OpenAI shuts down `whisper-1` and the `gpt-4o-transcribe` family on 2027-02-26. 
 
 On OpenAI and Azure OpenAI credentials the gateway does not keep a list of accepted parts. `chunking_strategy`, `include[]`, `timestamp_granularities[]`, `languages[]`, `keywords[]`, `known_speaker_names[]`, `known_speaker_references[]` and any part the provider adds later reach the provider unchanged.
 
+A credential with OpenAI's regional address as its `base_url`, such as `https://eu.api.openai.com/v1`, is an OpenAI credential here. It must be `https`, with no port, query or path other than `/v1`. A `base_url` that names your own OpenAI-compatible server, or one served through a private endpoint, follows the rules for other providers.
+
 On other providers the gateway forwards `language`, `prompt`, `response_format`, `temperature`, `include[]` and `timestamp_granularities[]`.
 
 ### Response formats
@@ -8806,7 +8808,7 @@ The gateway meters this session itself. It attaches to the session's event socke
 
 Your client sends no usage report and does not close the session.
 
-Only the `webrtc` transport is served; any other `transport.type` answers `400 bad_request`. The model in `session.delegation.responses.model` has to pass the key's allowed models and policy rules, or the request answers `400 model_not_allowed`.
+Only the `webrtc` transport is served; any other `transport.type` answers `400 bad_request`. [OpenAI Live on Azure](/ai-gateway/providers/azure-openai#openai-live) runs over the WebSocket. Every model the session names has to pass the key's allowed models and model rules, or the request answers `400`.
 
 ## WebRTC calls with gateway-side metering
 
@@ -8895,13 +8897,12 @@ wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
 > {"type":"session.update","session":{"type":"realtime","audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}}}
 ```
 
-The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with the resource's key. The frames are OpenAI's, so a client changes only the model name. `POST /v1/realtime/client_secrets` and `POST /v1/realtime/calls` take an `azure/` model as well. OpenAI Live is served by OpenAI only.
+The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with the resource's key. The frames are OpenAI's, so a client changes only the model name. `POST /v1/realtime/client_secrets` and `POST /v1/realtime/calls` take an `azure/` model as well.
 
 - **Deployments.** Deploy the voice model and the transcription model on the same resource, give each deployment the name of its model, and add both names under **Custom Models** on the provider row.
-- **Deployment names and price.** A session is priced under the model the provider row maps the deployment to, or the priced model the deployment's name matches. A name that matches none, such as `voice-prod`, counts as zero cost in gateway budgets.
 - **Transcription.** `session.audio.input.transcription.model` is the name of the transcription deployment, for example `gpt-4o-transcribe` or `gpt-live-transcribe`. Every other session field, `truncation` included, reaches Azure unchanged.
 - **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment on a resource in Sweden Central or France Central.
-- **Price.** Sessions are priced at Azure's Data Zone price for the model, which is higher than its Global price. A voice model without an Azure price in LangWatch is priced as OpenAI's. See [Azure OpenAI](/ai-gateway/providers/azure-openai#realtime-voice).
+- **Price.** Sessions are priced at Azure's Data Zone price for the model. The price is found by the deployment's name or its mapping on the provider row; a name that matches none, such as `voice-prod`, counts as zero cost in gateway budgets. See [Azure OpenAI](/ai-gateway/providers/azure-openai#realtime-voice).
 - **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
 
 | What went wrong | What the client sees |
@@ -8909,8 +8910,6 @@ The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with th
 | No deployment with that name on the resource | `404` before the upgrade, with Azure's error body when it is JSON |
 | The deployment is at its rate limit when the socket opens | `429` with Azure's error body when it is JSON, and `Retry-After` when Azure sends it |
 | No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
-| Azure drops the connection | Close `1011 provider_connection_lost`. The responses already reported stay billed. |
-| The key's budget is spent | A `budget_exceeded` error frame and close `1008` |
 
 ### OpenAI Live
 
@@ -8928,9 +8927,13 @@ A browser passes the virtual key as a subprotocol, as on the Realtime socket. Th
 const ws = new WebSocket("wss://gateway.langwatch.ai/v1/live/sessions", ["realtime", `openai-insecure-api-key.${virtualKey}`]);
 ```
 
-The gateway reads that one frame, resolves `session.model`, checks `session.delegation.responses.model` against the allowlist, writes the resolved model back and sends the frame to OpenAI. A first frame that is not `session.start`, names no model, or names a model the key does not allow gets an error frame and close `1008`. The client has 15 seconds to send it.
+The gateway resolves `session.model` in that frame, writes the resolved model back and sends the frame to OpenAI. A first frame that is not `session.start`, names no model, or names a model the key does not allow gets an error frame and close `1008`. The client has 15 seconds to send it.
+
+Every model a session names is checked against the key's allowed models and model rules, at the start and on every update. The session keeps the model it started with. Address rules read the decoded text of every event except audio, and deny rules on addresses ignore capitals. An event that does not pass gets the same error frame and close, and the session is billed for the seconds it ran.
 
 Duration is reported from OpenAI's cumulative seconds and delegated responses under their own model, as on the WebRTC route. When the client leaves without `session.close`, the gateway sends it, so the final duration is the one OpenAI states.
+
+For an `azure/` model, see [OpenAI Live on Azure](/ai-gateway/providers/azure-openai#openai-live).
 
 ### Gemini Live Duplex
 
@@ -8969,8 +8972,8 @@ When the budget is spent the client receives `{"event_type":"error","error":{"co
 
 | Frames | What the gateway does |
 | --- | --- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Exceptions: the first frame of an OpenAI Live or Gemini socket, `interaction.disconnect`, which is read, and on Azure a `session.update` that names a transcription model whose deployment has another name. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. On a Gemini socket Google's status, completed, cancelled, reconnection and error events are read. |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Exceptions: the first frame of an OpenAI Live or Gemini socket, `interaction.disconnect`, OpenAI Live events other than audio, and on Azure events that name a model whose deployment has another name. |
+| Vendor to client | Passed on the same way. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model, and `session.started` for the start of an OpenAI Live session. On a Gemini socket Google's status, completed, cancelled, reconnection and error events are read. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
@@ -9000,14 +9003,14 @@ Relayed sockets count toward `LW_GATEWAY_VOICE_MAX_SUPERVISED_SESSIONS` and towa
 
 ## Limiting how many calls a key runs at once
 
-Set **max open sessions** on the virtual key. The request-rate limits do not bound voice: one mint is a single request that opens a call billing for as long as it runs, so a key at 60 requests per minute can hold sixty ten-minute calls without tripping anything.
+Set **max open sessions** on the virtual key. The request-rate limits do not bound voice: one mint is a single request that opens a call billing for as long as it runs, so set this cap as well.
 
 A mint over the cap answers `429 realtime_session_limit`, and the refusal is recorded in the spend surface. A slot frees when the session closes. A session older than the longest call a vendor allows stops holding a slot, which matters for OpenAI, whose socket never signals that it closed.
 
 ## What the broker does not do
 
 - **It does not proxy the voice socket of a minted or WebRTC session.** Only the [WebSocket relay](#websocket-relay) carries frames, and it records usage, not content. There is no frame-level tracing. A session minted as a client secret, signed URL or single-use token cannot be ended in progress; a call created on `/v1/live/sessions` or `/v1/realtime/calls` can.
-- **It does not enforce the session's tools.** A hosted agent's tools live at the vendor, and an OpenAI session declares its own.
+- **It does not enforce the key's rules on tools and MCP servers.** A hosted agent's tools live at the vendor, and an OpenAI Live or Realtime session, on OpenAI or on Azure, declares its own.
 - **Guardrails do not run on a voice session.** On a key with guardrails, every voice route says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` (a socket, on its `101`) and on the span. [Guardrails](/ai-gateway/guardrails#requests-that-skip-guardrails) lists the routes and why.
 
 Turn-level transcripts and latency reach LangWatch through the SDK in your own application.
@@ -9025,7 +9028,7 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_not_allowed` | 400 | The session model, or the model a Live session delegates responses to, is outside the key's allowed models. |
 | `voice_broker_unavailable` | 503 | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`. |
 
-`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).
 
@@ -13029,7 +13032,7 @@ A key without guardrails gets neither.
 | `POST /v1/single-use-token/{token_type}` | Mint (ElevenLabs) |
 | `POST /v1/live/sessions`, `POST /v1/realtime/calls` | WebRTC call setup (OpenAI) |
 | `GET /v1/realtime` | Relayed socket (OpenAI Realtime) |
-| `GET /v1/live/sessions` | Relayed socket (OpenAI Live) |
+| `GET /v1/live/sessions` | Relayed socket (OpenAI Live, on OpenAI or Azure) |
 | `GET /v1beta/interactions/live` | Relayed socket (Gemini Live Interactions) |
 | `GET /v1/text-to-speech/{voice_id}/stream-input`, `.../multi-stream-input`, `/v1/text-to-dialogue/stream-input`, `/v1/speech-to-text/realtime` | Relayed socket (ElevenLabs) |
 
@@ -13100,7 +13103,9 @@ LangWatch checks the version at the label on every request. When the label moves
 
 A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read. A name that appears only inside its own condition, such as `{% if policy %}{{policy}}{% endif %}`, can stay without one.
 
-An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
+An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns no pass, fail, score or label.
+
+An evaluator that returns only a category lets the call through. To block on a category, set the failing categories of the evaluator, or return `passed` from its code.
 
 PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
@@ -13746,7 +13751,7 @@ sum by (code) (rate(gateway_client_rejects_total{vk_id="<vk-id>"}[15m]))
 | `gateway_realtime_session_limit_blocks_total` | counter | none                | Mints refused because a key already held its maximum open sessions. A rise means the cap is too low for the key's traffic, or its sessions stay open. The key is in the trace and the log line                         |
 | `gateway_realtime_registry_errors_total`      | counter | `operation`         | Failed calls to the voice-session record, by `reserve`, `correlate`, `release` or `usage`. A `reserve` failure refuses the mint; a `correlate` failure costs the session its exact join to the vendor's report         |
 | `gateway_voice_sessions_supervised`           | gauge   | `kind`              | Brokered voice calls this pod meters from its own server-side socket, by `live` or `realtime`. Media does not pass through the pod |
-| `gateway_voice_sessions_ended_total`          | counter | `kind`, `reason`    | Supervised calls that ended. `reason` is `vendor_closed`, `budget_exceeded`, `key_revoked`, `sideband_lost`, `drain` or `session_closed`. Every reason but `vendor_closed` is the gateway ending the call |
+| `gateway_voice_sessions_ended_total`          | counter | `kind`, `reason`    | Supervised calls that ended. `reason` is `vendor_closed`, `budget_exceeded`, `key_revoked`, `sideband_lost`, `drain`, `session_closed` or `event_refused`. Every reason but `vendor_closed` is the gateway ending the call |
 | `gateway_voice_usage_reports_total`           | counter | `outcome`           | Usage reports sent for supervised calls. `outcome` is `recorded`, `duplicate`, `closed`, `already_closed`, `error` or `dropped`. `error` is retried; `dropped` is usage lost because one call's retry queue was full |
 
 ### Control plane
@@ -14276,8 +14281,8 @@ Open **Settings > Model Providers**, click **Add Model Provider** and select **A
 | Field                      | Value                                                                                                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AZURE_OPENAI_API_KEY`     | The key of your Azure OpenAI resource.                                                                                                                                    |
-| `AZURE_OPENAI_ENDPOINT`    | The resource endpoint, for example `https://acme-eu.openai.azure.com`.                                                                                                    |
-| `AZURE_OPENAI_API_VERSION` | The `api-version` query parameter. Set a version that serves your models, for example `2025-01-01-preview`. With an older version Azure answers `404 Resource not found`. |
+| `AZURE_OPENAI_ENDPOINT`    | The resource endpoint, for example `https://acme-eu.openai.azure.com`, or the address of a gateway or proxy. See [Endpoint addresses](#endpoint-addresses). |
+| `AZURE_OPENAI_API_VERSION` | The `api-version` sent to a gateway, a proxy or a full deployment address (default `2025-04-01-preview`). A plain Azure resource does not need it. |
 
 Save the row. Every virtual key whose scope can see the row can now dispatch to it, unless the key restricts its providers. See [Virtual keys](/ai-gateway/virtual-keys#create-a-virtual-key).
 
@@ -14288,7 +14293,7 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
   />
 </Frame>
 
-Switch on **Use API Gateway** when your Azure OpenAI traffic goes through Azure API Management. The form then asks for `AZURE_API_GATEWAY_BASE_URL` and an optional `AZURE_API_GATEWAY_VERSION` (default `2024-05-01-preview`) instead of the endpoint.
+Switch on **Use API Gateway** when your Azure OpenAI traffic goes through Azure API Management. The form then asks for `AZURE_API_GATEWAY_BASE_URL` and an optional `AZURE_API_GATEWAY_VERSION` (default `2024-05-01-preview`) instead of the endpoint. A base URL that ends in `/openai/v1` is called without a version.
 
 ## Deployments and model names
 
@@ -14310,7 +14315,40 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   }'
 ```
 
-The gateway sends the request to Azure's v1 API at `<endpoint>/openai/v1/chat/completions`, with the deployment name in the body's `model` field and the key in the `api-key` header. An endpoint copied from the Azure portal with `/openai/v1/` on the end works too: on an Azure resource host the gateway drops that suffix and joins every route to the resource root. An API Management or proxy endpoint is used as written.
+The gateway sends the request to Azure's v1 API at `<endpoint>/openai/v1/chat/completions`, with the deployment name in the body's `model` field and the key in the `api-key` header. An endpoint copied from the Azure portal with `/openai/v1/` on the end works too: on an Azure resource host the gateway drops that suffix and joins every route to the resource root.
+
+## Endpoint addresses
+
+The gateway calls an endpoint by the address you saved:
+
+| Endpoint                                                                                          | Called at                                                                             |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| An Azure resource (`*.openai.azure.com`, `*.cognitiveservices.azure.com`, `*.services.ai.azure.com`) | `/openai/v1/chat/completions`                                                         |
+| Any address ending in `/openai/v1`                                                                | `/openai/v1/chat/completions`                                                         |
+| A deployment address on a gateway or proxy, `.../openai/deployments/<name>`                       | The address as written, then `/chat/completions?api-version=<version>`                |
+| Another API Management or proxy address ending in `/v1`                                           | The address as written, then `/chat/completions`, without a version                   |
+| Another API Management or proxy address                                                           | `/openai/deployments/<deployment>/chat/completions?api-version=<version>`             |
+
+LLM judges, workflows and the Playground also read **Use API Gateway**. With it on, the key is sent as `Authorization: Bearer` (a call to `/openai/v1` still carries it as `api-key`), and a base URL of another kind than the first three rows is called by its path:
+
+| Base URL with **Use API Gateway** on | Called at |
+| --- | --- |
+| Has `/openai/` in its path, or ends in `/openai` | The address as written, then `/deployments/<deployment>/chat/completions?api-version=<version>` |
+| Any other | The address as written, then `/chat/completions?api-version=<version>` |
+
+A path saved after a resource's host is dropped. If it names a deployment, that deployment is called when none has the model's name. A full link such as `.../openai/deployments/<name>/chat/completions?api-version=<version>` works too, and its `api-version` is used.
+
+When an address of the last two kinds, or one of the second table, does not answer the call, `/openai/v1/chat/completions` is tried on it once. A deployment address with **Use API Gateway** on has no second route.
+
+A `200` that is not an API answer, such as a sign-in page, counts as no answer. A rate limit (`429`) or a timeout is returned at once. The route that answered is kept for an hour; when it later answers `404`, that call returns the error and the next one tries both again.
+
+When both routes fail, you get the error of the route that exists, with its `Retry-After`: a rate limit, an overload, a model error or a server error before a `401`, `403`, `404` or `405` of the other route. A `400` of the deployment route that names no error type or code is returned only when the other route fails with the same.
+
+Embeddings follow the same tables. A query saved with the address is sent on the deployment route only. A deployment name cannot hold `.` or `..` as a part of its path, nor `\`, `?`, `#` or `%`: the call is refused with a `400`. A name with a `/` is only called on a route that takes the name in the body, and a transcription call refuses it.
+
+On a gateway that has no Responses route, `/v1/responses` and `/v1/messages` calls are sent as chat completions. With **Use API Gateway** off they are tried on the Responses route first, and only a `403`, `404`, `405` or a page instead of an answer moves them on. A `/v1/messages` call to an address that names a deployment goes to that deployment at once.
+
+A `404` with `Resource not found` or `DeploymentNotFound` means the endpoint, the deployment name or the `api-version` is wrong.
 
 ## Decisions API
 
@@ -14338,11 +14376,31 @@ wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
 ```
 
-Gateway budgets count the `gpt-realtime` models, the `gpt-4o` transcription models, `gpt-transcribe` and `gpt-live-transcribe` at Azure's Data Zone prices, which are 10% or more above its Global prices. Other voice models count at OpenAI's price.
+Gateway budgets count the `gpt-realtime` and `gpt-live-1` models, the `gpt-4o` transcription models, `gpt-transcribe` and `gpt-live-transcribe` at Azure's Data Zone prices, which are 10% or more above its Global prices. Other voice models count at OpenAI's price.
 
-LangWatch prices a deployment as the model the provider row maps it to, or as the priced model its name matches, so give each deployment its model's name. A name that matches none counts as zero cost in gateway budgets.
+LangWatch prices a deployment as the model the provider row maps it to, or as the priced model its name matches, so give each deployment its model's name. A name that matches none counts as zero cost in gateway budgets, and its spend records are marked as unpriced.
 
 Azure counts each response against the deployment's tokens per minute with the whole conversation so far, cached tokens included. Set the limit for the number of calls you run at the same time, not only for new audio.
+
+## OpenAI Live
+
+OpenAI Live on Azure runs over the WebSocket, on an OpenAI Live deployment on your resource. Name the model `azure/<deployment>` in `session.start`, the first frame of the [OpenAI Live socket](/ai-gateway/api/realtime#openai-live-1):
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1/live/sessions" \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
+> {"type":"session.start","session":{"model":"azure/gpt-live-1.2","audio":{"format":{"type":"audio/pcm","rate":24000}}}}
+```
+
+The gateway calls `/openai/v1/live/sessions` on the host of the provider row's endpoint, with the resource's key, and writes the deployment names over the model names. The events are OpenAI's. `session.started` names the deployment, not the model.
+
+- **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential.
+- **Delegated responses.** `session.delegation.responses.model` is a deployment on the same resource. The key has to allow it as an Azure model, for example `azure/gpt-5.5`. A session that delegates to decisions is refused with `bad_request`.
+- **Route.** Use `GET /v1/live/sessions`. A `POST` with an `azure/` model answers `400 bad_request`.
+- **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment in an EU region.
+- **Price.** A session is priced at Azure's Data Zone price, 3.60 USD per hour, also on a Global deployment. The price is found by the model the provider row maps the deployment to, or by the deployment's name: `gpt-live-1-2-eu` is priced, `voice-prod` is not.
+- **Duration.** The seconds Azure states are billed. It states them about once a minute and when the session closes. When Azure states none for 90 seconds, or the WebSocket drops before `session.closed`, the gateway bills the time from the start of the session, up to the drop. Seconds Azure states later replace that time, but seconds already reported stay billed.
+- **Refusals.** The client's socket is already open when Azure refuses. The client gets an error frame and a close: `1013` when the deployment is at its limit, `1008` for another 4xx answer, `1011` for a 5xx answer. For a deployment that does not exist, Azure sends its own `error` event with code `model_not_deployed` and closes the socket.
 
 ## Microsoft decision models
 
@@ -14376,6 +14434,7 @@ Gateway budgets count Microsoft-Decision-1.1 at 0.05 USD per 1M input tokens, wi
 | `POST /v1/decisions`                                   | Yes, `gpt-6-luna` deployments                                                                                     |
 | `POST /v1/systemone`                                   | Yes, Microsoft decision model deployments                                                                         |
 | `GET /v1/realtime`, `POST /v1/realtime/client_secrets`, `POST /v1/realtime/calls` | Yes, realtime voice deployments                                                                               |
+| `GET /v1/live/sessions` (WebSocket)                    | Yes, OpenAI Live deployments                                                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No. The gateway answers `400 provider_config_invalid` even when the deployment is on the row's Custom Models list |
 | `GET /v1/models`                                       | Yes, the names under Custom Models                                                                                |
 
@@ -39187,7 +39246,7 @@ The RAGAS checks that ask a model run on the LangWatch judge, with the model you
 - **Response relevancy:** the judge scores from 0 to 1 how well the answer addresses the question. The `embeddings_model` setting is accepted and not used.
 - **SQL query equivalence:** the result also has a `score` of 1 or 0 and the answer in `label`.
 - **Max tokens:** the size of the content is estimated, at four bytes a token. Content near the limit can be skipped where it was not before, and more so in scripts such as Japanese or Arabic.
-- **Missing fields:** a run without a field the check requires is an error. No model is asked and there is no cost. An online evaluation skips a trace where a mapped field is empty.
+- **Missing fields:** a run without a field the check requires is an error. No model is asked and there is no cost. An online evaluation reads a field that is empty on a trace as an empty text or list, and skips the trace only when the check has no result without it, such as response relevancy without an output.
 
 `ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use an LLM judge with your own question, or `ragas/factual_correctness` for a score.
 
@@ -39201,10 +39260,10 @@ With the online evaluations editor on, a guardrail that names one of them return
 
 Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. In a self-hosted project with no model that can answer, a saved check keeps its settings and is moved later, once there is one. After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. In a self-hosted project with no decision model, and no saved or default model it can call, a check is moved later, once there is one. After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
 
-- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or the project's default evaluator model as an LLM judge when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
-- **Model without the new online evaluations editor:** a project on LangWatch Cloud that does not have it yet does not use LangWatch Instant here. Without a decision model of its own, the project's default evaluator model answers. The checks in the next section first ask the model they were saved with, when it is still available.
+- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model. A project on LangWatch Cloud without the new online evaluations editor does not use LangWatch Instant here.
+- **Model when none of these answers:** the first one the project can call of the model saved in the check or sent as `model` in its settings, the project's default evaluator model, and the cheapest suitable model of a provider the project switched on with its own key. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
 - **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
 - **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
 - **No expected language:** the output is compared with the language of the input, whatever `check_for` says. Without an input the result is `skipped`, and a guardrail call returns `passed: false`.
@@ -39214,7 +39273,7 @@ Create an evaluator from the **Replies in the right language** template. It is a
 
 ### Evaluators that now run as an LLM judge
 
-You can no longer create the evaluators below. Saved ones become an LLM judge you can edit at the upgrade, and a call that still names the old id runs the same question. It is answered by the same [decision model](/features/instant-evals/own-model), at the same cost, as the language question above.
+You can no longer create the evaluators below. Saved ones become an LLM judge you can edit at the upgrade, and a call that still names the old id runs the same question. Its model is chosen in the same way as for the [language question above](#checking-the-language-of-a-reply), at the same cost.
 
 | Old id | What the judge asks | For a new one |
 |--------|---------------------|---------------|
@@ -39234,7 +39293,7 @@ What changes in the results:
 - **Off topic:** `label` is the topic, with no score. `other` fails.
 - **Sentiment:** `label` is `positive`, `negative` or `neutral`, with no score and no pass or fail. A chart or an automation that reads the old score from -1 to 1 needs to read the label.
 - **Settings still read:** the categories, topics, competitors, company, reference texts and your own prompt go into the question. The `severity_threshold` of `azure/content_safety` becomes words: up to 2 counts mild cases too, 3 or 4 only moderate and severe ones, and 5 or more only severe ones.
-- **Settings with no effect:** `model`, `max_tokens`, `embeddings_model`, `normalization_factor`, `output_type` and the `threshold` of `langevals/similarity`.
+- **Settings with no effect:** the `model` of `openai/moderation`, `max_tokens`, `embeddings_model`, `normalization_factor`, `output_type` and the `threshold` of `langevals/similarity`.
 - **Azure and OpenAI keys:** the `azure/*` ids run only in a project with its Azure Safety keys, and `openai/moderation` only on a self-hosted install with an `OPENAI_API_KEY`. Without them the result is `skipped`, and a guardrail call returns `passed: true`, so the text goes through unchecked. The upgrade switches off online evaluations and guardrails that never had their keys.
 
 ### PII Detection
@@ -43748,7 +43807,7 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 | `evaluator_missing_field` | A variable the evaluator reads was not sent, or the call has none it can read. `details` names one.                                 |
 | `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
 | `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
-| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail or score, such as only a label.                                                        |
+| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail, score or label.                                                                       |
 | `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
 | `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
@@ -43756,6 +43815,8 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`. So does an evaluator the server cannot run, with `evaluator_error`; its `hint` says what is missing.
 
 An evaluator that ran and answered with only a score, and no pass or fail, answers `passed: true`. To block on the score, compare `score` with your own limit.
+
+A category evaluator with no failing categories set answers `passed: true` with the category in `label`. To block on a category, set the categories that fail in the evaluator.
 
 A guardrail you switched off answers `skipped` with `passed: true`. So does a `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
 
@@ -90377,7 +90438,11 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
 - **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
 - **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
-- **Older checks become a judge and cost one question.** Saved BLEU and ROUGE checks become a judge you can read and edit. So do Azure and OpenAI Moderation checks whose keys are set up. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
+- **Older checks become a judge and cost one question.** Saved BLEU and ROUGE checks become a judge you can edit. So do Azure and OpenAI Moderation checks whose keys are set up. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
+
+  Without LangWatch Instant or a decision model, these checks and language detection run on their saved model, else the default evaluator model, else the cheapest suitable model of a provider switched on with the project's own key.
+
+  A saved model that its vendor shuts down within 30 days is replaced by the default evaluator model, unless that one ends no later. So are two different models on two online evaluations of one evaluator. Where no default evaluator model can be called, the first keeps its saved model until the vendor shuts it down, and the second stays as it is until a later upgrade finds a model.
 - **Azure and OpenAI Moderation checks without their keys are switched off.** An Azure check in a project with no Azure Safety keys gives no verdict, and neither does an OpenAI Moderation check on an install with no `OPENAI_API_KEY`. The upgrade does not turn them into judges. It switches off the online evaluations and guardrails that run them.
 - **RAGAS scores can change.** The RAGAS checks keep their name and settings, and the LangWatch judge answers them. A faithfulness score can go up, and a summarization verdict near its threshold can change. See [Checks on RAGAS](/evaluations/evaluators/built-in-evaluators#checks-on-ragas) before you compare results from before and after the upgrade.
 - **Conditions in judge prompts are read.** A saved judge prompt that holds `{% if name %}...{% endif %}` was sent as written. Now the text inside is sent only when the run has a value for that name.

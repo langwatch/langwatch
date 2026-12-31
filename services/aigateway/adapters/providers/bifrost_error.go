@@ -77,7 +77,11 @@ func errFromBifrost(ctx context.Context, berr *bfschemas.BifrostError, respHeade
 		return herr.New(ctx, domain.ErrProviderError, herr.M{"message": "provider dispatch failed"})
 	}
 	if !bfIsProviderAnswer(berr) {
-		return bfApplyFallbackVerdict(classifyBifrostError(ctx, berr), berr)
+		err := bfApplyFallbackVerdict(classifyBifrostError(ctx, berr), berr)
+		if bfNotAPIAnswer(berr) {
+			return notAPIAnswerError{err}
+		}
+		return err
 	}
 	status := bfStatus(berr)
 	body, _ := extractRawResponseBytes(berr.ExtraFields.RawResponse)

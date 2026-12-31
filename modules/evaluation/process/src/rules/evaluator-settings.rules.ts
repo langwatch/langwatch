@@ -1,5 +1,6 @@
 import {
   isLlmJudgeEvaluator,
+  isRetiredEvaluatorType,
   PII_DETECTION_EVALUATOR,
   pickJudgeOptions,
   piiEntitySwitchesOf,
@@ -50,6 +51,25 @@ function pickJudgeMessages({
 }
 
 /**
+ * A retired check's settings with the model it was given, or none: its old schema fills in a
+ * default nobody saved, or drops a model it never declared, and its judge asks the saved one first.
+ * @see modules/evaluator/specs/retired-evaluators.feature
+ */
+export function withGivenModelOnly({
+  checkType,
+  given,
+  settings,
+}: {
+  checkType: string;
+  given: Record<string, unknown>;
+  settings: Record<string, unknown>;
+}): Record<string, unknown> {
+  if (!isRetiredEvaluatorType(checkType)) return settings;
+  const { model: _default, ...rest } = settings;
+  return typeof given.model === "string" && given.model ? { ...rest, model: given.model } : rest;
+}
+
+/**
  * Settings parsed by the evaluator's own schema, with the generation parameters, the judge
  * options and an LLM judge's messages the parse would drop put back. Throws when invalid.
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
@@ -58,18 +78,22 @@ export function parseDispatchSettings({
   checkType,
   schema,
   settings,
+  given = settings,
 }: {
   checkType: string;
+  /** The settings as they were saved and sent, without the evaluator's defaults. */
+  given?: Record<string, unknown>;
   schema: z.ZodType<Record<string, unknown>> | undefined;
   settings: Record<string, unknown>;
 }): Record<string, unknown> | undefined {
   if (!schema) return undefined;
-  return {
+  const parsed = {
     ...pickGenerationParams(settings),
     ...pickJudgeOptions(settings),
     ...pickJudgeMessages({ checkType, settings }),
     ...schema.parse(settings),
   };
+  return withGivenModelOnly({ checkType, given, settings: parsed });
 }
 
 /** The text of a judge's messages joined, as the editor saves its prompt; none without text. */

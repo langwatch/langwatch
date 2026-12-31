@@ -85,6 +85,7 @@ let database: MemorySuiteDatabase;
 let service: SuiteService;
 let testSuites: ScenarioTestSuite[];
 let filed: Scenario[];
+let movedFields: EvaluatorWithFields["fields"] | undefined;
 
 function filedScenario(testSuiteId: string): Scenario {
   return {
@@ -114,6 +115,7 @@ beforeEach(() => {
   database = MemorySuiteDatabase.create();
   testSuites = [];
   filed = [];
+  movedFields = undefined;
   const references = async ({ ids }: { ids: string[] }) =>
     ids.map((id) => ({ id, archivedAt: null }));
   service = SuiteService.create({
@@ -144,7 +146,9 @@ beforeEach(() => {
     evaluators: createApiFixture<EvaluatorApi>({
       getAllWithFields: async () => [savedEvaluator("evaluator-1")],
       findByIdWithFields: async ({ id }) =>
-        id === "evaluator-1" ? savedEvaluator("evaluator-1") : undefined,
+        id === "evaluator-1"
+          ? { ...savedEvaluator("evaluator-1"), ...(movedFields && { fields: movedFields }) }
+          : undefined,
     }),
     execution: createApiFixture<SuiteExecution>({
       execute: async (input) => ({
@@ -312,6 +316,22 @@ describe("a run of a test suite whose scenarios are filed under it", () => {
       meta: { evaluatorId: "evaluator-1", suiteId: "suite-1", inputs: ["output"] },
     });
     expect(database.plans.size).toBe(0);
+  });
+
+  /** @scenario "A run plan is refused at the start when a moved check misses a required field" */
+  it("is refused when a moved check's required field is unmapped, naming it", async () => {
+    movedFields = [
+      { identifier: "output", type: "str" },
+      { identifier: "expected_output", type: "str" },
+      { identifier: "input", type: "str", optional: true },
+    ];
+    testSuites = [live([attachment("evaluator-1")])];
+    filed = [filedScenario("suite-1")];
+
+    await expect(runPlan([])).rejects.toMatchObject({
+      code: "suite_evaluator_mappings_missing",
+      meta: { evaluatorId: "evaluator-1", inputs: ["expected_output"] },
+    });
   });
 
   /** @scenario "A duplicated plan attachment with a missing mapping does not refuse a run the suite's own attachment fully maps" */

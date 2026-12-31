@@ -59,6 +59,7 @@ func main() {
 		{name: "vitest-transform-flag", run: ciguard.UncachedVitestScripts},
 		{name: "main-suites", run: ciguard.MainSuites},
 		{name: "upgradelab-trigger", run: ciguard.UpgradelabTrigger},
+		{name: "push-paths", run: ciguard.PushPaths},
 		{name: "lambda-memory-budgets", run: ciguard.LambdaMemoryBudgets},
 		{name: "app-ci-datastores", run: ciguard.AppCIDatastores},
 		{name: "review-gate", run: ciguard.ReviewGate},

@@ -83,6 +83,19 @@ describe("buildCredentials for an Azure gateway row", () => {
     });
   });
 
+  describe("given a gateway URL and no version", () => {
+    /** @scenario "A gateway saved without a version gets the default one" */
+    it("sends the gateway's default version, and a saved one as saved", () => {
+      const versionOf = (customKeys: Record<string, string>) =>
+        assembly.buildCredentials(azureRow({ customKeys, extraHeaders: null }), credentialsPort)
+          .api_version;
+
+      expect(versionOf(GATEWAY)).toBe("2024-05-01-preview");
+      expect(versionOf({ ...GATEWAY, AZURE_API_GATEWAY_VERSION: "2024-10-21" })).toBe("2024-10-21");
+      expect(versionOf({ AZURE_OPENAI_ENDPOINT: "https://acme.openai.azure.com" })).toBe("");
+    });
+  });
+
   describe("given a gateway URL with neither key nor header", () => {
     it("leaves the key empty, for the gateway to refuse", () => {
       const credentials = assembly.buildCredentials(

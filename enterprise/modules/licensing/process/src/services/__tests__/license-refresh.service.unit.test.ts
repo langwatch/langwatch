@@ -42,7 +42,7 @@ function licenseNaming({
         organizationName: "ACME",
         email: "ops@example.com",
         issuedAt: "2025-12-01T00:00:00.000Z",
-        expiresAt: "2027-01-01T00:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
         plan: {
           type: "ENTERPRISE",
           name: "Enterprise",
@@ -211,7 +211,7 @@ describe("a replacement license the answer carried", () => {
     expect(outcome).toEqual({
       outcome: "updated",
       maxMembers: 58,
-      expiresAt: "2027-01-01T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
     });
     expect(stored).toEqual([replacement]);
     expect(host.syncs.at(-1)?.token).toBe(cryptography.getLicenseToken(replacement));
@@ -324,7 +324,7 @@ describe("redeeming an activation code on the install", () => {
         license: "minted-license",
         planType: "ENTERPRISE",
         maxMembers: 10,
-        expiresAt: "2027-01-01T00:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
         services: [],
       },
     });

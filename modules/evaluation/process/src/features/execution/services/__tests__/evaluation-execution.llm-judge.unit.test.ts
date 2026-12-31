@@ -494,6 +494,60 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    describe("when the Azure address answers 404", () => {
+      /** @scenario "A judge whose Azure address answers 404 says what to check" */
+      it("names the endpoint, the deployment name and the API version", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            model: "azure/gpt-6-luna",
+            originalErrorMessage: "Resource not found",
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute({
+          ...judgeRun,
+          settings: { ...judgeRun.settings, model: "azure/gpt-6-luna" },
+        });
+
+        expect(result.error).toMatch(
+          /^Azure OpenAI: Nothing was found at the address .+ endpoint, the deployment name and the API version/,
+        );
+        expect(result.error).not.toContain("://");
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_address_not_found");
+      });
+    });
+
+    describe("when the provider is saved with an address and no API key", () => {
+      /** @scenario "A judge whose provider has no API key saved says to add one" */
+      it("says the API key is missing, not that it was rejected", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            model: "azure/gpt-6-luna",
+            originalErrorMessage:
+              "This model provider has no API key saved, so the request never reached the provider. Add the API key in your model provider settings.",
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute({
+          ...judgeRun,
+          settings: { ...judgeRun.settings, model: "azure/gpt-6-luna" },
+        });
+
+        expect(result.error).toMatch(
+          /^Azure OpenAI: The evaluator's model provider has no API key saved\. Add the API key in Settings > Model Providers\./,
+        );
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_credential_invalid");
+      });
+    });
+
     describe("when the provider's content filter refuses the judged content", () => {
       /** @scenario "The native judge's failure names the provider and what to do" */
       it("records an error naming the provider and the filter, on a queued run too", async () => {
@@ -684,14 +738,12 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
 
     /** @scenario A judge written as messages reads the fields its messages name */
-    it("skips a trace without the expected output its messages name", async () => {
+    it("asks about a trace without the expected output, sent empty", async () => {
       const { service, calls } = buildService({ trace: buildTrace({ metadata: {} }) });
 
-      await expect(service.execute({ ...judgeRun, settings, mappings })).rejects.toMatchObject({
-        code: "evaluator_missing_field",
-        meta: { field: "expected_output", onTrace: true },
-      });
-      expect(calls).toEqual([]);
+      await service.execute({ ...judgeRun, settings, mappings });
+
+      expect(JSON.stringify(calls[0]?.messages)).toContain("It ships tomorrow. or ?");
     });
   });
 

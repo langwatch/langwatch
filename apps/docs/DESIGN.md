@@ -120,7 +120,9 @@ every control outside running text. On a coarse pointer an invisible layer centr
 control grows its hit area to 44px without changing how it looks, and the announcement strips
 grow to 44px tall. Existing smoke tests continue to cover the interactive surface.
 
-`test:audit` reads a `/docs` build (`build --base-path /docs`; it refuses a build made for another
+On a pull request, `docs-site.yml` runs the static search and agent checks alone
+(`test:audit --static-only`); on main it runs the whole audit on mobile, and the deploy does not
+wait for it. `test:audit` reads a `/docs` build (`build --base-path /docs`; it refuses a build made for another
 mount) and runs Lighthouse with the default mobile emulation and throttling and the desktop
 preset on eight representative pages, held to `src/site/audit/budgets.json`: accessibility, best
 practices and SEO at 100, performance floors with room for CI runners. It also reports
@@ -129,12 +131,12 @@ does. The preview serves like the production host should: gzip, hashed assets, f
 immutable for a year, media keeping its authored name for a day, documents revalidated; a page request preferring
 `text/markdown` gets the page's Markdown twin, and every page names its twin in a `Link` header.
 
-Beside that gate, `.github/workflows/docs-site-lighthouse-all.yml` runs the same audit on every
+Beside that audit, `.github/workflows/docs-site-lighthouse-all.yml` runs the same audit on every
 published page (`audit:site --all-pages --shard i/n --report-only`, one run per page and device,
 three for a page under 0.9 with the median reported,
 ten shards per device), and `src/site/audit/all-pages.ts` merges the shards with the static
 search checks into the run summary and an artifact. It is informational and never gates, so it
-runs nightly and on demand, never on a pull request.
+runs every Monday and on demand, never on a pull request.
 
 ## Shared command surface and contextual controls
 

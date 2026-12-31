@@ -1622,7 +1622,7 @@ const presentations = {
   evaluator_no_verdict: {
     title: "The evaluator gave no verdict",
     describe: () =>
-      "It answered no pass, fail or score, so a guardrail does not pass. Pick an evaluator that answers one.",
+      "It answered no pass, fail, score or category, so a guardrail does not pass. Check the evaluator or its model.",
   },
   evaluator_skipped: {
     title: "The evaluator skipped this content",

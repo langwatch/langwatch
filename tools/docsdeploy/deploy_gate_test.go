@@ -2,7 +2,9 @@ package docsdeploy_test
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -237,40 +239,110 @@ func (p *exprParser) status(name string) bool {
 var jobResults = []string{"success", "skipped", "failure", "cancelled"}
 
 // @scenario "Only main deploys, and only after the docs checks pass"
-func TestDeployGateOverEveryResultOfVerifyBuildAndCheck(t *testing.T) {
+func TestDeployGateOverEveryResultOfItsNeeds(t *testing.T) {
 	deploy := docsSiteJobs(t)["deploy"]
 	for _, ref := range []string{"refs/heads/main", "refs/heads/feature"} {
-		for _, verify := range jobResults {
-			for _, build := range jobResults {
-				for _, check := range jobResults {
-					r := gateRun{
-						context: map[string]string{
-							"github.ref":                      ref,
-							"github.event_name":               "push",
-							"needs.changes.outputs.docs-site": "true",
-							"vars.DOCS_SITE_BUCKET":           "docs-bucket",
-						},
-						results:   map[string]string{"changes": "success", "verify": verify, "build": build, "check": check},
-						cancelled: verify == "cancelled" || build == "cancelled" || check == "cancelled",
-					}
-					want := ref == "refs/heads/main" && build == "success" && check == "success" &&
-						(verify == "success" || verify == "skipped")
-					got := jobRuns(t, deploy.If, r)
-					t.Logf("deploy-gate ref=%s verify=%s build=%s check=%s deploy=%t", ref, verify, build, check, got)
-					if got != want {
-						t.Errorf("on %s with verify %s, build %s and check %s, deploy runs = %t; want %t",
-							ref, verify, build, check, got, want)
-					}
-				}
+		for _, results := range everyResult("verify", "build", "links", "check") {
+			r := gateRun{
+				context: map[string]string{
+					"github.ref":                      ref,
+					"github.event_name":               "push",
+					"needs.changes.outputs.docs-site": "true",
+					"vars.DOCS_SITE_BUCKET":           "docs-bucket",
+				},
+				results:   results,
+				cancelled: slices.Contains(slices.Collect(maps.Values(results)), "cancelled"),
+			}
+			want := ref == "refs/heads/main" && results["build"] == "success" && results["links"] == "success" &&
+				results["check"] == "success" && (results["verify"] == "success" || results["verify"] == "skipped")
+			if got := jobRuns(t, deploy.If, r); got != want {
+				t.Errorf("on %s with needs %v, deploy runs = %t; want %t", ref, results, got, want)
 			}
 		}
+	}
+}
+
+// everyResult is every combination of results the named jobs can end with, after a passed changes job.
+func everyResult(jobs ...string) []map[string]string {
+	combinations := []map[string]string{{"changes": "success"}}
+	for _, job := range jobs {
+		var next []map[string]string
+		for _, before := range combinations {
+			for _, result := range jobResults {
+				after := maps.Clone(before)
+				after[job] = result
+				next = append(next, after)
+			}
+		}
+		combinations = next
+	}
+
+	return combinations
+}
+
+// @scenario "A pull request runs the docs browser checks only when it changes the site's code"
+func TestContentOnlyPullRequestsSkipTheBrowserChecks(t *testing.T) {
+	jobs := docsSiteJobs(t)
+	const always = "${{ github.event_name != 'pull_request' || steps.detect.outputs.site-code }}"
+	if got := jobs["changes"].Outputs["site-code"]; got != always {
+		t.Errorf("site-code = %s; main must always read true", got)
+	}
+	passed := map[string]string{"changes": "success", "build": "success"}
+	for _, siteCode := range []string{"true", "false"} {
+		r := gateRun{context: map[string]string{"needs.changes.outputs.site-code": siteCode}, results: passed}
+		if got := jobRuns(t, jobs["check"].If, r); got != (siteCode == "true") {
+			t.Errorf("with site-code %s the browser checks run = %t", siteCode, got)
+		}
+		if !jobRuns(t, jobs["links"].If, r) {
+			t.Errorf("with site-code %s the link check is skipped", siteCode)
+		}
+	}
+	for _, step := range jobs["verify"].Steps {
+		isGated := step.If == "needs.changes.outputs.site-code == 'true'"
+		readsPages := strings.HasSuffix(step.Run, "@langwatch/docs-site test")
+		if step.Run != "" && isGated == readsPages {
+			t.Errorf("verify step %q waits for site code = %t", step.Name, isGated)
+		}
+	}
+}
+
+// @scenario "A pull request runs the docs browser checks only when it changes the site's code"
+func TestSiteCodeIsEveryRelevantPathButThePages(t *testing.T) {
+	pages := map[string]bool{"docs/**": true, "CHANGELOG.md": true}
+	code := map[string]bool{}
+	for _, path := range siteFilter(t, "site-code") {
+		code[path] = true
+	}
+	for _, path := range siteFilter(t, "relevant") {
+		if code[path] == pages[path] {
+			t.Errorf("%s is site code = %t", path, code[path])
+		}
+	}
+}
+
+// @scenario "Lighthouse runs on main and never on a pull request"
+func TestLighthouseStaysOffPullRequests(t *testing.T) {
+	jobs := docsSiteJobs(t)
+	passed := map[string]string{"build": "success"}
+	for event, want := range map[string]bool{"pull_request": false, "push": true, "workflow_dispatch": true} {
+		r := gateRun{context: map[string]string{"github.event_name": event}, results: passed}
+		if got := jobRuns(t, jobs["audit"].If, r); got != want {
+			t.Errorf("on %s the audit runs = %t; want %t", event, got, want)
+		}
+	}
+	if strings.Contains(deployJob(t), "audit") {
+		t.Error("the deploy waits for the audit")
+	}
+	weekly := readRepoFile(t, ".github/workflows/docs-site-lighthouse-all.yml")
+	if !strings.Contains(weekly, "cron: \"17 5 * * 1\"") {
+		t.Error("the all-pages audit does not run every Monday")
 	}
 }
 
 // @scenario "Only main deploys, and only after the docs checks pass"
 func TestDeployGateWaitsForADocsChangeAndTheBucket(t *testing.T) {
 	deploy := docsSiteJobs(t)["deploy"]
-	passed := map[string]string{"changes": "success", "verify": "success", "build": "success", "check": "success"}
+	passed := map[string]string{"changes": "success", "verify": "success", "build": "success", "links": "success", "check": "success"}
 	for _, tc := range []struct {
 		name, docsSite, bucket, event string
 		cancelled, want               bool

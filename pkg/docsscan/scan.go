@@ -1,13 +1,6 @@
-// Package docsscan holds the rules for the docs site's structural integrity —
-// the ones the Mintlify CLI does not cover.
-//
-// `mint validate` checks that the build succeeds and `mint broken-links
-// --check-redirects` checks that a redirect destination resolves. Neither one
-// looks for a page that exists but no longer appears in the navigation, and
-// neither one notices that a redirect points at another redirect's source.
-// Mintlify serves an unreferenced page at its URL regardless of the navigation,
-// so an orphan is not a dead file: it is a live page nobody is maintaining.
-// That is how three internal engineering notes came to be published.
+// Package docsscan holds the rules for the docs site's structural integrity:
+// the ones the docs site build does not check. The build fails on a link that
+// reaches no page; a page left out of the navigation is still served at its URL.
 package docsscan
 
 import (

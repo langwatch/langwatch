@@ -251,6 +251,49 @@ describe("ModelProviderModule.create", () => {
     });
   });
 
+  describe("given a server that holds its own key for every provider", () => {
+    const SERVER_KEYS = {
+      OPENAI_API_KEY: "server-key",
+      ANTHROPIC_API_KEY: "server-key",
+      GEMINI_API_KEY: "server-key",
+      AZURE_OPENAI_API_KEY: "server-key",
+      CUSTOM_API_KEY: "server-key",
+      AWS_ACCESS_KEY_ID: "server-key",
+      AWS_SECRET_ACCESS_KEY: "server-key",
+    };
+
+    describe.each([
+      ["openai", "gpt-5", { OPENAI_BASE_URL: "https://8.8.8.8/v1" }],
+      ["anthropic", "claude-sonnet-5", { ANTHROPIC_BASE_URL: "https://8.8.8.8" }],
+      ["azure", "gpt-5", { AZURE_OPENAI_ENDPOINT: "https://8.8.8.8" }],
+      ["azure", "gpt-5", { AZURE_API_GATEWAY_BASE_URL: "https://8.8.8.8/azure" }],
+      ["custom", "llama", { CUSTOM_BASE_URL: "https://8.8.8.8/v1" }],
+    ])("when a %s row stores an address and no key (%s, %j)", (provider, model, customKeys) => {
+      /** @scenario "A server's own key never goes to an address a provider row stores" */
+      it("leaves the server's key out of every kind of call", async () => {
+        const app = await createRealModelProviderApp(undefined, undefined, {
+          environment: SERVER_KEYS,
+        });
+        await app.upsertUnattributed({
+          projectId: "project-1",
+          provider,
+          enabled: true,
+          customKeys,
+          requestedBy: { apiKeyId: null, userId: null },
+        });
+
+        const parameters = await app.prepareExecution({
+          model: `${provider}/${model}`,
+          projectId: "project-1",
+        });
+
+        expect(parameters.api_base).toContain("https://8.8.8.8");
+        expect(parameters.api_key).toBeUndefined();
+        expect(JSON.stringify(parameters)).not.toContain("server-key");
+      });
+    });
+  });
+
   describe("given the trace module bound to the channel tier", () => {
     describe("when the cost-rule preview is asked what a pattern matches", () => {
       it("reads trace's models instead of refusing as service_unavailable", async () => {
