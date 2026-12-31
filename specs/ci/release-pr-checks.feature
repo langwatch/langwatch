@@ -13,6 +13,33 @@ Feature: A release pull request runs only the checks a version bump can fail
     Then only the static checks run, without the generated files and the steps that need them
     And the checks main requires are still reported
 
+  # A released version is one the release manifest moves in the same pull request.
+  @unit
+  Scenario: Released versions, changelogs and the upgrade manifest make a release
+    Given a pull request that moves a version in the release manifest
+    When every other changed line only moves that version, or is in a changelog or the upgrade manifest of that version
+    Then the pull request changes nothing but a release
+
+  @unit
+  Scenario Outline: A release pull request that changes anything else runs every job
+    Given a release pull request
+    When it also <changes>
+    Then it is not taken for a release, and the path is named in the log
+
+    Examples:
+      | changes                                     |
+      | edits a line of code                        |
+      | adds a line beside the version it moves     |
+      | adds, deletes or replaces a file            |
+      | moves a version the manifest does not move  |
+      | makes a file executable or a link           |
+
+  @unit
+  Scenario: A release check that gives no answer runs every job
+    Given a pull request from a release-please branch
+    When its changes cannot be read, or it changes nothing
+    Then every job runs as on any other pull request
+
   @unit
   Scenario: Only the release bot's own pull request skips them
     Given a pull request from a release-please branch

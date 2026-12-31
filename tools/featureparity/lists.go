@@ -76,6 +76,7 @@ var (
 		"tools/newestimage",
 		"tools/suiteweights",
 		"tools/packagesuites",
+		"tools/releasediff",
 		"tools/matrixseed",
 		"cmd/matrixseed",
 		"cmd/linkcheck",

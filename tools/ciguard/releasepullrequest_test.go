@@ -31,6 +31,15 @@ func releaseCondition(t *testing.T) string {
 	return match[1]
 }
 
+// releaseStep is the changes job's step that reads what a release pull request changes.
+func releaseStep(t *testing.T) ciscan.Step {
+	t.Helper()
+	steps := appWorkflow(t).Jobs["changes"].Steps
+	at := slices.IndexFunc(steps, func(s ciscan.Step) bool { return s.ID == "release" })
+	require.GreaterOrEqual(t, at, 0, "the changes job has no release step")
+	return steps[at]
+}
+
 // @scenario "A release pull request skips the jobs no version can fail"
 func TestAReleasePullRequestRunsOnlyTheStaticChecks(t *testing.T) {
 	workflow := appWorkflow(t)
@@ -60,9 +69,18 @@ func TestAReleasePullRequestRunsOnlyTheStaticChecks(t *testing.T) {
 // @scenario "Only the release bot's own pull request skips them"
 func TestTheReleaseSkipNeedsTheBotAndTheBranch(t *testing.T) {
 	condition := releaseCondition(t)
-	assert.Contains(t, condition, botsReleaseBranch)
+	assert.Contains(t, condition, "&& steps.release.outputs.only == 'true'")
 	assert.Contains(t, condition, "&& !contains(github.event.pull_request.labels.*.name, 'ci:full')")
 	assert.NotContains(t, condition, "||")
+	assert.Equal(t, "github.event_name == 'pull_request' && "+botsReleaseBranch, releaseStep(t).If)
+}
+
+// @scenario "A release check that gives no answer runs every job"
+func TestAFailedReleaseCheckSkipsNothing(t *testing.T) {
+	step := releaseStep(t)
+	assert.Contains(t, step.Run, "set -euo pipefail\n")
+	assert.Contains(t, step.Run, "go run ./cmd/releasediff ")
+	assert.Contains(t, step.Run, `>> "$GITHUB_OUTPUT"`)
 }
 
 // @scenario "Main and the merge queue run every job on a release"

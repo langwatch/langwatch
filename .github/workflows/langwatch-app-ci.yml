@@ -69,11 +69,11 @@ jobs:
       # Drafts get lint, typecheck and feature-parity only, and release-please PRs less (see
       # `release`); `ci:full` lifts both. merge_group is never a draft and main runs the
       # full suite, so nothing lands without it.
-      heavy: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent')) || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
-      # A release pull request changes only versions, changelogs and release manifests, so it
-      # runs just the `checks` job here: no other job reads those. The branch and the opening
-      # account together identify it, `ci:full` lifts it, and main runs every job.
-      release: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent' && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+      heavy: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && steps.release.outputs.only != 'true') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+      # A release pull request runs just the `checks` job here: no other job reads versions,
+      # changelogs or release manifests. The `release` step below answers `true` only when
+      # nothing else changed; `ci:full` lifts it, and main runs every job.
+      release: ${{ github.event_name == 'pull_request' && steps.release.outputs.only == 'true' && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
       # Coverage instrumentation costs ~45% of the run (measured: a unit subset
       # goes 3.7s -> 6.6s with --coverage). Nothing gates on it — there is no
       # codecov.yml, no codecov status check, and both uploads are
@@ -216,6 +216,8 @@ jobs:
               - 'tools/waitcontainers/**'
               - 'cmd/packagesuites/**'
               - 'tools/packagesuites/**'
+              - 'cmd/releasediff/**'
+              - 'tools/releasediff/**'
               # What `pnpm check:readmes` runs.
               - 'cmd/readmegen/**'
               - 'tools/readmegen/**'
@@ -277,6 +279,29 @@ jobs:
               - '.github/workflows/docs-site.yml'
               - '.github/workflows/codeql.yml'
               - '.github/workflows/clickhouse-serverless.yml'
+
+      # Only the release bot's pull requests are asked. The detect step fetched both commits.
+      # A step that fails leaves no answer, and then every job runs.
+      # Spec: specs/ci/release-pr-checks.feature
+      - name: Set up Go for the release check
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent'
+        continue-on-error: true
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: Check that a release pull request changes only what a release changes
+        id: release
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git sparse-checkout add cmd pkg tools services infra/clickhouse-serverless sdks/go
+          go run ./cmd/releasediff -from "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" -to "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   # Which applications a change actually reaches, from the Nx project graph
   # (ADR-150) rather than from path globs.
