@@ -183,6 +183,28 @@ describe("MonitorMoveService", () => {
     });
   });
 
+  describe("given an organization with no project yet", () => {
+    /** @scenario "An organization without a project says so in its report" */
+    it.each(["moveTenantToQueries", "moveTenantRetiredEvaluators"] as const)(
+      "%s finishes counting none, then holds its first project",
+      async (step) => {
+        const projectIds: string[] = [];
+        const { app } = await harness({ isSaas: true, editor: false, projectIds });
+
+        const before = await app[step]({ tenantId: ORGANIZATION });
+        projectIds.push(PROJECT);
+        const after = await app[step]({ tenantId: ORGANIZATION });
+
+        expect(before).toMatchObject({ status: "finalized", report: { projects: 0 } });
+        expect(after).toMatchObject({
+          status: "migrated",
+          heldReason: "person",
+          report: { projects: 1, held: [{ projectId: PROJECT, reason: "editor_flag_off" }] },
+        });
+      },
+    );
+  });
+
   describe("given Cloud with an editor flag that cannot be read", () => {
     /** @scenario "On Cloud an unreadable editor flag keeps the organization pending" */
     it("writes nothing and holds the organization pending, to retry", async () => {

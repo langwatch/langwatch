@@ -185,6 +185,14 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And with the flag unreadable it is held as pending, retried on its own, the report naming it "editor_flag_unreadable"
 
   @unit
+  Scenario: An organization without a project says so in the evaluator step's report
+    Given LangWatch Cloud
+    And an organization with no project yet
+    When the step runs for it
+    Then the step finishes, and its report counts no project
+    And once it has a project with the editor flag off, the next run holds it for a person and counts that project
+
+  @unit
   Scenario: Self-hosted moves every project whatever the flag says
     Given a self-hosted install with release_online_evaluations_editor off
     When the step runs for an organization

@@ -22,6 +22,8 @@ type MonitorRetiredMoveDeps = Readonly<{
 }>;
 
 type RetiredMoveReport = {
+  /** How many projects the organization had; none, and its first project opens it again. */
+  projects: number;
   held: MonitorMoveReport["held"][number][];
   evaluators: EvaluatorEngineMoveItem[];
   /** Monitors switched off: the service their check needs was never set up (ADR-288). */
@@ -52,6 +54,7 @@ export class MonitorRetiredMoveService {
   }): Promise<TenantMigrationOutcome> {
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
     const report: RetiredMoveReport = {
+      projects: projectIds.length,
       held: [],
       evaluators: [],
       switchedOff: [],

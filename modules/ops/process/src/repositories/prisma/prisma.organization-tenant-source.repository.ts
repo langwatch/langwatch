@@ -72,6 +72,38 @@ export class PrismaOrganizationTenantSourceRepository implements OrganizationTen
     };
   }
 
+  /**
+   * One statement over the finished records of these steps: a record that names its projects reads
+   * no project row unless it had none, and is never opened twice. `updated_at` is when a record
+   * finished, as no pass writes a finished one; the minute covers a project created while it ran.
+   */
+  async reopenForNewProjects({
+    migrationNames,
+  }: {
+    migrationNames: readonly string[];
+  }): Promise<number> {
+    if (migrationNames.length === 0) return 0;
+    const { tenantState } = await ledgerTables({ postgres: this.ledger });
+    const { rows } = await this.ledger.query<{ tenant_id: string }>(
+      `UPDATE ${tenantState} s
+          SET "status" = 'migrated', "held_reason" = 'pending', "held_since" = now(),
+              "updated_at" = now()
+        WHERE s."step_id" = ANY($1::text[])
+          AND s."status" = 'finalized'
+          AND coalesce(s."report"->>'projects', '0') = '0'
+          AND EXISTS (
+            SELECT 1
+              FROM "Team" t
+              JOIN "Project" p ON p."teamId" = t."id"
+             WHERE t."organizationId" = s."tenant_id"
+               AND (s."report"->>'projects' = '0'
+                    OR p."createdAt" AT TIME ZONE 'UTC' > s."updated_at" - interval '1 minute'))
+        RETURNING s."tenant_id"`,
+      [[...migrationNames]],
+    );
+    return rows.length;
+  }
+
   private async findPendingTenantIdsAfter({
     cursor,
     limit,

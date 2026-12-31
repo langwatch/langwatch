@@ -109,6 +109,56 @@ Feature: Running system migrations across organizations
     When a pass runs
     Then it is not visited at all
 
+  # An organization without a project has nothing to migrate, so it finishes. A
+  # project it gets later can hold work those steps never saw, so a step that
+  # declares reopensForNewProject is opened again for it. A record that says it
+  # looked at a project is never opened again, and one that is not opened is
+  # not written.
+
+  @integration
+  Scenario: An organization that finished before its first project is opened again
+    Given "org_acme" finished a step that reopens for a new project weeks ago, with no project
+    When it gets a project, and a pass runs
+    Then its record is pending and it is visited
+    And an archived project counts as one
+
+  @integration
+  Scenario: A pass between creating an organization and its first project does not finish it for good
+    Given a pass finished "org_acme" moments after it was created, before its first project
+    When its first project is created and the next pass runs
+    Then its record is pending and it is visited
+
+  @integration
+  Scenario: An organization is opened again once
+    Given "org_acme" was opened again, and finished with its project looked at
+    When the next pass runs
+    Then its record stays finished and is not written
+
+  @integration
+  Scenario: A record stored before reports counted projects is opened by a project created since
+    Given "org_acme" finished on an earlier release, whose report does not count projects
+    When a pass runs
+    Then it is opened only if a project was created after it finished
+
+  @integration
+  Scenario: Only finished records of the steps that ask for it are opened again
+    Given "org_acme" got its first project after it was rolled back, held for a person or finished for a step that does not reopen
+    When a pass runs
+    Then none of those records changes
+
+  @unit
+  Scenario: A pass opens the steps that reopen for a new project before it walks organizations
+    Given one step that reopens for a new project and one that does not, both finished for "org_acme"
+    When a pass runs after its first project
+    Then only the first one runs for "org_acme" again
+    And a pass that cannot open them still drives the other organizations
+
+  @unit
+  Scenario: A step that waits for an older image opens nothing yet
+    Given a step that reopens for a new project and needs old writers gone
+    When a pass runs while an older image is live
+    Then no record of it is opened
+
   @integration
   Scenario: An operator's pin written during a pass stands
     Given "org_acme" is migrated and a pass is about to finalize it

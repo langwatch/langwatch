@@ -140,6 +140,7 @@ export class SystemMigrationPassService {
     let merged = NO_PASS_SUMMARY;
     const driven: TenantStepBucket[] = [];
     const runnable = await this.runnableDeclaredSteps();
+    await this.reopenForNewProjects({ steps: runnable });
     for (const axis of tenantAxisSchema.options) {
       const steps = runnable.filter((step) => step.tenants === axis);
       const migrations = this.released({ migrations: steps.map(migrationOf), isSaaS });
@@ -171,6 +172,26 @@ export class SystemMigrationPassService {
     this.#skippedForOldWriters = waiting.map(({ id }) => id);
     this.#pendingDeclaredSteps = [...settling, ...this.#skippedForOldWriters];
     return merged;
+  }
+
+  /** Never fatal: what stays finished is asked again by the next pass. */
+  private async reopenForNewProjects({
+    steps,
+  }: {
+    steps: readonly TenantMigrationStep[];
+  }): Promise<void> {
+    const reopening = steps.filter((step) => step.reopensForNewProject);
+    if (reopening.length === 0) return;
+    const migrationNames = reopening.map(({ id }) => id);
+    try {
+      const { organizationTenants } = this.options.repositories;
+      const reopened = await organizationTenants.reopenForNewProjects({ migrationNames });
+      if (reopened > 0) {
+        logger.info({ migrationNames, reopened }, "opened steps finished before a first project");
+      }
+    } catch (error) {
+      logger.warn({ error, migrationNames }, "could not open steps finished without a project");
+    }
   }
 
   /** Every tenant of one axis, the source a step declaring no candidates is grouped under. */

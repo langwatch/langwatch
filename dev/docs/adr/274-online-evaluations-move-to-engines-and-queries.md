@@ -186,6 +186,9 @@ every row the move writes, and so does this release with the editor flag turned 
      here, it judges a conversation end on the thread path without claiming it, so the micro-batch
      judges that end again. And an edit of the level or idle timeout made on it leaves the moved
      query in place (decision 7), which no later pass repairs once the organization is finalized.
+   - An organization with no project has nothing to hold, so each step finishes for it. Its first
+     project, or one created after a report that does not count projects yet, opens the step again
+     (`reopensForNewProject`): evaluations made with the flag off are held, then moved, like any other.
    - The evaluator step waits in the same way. An older process runs a moved judge on its legacy
      fields (decision 4), but it leaves out the expected output of a BLEU or ROUGE check that
      became a judge, and it can save a retired id again after the pass.

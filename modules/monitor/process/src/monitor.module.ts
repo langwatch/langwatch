@@ -42,6 +42,7 @@ export const monitorProcessModule: PublishedProcessModule<
       enrolledAutomatically: true,
       // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
       migratedIsSteady: true,
+      reopensForNewProject: true,
       migrateTenant: (args) => app.moveTenantToQueries(args),
     }),
     // Its own id, so an organization that finished the engine move before still gets it (ADR-286).
@@ -59,6 +60,7 @@ export const monitorProcessModule: PublishedProcessModule<
       runsAutomaticallyOnSelfHosted: true,
       enrolledAutomatically: true,
       migratedIsSteady: true,
+      reopensForNewProject: true,
       migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
     }),
     // Its own id again, for an organization that finished the step above (ADR-288).
@@ -76,6 +78,7 @@ export const monitorProcessModule: PublishedProcessModule<
       runsAutomaticallyOnSelfHosted: true,
       enrolledAutomatically: true,
       migratedIsSteady: true,
+      reopensForNewProject: true,
       migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
     }),
   ]);
