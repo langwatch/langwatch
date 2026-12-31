@@ -216,6 +216,20 @@ export class DataRetentionService {
     };
   }
 
+  /** Saves the rule only where the scope has none, so one saved at the same moment stays. */
+  async fillForScope(input: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    category: RetentionCategory;
+    retentionDays: number;
+  }): Promise<RetentionPolicy> {
+    const retentionDays = retentionDaysInputSchema.parse(input.retentionDays);
+    await this.assertScopeInOrganization(input);
+    const policy = await this.options.policies.createIfAbsentForScope({ ...input, retentionDays });
+    await this.invalidateForScope(input);
+    return policy;
+  }
+
   async removeForScope(input: {
     organizationId: string;
     scope: ScopeAssignment;

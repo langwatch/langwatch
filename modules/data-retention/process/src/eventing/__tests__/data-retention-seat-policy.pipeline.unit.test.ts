@@ -64,28 +64,30 @@ function policyRules(existing: PolicyWrite[] = []) {
     createdAt: new Date(0),
     updatedAt: new Date(0),
   });
+  const write = async (input: {
+    scope: { scopeType: string; scopeId: string };
+    category: RetentionCategory;
+    retentionDays: number;
+  }) => {
+    if (state.failNextWrite) {
+      state.failNextWrite = false;
+      throw new Error("retention store down");
+    }
+    const row = {
+      organizationId: input.scope.scopeId,
+      category: input.category,
+      retentionDays: input.retentionDays,
+    };
+    written.push(row);
+    return asPolicy(row, written.length);
+  };
   const rules = {
     listOrganizationRules: async ({ organizationId }: { organizationId: string }) =>
       [...existing, ...written]
         .filter((row) => row.organizationId === organizationId)
         .map(asPolicy),
-    setForScope: async (input: {
-      scope: { scopeType: string; scopeId: string };
-      category: RetentionCategory;
-      retentionDays: number;
-    }) => {
-      if (state.failNextWrite) {
-        state.failNextWrite = false;
-        throw new Error("retention store down");
-      }
-      const row = {
-        organizationId: input.scope.scopeId,
-        category: input.category,
-        retentionDays: input.retentionDays,
-      };
-      written.push(row);
-      return asPolicy(row, written.length);
-    },
+    fillForScope: write,
+    setForScope: write,
   };
   return { rules, written, state };
 }

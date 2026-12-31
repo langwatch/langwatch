@@ -35,6 +35,12 @@ Feature: Seat subscription provisions an organization retention policy
     When a Growth Seat subscription without a retention pick is activated
     Then all three rules stay as they are
 
+  @unit
+  Scenario: A rule saved while Growth starts is kept
+    Given an organization without retention rules
+    When it saves traces at 63 days while its Growth subscription is being activated
+    Then traces stay at 63 days, unless the retention picked at checkout is longer
+
   @integration
   Scenario: Paying for Growth without a retention pick keeps data for 91 days
     Given an organization on Free opens a Growth checkout that carries no retention

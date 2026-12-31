@@ -16,13 +16,16 @@ export class SeatRetentionPolicyService {
   static create({
     rules,
   }: {
-    rules: Pick<DataRetentionService, "listOrganizationRules" | "setForScope">;
+    rules: Pick<DataRetentionService, "listOrganizationRules" | "fillForScope" | "setForScope">;
   }): SeatRetentionPolicyService {
     return new SeatRetentionPolicyService(rules);
   }
 
   private constructor(
-    private readonly rules: Pick<DataRetentionService, "listOrganizationRules" | "setForScope">,
+    private readonly rules: Pick<
+      DataRetentionService,
+      "listOrganizationRules" | "fillForScope" | "setForScope"
+    >,
   ) {}
 
   /**
@@ -47,19 +50,26 @@ export class SeatRetentionPolicyService {
 
     const provisioned: OrganizationCategoryRetention[] = [];
     for (const category of retentionCategories) {
-      const current = covered.get(category);
-      if (current !== undefined && !lengthens({ current, pick })) {
+      const target = {
+        organizationId,
+        scope: { scopeType: "ORGANIZATION" as const, scopeId: organizationId },
+        category,
+      };
+      // A rule the organization saves after the read above stands, unless the pick is longer.
+      const current =
+        covered.get(category) ??
+        (
+          await this.rules.fillForScope({
+            ...target,
+            retentionDays: pick ?? GROWTH_INCLUDED_RETENTION_DAYS,
+          })
+        ).retentionDays;
+      if (pick === undefined || !lengthens({ current, pick })) {
         provisioned.push({ category, retentionDays: current });
         continue;
       }
-      const days = pick ?? GROWTH_INCLUDED_RETENTION_DAYS;
-      await this.rules.setForScope({
-        organizationId,
-        scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
-        category,
-        retentionDays: days,
-      });
-      provisioned.push({ category, retentionDays: days });
+      await this.rules.setForScope({ ...target, retentionDays: pick });
+      provisioned.push({ category, retentionDays: pick });
     }
     return provisioned;
   }
@@ -71,6 +81,6 @@ export type OrganizationCategoryRetention = Readonly<{
 }>;
 
 /** A pick replaces an existing rule only when it keeps data longer; 0 already keeps forever. */
-function lengthens({ current, pick }: { current: number; pick: number | undefined }): boolean {
-  return pick !== undefined && current !== 0 && pick > current;
+function lengthens({ current, pick }: { current: number; pick: number }): boolean {
+  return current !== 0 && pick > current;
 }
