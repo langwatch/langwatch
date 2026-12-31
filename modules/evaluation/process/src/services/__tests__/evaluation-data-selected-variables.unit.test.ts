@@ -9,6 +9,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import type { EvaluationExecutionDeps } from "../../features/execution/services/evaluation-execution.service.ts";
+import { draftDataOfVariables } from "../../rules/evaluation-dispatch.rules.ts";
 import { EvaluationDataService } from "../evaluation-data.service.ts";
 
 const TRACE: Trace = {
