@@ -3842,9 +3842,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     protections,
     ...params
   }: TraceViewerFacetValuesReadParams): Promise<FacetValuesResult> {
-    const { facetKey } = params;
+    const { facetKey, prefix: search } = params;
     if (!protections) return this.#dependencies.traces.list.getFacetValues(params);
-    if (TraceFacetValuesService.withholdsFacetValues({ facetKey, protections })) {
+    if (TraceFacetValuesService.withholdsFacetValues({ facetKey, search, protections })) {
       return { values: [], totalDistinct: 0 };
     }
     const result = await this.#dependencies.traces.list.getFacetValues(params);

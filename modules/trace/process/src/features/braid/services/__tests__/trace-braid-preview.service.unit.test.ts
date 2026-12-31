@@ -71,6 +71,7 @@ function serviceOver({
   heldTraceIds = undefined as string[] | undefined,
   readerStartMs = 1,
   hiddenFromOwner = [] as string[],
+  policyUnresolved = false,
   attributeKeys = [] as string[],
 } = {}) {
   const held = heldTraceIds ?? traceIds;
@@ -130,6 +131,7 @@ function serviceOver({
         projectId === OWNER
           ? hiddenFromOwner.map((pattern) => ({ pattern, visibleTo: "Admins" }))
           : [],
+      policyUnresolved,
     }),
     now: () => NOW,
   });
@@ -597,6 +599,25 @@ describe("TraceBraidPreviewService", () => {
       });
 
       expect(keys).toEqual([{ key: "team", spanCount: 1 }]);
+    });
+
+    /** @scenario "A read refused by privacy rules that cannot be read may be retried" */
+    it("refuses the names for now while the rules cannot be read, and answers none as none", async () => {
+      const namesOver = (attributeKeys: string[]) =>
+        serviceOver({
+          hiddenFromOwner: ["*"],
+          policyUnresolved: true,
+          attributeKeys,
+        }).service.attributeKeys({
+          viewerUserId: "user_ana",
+          authorization: proofs.ownerAuthorization,
+        });
+
+      await expect(namesOver(["team"])).rejects.toMatchObject({
+        code: "data_privacy_rules_unavailable",
+        httpStatus: 503,
+      });
+      await expect(namesOver([])).resolves.toEqual({ keys: [] });
     });
 
     /** @scenario "The braid dialog answers nothing by a restricted attribute" */

@@ -111,6 +111,15 @@ describe("createAttributeRedactor", () => {
       );
     });
 
+    /** @scenario "Hiding a key inside a JSON attribute keeps the numbers beside it as written" */
+    it("keeps a neighbour whose name JavaScript reserves", () => {
+      const profile = '{"age":42,"__proto__":{"team":"north"}}';
+
+      expect(redactHiddenAttributes({ profile }, byAge).profile).toBe(
+        '{"age":"[REDACTED] (visible to Admins)","__proto__":{"team":"north"}}',
+      );
+    });
+
     /** @scenario "A JSON attribute too deep to read by key is hidden whole" */
     it("hides an object it cannot walk, and leaves text that is not JSON", () => {
       const depth = 200_000;

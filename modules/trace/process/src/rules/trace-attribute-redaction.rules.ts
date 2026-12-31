@@ -142,28 +142,30 @@ function redactNode({
   prefix: string;
 }): RedactionResult {
   let changed = false;
-  const next: Record<string, unknown> = {};
+  // Entries, not a record: a key named `__proto__` would be lost when written to one.
+  const next: [key: string, value: unknown][] = [];
   for (const [key, value] of Object.entries(node)) {
     const path = prefix ? `${prefix}.${key}` : key;
     const hiddenBy = matchers.find((matcher) => matcher.regex.test(path));
     if (hiddenBy) {
-      next[key] = redactMatched({ marker, matchers, rule: hiddenBy, value, path });
+      next.push([key, redactMatched({ marker, matchers, rule: hiddenBy, value, path })]);
       changed = true;
       continue;
     }
 
     if (isPlainObject(value)) {
       const child = redactNode({ marker, matchers, node: value, prefix: path });
-      next[key] = child.value;
+      next.push([key, child.value]);
       changed = changed || child.changed;
       continue;
     }
 
-    next[key] = redactJsonText({ marker, matchers, value, path });
-    changed = changed || next[key] !== value;
+    const shown = redactJsonText({ marker, matchers, value, path });
+    next.push([key, shown]);
+    changed = changed || shown !== value;
   }
 
-  return changed ? { value: next, changed } : { value: node, changed };
+  return changed ? { value: Object.fromEntries(next), changed } : { value: node, changed };
 }
 
 /**

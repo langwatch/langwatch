@@ -3,7 +3,7 @@
  * answers by an attribute a data-privacy rule restricts from the reader.
  * @see modules/trace/specs/trace-viewer-protection.feature
  */
-import { createAttributeNameMatcher } from "@langwatch/data-privacy-contract";
+import { createAttributeNameMatcher, patternReachesInside } from "@langwatch/data-privacy-contract";
 import {
   type CustomersAndLabelsResult,
   type DistinctFieldNamesResult,
@@ -47,6 +47,8 @@ const FIELD_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map<
   ["lastUsedPrompt", PROMPT_ATTRIBUTES],
   ["promptVersion", PROMPT_VERSION_ATTRIBUTES],
   ["event", [EVENT_TYPE_ATTRIBUTE]],
+  // Asked only as `has:feedback`: whether an event of the feedback type is there.
+  ["feedback", [EVENT_TYPE_ATTRIBUTE]],
   ["spanType", ["langwatch.span.type"]],
   ["rootSpanType", ["langwatch.span.type"]],
   ["scenarioRun", SCENARIO_RUN_ATTRIBUTES],
@@ -101,6 +103,25 @@ export function restrictedValueMatcher(
     const record = { [attribute]: value };
     return redact(record) !== record;
   };
+}
+
+/** A search that can match the inside of a JSON object, not only the start of plain text. */
+const REACHES_INSIDE_JSON = /^[\s{%_]/;
+
+/** Whether a search of an attribute's values could tell a key a rule hides inside one of them. */
+export function searchTellsHiddenKey({
+  attribute,
+  search,
+  protections,
+}: {
+  attribute: string;
+  search: string;
+  protections: AttributeRules;
+}): boolean {
+  if (!REACHES_INSIDE_JSON.test(search)) return false;
+  return (protections.hiddenAttributes ?? []).some(({ pattern }) =>
+    patternReachesInside({ pattern, attribute }),
+  );
 }
 
 /** Whether a search field, or a facet of the same name, holds an attribute hidden by a rule. */

@@ -526,6 +526,10 @@ export function mayReadAttributeKey({
 }): boolean {
   const redact = createSpanAttributeRedactor({ protections, showsMessages: false });
   if (redact({ [key]: PROBE })[key] !== PROBE) return false;
+  // A rule on a key inside the attribute's JSON hides its values, since they hold that key.
+  if (protections.hiddenAttributes?.some(({ pattern }) => pattern.startsWith(`${key}.`))) {
+    return false;
+  }
   const tools = hiddenCategoryAudience({ protections, category: "tools" });
 
   return !tools.hidden || !isEventAttribute || protections.canSeeCapturedInput === true;

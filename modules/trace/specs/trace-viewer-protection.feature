@@ -1142,10 +1142,20 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     And those of other attributes are offered
 
   @unit
+  Scenario: The filters offer no value that holds a restricted key
+    Given an attribute whose values are JSON objects
+    And a rule on one key inside them
+    When the viewer lists the values of that attribute
+    Then the list is refused when the rule names the attribute
+    And under a rule that starts with a wildcard the values that hold the key are left out
+    And a search for the start of such a value finds none
+
+  @unit
   Scenario: A filter on a field read from a restricted attribute matches nothing
     Given a rule restricts the user, the conversation or the model from the viewer
     When the viewer searches by that field
     Then the filter matches nothing
+    And so does a filter on an attribute whose JSON holds a restricted key
     And a filter on another field still applies
 
   @unit
@@ -1232,7 +1242,7 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
   @unit
   Scenario: A read refused by privacy rules that cannot be read may be retried
     Given the project's privacy rules cannot be read
-    When the viewer filters or searches by a field read from an attribute, or lists conversations
+    When the viewer searches by a field of an attribute, or lists conversations or braid attribute names
     Then the refusal says the rules cannot be read right now, as a temporary fault
     And it does not say that a rule restricts the attribute
 

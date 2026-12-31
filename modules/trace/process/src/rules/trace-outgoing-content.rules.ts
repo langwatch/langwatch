@@ -15,6 +15,7 @@ import {
   RESERVED_ATTRIBUTE_MAPPINGS,
 } from "../features/legacy/rules/legacy-summary-attributes.rules.ts";
 import {
+  type AttributeRedactor,
   createAttributeRedactor,
   hiddenContentCategoryRules,
 } from "./trace-attribute-redaction.rules.ts";
@@ -56,9 +57,32 @@ export function attributeNamesOf(metadataKey: string): string[] {
 const MODEL_ATTRIBUTE_NAMES = ["model", "models"].flatMap(attributeNamesOf);
 
 /** A dotted name with every object it sits in: a rule on `event.details` covers all below it. */
-export function pathsTo(name: string): string[] {
+function pathsTo(name: string): string[] {
   const parts = name.split(".");
   return parts.map((_, index) => parts.slice(0, index + 1).join("."));
+}
+
+/** Any text: only a rule on the name itself hides it. */
+const PROBE = "probe";
+
+/**
+ * A value as the rules on every name it may have come from leave it. A rule on a record that holds
+ * the name hides it whole; the keys inside its JSON text are read below its own name only.
+ */
+export function redactByNames({
+  names,
+  value,
+  redact,
+}: {
+  names: readonly string[];
+  value: unknown;
+  redact: AttributeRedactor;
+}): unknown {
+  return names.reduce((shown, name) => {
+    const records = pathsTo(name).slice(0, -1);
+    const at = records.find((path) => redact({ [path]: PROBE })[path] !== PROBE) ?? name;
+    return redact({ [at]: shown })[at];
+  }, value);
 }
 
 type TrackedEvent = NonNullable<TraceOutgoingContent["trackedEvents"]>[number];
@@ -214,8 +238,7 @@ export function redactOutgoingContent<Content extends TraceOutgoingContent>({
   if (hidden.length === 0 && !hidesText) return content;
 
   const redact = createAttributeRedactor({ hidden, marker });
-  const read: ReadAttribute = (names, value) =>
-    names.flatMap(pathsTo).reduce((shown, path) => redact({ [path]: shown })[path], value);
+  const read: ReadAttribute = (names, value) => redactByNames({ names, value, redact });
   const { input, output, metadata, attributes, trackedEvents, models, derivedText } = content;
   const hidesModels = !!models?.length && read(MODEL_ATTRIBUTE_NAMES, models) !== models;
 

@@ -21,6 +21,7 @@ import {
   type BraidTestTraceNode,
   type Protections,
   type SpanTreeNode,
+  DataPrivacyRulesUnavailableError,
 } from "@langwatch/trace-contract";
 
 import { restrictedAttributeMatcher } from "../../../rules/trace-field-attributes.rules.ts";
@@ -301,9 +302,12 @@ export class TraceBraidPreviewService {
       limit: BRAID_ATTRIBUTE_KEYS_MAX,
       excludedPrefix: BRAID_RESERVED_ATTRIBUTE_PREFIX,
     });
-    const isRestricted = restrictedAttributeMatcher(
-      await this.#protectionsOf({ projectId: own.projectId, userId: input.viewerUserId }),
-    );
+    const { projectId } = own;
+    const protections = await this.#protectionsOf({ projectId, userId: input.viewerUserId });
+    // An empty list would answer as if a rule hid every name.
+    if (protections.policyUnresolved && keys.length > 0)
+      throw new DataPrivacyRulesUnavailableError();
+    const isRestricted = restrictedAttributeMatcher(protections);
     return { keys: keys.filter(({ key }) => !isRestricted(key)) };
   }
 

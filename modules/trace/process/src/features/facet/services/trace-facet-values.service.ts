@@ -9,9 +9,7 @@ import type { Authorization } from "@langwatch/authorization";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type {
-  CategoricalFacetDescriptor,
   CategoricalFacetResult,
-  DynamicKeysFacetDescriptor,
   FacetValuesResult,
   Protections,
   SpanAnalyticsFloor,
@@ -25,19 +23,24 @@ import {
   restrictedAttributeMatcher,
   refuseWithheldValues,
   restrictedFieldMatcher,
+  restrictedValueMatcher,
+  searchTellsHiddenKey,
 } from "../../../rules/trace-field-attributes.rules.ts";
 import {
   facetValuesCacheKey,
   type FacetValuesParams,
 } from "../../../rules/trace-list-cache-key.rules.ts";
 import { TraceTtlCacheService } from "../../../services/trace-ttl-cache.service.ts";
-import {
-  isShownOnTimeline,
-  mayReadAttributeKey,
-} from "../../read/rules/trace-read-redaction.rules.ts";
+import { mayReadAttributeKey } from "../../read/rules/trace-read-redaction.rules.ts";
 import type { TraceTopicNamingService } from "../../topic/services/trace-topic-naming.service.ts";
 import { isExpressionCategorical } from "../rules/trace-facet-classification.rules.ts";
 import { batchedFacetSource } from "../rules/trace-facet-light-twin.rules.ts";
+import {
+  type FacetTopKeys,
+  type FacetTopValues,
+  withoutHiddenEventMetrics,
+  withoutRestrictedNames,
+} from "../rules/trace-facet-visibility.rules.ts";
 
 const facetValuesLogger = createLogger("langwatch:app-layer:traces:trace-list-facet-values");
 
@@ -84,47 +87,6 @@ function mayReadAttributeValues({
     canReadCapturedContent(protections) &&
     mayReadAttributeKey({ key, isEventAttribute: prefix === EVENT_ATTRIBUTE_PREFIX, protections })
   );
-}
-
-type FacetTopValues = CategoricalFacetDescriptor["topValues"];
-type FacetTopKeys = DynamicKeysFacetDescriptor["topKeys"];
-
-/** A facet of attribute names without the listed ones a rule hides, and a total without them. */
-function withoutRestrictedNames<F extends { topKeys?: FacetTopKeys; totalDistinct?: number }>({
-  facet,
-  protections,
-}: {
-  facet: F;
-  protections: Protections;
-}): F {
-  const names = facet.topKeys ?? [];
-  const isRestricted = restrictedAttributeMatcher(protections);
-  const topKeys = names.filter(({ value }) => !isRestricted(value));
-  const hidden = names.length - topKeys.length;
-  if (hidden === 0) return facet;
-  return { ...facet, topKeys, totalDistinct: (facet.totalDistinct ?? names.length) - hidden };
-}
-
-/**
- * A facet's top values with the event metrics the trace timeline hides from this viewer left out:
- * an event can record a tool's result as a metric.
- */
-function withoutHiddenEventMetrics({
-  topValues,
-  protections,
-}: {
-  topValues: FacetTopValues;
-  protections: Protections;
-}): FacetTopValues {
-  return topValues.map(({ eventMetrics, ...entry }) => {
-    const shown = (eventMetrics ?? []).flatMap(({ key, values }) => {
-      const kept = values.filter(({ value }) =>
-        isShownOnTimeline({ eventName: entry.value, key, value, protections }),
-      );
-      return kept.length > 0 ? [{ key, values: kept }] : [];
-    });
-    return shown.length > 0 ? { ...entry, eventMetrics: shown } : entry;
-  });
 }
 
 function unknownFacetError(
@@ -236,19 +198,22 @@ export class TraceFacetValuesService {
 
   /**
    * Whether this viewer may not list a facet's values: an attribute the redactor hides, a field
-   * read from one, or a registry facet of captured text (the trace error, copied from a span that
-   * may be a tool call).
+   * read from one, or a registry facet of captured text (the trace error, which may be a tool's).
    */
   static withholdsFacetValues({
     facetKey,
+    search = "",
     protections,
   }: {
     facetKey: string;
+    search?: string | undefined;
     protections: Protections;
   }): boolean {
     const prefix = STORE_ATTRIBUTE_PREFIXES.find((candidate) => facetKey.startsWith(candidate));
     if (prefix !== undefined) {
-      return !mayReadAttributeValues({ key: facetKey.slice(prefix.length), prefix, protections });
+      const key = facetKey.slice(prefix.length);
+      if (!mayReadAttributeValues({ key, prefix, protections })) return true;
+      return searchTellsHiddenKey({ attribute: key, search, protections });
     }
     if (restrictedFieldMatcher(protections)(facetKey)) return true;
     const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
@@ -256,7 +221,7 @@ export class TraceFacetValuesService {
     return toolsHidden && TOOL_TEXT_FACET_KEYS.has(facetKey);
   }
 
-  /** One facet's page of values; a facet of attribute names leaves out those a rule hides. */
+  /** One facet's page of values, without the names a rule hides and the JSON that holds one. */
   static visibleFacetValues({
     facetKey,
     result,
@@ -266,9 +231,15 @@ export class TraceFacetValuesService {
     result: FacetValuesResult;
     protections: Protections;
   }): FacetValuesResult {
-    if (!NAME_FACET_KEYS.has(facetKey)) return result;
+    const prefix = STORE_ATTRIBUTE_PREFIXES.find((candidate) => facetKey.startsWith(candidate));
+    if (prefix === undefined && !NAME_FACET_KEYS.has(facetKey)) return result;
     const isRestricted = restrictedAttributeMatcher(protections);
-    const values = result.values.filter(({ value }) => !isRestricted(value));
+    const holdsRestricted = restrictedValueMatcher(protections);
+    const values = result.values.filter(({ value }) =>
+      prefix === undefined
+        ? !isRestricted(value)
+        : !holdsRestricted({ attribute: facetKey.slice(prefix.length), value }),
+    );
     const hidden = result.values.length - values.length;
     if (hidden === 0) return result;
     return { ...result, values, totalDistinct: result.totalDistinct - hidden };

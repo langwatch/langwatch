@@ -32,6 +32,11 @@ const EVENT_NAME_FIELD_RECORDS: ReadonlyMap<string, string> = new Map([
 /** A filter sends a key's dots as middle dots. */
 const attributeKeyOf = (key: string): string => key.replaceAll("·", ".");
 
+/** An event key as the picker names it and as the filter's query reads it, the dots unchanged. */
+const eventKeyNames = ({ record, key }: { record: string; key: string }): string[] => [
+  ...new Set([`${record}${attributeKeyOf(key)}`, `${record}${key}`, attributeKeyOf(key), key]),
+];
+
 /** Whether the field selects attribute names rather than one attribute's values. */
 export const isAttributeNameFilter = (field: string): boolean =>
   field === "metadata.key" || EVENT_NAME_FIELD_RECORDS.has(field);
@@ -54,10 +59,10 @@ export function filterFieldAttributes({
   const eventType = key ? [EVENT_TYPE_ATTRIBUTE] : [];
   const record = EVENT_NAME_FIELD_RECORDS.get(field);
   if (record !== undefined) {
-    return [...names.map((name) => `${record}${attributeKeyOf(name)}`), ...eventType];
+    return [...names.flatMap((key) => eventKeyNames({ record, key })), ...eventType];
   }
   if (field === "events.metrics.value") {
-    return [`event.metrics.${attributeKeyOf(subkey ?? "")}`, ...eventType];
+    return [...eventKeyNames({ record: "event.metrics.", key: subkey ?? "" }), ...eventType];
   }
   return FIELD_ATTRIBUTES.get(field) ?? [];
 }

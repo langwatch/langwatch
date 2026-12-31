@@ -125,7 +125,7 @@ describe("given the values and names the filters offer", () => {
     const isRestricted = restrictedFieldMatcher(hiding("langwatch.user_id", "metadata.model"));
 
     expect(["user", "model", "customer", "status"].filter(isRestricted)).toEqual(["user", "model"]);
-    expect(restrictedFieldMatcher(hiding("event.type"))("event")).toBe(true);
+    expect(["event", "feedback"].every(restrictedFieldMatcher(hiding("event.type")))).toBe(true);
   });
 });
 

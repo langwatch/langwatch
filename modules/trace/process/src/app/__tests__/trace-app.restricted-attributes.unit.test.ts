@@ -119,6 +119,16 @@ describe("given a search written in the filter bar", () => {
   it("matches nothing under a rule that was read", () => {
     expect(sqlUnder("user:user-1", hiding("langwatch.user_id"))).toContain("0 = 1");
     expect(sqlUnder("user:user-1", hiding("acme.*"))).not.toContain("0 = 1");
+    expect(sqlUnder("has:feedback", hiding("event.type"))).toContain("0 = 1");
+    expect(sqlUnder("has:feedback", hiding("acme.*"))).not.toContain("0 = 1");
+  });
+
+  /** @scenario "A filter on a field read from a restricted attribute matches nothing" */
+  it("matches nothing on an attribute whose JSON holds the restricted key", () => {
+    const onProfile = "trace.attribute.profile:x";
+
+    expect(sqlUnder(onProfile, hiding("profile.age"))).toContain("0 = 1");
+    expect(sqlUnder(onProfile, hiding("profiles.age"))).not.toContain("0 = 1");
   });
 });
 

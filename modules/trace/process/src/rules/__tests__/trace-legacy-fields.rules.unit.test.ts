@@ -76,6 +76,12 @@ describe("given a trace read over REST or exported", () => {
     expect(profile).toBe(JSON.stringify({ age: PLACEHOLDER, city: "Utrecht" }));
   });
 
+  /** @scenario "A trace's metadata hides a restricted attribute under its short name" */
+  it("keeps the nested key a rule on another attribute only shares its last name with", () => {
+    expect(readHiding("metadata.age").metadata).toEqual(trace.metadata);
+    expect(readHiding("metadata").metadata).toMatchObject({ profile: PLACEHOLDER });
+  });
+
   /** @scenario "A span and an event leave out what is copied from a restricted attribute" */
   it("leaves out a span's model and type", () => {
     expect(readHiding("metadata.model").spans?.[0]).toMatchObject({ model: null, type: "llm" });
