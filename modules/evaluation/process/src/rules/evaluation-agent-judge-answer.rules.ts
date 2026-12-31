@@ -189,7 +189,7 @@ type ContentProtections = Readonly<{
   canSeeCapturedInput?: boolean | null | undefined;
   canSeeCapturedOutput?: boolean | null | undefined;
   contentCategories?: Readonly<{ system?: Visibility; tools?: Visibility }> | null | undefined;
-  hiddenAttributes?: readonly string[] | undefined;
+  hiddenAttributes?: readonly unknown[] | undefined;
 }>;
 
 /** The parts of the captured content these protections hide, as a member reads them. */
