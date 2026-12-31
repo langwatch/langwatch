@@ -1397,8 +1397,8 @@ describe("given Agent judge is picked", () => {
     renderNew();
     await pickEngine("agent");
 
+    expect(await screen.findByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
     expect(screen.getByText("Model", { selector: "label" })).toBeInTheDocument();
-    expect(screen.getByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
     expect(answer("false")).toHaveAttribute("aria-pressed", "true");
     const tools = screen.getByTestId("agent-tools");
     for (const label of ["Read and search spans", "Run queries", "Open links"]) {
