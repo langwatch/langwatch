@@ -628,7 +628,7 @@ type BoundPrincipal = Pick<LegacyBindingRow, "userId" | "groupId">;
 function ledgerHoldersOf(rows: readonly GrantHeadRow[]): BoundPrincipal[] {
   return rows
     .filter((row) => !row.revoked && !isMigrationOwnedSource(row.source))
-    .flatMap((row) => {
+    .flatMap((row): BoundPrincipal[] => {
       if (row.principalType === "USER") return [{ userId: row.principalId, groupId: null }];
       if (row.principalType === "GROUP") return [{ userId: null, groupId: row.principalId }];
       return [];
