@@ -21,12 +21,13 @@ import type { OpenAdmission } from "../../../repositories/gateway-open-admission
 import { MAX_OPEN_ADMISSIONS_PER_SWEEP } from "../../../rules/gateway-spend-settlement.rules.ts";
 import { ClickHouseGatewayOpenAdmissionsRepository } from "../clickhouse.gateway-open-admissions.repository.ts";
 import { ClickHouseGatewaySpendEventsRepository } from "../clickhouse.gateway-spend-events.repository.ts";
-import {
-  createTestClickHouseClient,
-  testClickHouseUrl,
-} from "./support/clickhouse-endpoint.support.ts";
+import { startOwnGatewaySpendTable } from "./support/migrated-clickhouse.harness.ts";
 
-const chUrl = testClickHouseUrl();
+const enabled = Boolean(
+  process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
+  process.env.TEST_CLICKHOUSE_URL ??
+  process.env.CI_CLICKHOUSE_URL,
+);
 
 const run = nanoid(8);
 const tenantId = `open-admissions-${run}`;
@@ -47,6 +48,7 @@ const SWEEP = { now: BASE + 2 * HOUR, graceMs: HOUR, lookbackMs: 3 * HOUR };
 const CAP_SWEEP = { now: CAP_BASE + 2 * HOUR, graceMs: HOUR, lookbackMs: 3 * HOUR };
 
 let client: ClickHouseClient;
+let dropTable: (() => Promise<void>) | undefined;
 let repo: ClickHouseGatewaySpendEventsRepository;
 let finder: ClickHouseGatewayOpenAdmissionsRepository;
 
@@ -109,9 +111,9 @@ const BEFORE_LOOKBACK = id("before-lookback");
 const FAILED = id("failed");
 const ALREADY_SETTLED = id("already-settled");
 
-describe.skipIf(!chUrl)("open admissions on the spend record (real ClickHouse)", () => {
+describe.skipIf(!enabled)("open admissions on the spend record (real ClickHouse)", () => {
   beforeAll(async () => {
-    client = createTestClickHouseClient(chUrl!);
+    ({ client, drop: dropTable } = await startOwnGatewaySpendTable());
     repo = new ClickHouseGatewaySpendEventsRepository(async () => client);
     finder = ClickHouseGatewayOpenAdmissionsRepository.create(client);
     // The superseded versions are the whole point of the dedup scenarios, and
@@ -123,13 +125,7 @@ describe.skipIf(!chUrl)("open admissions on the spend record (real ClickHouse)",
   }, 120_000);
 
   afterAll(async () => {
-    if (client) {
-      await client.command({ query: "SYSTEM START MERGES gateway_spend" });
-      await client.command({
-        query: `ALTER TABLE gateway_spend DELETE WHERE TenantId = '${tenantId}'`,
-      });
-      await client.close();
-    }
+    await dropTable?.();
   }, 120_000);
 
   describe("given a window of folded rows across every lifecycle status", () => {

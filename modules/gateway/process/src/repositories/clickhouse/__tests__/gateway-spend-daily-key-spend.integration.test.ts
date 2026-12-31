@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { GatewaySpendState } from "../../../eventing/gateway-spend.projection.ts";
 import { ClickHouseGatewaySpendEventsRepository } from "../clickhouse.gateway-spend-events.repository.ts";
-import { startMigratedGatewayClickHouse } from "./support/migrated-clickhouse.harness.ts";
+import { startOwnGatewaySpendTable } from "./support/migrated-clickhouse.harness.ts";
 
 const enabled = Boolean(
   process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
@@ -27,6 +27,7 @@ const tenantId = `daily-key-spend-${run}`;
 const day = Math.floor(Date.now() / DAY_MS) * DAY_MS - 2 * DAY_MS;
 
 let client: ClickHouseClient;
+let dropTable: (() => Promise<void>) | undefined;
 let repo: ClickHouseGatewaySpendEventsRepository;
 
 function state({
@@ -78,7 +79,7 @@ describe.skipIf(!enabled)(
   "gateway spend per day, virtual key and provider (real ClickHouse)",
   () => {
     beforeAll(async () => {
-      ({ client } = await startMigratedGatewayClickHouse());
+      ({ client, drop: dropTable } = await startOwnGatewaySpendTable());
       repo = new ClickHouseGatewaySpendEventsRepository(async () => client);
       await client.command({ query: "SYSTEM STOP MERGES gateway_spend" });
       const at = day + 3_600_000;
@@ -112,12 +113,7 @@ describe.skipIf(!enabled)(
     }, 120_000);
 
     afterAll(async () => {
-      if (!client) return;
-      await client.command({ query: "SYSTEM START MERGES gateway_spend" });
-      await client.command({
-        query: "ALTER TABLE gateway_spend DELETE WHERE TenantId = {tenantId:String}",
-        query_params: { tenantId },
-      });
+      await dropTable?.();
     }, 120_000);
 
     /** @scenario "Gateway spend per day counts each request once at its latest status" */

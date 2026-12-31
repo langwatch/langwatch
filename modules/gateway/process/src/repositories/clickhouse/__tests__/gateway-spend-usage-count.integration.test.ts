@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { GatewaySpendState } from "../../../eventing/gateway-spend.projection.ts";
 import { ClickHouseGatewaySpendEventsRepository } from "../clickhouse.gateway-spend-events.repository.ts";
-import { startMigratedGatewayClickHouse } from "./support/migrated-clickhouse.harness.ts";
+import { startOwnGatewaySpendTable } from "./support/migrated-clickhouse.harness.ts";
 
 const enabled = Boolean(
   process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
@@ -26,6 +26,7 @@ const NANO_PER_USD = 1_000_000_000;
 const now = Date.now();
 
 let client: ClickHouseClient;
+let dropTable: (() => Promise<void>) | undefined;
 let repo: ClickHouseGatewaySpendEventsRepository;
 
 function state({
@@ -87,7 +88,7 @@ describe.skipIf(!enabled)("the gateway figures of the usage report (real ClickHo
   const oldMs = now - 40 * DAY_MS;
 
   beforeAll(async () => {
-    ({ client } = await startMigratedGatewayClickHouse());
+    ({ client, drop: dropTable } = await startOwnGatewaySpendTable());
     repo = new ClickHouseGatewaySpendEventsRepository(async () => client);
     // Both versions of the settled request stay on disk until the query has read them.
     await client.command({ query: "SYSTEM STOP MERGES gateway_spend" });
@@ -125,12 +126,7 @@ describe.skipIf(!enabled)("the gateway figures of the usage report (real ClickHo
   }, 120_000);
 
   afterAll(async () => {
-    if (!client) return;
-    await client.command({ query: "SYSTEM START MERGES gateway_spend" });
-    await client.command({
-      query: "ALTER TABLE gateway_spend DELETE WHERE TenantId IN ({a:String}, {b:String})",
-      query_params: { a: tenants.install, b: tenants.empty },
-    });
+    await dropTable?.();
   }, 120_000);
 
   describe("given a gateway request admitted at one price and settled at another, and one from forty days ago", () => {

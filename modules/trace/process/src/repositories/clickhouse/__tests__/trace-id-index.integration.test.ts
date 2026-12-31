@@ -23,7 +23,7 @@ import { TRACE_ID_INDEXES } from "../clickhouse.trace-id-indexes.database.ts";
 import { SpanStorageClickHouseRepository } from "../span-storage.repository.ts";
 import { TraceSummaryClickHouseRepository } from "../trace-summary.repository.ts";
 import {
-  startMigratedTraceClickHouse,
+  startOwnTraceClickHouse,
   testClickHouseConfigured,
 } from "./support/clickhouse-endpoint.support.ts";
 
@@ -191,7 +191,7 @@ async function prunedParts({ bounded, unbounded }: { bounded: Statement; unbound
 
 beforeAll(async () => {
   if (!clickHouseConfigured) return;
-  ch = await startMigratedTraceClickHouse();
+  ch = (await startOwnTraceClickHouse({ suite: "trace-id-index" }))();
   // Decoy traces in weeks no fixture uses, so an unbounded read reaches partitions a bound skips.
   for (const daysAgo of [150, 250]) {
     const traceId = `decoy-${nanoid()}`;

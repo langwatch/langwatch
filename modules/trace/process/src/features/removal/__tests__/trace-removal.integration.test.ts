@@ -27,8 +27,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { traceQueryClientFor } from "../../../repositories/clickhouse/__tests__/support/authorized-clickhouse.support.ts";
 import {
-  migratedTraceClickHouseWithTimeout,
-  startMigratedTraceClickHouse,
+  startOwnTraceClickHouse,
   testClickHouseConfigured,
 } from "../../../repositories/clickhouse/__tests__/support/clickhouse-endpoint.support.ts";
 import { ClickHouseTraceErasureStorageRepository } from "../../../repositories/clickhouse/clickhouse.trace-erasure-storage.repository.ts";
@@ -64,6 +63,7 @@ const trace = (name: string) => `${name}-${run}-${nanoid(6)}`;
 describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memory"] as const)(
   "given ACME's traces, requests kept in %s",
   (tier) => {
+    let openClickHouse: Awaited<ReturnType<typeof startOwnTraceClickHouse>>;
     let ch: ClickHouseClient;
     let prisma: PrismaClient | undefined;
     let requests: TraceErasureRequestRepository;
@@ -72,7 +72,8 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
     const open: TraceRemovalHarness[] = [];
 
     beforeAll(async () => {
-      ch = await startMigratedTraceClickHouse();
+      openClickHouse = await startOwnTraceClickHouse({ suite: "trace-removal" });
+      ch = openClickHouse();
       storage = new TraceRemovalStorage(ch);
       removals = ClickHouseTraceRemovalRepository.create(traceQueryClientFor(ch));
       if (tier === "memory") {
@@ -599,7 +600,7 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
     describe("when a storage delete runs longer than every attempt waits", () => {
       /** @scenario A delete that outlasts one attempt keeps the request erasing until it is done */
       it("stays erasing past the last attempt, and is done from the one delete it sent", async () => {
-        const impatient = migratedTraceClickHouseWithTimeout(5_000);
+        const impatient = openClickHouse({ requestTimeoutMs: 5_000 });
         const { deleteForever, recordOf, settle, queue } = compose({ erasureClient: impatient });
         const traceIds = await seeded("slow-delete");
         await ch.command({ query: "SYSTEM STOP MERGES stored_spans" });

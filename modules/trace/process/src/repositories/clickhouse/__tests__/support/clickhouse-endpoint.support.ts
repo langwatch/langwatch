@@ -9,6 +9,7 @@ import {
   startTestClickHouseEndpoints,
 } from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 
 /** The endpoint name this package's migrated-schema suites ask the harness for. */
 const MIGRATED_ENDPOINT_SUITE = "trace-migrated";
@@ -110,15 +111,26 @@ export async function startOwnTraceTables({
   };
 }
 
-/** An impatient second client on the server {@link startMigratedTraceClickHouse} names. */
-export function migratedTraceClickHouseWithTimeout(requestTimeoutMs: number): ClickHouseClient {
-  if (!migratedUrl) throw new Error("Start the migrated ClickHouse before a second client on it");
-  return clientFor(migratedUrl, requestTimeoutMs);
+/**
+ * Clients on a migrated database of the suite's own, for one that stops merges and needs the
+ * tables its views fill. `suite` names the database, which a later run reuses.
+ */
+export async function startOwnTraceClickHouse({
+  suite,
+}: {
+  suite: string;
+}): Promise<(options?: { requestTimeoutMs: number }) => ClickHouseClient> {
+  const { url } = await startMigratedTestClickHouse({
+    suite,
+    name: "schema",
+    environment: process.env,
+  });
+  return (options) => openClient(url, options?.requestTimeoutMs);
 }
 
-function clientFor(url: string, requestTimeoutMs?: number): ClickHouseClient {
+function clientFor(url: string): ClickHouseClient {
   migratedUrl = url;
-  return openClient(url, requestTimeoutMs);
+  return openClient(url);
 }
 
 function openClient(url: string, requestTimeoutMs?: number): ClickHouseClient {

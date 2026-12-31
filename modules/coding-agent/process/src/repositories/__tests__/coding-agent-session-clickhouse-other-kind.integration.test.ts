@@ -10,6 +10,7 @@ import {
   readyIdIndexedClientDouble,
   vendorQueryClient,
 } from "@langwatch/clickhouse-client/testing";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { session } from "../../__tests__/fixtures/coding-agent.fixture.ts";
@@ -53,7 +54,13 @@ const repositoryOver = (clickhouse: ClickHouseQueryClient) =>
 
 beforeAll(async () => {
   if (clickHouseUrl === null) return;
-  ch = createTestClickHouseClient(clickHouseUrl);
+  // Merges stop here, which would cancel mutations other files wait for in a shared database.
+  const { url } = await startMigratedTestClickHouse({
+    suite: "coding-agent-other-kind",
+    name: "schema",
+    environment: process.env,
+  });
+  ch = createTestClickHouseClient(new URL(url));
   const vendor = vendorQueryClient({ vendor: ch, indexes: CODING_AGENT_ID_INDEXES });
   sessions = repositoryOver(
     await readyIdIndexedClientDouble({
@@ -65,7 +72,7 @@ beforeAll(async () => {
     }),
   );
   unready = repositoryOver(vendor);
-});
+}, 180_000);
 
 afterAll(async () => {
   if (clickHouseUrl === null) return;
