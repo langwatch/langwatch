@@ -545,7 +545,7 @@ Answers at `/api/judge-preview/v1/chat/completions`.
 
 ```typescript
 type Body = z.infer<typeof judgePreviewChatRequestSchema>; // ../contract/src/judge-preview-chat.ts:44
-type Response = z.infer<typeof judgePreviewChatCompletionSchema>; // ../contract/src/judge-preview-chat.ts:79
+type Response = z.infer<typeof judgePreviewChatCompletionSchema>; // ../contract/src/judge-preview-chat.ts:85
 ```
 
 ### `scenarioAgentTestRest`
@@ -1488,13 +1488,14 @@ Declared at `src/eventing/scenario-lifecycle.pipeline.ts:34`. Events: `scenarioC
 
 ### Pipeline `scenario_trace_erasure` (aggregate `scenario_trace_erasure`)
 
-Declared at `src/eventing/scenario-trace-erasure.pipeline.ts:199`. Events: `scenarioTraceRunsFoundEventSchema`, `scenarioTraceRowsErasedEventSchema`, `scenarioTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/scenario-trace-erasure.pipeline.ts:202`. Events: `scenarioTraceRunsFoundEventSchema`, `scenarioTraceRowsErasedEventSchema`, `scenarioTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                           |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:208` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:209` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/scenario-trace-erasure.pipeline.ts:210` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:212` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:213` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/scenario-trace-erasure.pipeline.ts:214` |
+| retention       | `≈ retention`                | –                                                                    | `src/eventing/scenario-trace-erasure.pipeline.ts:211` |
 
 ### Pipeline `simulation_processing` (aggregate `simulation_run`)
 

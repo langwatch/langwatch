@@ -15,6 +15,7 @@ from langevals_core.base_evaluator import (
 from litellm.cost_calculator import cost_per_token
 from langevals_core.token_budget import fit_judge_content
 from langevals_core.usage_ledger import cost_per_token_arguments, quantities_of
+from langevals_langevals.dspy_judge import ask_judge, judge_lm
 
 # DSPy's own framing around the three fields and the two answers, counted
 # against the budget with the prompt.
@@ -86,12 +87,9 @@ class LLMAnswerMatchEvaluator(
 
         lm = model_to_dspy_lm(self.settings.model)
 
-        answer_match = dspy.Predict(
-            LLMAnswerMatchSignature.with_instructions(self.settings.prompt)
-        )
-        answer_match.set_lm(lm)
-
-        result = answer_match(
+        result = ask_judge(
+            LLMAnswerMatchSignature.with_instructions(self.settings.prompt),
+            lm,
             question=fitted.input,
             gold_answer=fitted.expected_output,
             predicted_answer=fitted.output,
@@ -127,11 +125,10 @@ def model_to_dspy_lm(model: str) -> dspy.LM:
     if "azure/" in model:
         llm_params["api_version"] = "2023-07-01-preview"
 
-    lm = dspy.LM(
-        model=model,
+    lm = judge_lm(
+        model,
         temperature=1.0 if "gpt-5" in model else 0,
         drop_params=True,
-        model_type="chat",
         max_tokens=None,
         **llm_params,
     )

@@ -104,8 +104,12 @@ def quantities_of(response: Any) -> Optional[dict[str, int]]:
     cache_read = _int(_field(_field(usage, "prompt_tokens_details"), "cached_tokens")) or _int(
         _field(usage, "cache_read_input_tokens")
     )
-    cache_creation = _int(_field(usage, "cache_creation_input_tokens")) or _int(
-        _field(_field(usage, "prompt_tokens_details"), "cache_write_tokens")
+    prompt_details = _field(usage, "prompt_tokens_details")
+    cache_creation = (
+        _int(_field(usage, "cache_creation_input_tokens"))
+        or _int(_field(prompt_details, "cache_write_tokens"))
+        # The name dspy's history has for it.
+        or _int(_field(prompt_details, "cache_creation_tokens"))
     )
     billable_input = prompt - cache_read - cache_creation
     return {

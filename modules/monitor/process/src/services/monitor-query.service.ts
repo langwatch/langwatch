@@ -159,8 +159,10 @@ export class MonitorQueryService {
     unreadable?: readonly MonitorStoredQuerySetting[];
     /** Whether the evaluator version for the judge the write names is saved right after it. */
     isJudgeSavedNext?: boolean;
+    /** Whether the query is LangWatch's own text, which no reader's access is asked for. */
+    isSystemStatement?: boolean;
   }): Promise<MonitorQueryColumns> {
-    const { projectId, existing, isJudgeSavedNext = false } = input;
+    const { projectId, existing, isJudgeSavedNext = false, isSystemStatement = false } = input;
     const { write, touched, gated } = writeAfterMove({ write: input.write, existing });
     if (gated.length > 0 && !(await this.isEnabled(projectId))) {
       throw new MonitorQueryInvalidError(gated.map((field) => queryFieldUnavailableIssue(field)));
@@ -185,7 +187,7 @@ export class MonitorQueryService {
     if (unknown.length > 0)
       throw new MonitorQueryInvalidError(unknown.map(unreadableQuerySettingIssue));
 
-    const planned = await this.plan({ projectId, state, isDeterministic });
+    const planned = await this.plan({ projectId, state, isDeterministic, isSystemStatement });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
     return {
       ...writtenColumns({ touched, state, write }),
@@ -242,7 +244,11 @@ export class MonitorQueryService {
       schedule: null,
       dailyCapUsd: null,
     };
-    const planned = await this.plan({ projectId: input.projectId, state });
+    const planned = await this.plan({
+      projectId: input.projectId,
+      state,
+      isSystemStatement: true,
+    });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
     if (!planned.matchPlan || !isMovedPlan({ plan: planned.matchPlan, endRule })) {
       throw new Error("The moved query did not derive the plan the move writes");
@@ -326,14 +332,18 @@ export class MonitorQueryService {
     state: MonitorQueryState;
     /** A deterministic check runs on the micro-batch whatever the plan's mode (ADR-247). */
     isDeterministic?: boolean;
+    /** Only the query is LangWatch's own; an end condition is always judged as its writer's. */
+    isSystemStatement?: boolean;
   }): Promise<
     | { matchPlan: MonitorMatchPlan | null; selections: readonly LangWatchQLSelection[] }
     | { issues: MonitorQueryIssue[] }
   > {
-    const { projectId, state } = input;
+    const { projectId, state, isSystemStatement = false } = input;
     const issues = monitorQuerySettingIssues(state);
     const [statement, ending] = await Promise.all([
-      state.query === null ? undefined : this.describeStatement({ projectId, sql: state.query }),
+      state.query === null
+        ? undefined
+        : this.describeStatement({ projectId, sql: state.query, isSystemStatement }),
       state.endRule?.alsoEndsWhen
         ? this.describeStatement({
             projectId,
@@ -375,7 +385,17 @@ export class MonitorQueryService {
       : { matchPlan, selections: statement.selections };
   }
 
-  private describeStatement(input: { projectId: string; sql: string }) {
-    return this.options.analytics.describeLangWatchQLStatement(input);
+  private describeStatement({
+    isSystemStatement = false,
+    ...input
+  }: {
+    projectId: string;
+    sql: string;
+    isSystemStatement?: boolean;
+  }) {
+    return this.options.analytics.describeLangWatchQLStatement({
+      ...input,
+      ...(isSystemStatement ? { isSystemStatement } : {}),
+    });
   }
 }

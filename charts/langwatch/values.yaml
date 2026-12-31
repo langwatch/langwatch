@@ -346,13 +346,13 @@ app:
   # Feature flags to enable/disable specific functionality
   ## @extra app.features Feature flags for the app.
   ## @param app.features.skipEnvValidation [default: false] Deprecated and inert: no process reads SKIP_ENV_VALIDATION any more.
-  ## @param app.features.disableStrictPiiRedaction [default: false] Skip the strict PII redaction pass (Presidio analysis service). Native secrets and essential PII redaction still run.
+  ## @param app.features.disableStrictPiiRedaction [default: false] Skip the strict PII redaction pass (names and places). Native secrets and essential PII redaction still run.
   ## @param app.features.topicClustering [default: true] Enable automatic topic clustering.
   features:
     # Deprecated and inert. Kept so existing values files still render.
     skipEnvValidation: false
-    # Skip the strict PII redaction pass (Presidio analysis service) to shed
-    # analysis-service load. Native secrets and essential PII redaction still
+    # Skip the strict PII redaction pass (names and places) to shed
+    # load. Native secrets and essential PII redaction still
     # run; per-scope policy still governs strict requests on the dashboard.
     # Leave false to keep dashboard and Ops UI control of the kill switch.
     disableStrictPiiRedaction: false
@@ -1233,9 +1233,11 @@ langwatch_nlp:
   # address instead. Disabling stops the chart rendering the Deployment, the
   # Service AND the PodDisruptionBudget — so an external instance is no longer
   # covered by this release's disruption protection either, and needs its own
-  # wherever it runs. The app still expects to reach an NLP service somewhere,
-  # so an install with this off and no upstream override fails at runtime, not
-  # at render time.
+  # wherever it runs. With this off and nothing set in app.upstreams.nlp, no pod
+  # gets an NLP address: workflows cannot run, LLM judges answer with an error
+  # (a guardrail that runs one blocks) and topic clustering stays on langevals.
+  # If your own service uses the chart's default name, scheme and port, set
+  # app.upstreams.nlp.name to that name.
   ## @param langwatch_nlp.enabled [default: true] Deploy the NLP service (Deployment, Service and PDB).
   enabled: true
 
@@ -1251,9 +1253,10 @@ langwatch_nlp:
   ## @param langwatch_nlp.service.port [default: 5561] Service port.
   service: { type: ClusterIP, port: 5561 }
 
-  # Where workflows are allowed to send HTTP requests. This is the service that
-  # runs HTTP agents, workflow HTTP nodes and code blocks, so this is the
-  # setting that decides whether they can reach a service on your own network.
+  # Where workflows are allowed to send HTTP requests, and evaluators their model
+  # calls. This is the service that runs HTTP agents, workflow HTTP nodes, code
+  # blocks and evaluators, so this is the setting that decides whether they can
+  # reach a service on your own network.
   #
   # Keep blockLocalHTTPCalls false for a self-hosted install whose agents are
   # internal — the common case, and the default. Set it true for a
@@ -1262,8 +1265,8 @@ langwatch_nlp:
   # you do intend to reach in allowedProxyHosts.
   #
   # Cloud metadata endpoints are refused either way and cannot be allow-listed.
-  ## @extra langwatch_nlp.security Outbound request policy for workflow HTTP nodes.
-  ## @param langwatch_nlp.security.blockLocalHTTPCalls [default: false] Refuse workflow HTTP requests to private, loopback and link-local addresses. Keep false for self-hosted installs that call internal services; set true for multi-tenant deployments.
+  ## @extra langwatch_nlp.security Outbound request policy for workflow HTTP nodes and evaluator model calls.
+  ## @param langwatch_nlp.security.blockLocalHTTPCalls [default: false] Refuse workflow HTTP requests and evaluator model calls to private, loopback and link-local addresses. Keep false for self-hosted installs that call internal services; set true for multi-tenant deployments.
   ## @param langwatch_nlp.security.allowedProxyHosts [array] Hostnames reachable even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
   security:
     blockLocalHTTPCalls: false
@@ -1465,16 +1468,15 @@ langevals:
     requests: { cpu: 1000m, memory: 6Gi }
     limits: { cpu: 2000m, memory: 8Gi }
 
-  # Outbound policy for the model calls LLM evaluators make to a caller-supplied
-  # base URL, the same policy and variable names the NLP service and the gateway
-  # read. Left unset it follows langwatch_nlp.security.blockLocalHTTPCalls, and
-  # it also blocks when app.extraEnvs sets BLOCK_LOCAL_HTTP_CALLS=true, so one
-  # model server is reached, or refused, the same way everywhere. Set true or
-  # false here to decide for evaluators alone. While it blocks, a model server
-  # on your own network is reached by naming it in allowedProxyHosts here or
-  # under langwatch_nlp. Cloud metadata is refused either way.
-  ## @param langevals.security.blockLocalHTTPCalls [default: null, follows langwatch_nlp] Refuse evaluator model calls to private, loopback and link-local addresses.
-  ## @param langevals.security.allowedProxyHosts [array] Hostnames evaluators may reach even when blockLocalHTTPCalls is on, added to langwatch_nlp's list. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
+  # Outbound policy for the model calls the LangEvals service still makes itself,
+  # such as the daily topic clustering. Evaluators do not read it: they run in
+  # the NLP service and follow langwatch_nlp.security. Left unset it follows
+  # langwatch_nlp.security.blockLocalHTTPCalls, and it also blocks when
+  # app.extraEnvs sets BLOCK_LOCAL_HTTP_CALLS=true. While it blocks, a model
+  # server on your own network is reached by naming it in allowedProxyHosts here
+  # or under langwatch_nlp. Cloud metadata is refused either way.
+  ## @param langevals.security.blockLocalHTTPCalls [default: null, follows langwatch_nlp] Refuse LangEvals' own model calls to private, loopback and link-local addresses. Evaluators follow langwatch_nlp.security.
+  ## @param langevals.security.allowedProxyHosts [array] Hostnames LangEvals may reach even when blockLocalHTTPCalls is on, added to langwatch_nlp's list. Evaluators follow langwatch_nlp.security. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
   security:
     blockLocalHTTPCalls: null
     allowedProxyHosts: []
@@ -1578,7 +1580,7 @@ langevals:
 # PII Redaction Model
 # =============================================================================
 # The model the app and workers call for Strict PII analysis instead of
-# Presidio; any failure falls back to Presidio. Off by default; see the chart
+# the rule-based check inside them; any failure falls back to that check. Off by default; see the chart
 # README. Sizing and measured memory: docs/self-hosting/configuration/sizing-and-scaling.mdx
 ## @section PII redaction model service
 piiRedactionModel:
@@ -1587,8 +1589,8 @@ piiRedactionModel:
 
   # Like enabled, it forces release_pii_redaction_model_enabled: Strict
   # organizations with an Enterprise license go to the model, the rest stay on
-  # Presidio. Self-hosted calls are never priced.
-  ## @param piiRedactionModel.externalEndpoint [string] PII_REDACTION_MODEL_ENDPOINT for a model this release does not deploy: an http(s) address, or a Lambda alias ARN when global.serviceAccount carries an IAM role allowed lambda:InvokeFunction. Ignored when enabled. Like enabled, it routes Strict organizations with an Enterprise license to the model; the rest stay on Presidio.
+  # the rule-based check. Self-hosted calls are never priced.
+  ## @param piiRedactionModel.externalEndpoint [string] PII_REDACTION_MODEL_ENDPOINT for a model this release does not deploy: an http(s) address, or a Lambda alias ARN when global.serviceAccount carries an IAM role allowed lambda:InvokeFunction. Ignored when enabled. Like enabled, it routes Strict organizations with an Enterprise license to the model; the rest are redacted by the rule-based check in LangWatch.
   externalEndpoint: ""
 
   ## @param piiRedactionModel.imagePullSecrets [array] Optional, only for a private mirror of images.pii_redaction_model (the default image is public), e.g. [{ name: my-registry }].

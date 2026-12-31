@@ -41,6 +41,8 @@ type anthropicTranslatedStreamIterator struct {
 	gemini, wantsUsage bool
 	// searches is the search count the provider states on the raw events.
 	searches searchTally
+	// searchSteps is which web_search_call items count as a web search.
+	searchSteps webSearchSteps
 	// doneSearches counts finished web_search_call items, the count of last
 	// resort when neither the provider nor the final response states one
 	// (the Codex backend completes with an empty output); countStated marks
@@ -145,9 +147,9 @@ func (it *anthropicTranslatedStreamIterator) Next(ctx context.Context) bool {
 			return false
 
 		case chunk, ok := <-it.ch:
-			if !ok {
-				// Upstream closed without a terminal event: the answer was cut,
-				// so its open blocks close and the stream ends with an error.
+			if !ok || cutRead(chunk.BifrostError) {
+				// Upstream closed, or its body was cut short, without a terminal
+				// event: its open blocks close and the stream ends with an error.
 				it.drained = true
 				if it.framer.terminated {
 					continue
@@ -190,8 +192,7 @@ func anthropicEndedEarly(ctx context.Context) error {
 // consume converts one Bifrost Responses stream event into framed Anthropic
 // events and folds its usage into the running totals.
 func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResponsesStreamResponse) {
-	if resp.Type == bfschemas.ResponsesStreamResponseTypeOutputItemDone && resp.Item != nil &&
-		resp.Item.Type != nil && *resp.Item.Type == bfschemas.ResponsesMessageTypeWebSearchCall {
+	if resp.Type == bfschemas.ResponsesStreamResponseTypeOutputItemDone && it.searchSteps.billedItem(resp.Item) {
 		it.doneSearches++
 	}
 	if resp.Response != nil && resp.Response.Usage != nil {
@@ -200,7 +201,7 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 			it.countStated, statesCount = true, true
 			it.statedMax = max(it.statedMax, *d.NumSearchQueries)
 		}
-		u := extractResponsesUsage(resp.Response)
+		u := extractResponsesUsage(resp.Response, it.searchSteps)
 		if u.PromptTokens > 0 {
 			it.usage.PromptTokens = u.PromptTokens
 		}
@@ -231,7 +232,7 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		it.framer.setUsage(bfanthropic.ConvertBifrostUsageToAnthropicUsage(resp.Response.Usage))
 	} else if resp.Response != nil {
 		// A final response with no usage block still lists its searches.
-		it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, countWebSearchCalls(resp.Response.Output))
+		it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, it.searchSteps.count(resp.Response.Output))
 	}
 	it.searches.readEvent(resp.ExtraFields.RawResponse)
 	it.usage = it.searches.settle(it.usage)

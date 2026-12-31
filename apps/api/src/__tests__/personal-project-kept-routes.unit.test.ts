@@ -144,6 +144,8 @@ const STORES_THE_ASKERS_OWN = [
   "presence.cursor",
   "presence.leave",
   "presence.update",
+  // Only the owner's own notice closes; for anyone else it changes nothing (project ADR-002).
+  "project.closeLegacyKeyNotice",
 ];
 
 /** A read that is sent as a change, or a question whose answer is stored nowhere. */

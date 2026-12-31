@@ -10,6 +10,7 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { derive } from "@langwatch/ksuid";
+import { TOPIC_CONVERSATION_STATEMENT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
 import { nextDailySlot } from "./topic-clustering-process.rules.ts";
@@ -22,6 +23,12 @@ export const TOPIC_MOVE_SPEND_DAYS = 90;
 export const TOPIC_MOVE_BACKFILL_PAGE = 500;
 /** Pages one pass sends before it yields; the next pass resumes from the saved position. */
 export const TOPIC_MOVE_BACKFILL_PAGES_PER_PASS = 200;
+/** Results sent a minute across every project and worker, so history never crowds live work. */
+export const TOPIC_MOVE_RESULTS_PER_MINUTE = 1_500;
+/** How long one pass sends history, all projects together, so the steps after it get their turn. */
+export const TOPIC_MOVE_HISTORY_MS_PER_PASS = 5 * 60_000;
+/** One pass an hour sends history on the whole installation, however often a pass starts. */
+export const TOPIC_MOVE_HISTORY_ROUND_SECONDS = 60 * 60;
 
 /** A daily cap never below this, so a project that spent little still clusters. */
 export const TOPIC_MOVE_CAP_FLOOR_USD = 1;
@@ -85,24 +92,9 @@ export function isTopicMoveMonitor({
   );
 }
 
-const PERIOD = {
-  trace: "OccurredAt",
-  conversation: "LastTraceAt",
-} as const;
-
 /** One item per trace with its input as the text, or one per conversation with its transcript. */
 export function topicMoveStatement(level: TopicMoveLevel): string {
-  const column = PERIOD[level];
-  const select =
-    level === "conversation"
-      ? ["SELECT TraceId,", "  ConversationId,", "  conversation(ConversationId) AS conversation"]
-      : ["SELECT TraceId,", "  CapturedInput AS input"];
-  return [
-    ...select,
-    `FROM ${level === "conversation" ? "conversations" : "traces"}`,
-    `WHERE ${column} >= {dashboard_context_period_start:DateTime64(3)}`,
-    `  AND ${column} < {dashboard_context_period_end:DateTime64(3)}`,
-  ].join("\n");
+  return level === "conversation" ? TOPIC_CONVERSATION_STATEMENT : TOPIC_TRACE_STATEMENT;
 }
 
 /** The most spent in one UTC day across cost rows. */

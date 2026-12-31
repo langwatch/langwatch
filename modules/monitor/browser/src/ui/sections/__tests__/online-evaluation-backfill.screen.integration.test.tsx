@@ -76,6 +76,7 @@ type BackfillClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    availableEvaluators: Query;
     listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationLatestResults: Query;
     listOnlineEvaluationBatches: Query;
@@ -173,6 +174,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
           },
           listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },
+          availableEvaluators: { useQuery: () => answered(undefined) },
           listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
           listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
           getOnlineEvaluationBackfill: {

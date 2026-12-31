@@ -41,6 +41,7 @@ import {
   getEvaluatorIncludingCustom,
   hasNoVerdict,
   namespacedEvaluatorParamsSchema,
+  paidBeforeFailureOf,
   type EvaluationDispatchData,
   type EvaluatorIncludingCustom,
   type EvaluationMonitorSummary,
@@ -81,8 +82,8 @@ import { fromZodError } from "zod-validation-error";
 
 import { acceptsEventStream } from "../rules/evaluation-accept.rules.ts";
 import {
-  stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
+  translateLegacyPairwiseSettings,
 } from "../rules/evaluation-dispatch.rules.ts";
 import {
   resultReasonFieldOf,
@@ -437,7 +438,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: guardrailInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through unchecked. When you need a completed check, also read `status`.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed, any evaluator that ran out of time, and one this server cannot run, such as a judge or code without the NLP service, which answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read `passed`. PII detection that is not paid for or has no PII model on the server, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never set up. When you need a completed check, also read `status`.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -951,6 +952,7 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
   const read = await readEvaluatorData({
     call,
     checkType,
+    evaluatorName: saved.name,
     evaluatorDefinition,
     settings,
     sent: isLegacyPairwiseDispatch ? translateLegacyPairwisePayload(params.data) : params.data,
@@ -998,12 +1000,15 @@ async function refuseStoredResultsEngine({
 async function readEvaluatorData({
   call,
   checkType,
+  evaluatorName,
   evaluatorDefinition,
   settings,
   sent: fields,
 }: {
   call: SettlingCall;
   checkType: string;
+  /** The name a member gave it; none for a built-in evaluator called by its id. */
+  evaluatorName: string | undefined;
   evaluatorDefinition: ResolvedEvaluatorDefinition;
   settings: Record<string, unknown>;
   sent: Record<string, unknown>;
@@ -1019,7 +1024,8 @@ async function readEvaluatorData({
     ? findMissingGuardrailVariables({ checkType, sent, requiredFields, settings })
     : [];
   if (missed) {
-    return { refusal: missingFieldAnswer({ field: missed, evaluatorName: name, projectId }) };
+    const error = new EvaluatorMissingFieldError(missed, evaluatorName ?? name);
+    return { refusal: missingFieldAnswer({ error, projectId }) };
   }
 
   try {
@@ -1220,46 +1226,33 @@ async function mergeEvaluatorSettings({
   const stored = saved.settings ?? monitor?.parameters ?? {};
 
   try {
-    // NB: `select_best_compare`'s settings schema is non-strict, so a legacy
-    // `swap_and_confirm` key with no equivalent field is silently dropped by
-    // the parse below rather than translated.
-    const mergedSettings = callSettingsOver({
+    // Translated as one with the call's own settings, so a prompt sent in the
+    // request body is read by the same rule as a saved one.
+    const asked = callSettingsOver({
       checkType,
-      saved: {
-        // Custom evaluator definitions have no `settings` to derive defaults
-        // from — getEvaluatorDefaultSettings returns {} for that arm instead of
-        // crashing. (Workflow evaluators never reach it: this branch.)
-        ...(!saved.workflowDefinition
-          ? getEvaluatorDefaultSettings(
-              evaluatorDefinition,
-              await resolveEvaluatorSettingsDefaults(app, projectId),
-              { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
-            )
-          : {}),
-        ...(stored as Record<string, unknown>),
-      },
+      saved: stored as Record<string, unknown>,
       call: params.settings ?? undefined,
     });
-
-    // Stripped AFTER the full merge — including `params.settings` — so a prompt
-    // arriving via the request body can't bypass the strip the way stripping
-    // only the pre-merge DB/monitor settings would.
-    const { settings: finalSettings, droppedPrompt } = isLegacyPairwiseDispatch
-      ? stripIncompatiblePairwisePrompt(mergedSettings)
-      : { settings: mergedSettings, droppedPrompt: false };
-
-    if (droppedPrompt) {
-      logger.warn(
-        { projectId, checkType: LEGACY_PAIRWISE_EVALUATOR_TYPE },
-        "legacy pairwise_compare dispatch had a customized prompt with no {candidates} placeholder — dropping it in favor of select_best_compare's default rather than forwarding unrendered pairwise placeholders",
-      );
-    }
+    const finalSettings = {
+      // Custom evaluator definitions have no `settings` to derive defaults
+      // from — getEvaluatorDefaultSettings returns {} for that arm instead of
+      // crashing. (Workflow evaluators never reach it: this branch.)
+      ...(!saved.workflowDefinition
+        ? getEvaluatorDefaultSettings(
+            evaluatorDefinition,
+            await resolveEvaluatorSettingsDefaults(app, projectId),
+            { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
+          )
+        : {}),
+      ...(isLegacyPairwiseDispatch ? translateLegacyPairwiseSettings(asked) : asked),
+    };
 
     // The generated schema declares only the evaluator's own fields, so the model editor's
     // generation parameters are put back after the parse, as a scenario run forwards them.
     return {
       settings: parseDispatchSettings({
         checkType,
+        given: asked,
         schema: settingsSchema.found ? settingsSchema.schema : undefined,
         settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
       }),
@@ -1289,11 +1282,8 @@ function detectMissingRequiredField({
   for (const requiredField of evaluatorDefinition.requiredFields) {
     if (data.data[requiredField] !== undefined && data.data[requiredField] !== null) continue;
 
-    return missingFieldAnswer({
-      field: requiredField,
-      evaluatorName: evaluatorDefinition.name,
-      projectId,
-    });
+    const error = new EvaluatorMissingFieldError(requiredField, evaluatorDefinition.name);
+    return missingFieldAnswer({ error, projectId });
   }
 
   return null;
@@ -1301,15 +1291,12 @@ function detectMissingRequiredField({
 
 /** `error` is this door's long-standing sentence; `kind` carries the HandledError `code`. */
 function missingFieldAnswer({
-  field,
-  evaluatorName,
+  error: { code, meta, message, httpStatus },
   projectId,
 }: {
-  field: string;
-  evaluatorName: string;
+  error: EvaluatorMissingFieldError;
   projectId: string;
 }): LegacyAnswer {
-  const { code, meta, message, httpStatus } = new EvaluatorMissingFieldError(field, evaluatorName);
   logger.warn({ code, meta, projectId }, "missing required field for evaluator");
 
   return answer({ error: message, kind: code, meta }, httpStatus);
@@ -1351,6 +1338,28 @@ function failedRunResult({
   return result;
 }
 
+/** The id a run files under: a guardrail's is the monitor's, an evaluate call's the caller's. */
+function reportedEvaluatorIdOf({
+  saved,
+  isGuardrail,
+  monitor,
+  params,
+  checkType,
+}: {
+  saved: ResolvedEvaluator;
+  isGuardrail: boolean;
+  monitor: EvaluationMonitorSummary | null;
+  params: EvaluationRESTParams;
+  checkType: string;
+}): string {
+  return (
+    saved.savedEvaluatorId ??
+    (isGuardrail ? monitor?.id : undefined) ??
+    params.evaluator_id ??
+    deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType })
+  );
+}
+
 /** The run, its cost, the verdict it reports, and the body the caller reads. */
 async function runAndReport({
   app,
@@ -1380,12 +1389,7 @@ async function runAndReport({
 }): Promise<LegacyAnswer> {
   const { signal, judgeDeadline, judgeTimeLeftMs } = wait;
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
-  // Only a guardrail files under the monitor's id; an evaluate call is the caller's run.
-  const evaluatorId =
-    saved.savedEvaluatorId ??
-    (isGuardrail ? monitor?.id : undefined) ??
-    params.evaluator_id ??
-    deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType });
+  const evaluatorId = reportedEvaluatorIdOf({ saved, isGuardrail, monitor, params, checkType });
   const evaluatorName = saved.name;
   const evaluatorVersion = saved.evaluatorVersion ?? null;
   const runEvaluatorId = saved.savedEvaluatorId ?? saved.monitorEvaluatorId;
@@ -1412,16 +1416,19 @@ async function runAndReport({
     runEval,
     evaluatorType: checkType,
     wait,
-    failed: (error) =>
-      failedRunResult({
+    failed: (error) => ({
+      ...failedRunResult({
         error,
         projectId,
         evaluatorId,
         evaluatorType: checkType,
         engine: saved.verdictEngine ?? null,
       }),
+      ...paidBeforeFailureOf(error),
+    }),
   });
   if (ran === STOPPED) return stoppedAnswer({ projectId, checkType });
+  if ("refused" in ran) return missingFieldAnswer({ error: ran.refused, projectId });
 
   const costing = withRecordedCost({
     app,
@@ -1577,7 +1584,7 @@ async function settledRun({
   evaluatorType: string;
   wait: EvaluationWait;
   failed: (error: unknown) => SingleEvaluationResult;
-}): Promise<SingleEvaluationResult | typeof STOPPED> {
+}): Promise<SingleEvaluationResult | typeof STOPPED | { refused: EvaluatorMissingFieldError }> {
   try {
     const first = await runEval();
 
@@ -1587,6 +1594,7 @@ async function settledRun({
       !exactCheckTimedOut({ evaluatorType, result: first });
     return isRetried && !signal.aborted && callerWaiting() ? await runEval() : first;
   } catch (error) {
+    if (error instanceof EvaluatorMissingFieldError) return { refused: error };
     return stoppedByCut({ signal, error }) ? STOPPED : failed(error);
   }
 }
@@ -1793,18 +1801,16 @@ function publishedResult({
   }
 
   if (result.status === "skipped") {
-    // PII detection skips only when it is not paid for, which never blocks the caller's traffic.
-    const blocks = failsClosed && checkType !== PII_DETECTION_EVALUATOR;
+    const { details } = result;
+    const passed = guardrailPassesWhenSkipped({ evaluatorType: checkType, details, failsClosed });
     return {
       status: "skipped",
-      ...skipReasonOf({ result, failsClosed: blocks }),
+      ...skipReasonOf({ result, failsClosed: failsClosed && !passed }),
       // An evaluation that declines to score can still have spent money: the
       // comparison judge pays for both of its passes before finding they
       // disagree. Only the fields named here leave the boundary.
       ...(result.cost ? { cost: result.cost } : {}),
-      ...(isGuardrail
-        ? { passed: !blocks && guardrailPassesWhenSkipped({ evaluatorType: checkType }) }
-        : {}),
+      ...(isGuardrail ? { passed } : {}),
     };
   }
 

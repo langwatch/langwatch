@@ -103,7 +103,7 @@ func TestAssembleAnthropicMessageBody_CarriesBedrockCacheUsage(t *testing.T) {
 	assert.Equal(t, int64(2000), usage.Get("cache_creation.ephemeral_1h_input_tokens").Int())
 	assert.Equal(t, int64(3), usage.Get("output_tokens").Int())
 
-	gateway := extractResponsesUsage(resp)
+	gateway := extractResponsesUsage(resp, webSearchSteps{})
 	assert.Equal(t, 1000, gateway.CacheReadTokens)
 	assert.Equal(t, 2000, gateway.CacheCreationTokens)
 	assert.Equal(t, 2000, gateway.CacheCreation1hTokens)

@@ -570,6 +570,11 @@ const presentations = {
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
   },
+  trace_edit_changed_meanwhile: {
+    title: "Someone else changed this correction",
+    describe: () =>
+      "They saved it while you were saving, so nothing of yours was saved. Your change is still here: press Save again.",
+  },
   trace_edit_hidden_value_unclear: {
     title: "Some values are hidden",
     describe: (error) => {
@@ -1612,7 +1617,7 @@ const presentations = {
   evaluator_no_verdict: {
     title: "The evaluator gave no verdict",
     describe: () =>
-      "It answered no pass, fail or score, so a guardrail does not pass. Pick an evaluator that answers one.",
+      "It answered no pass, fail, score or category, so a guardrail does not pass. Check the evaluator or its model.",
   },
   evaluator_skipped: {
     title: "The evaluator skipped this content",
@@ -2073,7 +2078,7 @@ const presentations = {
   model_provider_key_required_for_new_endpoint: {
     title: "Type the API key again for the new endpoint",
     describe: () =>
-      "A stored key and stored header values are only sent to the endpoint they were saved with. Type them again or remove them to move this provider, or keep the old endpoint. Nothing was saved.",
+      "A stored key and stored header values are only sent to the endpoint, project and location they were saved with. Type them again or remove them to move this provider, or keep those fields as they were. Nothing was saved.",
   },
   model_provider_invalid: {
     // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
@@ -5443,6 +5448,21 @@ const presentations = {
     describe: () =>
       "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
   },
+  pii_names_payment_required: {
+    // `meta.reason` says whether credits help: they do not where the model is not offered.
+    title: "Hiding names needs a paid plan",
+    titleFor: (error) =>
+      error.meta.reason === "no_credits" ? "Hiding names needs credits or a paid plan" : undefined,
+    describe: (error) =>
+      error.meta.reason === "no_credits"
+        ? "Ask an organization admin to add credits or upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed."
+        : "Ask an organization admin to upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed.",
+  },
+  pii_names_price_not_accepted: {
+    title: "An organization admin must accept the price first",
+    describe: () =>
+      "Ask an organization admin to accept the price of the LangWatch PII Redaction Model in Settings, then Data privacy, and save again. The PII rule was not changed.",
+  },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
     describe: () =>
@@ -6681,6 +6701,11 @@ const presentations = {
     describe: () =>
       "Langy ran this conversation on its own, so no page is open for it to change. Start a new conversation and ask there.",
   },
+  langy_ui_member_denied: {
+    title: "You don't have access to do this here",
+    describe: () =>
+      "Langy acts on a page with your own access, and it doesn't cover this. Ask an admin for the permission, then ask Langy again.",
+  },
   langy_ui_action_unknown: {
     title: "Langy tried something this page doesn't do",
     describe: () =>
@@ -7629,7 +7654,7 @@ const presentations = {
   gateway_guardrail_engine_not_allowed: {
     title: "That evaluator does not run on the gateway",
     describe: () =>
-      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. Choose another evaluator or another direction.",
+      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. For an LLM judge, set a decision model in Settings > Model Providers, under Default Models, Instant Evals, then choose it in the evaluator. Otherwise choose another evaluator or another direction.",
   },
   gateway_guardrail_variables_invalid: {
     title: "Some variables have nothing to read",

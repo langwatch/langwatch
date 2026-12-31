@@ -528,8 +528,8 @@ catalogs:
       specifier: ^1.0.0
       version: 1.1.0
     nodemailer:
-      specifier: ^10.6.8
-      version: 10.6.8
+      specifier: ^10.6.9
+      version: 10.6.9
     nprogress:
       specifier: ^0.2.0
       version: 0.2.0
@@ -759,7 +759,7 @@ overrides:
   brace-expansion@>=4.0.0 <5.0.12: '>=5.0.12 <6'
   braces: ^3.0.3
   cross-spawn: ^7.1.1
-  deepmerge-ts@<8.0.0: 8.0.0
+  deepmerge-ts@<8.0.3: 8.0.3
   dompurify@<3.5.0: '>=3.5.0 <4'
   effect@<3.22.1: '>=3.22.1 <4'
   esbuild@<0.28.1: '>=0.28.1'
@@ -799,7 +799,7 @@ overrides:
   nx>minimatch: 10.2.5
   mysql2@<3.26.5: '>=3.26.5 <4'
   next@>=13.0.0 <15.5.15: '>=15.5.15'
-  nodemailer@<10.6.8: '>=10.6.8 <11'
+  nodemailer@<10.6.9: '>=10.6.9 <11'
   picomatch: '>=4.0.4'
   open@>=7.2.0 <11.0.0: '>=11.0.4 <12'
   pino: ^10.3.1
@@ -822,7 +822,7 @@ overrides:
   shell-quote@<1.11.0: '>=1.11.0 <2'
   smol-toml@<1.9.0: '>=1.9.0 <2'
   source-map-js@>=1.0.0 <1.2.2: '>=1.2.2 <2'
-  systeminformation@<5.33.36: '>=5.33.36 <6'
+  systeminformation@<5.33.37: '>=5.33.37 <6'
   tar-fs@>=2.0.0 <2.1.6: '>=2.1.6 <3'
   tar-fs@>=3.0.0 <3.1.4: '>=3.1.4 <4'
   terser@>=5.0.0 <5.51.3: '>=5.51.3 <6'
@@ -3254,6 +3254,9 @@ importers:
       '@langwatch/coding-agent-contract':
         specifier: workspace:*
         version: link:../../../../modules/coding-agent/contract
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/data-retention/contract
       '@langwatch/enterprise-digest-contract':
         specifier: workspace:*
         version: link:../contract
@@ -8288,6 +8291,9 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
+      '@langwatch/feature-flag-contract':
+        specifier: workspace:*
+        version: link:../../feature-flag/contract
       '@langwatch/group-queue':
         specifier: workspace:*
         version: link:../../../packages/group-queue
@@ -8589,6 +8595,9 @@ importers:
       '@langwatch/aws-client':
         specifier: workspace:*
         version: link:../../../packages/aws-client
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../data-retention/contract
       '@langwatch/dataset-contract':
         specifier: workspace:*
         version: link:../contract
@@ -9313,6 +9322,9 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
+      '@langwatch/prompt-contract':
+        specifier: workspace:*
+        version: link:../../prompt/contract
       '@langwatch/trace-contract':
         specifier: workspace:*
         version: link:../../trace/contract
@@ -9401,6 +9413,9 @@ importers:
       '@langwatch/redaction':
         specifier: workspace:*
         version: link:../../../packages/redaction
+      '@langwatch/secrets':
+        specifier: workspace:*
+        version: link:../../../packages/secrets
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
@@ -9435,9 +9450,6 @@ importers:
       '@langwatch/process-stores':
         specifier: workspace:*
         version: link:../../../packages/process-stores
-      '@langwatch/secrets':
-        specifier: workspace:*
-        version: link:../../../packages/secrets
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
@@ -10322,6 +10334,9 @@ importers:
       '@langwatch/data-privacy-contract':
         specifier: workspace:*
         version: link:../../data-privacy/contract
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../data-retention/contract
       '@langwatch/egress':
         specifier: workspace:*
         version: link:../../../packages/egress
@@ -11063,6 +11078,9 @@ importers:
       '@langwatch/dashboard-contract':
         specifier: workspace:*
         version: link:../../dashboard/contract
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../data-retention/contract
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
@@ -12610,9 +12628,15 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.2.4(@types/react@19.2.18)
+      '@vitest/browser-playwright':
+        specifier: 'catalog:'
+        version: 5.0.5(bufferutil@4.1.0)(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(playwright@1.63.0)(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.23.16)(yaml@2.9.0))(vitest@5.0.5)
       jsdom:
         specifier: 'catalog:'
         version: 30.0.1(@noble/hashes@2.2.0)
+      playwright:
+        specifier: 'catalog:'
+        version: 1.63.0
       react:
         specifier: ^19.2.7
         version: 19.2.8
@@ -12625,6 +12649,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(patch_hash=b6da3bd92acad743ec065a35be9553b6802d3b31fc4258a219a3a308759e82af)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.8(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.23.16)(yaml@2.9.0))
+      vitest-browser-react:
+        specifier: 'catalog:'
+        version: 2.3.0(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@5.0.5)
 
   modules/monitor/client:
     dependencies:
@@ -13121,7 +13148,7 @@ importers:
         version: 8.1.6(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       nodemailer:
         specifier: 'catalog:'
-        version: 10.6.8
+        version: 10.6.9
       undici:
         specifier: 'catalog:'
         version: 8.14.1
@@ -13366,6 +13393,9 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
+      '@langwatch/feature-flag-contract':
+        specifier: workspace:*
+        version: link:../../feature-flag/contract
       '@langwatch/gateway-contract':
         specifier: workspace:*
         version: link:../../gateway/contract
@@ -14127,6 +14157,9 @@ importers:
       '@langwatch/config':
         specifier: workspace:*
         version: link:../../../packages/config
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../data-retention/contract
       '@langwatch/enterprise-billing-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/billing/contract
@@ -14532,6 +14565,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/api-key-client':
+        specifier: workspace:*
+        version: link:../../api-key/client
       '@langwatch/audit-log-contract':
         specifier: workspace:*
         version: link:../../audit-log/contract
@@ -15253,9 +15289,6 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
-      '@langwatch/react-rum':
-        specifier: workspace:*
-        version: link:../../../packages/react-rum
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
@@ -17085,6 +17118,9 @@ importers:
 
   modules/topic/contract:
     dependencies:
+      '@langwatch/config':
+        specifier: workspace:*
+        version: link:../../../packages/config
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
@@ -27685,9 +27721,9 @@ packages:
   deep-is@0.1.4:
     resolution: {integrity: sha512-oIPzksmTg4/MriiaYGO+okXDT7ztn/w3Eptv/+gSIdMdKsJo0u4CfYNFJPy+4SKMuCqGw2wxnA+URMg3t8a/bQ==}
 
-  deepmerge-ts@8.0.0:
-    resolution: {integrity: sha512-ICNjaP0ML+eSdEpJYQC46XiAn/UjAdwbEl0dE8p85ZTeNDinN4Kd4+9jS4OSAuH7st6eC7rQhsqTF5zIDaUm2g==}
-    engines: {node: '>=16.0.0'}
+  deepmerge-ts@8.0.3:
+    resolution: {integrity: sha512-akKjGyLp+T+3Qri8/wwvjtQl6AeQFd2Md9+N0l3Qn0Mf1YjM4GtruoE8ZuF8/KEH1dQJN905XhEFTDd9yAuF/Q==}
+    engines: {node: '>=16.9.0'}
 
   deepmerge@4.3.1:
     resolution: {integrity: sha512-3sUqbMEc77XqpdNO7FRyRog+eW3ph+GYCbj+rK+uYyRMuwsVy0rMiVtPn+QJlKFvWP/1PYpapqYn0Me2knFn+A==}
@@ -29687,8 +29723,8 @@ packages:
     resolution: {integrity: sha512-D9UOmYG3UH1V+ENW56t5QXBwJw1YEY18ruVeus89Rw+SyIgjPkCO84bRzO3uNIYosJbNwiabWVn48o3uJLjxFQ==}
     engines: {node: '>=18'}
 
-  nodemailer@10.6.8:
-    resolution: {integrity: sha512-Z4WeCSM29G73P3h4ootS2M78AmFIqj5Th4mPT4oiJCZQr+UARQjS41qrqVGvdnt6roD341TXliqT0tuqD1Gg1A==}
+  nodemailer@10.6.9:
+    resolution: {integrity: sha512-EtKPeK2V22g11Uq7WjjBNB1QRPvtBTTC7/2YWvBO/yWEzqU+Ra6cHImMceP80a01tNWnTXFF8PJ8LAvUq2joLg==}
     engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
@@ -31259,8 +31295,8 @@ packages:
   symbol-tree@3.2.4:
     resolution: {integrity: sha512-9QNk5KwDF+Bvz+PyObkmSYjI5ksVUYtjW7AU22r2NKcfLJcXp96hkDWU3+XndOsUb+AQ9QhfzfCT2O+CNWT5Tw==}
 
-  systeminformation@5.33.36:
-    resolution: {integrity: sha512-cPmTxg3ARqxnNK2daZpBxj/cFvihOHHWi2XE+1tW+tAByXw/CCkm4G3iF3NWyIPlvahRlRW8U0QT1EfnkZZezg==}
+  systeminformation@5.33.37:
+    resolution: {integrity: sha512-AD6ZqS80XmeJ5mb3CvANDoii31hAtbCpVGnSgJxCUjiLXiKZY3fnUz68pkGXqJCWTnRl0zkN/7sy5/FomLkbog==}
     engines: {node: '>=10.0.0'}
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
@@ -35453,7 +35489,7 @@ snapshots:
   '@opentelemetry/host-metrics@0.39.0(@opentelemetry/api@1.10.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      systeminformation: 5.33.36
+      systeminformation: 5.33.37
 
   '@opentelemetry/instrumentation-aws-sdk@0.80.0(@opentelemetry/api@1.10.0)(supports-color@10.2.2)':
     dependencies:
@@ -36344,7 +36380,7 @@ snapshots:
   '@prisma/config@7.10.0(magicast@0.5.4)':
     dependencies:
       c12: 3.3.4(magicast@0.5.4)
-      deepmerge-ts: 8.0.0
+      deepmerge-ts: 8.0.3
       effect: 3.22.4
       empathic: 2.0.0
     transitivePeerDependencies:
@@ -39938,7 +39974,7 @@ snapshots:
 
   deep-is@0.1.4: {}
 
-  deepmerge-ts@8.0.0: {}
+  deepmerge-ts@8.0.3: {}
 
   deepmerge@4.3.1: {}
 
@@ -42410,7 +42446,7 @@ snapshots:
 
   node-releases@2.0.53: {}
 
-  nodemailer@10.6.8: {}
+  nodemailer@10.6.9: {}
 
   normalize-path@3.0.0: {}
 
@@ -44474,7 +44510,7 @@ snapshots:
 
   symbol-tree@3.2.4: {}
 
-  systeminformation@5.33.36: {}
+  systeminformation@5.33.37: {}
 
   tagged-tag@1.0.0: {}
 

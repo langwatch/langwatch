@@ -6,6 +6,10 @@
 import { RUM_SERVICE_NAME } from "@langwatch/react-rum/constants";
 import { z } from "zod";
 
+export const RUM_MAX_SPAN_NAME_LENGTH = 1_024;
+/** The OpenTelemetry SDK's default attribute count limit. */
+export const RUM_MAX_ATTRIBUTES = 128;
+
 const text = z.string().optional().catch(undefined);
 const number = z.number().optional().catch(undefined);
 /** A 64-bit integer, which OTLP/JSON writes as either. */
@@ -32,7 +36,21 @@ const attributeValue = z.object({
 });
 
 const attribute = z.object({ key: text, value: attributeValue.optional().catch(undefined) });
-const attributes = z.array(attribute).optional();
+const attributes = z
+  .array(attribute)
+  .transform((list) => list.slice(0, RUM_MAX_ATTRIBUTES))
+  .optional();
+
+/** W3C Trace Context ids: hex of a fixed length, never all zeros. A malformed id refuses. */
+const hexId = (length: number) =>
+  z
+    .string()
+    .regex(new RegExp(`^[0-9a-f]{${length}}$`, "i"))
+    .refine((id) => !/^0+$/.test(id));
+const traceId = hexId(32);
+const spanId = hexId(16);
+/** A root span has no parent; an exporter writes it absent or empty. */
+const parentSpanId = z.union([z.literal(""), spanId]).optional();
 
 const scopeSchema = z.object({
   name: text,
@@ -49,8 +67,8 @@ const eventSchema = z.object({
 });
 
 const linkSchema = z.object({
-  traceId: text,
-  spanId: text,
+  traceId,
+  spanId,
   traceState: text,
   attributes,
   droppedAttributesCount: number,
@@ -58,12 +76,16 @@ const linkSchema = z.object({
 });
 
 const spanSchema = z.object({
-  traceId: text,
-  spanId: text,
+  traceId,
+  spanId,
   traceState: text,
-  parentSpanId: text,
+  parentSpanId,
   flags: number,
-  name: text,
+  name: z
+    .string()
+    .transform((name) => name.slice(0, RUM_MAX_SPAN_NAME_LENGTH))
+    .optional()
+    .catch(undefined),
   kind: integer,
   startTimeUnixNano: integer,
   endTimeUnixNano: integer,
@@ -137,9 +159,9 @@ export function withPlatformIdentity(traceExport: BrowserTraceExport): BrowserTr
         resource: {
           ...resource,
           attributes: [
-            ...(resource.attributes ?? []).filter(
-              ({ key }) => key === undefined || !OWNED_ATTRIBUTES.has(key),
-            ),
+            ...(resource.attributes ?? [])
+              .filter(({ key }) => key === undefined || !OWNED_ATTRIBUTES.has(key))
+              .slice(0, RUM_MAX_ATTRIBUTES - OWNED_ATTRIBUTES.size),
             { key: "service.name", value: { stringValue: RUM_SERVICE_NAME } },
             { key: "langwatch.origin", value: { stringValue: "platform_internal" } },
           ],

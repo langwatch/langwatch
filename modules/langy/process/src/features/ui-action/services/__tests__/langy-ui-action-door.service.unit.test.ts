@@ -126,7 +126,9 @@ describe("given the CLI's UI-action door", () => {
     /** @scenario "A project the UI-action rollout has not reached answers a bare 404" */
     it("answers dark to both the listing and the dispatch", async () => {
       const dark = door({ caller: { dark: true } });
-      await expect(dark.list({ actor: null, projectId: PROJECT.id })).resolves.toEqual({
+      await expect(
+        dark.list({ actor: null, projectId: PROJECT.id, credential: SCOPED_KEY }),
+      ).resolves.toEqual({
         dark: true,
       });
       await expect(dark.dispatch(dispatch({ conversationId: "c", kind: "x.y" }))).resolves.toEqual({
@@ -206,7 +208,11 @@ describe("given the CLI's UI-action door", () => {
 
   describe("when it lists the catalogue", () => {
     it("lists every page family's kinds with their permission", async () => {
-      const listed = await door({}).list({ actor: null, projectId: PROJECT.id });
+      const listed = await door({}).list({
+        actor: null,
+        projectId: PROJECT.id,
+        credential: SCOPED_KEY,
+      });
       if (listed.dark) throw new Error("the rollout is open in this test");
       expect(listed.actions.map((action) => action.kind)).toContain("workbench.duplicateTarget");
       expect(listed.actions.some((action) => action.kind.startsWith("explorer."))).toBe(true);
@@ -231,7 +237,11 @@ describe("given the CLI's UI-action door", () => {
 
     /** @scenario "The actions are absent while the editor is not released" */
     it("lists none of its actions and refuses one as unknown", async () => {
-      const listed = await door({ closed }).list({ actor: null, projectId: PROJECT.id });
+      const listed = await door({ closed }).list({
+        actor: null,
+        projectId: PROJECT.id,
+        credential: SCOPED_KEY,
+      });
       if (listed.dark) throw new Error("the channel is open in this test");
       const kinds = listed.actions.map((action) => action.kind);
       expect(kinds.filter((kind) => kind.startsWith("monitor."))).toEqual([]);
@@ -245,7 +255,11 @@ describe("given the CLI's UI-action door", () => {
 
   describe("when a caller names one of the server's own steps", () => {
     it.each(["monitor.quoteTest", "monitor.startTest"])("refuses %s as unknown", async (kind) => {
-      const listed = await door({}).list({ actor: null, projectId: PROJECT.id });
+      const listed = await door({}).list({
+        actor: null,
+        projectId: PROJECT.id,
+        credential: SCOPED_KEY,
+      });
       if (listed.dark) throw new Error("the channel is open in this test");
       expect(listed.actions.map((action) => action.kind)).not.toContain(kind);
 

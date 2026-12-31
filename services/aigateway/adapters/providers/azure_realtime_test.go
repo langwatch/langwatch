@@ -177,3 +177,17 @@ func TestAzureVoiceEndpointsAreOnTheResource(t *testing.T) {
 			OpenAIVoiceEndpoint(cred, "/v1/realtime/calls/rtc_1/hangup"))
 	}
 }
+
+// @scenario "An Azure Live socket is dialed on the customer's resource"
+func TestAzureLiveEndpointFollowsTheProvidersAddress(t *testing.T) {
+	t.Parallel()
+	for endpoint, want := range map[string]string{
+		"https://acme.openai.azure.com":                               "https://acme.openai.azure.com/openai/v1/live/sessions",
+		"https://acme.cognitiveservices.azure.com/":                   "https://acme.cognitiveservices.azure.com/openai/v1/live/sessions",
+		"https://acme.openai.azure.com/openai/deployments/live-prod/": "https://acme.openai.azure.com/openai/v1/live/sessions",
+		"https://apim.example.com/llm":                                "https://apim.example.com/llm/openai/v1/live/sessions",
+	} {
+		cred := domain.Credential{ProviderID: domain.ProviderAzure, Extra: map[string]string{"endpoint": endpoint}}
+		assert.Equal(t, want, VoiceRelayEndpoint(cred, "/v1/live/sessions"), endpoint)
+	}
+}

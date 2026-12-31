@@ -28,6 +28,7 @@ import {
   type NativeEvaluatorExecutionInput,
   evaluatorWriteAuthorOf,
 } from "@langwatch/evaluator-contract";
+import { ValidationError } from "@langwatch/handled-error";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
@@ -35,7 +36,10 @@ import {
   assertNotRetired,
   builtInEvaluatorWithFields,
   codeEvaluatorWithFields,
+  isLlmJudgeRow,
+  movedJudgeWithFields,
 } from "../rules/evaluator-fields.rules.ts";
+import { savedPromptCheckOf } from "../rules/evaluator-prompt.rules.ts";
 import { readOf } from "../rules/evaluator-write-read.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import {
@@ -126,7 +130,7 @@ export class EvaluatorService {
   }): Promise<EvaluatorWithFields[]> {
     const evaluators = await this.findById(input);
 
-    return Promise.all(evaluators.map((evaluator) => this.enrichWithFields(evaluator)));
+    return Promise.all(evaluators.map((evaluator) => this.enrichWithFields({ evaluator })));
   }
 
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
@@ -174,8 +178,18 @@ export class EvaluatorService {
 
   async getAllWithFields(input: { projectId: string }): Promise<EvaluatorWithFields[]> {
     const evaluators = await this.getAll(input);
+    const judges = evaluators.filter(isLlmJudgeRow);
+    const moved = new Set(
+      await this.options.versions.findIdsMaybeMoved({ ...input, evaluators: judges }),
+    );
 
-    return Promise.all(evaluators.map((evaluator) => this.enrichWithFields(evaluator)));
+    return Promise.all(
+      evaluators.map((evaluator) =>
+        moved.has(evaluator.id)
+          ? this.enrichWithFields({ evaluator })
+          : this.#withOwnFields(evaluator),
+      ),
+    );
   }
 
   async create(input: EvaluatorServiceCreateInput): Promise<Evaluator> {
@@ -190,7 +204,10 @@ export class EvaluatorService {
       codeEvaluatorConfigSchema.parse(config);
     }
     // A copy carries its source as it is, a check the upgrade has not moved yet included.
-    if (parsed.data === "evaluator" && !input.engineFrom) assertNotRetired(config);
+    if (parsed.data === "evaluator" && !input.engineFrom) {
+      assertNotRetired(config);
+      assertPromptConditionsClosed({ config });
+    }
 
     if (input.workflowId) {
       await this.options.workflows.assertInProject({
@@ -273,6 +290,7 @@ export class EvaluatorService {
       if ((input.data.type ?? existing.type) === "code") {
         codeEvaluatorConfigSchema.parse(config);
       }
+      assertPromptConditionsClosed({ config, stored: existing });
     }
 
     if (input.data.workflowId) {
@@ -329,7 +347,24 @@ export class EvaluatorService {
     return this.options.repository.archive(input);
   }
 
-  async enrichWithFields(evaluator: Evaluator): Promise<EvaluatorWithFields> {
+  /** The evaluator with its fields; a judge the upgrade wrote keeps those it was required. */
+  async enrichWithFields({
+    evaluator,
+    version = null,
+  }: {
+    evaluator: Evaluator;
+    /** The version the evaluator was read at; null for the latest. */
+    version?: number | null | undefined;
+  }): Promise<EvaluatorWithFields> {
+    const own = await this.#withOwnFields(evaluator);
+    if (!isLlmJudgeRow(evaluator)) return own;
+    const { id: evaluatorId, projectId } = evaluator;
+    const lineage = { projectId, evaluatorId, version };
+    const [retiredType] = await this.options.versions.findRetiredTypes(lineage);
+    return retiredType === undefined ? own : movedJudgeWithFields({ evaluator: own, retiredType });
+  }
+
+  async #withOwnFields(evaluator: Evaluator): Promise<EvaluatorWithFields> {
     if (evaluator.type === "workflow" && evaluator.workflowId) {
       const workflow = await this.workflowVersions.fieldsAt({
         workflowId: evaluator.workflowId,
@@ -412,4 +447,12 @@ export class EvaluatorService {
   getHistory(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorHistoryEntry[]> {
     return this.options.history.listForEvaluator(input);
   }
+}
+
+/** Refuses a save whose prompt opens a condition and never closes it. */
+function assertPromptConditionsClosed(save: Parameters<typeof savedPromptCheckOf>[0]): void {
+  const check = savedPromptCheckOf(save);
+  if (check.kind === "closed") return;
+  const { message } = check;
+  throw new ValidationError(message, { meta: { fieldErrors: { prompt: [message] } } });
 }

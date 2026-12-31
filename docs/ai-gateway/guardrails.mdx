@@ -71,13 +71,18 @@ Content-Type: application/json
   "error": {
     "type": "guardrail_blocked",
     "code": "guardrail_blocked",
-    "message": "<the evaluator's reason>",
+    "message": "Guardrail \"No secrets\" blocked the answer",
     "fault": "customer"
   }
 }
 ```
 
-The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. An evaluator's reason can quote the input that failed, so the message can contain the prompt text. The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
+The message depends on what the guardrail checked:
+
+- **The answer.** The message names the guardrail and says that it blocked the answer. It never has the evaluator's own reason, because a reason can quote the answer.
+- **The request.** The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. A reason can quote the prompt text.
+
+The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
 
 ## Requests that skip guardrails
 
@@ -95,7 +100,7 @@ A key without guardrails gets neither.
 | `POST /v1/single-use-token/{token_type}` | Mint (ElevenLabs) |
 | `POST /v1/live/sessions`, `POST /v1/realtime/calls` | WebRTC call setup (OpenAI) |
 | `GET /v1/realtime` | Relayed socket (OpenAI Realtime) |
-| `GET /v1/live/sessions` | Relayed socket (OpenAI Live) |
+| `GET /v1/live/sessions` | Relayed socket (OpenAI Live, on OpenAI or Azure) |
 | `GET /v1beta/interactions/live` | Relayed socket (Gemini Live Interactions) |
 | `GET /v1/text-to-speech/{voice_id}/stream-input`, `.../multi-stream-input`, `/v1/text-to-dialogue/stream-input`, `/v1/speech-to-text/realtime` | Relayed socket (ElevenLabs) |
 
@@ -154,17 +159,23 @@ Only evaluators that answer fast can run on the gateway:
 - Specialised models, such as PII Detection
 - Code and workflows
 
-LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models do not run on the gateway. The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
+LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models do not run on the gateway.
+
+To use an LLM judge on the gateway, set a decision model in **Settings > Model Providers**, under **Default Models**, **Instant Evals**, and choose it in the evaluator.
+
+The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
 
 Decision models do not check streamed chunks, so that combination is not available.
 
 LangWatch checks the version at the label on every request. When the label moves to an LLM judge, or to a version with required variables the guardrail does not map, the evaluator does not run and the failure mode decides.
 
-A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read.
+A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read. A name that appears only inside its own condition, such as `{% if policy %}{{policy}}{% endif %}`, can stay without one.
 
-An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
+An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns no pass, fail, score or label.
 
-PII Detection that is not paid for is the exception. When your plan does not include it, or LangWatch asks your organization to accept its price in Data privacy and no admin has yet, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+An evaluator that returns only a category lets the call through. To block on a category, set the failing categories of the evaluator, or return `passed` from its code.
+
+PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
 Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
 

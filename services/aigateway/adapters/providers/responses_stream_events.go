@@ -92,10 +92,11 @@ func (it *translatedResponsesIterator) receive(ctx context.Context) *bfschemas.B
 		it.err, it.done = ctx.Err(), true
 		return nil
 	case chunk := <-it.ch:
-		if chunk == nil {
+		if chunk == nil || cutRead(chunk.BifrostError) {
 			it.done = true
 			it.queue = it.completeAll(append(it.asked.release(), it.chat.end()...))
 			it.err = endedEarly(ctx, it.events.finished)
+			return nil
 		}
 		return chunk
 	}

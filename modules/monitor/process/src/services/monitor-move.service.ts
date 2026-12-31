@@ -7,6 +7,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import {
   classifyMonitorMove,
+  MonitorQueryInvalidError,
   needsQueryOnlyMark,
   QUERY_ONLY_PRECONDITION,
   type MonitorMoveItem,
@@ -20,9 +21,7 @@ import { fromDate } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { evaluatorTypeOr, monitorParametersOf } from "../rules/monitor-move.rules.ts";
-import { moveSwitchesOff } from "../rules/monitor-pii.rules.ts";
 import type { MonitorMoveHoldService } from "./monitor-move-hold.service.ts";
-import type { MonitorMovePiiService, PiiMoveNote } from "./monitor-move-pii.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
 
 type MonitorMoveDeps = Readonly<{
@@ -31,7 +30,6 @@ type MonitorMoveDeps = Readonly<{
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
-  pii: Pick<MonitorMovePiiService, "stepOf">;
 }>;
 
 const logger = createLogger("langwatch:monitor:move");
@@ -46,23 +44,10 @@ type ProjectPass = Readonly<{
   reportOnly: boolean;
 }>;
 
-/** The query's report with what else the move does to the monitor. */
-function reportOf(input: {
-  report: MonitorMoveItem["query"];
-  marks: boolean;
-  pii: readonly PiiMoveNote[];
-}): MonitorMoveItem["query"] {
-  const { report, marks, pii } = input;
-  return {
-    ...report,
-    notes: [...(marks ? (["query_only_marked"] as const) : report.notes), ...pii],
-  };
-}
-
 /**
  * Moves an organization's online evaluations onto LangWatch engines and the every-trace or
- * every-conversation query. Switches off PII detection unless its terms leave it on, and touches
- * no other enabled state, mapping, sample or parameter; a second pass is a no-op.
+ * every-conversation query. Touches no enabled state, mapping, sample or parameter; a second pass
+ * is a no-op.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 export class MonitorMoveService {
@@ -102,10 +87,7 @@ export class MonitorMoveService {
       dryRun: false,
       ...(input.signal ? { signal: input.signal } : {}),
     });
-    const raced = report.items.some(
-      ({ query }) =>
-        query.reason === "changed_during_move" || query.reason === "pii_terms_unreadable",
-    );
+    const raced = report.items.some(({ query }) => query.reason === "changed_during_move");
     const unreadable =
       report.held.some((hold) => hold.reason === "editor_flag_unreadable") ||
       report.items.some(
@@ -122,7 +104,9 @@ export class MonitorMoveService {
       ({ engine }) =>
         engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
     );
-    if (evaluatorWaits) return { status: "migrated", report };
+    // A refused statement is asked again on each pass, and its item names project and monitor.
+    const refused = report.items.some(({ query }) => query.reason === "statement_refused");
+    if (evaluatorWaits || refused) return { status: "migrated", report };
     return { status: "finalized", report };
   }
 
@@ -167,17 +151,10 @@ export class MonitorMoveService {
     const moves = !pass.dryRun && (checkTypeAfter !== monitor.checkType || writesQuery);
     // The mark only holds back the old path, so a project held for its editor flag gets it too.
     const marks = query.outcome === "already_has_query" && needsQueryOnlyMark(monitor);
-    const pii = await this.piiNotesOf({ pass, monitor, version });
-    if (pii === "unreadable") {
-      return {
-        ...base,
-        checkTypeAfter: monitor.checkType,
-        query: { ...query.report, outcome: "held", reason: "pii_terms_unreadable" },
-      };
-    }
-    const switchesOff = pii.includes("pii_switched_off");
-    const report = reportOf({ report: query.report, marks, pii });
-    const writes = moves || ((marks || switchesOff) && !pass.reportOnly);
+    const report = marks
+      ? { ...query.report, notes: ["query_only_marked"] as const }
+      : query.report;
+    const writes = moves || (marks && !pass.reportOnly);
     if (!writes) return { ...base, checkTypeAfter, query: report };
     const written = await this.deps.repository.recordMove({
       id: monitor.id,
@@ -187,7 +164,6 @@ export class MonitorMoveService {
       checkType: moves ? checkTypeAfter : monitor.checkType,
       ...(moves && writesQuery && query.columns ? { query: query.columns } : {}),
       ...(marks ? { queryOnlyPreconditions: [{ ...QUERY_ONLY_PRECONDITION }] } : {}),
-      ...(switchesOff ? { switchOff: true as const } : {}),
     });
     if (written) return { ...base, checkTypeAfter, query: report };
     return {
@@ -200,27 +176,6 @@ export class MonitorMoveService {
         notes: query.report.notes,
       },
     };
-  }
-
-  /**
-   * What happens to PII detection still on from before; empty for any other monitor. Terms that
-   * cannot be read decide nothing: the monitor waits for the next pass.
-   */
-  private async piiNotesOf(input: {
-    pass: ProjectPass;
-    monitor: MonitorWithEvaluator;
-    version: Evaluator | undefined;
-  }): Promise<readonly PiiMoveNote[] | "unreadable"> {
-    const { pass, monitor, version } = input;
-    const { projectId } = pass;
-    if (pass.hold !== null) return [];
-    if (!moveSwitchesOff({ ...monitor, evaluator: version ?? monitor.evaluator })) return [];
-    try {
-      return await this.deps.pii.stepOf({ projectId });
-    } catch (error) {
-      logger.warn({ error, projectId }, "PII check terms could not be read, so the move waits");
-      return "unreadable";
-    }
   }
 
   /** The evaluator version the monitor runs (its label, else the latest); none without a row. */
@@ -255,6 +210,16 @@ export class MonitorMoveService {
     return evaluatorTypeOr({ version, fallback: monitor.checkType });
   }
 
+  /** The moved columns, or the statement's refusal, which holds only this monitor. */
+  private async columnsOrRefusal(input: Parameters<MonitorQueryService["movedQueryColumns"]>[0]) {
+    try {
+      return await this.deps.queries.movedQueryColumns(input);
+    } catch (error) {
+      if (error instanceof MonitorQueryInvalidError) return error;
+      throw error;
+    }
+  }
+
   /** What the move does to the monitor's query, and the columns it writes when it maps. */
   private async queryOf(input: {
     pass: ProjectPass;
@@ -279,11 +244,21 @@ export class MonitorMoveService {
       const reason = "query_settings_present" as const;
       return { outcome: "left", report: { outcome: "left", reason, statement: null, notes } };
     }
-    const columns = await this.deps.queries.movedQueryColumns({
-      projectId: monitor.projectId,
+    const columns = await this.columnsOrRefusal({
+      projectId,
       query: decision.statement,
       endRule: decision.endRule,
     });
+    if (columns instanceof MonitorQueryInvalidError) {
+      const codes = [...new Set(columns.issues.map(({ code }) => code))];
+      logger.warn(
+        { projectId, monitorId: id, codes },
+        "An online evaluation's moved query was refused",
+      );
+      const { statement } = decision;
+      const report = { outcome: "held", reason: "statement_refused", statement, notes } as const;
+      return { outcome: report.outcome, report };
+    }
     const { statement } = columns;
     if (pass.hold) {
       const report = { outcome: "held" as const, reason: pass.hold, statement, notes };

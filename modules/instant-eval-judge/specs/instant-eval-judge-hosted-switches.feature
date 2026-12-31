@@ -159,14 +159,14 @@ Feature: An organization can be kept on one hosted model, or off all of them
       Given its PII level is Strict and it is not on LangWatch's own PII model
       When a span and a log with a name, an email address and a card number arrive
       Then all three are masked in what is stored
-      And the default detector was sent the text and the PII model was not
+      And the check inside LangWatch did it: neither the PII model nor Presidio was sent the text
 
     @integration
     Scenario: Strict keeps masking spans and logs with LangWatch's own PII model
       Given its PII level is Strict and it is on LangWatch's own PII model
       When a span and a log with a name, an email address and a card number arrive
       Then all three are masked in what is stored
-      And the PII model was sent the text and the default detector was not
+      And the PII model was sent the text and Presidio was not
 
     @integration
     Scenario: Strict turned on for the first time under a switch masks what arrives next

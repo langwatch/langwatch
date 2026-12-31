@@ -23,7 +23,6 @@
     "@langwatch/config": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/module": "workspace:*",
-    "@langwatch/react-rum": "workspace:*",
     "@langwatch/secrets": "workspace:*",
     "zod": "catalog:"
   },

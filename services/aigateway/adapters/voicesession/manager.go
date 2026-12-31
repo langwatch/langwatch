@@ -18,6 +18,7 @@ const (
 	ReasonKeyRevoked     = "key_revoked"
 	ReasonSidebandLost   = "sideband_lost"
 	ReasonDrain          = "drain"
+	ReasonEventRefused   = "event_refused"
 	// ReasonSessionClosed means the control plane had already closed the
 	// session, so nothing further could be recorded against it.
 	ReasonSessionClosed = "session_closed"
@@ -69,6 +70,9 @@ type Timing struct {
 	// InteractionSilence is how long Google may state no usage of a session,
 	// which it does about every 15 seconds, before our own clock is billed.
 	InteractionSilence time.Duration
+	// LiveSilence is the same for OpenAI Live on Azure, which states its usage
+	// about once a minute.
+	LiveSilence time.Duration
 	// CallTimeout bounds one dial, one hangup and one usage report.
 	CallTimeout time.Duration
 	// FinalAttempts and FinalBackoff bound the retries of a closing report.
@@ -92,6 +96,7 @@ func (t Timing) withDefaults() Timing {
 	set(&t.CloseWait, 10*time.Second)
 	set(&t.HangupSettle, 2*time.Second)
 	set(&t.InteractionSilence, 45*time.Second)
+	set(&t.LiveSilence, 90*time.Second)
 	set(&t.CallTimeout, 15*time.Second)
 	set(&t.FinalBackoff, 2*time.Second)
 	if len(t.Backoff) == 0 {

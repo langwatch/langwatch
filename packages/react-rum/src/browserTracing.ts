@@ -18,13 +18,12 @@ import { ATTR_DEPLOYMENT_ENVIRONMENT_NAME } from "@opentelemetry/semantic-conven
 import { startBrowserErrorCapture } from "./browserErrors.ts";
 import {
   RUM_DEFAULT_SAMPLE_RATIO,
+  RUM_MAX_SPANS,
   RUM_SERVICE_NAME,
-  RUM_SESSION_HEADER,
   RUM_TRACES_PATH,
 } from "./constants.ts";
 import { NavigationContextManager } from "./navigationContextManager.ts";
 import { createBrowserSampler } from "./sampling.ts";
-import { currentSessionId } from "./session.ts";
 import { SessionSpanProcessor } from "./sessionSpanProcessor.ts";
 import { UrlScrubSpanProcessor } from "./urlScrubSpanProcessor.ts";
 
@@ -67,10 +66,8 @@ export function startBrowserTracing({
         // Ahead of the exporter, so no query string is in what it reads.
         new UrlScrubSpanProcessor(),
         new BatchSpanProcessor({
-          exporter: new OTLPTraceExporter({
-            url: RUM_TRACES_PATH,
-            headers: sessionHeader(),
-          }),
+          exporter: new OTLPTraceExporter({ url: RUM_TRACES_PATH }),
+          maxExportBatchSize: RUM_MAX_SPANS,
         }),
       ],
     });
@@ -107,16 +104,6 @@ export function startBrowserTracing({
     // Leave the page untraced rather than broken.
     return;
   }
-}
-
-/**
- * Read once at construction: the exporter's headers are fixed, and the session
- * travels per-span as `session.id` anyway. Exists so the ingest route can rate
- * limit per browser, not per IP — an office behind one address would collide.
- */
-function sessionHeader(): Record<string, string> {
-  const sessionId = currentSessionId();
-  return sessionId ? { [RUM_SESSION_HEADER]: sessionId } : {};
 }
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

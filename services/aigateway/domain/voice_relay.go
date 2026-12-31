@@ -26,6 +26,9 @@ type VoiceRelayTicket struct {
 	Model string
 	// Body is the request body with the resolved model written back.
 	Body []byte
+	// CheckEvent checks one later client event against the key's rules. It is
+	// set on a Live session only, whose events can name models.
+	CheckEvent func(ctx context.Context, event []byte) error
 	// Opened records that the vendor socket is up and the call is running.
 	Opened func()
 	// Release closes the booking and gives the slot back when no vendor

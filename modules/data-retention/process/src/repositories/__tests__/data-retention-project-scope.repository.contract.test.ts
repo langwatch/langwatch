@@ -22,6 +22,8 @@ import type { DataRetentionProjectScopeRepository } from "../data-retention-proj
 import { MemoryDataRetentionProjectScopeRepository } from "../memory/memory.data-retention-project-scope.repository.ts";
 import { PrismaDataRetentionProjectScopeRepository } from "../prisma/prisma.data-retention-project-scope.repository.ts";
 
+const CREATED_AT_MS = Date.UTC(2026, 0, 2, 3);
+
 /** One organisation: a team with a live and an archived project, and an empty team. */
 type Seeded = Readonly<{
   organizationId: string;
@@ -50,6 +52,7 @@ function contractCases(backend: Backend): void {
       organizationId,
       teamId,
       kind: "application",
+      createdAtMs: CREATED_AT_MS,
     });
     await expect(repository.findTeamOrganizationId({ teamId: seeded.emptyTeamId })).resolves.toBe(
       organizationId,
@@ -78,7 +81,13 @@ function contractCases(backend: Backend): void {
     });
 
     expect(placements).toEqual([
-      expect.objectContaining({ projectId: seeded.liveProjectId, organizationId, teamId }),
+      {
+        projectId: seeded.liveProjectId,
+        organizationId,
+        teamId,
+        kind: "application",
+        createdAtMs: CREATED_AT_MS,
+      },
     ]);
   });
 
@@ -93,6 +102,7 @@ function contractCases(backend: Backend): void {
       organizationId: seeded.organizationId,
       teamId: seeded.teamId,
       kind: "application",
+      createdAtMs: CREATED_AT_MS,
     });
   });
 }
@@ -111,6 +121,7 @@ describe("given the memory placement reader", () => {
       organizationId: seeded.organizationId,
       teamId: seeded.teamId,
       kind: "application",
+      createdAtMs: CREATED_AT_MS,
     })),
     teams: [{ teamId: seeded.emptyTeamId, organizationId: seeded.organizationId }],
   });
@@ -154,6 +165,7 @@ async function createProject({
       teamId,
       language: "python",
       framework: "openai",
+      createdAt: new Date(CREATED_AT_MS),
       ...(archived ? { archivedAt: new Date() } : {}),
     },
   });

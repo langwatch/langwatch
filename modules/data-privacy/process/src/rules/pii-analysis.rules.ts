@@ -50,7 +50,8 @@ export function analysisWindowsOf(text: string): string[] {
   return windows;
 }
 
-function windowEndOf({ text, limit }: { text: string; limit: number }): number {
+/** Where a window that may not pass `limit` ends: after the best cut of its last 1,000. */
+export function windowEndOf({ text, limit }: { text: string; limit: number }): number {
   const from = limit - PII_ANALYSIS_CUT_LOOKBACK;
   const tail = text.slice(from, limit);
   for (const cut of PII_ANALYSIS_CUTS) {

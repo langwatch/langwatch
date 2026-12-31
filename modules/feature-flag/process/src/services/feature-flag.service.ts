@@ -97,7 +97,7 @@ export class FeatureFlagService {
     const resolved = await this.resolve(flagKey, target);
     if (resolved !== UNREADABLE_ROW) return resolved;
     const definition = this.registry.getDefinition(flagKey);
-    if (definition.whenUnreadable === "off") return false;
+    if (definition.whenUnreadable !== undefined) return definition.whenUnreadable === "on";
     return deploymentDefaultOf({ definition, isSaas: this.config.isSaas });
   }
 
@@ -127,7 +127,7 @@ export class FeatureFlagService {
       flagKey,
       context: ruleContextForTarget(target),
       isAgeRequired,
-      isKeptRowAccepted: definition.whenUnreadable !== "off",
+      isKeptRowAccepted: definition.whenUnreadable === undefined,
     });
     if (stored === UNREADABLE_ROW || typeof stored === "boolean") return stored;
     return deploymentDefaultOf({ definition, isSaas: this.config.isSaas });

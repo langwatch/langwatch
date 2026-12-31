@@ -114,3 +114,25 @@ Feature: Langy prompts for a model when the project has none configured
     Then the organization's guided onboarding records that the prompt was put off
     And the guided kickoff is dropped without being sent
     And the panel closes
+
+  # LangWatch Models need no chat provider. After a pick of them alone the provider step was
+  # already offered (with Skip), so Langy does not ask again.
+  @integration
+  Scenario: After a pick of LangWatch Models alone Langy asks for no provider
+    Given the guided picks are LangWatch Models alone and no provider is connected
+    And the tour has ended and the guided kickoff waits to send
+    When the panel renders
+    Then below the tour card Langy says "LangWatch Models are our own models for judging evals and redacting personal data. The Models page shows each one and what it is for."
+    And no provider setup is shown, inline or full-panel
+    When the user presses "Got it"
+    Then the organization's guided onboarding records that the prompt was put off
+    And the guided kickoff is dropped without being sent
+
+  @integration
+  Scenario: A pick of LangWatch Models with another path still asks for a provider
+    Given the guided picks are LangWatch Models and Evals, and no provider is connected
+    And the guided kickoff waits to send
+    When the panel renders
+    Then Langy asks for a model inline with a "Later" button
+    When the user saves a provider key and a default chat model
+    Then the guided kickoff is sent once

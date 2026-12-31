@@ -81,11 +81,13 @@ function harness({
   provider = answering(JSON.stringify({ reasoning: "Polite and correct.", verdict: true })),
   listCosts = async () => [],
   temperatureRefusalLimit,
+  isNlpServiceMissing,
 }: {
   model?: string;
   provider?: MockLanguageModelV3;
   listCosts?: ModelProviderApi["listCosts"];
   temperatureRefusalLimit?: number;
+  isNlpServiceMissing?: boolean;
 } = {}) {
   const execution = ModelProviderExecutionHandleService.create({
     modelProviders: createApiFixture<ModelProviderApi>(),
@@ -107,6 +109,7 @@ function harness({
     aiCallFailures: AiCallFailureService.create(),
     costRules: createApiFixture<ModelProviderApi>({ listCosts }),
     logger,
+    ...(isNlpServiceMissing === undefined ? {} : { isNlpServiceMissing }),
     ...(temperatureRefusalLimit === undefined ? {} : { temperatureRefusalLimit }),
   });
   return { judge: service.judge.bind(service), provider, resolveWithModel, lines };
@@ -149,6 +152,28 @@ describe("ModelProviderJudgeStructuredService", () => {
       80 * (rate?.outputCostPerToken ?? 0);
     expect(expected).toBeGreaterThan(0);
     expect(answer.costUsd).toBeCloseTo(expected, 12);
+  });
+
+  /** @scenario "A judge on a server without the NLP service is refused with the reason" */
+  it("names the missing NLP service before any model call", async () => {
+    const { judge, provider } = harness({ isNlpServiceMissing: true });
+
+    await expect(judge(request)).rejects.toMatchObject({
+      code: "evaluator_config_error",
+      meta: { reason: "nlp_service_not_configured", model: MULTIMODAL_MODEL },
+    });
+    expect(provider.doGenerateCalls).toHaveLength(0);
+  });
+
+  /** @scenario "A judge on a server without the NLP service is refused with the reason" */
+  it("still asks a Codex model, whose call does not use the NLP service", async () => {
+    const { judge, provider } = harness({
+      isNlpServiceMissing: true,
+      model: "openai_codex/gpt-5.5",
+    });
+
+    await expect(judge(request)).resolves.toMatchObject({ object: { verdict: true } });
+    expect(provider.doGenerateCalls).toHaveLength(1);
   });
 
   /** @scenario "Project cost rules that cannot be read leave the call unpriced, not catalogue priced" */

@@ -1,56 +1,51 @@
 name: go-services
 
-# The `changes` gate below stays, because this workflow runs three jobs off
-# three DIFFERENT filters and `on.paths` is workflow-wide. What `on.paths`
-# buys is the case where none of the three match at all: today that still
-# leases a runner for six seconds to conclude "nothing to do", and GitHub can
-# reach the same answer for free before allocating anything.
+# The gateway and langyagent images build, and the gateway chart renders. On main
+# publish-docker-ecr.yml builds both images whenever one of their inputs changes,
+# so a pull request builds them only for what defines the image.
 #
-# DANGER, and the reason this list is written as a plain concatenation: it MUST
-# be a superset of every filter in the `changes` job. A path present in a
-# sub-filter but missing here means the workflow never starts, so the job that
-# sub-filter guards never runs — and the PR goes green having tested nothing.
-# `charts/gateway/**` is the whole reason the `helm` job exists; drop it here
-# and that job silently stops existing. When you add a path to a filter below,
-# add it here in the same edit.
-#
-# (`pkg/config/server.go` and `services/aigateway/config.go` from the `chart`
-# filter are already covered by `pkg/**` and `services/aigateway/**`.)
-#
-# Only `pull_request` carries the list. Pushes to main keep running the gate
-# unconditionally, exactly as before — that is the branch we deploy from, so
-# full coverage there is worth one six-second job, and it means this list
-# lives in ONE place instead of being duplicated across two triggers. (The
-# Actions parser does not reliably resolve YAML anchors, so a shared list
-# would have had to be a literal copy.)
+# `on.paths` must hold every path of every filter in the `changes` job, or the
+# job that filter guards never starts (.github/scripts/guard-path-filters.ts).
 on:
-  push:
-    branches: [main]
   pull_request:
     paths:
-      # from `service`
-      - "services/aigateway/**"
-      - "pkg/**"
-      - "cmd/**"
+      - "infra/docker/Dockerfile.go-services"
       - "*/go.mod"
       - "*/go.sum"
-      - "infra/docker/Dockerfile.go-services"
+      - "go.work"
+      - "go.work.sum"
+      - ".github/actions/docker-hub-mirror/**"
       - ".github/workflows/go-services.yaml"
-      # from `chart`
       - "charts/gateway/**"
-      # from `langyagent`
-      - "services/langyagent/**"
-      - "services/langyworker/**"
-      - "sdks/go/**"
+      - ".github/actions/helm-subchart-cache/**"
+      - "cmd/chartdeps/**"
+      - "tools/chartdeps/**"
+      - "pkg/config/server.go"
+      - "services/aigateway/config.go"
       - "infra/docker/Dockerfile.langyagent"
-      - "sdks/typescript/**"
-      - "modules/langy/contract/**"
-      - "skills/**"
-      - "feature-map.json"
-      - "modules/trace/contract/src/trace-format.schemas.ts"
-      - "modules/evaluator/contract/src/evaluators.catalogue.ts"
-      - "modules/evaluator/contract/src/evaluators.native.ts"
-      - "modules/model-provider/contract/src/catalog/model-catalog.json"
+      - "services/langyworker/**"
+      - "sdks/typescript/copy-types.sh"
+      - "sdks/typescript/generate-skills-bundle.mjs"
+  push:
+    branches: [main]
+    paths:
+      - "infra/docker/Dockerfile.go-services"
+      - "*/go.mod"
+      - "*/go.sum"
+      - "go.work"
+      - "go.work.sum"
+      - ".github/actions/docker-hub-mirror/**"
+      - ".github/workflows/go-services.yaml"
+      - "charts/gateway/**"
+      - ".github/actions/helm-subchart-cache/**"
+      - "cmd/chartdeps/**"
+      - "tools/chartdeps/**"
+      - "pkg/config/server.go"
+      - "services/aigateway/config.go"
+      - "infra/docker/Dockerfile.langyagent"
+      - "services/langyworker/**"
+      - "sdks/typescript/copy-types.sh"
+      - "sdks/typescript/generate-skills-bundle.mjs"
   workflow_dispatch:
 
 permissions:
@@ -97,48 +92,36 @@ jobs:
           base: ${{ steps.diff-base.outputs.sha }}
           filters: |
             service:
-              - 'services/aigateway/**'
-              - 'pkg/**'
-              - 'cmd/**'
+              - 'infra/docker/Dockerfile.go-services'
               - '*/go.mod'
               - '*/go.sum'
-              - 'infra/docker/Dockerfile.go-services'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/actions/docker-hub-mirror/**'
               - '.github/workflows/go-services.yaml'
             chart:
               - 'charts/gateway/**'
               - '.github/workflows/go-services.yaml'
-              # The `helm` job's ConfigMap/env-var assertions encode a
-              # contract with these two Go files — a rename here that
-              # doesn't touch charts/gateway/** would otherwise skip the
-              # job that's supposed to catch exactly that regression.
+              - '.github/actions/helm-subchart-cache/**'
+              - 'cmd/chartdeps/**'
+              - 'tools/chartdeps/**'
+              # The `helm` job's assertions read these two files: a rename there
+              # must run it.
               - 'pkg/config/server.go'
               - 'services/aigateway/config.go'
+            # The image bakes in the langwatch CLI, generated in the build by the
+            # two sdks/typescript files, and the TypeScript langyworker. A Go
+            # compile failure shows in go-ci.
             langyagent:
-              # The langyagent image bakes in the langwatch CLI, and that CLI is
-              # generated AT IMAGE-BUILD TIME from inputs OUTSIDE the Go tree:
-              # sdks/typescript/ + skills/ + feature-map.json + a handful of
-              # packages + modules + apps/api source files (sdks/typescript/copy-types.sh +
-              # generate-skills-bundle.mjs). A change to any of those can break
-              # `docker build -f infra/docker/Dockerfile.langyagent` with no Go source
-              # touched — exactly the gap that shipped a broken build once
-              # (a new copy-types.sh input was never COPYed into the image).
-              # Validate the image build whenever any build input moves.
-              - 'services/langyagent/**'
+              - 'infra/docker/Dockerfile.langyagent'
               - 'services/langyworker/**'
-              - 'pkg/**'
-              - 'cmd/**'
-              - 'sdks/go/**'
+              - 'sdks/typescript/copy-types.sh'
+              - 'sdks/typescript/generate-skills-bundle.mjs'
               - '*/go.mod'
               - '*/go.sum'
-              - 'infra/docker/Dockerfile.langyagent'
-              - 'sdks/typescript/**'
-              - 'modules/langy/contract/**'
-              - 'skills/**'
-              - 'feature-map.json'
-              - 'modules/trace/contract/src/trace-format.schemas.ts'
-              - 'modules/evaluator/contract/src/evaluators.catalogue.ts'
-              - 'modules/evaluator/contract/src/evaluators.native.ts'
-              - 'modules/model-provider/contract/src/catalog/model-catalog.json'
+              - 'go.work'
+              - 'go.work.sum'
+              - '.github/actions/docker-hub-mirror/**'
               - '.github/workflows/go-services.yaml'
 
   docker:

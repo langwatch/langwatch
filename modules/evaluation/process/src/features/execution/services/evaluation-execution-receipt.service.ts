@@ -1,4 +1,8 @@
-import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
+import {
+  type EvaluationCost,
+  type EvaluationExecutionResult,
+  paidBeforeFailureOf,
+} from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
@@ -30,6 +34,8 @@ export class EvaluationExecutionReceiptService {
     tenantId: string;
     evaluationId: string;
     operationKey: string;
+    /** Which attempt this is: one that failed after it paid has a cost row of its own. */
+    attempt: number;
     command: EvaluationExecutionCommand;
     cost: {
       isGuardrail: boolean;
@@ -39,10 +45,15 @@ export class EvaluationExecutionReceiptService {
       capDay?: string;
     };
   }): Promise<{ result: EvaluationExecutionResult; costId: string | null }> {
-    const result = await this.execution.execute(input.command);
-    const costId = await this.tryRecordCost(input, result);
-
-    return { result, costId };
+    try {
+      const result = await this.execution.execute(input.command);
+      return { result, costId: await this.tryRecordCost(input, result.cost) };
+    } catch (error) {
+      const { cost } = paidBeforeFailureOf(error);
+      const operationKey = `${input.operationKey}:attempt-${String(input.attempt)}`;
+      await this.tryRecordCost({ ...input, operationKey }, cost);
+      throw error;
+    }
   }
 
   private async tryRecordCost(
@@ -57,9 +68,9 @@ export class EvaluationExecutionReceiptService {
         capDay?: string;
       };
     },
-    result: EvaluationExecutionResult,
+    cost: EvaluationCost | undefined,
   ): Promise<string | null> {
-    if (!result.cost) return null;
+    if (!cost) return null;
 
     try {
       return await this.costs.recordCost({
@@ -69,8 +80,8 @@ export class EvaluationExecutionReceiptService {
         evaluatorId: input.cost.evaluatorId,
         traceId: input.cost.traceId,
         idempotencyKey: input.operationKey,
-        amount: result.cost.amount,
-        currency: result.cost.currency,
+        amount: cost.amount,
+        currency: cost.currency,
         capDay: input.cost.capDay,
       });
     } catch (error) {

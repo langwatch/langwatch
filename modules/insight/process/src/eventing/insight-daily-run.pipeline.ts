@@ -10,6 +10,7 @@ import {
   defineEventingModule,
   definePipeline,
   type EventingSetup,
+  type RetentionPolicyResolver,
   type StateProjectionStore,
 } from "@langwatch/eventing";
 import {
@@ -94,6 +95,8 @@ interface InsightDailyRunPipelineDeps {
   reconcile: InsightDailyScheduleReconciler;
   audit: Pick<InsightDailyRunAuditService, "recordSettled">;
   cleanup: Pick<InsightDailyScheduleCleanupService, "memberRemoved" | "projectArchived">;
+  /** Each project's retention, stamped on its daily run event rows. */
+  retention: RetentionPolicyResolver;
 }
 
 /** A run is a model call that takes minutes: few at once per pod, and no more leased than run. */
@@ -105,6 +108,7 @@ const defineInsightDailyRunPipeline = (deps: InsightDailyRunPipelineDeps) =>
     aggregate: defineAggregate({ type: INSIGHT_DAILY_SCHEDULE_AGGREGATE_TYPE }),
   })
     .withEvents(INSIGHT_DAILY_RUN_EVENT_SCHEMAS)
+    .withRetention(deps.retention)
     .withPostgresProjection(createInsightDailyScheduleProjection({ store: deps.scheduleStore }))
     .withPostgresProjection(createInsightRunInFlightProjection({ store: deps.runInFlightStore }))
     .withCommand("configureSchedule", ConfigureInsightScheduleCommand)

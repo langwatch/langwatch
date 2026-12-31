@@ -3,10 +3,11 @@
  * with URL state managed via ?rule=new or ?rule=<tier>:<id>:<personal>.
  */
 
-import type {
-  DataPrivacyConfig,
-  DataPrivacyRule,
-  DataPrivacySnapshot,
+import {
+  type DataPrivacyConfig,
+  type DataPrivacyRule,
+  type DataPrivacySnapshot,
+  hidesNames,
 } from "@langwatch/data-privacy-contract";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { Card } from "@langwatch/design-system/card";
@@ -50,11 +51,18 @@ import {
   canWritePrivacyRules,
   ruleMatchesScopeFilter,
 } from "../../model/data-privacy-rule-filter.ts";
+import {
+  namesBackNote,
+  ruleAtScope,
+  stopsHidingNames,
+  widerPiiOf,
+} from "../../model/names-stop-hidden.ts";
 import { piiFinancingNotice, strictStoppedNotice } from "../../model/pii-financing-consent.ts";
 import {
   awaitsAcceptance,
   type ModelAcceptance,
   modelAcceptanceOf,
+  type PiiLevelStep,
   type PiiRedactionModelOffer,
   piiLevelStepDialog,
   ruleSaveStep,
@@ -153,6 +161,16 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
     ruleMatchesScopeFilter({ rule, filter: scopeFilter, teamId, projectId }),
   );
 
+  const backNote = namesBackNote({
+    offer: piiRedactionModelOffer,
+    acceptance: modelAcceptance,
+    credits: host.strictCredits(),
+    isOnFreePlan: host.isOnFreePlan(),
+  });
+  /** What hiding names again would need, once the scope's rule has these PII settings, or null. */
+  const leavingNoteFor = (scope: PrivacyScopeEntry, after: DataPrivacyConfig["pii"]) =>
+    snapshot && stopsHidingNames({ scope, after, snapshot }) ? backNote : null;
+
   const openAdd = () => setRuleAddress(PRIVACY_RULE_NEW_VALUE);
   const openEdit = (rule: DataPrivacyRule) => setRuleAddress(privacyRuleAddress(rule));
   const closeRuleDrawer = () => setRuleAddress(void 0);
@@ -230,6 +248,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
         )}
         <RemoveRuleConfirmDialog
           rule={paidPii.question ? null : removal.rule}
+          note={removal.rule ? leavingNoteFor(removal.rule, undefined) : null}
           isRemoving={writes.isRemoving}
           onCancel={removal.cancel}
           onConfirm={removal.confirm}
@@ -257,6 +276,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
             onSaved={() => void invalidate()}
             piiRedactionModelOffer={piiRedactionModelOffer}
             acceptance={modelAcceptance}
+            leavingNoteFor={leavingNoteFor}
             onAccept={acceptance.accept}
             accepting={acceptanceInFlight}
             paidPii={paidPii}
@@ -417,19 +437,22 @@ function useDrawerSave({
     }));
     const paid = await paidPii.ask(changes);
     if (paid === "cancelled") return;
-    try {
-      await Promise.all(
-        changes.map((change) =>
-          writes.save({ ...change, ...(paid === "accepted" && { acceptPaidPii: true }) }),
-        ),
-      );
+    const results = await Promise.allSettled(
+      changes.map((change) =>
+        writes.save({ ...change, ...(paid === "accepted" && { acceptPaidPii: true }) }),
+      ),
+    );
+    const refused = results.filter((result) => result.status === "rejected");
+    const saved = results.length - refused.length;
+    if (saved > 0) {
       onSaved();
-      host.succeeded({ title: savedTitle(scopes.length) });
-      onClose();
-    } catch (error) {
-      if (paidPii.tellRefused(error)) return;
-      host.failed({ error, fallbackTitle: "Couldn't save the privacy rule" });
+      host.succeeded({ title: savedTitle({ saved, picked: results.length }) });
     }
+    const [first] = refused;
+    if (!first) return onClose();
+    const error: unknown = first.reason;
+    if (paidPii.tellRefused(error)) return;
+    host.failed({ error, fallbackTitle: "Couldn't save the privacy rule" });
   };
 }
 
@@ -447,6 +470,7 @@ function PrivacyRuleDrawerMount({
   onSaved,
   piiRedactionModelOffer,
   acceptance,
+  leavingNoteFor,
   onAccept,
   accepting,
   paidPii,
@@ -460,6 +484,7 @@ function PrivacyRuleDrawerMount({
   onSaved: () => void;
   piiRedactionModelOffer: PiiRedactionModelOffer;
   acceptance: ModelAcceptance;
+  leavingNoteFor: (scope: PrivacyScopeEntry, after: DataPrivacyConfig["pii"]) => string | null;
   onAccept: AcceptPiiRedactionModel;
   /** The page's acceptance in flight, shared with the organization picker. */
   accepting: InFlight;
@@ -474,13 +499,23 @@ function PrivacyRuleDrawerMount({
   const save = useDrawerSave({ host, writes, open, paidPii, onSaved, onClose });
   const [pending, setPending] = usePendingSave(open);
   // The price of Strict and a key reading restricted content each ask first (ADR-208).
-  const stepFor = (config: DataPrivacyConfig) =>
-    ruleSaveStep({
+  const stepAt = (scope: PrivacyScopeEntry, config: DataPrivacyConfig) => {
+    const stored = ruleAtScope({ scope, rules: snapshot.rules });
+    return ruleSaveStep({
       offer: piiRedactionModelOffer,
       acceptance,
-      before: editingRule?.config,
+      credits: host.strictCredits(),
+      leavingNote: leavingNoteFor(scope, config.pii),
+      before: stored?.config,
+      wider: widerPiiOf({ scope, stored, snapshot }),
       after: config,
     });
+  };
+  /** What the first picked scope that asks something asks; Add may replace a stored rule too. */
+  const stepFor = ({ scopes, config }: PendingSave): PiiLevelStep =>
+    scopes.map((scope) => stepAt(scope, config)).find(({ kind }) => kind !== "save") ?? {
+      kind: "save",
+    };
   const keyAskFor = (config: DataPrivacyConfig) =>
     apiKeySaveConfirmation({
       before: editingRule?.config,
@@ -488,13 +523,13 @@ function PrivacyRuleDrawerMount({
       options: snapshot.audienceOptions,
     });
   // Read live: a save waiting for the subscription's currency asks with its price once it loads.
-  const step = pending ? stepFor(pending.config) : null;
+  const step = pending ? stepFor(pending) : null;
   const pendingKeyAsk = pending && step?.kind !== "wait" ? keyAskFor(pending.config) : null;
   const confirmation = combineSaveConfirmations(piiLevelStepDialog(step), pendingKeyAsk);
   const readingPlan = useInFlight();
   const readPlanAgain = () => readingPlan.run(() => host.refreshBillingCurrency());
   const saveOrAsk = (scopes: PrivacyScopeEntry[], config: DataPrivacyConfig) => {
-    const next = stepFor(config).kind;
+    const next = stepFor({ scopes, config }).kind;
     if (next === "save" && keyAskFor(config) === null) return void save(scopes, config);
     setPending({ scopes, config });
     if (next === "wait") void readPlanAgain();
@@ -512,9 +547,12 @@ function PrivacyRuleDrawerMount({
   // The drawer stays busy from the acceptance to the end of the save it leads to.
   const acceptThenSave = async (scopes: PrivacyScopeEntry[], config: DataPrivacyConfig) => {
     const organization = available.organization;
-    // Only a prompt that named the price records its acceptance; a key's alone never does.
+    // Only a prompt that named the price records its acceptance; a key's or a warning never does.
     const asksAcceptance =
-      acceptance === "can-accept" && organization !== null && stepFor(config).kind === "ask";
+      acceptance === "can-accept" &&
+      organization !== null &&
+      hidesNames(config.pii) &&
+      stepFor({ scopes, config }).kind === "ask";
     if (asksAcceptance && !(await onAccept({ organizationId: organization.id }))) return;
     await save(scopes, config);
   };
@@ -571,6 +609,7 @@ function PrivacyRuleDrawerMount({
   );
 }
 
-function savedTitle(scopeCount: number): string {
-  return scopeCount > 1 ? `Privacy rule saved for ${scopeCount} scopes` : "Privacy rule saved";
+function savedTitle({ saved, picked }: { saved: number; picked: number }): string {
+  if (saved < picked) return `Privacy rule saved for ${saved} of ${picked} scopes`;
+  return picked > 1 ? `Privacy rule saved for ${picked} scopes` : "Privacy rule saved";
 }

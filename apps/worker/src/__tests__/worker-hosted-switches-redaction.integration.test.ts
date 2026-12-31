@@ -155,8 +155,8 @@ async function makeTenants(worker: LiveWorker): Promise<Map<string, Tenant>> {
 
 describe("given an organization's hosted judge models are switched off or restricted", live, () => {
   let worker: LiveWorker;
-  /** The detector Strict uses by default, and LangWatch's own PII model. */
-  let detector: PiiService;
+  /** Presidio, which Strict does not call by default, and LangWatch's own PII model. */
+  let presidio: PiiService;
   let model: PiiService;
   let tenants: Map<string, Tenant>;
 
@@ -167,7 +167,7 @@ describe("given an organization's hosted judge models are switched off or restri
   };
 
   beforeAll(async () => {
-    detector = await startPiiService();
+    presidio = await startPiiService();
     model = await startPiiService();
     worker = await bootIsolatedLiveWorker({
       redisDbIndex: REDIS_DB_INDEX,
@@ -175,7 +175,7 @@ describe("given an organization's hosted judge models are switched off or restri
         IS_SAAS: "true",
         // Never called: billing refuses a Cloud boot without one.
         STRIPE_SECRET_KEY: "sk_test_synthetic",
-        LANGEVALS_ENDPOINT: detector.url,
+        LANGEVALS_ENDPOINT: presidio.url,
         PII_REDACTION_MODEL_ENDPOINT: model.url,
       },
     });
@@ -184,7 +184,7 @@ describe("given an organization's hosted judge models are switched off or restri
 
   afterAll(async () => {
     await worker?.close();
-    await Promise.all([detector?.close(), model?.close()]);
+    await Promise.all([presidio?.close(), model?.close()]);
   });
 
   /** Names, emails and cards all masked, and the rest of every text kept. */
@@ -194,18 +194,12 @@ describe("given an organization's hosted judge models are switched off or restri
     for (const personal of [NAME, EMAIL, CARD]) expect(stored).not.toContain(personal);
   }
 
-  /** Every text went to the one service and none to the other. */
-  function expectSentOnly({
-    references,
-    to,
-    never,
-  }: {
-    references: string[];
-    to: PiiService;
-    never: PiiService;
-  }) {
-    expect(references.filter((reference) => !to.wasSent(reference))).toEqual([]);
-    expect(references.filter((reference) => never.wasSent(reference))).toEqual([]);
+  /** The model was sent every text, or none, and Presidio none either way. */
+  function expectSent({ references, toModel }: { references: string[]; toModel: boolean }) {
+    expect(references.filter((reference) => model.wasSent(reference))).toEqual(
+      toModel ? references : [],
+    );
+    expect(references.filter((reference) => presidio.wasSent(reference))).toEqual([]);
   }
 
   function runPiiEvaluator({ projectId }: Tenant) {
@@ -265,7 +259,7 @@ describe("given an organization's hosted judge models are switched off or restri
         tenant: tenantOf({ switched, kind: "detector" }),
       })) {
         expectMasked(signal);
-        expectSentOnly({ references: signal.references, to: detector, never: model });
+        expectSent({ references: signal.references, toModel: false });
       }
     });
 
@@ -276,7 +270,7 @@ describe("given an organization's hosted judge models are switched off or restri
         tenant: tenantOf({ switched, kind: "model" }),
       })) {
         expectMasked(signal);
-        expectSentOnly({ references: signal.references, to: model, never: detector });
+        expectSent({ references: signal.references, toModel: true });
       }
     });
 
@@ -317,7 +311,7 @@ describe("given an organization's hosted judge models are switched off or restri
 
       for (const signal of await storedSignals({ worker, tenant })) {
         expectMasked(signal);
-        expectSentOnly({ references: signal.references, to: detector, never: model });
+        expectSent({ references: signal.references, toModel: false });
       }
       for (const checked of [tenant, withoutSwitch]) {
         await expect(runPiiEvaluator(checked)).rejects.toMatchObject({

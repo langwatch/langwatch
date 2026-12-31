@@ -231,6 +231,55 @@ Feature: The local development topology
     Then it reuses that server and connects as "postgres"
     And later database listing and drops in the same process connect as "postgres" too
 
+  # Bound by tools/thuishaven/adapters/postgresbrew/server_test.go.
+  @unit
+  Scenario: haven waits for a Postgres that is still recovering
+    Given a Postgres that refuses connections while it recovers
+    When haven ensures the shared Postgres
+    Then it waits for the server, without starting another one
+    And it uses the server once it accepts connections
+    And when the wait runs out it says the server is still starting up or recovering
+
+  # Bound by tools/thuishaven/adapters/redisbrew/server_test.go.
+  @unit
+  Scenario: haven adopts a Redis that already runs without brew
+    Given a Redis on the configured port, still loading its data, and no brew
+    When haven ensures the shared Redis
+    Then it waits for that server and reuses it with its own memory ceiling
+    And when the wait runs out it says no Redis answered
+
+  # Bound by tools/thuishaven/adapters/redisbrew/server_test.go.
+  @unit
+  Scenario: haven refuses a Redis that answers but cannot be used
+    Given a server on the configured port keeps loading its data, wants a password or never replies
+    When haven ensures the shared Redis, with or without brew
+    Then it stops within its wait and says what the server answered
+    And it does not report Redis as not installed
+
+  # Bound by tools/thuishaven/app/shared_servers_required_test.go. A URL in .env
+  # can point at data other stacks use, so it is never a silent stand-in.
+  @unit
+  Scenario: haven refuses to start a stack when a shared server cannot be used
+    Given haven manages Postgres, ClickHouse and Redis
+    And one of them cannot be used, or this stack's database cannot be created on it
+    When the developer runs "haven up"
+    Then the up is refused with the reason, the server it needed and what to do next
+    And no stack is registered, no route is added and nothing runs on the URL in .env
+
+  @unit
+  Scenario: A machine without ClickHouse or Redis still runs a stack on the URL in .env
+    Given ClickHouse or Redis is not installed on this machine
+    When the developer runs "haven up"
+    Then haven warns that it is not installed and leaves its URL to .env
+    And a machine without Postgres is refused all the same
+    And so is one whose vm setting is off and has no native ClickHouse
+
+  @unit
+  Scenario: A shared server turned off in haven leaves its URL to .env
+    Given the developer turned a server off with LANGWATCH_HAVEN_PG=0, LANGWATCH_HAVEN_CH=0 or LANGWATCH_HAVEN_REDIS=0
+    When a stack is provisioned
+    Then haven asks nothing of that server and leaves its URL to .env
+
   @unit
   Scenario: Services sharing one Go process keep their own telemetry identity
     Given the gateway and the NLP engine each set up telemetry in one process

@@ -107,6 +107,7 @@ function buildService({
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
@@ -233,6 +234,51 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
         questions: [{ id: "judge", kind: "boolean", instructions: BOOLEAN_SETTINGS.prompt }],
       });
       expect(calls[0]?.text).toContain("# Output");
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("reports the cut it made to the mapped text before the judge read it", async () => {
+      const { service, calls } = buildService();
+      const filler = "the weather report goes on. ".repeat(8_000);
+      const longInput = `FIRST LINE ${filler}the refund was approved ${filler}LAST LINE`;
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: { type: "default", data: { input: longInput, output: "a short reply" } },
+        settings: BOOLEAN_SETTINGS,
+      });
+
+      const sent = calls[0]?.text ?? "";
+      expect(sent.length).toBeLessThan(longInput.length);
+      expect(sent).toContain("FIRST LINE");
+      expect(sent).toContain("LAST LINE");
+      expect(sent).toContain("a short reply");
+      expect(result).toMatchObject({
+        status: "processed",
+        passed: true,
+        details: expect.stringContaining("The input was too long and was shortened from about"),
+      });
+      const fitted = (result as { raw_response?: { input_fitted?: Record<string, number> } })
+        .raw_response?.input_fitted;
+      expect(fitted?.original_tokens).toBeGreaterThan(fitted?.fitted_tokens ?? Infinity);
+      expect(fitted?.fitted_tokens).toBeGreaterThan(0);
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("carries no notice when the mapped text fits whole", async () => {
+      const { service } = buildService();
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: { type: "default", data: { input: "hello", output: "a short reply" } },
+        settings: BOOLEAN_SETTINGS,
+      });
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(result).not.toHaveProperty("raw_response");
+      expect((result as { details?: string }).details ?? "").not.toContain("shortened");
     });
   });
 
@@ -1087,6 +1133,49 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
       const shown = evaluatorResultErrorTextOf({ details: error });
       expect(shown).toContain("contact LangWatch");
       expect(shown).not.toContain("Model Providers");
+    });
+  });
+
+  describe("given a judge whose prompt holds a condition", () => {
+    /** @scenario "Content that only the side left out names is not sent" */
+    it("does not send content only the side left out names", async () => {
+      const prompt = "{% if reference %}Grade {{output}}{% else %}Grade {{input}}{% endif %}";
+      const { service, calls } = buildService();
+      const judged = (data: Record<string, unknown>) =>
+        service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          data: { type: "default", data: { input: "QUESTION", output: "SECRET", ...data } },
+          settings: { ...BOOLEAN_SETTINGS, prompt },
+        });
+
+      await judged({});
+      await judged({ reference: "yes" });
+
+      expect(calls[0]?.text).toContain("QUESTION");
+      expect(calls[0]?.text).not.toContain("SECRET");
+      expect(calls[1]?.text).toContain("SECRET");
+    });
+
+    /** @scenario "A decision model is asked the settled question" */
+    it("asks the side the run takes, without a tag", async () => {
+      const prompt = "Is it {% if tone %}{{tone}}{% else %}polite{% endif %}?";
+      const { service, calls } = buildService();
+      const judged = (data: Record<string, unknown>) =>
+        service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          data: { type: "default", data: { output: "hi", ...data } },
+          settings: { ...BOOLEAN_SETTINGS, prompt },
+        });
+
+      await judged({});
+      await judged({ tone: "cheerful" });
+
+      expect(calls.map(({ questions }) => questions[0]?.instructions)).toEqual([
+        "Is it polite?",
+        "Is it the tone below?",
+      ]);
     });
   });
 

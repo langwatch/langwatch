@@ -3,7 +3,7 @@
 exports[`the @langwatch/eventing public surface > given the . entry > exports exactly the recorded names and kinds > . 1`] = `
 [
   "AGGREGATE_PAGE: object",
-  "AbstractEventStore: class [countEventsBefore, enrichRecordsForStorage, eraseAggregates, findAggregateIdsOfTraces, findEventsOfAggregates, getEvent, getEvents, getEventsOccurredSince, getEventsUpTo, getEventsUpToPaged, hasMissingAggregateId, instrument, logError, logWarning, onStoreSuccess, postProcessEvents, probeEventsBefore, readEvents, readEventsUpToPagedFromRepository, storeEvents]",
+  "AbstractEventStore: class [countEventsBefore, enrichRecordsForStorage, eraseAggregates, findAggregateIdsOfTraces, findEventsOfAggregates, findFirstKeyHolders, getEvent, getEvents, getEventsOccurredSince, getEventsUpTo, getEventsUpToPaged, hasMissingAggregateId, instrument, logError, logWarning, onStoreSuccess, postProcessEvents, probeEventsBefore, readEvents, readEventsUpToPagedFromRepository, storeEvents]",
   "AbstractFoldProjection: class [apply, dispatchMap, eventTypes, init]",
   "AbstractMapProjection: class [dispatchMap, eventTypes, map]",
   "AggregateTypeSchema: object",
@@ -39,7 +39,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "EventSourcing: class [acknowledgeUnclaimedAlias, aliasedJob, assertRegistrable, assertTenantRoutingConsistency, close, createGlobalQueue, declineProcessManagers, definitions, describe, describeDefinition, describeDuplicateRegistration, drainConsumers, drainedEntry, ensureInitialized, eventReadSeat, eventStore, getEventStore, getPipeline, globalJobRegistry, globalQueue, globalQueueCoalesceMaxBatch, globalQueueCoalesceMaxBytes, globalQueueGroupKey, globalQueueScore, globalQueueSpanAttributes, holdConsumers, hostHandoffRedrive, initializeStores, isEnabled, limitedGroups, logDisabledWarning, lookupEntry, maintenancePipelines, notifyOutbox, parseRegisteredEvent, participation, peerEventLog, processGlobalQueueBatch, processGlobalQueuePayload, processRuntime, processStore, readDequeued, readHintPipeline, refoldAggregates, register, registerGlobalProjections, registerLaneAliases, registerPipelineInSpan, registerUpcastDrain, rejectUnroutableJob, replayEngine, replayMarkerChecker, requireProcessStore, runListedWork, startConsumers, startGlobalRegistry, stopConsumers, unrunProcessManagers, upcastDrainedEntry]",
   "EventSourcingPipeline: class []",
   "EventSourcingService: class [appendHandoffRows, assertEventsBelongToPipeline, close, dispatchToGlobalRegistry, dispatchToRouter, enrichEventWithTraceparent, getCommandQueues, getProjectionByName, getProjectionNames, hasProjectionByName, initializeRouterQueues, recordFailedHandoffs, recordRefusedCommands, redeliverCommand, redeliverHandoff, refoldAggregates, registerFoldProjections, registerJob, registerMapProjections, registerStateProjections, registerSubscribers, storeAdmittedEvents, storeEvents, storeEventsWithinSpan, waitUntilReady, warnIfProjectionsRunInline]",
-  "EventStoreProducerOnly: class [countEventsBefore, findEventsOfAggregates, getEvent, getEvents, getEventsOccurredSince, getEventsUpTo, probeEventsBefore, refuse, storeEvents]",
+  "EventStoreProducerOnly: class [countEventsBefore, findEventsOfAggregates, findFirstKeyHolders, getEvent, getEvents, getEventsOccurredSince, getEventsUpTo, probeEventsBefore, refuse, storeEvents]",
   "EventUpcastReader: class [findActiveUpcasts]",
   "EventUtils: object",
   "FoldCacheEntryUnreadableError: class []",
@@ -53,7 +53,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "MARKER_TTL_SECONDS: number",
   "MAX_APPLIED_EVENT_IDS: number",
   "MAX_UNFINISHED_PAGED_ATTEMPTS: number",
-  "MapProjectionExecutor: class [execute, executeBatch, isDuplicateDelivery, mapBatchItems, persistMappedBatch]",
+  "MapProjectionExecutor: class [duplicateDeliveries, execute, executeBatch, firstHolderLookup, mapBatchItems, persistMappedBatch]",
   "NonCriticalError: class []",
   "NoopReplayMarkerChecker: class [check]",
   "OutboxDispatcherService: class [completeProjectGone, countFenced, dispatchOne, dispatchOrShed, dispatchWithinSpan, finishDispatchSpan, handleDispatchFailure, lastProgressAt, logDispatchFailure, logRedactedCause, recordAttemptBestEffort, releaseUnattempted, retire, runHoldingLease, runOnce, startLeaseRenewal, waitAfter]",
@@ -246,9 +246,9 @@ exports[`the @langwatch/eventing public surface > given the ./server entry > exp
   "EVENT_TABLES: object",
   "EVENT_TABLE_DECLARATIONS: object",
   "EventLogErasure: class [countEvents, eraseAggregates, eraseEvents, eraseEventsOfTraces, heldTables]",
-  "EventLogRetention: class [aggregateTypesWhere, assertCategory, categoryOfMutation, finiteEventTypeGuard, holdsIdIndex, indefiniteEventTypeTerms, indefinitePredicate, keepIndefiniteIndexRows, keepIndefiniteRows, raiseCategory, raiseIdIndexRetention, retainCategory, rewriteCategory]",
+  "EventLogRetention: class [aggregateTypesWhere, assertCategory, categoryOfMutation, classSql, finiteEventTypeGuard, holdsIdIndex, idIndexRetentionClassSql, indefiniteEventTypeTerms, indefinitePredicate, keepIndefiniteIndexRows, keepIndefiniteRows, raiseCategory, raiseIdIndexRetention, retainCategory, retentionClassSql, rewriteCategory]",
   "EventingClickHouseEventExplorer: class [findAggregates, findEventsByAggregate, searchAggregates]",
-  "EventingClickHouseEventRepository: class [buildPagedQuery, countEventRecords, eraseEventRecordsOfAggregates, findAggregateIdsOfTraces, findEventRecordsOfAggregates, getClient, getEventRecord, getEventRecords, getEventRecordsUpTo, getEventRecordsUpToPaged, insertEventLog, insertEventRecords, occurredAtFloor, occurredAtFloorOfAggregates, probeEventRecordsBefore]",
+  "EventingClickHouseEventRepository: class [buildPagedQuery, countEventRecords, eraseEventRecordsOfAggregates, findAggregateIdsOfTraces, findEventRecordsOfAggregates, findFirstKeyHolders, getClient, getEventRecord, getEventRecords, getEventRecordsUpTo, getEventRecordsUpToPaged, insertEventLog, insertEventRecords, occurredAtFloor, occurredAtFloorOfAggregates, probeEventRecordsBefore]",
   "EventingClickHouseEventStore: class [enrichRecordsForStorage, instrument, logError, logWarning, onStoreSuccess]",
   "EventingClickHouseReplayEventSource: class [countEventsForAggregates, discoverAffectedAggregates, discoverTenants, getBoundedCutoffs, loadAggregateEvents, optimizeTables, streamEventsForAggregates]",
   "EventingServerRuntime: class [dependencies]",
@@ -307,7 +307,7 @@ exports[`the @langwatch/eventing public surface > given the ./tables entry > exp
 
 exports[`the @langwatch/eventing public surface > given the ./testing entry > exports exactly the recorded names and kinds > ./testing 1`] = `
 [
-  "EventRepositoryMemory: class [countEventRecords, eraseEventRecordsOfAggregates, findAggregateIdsOfTraces, findEventRecordsOfAggregates, getEventRecord, getEventRecords, getEventRecordsUpTo, getEventRecordsUpToPaged, insertEventRecords, probeEventRecordsBefore]",
+  "EventRepositoryMemory: class [countEventRecords, eraseEventRecordsOfAggregates, findAggregateIdsOfTraces, findEventRecordsOfAggregates, findFirstKeyHolders, getEventRecord, getEventRecords, getEventRecordsUpTo, getEventRecordsUpToPaged, insertEventRecords, probeEventRecordsBefore]",
   "EventStoreMemory: class [postProcessEvents, seed]",
   "IDLE_REPLAY_CLAIMS_INDEX: object",
   "InMemoryProcessStore: class [appendIntents, commit, countPendingMessages, deleteConsumedInboxBatch, deleteDeadOutboxBatch, deleteDispatchedBefore, deleteDispatchedOutboxBatch, deleteMessage, deleteOutboxBatch, findByRef, findDueWakes, findFailedAttempts, findInstances, findMessagesByRef, findProcessKeys, hasConsumedSource, insertMessages, leaseDueMessages, leaseDueWakes, markDispatched, markFailed, recordFailedAttempt, releaseLease, releaseWakeClaim, renewLease, requeueDeadMessages, rewriteInstanceStates, rewriteOutboxPayloads, transact]",

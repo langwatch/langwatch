@@ -12,11 +12,15 @@ import {
   type InstantEvalDecisionWire,
   type InstantEvalJudgement,
   type InstantEvalSkipReason,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
-import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text.rules.ts";
+import {
+  instantEvalTextFittingFieldOf,
+  prepareInstantEvalText,
+} from "../../rules/instant-eval-classifier-text.rules.ts";
 import {
   decisionFailureOf,
   decisionRequestBodyOf,
@@ -80,6 +84,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     const budgetTokens = instantEvalTextBudget({ questions, limits });
     if (budgetTokens === 0) return instantEvalSkipped("classifier_input_too_large");
     const prepared = prepareInstantEvalText({ text, budgetTokens, limits });
+    this.logFitting({ model: decisionModel.model, fitting: prepared.fitting });
     const body = JSON.stringify(
       decisionRequestBodyOf({
         wire: decisionModel.wire,
@@ -115,6 +120,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
           body,
           answer: sent.body,
           isTextTruncated: prepared.isTruncated,
+          fitting: prepared.fitting,
         });
       }
       if (sent.kind === "failed" && sent.failure.kind === "final") {
@@ -142,6 +148,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     body,
     answer,
     isTextTruncated,
+    fitting,
   }: {
     request: Pick<
       InstantEvalDecisionModelRequest,
@@ -150,6 +157,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     body: string;
     answer: unknown;
     isTextTruncated: boolean;
+    fitting: InstantEvalTextFitting | undefined;
   }): InstantEvalDecisionModelAnswer {
     const response = parseDecisionResponse({ wire: decisionModel.wire, body: answer });
     const billed = isBilledToLangWatch
@@ -164,6 +172,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       ...billed,
       ...ownKeyUsageOf({ isBilledToLangWatch, response }),
       isTextTruncated,
+      ...instantEvalTextFittingFieldOf([fitting]),
     };
   }
 
@@ -249,6 +258,20 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       if (!isOwnModel) this.logUnreadUsage(model);
       return { kind: "unreachable", retryAfter: null };
     }
+  }
+
+  private logFitting({
+    model,
+    fitting,
+  }: {
+    model: string;
+    fitting: InstantEvalTextFitting | undefined;
+  }): void {
+    if (!fitting) return;
+    this.settings.logger.warn(
+      { model, ...fitting },
+      "Instant Evals shortened the text to fit the judge",
+    );
   }
 
   /**

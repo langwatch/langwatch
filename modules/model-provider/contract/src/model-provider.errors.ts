@@ -481,14 +481,14 @@ export class ModelProviderHeaderValueRequiredError extends HandledError {
   }
 }
 
-/** A save that moves the endpoint while keeping a stored key or header value it did not retype. */
+/** A save with a new endpoint, project or location that keeps a secret it did not retype. */
 export class ModelProviderKeyRequiredForNewEndpointError extends HandledError {
   declare readonly code: "model_provider_key_required_for_new_endpoint";
 
   constructor({ provider }: { provider: string }) {
     super(
       "model_provider_key_required_for_new_endpoint",
-      "This save moves the provider to a new endpoint, and a stored key or header value is only sent to the endpoint it was saved with. Send the key and header values again with the new endpoint, or remove them.",
+      "This save moves the provider to a new endpoint, project or location, and a stored key or header value is only sent to the one it was saved with. Send the key and header values again with the change, or remove them.",
       {
         meta: { provider },
         httpStatus: 400,
@@ -917,6 +917,8 @@ export class AiCallFailedError extends HandledError {
   readonly model: string | undefined;
   /** What the call cost when the model answered and the answer was refused; for our own books. */
   readonly costUsd: number | undefined;
+  /** The HTTP status the provider answered; for the log, never for the customer. */
+  readonly providerStatus: number | undefined;
 
   constructor({
     featureKey,
@@ -926,6 +928,7 @@ export class AiCallFailedError extends HandledError {
     retryable = true,
     model,
     costUsd,
+    providerStatus,
     reasons,
   }: {
     featureKey: string;
@@ -936,6 +939,7 @@ export class AiCallFailedError extends HandledError {
     retryable?: boolean;
     model?: string;
     costUsd?: number;
+    providerStatus?: number;
     /** The wrapped failure, so a handled cause keeps its code on the chain. */
     reasons?: readonly Error[];
   }) {
@@ -957,6 +961,7 @@ export class AiCallFailedError extends HandledError {
     this.#originalErrorMessage = originalErrorMessage;
     this.model = model;
     this.costUsd = costUsd;
+    this.providerStatus = providerStatus;
   }
 
   /**

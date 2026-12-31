@@ -1075,7 +1075,7 @@ const registry = {
   },
   evaluator_no_verdict: {
     tips: [
-      "Use an evaluator that answers pass, fail or a score as the guardrail; one that answers only a label cannot block",
+      "Run the evaluator on the same content and check that it answers pass, fail, a score or a category",
       "If it is an LLM judge, pick a model that supports tool calls or simplify its prompt",
     ],
     docsPath: "/evaluations/guardrails/overview",
@@ -1237,6 +1237,7 @@ const registry = {
   model_provider_key_required_for_new_endpoint: {
     tips: [
       "Send the API key again in customKeys with the new endpoint, for example AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT",
+      "For vertex_ai, send GOOGLE_APPLICATION_CREDENTIALS again with a new VERTEXAI_LOCATION or VERTEXAI_PROJECT",
       "Send each extra header with its value again; a stored header value is not carried to a new endpoint",
       "Name a stored key in clearedSecrets, or leave a header out of extraHeaders, to remove it instead",
       "Leave the endpoint as it was to keep the stored key without retyping it",
@@ -1323,8 +1324,24 @@ const registry = {
 
   pii_financing_not_chargeable: {
     tips: [
-      "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
-      "The PII settings were not changed and still apply",
+      "Your PII settings were not changed and still apply",
+      "We will contact you to set it up, or write to support@langwatch.ai",
+    ],
+  },
+
+  pii_names_payment_required: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "With `meta.reason` `no_credits`, an organization admin adds credits or moves to a paid plan in Settings, then Plan & billing",
+      "With `free_plan`, only a paid plan helps",
+    ],
+  },
+
+  pii_names_price_not_accepted: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "An organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy; an API key cannot",
+      "The PII rule was not changed; send it again once the price is accepted",
     ],
   },
 

@@ -3,6 +3,7 @@
  * The weekly send: an hourly plan over every organization and one outbox intent per member and organization.
  * Spec: enterprise/modules/digest/specs/digest.feature
  */
+import { FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import {
   defineAggregate,
   defineEventingModule,
@@ -81,6 +82,10 @@ function digestSend(deps: { runner: DigestSendRunner; weeks: DigestWeekSweeper }
     aggregate: defineAggregate({ type: DIGEST_SEND_AGGREGATE_TYPE }),
   })
     .withEvents([DigestSendRequestedEventSchema, DigestOrganizationPlanRequestedEventSchema])
+    .withRetention({
+      resolve: () =>
+        Promise.resolve({ traces: FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE.digest_send }),
+    })
     .withCommand("requestSend", RequestDigestSendCommand)
     .withCommand("requestOrganizationPlan", RequestDigestOrganizationPlanCommand)
     .withProcessManager(DIGEST_PLAN_PROCESS_NAME, (pm) =>

@@ -333,6 +333,12 @@ export function buildExecutionDeps(
         resolveDecisionModel: async () => ({ kind: "langwatch" }),
         listDecisionModelsForProject: async () => [],
       },
+      llmJudge: {
+        isOn: async () => true,
+        isLangevalsAzure: async () => false,
+        chatModelsOf: () => ({ canCall: async () => true, findOwn: async () => [] }),
+      },
+      modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },
       isSaas: options.selfHostedModel === undefined,
     }),
     confirmedOrganization: { allowsUnattendedSpend: async () => true },

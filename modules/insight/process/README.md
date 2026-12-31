@@ -419,39 +419,41 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `insight_daily_run` (aggregate `insight_daily_schedule`)
 
-Declared at `src/eventing/insight-daily-run.pipeline.ts:103`. Events: `INSIGHT_DAILY_RUN_EVENT_SCHEMAS`.
+Declared at `src/eventing/insight-daily-run.pipeline.ts:106`. Events: `INSIGHT_DAILY_RUN_EVENT_SCHEMAS`.
 
 | Kind                | Name                                                                     | Handles                                                                                                   | Declared at                                      |
 | ------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| command             | `configureSchedule`                                                      | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:110` |
-| command             | `turnOffSchedule`                                                        | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:111` |
-| command             | `requestScheduleRearm`                                                   | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:112` |
-| command             | `requestRun`                                                             | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:113` |
-| command             | `recordRunStarted`                                                       | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:115` |
-| command             | `settleRun`                                                              | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:116` |
-| process manager     | `dailyInsightsSchedule`                                                  | intents `runBoard` (outbox)                                                                               | `src/eventing/insight-daily-run.pipeline.ts:138` |
-| process manager     | `dailyInsightsScheduleReconcile`                                         | every 1 h (`INSIGHT_SCHEDULE_RECONCILE_INTERVAL_MS = 60 * 60_000`); intents `reconcileSchedules` (outbox) | `src/eventing/insight-daily-run.pipeline.ts:155` |
-| subscriber          | `dailyRunAudit`                                                          | `lw.insight.daily_schedule.run_settled` from [insight](../README.md)                                      | `src/eventing/insight-daily-run.pipeline.ts:118` |
-| peer subscriber     | `memberRemoved`                                                          | `lw.organization.member_removed` from [organization](../../organization/README.md)                        | `src/eventing/insight-daily-run.pipeline.ts:126` |
-| peer subscriber     | `projectArchived`                                                        | `lw.project.archived` from [project](../../project/README.md)                                             | `src/eventing/insight-daily-run.pipeline.ts:132` |
-| Postgres projection | `≈ createInsightDailyScheduleProjection({ store: deps.scheduleStore })`  | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:108` |
-| Postgres projection | `≈ createInsightRunInFlightProjection({ store: deps.runInFlightStore })` | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:109` |
+| command             | `configureSchedule`                                                      | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:114` |
+| command             | `turnOffSchedule`                                                        | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:115` |
+| command             | `requestScheduleRearm`                                                   | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:116` |
+| command             | `requestRun`                                                             | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:117` |
+| command             | `recordRunStarted`                                                       | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:119` |
+| command             | `settleRun`                                                              | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:120` |
+| process manager     | `dailyInsightsSchedule`                                                  | intents `runBoard` (outbox)                                                                               | `src/eventing/insight-daily-run.pipeline.ts:142` |
+| process manager     | `dailyInsightsScheduleReconcile`                                         | every 1 h (`INSIGHT_SCHEDULE_RECONCILE_INTERVAL_MS = 60 * 60_000`); intents `reconcileSchedules` (outbox) | `src/eventing/insight-daily-run.pipeline.ts:159` |
+| subscriber          | `dailyRunAudit`                                                          | `lw.insight.daily_schedule.run_settled` from [insight](../README.md)                                      | `src/eventing/insight-daily-run.pipeline.ts:122` |
+| peer subscriber     | `memberRemoved`                                                          | `lw.organization.member_removed` from [organization](../../organization/README.md)                        | `src/eventing/insight-daily-run.pipeline.ts:130` |
+| peer subscriber     | `projectArchived`                                                        | `lw.project.archived` from [project](../../project/README.md)                                             | `src/eventing/insight-daily-run.pipeline.ts:136` |
+| retention           | `≈ deps.retention`                                                       | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:111` |
+| Postgres projection | `≈ createInsightDailyScheduleProjection({ store: deps.scheduleStore })`  | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:112` |
+| Postgres projection | `≈ createInsightRunInFlightProjection({ store: deps.runInFlightStore })` | –                                                                                                         | `src/eventing/insight-daily-run.pipeline.ts:113` |
 
 ### Pipeline `insight_processing` (aggregate `insight`)
 
-Declared at `src/eventing/insight.pipeline.ts:43`. Events: `INSIGHT_EVENT_SCHEMAS`.
+Declared at `src/eventing/insight.pipeline.ts:46`. Events: `INSIGHT_EVENT_SCHEMAS`.
 
 | Kind                | Name                                                           | Handles | Declared at                           |
 | ------------------- | -------------------------------------------------------------- | ------- | ------------------------------------- |
-| command             | `fileInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:50` |
-| command             | `renewInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:51` |
-| command             | `markInsightSeen`                                              | –       | `src/eventing/insight.pipeline.ts:52` |
-| command             | `archiveInsight`                                               | –       | `src/eventing/insight.pipeline.ts:53` |
-| command             | `keepInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:54` |
-| command             | `postponeInsight`                                              | –       | `src/eventing/insight.pipeline.ts:55` |
-| command             | `actOnInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:56` |
-| Postgres projection | `≈ createInsightProjection({ store: deps.insightStore })`      | –       | `src/eventing/insight.pipeline.ts:48` |
-| Postgres projection | `≈ createInsightReaderProjection({ store: deps.readerStore })` | –       | `src/eventing/insight.pipeline.ts:49` |
+| command             | `fileInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:54` |
+| command             | `renewInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:55` |
+| command             | `markInsightSeen`                                              | –       | `src/eventing/insight.pipeline.ts:56` |
+| command             | `archiveInsight`                                               | –       | `src/eventing/insight.pipeline.ts:57` |
+| command             | `keepInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:58` |
+| command             | `postponeInsight`                                              | –       | `src/eventing/insight.pipeline.ts:59` |
+| command             | `actOnInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:60` |
+| retention           | `≈ deps.retention`                                             | –       | `src/eventing/insight.pipeline.ts:51` |
+| Postgres projection | `≈ createInsightProjection({ store: deps.insightStore })`      | –       | `src/eventing/insight.pipeline.ts:52` |
+| Postgres projection | `≈ createInsightReaderProjection({ store: deps.readerStore })` | –       | `src/eventing/insight.pipeline.ts:53` |
 
 ### Tasks
 

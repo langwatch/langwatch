@@ -139,8 +139,14 @@ export class MoveHarness {
     private readonly access: { address: string; secure: boolean; user: string; password: string },
   ) {}
 
-  /** `memoryMib` is what each statement of a driver, of `shared` and of `own` may take. */
-  static async open({ memoryMib }: { memoryMib?: number } = {}): Promise<MoveHarness> {
+  /**
+   * `memoryMib` is what each statement of a driver, of `shared` and of `own` may take, and
+   * `requestTimeoutMs` how long one may run where the client's default of 30 seconds is too short.
+   */
+  static async open({
+    memoryMib,
+    requestTimeoutMs,
+  }: { memoryMib?: number; requestTimeoutMs?: number } = {}): Promise<MoveHarness> {
     const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const [shared, own] = await startMigratedTestClickHouses({
       suite: "organization-move",
@@ -163,7 +169,12 @@ export class MoveHarness {
       memoryMib === undefined
         ? {}
         : { max_memory_usage: String(memoryMib * 1_048_576), max_threads: 2 };
-    const clientOf = (url: string) => createClient({ url, clickhouse_settings: settings });
+    const clientOf = (url: string) =>
+      createClient({
+        url,
+        clickhouse_settings: settings,
+        ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),
+      });
     const clients = [clientOf(shared.url), clientOf(own.url)] as const;
     const databases = { shared: shared.database, own: own.database };
     return new MoveHarness(...clients, admin, databases, server.origin, access);

@@ -16,6 +16,8 @@ import {
   TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION,
 } from "@langwatch/trace-contract";
 
+import { hasPromptValue } from "../../../rules/judge-prompt-conditions.rules.ts";
+
 /** Above this many traces a day the estimate counts the last 24 hours instead of 7 days. */
 export const ESTIMATE_DAILY_TRACE_LIMIT = 100_000;
 /** The most matches one count reads in its window; past it the figure is a lower bound. */
@@ -301,6 +303,7 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     // An unnamed tools category reads as visible, as the LangWatchQL gates read it.
     protections.contentCategories?.tools?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
+    [...(protections.hiddenAttributes ?? [])].toSorted(),
   ]);
 }
 
@@ -371,6 +374,36 @@ export function averageRowBytes(rows: readonly Readonly<Record<string, unknown>>
     return sum + Math.min(bytes, ESTIMATE_ROW_BYTES_CAP);
   }, 0);
   return Math.round(total / rows.length);
+}
+
+const MEDIA_COLUMN_OF = new Map([
+  ["input", INPUT_MEDIA_COLUMN],
+  ["output", OUTPUT_MEDIA_COLUMN],
+]);
+
+/** Whether a row holds files for its input or output, which count as a value without text. */
+function hasFilesOf({ name, row }: { name: string; row: Readonly<Record<string, unknown>> }) {
+  const refs = row[MEDIA_COLUMN_OF.get(name) ?? ""];
+  return typeof refs === "string" && parseMediaRefs(refs).length > 0;
+}
+
+/** The variables most sampled rows hold a value of, on which a prompt's conditions are priced. */
+export function usuallyFilledOf({
+  rows,
+  names,
+}: {
+  rows: readonly Readonly<Record<string, unknown>>[];
+  names: readonly string[];
+}): string[] {
+  return names.filter((name) => {
+    const filled = rows.filter(
+      (row) =>
+        !Object.hasOwn(row, name) ||
+        hasPromptValue({ name, data: row }) ||
+        hasFilesOf({ name, row }),
+    );
+    return filled.length * 2 >= rows.length;
+  });
 }
 
 function bytesOf(value: unknown): number {

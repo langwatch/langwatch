@@ -114,6 +114,15 @@ export function changesPiiSettings({
   return piiSettingsKey(before) !== piiSettingsKey(after);
 }
 
+/** Whether a rule hides names or places, which needs a price (pii-names-need-price.feature). */
+export function hidesNames(
+  pii: Pick<NonNullable<PiiSettings>, "level" | "entities"> | undefined,
+): boolean {
+  if (pii?.level === "strict") return true;
+  const entities = pii?.level === "custom" ? (pii.entities ?? []) : [];
+  return entities.some((entity) => entity === "PERSON" || entity === "LOCATION");
+}
+
 /** The maximum of an organization staff set none for: its checks in a UTC month, at list price. */
 export const PII_CHECKS_DEFAULT_MAXIMUM_NANO_USD = 100_000_000_000;
 
