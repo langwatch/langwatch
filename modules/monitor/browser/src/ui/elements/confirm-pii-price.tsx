@@ -1,14 +1,22 @@
-/** PII detection that is on without a yes to its price, or without the plan: asks again. */
+/** PII detection that is on without a yes to its price, or on a plan without it: asks again. */
 import { Button } from "@langwatch/design-system/primitives";
+
+/** What is missing: the yes to the price, a plan with it, or a word with us. */
+export type PiiPriceAsk = "price" | "plan" | "contact";
+
+const WORDS: Readonly<Record<PiiPriceAsk, { label: string; about: string }>> = {
+  price: { label: "Confirm price", about: "Confirm the price of" },
+  plan: { label: "Upgrade plan", about: "Upgrade plan for" },
+  contact: { label: "Contact us", about: "Contact us about" },
+};
 
 export function ConfirmPiiPrice({
   name,
-  needsPlan = false,
+  asks = "price",
   onConfirm,
 }: {
   name: string;
-  /** Whether only another plan lets anyone accept the price. */
-  needsPlan?: boolean;
+  asks?: PiiPriceAsk;
   onConfirm: () => void;
 }) {
   return (
@@ -16,11 +24,11 @@ export function ConfirmPiiPrice({
       size="2xs"
       variant="outline"
       colorPalette="orange"
-      aria-label={needsPlan ? `Upgrade plan for ${name}` : `Confirm the price of ${name}`}
+      aria-label={`${WORDS[asks].about} ${name}`}
       data-testid="pii-confirm-price"
       onClick={onConfirm}
     >
-      {needsPlan ? "Upgrade plan" : "Confirm price"}
+      {WORDS[asks].label}
     </Button>
   );
 }

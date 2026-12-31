@@ -2,7 +2,13 @@
 import { Text } from "@langwatch/design-system/primitives";
 
 import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
-import { ConfirmPiiPrice } from "./confirm-pii-price.tsx";
+import { ConfirmPiiPrice, type PiiPriceAsk } from "./confirm-pii-price.tsx";
+
+const ASKS: Readonly<Partial<Record<NonNullable<PiiStatus>, PiiPriceAsk>>> = {
+  price_unconfirmed: "price",
+  plan_required: "plan",
+  contact_required: "contact",
+};
 
 export function PiiRowStatus({
   row,
@@ -20,7 +26,7 @@ export function PiiRowStatus({
       </Text>
     );
   }
-  const needsPlan = row.piiStatus === "plan_required";
-  if (!canManage || !(needsPlan || row.piiStatus === "price_unconfirmed")) return null;
-  return <ConfirmPiiPrice name={row.name} needsPlan={needsPlan} onConfirm={onConfirmPrice} />;
+  const asks = row.piiStatus ? ASKS[row.piiStatus] : undefined;
+  if (!canManage || !asks) return null;
+  return <ConfirmPiiPrice name={row.name} asks={asks} onConfirm={onConfirmPrice} />;
 }

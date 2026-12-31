@@ -34,6 +34,7 @@ export type PiiStatus =
   | "off_guardrail"
   | "price_unconfirmed"
   | "plan_required"
+  | "contact_required"
   | "maximum_reached"
   | null;
 

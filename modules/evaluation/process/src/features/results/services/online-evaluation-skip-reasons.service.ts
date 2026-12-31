@@ -1,3 +1,4 @@
+import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -6,6 +7,7 @@ import type {
   OnlineEvaluationBatchItems,
   OnlineEvaluationResultsRepository,
 } from "../../../repositories/online-evaluation-results.repository.ts";
+import { isNotRunSkipReason } from "../../../rules/evaluation-backfill.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:online-evaluation-skip-reasons");
@@ -13,6 +15,13 @@ const logger = createLogger("langwatch:evaluation:online-evaluation-skip-reasons
 /** The list waits this long in all for skip reasons, then answers with those it has. */
 const SKIP_REASONS_TIMEOUT_MS = 1_500;
 const SKIP_REASON_READS_AT_ONCE = 4;
+/** Reasons read per evaluation, so one that is not the most common is still found. */
+const SKIP_REASONS_READ = 10;
+
+/** Whether the evaluation could not run at all, whatever its trace held. */
+const couldNotRun = ({ skipCode }: FailureReason): boolean =>
+  skipCode !== undefined &&
+  (isNotRunSkipReason(skipCode) || skipCode === EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON);
 
 type ListedMonitor = Awaited<ReturnType<MonitorApi["list"]>>[number];
 
@@ -36,8 +45,9 @@ export class OnlineEvaluationSkipReasonsService {
   private constructor(private readonly deps: OnlineEvaluationSkipReasonsDeps) {}
 
   /**
-   * Why each evaluation that judged nothing skipped its runs, by monitor id. A few reads at a
-   * time under one deadline, so a slow read costs its reason and never the list.
+   * Why each evaluation that judged nothing skipped its runs, by monitor id: why it could not run
+   * at all, else the most common reason. A few reads at a time under one deadline, so a slow read
+   * costs its reason and never the list.
    */
   async findTop({
     projectId,
@@ -92,7 +102,7 @@ export class OnlineEvaluationSkipReasonsService {
         startMs: window.start,
         endMs: window.end,
         monitorId: monitor.id,
-        limit: 1,
+        limit: SKIP_REASONS_READ,
         byConversation: countsLatestPerConversation(monitor),
         ...batchItems,
       })
@@ -100,6 +110,7 @@ export class OnlineEvaluationSkipReasonsService {
         logger.warn({ error, monitorId: monitor.id }, "could not read the skip reason");
         return [];
       });
-    return reasons.find((reason) => reason.status === "skipped") ?? null;
+    const skipped = reasons.filter((reason) => reason.status === "skipped");
+    return skipped.find(couldNotRun) ?? skipped[0] ?? null;
   }
 }

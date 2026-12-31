@@ -96,6 +96,15 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
   return <QuotedPriceDialog isReady={isReady} asked={asked} />;
 }
 
+/** The title over one that is on already and no price can be confirmed for: what to do instead. */
+function wayTitleOf({
+  upgrade,
+  link,
+}: Pick<EvaluatorUnavailability, "upgrade" | "link">): string | undefined {
+  if (upgrade) return "Upgrade your plan to use PII detection";
+  return link && `${link.label} to use PII detection`;
+}
+
 /** The model needs a plan, a licence or a word with us: the way to it, and the simple check. */
 function UnavailableDialog({
   asked,
@@ -108,8 +117,13 @@ function UnavailableDialog({
 }) {
   const host = useMonitorHost();
   const { askAdmin, ...plan } = usePlanUpgrade();
+  const title = asked.pending.isOn ? wayTitleOf({ upgrade, link }) : undefined;
+  // A title that says what to do leaves only the reason, which "needs a plan" repeats.
+  const titled = upgrade ? "" : reason;
   const why = upgrade ? reason : `${reason} ${howToEnable}`;
-  const says = simpleCheck ? PII_SIMPLE_CHECK_OFFER : why;
+  const offered = simpleCheck ? PII_SIMPLE_CHECK_OFFER : why;
+  const says = title ? titled : offered;
+  const text = upgrade && askAdmin ? `${says} ${askAdmin}`.trim() : says;
   const planPage = askAdmin
     ? undefined
     : {
@@ -121,7 +135,8 @@ function UnavailableDialog({
   return (
     <PriceDialog
       asked={asked}
-      description={upgrade && askAdmin ? `${says} ${askAdmin}` : says}
+      {...(title && { title })}
+      {...(text && { description: text })}
       {...(way
         ? { primaryAction: way, ...(simpleCheck && { secondaryActions: [simpleCheck] }) }
         : simpleCheck && { primaryAction: simpleCheck })}
@@ -273,20 +288,13 @@ function QuotedPriceDialog({
 
 function PriceDialog({
   asked,
+  title = asked.pending.isOn ? "Confirm the price of PII detection?" : "Switch on PII detection?",
   ...rest
-}: { asked: AskedNow } & Pick<
+}: { asked: AskedNow; title?: string } & Pick<
   Parameters<typeof Dialog>[0],
   "busy" | "description" | "error" | "primaryAction" | "secondaryActions"
 >) {
   return (
-    <Dialog
-      open
-      onClose={asked.close}
-      title={
-        asked.pending.isOn ? "Confirm the price of PII detection?" : "Switch on PII detection?"
-      }
-      data-testid="pii-price-dialog"
-      {...rest}
-    />
+    <Dialog open onClose={asked.close} title={title} data-testid="pii-price-dialog" {...rest} />
   );
 }

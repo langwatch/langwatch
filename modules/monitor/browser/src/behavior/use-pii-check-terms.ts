@@ -85,8 +85,9 @@ export function usePiiRowStatus({
   const access = usePiiModelAccess({ projectId: projectId ?? "", enabled: terms !== undefined });
   const priceStatusOf = (): PiiStatus => {
     if (access.status === "loading") return null;
-    const needsPlan = access.status === "ready" && access.unavailable?.upgrade;
-    return needsPlan ? "plan_required" : "price_unconfirmed";
+    const unavailable = access.status === "ready" ? access.unavailable : undefined;
+    if (unavailable?.upgrade) return "plan_required";
+    return unavailable?.link ? "contact_required" : "price_unconfirmed";
   };
   return (monitor) => {
     const status = piiStatusOf({ ...monitor, terms });

@@ -1126,7 +1126,29 @@ describe("given PII detection in the list", () => {
     expect(row.queryByText("Confirm price")).toBeNull();
     await user.click(row.getByRole("button", { name: /^Upgrade plan/ }));
 
-    expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent("Needs a plan.");
+    const dialog = await screen.findByRole("dialog", {
+      name: "Upgrade your plan to use PII detection",
+    });
+    expect(dialog).not.toHaveTextContent("Needs a plan.");
+    expect(dialog).toHaveTextContent("Ask an organization admin about upgrading your plan.");
+  });
+
+  /** @scenario "The list offers to contact us where no bill can charge for PII detection" */
+  it("says the same as the dialog where we cannot charge for it", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    const link = { label: "Contact us", href: "mailto:support@langwatch.ai" };
+    state.piiUnavailable = { reason: "We cannot charge.", howToEnable: "Contact us.", link };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const row = within(rowOf("mon_judge"));
+    expect(row.queryByText("Confirm price")).toBeNull();
+    await user.click(row.getByRole("button", { name: /^Contact us/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Contact us to use PII detection" });
+    expect(dialog).toHaveTextContent("We cannot charge.");
+    expect(within(dialog).getByRole("link", { name: "Contact us" })).toBeInTheDocument();
   });
 
   /** @scenario "The list offers the plan where PII detection needs one" */

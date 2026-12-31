@@ -192,8 +192,15 @@ Feature: PII detection is switched on only with its plan and its price known
   Scenario: The list offers the plan where PII detection needs one
     Given PII detection that is on in an organization whose plan does not include it
     When a member who may edit opens the list
-    Then its row says "Upgrade plan" instead of "Confirm price", in the same dialog
+    Then its row says "Upgrade plan" instead of "Confirm price", and opens the same dialog
+    And the dialog's title says to upgrade the plan, not to confirm a price
     And until the list knows whether the plan includes it, the row offers neither
+
+  @integration
+  Scenario: The list offers to contact us where no bill can charge for PII detection
+    Given PII detection that is on in an organization we cannot charge for it yet
+    When a member who may edit opens the list
+    Then its row says "Contact us", as the dialog it opens does, in its title and on its button
 
   @integration
   Scenario: An admin accepts the price for the organization where a check is switched on

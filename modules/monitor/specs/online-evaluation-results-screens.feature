@@ -567,6 +567,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then it reads "The monthly maximum for PII checks is reached", and never as a pass
 
     @unit
+    Scenario: A PII check skipped without the plan says so in short
+      Given PII checks skipped because the plan lacks them, or because we cannot charge for them yet
+      When a member reads in the list why they were skipped
+      Then it reads "your plan doesn't include PII detection", or that the plan can't be charged yet
+
+    @unit
     Scenario: A PII check skipped with no PII model says so
       Given a PII check skipped with the code "pii_model_not_configured"
       When a member reads why it was skipped

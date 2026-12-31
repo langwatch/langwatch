@@ -50,6 +50,14 @@ describe("skipReasonWordsOf", () => {
     expect(reasonTextOf("Skipped.", coded)).toBe("The PII model is not set up on this server");
   });
 
+  /** @scenario A PII check skipped without the plan says so in short */
+  it("says in short what the plan lacks", () => {
+    const detail = (skipCode: string) =>
+      skipDetailOf("A long text. Upgrade the plan.", { skipCode });
+    expect(detail("pii_model_plan_required")).toBe("your plan doesn't include PII detection");
+    expect(detail("pii_not_chargeable")).toBe("your plan can't be charged for PII checks yet");
+  });
+
   /** @scenario "A PII check skipped for its price names no settings path" */
   it("says who accepts the price, without the path the stored text holds", () => {
     const stored = PII_CHECK_REFUSAL_TEXTS.price_not_accepted;
