@@ -105,10 +105,7 @@ export interface EvaluationExecutionDeps {
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The project's normal evaluator model, asked where no decision model can answer. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
-  /**
-   * The hosted product, where LangWatch Instant answers when the project has no model of its own
-   * for Instant Evals.
-   */
+  /** The hosted product: LangWatch Instant answers where the project has no Instant Evals model. */
   isSaas: boolean;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
   judgeRouting: EvaluationJudgeRouting;

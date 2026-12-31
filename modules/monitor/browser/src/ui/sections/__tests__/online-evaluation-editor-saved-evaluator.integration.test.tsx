@@ -323,6 +323,7 @@ describe("given PII detection from before its price, in an organization without 
     expect(wrote("monitors.update")).toEqual([]);
     expect(screen.getAllByText(/PII detection cannot run here/)).not.toHaveLength(0);
 
+    await user().click(screen.getByTestId("change-saved-evaluator"));
     await pick(PERSONAL_DATA.id);
     await save();
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));

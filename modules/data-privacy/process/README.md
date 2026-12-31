@@ -316,7 +316,7 @@ evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnMod
 
 #### `evaluatePiiLocally`
 
-Checks one evaluator or guardrail text inside this process, for a project nobody pays the PII model for: never billed and not counted as model usage. Throws `PiiTextTooLongError` past the model's own limit.
+Checks one evaluator or guardrail text inside this process, for a project nobody pays the PII model for: never billed, and tallied for staff apart from model usage. Throws `PiiTextTooLongError` past the model's own limit.
 
 ```typescript
 evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation>;
@@ -533,10 +533,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:63`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:201`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:203`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:204`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:205`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:202`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:204`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:205`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:206`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |
