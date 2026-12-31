@@ -107,6 +107,18 @@ describe("emitsResult", () => {
       expect(JSON.parse(logged[0]!)).toEqual(data);
       expect(warned).toEqual([]);
     });
+
+    /** @scenario "The CLI prints the warning of a save" */
+    it.each([{ picked: ["--json", "id"] }, { picked: ["--jq", ".id"] }])(
+      "prints it on stderr when $picked leaves it out",
+      async ({ picked }) => {
+        await program().parseAsync(["create", ...picked], { from: "user" });
+
+        expect(logged.join("")).toContain("a1");
+        expect(logged.join("")).not.toContain(message);
+        expect(warned).toEqual([`Warning: ${message}\n`]);
+      },
+    );
   });
 
   describe("when the handler returns nothing", () => {

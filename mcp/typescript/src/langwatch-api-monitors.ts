@@ -294,15 +294,19 @@ export async function listTemplateSpanNames(): Promise<{
   }>;
 }
 
+export interface AppliedMonitorTemplates extends ModelWarnings {
+  created: { templateId: string; monitorId: string; evaluatorId: string; name: string }[];
+}
+
 export async function applyMonitorTemplates(body: {
   templates: { templateId: string; span?: string }[];
   models?: { llmJudge?: string; decision?: string };
-}): Promise<{
-  created: { templateId: string; monitorId: string; evaluatorId: string; name: string }[];
-}> {
-  return makeRequest("POST", "/api/v1/monitors/templates/apply", body) as Promise<{
-    created: { templateId: string; monitorId: string; evaluatorId: string; name: string }[];
-  }>;
+}): Promise<AppliedMonitorTemplates> {
+  return makeRequest(
+    "POST",
+    "/api/v1/monitors/templates/apply",
+    body,
+  ) as Promise<AppliedMonitorTemplates>;
 }
 
 export async function listMonitors(): Promise<MonitorSummary[]> {

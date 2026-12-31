@@ -15,12 +15,12 @@ import { errorCodeOf, mountMonitorRest, TEST_PROJECT } from "./monitor-rest.harn
 
 const NOW = new Date("2026-12-23T00:00:00.000Z");
 const STOPPED = "openai/gpt-5";
-const STOPS_SOON = "openai/gpt-6-luna";
+const STOPS_SOON = "openai/gpt-5.4-nano";
 const WARNING: ModelSaveWarning = {
   code: "model_shutting_down",
-  message: "GPT-6 Luna shuts down on 14 January 2027. Pick another model before then.",
+  message: "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
   model: STOPS_SOON,
-  shutDownOn: "2027-01-14",
+  shutDownOn: "2027-04-01",
 };
 
 /** The model provider module's answer: a refusal, a warning, or nothing for a model it had. */
@@ -118,5 +118,14 @@ describe("the monitors REST family and the model a save names", () => {
     const body = await off.json();
     expect(body).toMatchObject({ enabled: false, parameters: { model: STOPPED } });
     expect(body).not.toHaveProperty("warnings");
+  });
+
+  /** @scenario A change to an item that does not exist says so, whatever its model */
+  it("answers that there is no such monitor before it judges the model", async () => {
+    const missing = await mount(STOPPED).patch("/api/monitors/no-such-monitor", {
+      parameters: { model: STOPPED },
+    });
+
+    expect(missing.status).toBe(404);
   });
 });

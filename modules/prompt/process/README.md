@@ -587,7 +587,7 @@ type Response = z.infer<typeof promptSyncResultSchema>; // ../contract/src/promp
 
 Update a prompt
 
-Permission `prompts:update`, and `prompts:manage` when `tags` is sent. Declared at `src/transport/prompt.rest.ts:424`.
+Permission `prompts:update`, and `prompts:manage` when `tags` is sent. Declared at `src/transport/prompt.rest.ts:415`.
 
 Answers at `/api/prompts/:id{.+}`, `/api/v1/prompts/:id{.+}`.
 
@@ -601,7 +601,7 @@ type Response = z.infer<typeof savedPromptWireSchema>; // ../contract/src/prompt
 
 Delete a prompt
 
-Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:462`.
+Permission `prompts:manage`. Declared at `src/transport/prompt.rest.ts:453`.
 
 Answers at `/api/prompts/:id{.+}`, `/api/v1/prompts/:id{.+}`.
 

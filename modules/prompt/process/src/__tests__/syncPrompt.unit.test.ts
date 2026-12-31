@@ -300,6 +300,72 @@ describe("PromptService", () => {
       });
     });
 
+    describe("when the caller asks to be told before a write", () => {
+      const localConfigData: SyncConfigData = {
+        model: "gpt-4",
+        prompt: "You are a helpful assistant",
+        messages: [{ role: "user" as const, content: "Hello {{input}}" }],
+        inputs: [{ identifier: "input", type: "str" }],
+        outputs: [{ identifier: "output", type: "str" }],
+        temperature: 0.7,
+      };
+      const saved = buildExistingPrompt({ version: 2 });
+
+      /** @scenario A sync that writes nothing says nothing of the model */
+      it.each([
+        { action: "created", localVersion: undefined, same: false, told: [undefined] },
+        { action: "updated", localVersion: 2, same: false, told: [saved] },
+        { action: "up_to_date", localVersion: 2, same: true, told: [] },
+        { action: "conflict", localVersion: 1, same: false, told: [] },
+      ])("tells it once for a write and never for $action without one", async (row) => {
+        const read = vi.spyOn(promptService.reads, "getPromptByIdOrHandle");
+        if (row.action === "created") {
+          read.mockRejectedValue(new NotFoundError("Prompt config not found."));
+        } else {
+          read.mockResolvedValue(saved);
+        }
+        vi.spyOn(promptService.writes, "createPrompt").mockResolvedValue(saved);
+        vi.spyOn(promptService.writes, "updatePrompt").mockResolvedValue(saved);
+        vi.spyOn(promptService.repository, "findConfigVersionByNumber").mockRejectedValue(
+          new NotFoundError("Prompt config version not found."),
+        );
+        compareConfigContent.mockReturnValue(
+          row.same ? { isEqual: true } : { isEqual: false, differences: ["prompt changed"] },
+        );
+        const beforeSave = vi.fn<(prompt: VersionedPrompt | undefined) => Promise<void>>();
+
+        const { action } = await promptService.syncPrompt({
+          idOrHandle: "test-prompt",
+          localConfigData,
+          localVersion: row.localVersion,
+          projectId,
+          organizationId,
+          beforeSave,
+        });
+
+        expect(action).toBe(row.action);
+        expect(beforeSave.mock.calls).toEqual(row.told.map((prompt) => [prompt]));
+      });
+
+      it("writes nothing when the caller refuses", async () => {
+        vi.spyOn(promptService.reads, "getPromptByIdOrHandle").mockResolvedValue(saved);
+        const update = vi.spyOn(promptService.writes, "updatePrompt");
+        compareConfigContent.mockReturnValue({ isEqual: false, differences: ["model changed"] });
+
+        await expect(
+          promptService.syncPrompt({
+            idOrHandle: "test-prompt",
+            localConfigData,
+            localVersion: 2,
+            projectId,
+            organizationId,
+            beforeSave: () => Promise.reject(new Error("refused")),
+          }),
+        ).rejects.toThrow("refused");
+        expect(update).not.toHaveBeenCalled();
+      });
+    });
+
     describe("when prompt does not exist and is created", () => {
       it("does not double-transform camelCase params through transformToDbFormat", async () => {
         vi.spyOn(promptService.reads, "getPromptByIdOrHandle").mockRejectedValue(

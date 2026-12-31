@@ -38,6 +38,13 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     But a regional address of OpenAI is still OpenAI's
 
   @unit
+  Scenario: A model is judged by what it is, however its id is written
+    Given a model that was shut down
+    When something new names it with dots, with its provider's other name, or as a batch model
+    Then the save is refused, and the answer names the model as it was written
+    But an item that has the model already keeps it in any of those spellings
+
+  @unit
   Scenario: The model to use instead is one still offered
     When the replacement of every chat model with a shutdown date is read
     Then it is in the catalogue and its provider has announced no shutdown for it
@@ -64,6 +71,17 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     And syncing a prompt that already ran on the stopped model goes through
 
   @integration
+  Scenario: A sync that writes nothing says nothing of the model
+    When a prompt is synced and nothing changed, or both sides changed
+    Then it answers "up_to_date" or "conflict" as before, whatever model the file names
+
+  @integration
+  Scenario: Only the model an evaluator runs is judged
+    When an evaluator is created with a stopped model left beside the settings that name another
+    Then it is saved
+    But a stopped model in those settings is refused
+
+  @integration
   Scenario: The scenarios API checks a new judge or simulator model
     When a scenario is created with, or changed to, a stopped judge or simulator model
     Then it answers 422 "model_shut_down" and saves nothing
@@ -77,15 +95,32 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     And one saved on a model that stops soon carries the warning in the answer
     And switching off one that already had the model goes through
 
+  @integration
+  Scenario: Turning templates on checks the models the request names
+    When online evaluations are turned on from templates with a stopped model
+    Then it answers 422 "model_shut_down" and creates nothing
+    And with a model that stops soon they are created, with the warning in the answer
+
+  @integration
+  Scenario: A change to an item that does not exist says so, whatever its model
+    When a prompt or an online evaluation that does not exist is changed to a stopped model
+    Then it answers 404
+
   @unit
   Scenario: The CLI prints the warning of a save
     Given a command whose answer carries a warning about its model
     When its result is printed for a person
     Then the warning is on stderr after the result
     And with --json it is in the output, as the API answered it
+    But when --json names fields without it, or --jq drops it, it is on stderr
 
   @unit
   Scenario: The MCP tools pass the warning on
     Given a create or an update tool whose answer carries a warning about its model
     When the tool answers
     Then its text ends with the warning
+
+  @unit
+  Scenario: The MCP tools pass a refusal on
+    When a prompt is changed to a stopped model, and given tags in the same call
+    Then the tool answers the refusal, and does not say that the version was saved

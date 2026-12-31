@@ -7,7 +7,11 @@ import {
   type ModelSaveWarning,
   ModelShutDownError,
 } from "@langwatch/model-provider-contract";
-import type { VersionedPrompt } from "@langwatch/prompt-contract";
+import {
+  NotFoundError,
+  type PromptSyncResult,
+  type VersionedPrompt,
+} from "@langwatch/prompt-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,12 +25,12 @@ import {
 
 const NOW = new Date("2026-12-23T00:00:00.000Z");
 const STOPPED = "openai/gpt-5";
-const STOPS_SOON = "openai/gpt-6-luna";
+const STOPS_SOON = "openai/gpt-5.4-nano";
 const WARNING: ModelSaveWarning = {
   code: "model_shutting_down",
-  message: "GPT-6 Luna shuts down on 14 January 2027. Pick another model before then.",
+  message: "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
   model: STOPS_SOON,
-  shutDownOn: "2027-01-14",
+  shutDownOn: "2027-04-01",
 };
 
 /** The model provider module's answer: a refusal, a warning, or nothing for a model it had. */
@@ -67,9 +71,22 @@ const promptOn = (model: string): VersionedPrompt => ({
   parameters: {},
 });
 
-function mount({ savedModel = "openai/gpt-5-mini" }: { savedModel?: string } = {}) {
+function mount({
+  savedModel = "openai/gpt-6-luna",
+  syncAction = "updated",
+}: { savedModel?: string; syncAction?: PromptSyncResult["action"] } = {}) {
+  const sync = vi.fn<() => void>();
   const app = buildPromptApp(
-    createApiFixture<PromptService>(),
+    createApiFixture<PromptService>({
+      // As the sync does: it asks before a write, and an unchanged prompt has none.
+      syncPrompt: async ({ beforeSave }) => {
+        if (syncAction === "updated") {
+          await beforeSave?.(promptOn(savedModel));
+          sync();
+        }
+        return { action: syncAction };
+      },
+    }),
     createApiFixture<AuthzApi>(),
     createApiFixture<ModelProviderApi>({ checkModelsForSave }),
   );
@@ -77,8 +94,10 @@ function mount({ savedModel = "openai/gpt-5-mini" }: { savedModel?: string } = {
     idOrHandle === "checkout-agent" ? promptOn(savedModel) : null,
   );
   const create = vi.spyOn(app, "createWithTags").mockResolvedValue(promptOn(savedModel));
-  const update = vi.spyOn(app, "updateWithTags").mockResolvedValue(promptOn(savedModel));
-  const sync = vi.spyOn(app, "syncAndAnnounce").mockResolvedValue({ action: "up_to_date" });
+  const update = vi.spyOn(app, "updateWithTags").mockImplementation(async ({ idOrHandle }) => {
+    if (idOrHandle !== "checkout-agent") throw new NotFoundError("Prompt config not found.");
+    return promptOn(savedModel);
+  });
   const { request } = mountPromptRest({ app });
   const send = async (method: string, path: string, body: unknown) => {
     const response = await request(`/api/prompts${path}`, {
@@ -94,6 +113,8 @@ function mount({ savedModel = "openai/gpt-5-mini" }: { savedModel?: string } = {
       create: (model: string) => send("POST", "", { handle: "new-agent", prompt: "Hi", model }),
       update: (model: string) =>
         send("PUT", "/checkout-agent", { commitMessage: "New model", model }),
+      updateMissing: (model: string) =>
+        send("PUT", "/no-such-agent", { commitMessage: "New model", model }),
       sync: (model: string) =>
         send("POST", "/checkout-agent/sync", {
           configData: {
@@ -142,4 +163,22 @@ describe("the prompts REST family and the model a save names", () => {
       expect(body).not.toHaveProperty("warnings");
     },
   );
+
+  /** @scenario A sync that writes nothing says nothing of the model */
+  it.each(["up_to_date", "conflict"] as const)(
+    "answers a sync that ends %s as it is, whatever model the file names",
+    async (syncAction) => {
+      for (const model of [STOPPED, STOPS_SOON]) {
+        await expect(mount({ syncAction }).saves.sync(model)).resolves.toEqual({
+          status: 200,
+          body: { action: syncAction },
+        });
+      }
+    },
+  );
+
+  /** @scenario A change to an item that does not exist says so, whatever its model */
+  it("answers that there is no such prompt before it judges the model", async () => {
+    await expect(mount().saves.updateMissing(STOPPED)).resolves.toMatchObject({ status: 404 });
+  });
 });

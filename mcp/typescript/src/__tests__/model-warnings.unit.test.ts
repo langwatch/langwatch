@@ -11,19 +11,26 @@ vi.mock("../langwatch-api.ts", async (importOriginal) => {
   };
 });
 
-import { createPrompt, getPrompt, makeRequest, updatePrompt } from "../langwatch-api.ts";
+import {
+  createPrompt,
+  getPrompt,
+  LangWatchApiError,
+  makeRequest,
+  updatePrompt,
+} from "../langwatch-api.ts";
 import type { ModelWarnings } from "../model-warnings.ts";
 import { handleCreateEvaluator } from "../tools/create-evaluator.ts";
 import { handleCreateMonitor } from "../tools/create-monitor.ts";
 import { handleCreatePrompt } from "../tools/create-prompt.ts";
 import { handleCreateScenario } from "../tools/create-scenario.ts";
+import { handleApplyMonitorTemplate } from "../tools/monitor-templates.ts";
 import { handleUpdateEvaluator } from "../tools/update-evaluator.ts";
 import { handleUpdateMonitor } from "../tools/update-monitor.ts";
 import { handleUpdatePrompt } from "../tools/update-prompt.ts";
 import { handleUpdateScenario } from "../tools/update-scenario.ts";
 
-const model = "openai/gpt-6-luna";
-const message = "GPT-6 Luna shuts down on 14 January 2027. Pick another model before then.";
+const model = "openai/gpt-5.4-nano";
+const message = "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.";
 const checkType = "langevals/llm_boolean";
 
 const tools = [
@@ -63,9 +70,21 @@ const tools = [
     answer: async () =>
       (await handleUpdateMonitor({ id: "item_1", name: "Tone" })).content[0]?.text,
   },
+  {
+    tool: "apply monitor template",
+    answer: async () =>
+      (await handleApplyMonitorTemplate({ templateId: "task-resolved" })).content[0]?.text,
+  },
 ];
 
-const saved = { id: "item_1", name: "Tone", config: {}, level: "trace", enabled: true };
+const saved = {
+  id: "item_1",
+  name: "Tone",
+  config: {},
+  level: "trace",
+  enabled: true,
+  created: [{ templateId: "task-resolved", monitorId: "m_1", evaluatorId: "e_1", name: "Tone" }],
+};
 
 function answerWith(answer: typeof saved & ModelWarnings): void {
   const prompt = { ...answer, version: 2, commitMessage: "New model" };
@@ -94,4 +113,22 @@ it.each(tools)("says nothing more in $tool when there is none", async ({ answer 
   answerWith(saved);
 
   expect(await answer()).not.toContain("Warning");
+});
+
+/** @scenario The MCP tools pass a refusal on */
+it("passes the refusal of a stopped model on when the update also sets tags", async () => {
+  const refusal = new LangWatchApiError("GPT-5 shut down on 11 December 2026.", 422, "", {
+    code: "model_shut_down",
+  });
+  vi.mocked(updatePrompt).mockRejectedValue(refusal);
+
+  await expect(
+    handleUpdatePrompt({
+      idOrHandle: "tone",
+      model: "openai/gpt-5",
+      commitMessage: "New model",
+      tags: ["production"],
+    }),
+  ).rejects.toBe(refusal);
+  expect(getPrompt).not.toHaveBeenCalled();
 });

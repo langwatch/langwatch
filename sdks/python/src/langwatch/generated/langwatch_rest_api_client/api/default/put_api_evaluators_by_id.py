@@ -9,6 +9,7 @@ from ...models.put_api_evaluators_by_id_body import PutApiEvaluatorsByIdBody
 from ...models.put_api_evaluators_by_id_response_200 import PutApiEvaluatorsByIdResponse200
 from ...models.put_api_evaluators_by_id_response_400 import PutApiEvaluatorsByIdResponse400
 from ...models.put_api_evaluators_by_id_response_404 import PutApiEvaluatorsByIdResponse404
+from ...models.put_api_evaluators_by_id_response_422 import PutApiEvaluatorsByIdResponse422
 from ...types import UNSET, Response, Unset, safe_http_status
 
 
@@ -37,7 +38,13 @@ def _get_kwargs(
 
 def _parse_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404 | None:
+) -> (
+    PutApiEvaluatorsByIdResponse200
+    | PutApiEvaluatorsByIdResponse400
+    | PutApiEvaluatorsByIdResponse404
+    | PutApiEvaluatorsByIdResponse422
+    | None
+):
     if response.status_code == 200:
         response_200 = PutApiEvaluatorsByIdResponse200.from_dict(response.json())
 
@@ -53,6 +60,11 @@ def _parse_response(
 
         return response_404
 
+    if response.status_code == 422:
+        response_422 = PutApiEvaluatorsByIdResponse422.from_dict(response.json())
+
+        return response_422
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
@@ -61,7 +73,12 @@ def _parse_response(
 
 def _build_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Response[PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404]:
+) -> Response[
+    PutApiEvaluatorsByIdResponse200
+    | PutApiEvaluatorsByIdResponse400
+    | PutApiEvaluatorsByIdResponse404
+    | PutApiEvaluatorsByIdResponse422
+]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
     # Tracked upstream: https://github.com/openapi-generators/openapi-python-client/pull/1407
@@ -78,8 +95,14 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
     body: PutApiEvaluatorsByIdBody | Unset = UNSET,
-) -> Response[PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404]:
-    """Update an existing evaluator
+) -> Response[
+    PutApiEvaluatorsByIdResponse200
+    | PutApiEvaluatorsByIdResponse400
+    | PutApiEvaluatorsByIdResponse404
+    | PutApiEvaluatorsByIdResponse422
+]:
+    """Update an existing evaluator. A new model its provider shut down is refused with 422
+    model_shut_down.
 
     Args:
         id (str):
@@ -90,7 +113,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404]
+        Response[PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404 | PutApiEvaluatorsByIdResponse422]
     """
 
     kwargs = _get_kwargs(
@@ -110,8 +133,15 @@ def sync(
     *,
     client: AuthenticatedClient,
     body: PutApiEvaluatorsByIdBody | Unset = UNSET,
-) -> PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404 | None:
-    """Update an existing evaluator
+) -> (
+    PutApiEvaluatorsByIdResponse200
+    | PutApiEvaluatorsByIdResponse400
+    | PutApiEvaluatorsByIdResponse404
+    | PutApiEvaluatorsByIdResponse422
+    | None
+):
+    """Update an existing evaluator. A new model its provider shut down is refused with 422
+    model_shut_down.
 
     Args:
         id (str):
@@ -122,7 +152,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404
+        PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404 | PutApiEvaluatorsByIdResponse422
     """
 
     return sync_detailed(
@@ -137,8 +167,14 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
     body: PutApiEvaluatorsByIdBody | Unset = UNSET,
-) -> Response[PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404]:
-    """Update an existing evaluator
+) -> Response[
+    PutApiEvaluatorsByIdResponse200
+    | PutApiEvaluatorsByIdResponse400
+    | PutApiEvaluatorsByIdResponse404
+    | PutApiEvaluatorsByIdResponse422
+]:
+    """Update an existing evaluator. A new model its provider shut down is refused with 422
+    model_shut_down.
 
     Args:
         id (str):
@@ -149,7 +185,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404]
+        Response[PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404 | PutApiEvaluatorsByIdResponse422]
     """
 
     kwargs = _get_kwargs(
@@ -167,8 +203,15 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
     body: PutApiEvaluatorsByIdBody | Unset = UNSET,
-) -> PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404 | None:
-    """Update an existing evaluator
+) -> (
+    PutApiEvaluatorsByIdResponse200
+    | PutApiEvaluatorsByIdResponse400
+    | PutApiEvaluatorsByIdResponse404
+    | PutApiEvaluatorsByIdResponse422
+    | None
+):
+    """Update an existing evaluator. A new model its provider shut down is refused with 422
+    model_shut_down.
 
     Args:
         id (str):
@@ -179,7 +222,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404
+        PutApiEvaluatorsByIdResponse200 | PutApiEvaluatorsByIdResponse400 | PutApiEvaluatorsByIdResponse404 | PutApiEvaluatorsByIdResponse422
     """
 
     return (

@@ -205,7 +205,10 @@ export class PromptsApiService {
    * @param params The update payload, matching the OpenAPI schema.
    * @returns Raw PromptResponse data of the updated prompt.
    */
-  async update(id: string, params: UpdatePromptBody): Promise<PromptResponse> {
+  async update(
+    id: string,
+    params: UpdatePromptBody,
+  ): Promise<PromptResponse & Pick<SyncResult, "warnings">> {
     const { error, data, response } = await this.apiClient.PUT("/api/v1/prompts/{id}", {
       params: { path: { id } },
       body: params,

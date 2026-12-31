@@ -59,6 +59,12 @@ const logger = createLogger("langwatch:api:evaluators");
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 const badRequest = documentedResponses({ 400: badRequestSchema, 404: badRequestSchema });
+const badRequestOrRefused = documentedResponses({
+  400: badRequestSchema,
+  404: badRequestSchema,
+  422: badRequestSchema,
+});
+const refused = documentedResponses({ 422: badRequestSchema });
 
 /** What a route knows about the project behind the credential. */
 type ProjectContext = z.output<typeof projectRequestContext.schema>;
@@ -119,7 +125,8 @@ async function createEvaluator(params: {
 }): Promise<z.infer<typeof savedEvaluatorWireSchema>> {
   const { app, projectId } = params;
   logger.info({ projectId, name: params.input.name }, "Creating evaluator");
-  const warnings = await app.checkModelsForSave({ projectId, config: params.input.config });
+  const { config, type = "evaluator" } = params.input;
+  const warnings = await app.checkModelsForSave({ projectId, type, config });
 
   const created = await app.createWithResolvedDefaults({
     projectId,
@@ -266,6 +273,7 @@ async function updateEvaluator(params: {
   const warnings = data.config
     ? await app.checkModelsForSave({
         projectId,
+        type: existing.type,
         config: data.config,
         savedConfig: existing.config,
       })
@@ -390,7 +398,8 @@ export function createEvaluatorRest(): Readonly<{
       .withOutput(savedEvaluatorWireSchema)
       .withDocs({
         description:
-          'Create a new evaluator: a built-in one, a custom code evaluator (`type: "code"`) or one that wraps a workflow (`type: "workflow"`)',
+          'Create a new evaluator: a built-in one, a custom code evaluator (`type: "code"`) or one that wraps a workflow (`type: "workflow"`). A model its provider shut down is refused with 422 model_shut_down.',
+        responses: refused,
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(({ app, input, scope, actor, key }, project) =>
@@ -416,8 +425,9 @@ export function createEvaluatorRest(): Readonly<{
       .confirmsSpending(updateSpends)
       .withOutput(savedEvaluatorWireSchema)
       .withDocs({
-        description: "Update an existing evaluator",
-        responses: badRequest,
+        description:
+          "Update an existing evaluator. A new model its provider shut down is refused with 422 model_shut_down.",
+        responses: badRequestOrRefused,
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(({ app, input, scope, actor, key }, project) =>

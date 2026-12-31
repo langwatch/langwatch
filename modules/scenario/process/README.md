@@ -837,7 +837,7 @@ type Response = unknown;
 
 |             |                                            |
 | ----------- | ------------------------------------------ |
-| Declared at | `src/transport/scenario.rest.ts:155`       |
+| Declared at | `src/transport/scenario.rest.ts:163`       |
 | Base URL    | `/api/scenarios`, twin `/api/v1/scenarios` |
 | Addressing  | dated                                      |
 | Credential  | project                                    |
@@ -847,19 +847,19 @@ type Response = unknown;
 
 Get all scenarios for a project
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:160`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:168`.
 
 Answers at `/api/scenarios`, `/api/v1/scenarios`; also, undocumented, `/api/scenarios/2026-08-07`, `/api/v1/scenarios/2026-08-07`, `/api/scenarios/latest`, `/api/v1/scenarios/latest`.
 
 ```typescript
-// Response: z.array(scenarioRestResponseWithPlatformUrlSchema) (inline, src/transport/scenario.rest.ts:162)
+// Response: z.array(scenarioRestResponseWithPlatformUrlSchema) (inline, src/transport/scenario.rest.ts:170)
 ```
 
 #### `GET /:id` · `getApiScenariosById`
 
 Get a specific scenario by ID
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:181`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:189`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
@@ -875,7 +875,7 @@ type Response = z.infer<typeof scenarioRestResponseWithPlatformUrlSchema>; // ..
 
 Create a new scenario
 
-Permission `scenarios:create`. Declared at `src/transport/scenario.rest.ts:205`.
+Permission `scenarios:create`. Declared at `src/transport/scenario.rest.ts:213`.
 
 Answers at `/api/scenarios`, `/api/v1/scenarios`; also, undocumented, `/api/scenarios/2026-08-07`, `/api/v1/scenarios/2026-08-07`, `/api/scenarios/latest`, `/api/v1/scenarios/latest`.
 
@@ -888,7 +888,7 @@ type Response = z.infer<typeof savedScenarioRestResponseSchema>; // ../contract/
 
 Update an existing scenario
 
-Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:264`.
+Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:272`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
@@ -902,7 +902,7 @@ type Response = z.infer<typeof savedScenarioRestResponseSchema>; // ../contract/
 
 Update an existing scenario
 
-Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:299`.
+Permission `scenarios:update`. Declared at `src/transport/scenario.rest.ts:307`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
@@ -916,7 +916,7 @@ type Response = z.infer<typeof savedScenarioRestResponseSchema>; // ../contract/
 
 Archive (soft-delete) a scenario
 
-Permission `scenarios:manage`. Declared at `src/transport/scenario.rest.ts:337`.
+Permission `scenarios:manage`. Declared at `src/transport/scenario.rest.ts:345`.
 
 Answers at `/api/scenarios/:id`, `/api/v1/scenarios/:id`; also, undocumented, `/api/scenarios/2026-08-07/:id`, `/api/v1/scenarios/2026-08-07/:id`, `/api/scenarios/latest/:id`, `/api/v1/scenarios/latest/:id`.
 
@@ -933,7 +933,7 @@ interface Response {
 
 List the saved versions of a scenario, newest first. A scenario saved before versions were recorded closes its history with a synthesized Created entry.
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:363`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:371`.
 
 Answers at `/api/scenarios/:id/versions`, `/api/v1/scenarios/:id/versions`; also, undocumented, `/api/scenarios/2026-08-07/:id/versions`, `/api/v1/scenarios/2026-08-07/:id/versions`, `/api/scenarios/latest/:id/versions`, `/api/v1/scenarios/latest/:id/versions`.
 
@@ -963,7 +963,7 @@ interface Response {
 
 Get one saved version of a scenario, with the name, situation, criteria, labels and parameters as that version saved them.
 
-Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:401`.
+Permission `scenarios:view`. Declared at `src/transport/scenario.rest.ts:409`.
 
 Answers at `/api/scenarios/:id/versions/:version`, `/api/v1/scenarios/:id/versions/:version`; also, undocumented, `/api/scenarios/2026-08-07/:id/versions/:version`, `/api/v1/scenarios/2026-08-07/:id/versions/:version`, `/api/scenarios/latest/:id/versions/:version`, `/api/v1/scenarios/latest/:id/versions/:version`.
 

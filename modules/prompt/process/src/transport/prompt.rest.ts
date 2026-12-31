@@ -400,15 +400,8 @@ export const promptRest = defineRestRouter(PromptApi)
       },
     },
   })
-  .handle(async ({ app, input, scope }, project) => {
-    const { organizationId } = project;
-    const warnings = await app.checkModelsForSave({
-      projectId: scope.id,
-      organizationId,
-      idOrHandle: input.id,
-      model: input.configData.model,
-    });
-    const answer = await app.syncAndAnnounce({
+  .handle(({ app, input, scope }, { organizationId }) =>
+    app.syncAndAnnounce({
       idOrHandle: input.id,
       localConfigData: input.configData,
       localVersion: input.localVersion,
@@ -416,10 +409,8 @@ export const promptRest = defineRestRouter(PromptApi)
       organizationId,
       commitMessage: input.commitMessage,
       parameters: input.parameters,
-    });
-
-    return withModelWarnings({ answer, warnings });
-  })
+    }),
+  )
 
   .put("/api/prompts/:id{.+}", "putApiPromptsById")
   .keepsRecords()

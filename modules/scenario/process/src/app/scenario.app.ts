@@ -780,11 +780,6 @@ export class ScenarioModule implements ScenarioApi {
     return this.#dependencies.scenarios.readByIdIncludingArchived(input);
   }
 
-  /**
-   * Creates a scenario, attributed to the caller who asked for it. The attribution is here rather
-   * than in each door because "who last touched this" is a property of the act, not of the
-   * transport it arrived over.
-   */
   async checkModelsForSave(input: ScenarioModelCheck): Promise<ModelSaveWarning[]> {
     const { projectId, saved } = input;
     const models = [input.simulatorModel, input.judgeModel].flatMap((model) => model ?? []);
@@ -793,6 +788,11 @@ export class ScenarioModule implements ScenarioApi {
     return this.#dependencies.modelProviders.checkModelsForSave({ projectId, models, savedModels });
   }
 
+  /**
+   * Creates a scenario, attributed to the caller who asked for it. The attribution is here rather
+   * than in each door because "who last touched this" is a property of the act, not of the
+   * transport it arrived over.
+   */
   async create(
     input: Omit<ScenarioCreateInput, "lastUpdatedById">,
     by: ScenarioCaller,

@@ -67,13 +67,13 @@ import {
   takesProjectModel,
   withCodeEvaluatorOutputFields,
   type EvaluatorModelCheck,
+  evaluatorModelsOf,
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import {
-  findModelsIn,
   ModelNotConfiguredError,
   ModelProviderApi,
   type ModelSaveWarning,
@@ -754,12 +754,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   checkModelsForSave(input: EvaluatorModelCheck): Promise<ModelSaveWarning[]> {
-    const models = findModelsIn(input.config);
+    const { type } = input;
+    const models = evaluatorModelsOf({ type, config: input.config });
     if (models.length === 0) return Promise.resolve([]);
     return this.#dependencies.modelProviders.checkModelsForSave({
       projectId: input.projectId,
       models,
-      savedModels: findModelsIn(input.savedConfig),
+      savedModels: evaluatorModelsOf({ type, config: input.savedConfig }),
     });
   }
 

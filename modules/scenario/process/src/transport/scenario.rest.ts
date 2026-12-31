@@ -105,6 +105,14 @@ const scenarioNotFoundResponse = {
   },
 };
 
+const modelRefusedResponse = {
+  422: {
+    description: "A judge or simulator model its provider shut down (model_shut_down)",
+    content: { "application/json": { schema: resolver(scenarioLegacyErrorBodySchema) } },
+  },
+};
+const scenarioUpdateRefusals = { ...scenarioNotFoundResponse, ...modelRefusedResponse };
+
 /**
  * REST for the scenarios (test cases) a project defines, and their version
  * history. `platformUrl` is resolved through `ScenarioApi.platformUrl`.
@@ -209,7 +217,7 @@ export function createScenarioRest(): Readonly<{
       .withAudit("scenarios.create")
       .withOutput(savedScenarioRestResponseSchema)
       .withStatus(201)
-      .withDocs({ description: "Create a new scenario" })
+      .withDocs({ description: "Create a new scenario", responses: modelRefusedResponse })
       .withMiddlewareContext(projectRequestContext, scenarioRestSurface)
       .handle(async ({ app, input: body, scope }, project, surface) => {
         logger.info({ projectId: scope.id }, "Creating scenario");
@@ -268,7 +276,7 @@ export function createScenarioRest(): Readonly<{
       .withPermission("scenarios:update")
       .withAudit("scenarios.update")
       .withOutput(savedScenarioRestResponseSchema)
-      .withDocs({ description: "Update an existing scenario", responses: scenarioNotFoundResponse })
+      .withDocs({ description: "Update an existing scenario", responses: scenarioUpdateRefusals })
       .withMiddlewareContext(projectRequestContext, scenarioRestSurface)
       .handle(async ({ app, input, scope }, project, surface) => {
         const { id, ...body } = input;
@@ -303,7 +311,7 @@ export function createScenarioRest(): Readonly<{
       .withPermission("scenarios:update")
       .withAudit("scenarios.update")
       .withOutput(savedScenarioRestResponseSchema)
-      .withDocs({ description: "Update an existing scenario", responses: scenarioNotFoundResponse })
+      .withDocs({ description: "Update an existing scenario", responses: scenarioUpdateRefusals })
       .withMiddlewareContext(projectRequestContext, scenarioRestSurface)
       .handle(async ({ app, input, scope }, project, surface) => {
         const { id, ...body } = input;

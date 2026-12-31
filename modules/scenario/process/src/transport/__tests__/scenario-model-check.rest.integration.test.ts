@@ -17,12 +17,12 @@ import {
 } from "./scenario-rest.harness.ts";
 
 const STOPPED = "openai/gpt-5";
-const STOPS_SOON = "openai/gpt-6-luna";
+const STOPS_SOON = "openai/gpt-5.4-nano";
 const WARNING: ModelSaveWarning = {
   code: "model_shutting_down",
-  message: "GPT-6 Luna shuts down on 14 January 2027. Pick another model before then.",
+  message: "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
   model: STOPS_SOON,
-  shutDownOn: "2027-01-14",
+  shutDownOn: "2027-04-01",
 };
 
 /** The model provider module's answer: a refusal, a warning, or nothing for a model it had. */

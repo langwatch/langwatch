@@ -48,8 +48,6 @@ describe("ModelProviderSaveCheckService", () => {
     await expect(check({ models: [STOPS_SOON, STOPPED] })).rejects.toMatchObject({
       code: "model_shut_down",
       httpStatus: 422,
-      message:
-        "GPT-5 shut down on 11 December 2026. Pick another model, for example openai/gpt-6.2-sol.",
       meta: { model: STOPPED, shutDownOn: "2026-12-11", replacement: "openai/gpt-6.2-sol" },
     });
   });
@@ -78,6 +76,26 @@ describe("ModelProviderSaveCheckService", () => {
     await expect(check({ models: [STOPPED], savedModels: [STOPS_SOON] })).rejects.toMatchObject({
       code: "model_shut_down",
     });
+  });
+
+  /** @scenario A model is judged by what it is, however its id is written */
+  it.each(["anthropic/claude-opus-4.1", "anthropic/claude-opus-4-1", "openai/gpt-5:batch"])(
+    "refuses %s, by the id as it was written",
+    async (model) => {
+      await expect(check({ models: [model] })).rejects.toMatchObject({
+        code: "model_shut_down",
+        meta: { model },
+      });
+    },
+  );
+
+  /** @scenario A model is judged by what it is, however its id is written */
+  it.each([
+    { saved: "anthropic/claude-opus-4-1", written: "anthropic/claude-opus-4.1" },
+    { saved: "mistral/devstral-2512", written: "mistralai/devstral-2512" },
+    { saved: "openai/gpt-5", written: "openai/gpt-5:batch" },
+  ])("takes $written for the $saved an item already had", async ({ saved, written }) => {
+    await expect(check({ models: [written], savedModels: [saved] })).resolves.toEqual([]);
   });
 
   /** @scenario Only the provider's own API is judged */

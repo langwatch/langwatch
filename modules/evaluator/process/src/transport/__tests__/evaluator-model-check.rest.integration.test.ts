@@ -21,12 +21,12 @@ import { createEvaluatorTestApp } from "../../app/__tests__/evaluator.fixture.ts
 import { createEvaluatorRest } from "../evaluator.rest.ts";
 
 const STOPPED = "openai/gpt-5";
-const STOPS_SOON = "openai/gpt-6-luna";
+const STOPS_SOON = "openai/gpt-5.4-nano";
 const WARNING: ModelSaveWarning = {
   code: "model_shutting_down",
-  message: "GPT-6 Luna shuts down on 14 January 2027. Pick another model before then.",
+  message: "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
   model: STOPS_SOON,
-  shutDownOn: "2027-01-14",
+  shutDownOn: "2027-04-01",
 };
 
 /** The model provider module's answer: a refusal, a warning, or nothing for a model it had. */
@@ -148,5 +148,20 @@ describe("the evaluators REST family and the model a save names", () => {
     expect(renamed).toMatchObject({ status: 200, body: { name: "Renamed" } });
     expect(reworded.status).toBe(200);
     expect(reworded.body).not.toHaveProperty("warnings");
+  });
+
+  /** @scenario Only the model an evaluator runs is judged */
+  it("judges the model in the settings, not a leftover beside them", async () => {
+    const { send } = await mount();
+    const leftover = { ...configOn("openai/gpt-6-luna"), model: STOPPED };
+    const stopped = { ...configOn(STOPPED), model: "openai/gpt-6-luna" };
+
+    await expect(send("POST", "", { name: "New", config: leftover })).resolves.toMatchObject({
+      status: 200,
+    });
+    await expect(send("POST", "", { name: "Newer", config: stopped })).resolves.toMatchObject({
+      status: 422,
+      body: { code: "model_shut_down" },
+    });
   });
 });

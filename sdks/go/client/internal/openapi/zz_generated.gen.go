@@ -30483,6 +30483,21 @@ func (e GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric) Valid(
 	}
 }
 
+// Defines values for PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode.
+const (
+	PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShuttingDown PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode = "model_shutting_down"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode enum.
+func (e PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode) Valid() bool {
+	switch e {
+	case PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShuttingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsById200JSONResponseBodyExecutionMode.
 const (
 	GetApiMonitorsById200JSONResponseBodyExecutionModeASGUARDRAIL GetApiMonitorsById200JSONResponseBodyExecutionMode = "AS_GUARDRAIL"
@@ -43001,13 +43016,13 @@ func (e PutApiScenariosById200JSONResponseBodyParametersType) Valid() bool {
 
 // Defines values for PutApiScenariosById200JSONResponseBodyWarningsCode.
 const (
-	PutApiScenariosById200JSONResponseBodyWarningsCodeModelShuttingDown PutApiScenariosById200JSONResponseBodyWarningsCode = "model_shutting_down"
+	ModelShuttingDown PutApiScenariosById200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PutApiScenariosById200JSONResponseBodyWarningsCode enum.
 func (e PutApiScenariosById200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
-	case PutApiScenariosById200JSONResponseBodyWarningsCodeModelShuttingDown:
+	case ModelShuttingDown:
 		return true
 	default:
 		return false
@@ -67933,6 +67948,9 @@ type PostApiMonitorsTemplatesApplyJSONBody struct {
 		TemplateId string  `json:"templateId"`
 	} `json:"templates"`
 }
+
+// PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode defines parameters for PostApiMonitorsTemplatesApply.
+type PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode string
 
 // GetApiMonitorsById200JSONResponseBodyExecutionMode defines parameters for GetApiMonitorsById.
 type GetApiMonitorsById200JSONResponseBodyExecutionMode string
@@ -209130,6 +209148,10 @@ type PostApiEvaluatorsResponse struct {
 		WorkflowId   *string `json:"workflowId"`
 		WorkflowName *string `json:"workflowName,omitempty"`
 	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
 }
 
 // Status returns HTTPResponse.Status
@@ -209614,6 +209636,10 @@ type PutApiEvaluatorsByIdResponse struct {
 		Message *string `json:"message,omitempty"`
 	}
 	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON422 *struct {
 		Error   string  `json:"error"`
 		Message *string `json:"message,omitempty"`
 	}
@@ -218688,6 +218714,10 @@ type PostApiMonitorsResponse struct {
 			ShutDownOn string `json:"shutDownOn"`
 		} `json:"warnings,omitempty"`
 	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
 }
 
 // Status returns HTTPResponse.Status
@@ -218956,6 +218986,23 @@ type PostApiMonitorsTemplatesApplyResponse struct {
 			Name        string `json:"name"`
 			TemplateId  string `json:"templateId"`
 		} `json:"created"`
+
+		// Warnings Present when the model just saved shuts down within 30 days.
+		Warnings *[]struct {
+			Code    PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode `json:"code"`
+			Message string                                                       `json:"message"`
+			Model   string                                                       `json:"model"`
+
+			// Replacement A model to use instead, by the id a save takes.
+			Replacement *string `json:"replacement,omitempty"`
+
+			// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+			ShutDownOn string `json:"shutDownOn"`
+		} `json:"warnings,omitempty"`
+	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
 	}
 }
 
@@ -219180,6 +219227,10 @@ type PatchApiMonitorsByIdResponse struct {
 		} `json:"warnings,omitempty"`
 	}
 	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON422 *struct {
 		Error   string  `json:"error"`
 		Message *string `json:"message,omitempty"`
 	}
@@ -225711,6 +225762,9 @@ type PostApiScenariosResponse struct {
 			ShutDownOn string `json:"shutDownOn"`
 		} `json:"warnings,omitempty"`
 	}
+	JSON422 *struct {
+		Error string `json:"error"`
+	}
 }
 
 // Status returns HTTPResponse.Status
@@ -225906,6 +225960,9 @@ type PatchApiScenariosByIdResponse struct {
 	JSON404 *struct {
 		Error string `json:"error"`
 	}
+	JSON422 *struct {
+		Error string `json:"error"`
+	}
 }
 
 // Status returns HTTPResponse.Status
@@ -225990,6 +226047,9 @@ type PutApiScenariosByIdResponse struct {
 		} `json:"warnings,omitempty"`
 	}
 	JSON404 *struct {
+		Error string `json:"error"`
+	}
+	JSON422 *struct {
 		Error string `json:"error"`
 	}
 }
@@ -251041,6 +251101,16 @@ func ParsePostApiEvaluatorsResponse(rsp *http.Response) (*PostApiEvaluatorsRespo
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	}
 
 	return response, nil
@@ -251555,6 +251625,16 @@ func ParsePutApiEvaluatorsByIdResponse(rsp *http.Response) (*PutApiEvaluatorsByI
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -261539,6 +261619,16 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 		}
 		response.JSON201 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	}
 
 	return response, nil
@@ -261784,11 +261874,34 @@ func ParsePostApiMonitorsTemplatesApplyResponse(rsp *http.Response) (*PostApiMon
 				Name        string `json:"name"`
 				TemplateId  string `json:"templateId"`
 			} `json:"created"`
+
+			// Warnings Present when the model just saved shuts down within 30 days.
+			Warnings *[]struct {
+				Code    PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode `json:"code"`
+				Message string                                                       `json:"message"`
+				Model   string                                                       `json:"model"`
+
+				// Replacement A model to use instead, by the id a save takes.
+				Replacement *string `json:"replacement,omitempty"`
+
+				// ShutDownOn The day the provider shuts the model down, as YYYY-MM-DD.
+				ShutDownOn string `json:"shutDownOn"`
+			} `json:"warnings,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -262021,6 +262134,16 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
@@ -269269,6 +269392,15 @@ func ParsePostApiScenariosResponse(rsp *http.Response) (*PostApiScenariosRespons
 		}
 		response.JSON201 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	}
 
 	return response, nil
@@ -269470,6 +269602,15 @@ func ParsePatchApiScenariosByIdResponse(rsp *http.Response) (*PatchApiScenariosB
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	}
 
 	return response, nil
@@ -269557,6 +269698,15 @@ func ParsePutApiScenariosByIdResponse(rsp *http.Response) (*PutApiScenariosByIdR
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 

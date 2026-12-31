@@ -2,7 +2,11 @@ import { type AuthzPermission, PermissionDeniedError } from "@langwatch/authoriz
 import { AuthzApi } from "@langwatch/authz-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommands } from "@langwatch/eventing";
-import { ModelProviderApi, type ModelSaveWarning } from "@langwatch/model-provider-contract";
+import {
+  ModelProviderApi,
+  type ModelSaveWarning,
+  withModelWarnings,
+} from "@langwatch/model-provider-contract";
 /**
  * The prompt library's application: what its doors call.
  */
@@ -971,14 +975,26 @@ export class PromptModule implements PromptApi {
   async checkModelsForSave(input: PromptModelCheck): Promise<ModelSaveWarning[]> {
     const { projectId, organizationId, idOrHandle, model } = input;
     if (!model) return [];
+    if (!idOrHandle) return this.#checkModel({ projectId, model });
+    const saved = await this.findByIdOrHandle({ idOrHandle, projectId, organizationId });
+    // Nothing to check: the write that follows answers that there is no such prompt.
+    return saved ? this.#checkModel({ projectId, model, savedModel: saved.model }) : [];
+  }
+
+  #checkModel({
+    projectId,
+    model,
+    savedModel,
+  }: {
+    projectId: string;
+    model: string;
+    savedModel?: string;
+  }): Promise<ModelSaveWarning[]> {
     const { modelProviders } = this.#dependencies;
     if (!modelProviders) {
       throw new Error("The prompt reader holds no model provider peer on this process");
     }
-    const saved = idOrHandle
-      ? await this.findByIdOrHandle({ idOrHandle, projectId, organizationId })
-      : null;
-    const savedModels = saved ? [saved.model] : [];
+    const savedModels = savedModel ? [savedModel] : [];
     return modelProviders.checkModelsForSave({ projectId, models: [model], savedModels });
   }
 
@@ -1019,8 +1035,17 @@ export class PromptModule implements PromptApi {
     if (!may) throw new PromptAuthorUnknownError(input.authorId);
   }
 
-  syncAndAnnounce(input: PromptRestSyncInput): Promise<PromptSyncResult> {
-    return this.#dependencies.library.syncAndAnnounce(input);
+  async syncAndAnnounce(input: PromptRestSyncInput): Promise<PromptSyncResult> {
+    const { projectId, localConfigData } = input;
+    const { model } = localConfigData;
+    let warnings: ModelSaveWarning[] = [];
+    const answer = await this.#dependencies.library.syncAndAnnounce({
+      ...input,
+      beforeSave: async (saved) => {
+        warnings = await this.#checkModel({ projectId, model, savedModel: saved?.model });
+      },
+    });
+    return withModelWarnings({ answer, warnings });
   }
 
   assignTagByAddress(input: {

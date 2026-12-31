@@ -5788,6 +5788,7 @@ from .patch_api_monitors_by_id_response_200_match_plan_type_0_version import (
 from .patch_api_monitors_by_id_response_200_schedule_type_0 import PatchApiMonitorsByIdResponse200ScheduleType0
 from .patch_api_monitors_by_id_response_200_warnings_item import PatchApiMonitorsByIdResponse200WarningsItem
 from .patch_api_monitors_by_id_response_404 import PatchApiMonitorsByIdResponse404
+from .patch_api_monitors_by_id_response_422 import PatchApiMonitorsByIdResponse422
 from .patch_api_scenarios_by_id_body import PatchApiScenariosByIdBody
 from .patch_api_scenarios_by_id_body_fields import PatchApiScenariosByIdBodyFields
 from .patch_api_scenarios_by_id_body_parameters_item import PatchApiScenariosByIdBodyParametersItem
@@ -5806,6 +5807,7 @@ from .patch_api_scenarios_by_id_response_200_parameters_item_type import (
 )
 from .patch_api_scenarios_by_id_response_200_warnings_item import PatchApiScenariosByIdResponse200WarningsItem
 from .patch_api_scenarios_by_id_response_404 import PatchApiScenariosByIdResponse404
+from .patch_api_scenarios_by_id_response_422 import PatchApiScenariosByIdResponse422
 from .patch_api_suites_by_id_body import PatchApiSuitesByIdBody
 from .patch_api_suites_by_id_body_scope_type_0 import PatchApiSuitesByIdBodyScopeType0
 from .patch_api_suites_by_id_body_scope_type_1 import PatchApiSuitesByIdBodyScopeType1
@@ -7766,6 +7768,7 @@ from .post_api_evaluators_response_200_labels_item import PostApiEvaluatorsRespo
 from .post_api_evaluators_response_200_output_fields_item import PostApiEvaluatorsResponse200OutputFieldsItem
 from .post_api_evaluators_response_200_updated_by_type_0 import PostApiEvaluatorsResponse200UpdatedByType0
 from .post_api_evaluators_response_200_warnings_item import PostApiEvaluatorsResponse200WarningsItem
+from .post_api_evaluators_response_422 import PostApiEvaluatorsResponse422
 from .post_api_evaluators_version_restore_body import PostApiEvaluatorsVersionRestoreBody
 from .post_api_evaluators_version_restore_response_200 import PostApiEvaluatorsVersionRestoreResponse200
 from .post_api_evaluators_version_restore_response_200_evaluator import (
@@ -9596,6 +9599,7 @@ from .post_api_monitors_response_201_match_plan_type_0_variables_item_source_typ
 from .post_api_monitors_response_201_match_plan_type_0_version import PostApiMonitorsResponse201MatchPlanType0Version
 from .post_api_monitors_response_201_schedule_type_0 import PostApiMonitorsResponse201ScheduleType0
 from .post_api_monitors_response_201_warnings_item import PostApiMonitorsResponse201WarningsItem
+from .post_api_monitors_response_422 import PostApiMonitorsResponse422
 from .post_api_monitors_templates_apply_body import PostApiMonitorsTemplatesApplyBody
 from .post_api_monitors_templates_apply_body_models import PostApiMonitorsTemplatesApplyBodyModels
 from .post_api_monitors_templates_apply_body_templates_item import PostApiMonitorsTemplatesApplyBodyTemplatesItem
@@ -9603,6 +9607,10 @@ from .post_api_monitors_templates_apply_response_201 import PostApiMonitorsTempl
 from .post_api_monitors_templates_apply_response_201_created_item import (
     PostApiMonitorsTemplatesApplyResponse201CreatedItem,
 )
+from .post_api_monitors_templates_apply_response_201_warnings_item import (
+    PostApiMonitorsTemplatesApplyResponse201WarningsItem,
+)
+from .post_api_monitors_templates_apply_response_422 import PostApiMonitorsTemplatesApplyResponse422
 from .post_api_optimization_by_workflow_id_by_version_id_body import PostApiOptimizationByWorkflowIdByVersionIdBody
 from .post_api_optimization_by_workflow_id_by_version_id_response_200 import (
     PostApiOptimizationByWorkflowIdByVersionIdResponse200,
@@ -10249,6 +10257,7 @@ from .post_api_scenarios_response_201_parameters_item_default_value_type_1_type_
 )
 from .post_api_scenarios_response_201_parameters_item_type import PostApiScenariosResponse201ParametersItemType
 from .post_api_scenarios_response_201_warnings_item import PostApiScenariosResponse201WarningsItem
+from .post_api_scenarios_response_422 import PostApiScenariosResponse422
 from .post_api_secrets_body import PostApiSecretsBody
 from .post_api_secrets_response_201 import PostApiSecretsResponse201
 from .post_api_suites_body import PostApiSuitesBody
@@ -11670,6 +11679,7 @@ from .put_api_evaluators_by_id_response_200_updated_by_type_0 import PutApiEvalu
 from .put_api_evaluators_by_id_response_200_warnings_item import PutApiEvaluatorsByIdResponse200WarningsItem
 from .put_api_evaluators_by_id_response_400 import PutApiEvaluatorsByIdResponse400
 from .put_api_evaluators_by_id_response_404 import PutApiEvaluatorsByIdResponse404
+from .put_api_evaluators_by_id_response_422 import PutApiEvaluatorsByIdResponse422
 from .put_api_evaluators_label_body import PutApiEvaluatorsLabelBody
 from .put_api_evaluators_label_response_200 import PutApiEvaluatorsLabelResponse200
 from .put_api_evaluators_label_response_400 import PutApiEvaluatorsLabelResponse400
@@ -12049,6 +12059,7 @@ from .put_api_scenarios_by_id_response_200_parameters_item_default_value_type_1_
 from .put_api_scenarios_by_id_response_200_parameters_item_type import PutApiScenariosByIdResponse200ParametersItemType
 from .put_api_scenarios_by_id_response_200_warnings_item import PutApiScenariosByIdResponse200WarningsItem
 from .put_api_scenarios_by_id_response_404 import PutApiScenariosByIdResponse404
+from .put_api_scenarios_by_id_response_422 import PutApiScenariosByIdResponse422
 from .put_api_secrets_by_id_body import PutApiSecretsByIdBody
 from .put_api_secrets_by_id_response_200 import PutApiSecretsByIdResponse200
 from .put_api_v1_analytics_reports_reorder_body import PutApiV1AnalyticsReportsReorderBody
@@ -16324,6 +16335,7 @@ __all__ = (
     "PatchApiMonitorsByIdResponse200ScheduleType0",
     "PatchApiMonitorsByIdResponse200WarningsItem",
     "PatchApiMonitorsByIdResponse404",
+    "PatchApiMonitorsByIdResponse422",
     "PatchApiScenariosByIdBody",
     "PatchApiScenariosByIdBodyFields",
     "PatchApiScenariosByIdBodyParametersItem",
@@ -16336,6 +16348,7 @@ __all__ = (
     "PatchApiScenariosByIdResponse200ParametersItemType",
     "PatchApiScenariosByIdResponse200WarningsItem",
     "PatchApiScenariosByIdResponse404",
+    "PatchApiScenariosByIdResponse422",
     "PatchApiSuitesByIdBody",
     "PatchApiSuitesByIdBodyScopeType0",
     "PatchApiSuitesByIdBodyScopeType1",
@@ -17166,6 +17179,7 @@ __all__ = (
     "PostApiEvaluatorsResponse200OutputFieldsItem",
     "PostApiEvaluatorsResponse200UpdatedByType0",
     "PostApiEvaluatorsResponse200WarningsItem",
+    "PostApiEvaluatorsResponse422",
     "PostApiEvaluatorsVersionRestoreBody",
     "PostApiEvaluatorsVersionRestoreResponse200",
     "PostApiEvaluatorsVersionRestoreResponse200Evaluator",
@@ -18022,11 +18036,14 @@ __all__ = (
     "PostApiMonitorsResponse201MatchPlanType0Version",
     "PostApiMonitorsResponse201ScheduleType0",
     "PostApiMonitorsResponse201WarningsItem",
+    "PostApiMonitorsResponse422",
     "PostApiMonitorsTemplatesApplyBody",
     "PostApiMonitorsTemplatesApplyBodyModels",
     "PostApiMonitorsTemplatesApplyBodyTemplatesItem",
     "PostApiMonitorsTemplatesApplyResponse201",
     "PostApiMonitorsTemplatesApplyResponse201CreatedItem",
+    "PostApiMonitorsTemplatesApplyResponse201WarningsItem",
+    "PostApiMonitorsTemplatesApplyResponse422",
     "PostApiOptimizationByWorkflowIdByVersionIdBody",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200Error",
@@ -18315,6 +18332,7 @@ __all__ = (
     "PostApiScenariosResponse201ParametersItemDefaultValueType1Type0",
     "PostApiScenariosResponse201ParametersItemType",
     "PostApiScenariosResponse201WarningsItem",
+    "PostApiScenariosResponse422",
     "PostApiSecretsBody",
     "PostApiSecretsResponse201",
     "PostApiSuitesBody",
@@ -19026,6 +19044,7 @@ __all__ = (
     "PutApiEvaluatorsByIdResponse200WarningsItem",
     "PutApiEvaluatorsByIdResponse400",
     "PutApiEvaluatorsByIdResponse404",
+    "PutApiEvaluatorsByIdResponse422",
     "PutApiEvaluatorsLabelBody",
     "PutApiEvaluatorsLabelResponse200",
     "PutApiEvaluatorsLabelResponse400",
@@ -19227,6 +19246,7 @@ __all__ = (
     "PutApiScenariosByIdResponse200ParametersItemType",
     "PutApiScenariosByIdResponse200WarningsItem",
     "PutApiScenariosByIdResponse404",
+    "PutApiScenariosByIdResponse422",
     "PutApiSecretsByIdBody",
     "PutApiSecretsByIdResponse200",
     "PutApiV1AnalyticsReportsReorderBody",

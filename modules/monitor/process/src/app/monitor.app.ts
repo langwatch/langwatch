@@ -384,6 +384,8 @@ export class MonitorModule implements MonitorApi {
     const models = findModelsIn(parameters);
     if (models.length === 0) return [];
     const saved = id ? await this.findById({ id, projectId }) : undefined;
+    // Nothing to check: the change that follows answers that there is no such monitor.
+    if (id && !saved) return [];
     const savedModels = findModelsIn(saved?.parameters);
     return this.#modelProviders.checkModelsForSave({ projectId, models, savedModels });
   }

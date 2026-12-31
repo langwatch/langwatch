@@ -54,6 +54,8 @@ import {
 const ONLINE_EVALUATION = "online evaluation";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
+const refused = documentedResponses({ 422: badRequestSchema });
+const notFoundOrRefused = documentedResponses({ 404: badRequestSchema, 422: badRequestSchema });
 
 /**
  * The click a monitor route asks a Langy key for, named from the monitor itself. A disable asks
@@ -311,7 +313,8 @@ export function createMonitorsRest(): Readonly<{
         tags: ["Monitors"],
         summary: "Turn on templates",
         description:
-          "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span.",
+          "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span. A model in `models` that its provider shut down is refused with 422 model_shut_down.",
+        responses: refused,
       })
       .handle(({ app, input, scope, actor }) =>
         app.applyTemplates({ ...input, projectId: scope.id, ...monitorWriterOf(actor) }),
@@ -351,7 +354,8 @@ export function createMonitorsRest(): Readonly<{
       .withDocs({
         tags: ["Monitors"],
         description:
-          "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
+          "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused. So is a model its provider shut down, with 422 model_shut_down.",
+        responses: refused,
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor }, project) => {
@@ -379,8 +383,9 @@ export function createMonitorsRest(): Readonly<{
       .withOutput(savedMonitorRestResponseSchema)
       .withDocs({
         tags: ["Monitors"],
-        description: "Update a monitor (name, enabled state, settings, etc.)",
-        responses: notFound,
+        description:
+          "Update a monitor (name, enabled state, settings, etc.). A new model its provider shut down is refused with 422 model_shut_down.",
+        responses: notFoundOrRefused,
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor }, project) => {

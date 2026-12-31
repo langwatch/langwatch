@@ -189,6 +189,7 @@ export type EvaluatorWorkflowPublish = Readonly<{
 /** The config a save writes, against the one it replaces. */
 export type EvaluatorModelCheck = Readonly<{
   projectId: string;
+  type: Evaluator["type"];
   config: EvaluatorConfig;
   /** The config an update replaces; absent on a create. */
   savedConfig?: Evaluator["config"];

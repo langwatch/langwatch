@@ -463,6 +463,10 @@ export const emitsResult = <Args extends unknown[]>(
       CAPPED_COMMANDS.has(actionCommand) ? resolved : { ...resolved, limit: undefined },
     );
     console.log(await serialize(out, resolved.format));
+    // Picked fields or a jq expression can leave the warning out of what was printed.
+    if (resolved.jq || (resolved.fields && !resolved.fields.includes("warnings"))) {
+      printModelWarnings(result.data);
+    }
   });
 };
 
