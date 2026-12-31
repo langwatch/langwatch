@@ -413,6 +413,18 @@ describe("engineBadgeOf and levelNameOf", () => {
         },
       })?.name,
     ).toBe("Decision model");
+    expect(
+      engineBadgeOf({
+        checkType: "langevals/llm_boolean",
+        evaluator: {
+          type: "evaluator",
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "langwatch/evals-preview" },
+          },
+        },
+      })?.name,
+    ).toBe("LLM judge");
     expect(engineBadgeOf({ checkType: "langwatch/topic_clustering", evaluator: null })?.name).toBe(
       "Topic clustering",
     );

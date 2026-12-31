@@ -1079,6 +1079,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the flag is read for the project within its organization, so an organization rule applies
 
   @unit
+  Scenario: LangWatch Instant's own id and its earlier one each keep their route
+    Given a pass or fail, a score or a category judge, run on a trace or as a guardrail
+    When it is on "langwatch/instant-preview"
+    Then no llm_judge route is sent, with the router flag on or off
+    When it is on "langwatch/instant-evals"
+    Then the llm_judge route is sent with the router flag on, and none with it off
+
+  @unit
   Scenario: An LLM judge on LangWatch Instant (preview) is never sent the llm_judge route
     Given the router flag is on and the routed Instant flag is off for the project's organization
     And an LLM judge evaluation whose model is LangWatch Instant (preview)

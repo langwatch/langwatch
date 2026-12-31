@@ -25,6 +25,7 @@ import { batchItemOf } from "@langwatch/monitor-contract/draft";
 import { Temporal, toEpochMs } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
+import { EVALS_JUDGE_MODEL } from "./decision-models.ts";
 import { reasonTextOf, skipDetailOf, skipWaitsForRaise } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
@@ -121,6 +122,13 @@ export function engineBadgeOf({
   const { engine } = read;
   if (engine.kind === "specialised" && PLAIN_CHECK_TYPES.has(engine.evaluatorType)) {
     return engineBadgeOfKind("query");
+  }
+  // LangWatch Evals answers as a decision model and is picked as an LLM judge.
+  if (
+    engine.kind === "decision" &&
+    evaluationModelsOf(evaluator).includes(EVALS_JUDGE_MODEL.value)
+  ) {
+    return engineBadgeOfKind("llm_judge");
   }
   return engineBadgeOfKind(engineRunsCode(engine) ? "code" : engine.kind);
 }

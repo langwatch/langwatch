@@ -13,7 +13,7 @@ import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken, type ModelSelectorProps } from "@langwatch/model-provider-client";
-import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
+import { LANGWATCH_DECISION_MODEL_ID } from "@langwatch/model-provider-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -748,7 +748,7 @@ describe("given a project with the online evaluation editor on", () => {
         failOn: ["true"],
         config: {
           evaluatorType: "langevals/llm_boolean",
-          settings: { model: LANGWATCH_WRITTEN_MODEL_ID },
+          settings: { model: LANGWATCH_DECISION_MODEL_ID },
         },
       });
     });
@@ -857,7 +857,7 @@ describe("given a project with the online evaluation editor on", () => {
         template: { id: "prompt-injection", version: 1 },
         failOn: ["true"],
         config: {
-          settings: { model: LANGWATCH_WRITTEN_MODEL_ID },
+          settings: { model: LANGWATCH_DECISION_MODEL_ID },
         },
       });
       expect(wrote("monitors.create")[0]).toMatchObject({

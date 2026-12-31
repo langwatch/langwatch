@@ -4,16 +4,24 @@ import {
   findDecisionModel,
   isLangWatchDecisionModelId,
   isOfferedDecisionModel,
+  isJudgeRoutedModelId,
+  LANGWATCH_DECISION_MODEL_ID,
   LANGWATCH_DECISION_PREVIEWS,
-  LANGWATCH_WRITTEN_MODEL_ID,
+  LANGWATCH_EVALS_MODEL_ID,
   type ModelPickerOption,
   ownDecisionModelPickerOptions,
 } from "@langwatch/model-provider-contract";
 
-/** LangWatch's hosted decision model, as a saved judge names it. */
+/** LangWatch's hosted decision model, as a new judge names it. */
 export const HOSTED_DECISION_MODEL = {
-  value: LANGWATCH_WRITTEN_MODEL_ID,
+  value: LANGWATCH_DECISION_MODEL_ID,
   label: "LangWatch Instant (preview)",
+} as const;
+
+/** LangWatch's hosted judge, which an LLM judge picks; also what an older saved id runs. */
+export const EVALS_JUDGE_MODEL = {
+  value: LANGWATCH_EVALS_MODEL_ID,
+  label: "LangWatch Evals (preview)",
 } as const;
 
 /** `onlyIfPicked`: a person may pick it, nothing starts on it (`DecisionModelChoice`). */
@@ -35,7 +43,9 @@ export function decisionModelRowsOf(models: readonly DecisionModelOption[]): Mod
     ),
   ]);
   return models.map(({ value, label }) => {
-    const subtitle = described.get(canonicalModelId(value));
+    // The older id is listed only where the judge router answers it (see below).
+    const id = isJudgeRoutedModelId(value) ? EVALS_JUDGE_MODEL.value : canonicalModelId(value);
+    const subtitle = described.get(id);
     return { value, label, ...(subtitle ? { subtitle } : {}) };
   });
 }
@@ -45,7 +55,15 @@ export function decisionModelRowsOf(models: readonly DecisionModelOption[]): Mod
  * model still offered by its catalog name and what it needs, any other as no longer offered.
  * Never the raw id, and never a retired model's vendor name.
  */
-export function unofferedDecisionModelLabelOf(value: string): string {
+export function unofferedDecisionModelLabelOf({
+  value,
+  isJudgeRouted,
+}: {
+  value: string;
+  /** Whether LangWatch's judge router answers for the organization. */
+  isJudgeRouted: boolean;
+}): string {
+  if (isJudgeRouted && isJudgeRoutedModelId(value)) return EVALS_JUDGE_MODEL.label;
   if (isLangWatchDecisionModelId(value)) return HOSTED_DECISION_MODEL.label;
   const entry = findDecisionModel(value);
   return entry && isOfferedDecisionModel(entry)
@@ -53,14 +71,32 @@ export function unofferedDecisionModelLabelOf(value: string): string {
     : "Model no longer offered";
 }
 
+/**
+ * The row a saved model shows as. LangWatch's older id runs LangWatch Evals where the judge router
+ * answers, so it keeps a row of its own there; anywhere else it is LangWatch Instant.
+ */
+export function shownDecisionModelOf({
+  saved,
+  isJudgeRouted,
+}: {
+  saved: string;
+  isJudgeRouted: boolean;
+}): string {
+  if (isJudgeRouted || canonicalModelId(saved) !== HOSTED_DECISION_MODEL.value) return saved;
+  return HOSTED_DECISION_MODEL.value;
+}
+
 /** The models to list: the project's own, and the saved one last when it is not among them. */
 export function decisionModelsListedOf({
   models,
   saved,
+  isJudgeRouted,
 }: {
   models: readonly DecisionModelOption[];
   saved: string;
+  isJudgeRouted: boolean;
 }): readonly DecisionModelOption[] {
-  if (!saved || models.some((model) => model.value === saved)) return models;
-  return [...models, { value: saved, label: unofferedDecisionModelLabelOf(saved) }];
+  const value = shownDecisionModelOf({ saved, isJudgeRouted });
+  if (!value || models.some((model) => model.value === value)) return models;
+  return [...models, { value, label: unofferedDecisionModelLabelOf({ value, isJudgeRouted }) }];
 }

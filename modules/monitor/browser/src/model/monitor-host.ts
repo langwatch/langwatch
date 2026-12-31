@@ -75,6 +75,9 @@ export abstract class MonitorHostApi {
   /** Whether the project has the online evaluation editor; undefined while not yet answered. */
   abstract isEditorEnabled(): boolean | undefined;
 
+  /** Whether LangWatch's judge router answers for the organization (ADR-190); see above. */
+  abstract isJudgeRouted(): boolean | undefined;
+
   abstract openOverlay(request: MonitorOverlayRequest): void;
 
   /** Opens the create-an-evaluator steps over the page and closes them once one is saved. */

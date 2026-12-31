@@ -31,7 +31,7 @@ import {
   requiredPromptVariablesOf,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isDecisionModelId, LANGWATCH_EVALS_MODEL_ID } from "@langwatch/model-provider-contract";
 
 import { DEFAULT_LLM_JUDGE_MODEL } from "../index.ts";
 import { isReservedInPython, requiredCodeParametersOf } from "./online-evaluation-code-names.ts";
@@ -370,9 +370,14 @@ const RESULT_BY_LEGACY_TYPE: Readonly<Record<string, EvaluatorJudgeResultType>> 
 /** The settings keys the form writes; every other key a saved evaluator holds is kept. */
 const JUDGE_SETTING_KEYS = ["model", "prompt", "messages", "categories", "min", "max"] as const;
 
+/** Whether an LLM judge runs on LangWatch's own model, which reads one prompt and no messages. */
+export function isOwnModelJudge({ engine, llmModel }: JudgeDraft): boolean {
+  return engine === "llm_judge" && isDecisionModelId(llmModel);
+}
+
 /** Whether the judge sends its messages: an LLM judge in messages mode. */
 export function isMessagesJudge(judge: JudgeDraft): boolean {
-  return judge.promptMode === "messages" && judge.engine === "llm_judge";
+  return judge.promptMode === "messages" && judge.engine === "llm_judge" && !isOwnModelJudge(judge);
 }
 
 /** Every text the judge reads: its messages' text, or its prompt. */
@@ -950,19 +955,16 @@ export function judgeOfEvaluator(evaluator: {
   if (hasDescribedReasons(engine)) {
     return READ_ONLY("Its reasons on fail have descriptions this editor does not show yet.");
   }
-  const isDecision = isDecisionModelId(model);
   const storedFailOn = engine && "failOn" in engine ? engine.failOn : undefined;
   const asks = decisionAsksOf(engine);
   return {
     kind: "editable",
     judge: {
       ...DEFAULT_JUDGE,
-      engine: isDecision ? "decision" : "llm_judge",
-      llmModel: isDecision ? "" : model,
-      decisionModel: isDecision ? model : "",
+      ...pickedModelOf({ model, engine }),
       resultType,
       prompt,
-      ...messagesModeOf({ isDecision, settings: config.settings }),
+      ...messagesModeOf({ isDecision: isDecisionModelId(model), settings: config.settings }),
       categories,
       failOn: storedFailOn ?? (resultType === "pass_fail" ? ["false"] : []),
       scoreMin,
@@ -973,6 +975,23 @@ export function judgeOfEvaluator(evaluator: {
     },
     base: { type: "evaluator", config },
   };
+}
+
+/** The tile a saved judge opens on, and its model there. */
+function pickedModelOf({
+  model,
+  engine,
+}: {
+  model: string;
+  engine: EvaluatorEngine | null;
+}): Pick<JudgeDraft, "engine" | "llmModel" | "decisionModel"> {
+  const asks = decisionAsksOf(engine);
+  const hasAsks = !!asks.questions?.length || !!asks.reasons;
+  // LangWatch Evals is picked as an LLM judge, whose form shows no questions of its own.
+  const isDecision = isDecisionModelId(model) && (model !== LANGWATCH_EVALS_MODEL_ID || hasAsks);
+  return isDecision
+    ? { engine: "decision", llmModel: "", decisionModel: model }
+    : { engine: "llm_judge", llmModel: model, decisionModel: "" };
 }
 
 /** Reasons with descriptions the editor does not show, which a save here would drop. */
@@ -1201,11 +1220,11 @@ export function judgeWriteOf({
   if (isExactCheck(judge.engine)) {
     return exactEvaluatorWriteOf({ check: judge.engine, checks: judge.exact, baseConfig });
   }
-  const kind = judge.engine === "decision" ? "decision" : "llm_judge";
-  const settings = judgeSettingsWriteOf({ judge, kind, baseConfig });
+  const kind = judgeKindOf(judge);
+  const settings = judgeSettingsWriteOf({ judge, baseConfig });
   const evaluatorType = LEGACY_TYPE_BY_RESULT[judge.resultType];
   const failOn = judge.resultType === "score" ? null : [...judge.failOn];
-  const decisionAsks = kind === "decision" ? writtenAsksOf(judge) : null;
+  const decisionAsks = judge.engine === "decision" ? writtenAsksOf(judge) : null;
   const engine = judgeEngineOf({ kind, judge, failOn, decisionAsks });
   return {
     type: "evaluator",
@@ -1218,14 +1237,17 @@ export function judgeWriteOf({
   };
 }
 
+/** The engine a judge is stored and priced as: LangWatch's own models answer as decision models. */
+function judgeKindOf(judge: JudgeDraft): "decision" | "llm_judge" {
+  return judge.engine === "decision" || isOwnModelJudge(judge) ? "decision" : "llm_judge";
+}
+
 /** A judge's settings, keeping the saved ones this editor does not show. */
 function judgeSettingsWriteOf({
   judge,
-  kind,
   baseConfig,
 }: {
   judge: JudgeDraft;
-  kind: "decision" | "llm_judge";
   baseConfig: Record<string, unknown>;
 }): Record<string, unknown> {
   const kept = Object.fromEntries(
@@ -1235,7 +1257,7 @@ function judgeSettingsWriteOf({
   );
   return {
     ...kept,
-    model: kind === "decision" ? judge.decisionModel : judge.llmModel,
+    model: judge.engine === "decision" ? judge.decisionModel : judge.llmModel,
     prompt: judgePromptText(judge),
     ...(isMessagesJudge(judge) ? { messages: judge.messages } : {}),
     ...(judge.resultType === "category" ? { categories: judge.categories } : {}),
@@ -1347,20 +1369,22 @@ export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undef
   }
   const examples = judgeExamplesBytesOf(answerableExamplesOf({ judge, examples: judge.examples }));
   const examplesBytes = examples > 0 ? { examplesBytes: examples } : {};
-  return judge.engine === "decision"
+  const model = judge.engine === "decision" ? judge.decisionModel : judge.llmModel;
+  const asks = judge.engine === "decision" ? writtenAsksOf(judge) : {};
+  return judgeKindOf(judge) === "decision"
     ? {
         kind: "decision",
-        ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
+        ...(model ? { model } : {}),
         prompt: judge.prompt,
         ...onlineEvaluationEstimateAsksOf({
-          engine: { resultType: judge.resultType, ...writtenAsksOf(judge) },
+          engine: { resultType: judge.resultType, ...asks },
           settings: { min: judge.scoreMin, max: judge.scoreMax, categories: judge.categories },
         }),
         ...examplesBytes,
       }
     : {
         kind: "llm_judge",
-        ...(judge.llmModel ? { model: judge.llmModel } : {}),
+        ...(model ? { model } : {}),
         prompt: judgePromptText(judge),
         ...examplesBytes,
       };

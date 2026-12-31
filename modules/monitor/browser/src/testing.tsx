@@ -11,6 +11,7 @@ import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { type LangyAsk, LangyAskToken } from "@langwatch/langy-client";
+import { type ModelSelectorProps, ModelSelectorToken } from "@langwatch/model-provider-client";
 import { type PromptTextareaProps, PromptTextareaToken } from "@langwatch/prompt-client";
 import { type TraceListRowProps, TraceListRowToken } from "@langwatch/trace-client";
 import { type CodeBlockEditorProps, CodeBlockEditorToken } from "@langwatch/workflow-client";
@@ -52,6 +53,7 @@ export class FakeMonitorHost extends MonitorHostApi {
       params?: Readonly<Record<string, string | undefined>>;
       timeZone?: string;
       editorEnabled?: boolean;
+      judgeRouted?: boolean;
     } = {},
   ) {
     super();
@@ -86,6 +88,10 @@ export class FakeMonitorHost extends MonitorHostApi {
 
   isEditorEnabled(): boolean | undefined {
     return this.options.editorEnabled ?? false;
+  }
+
+  isJudgeRouted(): boolean | undefined {
+    return this.options.judgeRouted ?? false;
   }
 
   openOverlay(request: MonitorOverlayRequest): void {
@@ -171,6 +177,20 @@ function PromptTextareaDouble({
   );
 }
 
+/** Model-provider's picker as the picked id and a button per model of LangWatch's own. */
+function ModelSelectorDouble({ model, onChange, builtInModels = [] }: ModelSelectorProps) {
+  return (
+    <>
+      <span data-testid="llm-model">{model}</span>
+      {builtInModels.map(({ value, label }) => (
+        <button key={value} type="button" onClick={() => onChange(value)}>
+          {label}
+        </button>
+      ))}
+    </>
+  );
+}
+
 /** Workflow's code editor as a plain textarea. */
 function CodeBlockEditorDouble({
   code,
@@ -238,6 +258,13 @@ export const MONITOR_TEST_LENDERS = [
       lends: [
         { token: PromptTextareaToken, load: async () => ({ default: PromptTextareaDouble }) },
       ],
+    },
+  },
+  {
+    name: "model-provider",
+    installation: {
+      capabilities: {},
+      lends: [{ token: ModelSelectorToken, load: async () => ({ default: ModelSelectorDouble }) }],
     },
   },
   {

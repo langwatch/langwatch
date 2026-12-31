@@ -178,7 +178,7 @@ describe("given Exact checks on a new evaluation", () => {
   it("shows the output beside an empty field, which one pick fills", async () => {
     await openNew();
     await pickCheck("Exact match");
-    expect(screen.getByTestId("compared-output")).toHaveTextContent("Output");
+    expect(screen.getByTestId("compared-output")).toHaveTextContent("output");
     expect(screen.getByTestId("exact-check-missing")).toHaveTextContent("Pick the two fields");
 
     await user().click(screen.getByTestId("compared-expected_output-input"));

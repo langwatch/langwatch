@@ -659,6 +659,43 @@ describe("EvaluationExecutionService with the judge router", () => {
     });
   });
 
+  describe("given LangWatch Instant's own id and its earlier one", () => {
+    const judges = [
+      ["langevals/llm_boolean", {}],
+      ["langevals/llm_score", { min: 0, max: 10 }],
+      ["langevals/llm_category", { categories: [{ name: "a", description: "A" }] }],
+    ] as const;
+    const cases = judges.flatMap(([evaluatorType, answers]) =>
+      [true, false].flatMap((isGuardrail) =>
+        [true, false].map((isRouted) => ({ evaluatorType, answers, isGuardrail, isRouted })),
+      ),
+    );
+
+    /** @scenario "LangWatch Instant's own id and its earlier one each keep their route" */
+    it.each(cases)(
+      "routes only the earlier id, for $evaluatorType, guardrail $isGuardrail, flag $isRouted",
+      async ({ evaluatorType, answers, isGuardrail, isRouted }) => {
+        const { service, calls } = buildService({ isRouted });
+        const routeOf = async (model: string) => {
+          await service.executeForData({
+            projectId: PROJECT_ID,
+            evaluatorType,
+            settings: { prompt: "is it polite?", ...answers, model },
+            data: { type: "default", data: { input: "hello", output: "hi" } },
+            ...(isGuardrail ? { isGuardrail } : {}),
+          });
+          return calls.at(-1)?.route;
+        };
+
+        expect(await routeOf("langwatch/instant-preview")).toBeUndefined();
+        expect(await routeOf("langwatch/instant-evals")).toEqual(
+          isRouted ? { job: "llm_judge", ...(isGuardrail ? { isGuardrail } : {}) } : undefined,
+        );
+        expect(calls).toHaveLength(2);
+      },
+    );
+  });
+
   describe("given the router flag is off", () => {
     /** @scenario "With the router flag off an LLM judge keeps today's single classifier call" */
     it("sends no route", async () => {

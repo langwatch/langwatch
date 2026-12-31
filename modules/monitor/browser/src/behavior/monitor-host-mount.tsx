@@ -108,6 +108,10 @@ class HostServiceMonitorHost extends MonitorHostApi {
     return this.flags.flag(FrontendFlags.release_online_evaluations_editor);
   }
 
+  isJudgeRouted(): boolean | undefined {
+    return this.flags.flag(FrontendFlags.release_instant_evals_judge_router);
+  }
+
   openOverlay(request: MonitorOverlayRequest): void {
     const next: Record<string, string | undefined> = {};
     for (const [key, value] of Object.entries(this.uiRoute.reading().query)) {

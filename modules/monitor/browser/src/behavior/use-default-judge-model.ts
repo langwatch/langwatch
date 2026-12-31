@@ -6,9 +6,11 @@ import { defaultChatModelOf } from "@langwatch/model-provider-contract";
 import { type JudgeDraft, needsModel, withModel } from "@langwatch/monitor-contract/draft";
 import { useState } from "react";
 
+import { EVALS_JUDGE_MODEL } from "../model/decision-models.ts";
 import { templateDecisionModelOf } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { type DecisionModels, useDecisionModels } from "./use-decision-models.ts";
+import { useEvalsJudgeModel } from "./use-evals-judge-model.ts";
 
 export type DefaultJudgeModel =
   /** The judge has its model, or its engine calls none. */
@@ -45,6 +47,7 @@ export function useDefaultJudgeModel({
   const isEmpty = enabled && needsModel(judge);
   const isLlm = isEmpty && judge.engine === "llm_judge";
   const decisionModels = useDecisionModels({ projectId, enabled: isEmpty && !isLlm });
+  const evals = useEvalsJudgeModel({ projectId, enabled: isLlm });
   const resolved = monitorApi.modelProvider.getResolvedDefault.useQuery(
     { projectId, featureKey: "evaluator.create_default" },
     { enabled: isLlm },
@@ -71,8 +74,19 @@ export function useDefaultJudgeModel({
     resolved: resolved.data?.model,
     providers: providers.data,
   });
-  if (start.status === "none") return { defaultModel: start };
-  return { defaultModel: SETTLED, model: start.model };
+  return start.status === "none"
+    ? startWithoutProviderOf(evals)
+    : { defaultModel: SETTLED, model: start.model };
+}
+
+/** With no provider of its own, the project still has LangWatch's judge where it is offered. */
+function startWithoutProviderOf(evals: ReturnType<typeof useEvalsJudgeModel>): {
+  defaultModel: DefaultJudgeModel;
+  model?: string;
+} {
+  if (evals.isLoading) return { defaultModel: { status: "loading" } };
+  if (evals.isOffered) return { defaultModel: SETTLED, model: EVALS_JUDGE_MODEL.value };
+  return { defaultModel: { status: "none" } };
 }
 
 /** A judge its caller holds, with that model filled in. */

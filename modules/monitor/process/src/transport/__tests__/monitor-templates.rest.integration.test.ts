@@ -8,7 +8,7 @@ import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import {
-  LANGWATCH_WRITTEN_MODEL_ID,
+  LANGWATCH_DECISION_MODEL_ID,
   type ModelProviderApi,
   type ModelProviderWithServedModels,
 } from "@langwatch/model-provider-contract";
@@ -239,7 +239,7 @@ describe("turning evaluator templates on over REST", () => {
         .map(
           (evaluator) => (evaluator.config as { settings?: { model?: string } }).settings?.model,
         );
-      expect(models).toEqual([LANGWATCH_WRITTEN_MODEL_ID, "cloudflare/decisions:clef"]);
+      expect(models).toEqual([LANGWATCH_DECISION_MODEL_ID, "cloudflare/decisions:clef"]);
       expect((await evaluatorsOf()).map((evaluator) => evaluator.name).toSorted()).toEqual([
         "Harmful content",
         "Harmful content (2)",

@@ -39,6 +39,11 @@ export const store = {
     | undefined,
   /** The days the project keeps, when a listing's range starts before them. */
   cutToDays: undefined as number | undefined,
+  /** The project's model providers, and whether LangWatch's hosted models are released to it. */
+  providers: [{ provider: "openai", enabled: true }] as readonly Readonly<
+    Record<string, unknown>
+  >[],
+  hostedReleased: true,
   /** What Edit with Langy answers, at once unless `held` is a list. */
   answer: undefined as unknown,
   held: undefined as (() => void)[] | undefined,
@@ -70,6 +75,8 @@ export function resetStore(): void {
   store.listedFor = undefined;
   store.cutToDays = undefined;
   store.estimate = undefined;
+  store.providers = [{ provider: "openai", enabled: true }];
+  store.hostedReleased = true;
   store.answer = undefined;
   store.held = undefined;
 }
@@ -251,11 +258,11 @@ export function monitorApiModule() {
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
           getResolvedDefault: { useQuery: () => answered(null) },
-          listAllForProjectForFrontend: {
-            useQuery: () => answered([{ provider: "openai", enabled: true }]),
-          },
+          listAllForProjectForFrontend: { useQuery: () => answered(store.providers) },
         } as never,
-        instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        instantEval: {
+          access: { useQuery: () => answered({ hostedReleased: store.hostedReleased }) },
+        } as never,
         traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",

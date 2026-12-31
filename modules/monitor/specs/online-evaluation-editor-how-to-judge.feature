@@ -193,6 +193,33 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And Save asks to pick a model and writes nothing
 
   @integration
+  Scenario: An LLM judge can run on LangWatch Evals
+    Given LangWatch's models are released and its judge router answers for the organization
+    When the member opens the LLM judge's models and picks LangWatch Evals
+    Then the judge stays an LLM judge, priced at what LangWatch Evals costs
+    And Save writes "langwatch/evals-preview", which opens again as an LLM judge on LangWatch Evals
+
+  @integration
+  Scenario: LangWatch Evals is offered only where it can answer
+    Given the judge router is off for the organization, or LangWatch's models are not released
+    When the member picks LLM judge
+    Then its models do not list LangWatch Evals
+    And a judge already saved on LangWatch Evals still lists it
+
+  @integration
+  Scenario: An LLM judge in a project with no provider starts on LangWatch Evals
+    Given a project with no enabled model provider, where LangWatch Evals is offered
+    When the member picks LLM judge
+    Then LangWatch Evals is picked, and Save creates the evaluation
+
+  @unit
+  Scenario: LangWatch Evals reads one prompt, so it offers no messages
+    Given an LLM judge in messages mode
+    When LangWatch Evals is picked
+    Then the judge is saved with its prompt and no messages
+    And another model brings the messages back
+
+  @integration
   Scenario: The project's models that fail to load can be retried
     Given the project's model providers cannot be read
     When the member picks LLM judge
@@ -457,6 +484,18 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then LangWatch Instant is picked, also while the project's models are read
     And where LangWatch's model is not offered, the judge starts on the project's own
     And a model filled in this way is no unsaved change of the member's
+
+  @integration
+  Scenario: A new decision judge is saved on LangWatch Instant's own id
+    When the member picks Decision model and saves
+    Then the evaluator holds "langwatch/instant-preview", which always runs LangWatch Instant
+
+  @unit
+  Scenario: A judge saved on LangWatch's earlier id is named for what it runs
+    Given a decision judge saved as "langwatch/instant-evals"
+    When its model is listed
+    Then it reads LangWatch Evals where the judge router answers for the organization
+    And it reads LangWatch Instant everywhere else, and keeps the id it was saved with
 
   @integration
   Scenario: A decision model judge without decision models says where to add one

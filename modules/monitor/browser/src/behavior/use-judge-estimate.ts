@@ -4,6 +4,7 @@
  */
 import {
   deriveEstimateEngine,
+  isOwnModelJudge,
   type JudgeDraft,
   judgeRunOf,
 } from "@langwatch/monitor-contract/draft";
@@ -31,10 +32,13 @@ export function useJudgeEstimate({
   const isModelCallable = useModelCallable({
     projectId,
     model: running.llmModel,
-    enabled: running.engine === "llm_judge",
+    // LangWatch's own model needs no provider of the project's.
+    enabled: running.engine === "llm_judge" && !isOwnModelJudge(running),
   });
-  const estimate = useOnlineEvaluationEstimate({ ...counted, engine: deriveEstimateEngine(judge) });
-  if (estimate.status !== "estimated") return estimate;
+  const counts = useOnlineEvaluationEstimate({ ...counted, engine: deriveEstimateEngine(judge) });
+  if (counts.status !== "estimated") return counts;
+  // Priced as the decision model that answers it, and still the LLM judge picked here.
+  const estimate = isOwnModelJudge(running) ? { ...counts, engine: "llm_judge" as const } : counts;
   // The server read the picked own model, which is missing from the list once its provider is off.
   if (estimate.estimate.pricing.detail === "own_unavailable") return estimate;
   const withheld = withheldOf({ judge: running, decisionModels, isModelCallable });

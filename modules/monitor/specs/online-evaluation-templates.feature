@@ -29,7 +29,7 @@ Feature: Start an online evaluation from templates
   @integration
   Scenario: A safety template turns on judging with the decision model
     When a member turns on "Harmful content" with no decision model named
-    Then its evaluator judges with LangWatch's decision model
+    Then its evaluator judges with LangWatch's decision model, on the id the editor saves
     And a decision model named in the request is used instead
     And a request naming a model that is not a decision model is refused with nothing created
 

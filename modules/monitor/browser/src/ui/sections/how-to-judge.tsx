@@ -23,6 +23,7 @@ import {
   engineTileOf,
   isExactCheck,
   isMessagesJudge,
+  isOwnModelJudge,
   type JudgeDraft,
   type JudgeEngineKind,
   type JudgeIssue,
@@ -41,6 +42,7 @@ import { useId, useState, type ReactNode } from "react";
 import type { QueryFixes } from "../../behavior/query-fixes.ts";
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
 import type { DefaultJudgeModel } from "../../behavior/use-default-judge-model.ts";
+import { useEvalsJudgeModel } from "../../behavior/use-evals-judge-model.ts";
 import {
   DATA_PRIVACY_SETTINGS_PATH,
   usePiiModelUnavailability,
@@ -49,7 +51,9 @@ import {
 import {
   decisionModelRowsOf,
   decisionModelsListedOf,
+  EVALS_JUDGE_MODEL,
   HOSTED_DECISION_MODEL,
+  shownDecisionModelOf,
 } from "../../model/decision-models.ts";
 import { engineOfTile, withEngine } from "../../model/judge-engine-pick.ts";
 import { missingVariablesOf } from "../../model/judge-missing-variables.ts";
@@ -105,6 +109,7 @@ function DecisionModelField({
   price?: string | undefined;
 }) {
   const models = useDecisionModels({ projectId, enabled: true });
+  const isJudgeRouted = useMonitorHost().isJudgeRouted() === true;
   const errorId = useId();
   const isLoading = models.status === "loading";
   // LangWatch's own is what a judge starts on, so it shows while the others are read.
@@ -112,7 +117,9 @@ function DecisionModelField({
   const listed = decisionModelsListedOf({
     models: isLoading ? [HOSTED_DECISION_MODEL] : read,
     saved: judge.decisionModel,
+    isJudgeRouted,
   });
+  const shown = shownDecisionModelOf({ saved: judge.decisionModel, isJudgeRouted });
   const detail = judge.decisionModel ? price : undefined;
   return (
     <RowField label="Model" invalid={!!error}>
@@ -137,7 +144,7 @@ function DecisionModelField({
         <HStack gap={2} flexWrap="wrap">
           <Box {...MODEL_WIDTH}>
             <ProviderModelSelector
-              model={judge.decisionModel || (isLoading ? HOSTED_DECISION_MODEL.value : "")}
+              model={shown || (isLoading ? HOSTED_DECISION_MODEL.value : "")}
               query={{ data: decisionModelRowsOf(listed), isLoading: false }}
               onChange={(decisionModel) => onChange({ ...judge, decisionModel })}
               size="sm"
@@ -156,6 +163,7 @@ function DecisionModelField({
 
 /** The LLM judge's model, once the project's own default is known. */
 function LlmModelField({
+  projectId,
   judge,
   onChange,
   defaultModel,
@@ -163,6 +171,7 @@ function LlmModelField({
   resultType,
   price,
 }: {
+  projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   defaultModel: DefaultJudgeModel;
@@ -170,6 +179,9 @@ function LlmModelField({
   resultType: ReactNode;
   price?: string | undefined;
 }) {
+  const evals = useEvalsJudgeModel({ projectId, enabled: true });
+  // A judge saved on LangWatch's model keeps it in the list where it is not offered any more.
+  const builtInModels = evals.isOffered || isOwnModelJudge(judge) ? [EVALS_JUDGE_MODEL] : [];
   return (
     <RowField label="Model" invalid={!!error}>
       {defaultModel.status === "loading" && (
@@ -194,6 +206,7 @@ function LlmModelField({
               props={{
                 model: judge.llmModel,
                 options: allModelOptions,
+                builtInModels,
                 onChange: (model: string) => onChange({ ...judge, llmModel: model }),
                 size: "sm",
                 showConfigureAction: true,
@@ -276,6 +289,7 @@ function JudgeBody({
         />
       ) : (
         <LlmModelField
+          projectId={projectId}
           judge={judge}
           onChange={onChange}
           defaultModel={defaultModel}
@@ -288,7 +302,8 @@ function JudgeBody({
       <RowField
         label={promptLabelOf(judge)}
         labelAction={
-          judge.engine === "llm_judge" && (
+          judge.engine === "llm_judge" &&
+          !isOwnModelJudge(judge) && (
             <PromptModeSwitch
               mode={mode}
               onChange={(next) => onChange(withPromptMode({ judge, mode: next }))}
