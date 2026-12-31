@@ -15,6 +15,7 @@ import (
 const (
 	noIPv6Step = "      - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1\n"
 	suitesStep = "      - run: |\n          mkdir -p out\n          go run ./cmd/packagesuites\n"
+	selectStep = "      - run: |\n          go run ./cmd/packagesuites -graph graph.json \\\n            -select > selection.txt\n"
 	jobHead    = "name: suites\non: push\njobs:\n  suites:\n    runs-on: ubuntu-latest\n    steps:\n"
 )
 
@@ -34,9 +35,14 @@ func containerAddressProblems(t *testing.T, steps string) []string {
 func TestContainerAddresses(t *testing.T) {
 	assert.Empty(t, containerAddressProblems(t, noIPv6Step+suitesStep))
 	assert.Empty(t, containerAddressProblems(t, "      - run: pnpm lint\n"))
+	assert.Empty(t, containerAddressProblems(t, selectStep), "a job that only lists the suites")
+	assert.Empty(t, containerAddressProblems(t, selectStep+noIPv6Step+suitesStep))
 
 	for name, steps := range map[string]string{
 		"no step":                     suitesStep,
+		"lists, then runs":            selectStep + suitesStep,
+		"lists and runs in one step":  selectStep + "          go run ./cmd/packagesuites\n",
+		"runs over several lines":     "      - run: |\n          go run ./cmd/packagesuites \\\n            -max-shards 8\n",
 		"set too late":                suitesStep + noIPv6Step,
 		"left on":                     strings.Replace(noIPv6Step, "=1", "=0", 1) + suitesStep,
 		"commented out":               "      - run: 'true # sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1'\n" + suitesStep,
