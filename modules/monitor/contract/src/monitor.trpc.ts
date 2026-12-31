@@ -13,6 +13,7 @@ import {
 import {
   monitorApplyTemplatesInputSchema,
   monitorAppliedTemplatesSchema,
+  monitorEvaluatorSuggestionsSchema,
   monitorTemplateSpanNamesSchema,
 } from "./monitor-template.ts";
 import {
@@ -94,6 +95,11 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .query("templateSpanNames")
   .withInput(monitorApiProjectInputSchema)
   .withOutput(monitorTemplateSpanNamesSchema)
+
+  /** What to build an evaluator for, written by a model from the project's latest traces. */
+  .query("evaluatorSuggestions")
+  .withInput(monitorApiProjectInputSchema)
+  .withOutput(monitorEvaluatorSuggestionsSchema)
 
   .query("getPiiCheckTerms")
   .withInput(monitorApiProjectInputSchema)

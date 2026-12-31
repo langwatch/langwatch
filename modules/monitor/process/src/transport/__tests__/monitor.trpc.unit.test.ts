@@ -117,6 +117,7 @@ describe("the monitors tRPC namespace", () => {
         "create",
         "delete",
         "describeQuery",
+        "evaluatorSuggestions",
         "getAllForProject",
         "getById",
         "getPiiCheckTerms",

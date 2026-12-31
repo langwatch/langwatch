@@ -91,6 +91,11 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.findTemplateSpanNames({ projectId: input.projectId }))
 
+    .procedure("evaluatorSuggestions")
+    .spends()
+    .withPermission("evaluations:manage")
+    .handle(({ app, input }) => app.findEvaluatorSuggestions({ projectId: input.projectId }))
+
     // Its amounts read null without `cost:view`.
     .procedure("getPiiCheckTerms")
     .withPermission("evaluations:view")

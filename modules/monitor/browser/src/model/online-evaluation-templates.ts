@@ -166,7 +166,24 @@ export function hiddenMatchOf({
 /** What our test of the template came to; undefined when none ran on the version that ships. */
 export function templateResultOf(template: EvaluatorTemplate): EvaluatorTemplateResult | undefined {
   const result = EVALUATOR_TEMPLATE_RESULTS[template.id];
-  return result?.templateVersion === template.version ? result : undefined;
+  if (result?.templateVersion !== template.version) return undefined;
+  // A judge the project gives its own model needs the tested one named, or the number misleads.
+  return template.judge.engine === "llm_judge" && result.model === null ? undefined : result;
+}
+
+/**
+ * The model a test holds for, where the project chooses the judge's model: "gpt-6-luna" of
+ * "openai/gpt-6-luna". Undefined where the template always runs on the judge it was tested on.
+ */
+export function testedModelOf({
+  template,
+  result,
+}: {
+  template: EvaluatorTemplate;
+  result: EvaluatorTemplateResult;
+}): string | undefined {
+  if (template.judge.engine !== "llm_judge") return undefined;
+  return result.model?.split("/").at(-1);
 }
 
 /** The share of cases a test answered right, in whole percent, rounded down. */

@@ -17,6 +17,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { MonitorModule } from "../../app/monitor.app.ts";
+import { MemoryEvaluatorSuggestionCacheRepository } from "../../repositories/memory/memory.evaluator-suggestion-cache.repository.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 
 type MonitorSetup = Parameters<typeof MonitorModule.create>[0];
@@ -39,7 +40,10 @@ export function monitorsOverMemory({
   analytics?: AnalyticsApi;
 }): MonitorApi {
   return MonitorModule.create({
-    repositories: { monitors: MemoryMonitorRepository.create({ seed, evaluators: joined }) },
+    repositories: {
+      monitors: MemoryMonitorRepository.create({ seed, evaluators: joined }),
+      suggestionCache: MemoryEvaluatorSuggestionCacheRepository.create(),
+    },
     channels: { estimates: { findCachedOnlineEvaluationCosts: async () => [] } },
     config: { publicBaseUrl: "https://app.langwatch.test", isSaas: false },
     dependencies: {

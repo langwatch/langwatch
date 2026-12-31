@@ -19,7 +19,10 @@ import { EVALUATOR_PROPOSAL_DESCRIPTION_MAX } from "@langwatch/evaluator-contrac
 import { Sparkles } from "lucide-react";
 import { useState } from "react";
 
-import { useProposeEvaluation } from "../../behavior/use-evaluator-templates.ts";
+import {
+  useEvaluatorSuggestions,
+  useProposeEvaluation,
+} from "../../behavior/use-evaluator-templates.ts";
 import {
   holdDescription,
   holdProposal,
@@ -29,6 +32,7 @@ import { canAskAgain } from "../../model/langy-retry.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { describedHrefOf, proposalEditorHrefOf } from "../../model/online-evaluation-templates.ts";
 
+/** What the box offers until the project's own traces have suggested something. */
 const EXAMPLES = [
   "User frustration",
   "Check that a tool was called",
@@ -63,6 +67,9 @@ export function DescribeEvaluation({
   const host = useMonitorHost();
   const propose = useProposeEvaluation();
   const [hasAttempted, setHasAttempted] = useState(false);
+  const [hasFocused, setHasFocused] = useState(false);
+  const suggestions = useEvaluatorSuggestions({ projectId, enabled: hasFocused });
+  const examples = suggestions?.length ? suggestions : EXAMPLES;
   const description = text.trim();
   const issue = descriptionIssueOf(description);
   const shownIssue = hasAttempted ? issue : undefined;
@@ -109,6 +116,7 @@ export function DescribeEvaluation({
         <Textarea
           value={text}
           onChange={(event) => edit(event.target.value)}
+          onFocus={() => setHasFocused(true)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit();
           }}
@@ -128,7 +136,7 @@ export function DescribeEvaluation({
       </Field.Root>
       <HStack gap={3} align="flex-start">
         <HStack gap={2} flexWrap="wrap" flex={1} minWidth={0} data-testid="describe-examples">
-          {EXAMPLES.map((example) => (
+          {examples.map((example) => (
             <Button
               key={example}
               size="xs"

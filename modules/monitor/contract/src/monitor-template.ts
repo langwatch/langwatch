@@ -98,5 +98,16 @@ export const monitorTemplateSpanNamesSchema: MonitorTemplateSpanNamesSchema =
   monitorTemplateSpanNamesSchemaDefinition;
 export type MonitorTemplateSpanNames = z.infer<typeof monitorTemplateSpanNamesSchema>;
 
+const monitorEvaluatorSuggestionsSchemaDefinition = z
+  .object({ suggestions: z.array(z.string()) })
+  .strict();
+export interface MonitorEvaluatorSuggestionsSchema extends Named<
+  typeof monitorEvaluatorSuggestionsSchemaDefinition
+> {}
+export const monitorEvaluatorSuggestionsSchema: MonitorEvaluatorSuggestionsSchema =
+  monitorEvaluatorSuggestionsSchemaDefinition;
+/** What a member could build an evaluator for, in plain words; empty when no trace was sent. */
+export type MonitorEvaluatorSuggestions = z.infer<typeof monitorEvaluatorSuggestionsSchema>;
+
 /** The model a judge saved without one runs on; a new judge takes the project's own default. */
 export const DEFAULT_LLM_JUDGE_MODEL = "openai/gpt-6-luna";

@@ -12783,6 +12783,9 @@ importers:
       '@langwatch/project-contract':
         specifier: workspace:*
         version: link:../../project/contract
+      '@langwatch/redis-client':
+        specifier: workspace:*
+        version: link:../../../packages/redis-client
       '@langwatch/system-migrations':
         specifier: workspace:*
         version: link:../../../packages/system-migrations

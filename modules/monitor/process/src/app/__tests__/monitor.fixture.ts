@@ -28,6 +28,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { MonitorChannels } from "../../channels/monitor.channels.ts";
+import { MemoryEvaluatorSuggestionCacheRepository } from "../../repositories/memory/memory.evaluator-suggestion-cache.repository.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 import type { MonitorRepositories } from "../../repositories/monitor.repositories.ts";
 import { MonitorModule } from "../monitor.app.ts";
@@ -179,7 +180,10 @@ export class FakeMonitorReplication {
 export function createMonitorTestRepositories(
   repository = MemoryMonitorRepository.create(),
 ): MonitorRepositories {
-  return { monitors: repository };
+  return {
+    monitors: repository,
+    suggestionCache: MemoryEvaluatorSuggestionCacheRepository.create(),
+  };
 }
 
 export function createMonitorTestApp(

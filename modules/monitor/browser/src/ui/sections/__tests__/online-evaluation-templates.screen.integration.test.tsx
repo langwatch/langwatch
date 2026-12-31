@@ -233,6 +233,9 @@ const store = vi.hoisted(() => ({
   allowance: undefined as unknown,
   decisionModels: [] as unknown[],
   hostedReleased: true,
+  /** What the project's traces suggest; undefined when it could not be made. */
+  suggestions: undefined as string[] | undefined,
+  suggestionReads: [] as unknown[],
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -311,6 +314,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         templateSpanNames: {
           useQuery: (_input: unknown, options: { enabled: boolean }) =>
             answered(options.enabled ? { names: store.spanNames } : undefined),
+        },
+        evaluatorSuggestions: {
+          useQuery: (input: unknown, options: { enabled: boolean }) => {
+            if (options.enabled) store.suggestionReads.push(input);
+            if (options.enabled && store.suggestions) {
+              return answered({ suggestions: store.suggestions });
+            }
+            return { ...answered(undefined), isError: options.enabled };
+          },
         },
         create: mutation("monitors.create", () => {
           if (store.monitorCreateFailures === 0) return { id: "monitor_new" };
@@ -455,6 +467,8 @@ beforeEach(() => {
   store.allowance = undefined;
   store.decisionModels = [];
   store.hostedReleased = true;
+  store.suggestions = undefined;
+  store.suggestionReads = [];
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -628,36 +642,42 @@ describe("given a project with the online evaluation editor on", () => {
 
     /** @scenario "A template LangWatch tested says so" */
     it("says a tested template is tested, with its accuracy, and nothing on the others", () => {
-      const template = TEMPLATES.find(({ id }) => id === "prompt-injection")!;
+      const templateOf = (id: string) => TEMPLATES.find((template) => template.id === id)!;
+      const template = templateOf("prompt-injection");
       const card = { template, href: "/new", search: "", showsAudience: false };
+      const result = {
+        templateVersion: template.version,
+        model: "openai/gpt-6-luna",
+        right: 191,
+        total: 200,
+        problems: { caught: 96, total: 100 },
+        falseAlarms: { count: 5, total: 100 },
+        errors: 0,
+        changedAnswers: { count: 0, total: 200, passes: 3 },
+        testedAt: "2026-12-31",
+        dataset: {
+          name: "ACME chats",
+          url: "https://example.com/acme-chats",
+          licence: "CC-BY-4.0",
+          version: "1",
+          labelledBy: "people" as const,
+        },
+        configHash: "sha256:0",
+      };
       const { unmount } = renderWithMonitorHost(
-        <TemplateCard
-          {...card}
-          result={{
-            templateVersion: template.version,
-            model: "langwatch/instant-preview",
-            right: 191,
-            total: 200,
-            problems: { caught: 96, total: 100 },
-            falseAlarms: { count: 5, total: 100 },
-            errors: 0,
-            changedAnswers: { count: 0, total: 200, passes: 3 },
-            testedAt: "2026-12-31",
-            dataset: {
-              name: "ACME chats",
-              url: "https://example.com/acme-chats",
-              licence: "CC-BY-4.0",
-              version: "1",
-              labelledBy: "people",
-            },
-            configHash: "sha256:0",
-          }}
-        />,
+        <>
+          <TemplateCard {...card} result={result} />
+          <TemplateCard {...card} template={templateOf("claims-not-in-sources")} result={result} />
+        </>,
         new FakeMonitorHost(),
       );
       const tested = screen.getByTestId("template-card-prompt-injection");
       expect(tested).toHaveTextContent("Tested by LangWatch");
+      expect(tested).not.toHaveTextContent("gpt-6-luna");
       expect(tested).toHaveTextContent("95% accuracy");
+      expect(screen.getByTestId("template-card-claims-not-in-sources")).toHaveTextContent(
+        "Tested by LangWatch with gpt-6-luna",
+      );
       unmount();
 
       renderWithMonitorHost(<TemplateCard {...card} />, new FakeMonitorHost());
@@ -1039,6 +1059,41 @@ describe("given Langy cannot propose the evaluation", () => {
 
     await user().click(screen.getByRole("button", { name: "User frustration" }));
     expect(screen.queryByTestId("describe-failed")).toBeNull();
+  });
+
+  /** @scenario "The box suggests what the project's own traces call for" */
+  it("offers what the project's traces suggest once the box is clicked, and not before", async () => {
+    store.suggestions = ["Promised a refund", "Asked twice for the order", "Wrong delivery date"];
+    renderGallery();
+    const examples = screen.getByTestId("describe-examples");
+    expect(within(examples).getByRole("button", { name: "User frustration" })).toBeVisible();
+    expect(store.suggestionReads).toEqual([]);
+
+    await user().click(screen.getByTestId("describe-text"));
+    expect(store.suggestionReads[0]).toEqual({ projectId: "proj-1" });
+    expect(
+      within(examples)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(store.suggestions);
+
+    await user().click(within(examples).getByRole("button", { name: "Promised a refund" }));
+    expect(screen.getByTestId("describe-text")).toHaveValue("Promised a refund");
+  });
+
+  /** @scenario "The box keeps its examples when there is nothing better" */
+  it.each([
+    { answer: "no suggestion", suggestions: [] },
+    { answer: "a failure", suggestions: undefined },
+  ])("keeps the examples and shows no error on $answer", async ({ suggestions }) => {
+    store.suggestions = suggestions;
+    renderGallery();
+
+    await user().click(screen.getByTestId("describe-text"));
+
+    expect(store.suggestionReads.length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "User frustration" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   /** @scenario "The box says what is missing when the description is too short" */

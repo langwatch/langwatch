@@ -21,6 +21,7 @@ import {
   hiddenMatchOf,
   markedPartsOf,
   templateResultOf,
+  testedModelOf,
 } from "../../model/online-evaluation-templates.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 
@@ -66,6 +67,7 @@ export function TemplateCard({
   const engine = engineChipOf(template.judge);
   const EngineIcon = ENGINE_ICONS[template.judge.engine];
   const hiddenMatch = hiddenMatchOf({ template, search });
+  const testedModel = result && testedModelOf({ template, result });
   const audience = showsAudience ? audienceOf(template) : [];
   return (
     <Card
@@ -92,7 +94,7 @@ export function TemplateCard({
             {result && (
               <HStack gap={1} textStyle="xs" color="fg.muted" whiteSpace="nowrap">
                 <ShieldCheck size={12} aria-hidden />
-                Tested by LangWatch
+                Tested by LangWatch{testedModel ? ` with ${testedModel}` : ""}
               </HStack>
             )}
           </HStack>

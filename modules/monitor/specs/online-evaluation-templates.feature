@@ -118,7 +118,47 @@ Feature: Start an online evaluation from templates
   Scenario: A template LangWatch tested says so
     Given a test result for the version of "Prompt injection" that ships
     Then its card says "Tested by LangWatch" beside the name and its accuracy at the top right
+    And a template judged by a model the project chooses names the model it was tested with
     And a template with no result says neither
+
+  @integration
+  Scenario: The box suggests what the project's own traces call for
+    Given the project sent traces in the last 7 days
+    When a member clicks into the box
+    Then three suggestions written from those traces take the place of the examples
+    And picking one writes it into the box
+    And nothing is asked for before the click
+
+  @integration
+  Scenario: The box keeps its examples when there is nothing better
+    Given the project sent no trace, or the suggestions could not be made
+    When a member clicks into the box
+    Then the examples stay and no error is shown
+
+  @unit
+  Scenario: Suggestions are written once a day for a project
+    When suggestions are asked for twice on one day
+    Then the project's fast model reads the start of a few of the latest application traces once
+    And the second answer is the first one, kept
+    And a day later the traces are read again
+
+  @unit
+  Scenario: A project with no trace calls no model for suggestions
+    Given the project sent no trace in the last 7 days
+    When suggestions are asked for
+    Then none are answered, no model is called and nothing is kept
+
+  @unit
+  Scenario: Suggestions that could not be made are asked for again
+    When the model times out or answers without suggestions
+    Then it is refused with ai_call_failed for "Evaluator suggestions"
+    And nothing is kept, so the next member's click asks again
+
+  @unit
+  Scenario: Suggestions are refused without the online evaluations editor
+    Given a project with release_online_evaluations_editor off
+    When suggestions are asked for
+    Then it is refused with monitor_templates_not_enabled and no trace is read
 
   @integration
   Scenario: The rail shows no count before it is read

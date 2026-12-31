@@ -19,6 +19,7 @@ import {
   type MonitorAppliedTemplates,
   type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
+  type MonitorEvaluatorSuggestions,
   type MonitorPiiCheckTerms,
   type MonitorTemplateSpanNames,
   type MonitorTemplatesPreview,
@@ -80,6 +81,7 @@ import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
 import { MonitorDependencyService } from "../services/monitor-dependency.service.ts";
+import { MonitorEvaluatorSuggestionService } from "../services/monitor-evaluator-suggestion.service.ts";
 import {
   MonitorLifecycleFactsService,
   type MonitorLifecycleSenders,
@@ -148,6 +150,7 @@ export class MonitorModule implements MonitorApi {
   #saves: MonitorSaveService;
   #spending: MonitorSpendingService;
   #templates: MonitorTemplateService;
+  #suggestions: MonitorEvaluatorSuggestionService;
   #move: MonitorMoveService;
   #retiredMove: MonitorRetiredMoveService;
   readonly #privacy: DataPrivacyApi;
@@ -230,6 +233,12 @@ export class MonitorModule implements MonitorApi {
       isNameAvailable: (input) => this.#monitors.isNameAvailable(input),
       createMonitor: (input) => this.create(input),
       deleteMonitor: (input) => this.delete(input),
+    });
+    this.#suggestions = MonitorEvaluatorSuggestionService.create({
+      cache: repositories.suggestionCache,
+      analytics: dependencies.analytics,
+      models: dependencies.modelProviders,
+      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
     });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
@@ -342,6 +351,10 @@ export class MonitorModule implements MonitorApi {
 
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
     return this.#templates.findSpanNames(input);
+  }
+
+  findEvaluatorSuggestions(input: { projectId: string }): Promise<MonitorEvaluatorSuggestions> {
+    return this.#suggestions.findSuggestions(input);
   }
 
   findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]> {

@@ -49,6 +49,22 @@ export function useProposeEvaluation() {
   return monitorApi.evaluators.proposeTemplate.useMutation();
 }
 
+/** What to build an evaluator for, from the project's own traces; undefined until answered. */
+export function useEvaluatorSuggestions({
+  projectId,
+  enabled,
+}: {
+  projectId: string;
+  enabled: boolean;
+}): readonly string[] | undefined {
+  // Not asked again after a failure: each answer is paid for, and the box works without it.
+  const { data } = monitorApi.monitors.evaluatorSuggestions.useQuery(
+    { projectId },
+    { enabled, retry: false },
+  );
+  return data?.suggestions;
+}
+
 /** The tool span names the project sent in the last 7 days, most sent first. */
 export function useTemplateSpanNames({
   projectId,
