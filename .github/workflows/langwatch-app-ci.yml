@@ -66,10 +66,14 @@ jobs:
       feature-parity: ${{ steps.detect.outputs.feature-parity }}
       sdk-clients: ${{ steps.detect.outputs.sdk-clients }}
       ci-scripts: ${{ steps.detect.outputs.ci-scripts }}
-      # Drafts and release-please PRs (rewritten on every merge) get lint, typecheck and
-      # feature-parity only; `ci:full` lifts that. merge_group is never a draft and main
-      # runs the full suite, so nothing lands without it.
+      # Drafts get lint, typecheck and feature-parity only, and release-please PRs less (see
+      # `release`); `ci:full` lifts both. merge_group is never a draft and main runs the
+      # full suite, so nothing lands without it.
       heavy: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent')) || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+      # A release pull request changes only versions, changelogs and release manifests, so it
+      # runs just the `checks` job here: no other job reads those. The branch and the opening
+      # account together identify it, `ci:full` lifts it, and main runs every job.
+      release: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && github.event.pull_request.user.login == 'langwatch-agent' && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
       # Coverage instrumentation costs ~45% of the run (measured: a unit subset
       # goes 3.7s -> 6.6s with --coverage). Nothing gates on it — there is no
       # codecov.yml, no codecov status check, and both uploads are
@@ -304,7 +308,7 @@ jobs:
   # To run this in shadow (compute, log, change nothing), set APPLY to 'false'.
   affected:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true'
     runs-on: ubuntu-latest
     # Read the checkout; write only to prune this pull request's older cache copies.
     permissions:
@@ -493,7 +497,7 @@ jobs:
       - name: Fall back to every application if the decision did not produce one
         id: guard
         run: |
-          APPS='${{ steps.pick.outputs.apps }}'
+          APPS='${{ steps.reach.outputs.apps || steps.pick.outputs.apps }}'
           if [ -z "$APPS" ]; then
             echo "The affected step did not complete — running all three applications." >> "$GITHUB_STEP_SUMMARY"
             echo 'apps=["platform-api","worker","ui"]' >> "$GITHUB_OUTPUT"
@@ -723,8 +727,9 @@ jobs:
       # the cross-file rules can fail in a file the PR did not touch); a push runs all.
       # The Prisma client, the generated SDK types and the built SDK dist are
       # imports the type-aware rules resolve; without them they read as `any`.
+      # A release pull request skips this and every later step that needs the generated files.
       - uses: ./.github/actions/prepare-generated-files
-        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true' && steps.setup.outcome == 'success' }}
         id: prepare
 
       # After the generated files, so the REST cross-check can mount the api.
@@ -852,7 +857,7 @@ jobs:
   # failed one, and the job still fails. Posts the required `typecheck` status itself.
   typecheck:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -947,7 +952,7 @@ jobs:
   # projects replay; the rest go to one oxlint run, split per project (ADR-150).
   lint-types:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -1035,7 +1040,7 @@ jobs:
   # locally and commit the result.
   clients:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.sdk-clients == 'true'
+    if: (needs.changes.outputs.relevant == 'true' || needs.changes.outputs.sdk-clients == 'true') && needs.changes.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Read the checkout; write only to prune this pull request's older Nx cache copies.
@@ -1135,7 +1140,7 @@ jobs:
 
   test-unit:
     needs: [changes, affected]
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.release != 'true'
     strategy:
       fail-fast: false
       matrix:
