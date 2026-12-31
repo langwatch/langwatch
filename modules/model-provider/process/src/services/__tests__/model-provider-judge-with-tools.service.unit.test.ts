@@ -222,6 +222,38 @@ describe("ModelProviderJudgeWithToolsService", () => {
     });
 
     /** @scenario "A judge that runs out of time answers that it did" */
+    it("stops at the deadline though its model is still being looked up", async () => {
+      const { judge, provider, resolveWithModel } = harness({ answers: [judging()] });
+      resolveWithModel.mockReturnValue(new Promise(() => {}));
+
+      await expect(judge({ timeoutMs: 60, model: MODEL })).resolves.toMatchObject({
+        outcome: "no_verdict",
+        reason: "timed_out",
+        model: MODEL,
+      });
+      expect(provider.doGenerateCalls).toHaveLength(0);
+    });
+
+    /** @scenario "A provider that fails after a step keeps what the step cost" */
+    it("keeps the cost of a verdict its caller stopped waiting for", async () => {
+      const both = answerOf([
+        calling("look_up", { id: "span-1" }),
+        calling("submit_verdict", VERDICT),
+      ]);
+      const caller = new AbortController();
+      const lookUp = async () => {
+        caller.abort(new Error("The caller is out of time"));
+        return "The span's output: cancelled";
+      };
+      const { judge } = harness({ answers: [both], lookUp });
+
+      await expect(judge({ signal: caller.signal })).rejects.toMatchObject({
+        code: "ai_call_failed",
+        costUsd: expect.any(Number),
+      });
+    });
+
+    /** @scenario "A judge that runs out of time answers that it did" */
     it("stops at the deadline though a tool never answers", async () => {
       const waiting = () => new Promise<string>(() => {});
       const { judge } = harness({ answers: [looking()], lookUp: waiting });

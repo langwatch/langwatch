@@ -39,8 +39,9 @@ is derived from `langwatch/agent_judge` and aliases back to it.
    judged trace and the turns of its conversation that started before it. `describe_view` gives the columns of one view and `run_query` runs one LangWatchQL statement. It answers at most 200
    rows and refuses a statement that calls a paid model. The project comes from the run and is no
    tool parameter. Data privacy rules apply as they do to a project API key, which sees the strictest
-   view: content restricted to a group of people stays hidden from the judge. A code tool waits for
-   the sandboxed runner.
+   view: content restricted to a group of people stays hidden from the judge. Costs are hidden from
+   its queries too, because a verdict's text reaches members who may not see them. A code tool waits
+   for the sandboxed runner.
 4. **Links are a tool of their own, off by default.** `open_link` opens an address only when the
    judged content holds it word for word, so an address the model built from what it read is never
    requested. A tool's answer is not the judged content. At most three pages of 1 MB of text are read

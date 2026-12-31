@@ -225,6 +225,7 @@ export function agentJudgeHarness({
   isOn = true,
   recordSpan,
   assertEvaluatorModelEnabled = async () => {},
+  now,
 }: {
   script?: Script;
   judgeWithTools?: JudgeWithTools;
@@ -236,6 +237,7 @@ export function agentJudgeHarness({
   isOn?: boolean;
   recordSpan?: TraceApi["recordSpan"];
   assertEvaluatorModelEnabled?: ModelProviderApi["assertEvaluatorModelEnabled"];
+  now?: () => number;
 }) {
   const model = scriptedModel(script ?? [{ verdict: PASSES }]);
   const recorded: RecordSpanCommandData[] = [];
@@ -266,11 +268,16 @@ export function agentJudgeHarness({
         recorded.push(span);
       }),
   });
-  const queryProtections = { ...protections, hiddenAttributes: [], catalogue: { permissions: [] } };
+  const projectProtections = {
+    ...protections,
+    canSeeCosts: true,
+    hiddenAttributes: [],
+    catalogue: { permissions: ["traces:view", "cost:view"] as const },
+  };
   const analytics = createApiFixture<AnalyticsApi>({
     describeLangWatchQLSchema: async () => SCHEMA,
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "test-key" }),
-    resolveProjectProtections: async () => queryProtections,
+    resolveProjectProtections: async () => projectProtections,
     mightJudgeLangWatchQL: ({ sql }) => sql.includes("ask_llm"),
     executeLangWatchQL: async (input) => {
       queries.push(input);
@@ -287,7 +294,7 @@ export function agentJudgeHarness({
       counts: MemoryMonitorErrorRateRepository.create(),
       lifecycle: EvaluationLifecycleService.create(),
     }),
-    agent: { models, traces, analytics, links },
+    agent: { models, traces, analytics, links, ...(now ? { now } : {}) },
   });
   const version: EvaluatorAgentEngine = {
     kind: "agent",
@@ -314,6 +321,11 @@ export function agentJudgeHarness({
     reads,
     queries,
     opened: links.asked,
-    queryProtections,
+    /** What a query of the judge reads under: the project's own view less its costs. */
+    queryProtections: {
+      ...projectProtections,
+      canSeeCosts: false,
+      catalogue: { permissions: ["traces:view"] },
+    },
   };
 }

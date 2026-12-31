@@ -128,6 +128,12 @@ Feature: An agent judge looks up what it needs before it judges
     And a query reads under the same rules
 
   @unit
+  Scenario: A query of the judge reads no costs
+    Given a project whose own view holds the cost of its traces
+    When the judge runs a query
+    Then it runs without that permission, as members who may not see costs read the verdict
+
+  @unit
   Scenario: Search stays in the judged trace or its conversation
     When the judge searches spans
     Then only spans of the judged trace and of its conversation are searched

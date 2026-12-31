@@ -37,7 +37,11 @@ import type {
   TraceSummaryPage,
   ThreadTraceIds,
 } from "@langwatch/trace-contract";
-import { isStorageAnchoredVersion, latestTraceVersionOnly } from "@langwatch/trace-contract";
+import {
+  isStorageAnchoredVersion,
+  latestTraceVersionOnly,
+  TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR,
+} from "@langwatch/trace-contract";
 import { getLangWatchTracer } from "langwatch";
 import { z } from "zod";
 
@@ -235,6 +239,19 @@ const JOINED_SPAN_READ_SETTINGS = {
 const SPAN_READ_FLOOR_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
 /** Per-trace cap on projected events (events are a small subset of spans). */
 const MAX_EVENTS_PER_TRACE = 1_000;
+
+/**
+ * Keeps the traces that started before a moment, by the start each reports: its first span's, or
+ * the row's own time on a row written before that was kept apart (ADR-087) or without a span yet.
+ */
+const STARTED_BEFORE = `HAVING argMax(
+          if(
+            Version > {unanchored:String} AND EarliestSpanStartMs > 0,
+            toInt64(EarliestSpanStartMs),
+            toUnixTimestamp64Milli(OccurredAt)
+          ),
+          UpdatedAt
+        ) < {startedBeforeMs:Int64}`;
 
 /** Traces one thread read may return when the caller names no ceiling. */
 const DEFAULT_THREAD_TRACES_LIMIT = 1_000;
@@ -1279,14 +1296,16 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         WHERE ${tenantScope("OccurredAt")}
           AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
         GROUP BY TraceId
-        ${startedBeforeMs === undefined ? "" : "HAVING FirstOccurredAtMs < {startedBeforeMs:Int64}"}
+        ${startedBeforeMs === undefined ? "" : STARTED_BEFORE}
         ORDER BY FirstOccurredAtMs DESC, TraceId DESC
         LIMIT {maxTraces:UInt32}
       `,
       query_params: {
         threadIds,
         maxTraces,
-        ...(startedBeforeMs === undefined ? {} : { startedBeforeMs }),
+        ...(startedBeforeMs === undefined
+          ? {}
+          : { startedBeforeMs, unanchored: TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR }),
       },
       format: "JSONEachRow",
     });

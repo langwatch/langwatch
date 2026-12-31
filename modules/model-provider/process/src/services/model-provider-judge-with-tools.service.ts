@@ -7,6 +7,7 @@ import {
   AiCallFailedError,
   AiContentFilteredError,
   EvaluatorConfigError,
+  type FeatureDescriptor,
   findFeatureByKey,
   type JudgeMessage,
   judgeMessageSchema,
@@ -220,34 +221,26 @@ export class ModelProviderJudgeWithToolsService {
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
     const signal = ModelProviderJudgeStructuredService.abortSignalOf(input);
-    const rules = await this.#rates.ofProject(input.projectId);
-    const resolved = await this.#deps.aiCallFailures.wrapAiCall(feature, () =>
-      this.#deps.execution.resolveWithModel(
-        executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
-      ),
-    );
-    const { model } = resolved;
-    if (this.#deps.isNlpServiceMissing) refuseMissingNlpService(model);
-    const wire = judgeVerdictWireOf(model);
-    if (wire === "json_schema") throw toolsRefused(model);
-
     const steps: JudgeStep[] = [];
+    let model = input.model ?? "";
     try {
+      const { resolved, isPriced } = await Promise.race([
+        this.#resolvedOf({ input, feature }),
+        abortOf(signal),
+      ]);
+      model = resolved.model;
+      if (this.#deps.isNlpServiceMissing) refuseMissingNlpService(model);
+      const wire = judgeVerdictWireOf(model);
+      if (wire === "json_schema") throw toolsRefused(model);
       const ended = await this.#deps.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
         refuseUnsendableMedia({ model, messages });
-        const loop = loopOf({
-          input,
-          messages,
-          resolved,
-          wire,
-          signal,
-          isPriced: rules.readable,
-        });
-        return this.#verdictOf({ input, steps, loop });
+        const loop = loopOf({ input, messages, resolved, wire, signal, isPriced });
+        const verdict = await this.#verdictOf({ input, steps, loop });
+        // A verdict beside a tool that hung until the deadline came too late to count.
+        signal.throwIfAborted();
+        return verdict;
       });
       if (ended === TOOLS_REFUSED) throw toolsRefused(model);
-      // A verdict beside a tool that hung until the deadline came too late to count.
-      signal.throwIfAborted();
       const ran = { model, ...costOf(steps) };
       if (ended.length === 0) return { ...ran, outcome: "no_verdict", reason: "steps_used" };
       // The SDK parsed the verdict with the schema and types a generic one's as unknown.
@@ -258,6 +251,23 @@ export class ModelProviderJudgeWithToolsService {
       }
       throw withStepsCost({ error, ...costOf(steps) });
     }
+  }
+
+  /** The model the run asks, and whether the project's own rates could be read to price it. */
+  async #resolvedOf({
+    input,
+    feature,
+  }: {
+    input: ModelProviderJudgeWithToolsInput<z.ZodType>;
+    feature: FeatureDescriptor;
+  }): Promise<{ resolved: Resolved; isPriced: boolean }> {
+    const rules = await this.#rates.ofProject(input.projectId);
+    const resolved = await this.#deps.aiCallFailures.wrapAiCall(feature, () =>
+      this.#deps.execution.resolveWithModel(
+        executionRequestOf({ input, projectRates: rules.readable ? rules.rates : undefined }),
+      ),
+    );
+    return { resolved, isPriced: rules.readable };
   }
 
   /** The submitted verdict; empty when the steps ran out or the model would not give one. */

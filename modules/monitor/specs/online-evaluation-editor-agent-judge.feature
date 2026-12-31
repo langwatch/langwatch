@@ -87,6 +87,13 @@ Feature: The agent judge in the online evaluation editor
     Then the editor shows Agent judge with the same model, prompt, categories, failing answers and tools
 
   @unit
+  Scenario: An agent judge saved without a model opens on the project's default
+    Given an agent judge made over REST without a model
+    When a member opens it in the editor
+    Then the editor names no model of its own and takes the project's default
+    And picked by name for another evaluation, it needs no model
+
+  @unit
   Scenario: An agent judge turned into an LLM judge keeps no tools
     Given a saved agent judge
     When the member picks LLM judge and saves

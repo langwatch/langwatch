@@ -4,7 +4,11 @@
  * opened only when the judged content holds it word for word.
  * @see modules/evaluation/specs/online-evaluation-agent-judge.feature
  */
-import type { AnalyticsApi, LangWatchQLSchema } from "@langwatch/analytics-contract";
+import type {
+  AnalyticsApi,
+  LangWatchQLProtections,
+  LangWatchQLSchema,
+} from "@langwatch/analytics-contract";
 import type { AgentJudgeTool } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { JudgeCallSignal, JudgeTool } from "@langwatch/model-provider-contract";
@@ -62,6 +66,12 @@ const queryInputSchema = z.object({
 const linkInputSchema = z.object({
   url: z.string().describe("The address, exactly as the content writes it."),
 });
+
+/** A verdict's text reaches members who may not see costs, so no query of a judge reads one. */
+function withoutCosts(protections: LangWatchQLProtections): LangWatchQLProtections {
+  const permissions = protections.catalogue.permissions.filter((held) => held !== "cost:view");
+  return { ...protections, canSeeCosts: false, catalogue: { permissions } };
+}
 
 /** The run's signal as the one a fetch or a query takes. */
 function abortSignalOf(signal: JudgeCallSignal): AbortSignal {
@@ -256,7 +266,7 @@ export class EvaluationAgentJudgeToolsService {
     const { projectId } = run;
     const [project, protections] = await Promise.all([
       this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveProjectProtections({ projectId }),
+      this.deps.analytics.resolveProjectProtections({ projectId }).then(withoutCosts),
     ]);
     const schema = await this.deps.analytics.describeLangWatchQLSchema({ projectId, protections });
     return [

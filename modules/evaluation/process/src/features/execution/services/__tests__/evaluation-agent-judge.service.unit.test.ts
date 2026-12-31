@@ -283,6 +283,20 @@ describe("given the span tools", () => {
     expect(run.reads.at(-1)?.startedBeforeMs).toBe(JUDGED_TRACE.timestamps.started_at);
   });
 
+  /** @scenario "A query of the judge reads no costs" */
+  it("runs a query without the project's view of costs", async () => {
+    const run = agentJudgeHarness({
+      script: [calling("run_query", { sql: "SELECT sum(TotalCost) AS n FROM traces" }), DONE],
+    });
+
+    await run.judge();
+
+    expect(run.queries[0]?.protections).toMatchObject({
+      canSeeCosts: false,
+      catalogue: { permissions: ["traces:view"] },
+    });
+  });
+
   /** @scenario "Restricted content stays hidden from the tools" */
   it("says a span's input is hidden, reads under the same rules and says so in the details", async () => {
     const protections = { canSeeCapturedInput: false, canSeeCapturedOutput: true };
@@ -298,7 +312,7 @@ describe("given the span tools", () => {
     const judged = await run.judge();
 
     expect(run.reads.every(({ protections: under }) => under === protections)).toBe(true);
-    expect(run.queries[0]?.protections).toBe(run.queryProtections);
+    expect(run.queries[0]?.protections).toEqual(run.queryProtections);
     expect(judged).toMatchObject({
       result: {
         details: expect.stringContaining(
@@ -581,6 +595,44 @@ describe("given what a run leaves in the judged trace", () => {
 
     expect(await run.judge()).toMatchObject({ result: { status: "error" } });
     expect(run.recorded.map(({ span }) => span.name)).toEqual(["Agent judge", "Step 1: answer"]);
+  });
+
+  /** @scenario "A step that could not be recorded changes no verdict" */
+  it("answers at the deadline though a span is still being written", async () => {
+    let at = 0;
+    const run = agentJudgeHarness({
+      now: () => at,
+      judgeWithTools: async ({ onStep, schema }) => {
+        const times = { startedAt: 1, endedAt: 2 };
+        onStep?.({ number: 1, ...times, usage: USAGE, costUsd: STEP_COST, toolCalls: [] });
+        at = 60_000;
+        const object = schema.parse(PASSES);
+        return { outcome: "verdict", object, model: MODEL, costUsd: STEP_COST };
+      },
+      recordSpan: () => new Promise(() => {}),
+    });
+
+    expect(await run.judge()).toMatchObject({ result: { status: "processed", passed: true } });
+  });
+
+  /** @scenario "A passing provider failure goes back to the queue" */
+  it("hands a queued run's failure back with what its steps paid", async () => {
+    const run = agentJudgeHarness({
+      judgeWithTools: async () => {
+        throw new AiCallFailedError({
+          featureKey: "evaluator.create_default",
+          role: "DEFAULT",
+          featureDisplayName: "New evaluator model",
+          originalErrorMessage: "Cannot connect to API",
+          retryable: true,
+          costUsd: STEP_COST,
+        });
+      },
+    });
+
+    const queued = run.judge({ monitor: { id: "monitor-1", engine: run.version, queued: true } });
+
+    await expect(queued).rejects.toMatchObject({ retryable: true, spentUsd: STEP_COST });
   });
 
   /** @scenario "Every step counts in the evaluation's spend" */

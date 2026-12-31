@@ -87,6 +87,11 @@ export class EvaluationAgentJudgeService {
     return this.deps.now?.() ?? nowInstant().epochMilliseconds;
   }
 
+  /** What is left of the run's 60 seconds. */
+  private timeLeft(startedAt: number): number {
+    return Math.max(0, AGENT_JUDGE_TIMEOUT_MS - (this.now() - startedAt));
+  }
+
   /** The verdict and what it rests on, or the error of a run that gave none. */
   async ask(asked: AgentJudgeAsk): Promise<AgentJudgeAnswer> {
     const { call, engine, content, maxTokens, trace, traceId = trace?.trace_id } = asked;
@@ -94,12 +99,18 @@ export class EvaluationAgentJudgeService {
     const startedAt = this.now();
     const toolbox = await Promise.race([
       this.toolbox.open({ projectId, traceId, names: engine.tools, content }),
-      stoppedBy(call.signal),
+      stoppedBy({ afterMs: AGENT_JUDGE_TIMEOUT_MS, signal: call.signal }),
     ]);
     if (toolbox === "timed_out") return unansweredOf({ reason: toolbox, costUsd: null });
     const steps: JudgeStep[] = [];
-    const leave = (outcome: string, model: string) =>
-      this.leaveSpans({ asked, steps, toolbox, startedAt, outcome, model });
+    const leave = async (outcome: string, model: string) => {
+      const left = Promise.race([
+        this.leaveSpans({ asked, steps, toolbox, startedAt, outcome, model }),
+        stoppedBy({ afterMs: this.timeLeft(startedAt) }),
+      ]);
+      if ((await left) !== "timed_out") return;
+      logger.warn({ projectId }, "An agent judge's spans were still being written at its deadline");
+    };
     const ended = await this.deps.models
       .judgeWithTools({
         ...call,
@@ -108,7 +119,7 @@ export class EvaluationAgentJudgeService {
         tools: toolbox.tools,
         maxSteps: AGENT_JUDGE_MAX_STEPS,
         maxReadTokens: maxTokens,
-        timeoutMs: Math.max(1, AGENT_JUDGE_TIMEOUT_MS - (this.now() - startedAt)),
+        timeoutMs: Math.max(1, this.timeLeft(startedAt)),
         onStep: (step) => steps.push(step),
       })
       .catch(async (error: unknown) => {
@@ -189,9 +200,15 @@ function unansweredOf({
 }
 
 /** Settles when the run is out of time, and rejects when its caller stops it. */
-function stoppedBy(signal: JudgeCallSignal | undefined): Promise<"timed_out"> {
+function stoppedBy({
+  afterMs,
+  signal,
+}: Readonly<{
+  afterMs: number;
+  signal?: JudgeCallSignal | undefined;
+}>): Promise<"timed_out"> {
   return new Promise((resolve, reject) => {
-    const deadline = AbortSignal.timeout(AGENT_JUDGE_TIMEOUT_MS);
+    const deadline = AbortSignal.timeout(afterMs);
     deadline.addEventListener("abort", () => resolve("timed_out"), { once: true });
     if (signal?.aborted) reject(signal.reason);
     signal?.addEventListener("abort", () => reject(signal.reason), { once: true });

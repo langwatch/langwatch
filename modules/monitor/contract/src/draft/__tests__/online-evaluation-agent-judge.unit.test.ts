@@ -222,6 +222,32 @@ describe("given an agent judge is saved", () => {
   });
 });
 
+describe("given an agent judge saved without a model", () => {
+  const { model: _model, ...settings } = judgeWriteOf({
+    judge: AGENT,
+    variables: VARIABLES,
+  }).settings;
+  const config = { evaluatorType: "langwatch/agent_judge", settings };
+
+  /** @scenario "An agent judge saved without a model opens on the project's default" */
+  it("opens with no model, for the page to fill the project's default in", () => {
+    const reading = judgeOfEvaluator({ id: "evaluator_1", type: "evaluator", config });
+
+    expect(reading).toMatchObject({ kind: "editable", judge: { engine: "agent", llmModel: "" } });
+  });
+
+  it("can be picked by name, as it runs on the project's default", () => {
+    const saved = { id: "evaluator_1", name: "Truth", type: "evaluator" as const, config };
+    const judge = {
+      ...DEFAULT_JUDGE,
+      engine: "specialised" as const,
+      saved: { ...saved, fields: [] },
+    };
+
+    expect(judgeIssuesOf({ judge, variables: VARIABLES })).toEqual([]);
+  });
+});
+
 describe("given Langy fills the form in", () => {
   /** @scenario "Langy fills in an agent judge" */
   it("holds an agent judge with those tools and the prompt it had", () => {

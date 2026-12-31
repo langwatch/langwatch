@@ -913,7 +913,8 @@ function agentReadingOf({
   failOn: readonly string[] | undefined;
 }): JudgeReading {
   const { resultType, tools } = agentEngineOfSettings(config.settings);
-  const settings = parseJudgeSettings(recordOf(config.settings), resultType);
+  // One saved without a model runs on the project's default, which the page then fills in.
+  const settings = parseJudgeSettings({ model: "", ...recordOf(config.settings) }, resultType);
   if (!settings) return READ_ONLY("The evaluator holds settings this editor cannot show.");
   const { model, prompt, categories, scoreMin, scoreMax } = settings;
   return {
@@ -1028,7 +1029,9 @@ function savedIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
   // The evaluator an evaluation already runs reads as it was saved, so nothing holds its save.
   if (!judge.saved.fields) return [];
   const run = judgeRunOf(judge);
-  const own = run.engine === "specialised" ? [] : judgeIssuesOf({ ...input, judge: run });
+  const issues = run.engine === "specialised" ? [] : judgeIssuesOf({ ...input, judge: run });
+  // It is not edited here, and without a model of its own it runs on the project's default.
+  const own = issues.filter((issue) => issue.field !== "model");
   const missing = isPromptedJudge(run)
     ? undefined
     : describeMissingFields({ saved: judge.saved, variables });

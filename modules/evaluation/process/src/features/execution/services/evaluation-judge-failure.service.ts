@@ -44,11 +44,13 @@ function judgeProviderUnavailable({
   const message = SAYS_WHY.has(failure.cause)
     ? failure.hint
     : "The judge model could not be reached";
-  return new EvaluatorExecutionError(providerErrorTextOf({ provider, text: message }), {
-    httpStatus: 503,
-    retryable: true,
-    reasons: [cause],
-  });
+  const unavailable = new EvaluatorExecutionError(
+    providerErrorTextOf({ provider, text: message }),
+    { httpStatus: 503, retryable: true, reasons: [cause] },
+  );
+  // The next attempt starts over, so what this one paid is recorded with its failure.
+  unavailable.spentUsd = cause.costUsd;
+  return unavailable;
 }
 
 /** The fields a refused verdict broke, e.g. a label outside the categories; names, never values. */

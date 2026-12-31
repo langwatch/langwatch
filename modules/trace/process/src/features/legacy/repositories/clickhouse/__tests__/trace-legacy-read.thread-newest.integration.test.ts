@@ -24,6 +24,7 @@ const baseMs = Date.now() - 60 * 60 * 1000;
 const LONG_THREAD = `thread-long-${nanoid()}`;
 const HEAVY_THREAD = `thread-heavy-${nanoid()}`;
 const BIG_LAST_THREAD = `thread-big-last-${nanoid()}`;
+const LATE_THREAD = `thread-late-${nanoid()}`;
 const KB = 1024;
 
 const hexId = () =>
@@ -49,14 +50,23 @@ const bigLastTraces = [
   { traceId: hexId(), occurredAtMs: baseMs + 60_000, payloadBytes: 200 * KB },
 ];
 
+/** Three turns a minute apart. The second one's log arrived first, before the turn began. */
+const lateTraces = [
+  { traceId: hexId(), occurredAtMs: baseMs, startedAtMs: baseMs },
+  { traceId: hexId(), occurredAtMs: baseMs + 30_000, startedAtMs: baseMs + 120_000 },
+  { traceId: hexId(), occurredAtMs: baseMs + 60_000, startedAtMs: baseMs + 60_000 },
+];
+
 function summaryRow({
   traceId,
   threadId,
   occurredAtMs,
+  startedAtMs = 0,
 }: {
   traceId: string;
   threadId: string;
   occurredAtMs: number;
+  startedAtMs?: number;
 }) {
   return {
     ProjectionId: `proj-${nanoid()}`,
@@ -65,6 +75,7 @@ function summaryRow({
     Version: "v1",
     Attributes: { "gen_ai.conversation.id": threadId },
     OccurredAt: new Date(occurredAtMs),
+    EarliestSpanStartMs: startedAtMs,
     CreatedAt: new Date(occurredAtMs),
     UpdatedAt: new Date(occurredAtMs),
     ComputedIOSchemaVersion: "v1",
@@ -164,6 +175,7 @@ describe.skipIf(!clickHouseConfigured)("TraceLegacyReadClickHouseRepository thre
       { threadId: LONG_THREAD, traces: longTraces },
       { threadId: HEAVY_THREAD, traces: heavyTraces },
       { threadId: BIG_LAST_THREAD, traces: bigLastTraces },
+      { threadId: LATE_THREAD, traces: lateTraces },
     ];
     await insert(
       "trace_summaries",
@@ -242,6 +254,18 @@ describe.skipIf(!clickHouseConfigured)("TraceLegacyReadClickHouseRepository thre
       });
 
       expect(idsOf(rows)).toEqual([heavyTraces.at(-2)!.traceId]);
+    });
+
+    it("leaves out a trace that started later though its first record came earlier", async () => {
+      const rows = await repository.findTracesWithSpansByThreadIds({
+        authorization,
+        projectId: tenantId,
+        threadIds: [LATE_THREAD],
+        startedBeforeMs: baseMs + 60_000,
+        retentionDays: undefined,
+      });
+
+      expect(idsOf(rows)).toEqual([lateTraces[0]!.traceId]);
     });
 
     it("reads the newest trace even when it alone weighs more than the budget", async () => {
