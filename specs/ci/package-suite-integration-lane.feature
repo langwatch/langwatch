@@ -389,8 +389,8 @@ Feature: A package's integration suite runs in CI when it declares one
 
     @unit
     Scenario: A module test that stops merges on a shared table fails the job
-      Given a module's integration test file that stops or starts merges
-      And that makes no database of its own and names none before the table
+      Given a module's integration test file, or a fixture beside it, that stops or starts merges
+      And that names no table, or makes no database of its own and names none before the table
       When the package suites job starts
       Then it fails, naming the file
 

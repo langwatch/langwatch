@@ -14,12 +14,20 @@ func TestSharedMergeStopsNamesAFileWithoutADatabaseOfItsOwn(t *testing.T) {
 		"modules/a/template.integration.test.ts":  "ch.exec({ query: `SYSTEM START TTL MERGES ${TABLE}` });",
 		"modules/a/own.integration.test.ts":       `await startOwnTables({}); "SYSTEM STOP MERGES runs"`,
 		"modules/a/qualified.integration.test.ts": "ch.exec({ query: `SYSTEM STOP MERGES ${database}.runs` });",
+		"modules/a/server.integration.test.ts":    `await startOwnTables({}); "SYSTEM STOP MERGES"`,
+		"modules/a/__tests__/runs.fixture.ts":     "ch.exec({ query: `SYSTEM STOP MERGES ${table}` });",
+		"modules/a/__tests__/sql.unit.test.ts":    `expect(sql).toBe("SYSTEM STOP MERGES runs");`,
 		"packages/b/harness.integration.test.ts":  `"SYSTEM STOP MERGES runs"`,
 	})
 	files, err := SharedMergeStops(root)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"modules/a/shared.integration.test.ts", "modules/a/template.integration.test.ts"}, files)
-	assert.Contains(t, mergeStopLines(files)[0], "::error file=modules/a/shared.integration.test.ts::this file stops merges")
+	assert.Equal(t, []string{
+		"modules/a/__tests__/runs.fixture.ts",
+		"modules/a/server.integration.test.ts",
+		"modules/a/shared.integration.test.ts",
+		"modules/a/template.integration.test.ts",
+	}, files)
+	assert.Contains(t, mergeStopLines(files)[2], "::error file=modules/a/shared.integration.test.ts::this file stops merges")
 }
 
 // @scenario "A module test that stops merges on a shared table fails the job"
