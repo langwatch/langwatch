@@ -122,6 +122,7 @@ function world({
       resolveOrganizationToken: () =>
         Promise.resolve({ ok: false, reason: "unusable_credential" } as const),
       markUsed: () => {},
+      recordLegacyKeyRefusal: () => Promise.resolve(),
     },
     featureFlags,
     cliProjects: { getCliAccessProject: refuseEverything },
@@ -170,6 +171,7 @@ function world({
         void lines.push({ level: "info", fields, message }),
       warn: (fields: Record<string, unknown>, message: string) =>
         void lines.push({ level: "warn", fields, message }),
+      error: () => {},
     } as never,
   };
 

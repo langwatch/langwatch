@@ -333,6 +333,7 @@ const makeService = (
         resolvePlanNextStep: vi.fn(),
         assertWithinUsageLimit: vi.fn(),
         getUsageMonthBreakdown: vi.fn(),
+        countBillableDays: vi.fn(),
         getUsageLimits: vi.fn(),
         assertScenarioRunAllowed: vi.fn(),
       },

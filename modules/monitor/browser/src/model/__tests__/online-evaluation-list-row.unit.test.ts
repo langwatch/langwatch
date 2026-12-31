@@ -43,6 +43,12 @@ describe("skipReasonWordsOf", () => {
     expect(reasonTextOf("Skipped.", coded)).toBe("The monthly maximum for PII checks is reached");
   });
 
+  /** @scenario A PII check skipped with no PII model says so */
+  it("says the PII model is not set up", () => {
+    const coded = { skipCode: "pii_model_not_configured" };
+    expect(reasonTextOf("Skipped.", coded)).toBe("The PII model is not set up on this server");
+  });
+
   /** @scenario A skip code we do not know reads as it was stored */
   it.each(["constructor", "__proto__", "not_a_known_code"])(
     "leaves the unknown code %s as it was stored",

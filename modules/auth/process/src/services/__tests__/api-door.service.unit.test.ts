@@ -78,6 +78,7 @@ const peers: ApiDoorPeers = {
         organizationTokens.get(token) ?? { ok: false, reason: "unusable_credential" },
       ),
     markUsed: () => {},
+    recordLegacyKeyRefusal: async () => {},
   },
   featureFlags: KEEPS_FULL_ACCESS,
   cliProjects: {

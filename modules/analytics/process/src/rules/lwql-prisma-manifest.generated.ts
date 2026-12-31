@@ -717,6 +717,8 @@ export interface LwqlPrismaRows {
     readonly slug: "String";
     readonly apiKey: "String";
     readonly legacyApiKeyLastUsedAt: "DateTime?";
+    readonly legacyApiKeyRefusedAt: "DateTime?";
+    readonly legacyApiKeyNoticeClosedAt: "DateTime?";
     readonly apiKeyHash: "String?";
     readonly lwqlKey: "String";
     readonly teamId: "String";

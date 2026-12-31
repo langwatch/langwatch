@@ -24,9 +24,11 @@ import {
   judgeFailOnCheckOf,
   keptJudgeExamplesOf,
   PII_DETECTION_EVALUATOR,
+  promptConditionCheckOf,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
   readEvaluatorEngine,
+  requiredPromptVariablesOf,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
@@ -519,7 +521,7 @@ export function isEditableQuestion(question: DecisionQuestion): question is Edit
 
 const CODE_ENTRY = "def __call__(";
 /** The entry as code: first on its line, so one named in a comment is not taken for it. */
-const CODE_ENTRY_START = /^[ \t]*(?:async[ \t]+)?def __call__\(/m;
+const CODE_ENTRY_START = /^[ \t\f]*(?:async[ \t]+)?def __call__\(/m;
 
 /** The code's entry line: where it is and the return type it names, with its arrow. */
 type CodeEntryLine = Readonly<{ start: number; end: number; returnType: string }>;
@@ -652,7 +654,14 @@ function promptIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeI
   if (text.trim().length === 0) {
     return [{ field: "prompt", message: "Write the prompt the judge reads." }];
   }
-  const unknown = promptVariablesOf(text).filter((name) => !variables.includes(name));
+  const texts = isMessagesJudge(judge) ? judge.messages.map(({ content }) => content) : [text];
+  for (const one of texts) {
+    const check = promptConditionCheckOf(one);
+    if (check.kind === "unclosed") return [{ field: "prompt", message: check.message }];
+  }
+  const isGiven = (name: string) => variables.includes(name);
+  const read = requiredPromptVariablesOf({ prompt: text, isGiven });
+  const unknown = read.filter((name) => !isGiven(name));
   if (unknown.length === 0) return [];
   const names = unknown.map((name) => `{{${name}}}`).join(", ");
   return [

@@ -210,6 +210,11 @@
       "cells": ["C2"],
       "note": "was identity-sso-domain-ownership-backfill"
     },
+    "monitor:move-dropped-evaluators": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "the saved evaluators of upgradelab evaluators reach the same rows through monitor:move-to-queries first; an organization that finished both earlier steps on an older release has no seed, modules/monitor monitor-retired-move.service.unit.test.ts runs that pass"
+    },
     "monitor:move-retired-evaluators": {
       "status": "pending",
       "seed": "unplanned",

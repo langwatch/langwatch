@@ -1,13 +1,6 @@
-// Package docsscan holds the rules for the docs site's structural integrity —
-// the ones the Mintlify CLI does not cover.
-//
-// `mint validate` checks that the build succeeds and `mint broken-links
-// --check-redirects` checks that a redirect destination resolves. Neither one
-// looks for a page that exists but no longer appears in the navigation, and
-// neither one notices that a redirect points at another redirect's source.
-// Mintlify serves an unreferenced page at its URL regardless of the navigation,
-// so an orphan is not a dead file: it is a live page nobody is maintaining.
-// That is how three internal engineering notes came to be published.
+// Package docsscan holds the rules for the docs site's structural integrity:
+// the ones the docs site build does not check. The build fails on a link that
+// reaches no page; a page left out of the navigation is still served at its URL.
 package docsscan
 
 import (
@@ -92,6 +85,13 @@ type Inputs struct {
 	DocumentedTools []Mention
 	// Surfaces is the CLI and the MCP server to hold them against.
 	Surfaces *Surfaces
+	// PageAnchors is each page's heading anchors, by slug.
+	PageAnchors map[string][]string
+	// SiteAssets is every other file the docs build publishes (images, logos,
+	// the OpenAPI documents), by its path under docs/.
+	SiteAssets []string
+	// AppLinks is every docs link written in product source.
+	AppLinks []AppLink
 }
 
 // selfIdentifyingVersionPatterns name a LangWatch release on their own, so they
@@ -253,6 +253,7 @@ func Check(in Inputs) []Finding {
 	findings = append(findings, checkVersions(in)...)
 	findings = append(findings, checkCommands(in)...)
 	findings = append(findings, checkTools(in)...)
+	findings = append(findings, checkAppLinks(in)...)
 
 	sort.SliceStable(findings, func(i, j int) bool {
 		if findings[i].Kind != findings[j].Kind {

@@ -128,7 +128,7 @@ async function endpoint({
       findClosedPersonalProjects: async () => new Set<string>(),
     }),
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
-    logger: { info: () => {}, warn: () => {} },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
   });
   const handler = McpEndpointService.create({
     sessionRecords,

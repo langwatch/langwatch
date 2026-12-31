@@ -212,6 +212,7 @@ async function mountAsLegacyProjectKey() {
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
       billing: createApiFixture({}),
+      retention: createApiFixture({}),
     },
     repositories: LiveGatewayRepositories.create({
       prisma,

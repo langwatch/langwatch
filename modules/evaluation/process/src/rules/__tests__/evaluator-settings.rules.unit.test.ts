@@ -6,6 +6,7 @@ import {
   callSettingsOver,
   parseDispatchSettings,
   pickGenerationParams,
+  withGivenModelOnly,
   withSavedPiiSwitchesRead,
 } from "../evaluator-settings.rules.ts";
 import { findMissingGuardrailVariables } from "../guardrail-call.rules.ts";
@@ -60,6 +61,25 @@ describe("parseDispatchSettings", () => {
         temperature: 0.2,
         top_p: 1,
       });
+    });
+  });
+
+  describe("when a judge's settings carry options no schema declares", () => {
+    /** @scenario A judge run through the API keeps its options */
+    it("puts every option back", () => {
+      const settings = {
+        model: "openai/gpt-5",
+        prompt: "judge it",
+        max_tokens: 2048,
+        over_max_tokens: "skip",
+        named_fields_only: true,
+        skip_when_missing: ["output"],
+        score_from_list: "share",
+        skip_dont_know: true,
+      };
+
+      const checkType = "langevals/llm_boolean";
+      expect(parseDispatchSettings({ checkType, schema: judgeSchema, settings })).toEqual(settings);
     });
   });
 
@@ -157,7 +177,7 @@ describe("callSettingsOver", () => {
   });
 
   describe("when a call sends messages and no prompt", () => {
-    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    /** @scenario "A judge's prompt is its messages joined, for a model that reads only the prompt" */
     it("makes its messages the prompt too, joined as the editor saves them", () => {
       const messages = [
         { role: "system", content: "Grade it." },
@@ -173,7 +193,7 @@ describe("callSettingsOver", () => {
   });
 
   describe("when a saved judge's prompt is not its messages joined", () => {
-    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    /** @scenario "A judge's prompt is its messages joined, for a model that reads only the prompt" */
     it("reads the saved messages joined as the prompt, as an online run reads them", () => {
       const turns = [
         { role: "system", content: "Grade it." },
@@ -255,5 +275,40 @@ describe("withSavedPiiSwitchesRead", () => {
         settings,
       );
     });
+  });
+});
+
+describe("withGivenModelOnly", () => {
+  const model = "anthropic/claude-sonnet-5-5";
+
+  /** @scenario "A check whose old settings held no model runs on the model it is given" */
+  it.each([
+    "langevals/sentiment",
+    "langevals/similarity",
+    "ragas/bleu_score",
+    "ragas/rouge_score",
+    "lingua/language_detection",
+  ])("puts back the model %s was given, which its old settings drop", (checkType) => {
+    expect(withGivenModelOnly({ checkType, given: { model }, settings: { value: "a" } })).toEqual({
+      value: "a",
+      model,
+    });
+  });
+
+  /** @scenario "A check whose old settings held no model runs on the model it is given" */
+  it("drops the default an old check was not given", () => {
+    const settings = { model: "openai/gpt-6-luna", max_tokens: 1 };
+
+    expect(withGivenModelOnly({ checkType: "langevals/off_topic", given: {}, settings })).toEqual({
+      max_tokens: 1,
+    });
+  });
+
+  it("leaves any other evaluator's settings as they are", () => {
+    const settings = { model: "openai/gpt-6-luna" };
+
+    expect(withGivenModelOnly({ checkType: "langevals/llm_boolean", given: {}, settings })).toBe(
+      settings,
+    );
   });
 });

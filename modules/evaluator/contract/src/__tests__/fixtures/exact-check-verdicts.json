@@ -1132,6 +1132,231 @@
     }
   },
   {
+    "name": "contains and patterns: contains, its own text empty",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "refund"
+        }
+      ]
+    },
+    "data": {
+      "input": "hello",
+      "output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule contains \"refund\" failed for output \"\""
+    }
+  },
+  {
+    "name": "contains and patterns: contains, the other text empty",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "refund"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "a refund"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: not_contains, its own text empty",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_contains",
+          "value": "refund"
+        }
+      ]
+    },
+    "data": {
+      "input": "hello",
+      "output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: not_contains, the other text empty",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_contains",
+          "value": "refund"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "a refund"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule not_contains \"refund\" failed for output \"a refund\""
+    }
+  },
+  {
+    "name": "contains and patterns: matches_regex, its own text empty",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "refund"
+        }
+      ]
+    },
+    "data": {
+      "input": "hello",
+      "output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule matches_regex \"refund\" failed for output \"\""
+    }
+  },
+  {
+    "name": "contains and patterns: matches_regex, the other text empty",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "refund"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "a refund"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: matches_regex, a pattern that matches an empty text",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "^$"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: not_matches_regex, its own text empty",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_matches_regex",
+          "value": "refund"
+        }
+      ]
+    },
+    "data": {
+      "input": "hello",
+      "output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: not_matches_regex, the other text empty",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_matches_regex",
+          "value": "refund"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "a refund"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule not_matches_regex \"refund\" failed for output \"a refund\""
+    }
+  },
+  {
+    "name": "contains and patterns: not_matches_regex, a pattern that matches an empty text",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_matches_regex",
+          "value": "^$"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule not_matches_regex \"^$\" failed for output \"\""
+    }
+  },
+  {
     "name": "competitor names: in both texts",
     "evaluatorType": "langevals/competitor_blocklist",
     "settings": {

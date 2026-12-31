@@ -440,20 +440,21 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `instant_eval_processing` (aggregate `instant_eval_run`)
 
-Declared at `src/eventing/instant-eval-processing.pipeline.ts:63`. Events: `instantEvalRequestedEventSchema`, `instantEvalPlannedEventSchema`, `instantEvalPageJudgedEventSchema`, `instantEvalCancelRequestedEventSchema`, `instantEvalFinishedEventSchema`, `instantEvalLatePageBilledEventSchema`, `instantEvalSpendBesideBilledEventSchema`, `instantEvalPageFailedEventSchema`.
+Declared at `src/eventing/instant-eval-processing.pipeline.ts:66`. Events: `instantEvalRequestedEventSchema`, `instantEvalPlannedEventSchema`, `instantEvalPageJudgedEventSchema`, `instantEvalCancelRequestedEventSchema`, `instantEvalFinishedEventSchema`, `instantEvalLatePageBilledEventSchema`, `instantEvalSpendBesideBilledEventSchema`, `instantEvalPageFailedEventSchema`.
 
 | Kind                | Name                                                                    | Handles                                                        | Declared at                                           |
 | ------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
-| command             | `requestRun`                                                            | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:80` |
-| command             | `recordPlanned`                                                         | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:81` |
-| command             | `recordPageJudged`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:82` |
-| command             | `requestCancel`                                                         | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:88` |
-| command             | `recordFinished`                                                        | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:89` |
-| command             | `recordLatePageBilled`                                                  | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:90` |
-| command             | `recordSpendBesideBilled`                                               | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:91` |
-| command             | `recordPageFailed`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:92` |
-| process manager     | `instantEval`                                                           | intents `billLatePage`, `finish`, `judgePage`, `plan` (outbox) | `src/eventing/instant-eval-processing.pipeline.ts:93` |
-| Postgres projection | `≈ createInstantEvalRunProjection({ store: deps.instantEvalRunStore })` | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:79` |
+| command             | `requestRun`                                                            | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:84` |
+| command             | `recordPlanned`                                                         | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:85` |
+| command             | `recordPageJudged`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:86` |
+| command             | `requestCancel`                                                         | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:92` |
+| command             | `recordFinished`                                                        | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:93` |
+| command             | `recordLatePageBilled`                                                  | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:94` |
+| command             | `recordSpendBesideBilled`                                               | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:95` |
+| command             | `recordPageFailed`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:96` |
+| process manager     | `instantEval`                                                           | intents `billLatePage`, `finish`, `judgePage`, `plan` (outbox) | `src/eventing/instant-eval-processing.pipeline.ts:97` |
+| retention           | `≈ deps.retention`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:82` |
+| Postgres projection | `≈ createInstantEvalRunProjection({ store: deps.instantEvalRunStore })` | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:83` |
 
 ### Pipeline `instant_eval_trace_erasure` (aggregate `instant_eval_trace_erasure`)
 

@@ -35,6 +35,7 @@ import {
   unmatchedFate,
 } from "../../../rules/evaluation-microbatch.rules.ts";
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
+import { EvaluationRunCallerService } from "../../../services/evaluation-run-caller.service.ts";
 import {
   EvaluationMicrobatchConversationRunService,
   MicrobatchRunHaltedError,
@@ -59,6 +60,7 @@ type EvaluationMicrobatchRunDeps = Readonly<{
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
     | "resolveSavedBackgroundQueryProtections"
+    | "resolveSystemStatementProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "hydrateLangWatchQLTextPage"
@@ -94,6 +96,7 @@ export class EvaluationMicrobatchRunService {
   private readonly conversations: EvaluationMicrobatchConversationRunService;
   private readonly upstream: EvaluationMicrobatchUpstreamService;
   private readonly refusals: EvaluationMicrobatchRefusalService;
+  private readonly callers: EvaluationRunCallerService;
 
   private constructor(private readonly deps: EvaluationMicrobatchRunDeps) {
     this.refusals = EvaluationMicrobatchRefusalService.create({
@@ -108,6 +111,7 @@ export class EvaluationMicrobatchRunService {
       refusals: this.refusals,
       send: (input) => this.send(input),
     });
+    this.callers = EvaluationRunCallerService.create({ analytics: deps.analytics });
     this.upstream = EvaluationMicrobatchUpstreamService.create({ analytics: deps.analytics });
   }
 
@@ -128,7 +132,7 @@ export class EvaluationMicrobatchRunService {
       return;
     }
     let caller: Promise<LangWatchQLRunCaller> | undefined;
-    const callerOf = () => (caller ??= this.callerOf(projectId));
+    const callerOf = () => (caller ??= this.callers.asProject({ projectId }));
     for (const monitorId of monitorIds) {
       const key = { projectId, monitorId };
       try {
@@ -206,14 +210,6 @@ export class EvaluationMicrobatchRunService {
           }
         : {}),
     };
-  }
-
-  private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
-    const [project, protections] = await Promise.all([
-      this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
-    ]);
-    return { project, protections };
   }
 
   /** Up to a few passes of the oldest due traces; a pass short of the size ends the run. */
@@ -370,7 +366,10 @@ export class EvaluationMicrobatchRunService {
     return { sent: sent.length, unsent: unsent.length };
   }
 
-  /** The page pass of a statement over the traces as the project, hydrated with its calls. */
+  /**
+   * The page pass of a statement over the traces as the project, hydrated with its calls. The one
+   * the move wrote names only ids, so it is read as the system and no privacy rule stops it.
+   */
   private async readPage({
     sql,
     traces,
@@ -386,7 +385,7 @@ export class EvaluationMicrobatchRunService {
   }): Promise<LangWatchQLTextPage> {
     let caller: LangWatchQLRunCaller;
     try {
-      caller = await callerOf();
+      caller = await this.callers.forStatement({ sql, caller: await callerOf() });
       await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: caller.project.id });
     } catch (error) {
       throw new MicrobatchRunHaltedError(error);

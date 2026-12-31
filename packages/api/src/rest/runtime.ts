@@ -90,6 +90,7 @@ import { doorCredentialOf } from "./credential-census.ts";
 import {
   admittedOwnerlessProjectKeyFor,
   admittedOwnerlessStaffKeyFor,
+  auditedPersonOf,
   carryRequestRecords,
   OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH,
   recordRouteTemplate,
@@ -2012,23 +2013,24 @@ async function auditing<TResult>({
     ...auditCaller({ actor, credential, request: context.req.raw }),
     ...(internal ? { internal } : {}),
   };
+  // Read after the handler ran: only then is an ownerless key's person known.
+  const row = () => ({
+    ...caller,
+    actorId: caller.actorId ?? auditedPersonOf(context.req.raw),
+    action,
+    scope,
+    params,
+  });
 
   try {
     const result = await run();
 
-    await sink.record({ ...caller, action, scope, params, resultId: resultIdOf(result) });
+    await sink.record({ ...row(), resultId: resultIdOf(result) });
 
     return result;
   } catch (error) {
     if (error instanceof HandledError) {
-      await sink.record({
-        ...caller,
-        action,
-        scope,
-        params,
-        resultId: null,
-        errorCode: error.code,
-      });
+      await sink.record({ ...row(), resultId: null, errorCode: error.code });
     }
 
     throw error;

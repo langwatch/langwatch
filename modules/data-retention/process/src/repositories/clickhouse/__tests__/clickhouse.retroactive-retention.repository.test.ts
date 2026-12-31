@@ -101,6 +101,13 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       "eval_results_by_question",
       "langy_analytics_events",
       "dspy_steps",
+      "coding_agent_sessions",
+      "coding_agent_trace_sessions",
+      "coding_agent_session_events",
+      "coding_agent_session_declarations",
+      "session_metric_series",
+      "automation_audit",
+      "stored_metric_records",
     ];
 
     expect(result.tables).toEqual(expectedTables);

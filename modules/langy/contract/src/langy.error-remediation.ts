@@ -110,6 +110,9 @@ const tips: Record<string, readonly string[]> = {
   langy_ui_run_conversation: [
     "This conversation is a run's and only reads; answer in text, and do not call `langwatch ui`",
   ],
+  langy_ui_member_denied: [
+    "The member who sent this message may not do this in the project; tell them which permission is missing, and do not try another way",
+  ],
   langy_ui_action_unknown: [
     "Run `langwatch ui actions` to list the actions the current page accepts",
   ],

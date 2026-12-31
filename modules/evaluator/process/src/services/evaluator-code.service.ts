@@ -3,6 +3,7 @@ import {
   CODE_EVALUATOR_CHECK_PREFIX,
   CODE_EVALUATOR_ERROR_TYPE,
   codeEvaluatorConfigSchema,
+  codeUnavailabilityOf,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
   evaluatorFailureLogFieldsOf,
@@ -14,6 +15,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { wholeTimerMs } from "@langwatch/time";
 import {
+  isWorkflowEngineMissing,
   type WorkflowApi,
   type StudioClientEvent,
   type WorkflowRunAnswer,
@@ -31,6 +33,7 @@ import {
   thrownRunDetailsOf,
 } from "../rules/evaluator-code-engine.rules.ts";
 import { directAnswerOf } from "../rules/evaluator-direct-check.rules.ts";
+import { exactCheckUnavailableResultOf } from "../rules/evaluator-exact-check.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 
 const defaultLogger = createLogger("langwatch:evaluators:code");
@@ -47,6 +50,25 @@ function formatInputValue(value: unknown): string {
   if (typeof value === "string") return value;
 
   return JSON.stringify(value);
+}
+
+/** What this process judges a program on: the sandbox's texts, with each list still a list. */
+function directDataOf({
+  config,
+  data,
+  inputs,
+}: {
+  config: CodeEvaluatorConfig;
+  data: Record<string, unknown>;
+  inputs: Record<string, string>;
+}): Record<string, unknown> {
+  const lists = config.inputs.filter(
+    ({ identifier, type }) => type === "list[str]" && Array.isArray(data[identifier]),
+  );
+  return {
+    ...inputs,
+    ...Object.fromEntries(lists.map(({ identifier }) => [identifier, data[identifier]])),
+  };
 }
 
 /** A pending run key is a wait, not a verdict, where the caller retries it itself. */
@@ -135,20 +157,22 @@ export class EvaluatorCodeService {
         ]),
       );
       // A fixed program nobody changed needs no sandbox (ADR-287).
-      const direct = directAnswerOf({ config, data: inputs });
+      const direct = directAnswerOf({
+        config,
+        data: directDataOf({ config, data: input.data, inputs }),
+      });
       const answer: WorkflowRunAnswer =
         direct.kind === "answered"
           ? { status: "success", result: direct.answer }
           : await this.run({ input, inputs, name, config });
-      if (engineRun) {
-        if (answer.status !== "success") {
-          return codeEngineFailureOf({ error: answer.error, timeoutMs: engineRun.timeoutMs });
-        }
-        return codeEngineResultOf(answer.result ?? {});
-      }
       if (answer.status !== "success") {
-        return codeRunFailureOf(answer.error);
+        const unavailability = codeUnavailabilityOf(answer.error);
+        if (unavailability !== "started") return exactCheckUnavailableResultOf(unavailability);
+        return engineRun
+          ? codeEngineFailureOf({ error: answer.error, timeoutMs: engineRun.timeoutMs })
+          : codeRunFailureOf(answer.error);
       }
+      if (engineRun) return codeEngineResultOf(answer.result ?? {});
 
       return {
         ...this.coerceResult(answer.result ?? {}),
@@ -157,6 +181,9 @@ export class EvaluatorCodeService {
     } catch (error) {
       if (isRetriedByCaller({ input, error })) throw error;
       this.logFailure({ input, error });
+      if (isWorkflowEngineMissing(error)) {
+        return exactCheckUnavailableResultOf("engine_not_configured");
+      }
       return thrownRunResultOf({ input, error });
     }
   }

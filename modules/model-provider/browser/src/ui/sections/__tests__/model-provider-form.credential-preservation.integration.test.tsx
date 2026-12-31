@@ -225,6 +225,123 @@ describe("Feature: edits beside a saved credential leave that credential intact"
       });
     },
   );
+
+  describe("given a saved Vertex AI provider", () => {
+    const apiKey = "GOOGLE_APPLICATION_CREDENTIALS";
+    const place = { VERTEXAI_PROJECT: "acme-ai", VERTEXAI_LOCATION: "europe-west4" };
+
+    beforeEach(async () => {
+      const row = keyedRow({ providerKey: "vertex_ai", apiKey, baseUrl: "VERTEXAI_LOCATION" });
+      primeQueries([
+        {
+          ...row,
+          customKeys: { [apiKey]: MASKED_KEY_PLACEHOLDER, ...place },
+          customModels: [{ modelId: "gemini-acme", displayName: "gemini-acme", mode: "chat" }],
+        },
+      ]);
+      renderDrawer({ modelProviderId: row.id, providerKey: "vertex_ai" });
+      await screen.findByText(apiKey);
+    });
+
+    const clickSave = () =>
+      userEvent.setup().click(screen.getByRole("button", { name: /^save$/i }));
+    const enter = async (field: HTMLInputElement, value: string) => {
+      const user = userEvent.setup();
+      await user.clear(field);
+      await user.click(field);
+      await user.paste(value);
+    };
+    const savedInput = async () => {
+      await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+      return mockMutateAsync.mock.calls[0]?.[0];
+    };
+
+    /** @scenario A save that leaves the credential fields as they were keeps the key */
+    it("saves a new name without asking for the key", async () => {
+      await enter(screen.getByDisplayValue("vertex_ai"), "Vertex EU");
+      await clickSave();
+
+      const saved = await savedInput();
+      expect(saved).toMatchObject({ name: "Vertex EU" });
+      expect(saved.customKeys).toBeUndefined();
+    });
+
+    /** @scenario A save that leaves the credential fields as they were keeps the key */
+    it("saves a changed model list without asking for the key", async () => {
+      await userEvent.setup().click(screen.getByRole("button", { name: "Delete gemini-acme" }));
+      await clickSave();
+
+      const saved = await savedInput();
+      expect(saved.customModels).toEqual([]);
+      expect(saved.customKeys).toBeUndefined();
+    });
+
+    /** @scenario A save that leaves the credential fields as they were keeps the key */
+    it("saves with nothing changed without asking for the key", async () => {
+      await clickSave();
+
+      expect((await savedInput()).customKeys).toBeUndefined();
+    });
+
+    /** @scenario Changing a Vertex AI location or project asks for the key again */
+    it("sends a new location together with the key typed again", async () => {
+      const typed = JSON.stringify({ type: "service_account", project_id: "acme-ai" });
+
+      await enter(inputFor("VERTEXAI_LOCATION"), "us-central1");
+      await enter(inputFor(apiKey), typed);
+      await clickSave();
+
+      expect((await savedInput()).customKeys).toEqual({
+        [apiKey]: typed,
+        VERTEXAI_PROJECT: "acme-ai",
+        VERTEXAI_LOCATION: "us-central1",
+      });
+    });
+
+    /** @scenario A typed Vertex AI key has to be a service account key */
+    it("refuses a typed key that is not a service account key", async () => {
+      await enter(inputFor(apiKey), JSON.stringify({ installed: { client_id: "x" } }));
+      await clickSave();
+
+      expect(await screen.findByText(/Paste the service account key/)).toBeInTheDocument();
+      expect(mockMutateAsync).not.toHaveBeenCalled();
+    });
+
+    /** @scenario Changing a Vertex AI location or project asks for the key again */
+    it.each([
+      ["VERTEXAI_LOCATION", "us-central1"],
+      ["VERTEXAI_PROJECT", "acme-research"],
+    ])("shows that the key is needed again for a new %s", async (field, value) => {
+      mockMutateAsync.mockRejectedValueOnce({
+        data: {
+          error: {
+            code: "model_provider_key_required_for_new_endpoint",
+            httpStatus: 400,
+            meta: { provider: "vertex_ai" },
+          },
+        },
+      });
+
+      await enter(inputFor(field), value);
+      await clickSave();
+
+      expect(await screen.findByText(/Type them again/)).toBeInTheDocument();
+      expect(mockMutateAsync.mock.calls[0]?.[0].customKeys).toEqual({
+        ...place,
+        [field]: value,
+      });
+    });
+
+    /** @scenario A Vertex AI location or project has Google Cloud's format */
+    it("shows a wrong location beside its field and sends nothing", async () => {
+      await enter(inputFor("VERTEXAI_LOCATION"), "us central1");
+      await clickSave();
+
+      expect(await screen.findByText(/Enter a Google Cloud location/)).toBeInTheDocument();
+      expect(screen.queryByText(/Paste the service account key/)).not.toBeInTheDocument();
+      expect(mockMutateAsync).not.toHaveBeenCalled();
+    });
+  });
 });
 
 /**

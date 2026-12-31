@@ -25,7 +25,9 @@ An online evaluation has a query that chooses what to judge, a level that says w
 
 <Steps>
 <Step title="Create the evaluator">
-The judge's prompt reads the names your query selects as `{{name}}`.
+The judge's prompt reads the names your query selects as `{{name}}`. To send a section only when a
+name has a value, wrap it in `{% if name %}...{% endif %}`, with `{% else %}` for when it has none.
+Other tags, such as loops and comparisons, are sent as plain text.
 
 ```bash
 langwatch evaluator create "Request solved" \

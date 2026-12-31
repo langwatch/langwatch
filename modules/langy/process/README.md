@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable, callable Langy capability shared by process transports.
 
-Peers call these through the token, declared at `../contract/src/langy.api.ts:359`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/langy.api.ts:380`; nothing else in this package is public.
 
 #### `ingestInternalTurnResult`
 
@@ -261,7 +261,7 @@ getRestCaller(input: LangyRestCallerInput): Promise<LangyRestCaller>;
 Every UI action kind this process serves, behind the UI-action rollout.
 
 ```typescript
-listUiActions(input: LangyKeyCaller): Promise<LangyUiActionsListed>;
+listUiActions(input: LangyUiActionsListInput): Promise<LangyUiActionsListed>;
 ```
 
 #### `dispatchUiAction`
@@ -979,7 +979,7 @@ type Response = unknown;
 
 |             |                                             |
 | ----------- | ------------------------------------------- |
-| Declared at | `src/transport/langy-ui-actions.rest.ts:78` |
+| Declared at | `src/transport/langy-ui-actions.rest.ts:82` |
 | Base URL    | none: each route's path is its address      |
 | Addressing  | literal                                     |
 | Credential  | project                                     |
@@ -988,13 +988,13 @@ type Response = unknown;
 
 The dispatch answers the action service's own outcome, and a plain 404 when the rollout is dark for the project.
 
-Deferred scope: the dispatched action's own kind names the permission it requires, so the ceiling is the key's ceiling on THAT permission - only the handler, having read the body, knows which one. Declared at `src/transport/langy-ui-actions.rest.ts:84`.
+Deferred scope: the dispatched action's own kind names the permission it requires, so the ceiling is the key's ceiling on THAT permission - only the handler, having read the body, knows which one. Declared at `src/transport/langy-ui-actions.rest.ts:88`.
 
 Answers at `/api/langy/ui/actions`, `/api/v1/langy/ui/actions`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/langy-ui-actions.rest.ts:88)
-// Response: inline, src/transport/langy-ui-actions.rest.ts:90
+// Rawbody: "text" (inline, src/transport/langy-ui-actions.rest.ts:92)
+// Response: inline, src/transport/langy-ui-actions.rest.ts:94
 type Response = unknown;
 ```
 
@@ -1002,12 +1002,12 @@ type Response = unknown;
 
 The catalogue publishes each action's own draft-07 payload schema, which the CLI reads as it stands.
 
-Deferred scope: the dispatched action's own kind names the permission it requires, so the ceiling is the key's ceiling on THAT permission - only the handler, having read the body, knows which one. Declared at `src/transport/langy-ui-actions.rest.ts:100`.
+Deferred scope: the dispatched action's own kind names the permission it requires, so the ceiling is the key's ceiling on THAT permission - only the handler, having read the body, knows which one. Declared at `src/transport/langy-ui-actions.rest.ts:104`.
 
 Answers at `/api/langy/ui/actions`, `/api/v1/langy/ui/actions`.
 
 ```typescript
-// Response: inline, src/transport/langy-ui-actions.rest.ts:102
+// Response: inline, src/transport/langy-ui-actions.rest.ts:106
 type Response = unknown;
 ```
 
@@ -1192,11 +1192,12 @@ interface Output {
 }
 
 // langy.claimUiAction
-// Input: langyClaimUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:169
+// Input: langyClaimUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:171
 interface Input {
   projectId: string;
   conversationId: string;
   actionId: string;
+  attemptId?: string;
 }
 // Output: langyUiActionClaimedSchema, ../contract/src/langy.dtos.ts:266
 interface Output {
@@ -1204,7 +1205,7 @@ interface Output {
 }
 
 // langy.completeUiAction
-// Input: langyCompleteUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:183
+// Input: langyCompleteUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:185
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1219,20 +1220,20 @@ interface Output {
 }
 
 // langy.answerLocalPermission
-// Input: langyAnswerLocalPermissionInputSchema, ../contract/src/langy-trpc.schemas.ts:195
+// Input: langyAnswerLocalPermissionInputSchema, ../contract/src/langy-trpc.schemas.ts:197
 interface Input {
   projectId: string;
   conversationId: string;
   waitId: string;
   decision: "allow_once" | "allow_pattern" | "deny";
 }
-// Output: langyLocalAnsweredSchema, ../contract/src/langy-trpc.schemas.ts:293
+// Output: langyLocalAnsweredSchema, ../contract/src/langy-trpc.schemas.ts:295
 interface Output {
   answered: true;
 }
 
 // langy.answerQuestion
-// Input: langyAnswerQuestionInputSchema, ../contract/src/langy-trpc.schemas.ts:216
+// Input: langyAnswerQuestionInputSchema, ../contract/src/langy-trpc.schemas.ts:218
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1243,29 +1244,29 @@ interface Input {
     other?: string;
   }[];
 }
-type Output = z.infer<typeof langyLocalAnsweredSchema>; // ../contract/src/langy-trpc.schemas.ts:293
+type Output = z.infer<typeof langyLocalAnsweredSchema>; // ../contract/src/langy-trpc.schemas.ts:295
 
 // langy.setLocalPolicy
-// Input: langySetLocalPolicyInputSchema, ../contract/src/langy-trpc.schemas.ts:227
+// Input: langySetLocalPolicyInputSchema, ../contract/src/langy-trpc.schemas.ts:229
 interface Input {
   projectId: string;
   conversationId: string;
   skipPermissions: boolean;
 }
-// Output: langyLocalPolicySchema, ../contract/src/langy-trpc.schemas.ts:296
+// Output: langyLocalPolicySchema, ../contract/src/langy-trpc.schemas.ts:298
 interface Output {
   skipPermissions: boolean;
 }
 
 // langy.disconnectLocalWorkspace
 type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
-// Output: langyLocalDisconnectedSchema, ../contract/src/langy-trpc.schemas.ts:302
+// Output: langyLocalDisconnectedSchema, ../contract/src/langy-trpc.schemas.ts:304
 interface Output {
   disconnected: boolean;
 }
 
 // langy.setCodeAccessPreference
-// Input: langySetCodeAccessPreferenceInputSchema, ../contract/src/langy-trpc.schemas.ts:237
+// Input: langySetCodeAccessPreferenceInputSchema, ../contract/src/langy-trpc.schemas.ts:239
 interface Input {
   projectId: string;
   preference: "github" | null;
@@ -1308,19 +1309,19 @@ interface Output {
 }
 
 // langy.renewLocalControlRequest
-// Input: langyRenewControlRequestInputSchema, ../contract/src/langy-trpc.schemas.ts:313
+// Input: langyRenewControlRequestInputSchema, ../contract/src/langy-trpc.schemas.ts:315
 interface Input {
   projectId: string;
   conversationId: string;
   replacing?: string;
 }
-// Output: langyControlRequestRenewedSchema, ../contract/src/langy-trpc.schemas.ts:320
+// Output: langyControlRequestRenewedSchema, ../contract/src/langy-trpc.schemas.ts:322
 interface Output {
   expiresAt: string | null;
 }
 
 // langy.warmWorker
-// Input: langyWarmWorkerInputSchema, ../contract/src/langy-trpc.schemas.ts:248
+// Input: langyWarmWorkerInputSchema, ../contract/src/langy-trpc.schemas.ts:250
 interface Input {
   projectId: string;
   conversationId?: string;
@@ -1354,7 +1355,7 @@ interface Output {
 }
 
 // langy.recordFeedback
-// Input: langyRecordFeedbackInputSchema, ../contract/src/langy-trpc.schemas.ts:265
+// Input: langyRecordFeedbackInputSchema, ../contract/src/langy-trpc.schemas.ts:267
 interface Input {
   projectId: string;
   conversationId?: string;
@@ -1367,7 +1368,7 @@ interface Input {
 }
 
 // langy.feedbackPromptShown
-// Input: langyFeedbackPromptShownInputSchema, ../contract/src/langy-trpc.schemas.ts:275
+// Input: langyFeedbackPromptShownInputSchema, ../contract/src/langy-trpc.schemas.ts:277
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1382,7 +1383,7 @@ interface Output {
 }
 
 // langy.onTurnStream
-// Input: langyTurnStreamInputSchema, ../contract/src/langy-trpc.schemas.ts:286
+// Input: langyTurnStreamInputSchema, ../contract/src/langy-trpc.schemas.ts:288
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1476,7 +1477,7 @@ Declared at `src/eventing/langy-maintenance.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable        | Declared at                          |
 | ------ | -------------------- | --------------------------- | ------------------------------------ |
-| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:317`           |
+| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:318`           |
 | config | `agentUrl`           | `LANGY_AGENT_URL`           | `../contract/src/langy.config.ts:18` |
 | config | `workerCallbackUrl`  | `LANGY_WORKER_CALLBACK_URL` | `../contract/src/langy.config.ts:19` |
 | config | `workerGatewayUrl`   | `LANGY_WORKER_GATEWAY_URL`  | `../contract/src/langy.config.ts:20` |

@@ -107,6 +107,7 @@ function buildService({
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
@@ -1132,6 +1133,49 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
       const shown = evaluatorResultErrorTextOf({ details: error });
       expect(shown).toContain("contact LangWatch");
       expect(shown).not.toContain("Model Providers");
+    });
+  });
+
+  describe("given a judge whose prompt holds a condition", () => {
+    /** @scenario "Content that only the side left out names is not sent" */
+    it("does not send content only the side left out names", async () => {
+      const prompt = "{% if reference %}Grade {{output}}{% else %}Grade {{input}}{% endif %}";
+      const { service, calls } = buildService();
+      const judged = (data: Record<string, unknown>) =>
+        service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          data: { type: "default", data: { input: "QUESTION", output: "SECRET", ...data } },
+          settings: { ...BOOLEAN_SETTINGS, prompt },
+        });
+
+      await judged({});
+      await judged({ reference: "yes" });
+
+      expect(calls[0]?.text).toContain("QUESTION");
+      expect(calls[0]?.text).not.toContain("SECRET");
+      expect(calls[1]?.text).toContain("SECRET");
+    });
+
+    /** @scenario "A decision model is asked the settled question" */
+    it("asks the side the run takes, without a tag", async () => {
+      const prompt = "Is it {% if tone %}{{tone}}{% else %}polite{% endif %}?";
+      const { service, calls } = buildService();
+      const judged = (data: Record<string, unknown>) =>
+        service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          data: { type: "default", data: { output: "hi", ...data } },
+          settings: { ...BOOLEAN_SETTINGS, prompt },
+        });
+
+      await judged({});
+      await judged({ tone: "cheerful" });
+
+      expect(calls.map(({ questions }) => questions[0]?.instructions)).toEqual([
+        "Is it polite?",
+        "Is it the tone below?",
+      ]);
     });
   });
 

@@ -98,6 +98,14 @@ func TestCredentialProblem_NamesWhatTheSlotIsMissing(t *testing.T) {
 			want: domain.ConfigProblemEndpointMissing,
 		},
 		{
+			name: "an azure provider with an endpoint and no key",
+			cred: domain.Credential{
+				ID: "c", ProviderID: domain.ProviderAzure,
+				Extra: map[string]string{"endpoint": "https://gateway.acme.test/openai/deployments/judge"},
+			},
+			want: domain.ConfigProblemAPIKeyMissing,
+		},
+		{
 			name: "a custom provider with no base URL",
 			cred: domain.Credential{ID: "c", ProviderID: domain.ProviderCustom, APIKey: "k"},
 			want: domain.ConfigProblemEndpointMissing,

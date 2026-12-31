@@ -56,6 +56,7 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
       projects: createApiFixture<ProjectApi>({}),
       flags: createApiFixture<FeatureFlagApi>({}),
       isSaas: false,
+      isOpenAiKeySet: false,
     });
     await prisma.organization.create({
       data: { id: organizationId, name: namespace, slug: namespace },

@@ -139,6 +139,23 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
     });
   });
 
+  describe("given a caller that already read the providers", () => {
+    it("checks the model against those and reads none", async () => {
+      const checked = ModelProviderEvaluatorModelEnvService.create({
+        modelProviders: createApiFixture<ModelProviderApi>({}),
+        environment: {},
+      });
+      const providers = { openai: provider({}), azure: provider({ enabled: false }) };
+      const check = (model: string) =>
+        checked.assertEnabled({ projectId: "project-1", model, providers });
+
+      await expect(check("openai/gpt-5-mini")).resolves.toBeUndefined();
+      await expect(check("azure/gpt-5-mini")).rejects.toMatchObject({
+        code: "evaluator_config_error",
+      });
+    });
+  });
+
   describe("given the serving-row lookup fails", () => {
     it("refuses with the config error, not the lookup failure", async () => {
       await expect(

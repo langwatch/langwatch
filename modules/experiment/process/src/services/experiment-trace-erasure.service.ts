@@ -1,4 +1,9 @@
-import type { EventingCommands, OwnAggregatesRebuild, OwnEventStore } from "@langwatch/eventing";
+import type {
+  EventingCommands,
+  OwnAggregatesRebuild,
+  OwnEventStore,
+  RetentionPolicyResolver,
+} from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   isErasureRetried,
@@ -51,23 +56,37 @@ export class ExperimentTraceErasureService {
   #runEvents: OwnEventStore | undefined;
   #erasureEvents: OwnEventStore | undefined;
 
-  private constructor(
-    private readonly rows: RunItemRows,
-    private readonly feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">,
-  ) {
+  private readonly rows: RunItemRows;
+  private readonly feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">;
+
+  private constructor({
+    rows,
+    feedback,
+    retention,
+  }: {
+    rows: RunItemRows;
+    feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">;
+    retention: RetentionPolicyResolver;
+  }) {
+    this.rows = rows;
+    this.feedback = feedback;
     this.pipeline = buildExperimentTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
+      retention,
     });
   }
 
   static create({
     rows,
     feedback,
+    retention,
   }: {
     rows: RunItemRows;
     feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">;
+    /** Each project's retention, stamped on this erasure's own event rows. */
+    retention: RetentionPolicyResolver;
   }): ExperimentTraceErasureService {
-    return new ExperimentTraceErasureService(rows, feedback);
+    return new ExperimentTraceErasureService({ rows, feedback, retention });
   }
 
   /** The run pipeline's own event store, handed over when experiment_run_processing installs. */

@@ -7413,6 +7413,24 @@
           "documentation": "When the legacy apiKey last authenticated a request, written at most once a\nminute per project and process. Spec: modules/api-key/specs/request-credential-type.feature"
         },
         {
+          "name": "legacyApiKeyRefusedAt",
+          "columnName": "legacyApiKeyRefusedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When this personal project's own legacy apiKey was first refused, written once; its owner is\ntold until they close the notice or revoke the key. Spec:\nmodules/project/specs/legacy-key-refusal-notice.feature"
+        },
+        {
+          "name": "legacyApiKeyNoticeClosedAt",
+          "columnName": "legacyApiKeyNoticeClosedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When the owner closed that notice; it never shows again."
+        },
+        {
           "name": "apiKeyHash",
           "columnName": "apiKeyHash",
           "type": "String",

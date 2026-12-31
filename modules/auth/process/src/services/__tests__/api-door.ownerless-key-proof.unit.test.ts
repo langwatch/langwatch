@@ -93,6 +93,7 @@ function world({ authorize = refuseEverything }: Partial<Pick<AuthzApi, "authori
       resolveOrganizationToken: () =>
         Promise.resolve({ ok: false, reason: "unusable_credential" } as const),
       markUsed: () => {},
+      recordLegacyKeyRefusal: async () => {},
     },
     featureFlags: KEEPS_FULL_ACCESS,
     cliProjects: { getCliAccessProject: refuseEverything },

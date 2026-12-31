@@ -19,6 +19,7 @@ import {
 } from "@langwatch/project-contract";
 
 import { LangyKeyIdentityService } from "../features/session-key/services/langy-key-identity.service.ts";
+import type { LangyTeamTurnMemberService } from "../features/ui-action/services/langy-team-turn-member.service.ts";
 import { LANGY_UI_ACTIONS_FLAG } from "../features/ui-action/services/langy-ui-action-surface.service.ts";
 import { LANGY_API_KEY_TURNS_FLAG } from "../rules/langy-rest-flags.rules.ts";
 import {
@@ -34,6 +35,8 @@ type LangyRestCallerMembers = Readonly<{
   actors: LangyActorUserReader;
   /** The project's name, slug and organization, read once per call. */
   projects: Pick<ProjectApi, "findIdentity">;
+  /** Whom a team conversation's key acts for on a page. */
+  teamTurns: Pick<LangyTeamTurnMemberService, "getMember">;
 }>;
 
 const SURFACE_FLAGS = {
@@ -49,9 +52,9 @@ export class LangyRestCallerService {
   private constructor(private readonly members: LangyRestCallerMembers) {}
 
   /**
-   * Opens the surface's rollout flag, then bridges the key to its owner. A project the
-   * rollout has not reached answers `dark`, exactly as an unmounted path does; every other
-   * refusal throws.
+   * Opens the rollout flag, then bridges the key to its owner. A project the rollout has not
+   * reached answers `dark`, as an unmounted path does. A team conversation's key has no owner: it
+   * starts no turn, and its UI actions are those of the member who sent the running turn.
    */
   async getCaller(input: LangyRestCallerInput): Promise<LangyRestCaller> {
     const project = await this.#project(input.projectId);
@@ -61,6 +64,21 @@ export class LangyRestCallerService {
       organizationId: project.organizationId,
     });
     if (!surfaceOpen) return { dark: true };
+
+    const { credential } = input;
+    if (
+      input.surface === "ui_actions" &&
+      credential?.type === "apiKey" &&
+      credential.isLangyTeamKey
+    ) {
+      const { userId: memberId, teamTurn } = await this.members.teamTurns.getMember({
+        apiKeyId: credential.apiKeyId,
+        projectId: project.id,
+      });
+      input.onActingFor?.({ userId: memberId });
+      const userId = await this.getOwner({ actor: { type: "user", id: memberId }, project });
+      return { dark: false, projectId: project.id, userId, teamTurn };
+    }
 
     const userId = await this.getOwner({ actor: input.actor, project });
     return { dark: false, projectId: project.id, userId };

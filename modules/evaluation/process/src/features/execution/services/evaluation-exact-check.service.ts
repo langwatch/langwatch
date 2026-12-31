@@ -21,9 +21,9 @@ import {
 } from "@langwatch/workflow-contract";
 
 import { throwIfCodeEngineBusy } from "../../../rules/evaluation-code-engine-busy.rules.ts";
+import { missingRequiredFieldsOf } from "../../../rules/evaluation-required-fields.rules.ts";
 import { toLangevalsContexts } from "../../../rules/langevals-contexts.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
-import type { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 
 /** How long an exact check may run before the sandbox stops it. */
 const TIMEOUT_MS = 30_000;
@@ -57,15 +57,14 @@ type ExactCheckFields = Record<string, string | string[]>;
 
 type EvaluationExactCheckDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "executeNative" | "augmentResult">;
-  langevalsRun: Pick<EvaluationLangevalsRunService, "run">;
   telemetry?: Pick<EvaluationExecutionMetricsService, "record"> | undefined;
   logger?: Pick<Logger, "info">;
 }>;
 
 /**
  * The exact checks, guardrails included, by the evaluator module: in its process, or as code
- * (ADR-287). langevals answers a streamed chunk that needs the sandbox, and a server that cannot
- * run the program. Any other failure is thrown or is the result (ADR-282).
+ * (ADR-287). A check that cannot run here is an error that says why (ADR-292). Any other failure
+ * is thrown or is the result (ADR-282).
  */
 export class EvaluationExactCheckService {
   static create(deps: EvaluationExactCheckDeps): EvaluationExactCheckService {
@@ -85,10 +84,7 @@ export class EvaluationExactCheckService {
       return { status: "skipped", details: "Output is empty" };
     }
     const result = await this.#runOnCodeEngine({ run, fields });
-    if (result.status === "error" && result.error_type === EXACT_CHECK_ENGINE_UNAVAILABLE) {
-      return this.#runOnLangevals({ run, reason: result.details });
-    }
-    this.#logAnswered({ run, engine: "code" });
+    this.#logAnswered({ run, result });
     return this.deps.evaluators.augmentResult({
       evaluatorType,
       mappedData: data,
@@ -131,9 +127,7 @@ export class EvaluationExactCheckService {
         },
       });
       throwIfCodeEngineBusy({ result, evaluatorType });
-      const isAnswer =
-        result.status !== "error" || result.error_type !== EXACT_CHECK_ENGINE_UNAVAILABLE;
-      if (isAnswer) record(result.status);
+      record(result.status);
       return result;
     } catch (error) {
       const failure = failureOf({ error, evaluatorType });
@@ -142,27 +136,18 @@ export class EvaluationExactCheckService {
     }
   }
 
-  async #runOnLangevals({
-    run: { isGuardrail: _isGuardrail, isQueued: _isQueued, guardrailDirection: _direction, ...run },
-    reason,
-  }: {
-    run: ExactCheckRunParams;
-    reason: string;
-  }): Promise<SingleEvaluationResult> {
-    const result = await this.deps.langevalsRun.run(run);
-    this.#logAnswered({ run, engine: "langevals", reason });
-    return result;
-  }
-
+  /** The log names the project, the check and why it could not run, and never its texts. */
   #logAnswered({
     run: { projectId, evaluatorType },
-    ...answered
+    result,
   }: {
-    run: Pick<ExactCheckRunParams, "projectId" | "evaluatorType">;
-    engine: "code" | "langevals";
-    reason?: string;
+    run: ExactCheckRunParams;
+    result: SingleEvaluationResult;
   }): void {
-    this.logger.info({ projectId, evaluatorType, ...answered }, "exact check answered");
+    const isUnavailable =
+      result.status === "error" && result.error_type === EXACT_CHECK_ENGINE_UNAVAILABLE;
+    const reason = isUnavailable ? { reason: result.details } : {};
+    this.logger.info({ projectId, evaluatorType, ...reason }, "exact check answered");
   }
 }
 
@@ -170,8 +155,8 @@ const TEXT_FIELDS = ["input", "output", "expected_output"] as const;
 const LIST_FIELDS = ["contexts", "expected_contexts"] as const;
 
 /**
- * The fields as langevals is sent them. A required one with no value is refused, as langevals
- * refused it: two missing texts would be equal. An empty text or list is a value.
+ * The fields as the program reads them. A required one with no value is refused: two missing
+ * texts would be equal. An empty text or list is a value.
  */
 function fieldsOf({
   data,
@@ -181,17 +166,16 @@ function fieldsOf({
   const lists = LIST_FIELDS.filter((field) => evaluator.requiredFields.includes(field)).map(
     (field) => [field, toLangevalsContexts(data[field])] as const,
   );
-  const missing = [...texts, ...lists].find(
-    ([field, value]) => value === undefined && evaluator.requiredFields.includes(field),
-  );
-  if (missing) throw new EvaluatorMissingFieldError(missing[0], evaluator.name);
+  const { requiredFields } = evaluator;
+  const [missing] = missingRequiredFieldsOf({ requiredFields, data });
+  if (missing) throw new EvaluatorMissingFieldError(missing, evaluator.name);
   return Object.fromEntries([
     ...texts.map(([field, value]) => [field, value ?? ""]),
     ...lists.map(([field, value]) => [field, value ?? []]),
   ]);
 }
 
-/** An engine failure as the error a langevals failure gives, retried by the same rules. */
+/** An engine failure as an evaluator failure, retried by the same rules as any other. */
 function failureOf({ error, evaluatorType }: { error: unknown; evaluatorType: string }): unknown {
   const reasons = error instanceof Error ? { reasons: [error] } : {};
   if (error instanceof WorkflowExecutionTimedOutError) {

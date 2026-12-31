@@ -18,6 +18,8 @@ const BILLED_CURRENCY_STALE_MS = 60 * 60 * 1000;
 
 export function usePiiPriceCurrency(): {
   currency: UsageCurrencyReading;
+  /** What the organization pays in; "unknown" where only the reader's currency is detected. */
+  organizationCurrency: UsageCurrencyReading;
   readAgain: () => void;
 } {
   const host = useMonitorHost();
@@ -36,8 +38,10 @@ export function usePiiPriceCurrency(): {
   const asksDetected = needsDetectedCurrency(reads);
   const detected = monitorApi.currency.detectCurrency.useQuery({}, { enabled: asksDetected });
   const subscription = asksBilled ? billed : plan;
+  const currency = usageCurrencyOf({ ...reads, detected });
   return {
-    currency: usageCurrencyOf({ ...reads, detected }),
+    currency,
+    organizationCurrency: asksDetected ? "unknown" : currency,
     readAgain: () => void (asksDetected ? detected : subscription).refetch(),
   };
 }

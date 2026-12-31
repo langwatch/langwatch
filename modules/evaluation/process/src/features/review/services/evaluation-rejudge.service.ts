@@ -263,7 +263,7 @@ export class EvaluationRejudgeService {
   }): Promise<EvaluationExecutionResult | undefined> {
     const { monitor, evaluatorType, variables } = prepared;
     if (!prepared.engine || !isJudgeEngine(prepared.engine)) return undefined;
-    const settings = { ...prepared.settings, model };
+    const settings = { ...(prepared.savedSettings ?? prepared.settings), model };
     // A live LLM judge is also sent the query's system prompts, named by its prompt or not.
     const promptCache =
       prepared.engine.kind === "llm_judge"

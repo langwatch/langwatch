@@ -1,23 +1,8 @@
 name: code-scanners
 
-# The deterministic scanners that were configured but never executed.
-#
-# `.coderabbit.yaml` has enabled gitleaks and pointed semgrep at
-# `dev/lint/semgrep/langwatch.yml` for a long time, and `coderabbit-config-check.yml`
-# proves that ruleset PARSES — but nothing ran either against the repository
-# except CodeRabbit itself, once per PR, as a comment.
-#
-# Everything here is DIFF-SCOPED. Measured baseline, 2026-09-23:
-#
-#   semgrep      68  (68 pii-in-logger-call, 0 clickhouse-no-qualified-table)
-#
-# A full-tree gate at that number would be switched off within a day, and
-# `.coderabbit.yaml` already frames these rules as "flag ONLY newly added or
-# modified lines". `--baseline-commit` is semgrep's own implementation of
-# exactly that, so the rule text and the gate finally agree.
-#
-# Versions are pinned to match coderabbit-config-check.yml — rule-matching
-# behaviour is version-sensitive. Bump them together.
+# gitleaks and trufflehog over every commit range, whatever files it touches: a
+# credential can arrive in any file type. The dependency scanners have their own
+# workflow, dependency-scanners.yml, which runs only where a manifest or Go changed.
 
 on:
   push:
@@ -27,9 +12,7 @@ on:
   merge_group:
   workflow_dispatch:
   schedule:
-    # The dependency scanners below are report-only on a PR because they fail
-    # on upstream advisories nobody in the PR caused. This is where they get
-    # looked at on their own schedule instead.
+    # The one time a week the migrations are scanned whole.
     - cron: "17 6 * * 1"
 
 permissions:
@@ -42,67 +25,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Gate for the two DEPENDENCY scanners only. gitleaks, trufflehog and
-  # semgrep stay ungated on purpose: a credential or an injection can arrive
-  # in any file type, including the ones a language filter would exclude, so
-  # a secret/SAST scanner that only runs on "relevant" paths is a scanner
-  # with a documented blind spot. govulncheck and pip-audit have no such
-  # property — they read a manifest, so on a PR that touches no Go and no
-  # Python manifest they can only report what the last run already reported.
-  #
-  # Non-PR events force both filters true, the same rule
-  # .github/actions/detect-changes and go-services.yaml already use. That
-  # keeps the weekly cron (where the report-only scanners are actually
-  # actioned), merge_group, push and workflow_dispatch running everything.
-  changes:
-    timeout-minutes: 5
-    runs-on: ubuntu-latest
-    outputs:
-      go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go }}
-      python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-        with:
-          persist-credentials: false
-          # dorny/paths-filter lists the PR's paths from git trees; nothing
-          # here touches the working tree.
-          sparse-checkout: .github
-      # dorny diffs a pull request from the event's base commit, which can be
-      # older than the main this merge commit is built on, and so counts main's
-      # newer commits as changed. Diff from the merge commit's first parent.
-      - name: Diff from the main the merge commit is built on
-        if: github.event_name == 'pull_request'
-        id: diff-base
-        run: bash "$GITHUB_WORKSPACE/.github/scripts/pull-request-diff-base.sh" >> "$GITHUB_OUTPUT"
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        if: github.event_name == 'pull_request'
-        id: filter
-        with:
-          # Empty: diff with git, never the files API, which stops at 3,000
-          # files (specs/ci/path-filters.feature).
-          token: ""
-          base: ${{ steps.diff-base.outputs.sha }}
-          # NO NEGATION PATTERNS — dorny ORs a filter's patterns, so a lone
-          # `!x` matches everything. See specs/ci/path-filters.feature.
-          filters: |
-            # `**/*.go` is a superset of what govulncheck walks
-            # (./services/... ./pkg/... ./cmd/... ./tools/...), which is what
-            # keeps this filter correct when a new Go root appears.
-            go:
-              - '**/*.go'
-              - '*/go.mod'
-              - '*/go.sum'
-              - 'go.work'
-              - 'go.work.sum'
-              - '.github/workflows/code-scanners.yml'
-            # pip-audit reads requirements files and the two audited
-            # pyprojects; `**/pyproject.toml` is deliberately wider than the
-            # two it audits today so a newly audited manifest is covered.
-            python:
-              - '**/requirements*.txt'
-              - '**/pyproject.toml'
-              - '.github/workflows/code-scanners.yml'
-
   secrets:
     name: secrets (gitleaks + trufflehog)
     runs-on: ubuntu-latest
@@ -155,8 +77,19 @@ jobs:
       # the wrong commits is indistinguishable from a correct one by exit code
       # alone — this is what tells them apart, on this runner, with these binary
       # versions. See specs/ci/secrets-scan-scoping.feature.
+      # A pull request runs them only when it changes the script, its test or this file.
       - name: Scoping tests
-        run: bash .github/scripts/__tests__/secrets-scan.test.sh
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ] && git diff --quiet "origin/$BASE_REF...HEAD" -- \
+            .github/scripts/secrets-scan.sh \
+            .github/scripts/__tests__/secrets-scan.test.sh \
+            .github/workflows/code-scanners.yml; then
+            echo "The scan script is unchanged."
+            exit 0
+          fi
+          bash .github/scripts/__tests__/secrets-scan.test.sh
 
       # Both scanners are scoped to the commits under test and nothing else, by
       # .github/scripts/secrets-scan.sh. They ran inline here until #6681, when
@@ -179,136 +112,28 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash .github/scripts/secrets-scan.sh trufflehog
 
-  sast:
-    name: semgrep (changed lines)
+  # CodeQL reads TypeScript, Python and workflows, not SQL, so the one rule over
+  # the ClickHouse migrations runs here. CodeRabbit applies the ruleset to a pull
+  # request's changed lines.
+  migrations-sql:
+    name: semgrep (ClickHouse migrations)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
           python-version: "3.12"
 
+      # The version coderabbit-config-check.yml validates the ruleset with.
       - name: Install pinned semgrep
         run: pip install "semgrep==1.164.0"
 
-      # The ruleset must parse before anything else is believable — this is the
-      # check coderabbit-config-check.yml already does, repeated here so this
-      # workflow fails honestly rather than scanning with a broken config.
-      - name: Ruleset validates
-        run: semgrep --validate --config dev/lint/semgrep/langwatch.yml
-
-      # REPORT-ONLY for now: --baseline-commit attributes a finding to
-      # whoever last touched the LINE, so a format sweep makes untouched
-      # pii-in-logger-call sites read as newly introduced. Promote to --error
-      # once the 68 standing findings are triaged and no sweep is in flight.
-      - name: Scan (diff-scoped on PRs, full tree elsewhere)
-        continue-on-error: true
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --no-tags origin "${{ github.base_ref }}"
-            semgrep --config dev/lint/semgrep/langwatch.yml --quiet \
-              --baseline-commit "$(git merge-base HEAD "origin/${{ github.base_ref }}")" .
-          else
-            semgrep --config dev/lint/semgrep/langwatch.yml --quiet .
-          fi
-
-  # Two jobs rather than one, because they are on different tiers and a single
-  # job would not let them be. A failed step aborts the rest of its job even
-  # under `continue-on-error`, so the first version of this — one report-only
-  # job — stopped at govulncheck and never ran pip-audit at all. A reporter
-  # that reports the first thing only is not a reporter.
-
-  go-advisories:
-    name: govulncheck (blocking)
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.work
-          cache-dependency-path: "*/go.sum"
-
-      # BLOCKING, on the same "clean baseline earns a gate" rule the oxlint
-      # rules in this branch follow. The baseline is zero as of the go.mod bump
-      # that accompanies this file — `go 1.26.2 -> 1.26.5` plus grpc, x/text
-      # and the otel v1 family, which together cleared all 13 findings this
-      # workflow reported on its first run (two XSS in html/template and an
-      # HTTP/2 infinite loop among them).
-      #
-      # Blocking is affordable here specifically because govulncheck is
-      # reachability-based: it fires only when a vulnerable symbol is actually
-      # called from our code, not merely present in the module graph. An
-      # advisory against a dependency we do not call stays quiet. So a failure
-      # means a reachable vulnerability, which is worth stopping for — and the
-      # remedy is the same version bump this commit demonstrates.
-      # v1.8.0 or newer: v1.1.4 builds SSA with x/tools v0.29, which panics on
-      # the Go 1.27 standard library.
-      # One run per workspace module: there is no root go.mod, and
-      # govulncheck refuses a directory that is not inside a module.
-      # IGNORED lists advisories with no fixed version whose vulnerable code we
-      # never run. GO-2026-6911: mcp-go's StreamableHTTP client follows
-      # redirects with credentials; only bifrost's MCP client manager calls
-      # it, and the gateway passes no MCPConfig to bifrost.Init, so no
-      # manager is built. Drop an entry once a fixed version ships.
-      - name: govulncheck
-        env:
-          IGNORED: GO-2026-6911
-        run: |
-          rc=0
-          for m in cmd pkg services tools; do
-            echo "==> govulncheck $m"
-            (cd "$m" && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 -format json ./...) > "/tmp/vuln-$m.json" || { rc=1; continue; }
-            called=$(jq -r 'select(.finding) | .finding | select(.trace[0].function != null) | .osv' "/tmp/vuln-$m.json" | sort -u)
-            for id in $called; do
-              if [[ " $IGNORED " == *" $id "* ]]; then
-                echo "ignored $id (see IGNORED above)"
-              else
-                echo "::error::$m calls code affected by $id: https://pkg.go.dev/vuln/$id (run govulncheck ./... in $m for traces)"
-                rc=1
-              fi
-            done
-          done
-          exit "$rc"
-
-  python-advisories:
-    name: pip-audit (report-only)
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
-        with:
-          python-version: "3.12"
-
-      # Report-only, unlike govulncheck above, because pip-audit has no
-      # reachability analysis: it flags an advisory against anything in the
-      # resolved set whether or not a line of our code can reach it. Blocking
-      # on that stops unrelated work for a reason its author cannot fix. The
-      # weekly cron at the top of this file is where these get actioned.
-      #
-      # `continue-on-error` sits on the step, not the job, so every requirements
-      # file is still audited and the whole report lands in the log.
-      - name: pip-audit
-        continue-on-error: true
-        run: |
-          pip install pip-audit==2.9.0
-          for req in $(git ls-files '*requirements*.txt' 'sdks/python/pyproject.toml' 'services/langevals/pyproject.toml'); do
-            echo "==> $req"
-            pip-audit -r "$req" || true
-          done
+      - name: Scan the migrations
+        run: >-
+          semgrep --config dev/lint/semgrep/langwatch.yml --quiet --error
+          --include='*.sql' packages/clickhouse-migrations/migrations

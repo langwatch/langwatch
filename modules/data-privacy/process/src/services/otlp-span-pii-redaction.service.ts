@@ -277,6 +277,7 @@ export class OtlpSpanPiiRedactionService {
         budget: this.deps.piiRedactionMaxAttributeLength,
         scope: lambda?.scope ?? UNSCOPED_PII_MODEL,
         isPolicyUnread: levelUnresolved === true,
+        readsNested: lambda !== undefined,
       });
       const recordKey = `${span.traceId}:${span.spanId}`;
       const sent = entries.flatMap((entry) =>
