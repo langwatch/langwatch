@@ -58,6 +58,7 @@ import {
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useWidenedTest } from "../../behavior/use-widened-test.ts";
+import { judgeModelNameOf } from "../../model/decision-models.ts";
 import { runsOnExamples } from "../../model/judge-examples.ts";
 import { verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
@@ -732,6 +733,7 @@ export function OnlineEvaluationEditor({
   });
   // What the judge is once it runs: a picked evaluator this editor can read is that judge.
   const running = judgeRunOf(form.judge);
+  const isJudgeRouted = host.isJudgeRouted() === true;
   const picked = pickedEvaluatorOf(form.judge);
   const pickedVersions = useEvaluatorVersions({ projectId, evaluatorId: picked?.id });
   const pickedUses = usesVersionOf({ form, versions: pickedVersions });
@@ -957,6 +959,7 @@ export function OnlineEvaluationEditor({
           <CostStrip
             estimate={estimate}
             hasModelCalls={hasModelCalls(running)}
+            modelName={judgeModelNameOf({ judge: running, isJudgeRouted })}
             promptCacheShare={promptCacheShare}
             dailyCap={
               // An exact check calls no model, so it has no spend to cap (ADR-247).

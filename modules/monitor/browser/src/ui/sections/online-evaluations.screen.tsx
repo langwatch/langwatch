@@ -124,10 +124,12 @@ type MonitorTableProps = {
 
 /** The list's table: each one's last seven days while the editor is on, the trend before it. */
 function MonitorTable({ editorOn, summaries, legacy, onOpen, ...shared }: MonitorTableProps) {
+  const isJudgeRouted = useMonitorHost().isJudgeRouted();
   if (editorOn) {
     return (
       <OnlineEvaluationSummariesTable
         {...shared}
+        isJudgeRouted={isJudgeRouted}
         onOpen={onOpen}
         rows={summaries.rows}
         summariesState={summaries.state}

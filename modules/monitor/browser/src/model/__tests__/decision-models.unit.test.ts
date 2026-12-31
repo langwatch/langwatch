@@ -6,9 +6,40 @@ import {
   decisionModelRowsOf,
   decisionModelsListedOf,
   HOSTED_DECISION_MODEL,
+  judgeModelNameOf,
+  modelNameOf,
   shownDecisionModelOf,
   unofferedDecisionModelLabelOf,
 } from "../decision-models.ts";
+
+describe("modelNameOf", () => {
+  /** @scenario "A LangWatch model reads by its product name with the LangWatch logo" */
+  it.each([
+    ["langwatch/instant-preview", "LangWatch Instant (preview)", "LangWatch Instant (preview)"],
+    ["langwatch/instant-evals", "LangWatch Evals (preview)", "LangWatch Instant (preview)"],
+    ["langwatch/evals-preview", "LangWatch Evals (preview)", "LangWatch Instant (preview)"],
+  ])("names %s %s with the judge router on and %s with it off", (modelId, routed, unrouted) => {
+    expect(modelNameOf({ modelId, isJudgeRouted: true })).toBe(routed);
+    expect(modelNameOf({ modelId, isJudgeRouted: false })).toBe(unrouted);
+    const judge = { engine: "decision", decisionModel: modelId, llmModel: "" } as const;
+    expect(judgeModelNameOf({ judge, isJudgeRouted: true })).toBe(routed);
+    expect(unofferedDecisionModelLabelOf({ value: modelId, isJudgeRouted: true })).toBe(routed);
+  });
+
+  it("names another model without its provider", () => {
+    const named = (modelId: string) => modelNameOf({ modelId, isJudgeRouted: true });
+    expect(named("openai/gpt-6-luna")).toBe("gpt-6-luna");
+    expect(named("openai/decisions:gpt-6-luna")).not.toBe("Model no longer offered");
+  });
+
+  it.each([
+    "typesafe/decisions:jev-1.14.0",
+    "openrouter/decisions:typesafe/jev-1.14",
+    "acme/decisions:not-in-the-catalogue",
+  ])("names %s as no longer offered", (modelId) => {
+    expect(modelNameOf({ modelId, isJudgeRouted: false })).toBe("Model no longer offered");
+  });
+});
 
 describe("unofferedDecisionModelLabelOf", () => {
   /** @scenario "The judge editor never shows a saved model it does not offer by its raw id" */

@@ -1,6 +1,7 @@
 /** The decision models How to judge names, beside the project's own. Pure. */
 import {
   canonicalModelId,
+  decisionModelPickerTitle,
   findDecisionModel,
   isLangWatchDecisionModelId,
   isOfferedDecisionModel,
@@ -8,9 +9,11 @@ import {
   LANGWATCH_DECISION_MODEL_ID,
   LANGWATCH_DECISION_PREVIEWS,
   LANGWATCH_EVALS_MODEL_ID,
+  modelDisplayLabel,
   type ModelPickerOption,
   ownDecisionModelPickerOptions,
 } from "@langwatch/model-provider-contract";
+import type { JudgeDraft } from "@langwatch/monitor-contract/draft";
 
 /** LangWatch's hosted decision model, as a new judge names it. */
 export const HOSTED_DECISION_MODEL = {
@@ -23,6 +26,51 @@ export const EVALS_JUDGE_MODEL = {
   value: LANGWATCH_EVALS_MODEL_ID,
   label: "LangWatch Evals (preview)",
 } as const;
+
+/** The mark every decision model's id carries after its provider. */
+const DECISION_MODEL_MARK = "/decisions:";
+
+const RETIRED_NAME = "Model no longer offered";
+
+/** Whether a stored id names a decision model we stopped offering, or one we do not know. */
+export function isRetiredModel(modelId: string): boolean {
+  const decision = findDecisionModel(modelId);
+  return decision ? !isOfferedDecisionModel(decision) : modelId.includes(DECISION_MODEL_MARK);
+}
+
+/**
+ * A model's name wherever a person reads it: LangWatch's own by the model that answers under the
+ * stored id, others bare, and a retired decision model without its name or vendor.
+ */
+export function modelNameOf({
+  modelId,
+  isJudgeRouted,
+}: {
+  modelId: string;
+  /** Whether LangWatch's judge router answers for the organization. */
+  isJudgeRouted: boolean;
+}): string {
+  if (isRetiredModel(modelId)) return RETIRED_NAME;
+  if (isLangWatchDecisionModelId(modelId)) {
+    const isEvals = isJudgeRouted && isJudgeRoutedModelId(modelId);
+    return isEvals ? EVALS_JUDGE_MODEL.label : HOSTED_DECISION_MODEL.label;
+  }
+  const decision = findDecisionModel(modelId);
+  if (decision) return decisionModelPickerTitle(decision);
+  return modelDisplayLabel({ fullModelId: modelId }) || modelId;
+}
+
+/** The name of the model a judge calls. */
+export function judgeModelNameOf({
+  judge,
+  isJudgeRouted,
+}: {
+  judge: Pick<JudgeDraft, "engine" | "decisionModel" | "llmModel">;
+  isJudgeRouted: boolean;
+}): string {
+  const modelId = judge.engine === "decision" ? judge.decisionModel : judge.llmModel;
+  return modelNameOf({ modelId, isJudgeRouted });
+}
 
 /** `onlyIfPicked`: a person may pick it, nothing starts on it (`DecisionModelChoice`). */
 export type DecisionModelOption = Readonly<{
@@ -63,12 +111,9 @@ export function unofferedDecisionModelLabelOf({
   /** Whether LangWatch's judge router answers for the organization. */
   isJudgeRouted: boolean;
 }): string {
-  if (isJudgeRouted && isJudgeRoutedModelId(value)) return EVALS_JUDGE_MODEL.label;
-  if (isLangWatchDecisionModelId(value)) return HOSTED_DECISION_MODEL.label;
+  if (isLangWatchDecisionModelId(value)) return modelNameOf({ modelId: value, isJudgeRouted });
   const entry = findDecisionModel(value);
-  return entry && isOfferedDecisionModel(entry)
-    ? `${entry.label} (needs a key)`
-    : "Model no longer offered";
+  return entry && isOfferedDecisionModel(entry) ? `${entry.label} (needs a key)` : RETIRED_NAME;
 }
 
 /**

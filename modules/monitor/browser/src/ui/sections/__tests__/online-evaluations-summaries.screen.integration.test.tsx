@@ -372,6 +372,33 @@ describe("given the online evaluations editor is on", () => {
       expect(model.querySelector("svg")).not.toBeNull();
     });
 
+    /** @scenario A LangWatch model reads by its product name with the LangWatch logo */
+    it.each([
+      [true, "LangWatch Evals (preview)"],
+      [undefined, ""],
+    ])("names the model that answers, judge router %s", (judgeRouted, name) => {
+      state.monitors = [
+        monitor({
+          id: "mon_routed",
+          name: "Caller frustration",
+          evaluator: {
+            id: "evaluator_routed",
+            type: "evaluator",
+            config: {
+              evaluatorType: "langevals/llm_boolean",
+              settings: { model: "langwatch/instant-evals", prompt: "Is the caller frustrated?" },
+            },
+          },
+        }),
+      ];
+      const host = editorOn();
+      host.isJudgeRouted = () => judgeRouted;
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, host);
+
+      const model = within(rowOf("mon_routed")).queryByTestId("monitor-model-mon_routed");
+      expect(model?.textContent ?? "").toBe(name);
+    });
+
     /** @scenario A model we no longer offer reads as no longer offered */
     it("names a retired model as no longer offered, without its id, vendor or logo", () => {
       state.monitors = [

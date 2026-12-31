@@ -618,11 +618,11 @@ Feature: Instant Evals decision model column in Default models
     And it cannot be picked
 
   @unit
-  Scenario: LangWatch's own judge models are listed with their published result
+  Scenario: LangWatch's own judge models are each listed with one line
     When a picker lists LangWatch's own models
     Then "LangWatch Instant (preview)" reads "12x faster than GPT-6 Luna"
-    And "LangWatch Evals (preview)" reads "As accurate as Claude Opus 5.5, 34x cheaper"
-    And "LangWatch Judge (preview)" reads "+13% accuracy over Claude Opus 5.5 on long traces, 3x cheaper"
+    And "LangWatch Evals (preview)" reads "Optimized for evals"
+    And "LangWatch Judge (preview)" reads "Optimized for scenario judge"
 
   @unit
   Scenario: LangWatch Instant (preview) reads the same whether or not the judge router flag is on
@@ -635,7 +635,7 @@ Feature: Instant Evals decision model column in Default models
   Scenario: An LLM judge is offered one LangWatch model, named by the judge router flag
     Given LangWatch's hosted model is released for my project
     When I open an LLM judge's model picker with the judge router flag on
-    Then only "LangWatch Evals (preview)" is listed of LangWatch's models, described by its published result
+    Then only "LangWatch Evals (preview)" is listed of LangWatch's models, described by its line
     And with the router flag off only "LangWatch Instant (preview)" is listed
     And either one saves the judge as "langwatch/instant-evals", the id the previous release reads
 
@@ -680,7 +680,7 @@ Feature: Instant Evals decision model column in Default models
   @unit
   Scenario: Picking LangWatch Evals (preview) by its id finds the hosted judge router
     When the decision model "langwatch/evals-preview" is looked up
-    Then it is LangWatch's hosted "LangWatch Evals (preview)", described by its published result
+    Then it is LangWatch's hosted "LangWatch Evals (preview)", described by its line
     And it is not an own decision model
 
   @unit

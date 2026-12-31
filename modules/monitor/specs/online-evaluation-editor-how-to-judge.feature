@@ -1164,6 +1164,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the change shows as the stored settings before and after, not as nothing changed
 
   @unit
+  Scenario: Compare names a LangWatch model as the picker does
+    Given two versions of a judge, the older on LangWatch Evals and the newer on LangWatch Instant
+    When the member compares the newer one
+    Then each side reads the model's name, never its stored id
+
+  @unit
   Scenario: Compare shows the examples a version added and removed
     Given two versions of a judge, the newer holding another example than the older
     When the member compares the newer one

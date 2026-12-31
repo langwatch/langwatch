@@ -1528,7 +1528,7 @@ describe("given a priced model", () => {
     renderNew();
     await pickEngine("decision");
     await pickModel(/LangWatch Instant/);
-    await expectCostHelp("priced at the Instant (preview) rate");
+    await expectCostHelp("priced at the LangWatch Instant (preview) rate");
     expect(screen.queryByTestId("cost-strip-note")).toBeNull();
   });
 

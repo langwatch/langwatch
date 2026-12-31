@@ -90,11 +90,12 @@ const SKIPPED_NOTE: Partial<Record<string, string>> = {
   own_unavailable: "This model can't run here",
 };
 
-/** One name for the hosted model, the one the model picker shows. */
-const HOSTED_NAME = "Instant (preview)";
-
 /** What the calls are priced as, once an engine that calls a model is picked. */
-function pricedAs({ estimate, engine: kind }: Estimated): string | undefined {
+function pricedAs({
+  estimate,
+  engine: kind,
+  modelName,
+}: Estimated & { modelName: string }): string | undefined {
   if (!kind || kind === "code" || kind === "query") return undefined;
   if (kind === "specialised") return PRICED_AS.specialised;
   if (estimate.pricing.detail === "own_model") {
@@ -108,7 +109,7 @@ function pricedAs({ estimate, engine: kind }: Estimated): string | undefined {
   }
   let priced: string = PRICED_AS[kind];
   if (estimate.pricing.detail === "routed_judge_price") {
-    priced = `priced at the ${HOSTED_NAME} rate`;
+    priced = `priced at the ${modelName} rate`;
   }
   // The price is per call; the size of a call lets it be set against a price per million tokens.
   const { tokensPerCall } = estimate.pricing;
@@ -140,12 +141,18 @@ function problemOf(estimate: CostEstimate): string | undefined {
 }
 
 /** What the figures were counted on and priced as; nothing where the strip says what is wrong. */
-function helpOf(estimate: CostEstimate): string | undefined {
+function helpOf({
+  estimate,
+  modelName,
+}: {
+  estimate: CostEstimate;
+  modelName: string;
+}): string | undefined {
   if (problemOf(estimate) !== undefined) return undefined;
   switch (estimate.status) {
     case "estimated": {
       const counted = `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`;
-      const priced = pricedAs(estimate);
+      const priced = pricedAs({ ...estimate, modelName });
       return priced ? `${counted}, ${priced}` : counted;
     }
     case "waiting":
@@ -166,12 +173,15 @@ function countsOf(estimate: CostEstimate): KeptCounts | undefined {
 export function CostStrip({
   estimate,
   hasModelCalls,
+  modelName,
   dailyCap,
   promptCacheShare,
 }: {
   estimate: CostEstimate;
   /** Whether the judge picked calls a model; its calls are not shown when it calls none. */
   hasModelCalls: boolean;
+  /** The picked model as its picker names it. */
+  modelName: string;
   /** The spend cap; absent for a judge that calls no model. */
   dailyCap?: DailyCapField | undefined;
   /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
@@ -182,7 +192,7 @@ export function CostStrip({
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
   const problem = problemOf(estimate);
-  const help = helpOf(estimate);
+  const help = helpOf({ estimate, modelName });
 
   return (
     <HStack

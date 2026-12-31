@@ -102,6 +102,14 @@ Feature: Start an online evaluation from templates
     Then the rail starts with Your evaluators
     And the 4 most used are listed over the templates, with a way to see all 5
 
+  @unit
+  Scenario: Every evaluator the editor can write starts a new evaluation
+    Given the project has an LLM judge, a code evaluator, an exact match, a deterministic evaluator and a personal data evaluator
+    When a member opens Your evaluators
+    Then each of them is listed
+    And a workflow evaluator is not, for it is picked in How to judge
+    And a ready-made check the editor cannot write is not
+
   @integration
   Scenario: A project with no evaluator is offered none
     Given the project has no evaluator

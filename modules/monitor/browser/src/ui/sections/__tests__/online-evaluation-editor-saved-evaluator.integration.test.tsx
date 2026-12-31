@@ -165,7 +165,11 @@ describe("given an evaluation on an evaluator the form cannot show", () => {
     },
     engine: {
       kind: "decision",
-      reasons: { options: [{ name: "rude", description: "It insults the customer" }] },
+      resultType: "pass_fail",
+      reasons: {
+        options: [{ name: "rude", description: "It insults the customer" }],
+        askWhen: "fail",
+      },
     },
   };
 
@@ -262,10 +266,11 @@ describe("given a new evaluation on a workflow evaluator", () => {
 
   /** @scenario "The editor asks the price by the version the picked label points at" */
   it("shows the price for a label at a PII version of an evaluator that now checks safety", async () => {
+    const createdAt = new Date("2026-12-12T10:00:00Z");
     store.versions[SAFETY.id] = {
       versions: [
-        { version: 3, type: "evaluator", config: SAFETY.config },
-        { version: 2, type: "evaluator", config: PERSONAL_DATA.config },
+        { id: "v3", version: 3, createdAt, type: "evaluator", config: SAFETY.config },
+        { id: "v2", version: 2, createdAt, type: "evaluator", config: PERSONAL_DATA.config },
       ],
       labels: [{ label: "production", version: 2 }],
       availableLabels: ["production"],

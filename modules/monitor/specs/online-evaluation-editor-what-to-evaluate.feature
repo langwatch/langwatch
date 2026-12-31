@@ -165,13 +165,13 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The cost strip says how a routed Decision model is priced
     When the estimate was priced at the expected charge of a routed check
-    Then the strip says it is priced at the Instant (preview) rate
+    Then the strip says it is priced at the rate of the model picked, named as its picker names it
     And an estimate priced at the decision rate says it is priced as the Decision model
 
   @integration
   Scenario: The cost strip names the hosted model once, as the picker does
     When a Decision model is picked and the estimate was priced at a routed price
-    Then the strip names LangWatch's model as the picker does, Instant (preview)
+    Then the strip names LangWatch's model as the picker does, LangWatch Instant (preview)
     And it says so on hover of the icon beside Estimated cost, not in a sentence of its own
 
   @integration

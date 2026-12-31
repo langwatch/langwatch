@@ -14,6 +14,7 @@ import { ArrowLeft, Pin } from "lucide-react";
 import { useState } from "react";
 
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import { evaluatorVersionChanges } from "../../model/online-evaluation-version-diff.ts";
 import { VersionChanges } from "../elements/version-changes.tsx";
 
@@ -73,6 +74,7 @@ export function VersionHistoryDialog({
   evaluatorId: string;
   uses?: UsesVersion | undefined;
 }) {
+  const isJudgeRouted = useMonitorHost().isJudgeRouted() === true;
   const query = monitorApi.evaluators.listVersions.useQuery(
     { projectId, evaluatorId },
     { enabled: open },
@@ -121,7 +123,9 @@ export function VersionHistoryDialog({
             {previous ? `Against v${previous.version}` : "The first version"}
             {shown.commitMessage ? `: ${shown.commitMessage}` : ""}
           </Text>
-          <VersionChanges changes={evaluatorVersionChanges({ before: previous, after: shown })} />
+          <VersionChanges
+            changes={evaluatorVersionChanges({ isJudgeRouted, before: previous, after: shown })}
+          />
         </VStack>
       ) : (
         <VStack align="stretch" gap={3}>

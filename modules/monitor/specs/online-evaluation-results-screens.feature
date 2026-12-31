@@ -72,7 +72,9 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A LangWatch model reads by its product name with the LangWatch logo
       Given a decision model evaluation whose evaluator calls "langwatch/instant-evals"
       When the viewer opens the online evaluations list
-      Then its row reads "LangWatch Instant (preview)" in full, with the LangWatch logo, in a pill under the engine
+      Then its row names the model that answers, as the editor's picker does, in a pill under the engine with the LangWatch logo
+      And that is "LangWatch Evals (preview)" where the judge router is on and "LangWatch Instant (preview)" where it is off
+      And no name shows until it is known which
 
     @integration
     Scenario: A model we no longer offer reads as no longer offered

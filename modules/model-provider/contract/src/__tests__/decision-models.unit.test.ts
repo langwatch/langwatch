@@ -51,17 +51,14 @@ describe("DECISION_MODELS", () => {
     },
   );
 
-  /** @scenario "LangWatch's own judge models are listed with their published result" */
-  it("lists LangWatch's own models with their published result", () => {
+  /** @scenario "LangWatch's own judge models are each listed with one line" */
+  it("lists LangWatch's own models with one line each", () => {
     expect(
       LANGWATCH_DECISION_PREVIEWS.map(({ label, description }) => [label, description]),
     ).toEqual([
       ["LangWatch Instant (preview)", "12x faster than GPT-6 Luna"],
-      ["LangWatch Evals (preview)", "As accurate as Claude Opus 5.5, 34x cheaper"],
-      [
-        "LangWatch Judge (preview)",
-        "+13% accuracy over Claude Opus 5.5 on long traces, 3x cheaper",
-      ],
+      ["LangWatch Evals (preview)", "Optimized for evals"],
+      ["LangWatch Judge (preview)", "Optimized for scenario judge"],
     ]);
   });
 
