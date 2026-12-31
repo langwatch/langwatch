@@ -45,6 +45,12 @@ Feature: A pull request runs the package suites its change can reach, on the sha
       Then the api is reached
 
     @unit
+    Scenario: A change to another application's start script reaches the api's suites
+      Given the api's suites hold that the worker and the browser application never migrate
+      When the manifest of either changes
+      Then the api is reached
+
+    @unit
     Scenario: Exported test support reaches the dependants that import it
       Given a package whose manifest exports a file under __tests__
       When a support file under its __tests__ changes

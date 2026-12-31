@@ -85,6 +85,8 @@ export const reads = {
     "packages/*/src/**/*.ts",
     "enterprise/packages/*/src/**/*.ts",
     "apps/{worker,scenario-child}/src/**/*.ts",
+    // Its start scripts are held to never migrate.
+    "apps/{worker,ui}/package.json",
     "apps/ui/src/shell/route-patterns.generated.json",
     "modules/staff-access/process/src/features/traces/rules/trace-vocabulary.generated.json",
     "services/{aigateway,nlpgo,langyagent}/**/*.go",

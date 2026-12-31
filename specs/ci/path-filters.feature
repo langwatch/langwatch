@@ -201,7 +201,7 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
   @unit
   Scenario: A push that would cancel a scheduled run's own job is reported
     Given a workflow with a schedule and a push trigger that cancels the run in progress
-    When its concurrency group leaves out the event name
+    When its concurrency group leaves out the event name, or only tests it in a condition
     Then the scheduled-runs guard names the jobs that run differently on the two events
     And a workflow that runs the same jobs on both passes
 

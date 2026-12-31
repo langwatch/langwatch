@@ -47,10 +47,11 @@ func scheduledRunsProblems(t *testing.T, replace ...string) []string {
 func TestScheduledRunsReportsAPushThatCancelsThem(t *testing.T) {
 	const job = "    if: github.event_name == 'schedule'\n"
 	for name, replace := range map[string][]string{
-		"a job of its own":        nil,
-		"a step of its own":       {job, "", "      - run: audit", "      - if: github.event_name != 'push'\n        run: audit"},
-		"a cancel by expression":  {"in-progress: true", "in-progress: ${{ github.event_name != 'merge_group' }}"},
-		"a condition on the cron": {job, "    if: github.event.schedule == '17 6 * * 1'\n"},
+		"a job of its own":         nil,
+		"a step of its own":        {job, "", "      - run: audit", "      - if: github.event_name != 'push'\n        run: audit"},
+		"a cancel by expression":   {"in-progress: true", "in-progress: ${{ github.event_name != 'merge_group' }}"},
+		"a condition in the group": {"${{ github.ref }}", "${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}"},
+		"a condition on the cron":  {job, "    if: github.event.schedule == '17 6 * * 1'\n"},
 	} {
 		problems := scheduledRunsProblems(t, replace...)
 		require.Len(t, problems, 1, name)

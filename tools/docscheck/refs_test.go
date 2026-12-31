@@ -37,6 +37,15 @@ func TestADanglingRefIsReported(t *testing.T) {
 	assert.Contains(t, problems, "other.json#/Kept")
 }
 
+// @scenario "An OpenAPI reference that names nothing is reported"
+func TestADanglingRefBehindAReferencedExtensionIsReported(t *testing.T) {
+	findings := danglingRefs(t, `{
+		"paths": {"/a": {"$ref": "#/components/schemas/x-Node"}},
+		"components": {"schemas": {"x-Node": {"$ref": "#/components/schemas/Gone"}}}}`)
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Problem, "#/components/schemas/Gone")
+}
+
 // @scenario "An OpenAPI reference that resolves is left alone"
 func TestARefThatResolvesIsLeftAlone(t *testing.T) {
 	assert.Empty(t, danglingRefs(t, `{

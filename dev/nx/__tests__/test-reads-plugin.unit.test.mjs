@@ -99,6 +99,15 @@ void describe("given the packages whose tests start another workspace program", 
     });
   });
 
+  void describe("when the start script of the worker or the browser application changes", () => {
+    /** @scenario "A change to another application's start script reaches the api's suites" */
+    void it("reaches the api's suites", () => {
+      for (const path of ["apps/worker/package.json", "apps/ui/package.json"]) {
+        assert.ok(readsPath({ name: "@langwatch/platform-api", path }), path);
+      }
+    });
+  });
+
   void describe("when an API reference page or the docs navigation changes", () => {
     /** @scenario "A change to an API reference page reaches the api's suites" */
     void it("reaches the api's suites", () => {

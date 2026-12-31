@@ -14,6 +14,10 @@ import (
 // asksForEvent matches a condition that tells a scheduled run from a push.
 var asksForEvent = regexp.MustCompile(`'(schedule|push)'|github\.event\.schedule`)
 
+// eventInGroup matches the event name as a part of its own. A condition on it does not
+// count: it can give a push and a schedule the same group.
+var eventInGroup = regexp.MustCompile(`\$\{\{\s*github\.event_name\s*\}\}`)
+
 // ScheduledRuns checks that a push to main cannot cancel a scheduled run that does
 // more than the push: both run on main's ref, so a group without the event name puts
 // them together. A workflow whose jobs run alike on both events may share its group.
@@ -29,7 +33,7 @@ func ScheduledRuns(root string) ([]string, error) {
 		}
 		if different := jobsAskingForEvent(workflow); len(different) > 0 {
 			problems = append(problems, fmt.Sprintf(
-				"%s: a push to main cancels the scheduled run, and %s runs differently on the two; put github.event_name in the concurrency group",
+				"%s: a push to main cancels the scheduled run, and %s runs differently on the two; put ${{ github.event_name }} in the concurrency group",
 				workflow.Path, strings.Join(different, ", ")))
 		}
 	}
@@ -41,7 +45,7 @@ func pushCancelsSchedule(workflow *ciscan.Workflow) bool {
 	events := workflow.On.Events
 
 	return slices.Contains(events, "schedule") && slices.Contains(events, "push") &&
-		mayCancel(workflow.Concurrency) && !strings.Contains(workflow.Concurrency.Group, "github.event_name")
+		mayCancel(workflow.Concurrency) && !eventInGroup.MatchString(workflow.Concurrency.Group)
 }
 
 // mayCancel counts an expression as canceling: only the run itself can evaluate it.
