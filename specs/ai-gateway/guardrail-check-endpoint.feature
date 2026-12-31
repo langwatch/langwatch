@@ -85,10 +85,10 @@ Feature: The control plane evaluates guardrails for the gateway
       And no part of the evaluator's own text is in the verdict
 
       Examples:
-        | outcome                      | reason                         |
-        | errors                       | could not run                  |
-        | skips the answer             | did not judge the call         |
-        | gives no pass, fail or score | got no pass, fail or score     |
+        | outcome                             | reason                            |
+        | errors                              | could not run                     |
+        | skips the answer                    | did not judge the call            |
+        | gives no pass, fail, score or label | got no pass, fail, score or label |
 
     @unit
     Scenario Outline: a streamed chunk without a verdict goes through without the evaluator's text
@@ -101,10 +101,10 @@ Feature: The control plane evaluates guardrails for the gateway
       And no part of the evaluator's own text is in the verdict
 
       Examples:
-        | outcome                      | reason                         |
-        | errors                       | could not run                  |
-        | skips the chunk              | did not judge the call         |
-        | gives no pass, fail or score | got no pass, fail or score     |
+        | outcome                             | reason                            |
+        | errors                              | could not run                     |
+        | skips the chunk                     | did not judge the call            |
+        | gives no pass, fail, score or label | got no pass, fail, score or label |
 
     @unit
     Scenario: an answer that a monitor's evaluator skips goes through without a reason
