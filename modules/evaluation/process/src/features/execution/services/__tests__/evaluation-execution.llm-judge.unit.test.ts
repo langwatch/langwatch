@@ -436,16 +436,21 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     describe("when the judge call fails with a 500", () => {
       /** @scenario "A model provider's own 500 is filed as the provider being unavailable" */
       it.each([
-        ["the provider answered", { providerStatus: 500 }, "evaluator_provider_unavailable"],
-        ["no provider answered", {}, "evaluator_internal_error"],
-      ] as const)("files a 500 %s by who failed", async (_label, status, cause) => {
+        ["Internal Server Error", { providerStatus: 500 }, "evaluator_provider_unavailable"],
+        [
+          "The server had an error while processing your request",
+          { providerStatus: 500 },
+          "evaluator_provider_unavailable",
+        ],
+        ["Internal Server Error", {}, "evaluator_internal_error"],
+      ] as const)('files "%s" with %j as %s', async (originalErrorMessage, status, cause) => {
         logged.length = 0;
         const answer = async () => {
           throw new AiCallFailedError({
             featureKey: "evaluator.create_default",
             role: "DEFAULT",
             featureDisplayName: "New evaluator model",
-            originalErrorMessage: "Internal Server Error",
+            originalErrorMessage,
             ...status,
           });
         };

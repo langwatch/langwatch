@@ -75,9 +75,15 @@ export function deriveThrownFailureCause({
     : undefined;
 }
 
+/** The causes a provider's 5xx overrides: its text names no cause, or reads as our own failure. */
+const UNNAMED_BY_PROVIDER: ReadonlySet<EvaluatorFailureCause> = new Set([
+  "evaluator_error",
+  "evaluator_internal_error",
+]);
+
 /**
- * Why a model call failed, from its text. A 500's text reads as our own failure, so a status that
- * the provider answered files it as the provider's; without one it stays ours.
+ * Why a model call failed, from its text. A 5xx the provider answered is the provider's failure
+ * unless the text says more; without that status, a 500's text stays ours.
  */
 export function modelCallFailureOf({
   message,
@@ -88,7 +94,7 @@ export function modelCallFailureOf({
 }): EvaluatorFailure {
   const failure = evaluatorFailureOf(message);
   const isProviders = providerStatus !== undefined && providerStatus >= 500;
-  return isProviders && failure.cause === "evaluator_internal_error"
+  return isProviders && UNNAMED_BY_PROVIDER.has(failure.cause)
     ? evaluatorFailureOf(message, { cause: "evaluator_provider_unavailable" })
     : failure;
 }

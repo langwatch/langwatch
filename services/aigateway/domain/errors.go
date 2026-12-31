@@ -51,6 +51,10 @@ func (e *UpstreamError) Error() string {
 	return fmt.Sprintf("upstream error (status %d): %s", e.StatusCode, e.Message)
 }
 
+// HTTPStatusCode is the status the provider answered, for a caller that reads
+// it off a wrapped error to tell whose failure it is.
+func (e *UpstreamError) HTTPStatusCode() int { return e.StatusCode }
+
 // LogRefusal states the answer for a log line.
 func (e *UpstreamError) LogRefusal() logsafe.Refusal {
 	return logsafe.Refusal{
