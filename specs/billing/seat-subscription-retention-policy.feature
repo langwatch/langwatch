@@ -62,9 +62,9 @@ Feature: Seat subscription provisions an organization retention policy
 
   @integration
   Scenario: An existing Growth organization keeps its retention on later billing messages
-    Given a Growth organization that keeps data for 49 days and one that has no rule
-    When their seats change, their subscriptions renew and Stripe sends every message again
-    Then the first still keeps data for 49 days and the second still has no rule
+    Given a Growth organization with two categories at 49 days and one without a rule
+    When its seats change, its subscription renews and Stripe sends every message again
+    Then the two categories stay at 49 days and the third still has no rule
 
   @integration
   Scenario: Paying for another plan sets no retention

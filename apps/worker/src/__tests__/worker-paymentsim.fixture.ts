@@ -109,6 +109,7 @@ export class LivePaymentsim {
       env: {
         ...process.env,
         PAYMENTSIM_ADDR: `127.0.0.1:${port}`,
+        PAYMENTSIM_PUBLIC_URL: paymentsim.base,
         PAYMENTSIM_WEBHOOK_URL: `http://127.0.0.1:${receiverPort}/api/webhooks/stripe`,
         PAYMENTSIM_WEBHOOK_SECRET: WEBHOOK_SECRET,
         PAYMENTSIM_CATALOG: CATALOG,
@@ -153,7 +154,12 @@ export class LivePaymentsim {
     await this.#control("/clock/advance", { seconds: days * 24 * 60 * 60 });
   }
 
-  /** Every message Stripe has sent about the customer, oldest first. */
+  /** While held, messages are kept for a test to hand over itself; lifting it delivers them. */
+  async holdDeliveries(held: boolean): Promise<void> {
+    await this.#control("/webhooks/hold", { held });
+  }
+
+  /** Every message Stripe has made about the customer, oldest first. */
   async eventsOf({ customerId }: { customerId: string }): Promise<StripeEvent[]> {
     const { events } = eventList.parse(await this.#control("/events"));
     return events
