@@ -1055,17 +1055,21 @@ export class AiContentFilteredError extends HandledError {
   readonly featureDisplayName: string;
   /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
   readonly model: string | undefined;
+  /** What the calls before the refused one cost; for our own books. */
+  readonly costUsd: number | undefined;
 
   constructor({
     featureKey,
     role,
     featureDisplayName,
     model,
+    costUsd,
   }: {
     featureKey: string;
     role: ModelRole;
     featureDisplayName: string;
     model?: string;
+    costUsd?: number;
   }) {
     super("ai_content_filtered", `The provider's content filter refused "${featureKey}".`, {
       httpStatus: 422,
@@ -1075,6 +1079,7 @@ export class AiContentFilteredError extends HandledError {
       ...remediation("ai_content_filtered"),
     });
     this.name = "AiContentFilteredError";
+    this.costUsd = costUsd;
     this.featureKey = featureKey;
     this.role = role;
     this.featureDisplayName = featureDisplayName;

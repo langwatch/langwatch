@@ -3,7 +3,7 @@
  * @see modules/evaluation/specs/online-evaluation-agent-judge.feature
  */
 import { LangWatchQLUnparseableError } from "@langwatch/analytics-contract";
-import { AiCallFailedError } from "@langwatch/model-provider-contract";
+import { AiCallFailedError, AiContentFilteredError } from "@langwatch/model-provider-contract";
 import { RESERVED_CAUSALITY_DEPTH } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +11,7 @@ import {
   agentJudgeHarness,
   EARLIER_SPAN,
   FAILS,
+  JUDGED_TRACE,
   MODEL,
   PASSES,
   PROJECT,
@@ -136,7 +137,10 @@ describe("given the limits of a run", () => {
       settings: { model: MODEL, prompt: "Is {{output}} true?", max_tokens: 9_000 },
     });
 
-    expect(run.asked[0]).toMatchObject({ maxSteps: 8, timeoutMs: 60_000, maxReadTokens: 9_000 });
+    expect(run.asked[0]).toMatchObject({ maxSteps: 8, maxReadTokens: 9_000 });
+    // The 60 seconds started before the tools were made ready.
+    expect(run.asked[0]?.timeoutMs).toBeLessThanOrEqual(60_000);
+    expect(run.asked[0]?.timeoutMs).toBeGreaterThan(50_000);
   });
 
   /** @scenario "A judge that never gives a verdict is an error" */
@@ -212,6 +216,17 @@ describe("given a run that cannot be judged", () => {
     expect(run.asked).toEqual([]);
   });
 
+  /** @scenario "A guardrail that runs its monitor refuses an agent judge" */
+  it.each([{ guardrailDirection: "pre" }, { isGuardrail: true }])(
+    "asks no model for a live request: %j",
+    async (live) => {
+      const run = agentJudgeHarness({});
+
+      await expect(run.judge(live)).rejects.toMatchObject({ code: "engine_not_realtime" });
+      expect(run.asked).toEqual([]);
+    },
+  );
+
   /** @scenario "A passing provider failure goes back to the queue" */
   it("throws a queued run's passing failure back to its queue", async () => {
     const run = agentJudgeHarness({
@@ -259,6 +274,15 @@ describe("given the span tools", () => {
     expect(answer.match(/\b(\d)\1{15}\b/g)).toEqual([EARLIER_SPAN, ROOT_SPAN, TOOL_SPAN]);
   });
 
+  /** @scenario "A later turn of the conversation is not read" */
+  it("asks only for the turns that started before the judged trace", async () => {
+    const run = agentJudgeHarness({ script: [calling("search_spans"), DONE] });
+
+    await run.judge();
+
+    expect(run.reads.at(-1)?.startedBeforeMs).toBe(JUDGED_TRACE.timestamps.started_at);
+  });
+
   /** @scenario "Restricted content stays hidden from the tools" */
   it("says a span's input is hidden, reads under the same rules and says so in the details", async () => {
     const protections = { canSeeCapturedInput: false, canSeeCapturedOutput: true };
@@ -286,6 +310,17 @@ describe("given the span tools", () => {
 });
 
 describe("given the query tool", () => {
+  it("says in the details what was hidden though no span was read", async () => {
+    const run = agentJudgeHarness({
+      protections: { canSeeCapturedInput: false, canSeeCapturedOutput: true },
+      script: [calling("run_query", { sql: "SELECT count() AS n FROM traces" }), DONE],
+    });
+
+    expect(await run.judge()).toMatchObject({
+      result: { details: expect.stringContaining("hid this from the judge's tools: input.") },
+    });
+  });
+
   /** @scenario "A query answers at most 200 rows" */
   it("answers 200 of 500 rows and says there were more", async () => {
     const rows = Array.from({ length: 500 }, (_, n) => ({ n }));
@@ -528,6 +563,46 @@ describe("given what a run leaves in the judged trace", () => {
       expect(attributeOf({ attributes }, "langwatch.origin")).toBe("evaluation");
       expect(detectCausalityLoop({ spanAttributes: attributes })).toBe("depth_direct");
     }
+  });
+
+  it("records the finished steps of a run whose provider then failed", async () => {
+    const run = agentJudgeHarness({
+      judgeWithTools: async ({ onStep }) => {
+        const times = { startedAt: 1, endedAt: 2 };
+        onStep?.({ number: 1, ...times, usage: USAGE, costUsd: STEP_COST, toolCalls: [] });
+        throw new AiCallFailedError({
+          featureKey: "evaluator.create_default",
+          role: "DEFAULT",
+          featureDisplayName: "New evaluator model",
+          originalErrorMessage: "Overloaded",
+        });
+      },
+    });
+
+    expect(await run.judge()).toMatchObject({ result: { status: "error" } });
+    expect(run.recorded.map(({ span }) => span.name)).toEqual(["Agent judge", "Step 1: answer"]);
+  });
+
+  /** @scenario "Every step counts in the evaluation's spend" */
+  it("counts the steps before one the provider's content filter refused", async () => {
+    const run = agentJudgeHarness({
+      judgeWithTools: async () => {
+        throw new AiContentFilteredError({
+          featureKey: "evaluator.create_default",
+          role: "DEFAULT",
+          featureDisplayName: "New evaluator model",
+          costUsd: STEP_COST,
+        });
+      },
+    });
+
+    expect(await run.judge()).toMatchObject({
+      result: {
+        status: "error",
+        reason: "evaluator_content_filtered",
+        cost: { currency: "USD", amount: STEP_COST },
+      },
+    });
   });
 
   /** @scenario "A step's span holds what was asked and not what was read" */

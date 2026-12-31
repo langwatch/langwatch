@@ -36,7 +36,7 @@ is derived from `langwatch/agent_judge` and aliases back to it.
    one call, so a run answers at most 16 tool calls. A run that ends with no verdict, or
    takes over 60 seconds, is an error, never a pass or a fail.
 3. **The tools only read.** `get_span` reads one span and `search_spans` lists spans, both of the
-   judged trace and its conversation. `describe_view` gives the columns of one view and `run_query` runs one LangWatchQL statement. It answers at most 200
+   judged trace and the turns of its conversation that started before it. `describe_view` gives the columns of one view and `run_query` runs one LangWatchQL statement. It answers at most 200
    rows and refuses a statement that calls a paid model. The project comes from the run and is no
    tool parameter. Data privacy rules apply as they do to a project API key, which sees the strictest
    view: content restricted to a group of people stays hidden from the judge. A code tool waits for
@@ -51,14 +51,16 @@ is derived from `langwatch/agent_judge` and aliases back to it.
    a trace.
 6. **Spend.** Each model call lands in the evaluation's spend ledger by itself, whatever the run comes
    to, and the run's cost is their sum. The daily cap is asked before a run starts, as for every
-   engine, so one run can pass it by its own cost at most.
+   engine. Nothing is reserved, so the runs already started when it is reached can pass it (ADR-275).
 7. **What a run leaves in the trace.** One span for the run and one under it for each step, below the
    judged trace's root, marked as an evaluation's and one level deeper than the trace's own, so the
    causality loop guard (`trace-evaluation-trigger.feature`) keeps them from being judged. A step's span holds the tool, what it was
    asked and how much came back. It never holds what was read: that can be another trace's content,
-   which the readers of this trace may not see. Test it writes no spans.
+   which the readers of this trace may not see. The judge runs after the application answered, so its
+   spans leave the trace's duration alone. Test it writes no spans.
 8. **Never on a live request.** A guardrail call over REST answers `engine_not_realtime`, and the
-   gateway refuses the evaluator, as both do for `query`.
+   gateway refuses the evaluator, as both do for `query`. A gateway guardrail that runs a monitor is
+   refused when it runs, before a model is asked.
 9. **Rollout.** Everything runs behind `release_online_evaluations_editor`. Off, a run is skipped with
    the reason.
 

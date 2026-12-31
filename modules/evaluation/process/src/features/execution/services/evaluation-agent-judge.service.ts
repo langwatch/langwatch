@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 
 import { AGENT_JUDGE_MAX_STEPS, type EvaluatorAgentEngine } from "@langwatch/evaluator-contract";
 import type {
+  JudgeCallSignal,
   JudgeStep,
   JudgeUsage,
   ModelProviderApi,
@@ -90,33 +91,32 @@ export class EvaluationAgentJudgeService {
   async ask(asked: AgentJudgeAsk): Promise<AgentJudgeAnswer> {
     const { call, engine, content, maxTokens, trace, traceId = trace?.trace_id } = asked;
     const { projectId, schema } = call;
-    const toolbox = await this.toolbox.open({ projectId, traceId, names: engine.tools, content });
-    const steps: JudgeStep[] = [];
     const startedAt = this.now();
-    const ended = await this.deps.models.judgeWithTools({
-      ...call,
-      system: agentJudgeSystemOf(call.system),
-      schema: agentVerdictSchemaOf(schema),
-      tools: toolbox.tools,
-      maxSteps: AGENT_JUDGE_MAX_STEPS,
-      maxReadTokens: maxTokens,
-      timeoutMs: AGENT_JUDGE_TIMEOUT_MS,
-      onStep: (step) => steps.push(step),
-    });
-    const outcome = ended.outcome === "verdict" ? "verdict" : ended.reason;
-    await this.leaveSpans({ asked, steps, toolbox, startedAt, outcome, model: ended.model });
-    if (ended.outcome === "no_verdict") {
-      return {
-        kind: "unanswered",
-        result: {
-          status: "error",
-          error_type: "AgentJudgeUnanswered",
-          traceback: [],
-          ...agentJudgeUnansweredOf(ended.reason),
-          ...(ended.costUsd === null ? {} : { cost: { currency: "USD", amount: ended.costUsd } }),
-        },
-      };
-    }
+    const toolbox = await Promise.race([
+      this.toolbox.open({ projectId, traceId, names: engine.tools, content }),
+      stoppedBy(call.signal),
+    ]);
+    if (toolbox === "timed_out") return unansweredOf({ reason: toolbox, costUsd: null });
+    const steps: JudgeStep[] = [];
+    const leave = (outcome: string, model: string) =>
+      this.leaveSpans({ asked, steps, toolbox, startedAt, outcome, model });
+    const ended = await this.deps.models
+      .judgeWithTools({
+        ...call,
+        system: agentJudgeSystemOf(call.system),
+        schema: agentVerdictSchemaOf(schema),
+        tools: toolbox.tools,
+        maxSteps: AGENT_JUDGE_MAX_STEPS,
+        maxReadTokens: maxTokens,
+        timeoutMs: Math.max(1, AGENT_JUDGE_TIMEOUT_MS - (this.now() - startedAt)),
+        onStep: (step) => steps.push(step),
+      })
+      .catch(async (error: unknown) => {
+        if (steps.length > 0) await leave("failed", call.model ?? "");
+        throw error;
+      });
+    await leave(ended.outcome === "verdict" ? "verdict" : ended.reason, ended.model);
+    if (ended.outcome === "no_verdict") return unansweredOf(ended);
     return {
       kind: "answered",
       answered: {
@@ -169,6 +169,33 @@ export class EvaluationAgentJudgeService {
       logger.warn({ projectId, monitorId, error }, "Could not record an agent judge's spans");
     }
   }
+}
+
+/** The error of a run that gave no verdict, with what its finished steps cost. */
+function unansweredOf({
+  reason,
+  costUsd,
+}: Readonly<{ reason: "steps_used" | "timed_out"; costUsd: number | null }>): AgentJudgeAnswer {
+  return {
+    kind: "unanswered",
+    result: {
+      status: "error",
+      error_type: "AgentJudgeUnanswered",
+      traceback: [],
+      ...agentJudgeUnansweredOf(reason),
+      ...(costUsd === null ? {} : { cost: { currency: "USD", amount: costUsd } }),
+    },
+  };
+}
+
+/** Settles when the run is out of time, and rejects when its caller stops it. */
+function stoppedBy(signal: JudgeCallSignal | undefined): Promise<"timed_out"> {
+  return new Promise((resolve, reject) => {
+    const deadline = AbortSignal.timeout(AGENT_JUDGE_TIMEOUT_MS);
+    deadline.addEventListener("abort", () => resolve("timed_out"), { once: true });
+    if (signal?.aborted) reject(signal.reason);
+    signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
 }
 
 const NO_USAGE: JudgeUsage = {

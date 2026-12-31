@@ -5,6 +5,7 @@
  */
 import {
   AiCallFailedError,
+  AiContentFilteredError,
   EvaluatorConfigError,
   findFeatureByKey,
   type JudgeMessage,
@@ -95,9 +96,18 @@ function verdictsOf(step: LoopStep): unknown[] {
   );
 }
 
-/** How many tokens this call read: its whole prompt, cached or not. */
-function readTokensOf(step: LoopStep): number {
-  return step.usage.inputTokens ?? 0;
+/** Whether the next call may only submit: it is the last, or one has read the limit. */
+function hasToEnd({
+  steps,
+  input: { maxSteps, maxReadTokens },
+}: {
+  steps: readonly JudgeStep[];
+  input: Pick<ModelProviderJudgeWithToolsInput<z.ZodType>, "maxSteps" | "maxReadTokens">;
+}): boolean {
+  const reads = steps.map(
+    ({ usage }) => usage.inputTokens + usage.cacheReadInputTokens + usage.cacheWriteInputTokens,
+  );
+  return steps.length >= maxSteps - 1 || reads.some((read) => read >= maxReadTokens);
 }
 
 /** Rejects once the signal aborts, so a tool that never answers cannot hold the run. */
@@ -121,15 +131,9 @@ function costOf(steps: readonly JudgeStep[]): Pick<JudgeStep, "costUsd"> {
 type ToolChoice = "auto" | "required" | { type: "tool"; toolName: string };
 
 /** What a step must do: a model that cannot be forced is only asked for its verdict. */
-function toolChoiceOf({
-  wire,
-  hasToEnd,
-}: {
-  wire: JudgeVerdictWire;
-  hasToEnd: boolean;
-}): ToolChoice {
+function toolChoiceOf({ wire, isLast }: { wire: JudgeVerdictWire; isLast: boolean }): ToolChoice {
   if (wire !== "forced_tool") return "auto";
-  return hasToEnd ? { type: "tool", toolName: VERDICT_TOOL } : "required";
+  return isLast ? { type: "tool", toolName: VERDICT_TOOL } : "required";
 }
 
 type Resolved = Awaited<ReturnType<ModelProviderExecutionHandleService["resolveWithModel"]>>;
@@ -140,17 +144,20 @@ function loopOf({
   messages,
   resolved: { handle, model, dialect, projectRates },
   wire,
+  signal,
   isPriced,
 }: {
   input: ModelProviderJudgeWithToolsInput<z.ZodType>;
   messages: JudgeMessage[];
   resolved: Resolved;
   wire: JudgeVerdictWire;
+  /** The run's one deadline, cut short when the caller's own signal aborts. */
+  signal: AbortSignal;
   /** False when the project's rates could not be read, which leaves the calls unpriced. */
   isPriced: boolean;
 }): Loop {
   const { cache } = cacheOptionOf({ input, dialect, model });
-  const { temperature, deterministic, reasoningEffort, maxRetries, timeoutMs, signal } = input;
+  const { temperature, deterministic, reasoningEffort, maxRetries } = input;
   const asked = wire === "asked_tool" ? `\n\n${toolLoopInstruction(VERDICT_TOOL)}` : "";
   const { messages: turns, ...prompt } = judgePromptOf({
     model,
@@ -170,10 +177,7 @@ function loopOf({
     cache,
     model,
     wire,
-    signal: ModelProviderJudgeStructuredService.abortSignalOf({
-      timeoutMs,
-      ...(signal ? { signal } : {}),
-    }),
+    signal,
     projectRates: isPriced ? projectRates : undefined,
   };
 }
@@ -215,7 +219,7 @@ export class ModelProviderJudgeWithToolsService {
     // A missing registry entry is a build-time mistake, not a customer-actionable cause.
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
-    const deadline = AbortSignal.timeout(input.timeoutMs);
+    const signal = ModelProviderJudgeStructuredService.abortSignalOf(input);
     const rules = await this.#rates.ofProject(input.projectId);
     const resolved = await this.#deps.aiCallFailures.wrapAiCall(feature, () =>
       this.#deps.execution.resolveWithModel(
@@ -231,16 +235,25 @@ export class ModelProviderJudgeWithToolsService {
     try {
       const ended = await this.#deps.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
         refuseUnsendableMedia({ model, messages });
-        const loop = loopOf({ input, messages, resolved, wire, isPriced: rules.readable });
+        const loop = loopOf({
+          input,
+          messages,
+          resolved,
+          wire,
+          signal,
+          isPriced: rules.readable,
+        });
         return this.#verdictOf({ input, steps, loop });
       });
       if (ended === TOOLS_REFUSED) throw toolsRefused(model);
+      // A verdict beside a tool that hung until the deadline came too late to count.
+      signal.throwIfAborted();
       const ran = { model, ...costOf(steps) };
       if (ended.length === 0) return { ...ran, outcome: "no_verdict", reason: "steps_used" };
       // The SDK parsed the verdict with the schema and types a generic one's as unknown.
       return { ...ran, outcome: "verdict", object: ended[0] as z.infer<Schema> };
     } catch (error) {
-      if (deadline.aborted && !input.signal?.aborted) {
+      if (signal.aborted && !input.signal?.aborted) {
         return { model, ...costOf(steps), outcome: "no_verdict", reason: "timed_out" };
       }
       throw withStepsCost({ error, ...costOf(steps) });
@@ -285,29 +298,27 @@ export class ModelProviderJudgeWithToolsService {
     loop: Loop;
     steps: JudgeStep[];
   }): Promise<{ verdict: unknown[]; messages: ModelMessage[] }> {
+    loop.signal.throwIfAborted();
     let startedAt = this.#deps.clock();
     const result = await generateText({
       ...loop.call,
       messages: loop.messages,
       abortSignal: loop.signal,
-      tools: this.#toolsOf({ input, signal: loop.signal }),
+      tools: this.#toolsOf({ input, steps, signal: loop.signal }),
       stopWhen: ({ steps: done }) => {
         const last = done.at(-1);
         return steps.length >= input.maxSteps || (!!last && verdictsOf(last).length > 0);
       },
-      prepareStep: ({ messages, steps: done }) => {
+      prepareStep: ({ messages }) => {
         startedAt = this.#deps.clock();
-        const last = done.at(-1);
-        const hasToEnd =
-          steps.length >= input.maxSteps - 1 ||
-          (last !== undefined && readTokensOf(last) >= input.maxReadTokens);
+        const isLast = hasToEnd({ steps, input });
         return {
           messages: judgeTurnsMarkedOf({
             messages,
             ...(loop.cache ? { cache: loop.cache } : {}),
           }),
-          ...(hasToEnd ? { activeTools: [VERDICT_TOOL] } : {}),
-          toolChoice: toolChoiceOf({ wire: loop.wire, hasToEnd }),
+          ...(isLast ? { activeTools: [VERDICT_TOOL] } : {}),
+          toolChoice: toolChoiceOf({ wire: loop.wire, isLast }),
         };
       },
       onStepFinish: (step) => {
@@ -341,9 +352,11 @@ export class ModelProviderJudgeWithToolsService {
   /** The caller's tools and the verdict one, which has no answer and so ends the loop. */
   #toolsOf<Schema extends z.ZodType>({
     input,
+    steps,
     signal,
   }: {
     input: ModelProviderJudgeWithToolsInput<Schema>;
+    steps: readonly JudgeStep[];
     signal: AbortSignal;
   }): ToolSet {
     const given = input.tools.map((offered) => [
@@ -351,8 +364,11 @@ export class ModelProviderJudgeWithToolsService {
       tool({
         description: offered.description,
         inputSchema: offered.inputSchema as FlexibleSchema<unknown>,
-        execute: (args: unknown, { toolCallId }: { toolCallId: string }) =>
-          this.#answerOf({ offered, id: toolCallId, args, signal }),
+        // The SDK runs a tool the step did not offer, so the last step refuses it here too.
+        execute: async (args: unknown, { toolCallId }: { toolCallId: string }) =>
+          hasToEnd({ steps, input })
+            ? TOOL_UNUSABLE
+            : this.#answerOf({ offered, id: toolCallId, args, signal }),
       }),
     ]);
     const verdict = tool({
@@ -387,7 +403,13 @@ export class ModelProviderJudgeWithToolsService {
 
 /** A provider's failure with what the finished steps cost, so the run records it. */
 function withStepsCost({ error, costUsd }: { error: unknown; costUsd: number | null }): unknown {
-  if (!AiCallFailedError.is(error) || !costUsd) return error;
+  if (!costUsd) return error;
+  if (AiContentFilteredError.is(error)) {
+    const { featureKey, role, featureDisplayName, model } = error;
+    const ran = model === undefined ? {} : { model };
+    return new AiContentFilteredError({ featureKey, role, featureDisplayName, costUsd, ...ran });
+  }
+  if (!AiCallFailedError.is(error)) return error;
   const { featureKey, role, featureDisplayName, originalErrorMessage, model, providerStatus } =
     error;
   return new AiCallFailedError({

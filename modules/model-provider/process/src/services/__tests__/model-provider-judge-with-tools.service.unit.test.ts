@@ -168,7 +168,7 @@ describe("ModelProviderJudgeWithToolsService", () => {
   describe("given a model that never stops looking things up", () => {
     /** @scenario "The last step may only submit the verdict" */
     it("offers the verdict alone on the last step and says the steps are used", async () => {
-      const { judge, provider, offered } = harness({ answers: [looking()] });
+      const { judge, provider, answer, offered } = harness({ answers: [looking()] });
 
       const result = await judge({ maxSteps: 3 });
 
@@ -181,6 +181,7 @@ describe("ModelProviderJudgeWithToolsService", () => {
         type: "tool",
         toolName: "submit_verdict",
       });
+      expect(answer).toHaveBeenCalledTimes(2);
       expect(result).toMatchObject({ outcome: "no_verdict", reason: "steps_used" });
       expect(result.costUsd).toBeGreaterThan(0);
     });
@@ -192,6 +193,32 @@ describe("ModelProviderJudgeWithToolsService", () => {
       await judge({ maxReadTokens: 4_000 });
 
       expect(offered()).toEqual([["look_up", "submit_verdict"], ["submit_verdict"]]);
+    });
+
+    it("still offers the verdict alone when it is asked once more", async () => {
+      const wrote = answerOf([{ type: "text", text: "It was cancelled." }], 5_000);
+      const { judge, offered } = harness({
+        answers: [wrote, judging()],
+        model: UNFORCEABLE_MODEL,
+      });
+
+      await judge({ maxReadTokens: 4_000 });
+
+      expect(offered()).toEqual([["look_up", "submit_verdict"], ["submit_verdict"]]);
+    });
+
+    it("takes no verdict given beside a tool that held the run past its time", async () => {
+      const both = answerOf([
+        calling("look_up", { id: "span-1" }),
+        calling("submit_verdict", VERDICT),
+      ]);
+      const waiting = () => new Promise<string>(() => {});
+      const { judge } = harness({ answers: [both], lookUp: waiting });
+
+      await expect(judge({ timeoutMs: 60 })).resolves.toMatchObject({
+        outcome: "no_verdict",
+        reason: "timed_out",
+      });
     });
 
     /** @scenario "A judge that runs out of time answers that it did" */

@@ -99,13 +99,6 @@ export type LlmJudgeHere =
 
 const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
 
-/** Why a run on the agent engine is skipped while its project's editor flag is off. */
-const AGENT_JUDGE_OFF: CausedEvaluationResult = {
-  status: "skipped",
-  details: "Agent judges are not turned on for this project",
-  reason: "evaluator_cannot_run",
-};
-
 /** The mapped data of a run: built-in evaluators read `default`, workflows `custom`. */
 type LlmJudgeRunData = {
   type: string;
@@ -218,6 +211,8 @@ export class EvaluationLlmJudgeService {
     systemInstructions,
     traceMedia,
     isModelChecked = false,
+    isGuardrail,
+    guardrailDirection,
   }: {
     projectId: string;
     evaluatorType: string;
@@ -246,6 +241,9 @@ export class EvaluationLlmJudgeService {
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
     /** Whether the choice of the model just found that the project can call it. */
     isModelChecked?: boolean | undefined;
+    /** Whether the run holds a live request open, which no agent judge may. */
+    isGuardrail?: boolean | undefined;
+    guardrailDirection?: string | undefined;
   }): Promise<LlmJudgeHere> {
     const reading = runEngineReadingOf({
       engine: monitor?.engine,
@@ -255,9 +253,13 @@ export class EvaluationLlmJudgeService {
     if (reading.kind !== "engine" || data.type !== "default") return ELSEWHERE;
     const { engine } = reading;
     if (engine.kind !== "llm_judge" && engine.kind !== "agent") return ELSEWHERE;
-    if (engine.kind === "agent" && !(await this.isOn({ projectId }))) {
-      return { kind: "judged", result: AGENT_JUDGE_OFF };
-    }
+    const allowed = await this.refusals.checkEngine({
+      kind: engine.kind,
+      isGuardrail,
+      guardrailDirection,
+      isOn: () => this.isOn({ projectId }),
+    });
+    if (allowed.kind === "skip") return { kind: "judged", result: allowed.result };
     // A call that names no model runs, and is checked, on the catalogue's.
     const settings =
       monitor || savedSettings?.model

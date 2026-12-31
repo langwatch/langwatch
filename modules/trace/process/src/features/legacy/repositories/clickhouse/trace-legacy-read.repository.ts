@@ -1180,6 +1180,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
    * The threads' newest traces with their spans.
    * @param maxTraces traces the read may return across every thread asked for.
    * @param maxBytesPerThread stored span bytes each thread may read; the newest trace always is.
+   * @param startedBeforeMs leaves out every trace that started at this moment or later.
    */
   async findTracesWithSpansByThreadIds({
     authorization,
@@ -1187,6 +1188,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
     threadIds,
     maxTraces,
     maxBytesPerThread,
+    startedBeforeMs,
     retentionDays,
   }: {
     authorization: Authorization;
@@ -1194,6 +1196,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
     threadIds: string[];
     maxTraces?: number | undefined;
     maxBytesPerThread?: number | undefined;
+    startedBeforeMs?: number | undefined;
     retentionDays: RetentionDaysProvider | undefined;
   }): Promise<TraceLegacyRow[]> {
     return this.tracer.withActiveSpan(
@@ -1222,6 +1225,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             threadIds,
             maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT,
             maxBytesPerThread,
+            startedBeforeMs,
           });
           if (newest.length === 0) return [];
 
@@ -1257,11 +1261,13 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
     threadIds,
     maxTraces,
     maxBytesPerThread,
+    startedBeforeMs,
   }: {
     reader: TenantScopedReader;
     threadIds: readonly string[];
     maxTraces: number;
     maxBytesPerThread?: number | undefined;
+    startedBeforeMs?: number | undefined;
   }): Promise<ThreadTraceRow[]> {
     const result = await reader.query({
       query: `
@@ -1273,10 +1279,15 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         WHERE ${tenantScope("OccurredAt")}
           AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
         GROUP BY TraceId
+        ${startedBeforeMs === undefined ? "" : "HAVING FirstOccurredAtMs < {startedBeforeMs:Int64}"}
         ORDER BY FirstOccurredAtMs DESC, TraceId DESC
         LIMIT {maxTraces:UInt32}
       `,
-      query_params: { threadIds, maxTraces },
+      query_params: {
+        threadIds,
+        maxTraces,
+        ...(startedBeforeMs === undefined ? {} : { startedBeforeMs }),
+      },
       format: "JSONEachRow",
     });
     const newest = newestThreadTraceRowsSchema.parse(await result.json()).map((row) => ({

@@ -133,6 +133,12 @@ Feature: An agent judge looks up what it needs before it judges
     Then only spans of the judged trace and of its conversation are searched
 
   @unit
+  Scenario: A later turn of the conversation is not read
+    Given the conversation went on after the judged trace
+    When the judge searches spans
+    Then only the turns that started before the judged trace are read beside it
+
+  @unit
   Scenario: A query answers at most 200 rows
     Given a query whose result has 500 rows
     When the judge runs it
@@ -241,6 +247,12 @@ Feature: An agent judge looks up what it needs before it judges
     Then the run is processed with its verdict
 
   @unit
+  Scenario: The judge's own time is not the trace's
+    Given a trace that took one second and a judge that ran a minute later
+    When the judge's spans reach the trace
+    Then the trace still took one second
+
+  @unit
   Scenario: Test it leaves no spans in the trace
     When a member tests an unsaved agent judge on a recent trace
     Then the row shows the verdict and the evidence
@@ -252,6 +264,12 @@ Feature: An agent judge looks up what it needs before it judges
   Scenario: An agent judge refuses a guardrail call
     Given a guardrail call over REST that names an agent judge's evaluation
     When it is sent
+    Then it is refused with engine_not_realtime and no model is called
+
+  @unit
+  Scenario: A guardrail that runs its monitor refuses an agent judge
+    Given a gateway guardrail whose monitor's evaluator became an agent judge
+    When a live request asks it
     Then it is refused with engine_not_realtime and no model is called
 
   @unit

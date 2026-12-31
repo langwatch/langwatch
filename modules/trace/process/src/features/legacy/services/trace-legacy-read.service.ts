@@ -362,6 +362,7 @@ export class TraceLegacyReadService {
       withEditOverlay?: boolean;
       maxTraces?: number;
       maxBytesPerThread?: number;
+      startedBeforeMs?: number;
     };
   }): Promise<Trace[]> {
     return this.tracer.withActiveSpan(
@@ -384,6 +385,9 @@ export class TraceLegacyReadService {
             ...(opts?.maxBytesPerThread === undefined
               ? {}
               : { maxBytesPerThread: opts.maxBytesPerThread }),
+            ...(opts?.startedBeforeMs === undefined
+              ? {}
+              : { startedBeforeMs: opts.startedBeforeMs }),
           },
         });
         const enriched = await this.enrichment.enrichCodingAgentTraces({

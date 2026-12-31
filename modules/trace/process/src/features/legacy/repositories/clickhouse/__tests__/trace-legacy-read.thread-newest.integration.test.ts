@@ -231,6 +231,19 @@ describe.skipIf(!clickHouseConfigured)("TraceLegacyReadClickHouseRepository thre
       expect(idsOf(rows)).toEqual(idsOf(heavyTraces.slice(1).map((t) => ({ summary: t }))));
     });
 
+    it("counts the ceiling after leaving out the traces that started later", async () => {
+      const rows = await repository.findTracesWithSpansByThreadIds({
+        authorization,
+        projectId: tenantId,
+        threadIds: [HEAVY_THREAD],
+        maxTraces: 1,
+        startedBeforeMs: heavyTraces.at(-1)!.occurredAtMs,
+        retentionDays: undefined,
+      });
+
+      expect(idsOf(rows)).toEqual([heavyTraces.at(-2)!.traceId]);
+    });
+
     it("reads the newest trace even when it alone weighs more than the budget", async () => {
       const rows = await repository.findTracesWithSpansByThreadIds({
         authorization,

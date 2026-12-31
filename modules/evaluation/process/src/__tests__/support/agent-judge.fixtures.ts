@@ -239,7 +239,7 @@ export function agentJudgeHarness({
 }) {
   const model = scriptedModel(script ?? [{ verdict: PASSES }]);
   const recorded: RecordSpanCommandData[] = [];
-  const reads: { projectId: string; protections: unknown }[] = [];
+  const reads: { projectId: string; protections: unknown; startedBeforeMs?: number }[] = [];
   const queries: Parameters<ExecuteLangWatchQL>[0][] = [];
   const links = MemoryEvaluationMediaLinkChannel.create(pages);
   const models = createApiFixture<ModelProviderApi>({
@@ -252,8 +252,12 @@ export function agentJudgeHarness({
       reads.push({ projectId, protections: under });
       return projectId === PROJECT && traceIds.includes(TRACE) ? [JUDGED_TRACE] : [];
     },
-    readThreadsTraces: async ({ projectId, protections: under }) => {
-      reads.push({ projectId, protections: under });
+    readThreadsTraces: async ({ projectId, protections: under, startedBeforeMs }) => {
+      reads.push({
+        projectId,
+        protections: under,
+        ...(startedBeforeMs === undefined ? {} : { startedBeforeMs }),
+      });
       return projectId === PROJECT ? [EARLIER, JUDGED_TRACE] : [];
     },
     recordSpan:

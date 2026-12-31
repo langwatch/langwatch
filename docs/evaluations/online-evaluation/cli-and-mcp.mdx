@@ -188,7 +188,7 @@ A create through the [REST API](/api-reference/monitors/overview) never adds a q
 | Judge with the query alone, with no model | `langwatch/query` | `resultType`, `column`, `failOnMatch` |
 | Look things up before judging | `langwatch/agent_judge` | `model`, `prompt`, `resultType`, `tools` |
 
-An agent judge calls read-only tools before it answers. `tools` holds any of `spans` (the trace and its conversation), `lwql` (queries on the project) and `links` (pages the judged text links to). `resultType` is `pass_fail`, `score` or `category`. One run makes up to 8 model calls, so judge a share of the matches with `--sample` or set `--daily-cap`. It reads stored traces, so it cannot run as a guardrail.
+An agent judge can call read-only tools before it answers. `tools` holds any of `spans` (the trace and its conversation), `lwql` (queries on the project) and `links` (pages the judged text links to). `resultType` is `pass_fail`, `score` or `category`. One run makes up to 8 model calls, so judge a share of the matches with `--sample` or set `--daily-cap`. It reads stored traces, so it cannot run as a guardrail.
 
 A judge runs on an LLM or on a decision model, whichever `model` names. A judge on a decision model can answer up to 4 more questions in the same call, and pick a reason when it fails:
 

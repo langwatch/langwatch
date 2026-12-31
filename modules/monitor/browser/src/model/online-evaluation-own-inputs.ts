@@ -5,7 +5,7 @@
  */
 import { effectiveEvaluatorMappings, type MappingState } from "@langwatch/dataset-contract";
 import {
-  findEvaluatorDefinitions,
+  findFieldDefinitions,
   isPromptJudgeEvaluator,
   optionalPromptVariablesOf,
   promptVariablesOf,
@@ -107,7 +107,7 @@ function readsOf({
   mappings: MappingState | null;
   level: "trace" | "conversation";
 }): OwnInputs["reads"] {
-  const [evaluator] = findEvaluatorDefinitions(evaluatorType);
+  const [evaluator] = findFieldDefinitions(evaluatorType);
   const effective = effectiveEvaluatorMappings({
     mappings,
     level: level === "conversation" ? "thread" : "trace",

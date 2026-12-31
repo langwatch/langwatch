@@ -122,6 +122,17 @@ describe("given an agent judge on every match", () => {
     expect(issuesOf(setDailyCap({ draft: uncapped, dailyCap: "2" }))).toEqual([]);
     expect(issuesOf(setSample({ draft: uncapped, sample: 0.5 }))).toEqual([]);
   });
+
+  /** @scenario "An agent judge on every match needs a daily cap" */
+  it("asks a saved agent judge picked by name for a cap too", () => {
+    const { config } = judgeWriteOf({ judge: AGENT, variables: VARIABLES });
+    const saved = { id: "evaluator_1", name: "Truth", type: "evaluator" as const, config };
+    const judge = { ...DEFAULT_JUDGE, engine: "specialised" as const, saved };
+    const draft = setDailyCap({ draft: opened({ judge }), dailyCap: "" });
+
+    expect(issuesOf(draft)).toMatchObject([{ field: "dailyCapUsd" }]);
+    expect(issuesOf(setDailyCap({ draft, dailyCap: "2" }))).toEqual([]);
+  });
 });
 
 describe("given an agent judge is saved", () => {

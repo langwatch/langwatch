@@ -68,13 +68,14 @@ describe("the agent engine", () => {
     });
 
     it("takes no failing answers from the LLM judge it was before", () => {
-      expect(
-        readEvaluatorEngine({
-          ...agentJudge({ ...SETTINGS, resultType: "pass_fail" }),
-          engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["true"] },
-          isDecisionModel,
-        }),
-      ).toMatchObject({ engine: { kind: "agent", tools: ["spans", "lwql"] } });
+      const reading = readEvaluatorEngine({
+        ...agentJudge({ ...SETTINGS, resultType: "pass_fail" }),
+        engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["true"] },
+        isDecisionModel,
+      });
+
+      expect(reading).toMatchObject({ engine: { kind: "agent", tools: ["spans", "lwql"] } });
+      expect(reading).not.toHaveProperty("engine.failOn");
     });
   });
 

@@ -85,10 +85,20 @@ const ADDRESS = /https?:\/\/[^\s"'<>\\^`{|}]+/gi;
 /** Punctuation that ends the sentence around an address rather than the address. */
 const SENTENCE_END = ".,;:!?)]*";
 
-/** The address without the sentence's punctuation, read from its end, as a run can be long. */
+/**
+ * The address without the sentence's punctuation, read from its end, as a run can be long. A
+ * bracket the address itself opened stays, as in one that ends with "(mathematics)".
+ */
 function withoutSentenceEnd(link: string): string {
   let end = link.length;
-  while (end > 0 && SENTENCE_END.includes(link.charAt(end - 1))) end -= 1;
+  let unopened = link.split(")").length - link.split("(").length;
+  while (end > 0 && SENTENCE_END.includes(link.charAt(end - 1))) {
+    if (link.charAt(end - 1) === ")") {
+      if (unopened <= 0) break;
+      unopened -= 1;
+    }
+    end -= 1;
+  }
   return link.slice(0, end);
 }
 

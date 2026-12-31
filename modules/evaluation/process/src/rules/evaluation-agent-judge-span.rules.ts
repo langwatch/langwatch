@@ -5,6 +5,7 @@
  */
 import type { JudgeStep } from "@langwatch/model-provider-contract";
 import {
+  AGENT_JUDGE_SCOPE_NAME,
   DEFAULT_PII_REDACTION_LEVEL,
   RESERVED_CAUSALITY_DEPTH,
   type RecordSpanCommandData,
@@ -101,7 +102,7 @@ export function agentJudgeSpansOf(input: AgentJudgeSpansInput): RecordSpanComman
         text("service.name", "langwatch-evaluations"),
       ],
     },
-    instrumentationScope: { name: "langwatch.agent_judge", version: null },
+    instrumentationScope: { name: AGENT_JUDGE_SCOPE_NAME, version: null },
     piiRedactionLevel: DEFAULT_PII_REDACTION_LEVEL,
     occurredAt: input.endedAt,
   });

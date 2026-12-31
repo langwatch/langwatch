@@ -233,6 +233,8 @@ export class EvaluationAgentJudgeToolsService {
       protections,
     });
     const threadId = trace?.metadata?.thread_id;
+    // A run can come long after its trace: a later turn is no part of what the agent knew.
+    const startedBeforeMs = trace?.timestamps.started_at;
     const earlier = threadId
       ? await this.deps.traces.readThreadsTraces({
           projectId,
@@ -240,6 +242,7 @@ export class EvaluationAgentJudgeToolsService {
           protections,
           maxTraces: CONVERSATION_TRACES,
           maxBytesPerThread: CONVERSATION_BYTES,
+          ...(startedBeforeMs === undefined ? {} : { startedBeforeMs }),
         })
       : [];
     const others = earlier.filter((other) => other.trace_id !== traceId);
@@ -274,6 +277,7 @@ export class EvaluationAgentJudgeToolsService {
               telemetry: { caller: "agent_judge" },
               signal,
             });
+            for (const part of hiddenPartsOf(protections)) run.hidden.add(part);
             return rowsAnswerOf(result);
           } catch (error) {
             return refusalOf(error);

@@ -46,6 +46,12 @@ describe("linksOf", () => {
     expect([...links]).toEqual(["https://docs.example.com/a/b"]);
   });
 
+  it("keeps a bracket the address itself opened", () => {
+    const link = "https://docs.example.com/Function_(mathematics)";
+
+    expect(linksOf(`Read [this](${link}).`).has(link)).toBe(true);
+  });
+
   it("reads a long run of punctuation in one pass", () => {
     const link = "https://docs.example.com/a";
 

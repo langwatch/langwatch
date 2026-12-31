@@ -154,6 +154,7 @@ export class TraceContentReadService {
     withEditOverlay?: boolean;
     maxTraces?: number;
     maxBytesPerThread?: number;
+    startedBeforeMs?: number;
   }): Promise<Trace[]> {
     return this.read.getTracesWithSpansByThreadIds({
       authorization: input.authorization,
@@ -167,6 +168,7 @@ export class TraceContentReadService {
         ...(input.maxBytesPerThread !== undefined
           ? { maxBytesPerThread: input.maxBytesPerThread }
           : {}),
+        ...(input.startedBeforeMs !== undefined ? { startedBeforeMs: input.startedBeforeMs } : {}),
       },
     });
   }

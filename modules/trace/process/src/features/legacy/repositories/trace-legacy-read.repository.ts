@@ -80,6 +80,8 @@ export type ThreadReadLimits = {
   maxTraces?: number | undefined;
   /** Stored span bytes each thread may read, newest traces first; the newest always is. */
   maxBytesPerThread?: number | undefined;
+  /** Leaves out every trace that started at this moment or later, before the limits count. */
+  startedBeforeMs?: number | undefined;
 };
 
 /** The tenant's retention policy, which widens the span read's floor past the platform default. */

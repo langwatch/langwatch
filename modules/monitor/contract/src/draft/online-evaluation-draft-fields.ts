@@ -137,9 +137,10 @@ export function sentDailyCapOf({
   /** Why the cap cannot be written; nothing else may be written then either. */
   issue: string | undefined;
 } {
-  if (callsNoModel(judgeRunOf(judge))) return { usd: null, issue: undefined };
+  const run = judgeRunOf(judge);
+  if (callsNoModel(run)) return { usd: null, issue: undefined };
   const cap = readDailyCap(dailyCap);
-  if (cap.kind === "none" && judge.engine === "agent" && sample === 1) {
+  if (cap.kind === "none" && run.engine === "agent" && sample === 1) {
     return { usd: null, issue: AGENT_NEEDS_CAP };
   }
   return {

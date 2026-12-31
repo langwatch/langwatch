@@ -12,6 +12,7 @@ import {
   type EvaluatorFailureCause,
   providerErrorTextOf,
 } from "@langwatch/evaluation-contract";
+import type { Money } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { AiCallFailedError, AiContentFilteredError } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
@@ -63,6 +64,11 @@ function schemaRefusalOf({
   return fields ? ` What the judge got wrong: ${fields}.` : "";
 }
 
+/** What the finished calls of a failed run cost, when the provider's error carries it. */
+function costOf({ costUsd }: Readonly<{ costUsd: number | undefined }>): { cost?: Money } {
+  return costUsd === undefined ? {} : { cost: { currency: "USD", amount: costUsd } };
+}
+
 export class EvaluationJudgeFailureService {
   static create(): EvaluationJudgeFailureService {
     return new EvaluationJudgeFailureService();
@@ -92,6 +98,7 @@ export class EvaluationJudgeFailureService {
         details,
         traceback: [],
         reason: "evaluator_content_filtered",
+        ...costOf(error),
       };
     }
     if (!AiCallFailedError.is(error)) throw error;
@@ -118,7 +125,7 @@ export class EvaluationJudgeFailureService {
       details,
       traceback: [],
       reason: failure.cause,
-      ...(error.costUsd !== undefined ? { cost: { currency: "USD", amount: error.costUsd } } : {}),
+      ...costOf(error),
     };
   }
 }
