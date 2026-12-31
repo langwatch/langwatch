@@ -198,6 +198,13 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       Then it is stored
 
     @integration
+    Scenario: A rule for personal projects on an archived department needs a live personal project
+      Given a self-hosted install without an Enterprise license
+      And its only rule that hides names is for personal projects only, on an archived department
+      When a member saves a Strict rule on another scope
+      Then it is stored while a live personal project sits in the department, and refused otherwise
+
+    @integration
     Scenario: With an Enterprise license any new self-hosted rule may hide names
       Given a self-hosted install with an Enterprise license
       When a member, and an organization key, save a Strict rule
@@ -237,6 +244,13 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       Then a warning says names will no longer be hidden and that hiding them again needs an Enterprise license
       And it says so too while the license is not read yet, or cannot be
       And with an Enterprise license, or while another rule hides names, there is no warning
+
+    @unit
+    Scenario: A rule left on something archived changes no warning
+      Given a self-hosted install without an Enterprise license, with one rule in use that hides names and one left on something archived
+      When an admin makes both stop hiding names in one save
+      Then the warning is shown
+      And there is none when only the one left on something archived is deleted
 
   Rule: The page says so before the save
 

@@ -119,7 +119,7 @@ function organizationSnapshotAs({
       isAccepted: async () => false,
     }),
     financing: { describe: async () => ({ kind: "none" }) },
-    namesRules: { count: async () => 0 },
+    namesRules: { listInUse: async () => [] },
   }).getOrganizationSnapshot({ userId: "alice", organizationId: "acme" });
 }
 

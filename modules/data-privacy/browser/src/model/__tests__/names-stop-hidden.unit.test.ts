@@ -90,4 +90,22 @@ describe("isEndOfHidingNames", () => {
     const snapshot = { rules, rulesHidingNames };
     expect(isEndOfHidingNames({ scopes: scopes.slice(0, picked), snapshot })).toBe(ends);
   });
+
+  /** @scenario "A rule left on something archived changes no warning" */
+  it.each([
+    { what: "it and the last rule in use", picked: [0, 1], rulesHidingNames: 1, ends: true },
+    { what: "it alone while another is in use", picked: [1], rulesHidingNames: 1, ends: false },
+    { what: "it alone while none is in use", picked: [1], rulesHidingNames: 0, ends: false },
+  ])(
+    "with a rule on something archived is $ends for $what",
+    ({ picked, rulesHidingNames, ends }) => {
+      const [inUse, left] = rules;
+      const snapshot = {
+        rules: [inUse!, { ...left!, hidesNamesNowhere: true as const }],
+        rulesHidingNames,
+      };
+      const stopping = picked.map((index) => scopes[index]!);
+      expect(isEndOfHidingNames({ scopes: stopping, snapshot })).toBe(ends);
+    },
+  );
 });

@@ -30,6 +30,11 @@ const dataPrivacyRuleSchemaDefinition = z
     name: z.string(),
     personalOnly: z.boolean(),
     config: readConfigSchema,
+    /**
+     * Set when the rule hides names but sits on something archived that no live project follows,
+     * so `rulesHidingNames` leaves it out.
+     */
+    hidesNamesNowhere: z.literal(true).optional(),
   })
   .strict();
 export interface DataPrivacyRuleSchema extends Named<typeof dataPrivacyRuleSchemaDefinition> {}

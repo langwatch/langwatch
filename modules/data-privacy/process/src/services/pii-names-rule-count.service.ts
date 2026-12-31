@@ -10,6 +10,11 @@ import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scop
 
 type ProjectPlacements = Pick<DataPrivacyProjectScopeService, "getScopeFactsForProjects">;
 
+type NamesRulesInput = Readonly<{
+  rules: readonly DataPrivacyPolicy[];
+  directory: Pick<DataPrivacyOrganizationDirectory, "departments" | "teams" | "projects">;
+}>;
+
 export class PiiNamesRuleCountService {
   static create({ scopes }: { scopes: ProjectPlacements }): PiiNamesRuleCountService {
     return new PiiNamesRuleCountService(scopes);
@@ -17,13 +22,12 @@ export class PiiNamesRuleCountService {
 
   private constructor(private readonly scopes: ProjectPlacements) {}
 
-  async count({
-    rules,
-    directory,
-  }: {
-    rules: readonly DataPrivacyPolicy[];
-    directory: Pick<DataPrivacyOrganizationDirectory, "departments" | "teams" | "projects">;
-  }): Promise<number> {
+  async count(input: NamesRulesInput): Promise<number> {
+    return (await this.listInUse(input)).length;
+  }
+
+  /** The rules of `rules` that hide names in some project. */
+  async listInUse({ rules, directory }: NamesRulesInput): Promise<DataPrivacyPolicy[]> {
     const hiding = rules.filter(({ config }) => hidesNames(config.pii));
     const { departments, teams } = directory;
     const projects = directory.projects.filter(({ archived }) => !archived);
@@ -31,16 +35,18 @@ export class PiiNamesRuleCountService {
       ...[...departments, ...teams].filter(({ archived }) => !archived).map(({ id }) => id),
       ...projects.flatMap(({ id, teamId }) => [id, teamId]),
     ]);
-    const unused = hiding.filter(({ scopeType, scopeId }) => {
-      return scopeType !== "ORGANIZATION" && !inUse.has(scopeId);
-    });
-    const live = hiding.length - unused.length;
-    const left = unused.filter(({ scopeType }) => scopeType === "DEPARTMENT");
-    if (left.length === 0) return live;
+    const isLive = ({ scopeType, scopeId }: DataPrivacyPolicy) =>
+      scopeType === "ORGANIZATION" || inUse.has(scopeId);
+    const isLeft = (rule: DataPrivacyPolicy) => rule.scopeType === "DEPARTMENT" && !isLive(rule);
+    if (!hiding.some(isLeft)) return hiding.filter(isLive);
     const placed = await this.scopes.getScopeFactsForProjects({
       projectIds: projects.map(({ id }) => id),
     });
-    const placedIn = new Set([...placed.values()].map(({ departmentId }) => departmentId));
-    return live + left.filter(({ scopeId }) => placedIn.has(scopeId)).length;
+    // A rule for personal projects only is followed by a personal project alone.
+    const isFollowed = ({ scopeId, personalOnly }: DataPrivacyPolicy) =>
+      [...placed.values()].some(
+        ({ departmentId, isPersonal }) => departmentId === scopeId && (isPersonal || !personalOnly),
+      );
+    return hiding.filter((rule) => isLive(rule) || (isLeft(rule) && isFollowed(rule)));
   }
 }

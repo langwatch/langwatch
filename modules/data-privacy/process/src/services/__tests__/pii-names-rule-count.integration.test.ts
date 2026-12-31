@@ -78,6 +78,8 @@ describe.skipIf(!databaseUrl)("given archived scopes stored in Postgres", () => 
     try {
       await cleanupTestRows(database(), [
         ["project", { id: { in: [id("project_used"), id("project_empty")] } }],
+        ["organizationUser", { organizationId }],
+        ["user", { id: id("owner") }],
         ["department", { organizationId }],
         ["team", { organizationId }],
         ["organization", { id: organizationId }],
@@ -87,7 +89,11 @@ describe.skipIf(!databaseUrl)("given archived scopes stored in Postgres", () => 
     }
   });
 
-  async function countAt(scopeType: DataPrivacyPolicy["scopeType"], scopeId: string) {
+  async function countAt(
+    scopeType: DataPrivacyPolicy["scopeType"],
+    scopeId: string,
+    personalOnly = false,
+  ) {
     const scopes = DataPrivacyProjectScopeService.create({
       repository: PrismaDataPrivacyProjectScopeRepository.create(database()),
     });
@@ -99,7 +105,7 @@ describe.skipIf(!databaseUrl)("given archived scopes stored in Postgres", () => 
           organizationId,
           scopeType,
           scopeId,
-          personalOnly: false,
+          personalOnly,
           config: { pii: { level: "strict" } },
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -121,5 +127,24 @@ describe.skipIf(!databaseUrl)("given archived scopes stored in Postgres", () => 
     await expect(countAt("PROJECT", id("project_used"))).resolves.toBe(1);
     await expect(countAt("TEAM", id("team_used"))).resolves.toBe(1);
     await expect(countAt("DEPARTMENT", id("department_used"))).resolves.toBe(1);
+  });
+
+  /** @scenario "A rule for personal projects on an archived department needs a live personal project" */
+  it("counts a rule for personal projects once a personal project follows it", async () => {
+    const department = id("department_used");
+    await expect(countAt("DEPARTMENT", department, true)).resolves.toBe(0);
+
+    // A personal project sits in its owner's department.
+    const ownerUserId = id("owner");
+    await database().user.create({ data: { id: ownerUserId, name: "Owner" } });
+    await database().organizationUser.create({
+      data: { organizationId, userId: ownerUserId, role: "MEMBER", departmentId: department },
+    });
+    await database().project.update({
+      where: { id: id("project_used") },
+      data: { isPersonal: true, ownerUserId },
+    });
+
+    await expect(countAt("DEPARTMENT", department, true)).resolves.toBe(1);
   });
 });

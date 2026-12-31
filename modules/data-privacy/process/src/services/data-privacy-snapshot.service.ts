@@ -2,6 +2,7 @@
  * Everything one render of the data-privacy settings page is built from.
  */
 import {
+  hidesNames,
   namedApiKeyIds,
   resolveDataPrivacy,
   type DataPrivacyPolicy,
@@ -54,7 +55,7 @@ type DataPrivacySnapshotDependencies = {
   apiKeys: OrganizationApiKeys;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
   financing: Pick<PiiModelFinancingService, "describe">;
-  namesRules: Pick<PiiNamesRuleCountService, "count">;
+  namesRules: Pick<PiiNamesRuleCountService, "listInUse">;
   clock?: () => Instant;
 };
 
@@ -170,7 +171,8 @@ export class DataPrivacySnapshotService {
       teamManage,
       projectManage,
     });
-    const rules = this.visibleRules({ rows, lens });
+    const hidingNames = await this.namesRules.listInUse({ rules: rows, directory });
+    const rules = this.visibleRules({ rows, lens, hidingNames });
     const baselines = this.baselineCascades({
       rows,
       organizationId,
@@ -201,7 +203,7 @@ export class DataPrivacySnapshotService {
       },
       piiRedactionModelAccepted,
       piiModelFinancing,
-      rulesHidingNames: await this.namesRules.count({ rules: rows, directory }),
+      rulesHidingNames: hidingNames.length,
     };
   }
 
@@ -352,7 +354,11 @@ export class DataPrivacySnapshotService {
   }
 
   /** The rules this reader may see, named for the scope each sits at. */
-  private visibleRules(input: { rows: DataPrivacyRow[]; lens: ScopeLens }): DataPrivacyRule[] {
+  private visibleRules(input: {
+    rows: DataPrivacyRow[];
+    lens: ScopeLens;
+    hidingNames: readonly DataPrivacyRow[];
+  }): DataPrivacyRule[] {
     return input.rows
       .filter((row) => input.lens.canRead(row.scopeType, row.scopeId))
       .map((row) => ({
@@ -361,6 +367,9 @@ export class DataPrivacySnapshotService {
         name: input.lens.nameOf(row.scopeType, row.scopeId),
         personalOnly: row.personalOnly,
         config: row.config,
+        ...(hidesNames(row.config.pii) && !input.hidingNames.includes(row)
+          ? { hidesNamesNowhere: true as const }
+          : {}),
       }));
   }
 

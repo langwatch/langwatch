@@ -94,8 +94,11 @@ export function isEndOfHidingNames({
   scopes: readonly RuleScope[];
   snapshot: Pick<DataPrivacySnapshot, "rules" | "rulesHidingNames">;
 }): boolean {
-  const stopping = scopes.filter((scope) => hidesNames(ruleAtScope({ scope, rules })?.config.pii));
-  return rulesHidingNames === stopping.length;
+  const stopping = scopes.filter((scope) => {
+    const rule = ruleAtScope({ scope, rules });
+    return hidesNames(rule?.config.pii) && !rule?.hidesNamesNowhere;
+  });
+  return stopping.length > 0 && rulesHidingNames === stopping.length;
 }
 
 type RuleScope = Readonly<{

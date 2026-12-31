@@ -45,6 +45,11 @@ const placed = (id: string) => ({
   departmentId: null,
 });
 const placements = [placed(projectId), placed(ADDED_PROJECT.scopeId)];
+const PERSONAL = {
+  ...placed("project-personal"),
+  departmentId: DEPARTMENT.scopeId,
+  isPersonal: true,
+};
 
 describe("given a self-hosted install without a license, on Essential", () => {
   describe.each(SCOPES)("when a member saves a rule for $at", ({ scope }) => {
@@ -135,13 +140,23 @@ describe("given a self-hosted install without a license that hid names before", 
     { from: "a project", rule: { scope: PROJECT, config: STRICT }, to: ADDED_PROJECT },
     { from: "a Custom", rule: { scope: PROJECT, config: custom("PERSON") }, to: ORGANIZATION },
     {
-      from: "a personal projects",
-      rule: { scope: TEAM, config: STRICT, personalOnly: true },
+      from: "an organization's personal projects",
+      rule: { scope: ORGANIZATION, config: STRICT, personalOnly: true },
+      to: PROJECT,
+    },
+    {
+      from: "a department's personal projects",
+      rule: { scope: DEPARTMENT, config: STRICT, personalOnly: true },
       to: PROJECT,
     },
   ])("stores a Strict rule elsewhere while $from rule hides names", async ({ rule, to }) => {
     for (const userId of ["user-1", null]) {
-      const { save, storedPii } = await install({ placements, before: [rule] });
+      const { save, storedPii, storeSpan } = await install({
+        placements: [...placements, PERSONAL],
+        before: [rule],
+      });
+      const follower = rule.scope === PROJECT ? projectId : PERSONAL.projectId;
+      expect((await storeSpan(TEXT, follower)).text).not.toMatch(/Julia/);
 
       await save({ scope: to, config: STRICT, userId });
 
@@ -223,6 +238,23 @@ describe("given a self-hosted install whose only rule that hides names is on som
     }
     const page = await app.getOrganizationSnapshot({ organizationId, userId: "user-member" });
     expect(page.rulesHidingNames).toBe(0);
+  });
+
+  /** @scenario "A rule for personal projects on an archived department needs a live personal project" */
+  it("counts a personal projects rule only while a personal project is left", async () => {
+    const withProject = (project: typeof PERSONAL) =>
+      install({
+        placements: [...placements, project],
+        archived: [DEPARTMENT.scopeId],
+        before: [{ scope: DEPARTMENT, config: STRICT, personalOnly: true }],
+      });
+    const ordinary = await withProject({ ...PERSONAL, isPersonal: false });
+    const personal = await withProject(PERSONAL);
+
+    await expect(ordinary.save({ config: STRICT })).rejects.toMatchObject(UNLICENSED);
+    await personal.save({ config: STRICT });
+
+    await expect(personal.storedPii()).resolves.toEqual(STRICT.pii);
   });
 
   /** @scenario "A rule on an archived team or department counts while a live project sits in it" */

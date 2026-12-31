@@ -270,7 +270,8 @@ describe.skipIf(!liveStoresConfigured)("the api's tRPC record", () => {
         expect(
           (await rule("ORGANIZATION", organization.id, { pii: { level: "disabled" } })).status,
         ).toBe(200);
-        expect((await rule("TEAM", team.id, { pii: { level: "essential" } })).status).toBe(200);
+        const teamPii = { level: "custom", entities: ["EMAIL_ADDRESS"] };
+        expect((await rule("TEAM", team.id, { pii: teamPii })).status).toBe(200);
         expect((await rule("PROJECT", project.id, { secrets: { enabled: false } })).status).toBe(
           200,
         );
@@ -284,7 +285,7 @@ describe.skipIf(!liveStoresConfigured)("the api's tRPC record", () => {
         });
         expect(founder.status).toBe(200);
         const snapshot = founder.data as {
-          effective: { pii: { level: string }; secrets: { enabled: boolean } };
+          effective: { pii: { level: string; entities: string[] }; secrets: { enabled: boolean } };
           effectiveTeam: { pii: { level: string }; secrets: { enabled: boolean } };
           effectiveOrganization: { pii: { level: string } };
           rules: { scopeType: string; scopeId: string; name: string }[];
@@ -295,8 +296,8 @@ describe.skipIf(!liveStoresConfigured)("the api's tRPC record", () => {
           };
         };
         expect(snapshot.effectiveOrganization.pii.level).toBe("disabled");
-        expect(snapshot.effectiveTeam.pii.level).toBe("essential");
-        expect(snapshot.effective.pii.level).toBe("essential");
+        expect(snapshot.effectiveTeam.pii.level).toBe("custom");
+        expect(snapshot.effective.pii).toMatchObject(teamPii);
         expect(snapshot.effective.secrets.enabled).toBe(false);
         expect(snapshot.effectiveTeam.secrets.enabled).toBe(true);
         expect(

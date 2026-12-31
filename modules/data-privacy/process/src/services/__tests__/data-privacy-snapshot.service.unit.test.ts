@@ -37,7 +37,10 @@ const directory = createApiFixture<DataPrivacyDirectoryReader>(
     }),
     findOrganizationDirectory: async () => ({
       departments: [],
-      teams: [{ id: "team-1", name: "Platform", archived: false }],
+      teams: [
+        { id: "team-1", name: "Platform", archived: false },
+        { id: "team-old", name: "Old", archived: true },
+      ],
       projects: [{ id: "web-app", name: "Web app", teamId: "team-1", archived: false }],
       groups: [],
     }),
@@ -143,6 +146,19 @@ describe("given a project rule that hides names", () => {
 
     expect(dataPrivacySnapshotSchema.parse(snapshot).rulesHidingNames).toBe(1);
     expect(snapshot.rules).toHaveLength(role === "admin" ? 1 : 0);
+  });
+
+  /** @scenario "A rule left on something archived changes no warning" */
+  it.each([
+    { scopeType: "PROJECT", scopeId: "web-app", counted: 1 },
+    { scopeType: "TEAM", scopeId: "team-old", counted: 0 },
+  ] as const)("marks a rule on $scopeId when it does not count", async ({ counted, ...scope }) => {
+    const config = { pii: { level: "strict" as const } };
+    const read = await snapshotAs("admin", { ...adminsOnlyProjectRule, ...scope, config });
+
+    const snapshot = dataPrivacySnapshotSchema.parse(read);
+    expect(snapshot.rulesHidingNames).toBe(counted);
+    expect(snapshot.rules[0]?.hidesNamesNowhere).toBe(counted ? undefined : true);
   });
 
   it("does not count a rule that hides no names", async () => {
