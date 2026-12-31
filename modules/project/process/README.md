@@ -508,7 +508,7 @@ type Response = z.infer<typeof projectRestDetailSchema>; // ../contract/src/proj
 
 Archive a project
 
-Permission `project:delete`. Declared at `src/transport/project.rest.ts:171`.
+Permission `project:delete`. Declared at `src/transport/project.rest.ts:176`.
 
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
@@ -526,7 +526,7 @@ interface Response {
 
 Get the project API key
 
-Authenticated: the base key is never handed to an API token, so there is no permission that would grant this and the refusal is the answer for every authenticated caller. Declared at `src/transport/project.rest.ts:197`.
+Authenticated: the base key is never handed to an API token, so there is no permission that would grant this and the refusal is the answer for every authenticated caller. Declared at `src/transport/project.rest.ts:202`.
 
 Answers at `/api/projects/:id/api-key`, `/api/v1/projects/:id/api-key`; also, undocumented, `/api/projects/2026-08-07/:id/api-key`, `/api/v1/projects/2026-08-07/:id/api-key`, `/api/projects/latest/:id/api-key`, `/api/v1/projects/latest/:id/api-key`.
 
@@ -542,7 +542,7 @@ interface Response {
 
 Regenerate the project API key
 
-Authenticated: the base key is never handed to an API token, so there is no permission that would grant this and the refusal is the answer for every authenticated caller. Declared at `src/transport/project.rest.ts:216`.
+Authenticated: the base key is never handed to an API token, so there is no permission that would grant this and the refusal is the answer for every authenticated caller. Declared at `src/transport/project.rest.ts:221`.
 
 Answers at `/api/projects/:id/regenerate-api-key`, `/api/v1/projects/:id/regenerate-api-key`; also, undocumented, `/api/projects/2026-08-07/:id/regenerate-api-key`, `/api/v1/projects/2026-08-07/:id/regenerate-api-key`, `/api/projects/latest/:id/regenerate-api-key`, `/api/v1/projects/latest/:id/regenerate-api-key`.
 

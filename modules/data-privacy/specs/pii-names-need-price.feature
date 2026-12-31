@@ -183,6 +183,21 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       Then the last save is refused with pii_names_license_required
 
     @integration
+    Scenario: A rule left on something archived does not count as hiding names
+      Given a self-hosted install without an Enterprise license
+      And its only rule that hides names is on an archived project, or on an archived team or department no live project sits in
+      When a member saves a Strict rule on another scope
+      Then the save is refused with pii_names_license_required
+      And the settings page counts no rule that hides names
+
+    @integration
+    Scenario: A rule on an archived team or department counts while a live project sits in it
+      Given a self-hosted install without an Enterprise license
+      And its only rule that hides names is on an archived team or department a live project still sits in
+      When a member saves a Strict rule on another scope
+      Then it is stored
+
+    @integration
     Scenario: With an Enterprise license any new self-hosted rule may hide names
       Given a self-hosted install with an Enterprise license
       When a member, and an organization key, save a Strict rule

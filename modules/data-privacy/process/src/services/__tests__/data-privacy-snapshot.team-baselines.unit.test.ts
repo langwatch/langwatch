@@ -98,13 +98,13 @@ function organizationSnapshotAs({
       organizationName: "Acme",
       departments: [],
       teams: [
-        { id: "support", name: "Support" },
-        { id: "platform", name: "Platform" },
+        { id: "support", name: "Support", archived: false },
+        { id: "platform", name: "Platform", archived: false },
       ],
       projects: [
-        { id: "helpdesk", name: "Helpdesk", teamId: "support" },
-        { id: "web-app", name: "Web app", teamId: "platform" },
-        { id: "scratch", name: "Scratch", teamId: "platform" },
+        { id: "helpdesk", name: "Helpdesk", teamId: "support", archived: false },
+        { id: "web-app", name: "Web app", teamId: "platform", archived: false },
+        { id: "scratch", name: "Scratch", teamId: "platform", archived: false },
       ],
       groups: [],
     }),
@@ -119,6 +119,7 @@ function organizationSnapshotAs({
       isAccepted: async () => false,
     }),
     financing: { describe: async () => ({ kind: "none" }) },
+    namesRules: { count: async () => 0 },
   }).getOrganizationSnapshot({ userId: "alice", organizationId: "acme" });
 }
 

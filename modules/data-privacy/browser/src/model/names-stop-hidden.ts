@@ -23,7 +23,7 @@ const NAMES_STOP_HIDDEN = "Names and places in new traces will no longer be hidd
 export const NAMES_BACK_NEEDS_PRICE = `${NAMES_STOP_HIDDEN} To hide them again, an organization admin has to accept the model's price first.`;
 export const NAMES_BACK_NEEDS_CREDITS = `${NAMES_STOP_HIDDEN} To hide them again, your organization needs credits or a paid plan first.`;
 export const NAMES_BACK_NEEDS_PLAN = `${NAMES_STOP_HIDDEN} To hide them again, your organization needs a paid plan first.`;
-export const NAMES_BACK_NEEDS_LICENSE = `${NAMES_STOP_HIDDEN} To hide them again, this server needs an Enterprise license first.`;
+export const NAMES_BACK_NEEDS_LICENSE = `${NAMES_STOP_HIDDEN} To hide them again, your organization needs an Enterprise license first.`;
 
 /** What hiding names again would need; null where the way back is open. */
 export function namesBackNote({

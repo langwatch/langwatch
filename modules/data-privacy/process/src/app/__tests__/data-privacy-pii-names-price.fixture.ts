@@ -25,7 +25,11 @@ import {
   PII_REDACTION_MODEL_FLAG,
   PII_REDACTION_MODEL_FREE_FLAG,
 } from "../../rules/pii-redaction-model.rules.ts";
-import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
+import {
+  createDataPrivacyTestApp,
+  dataPrivacyTestGraph,
+  dataPrivacyTestPlacement,
+} from "./data-privacy.fixture.ts";
 
 export const { organizationId, projectId, teamId } = dataPrivacyTestGraph;
 export const ORGANIZATION: DataPrivacyScope = {
@@ -33,6 +37,10 @@ export const ORGANIZATION: DataPrivacyScope = {
   scopeId: organizationId,
 };
 export const TEAM: DataPrivacyScope = { scopeType: "TEAM", scopeId: teamId };
+export const DEPARTMENT: DataPrivacyScope = {
+  scopeType: "DEPARTMENT",
+  scopeId: "department-1",
+};
 export const PROJECT: DataPrivacyScope = { scopeType: "PROJECT", scopeId: projectId };
 export const STRICT: DataPrivacyConfig = { pii: { level: "strict" } };
 export const ESSENTIAL: DataPrivacyConfig = { pii: { level: "essential" } };
@@ -43,6 +51,23 @@ export const TEXT =
 export const custom = (...entities: string[]): DataPrivacyConfig => ({
   pii: { level: "custom", entities },
 });
+
+/** The one team and department, and every placed project, live unless named as archived. */
+function directoryOf({
+  placements,
+  archived,
+}: {
+  placements: DataPrivacyProjectScope[];
+  archived: string[];
+}) {
+  const row = (id: string) => ({ id, name: id, archived: archived.includes(id) });
+  return {
+    departments: [row(DEPARTMENT.scopeId)],
+    teams: [row(teamId)],
+    projects: placements.map((placed) => ({ ...row(placed.projectId), teamId: placed.teamId })),
+    groups: [],
+  };
+}
 
 /** Self-hosted without a license the plan is free, and of a type that is not Enterprise. */
 const PLAN_TYPES = { free: "FREE", paid: "GROWTH", enterprise: "ENTERPRISE" } as const;
@@ -59,7 +84,8 @@ export async function organization({
   selfHosted = false,
   payer,
   plan = "unread",
-  placements,
+  placements = [dataPrivacyTestPlacement()],
+  archived = [],
   before = [],
 }: {
   accepted?: boolean;
@@ -71,16 +97,26 @@ export async function organization({
   plan?: Plan;
   /** Where each project sits; the one test project when absent. */
   placements?: DataPrivacyProjectScope[];
+  /** The ids of the projects, teams and departments that are archived. */
+  archived?: string[];
   before?: { scope: DataPrivacyScope; config: DataPrivacyConfig; personalOnly?: boolean }[];
 } = {}) {
   let planNow = plan;
   const app = await createDataPrivacyTestApp({
-    ...(placements ? { placements } : {}),
-    directory: MemoryDataPrivacyDirectoryRepository.create({ scopeOrganizationId: organizationId }),
+    placements,
+    directory: MemoryDataPrivacyDirectoryRepository.create({
+      scopeOrganizationId: organizationId,
+      directory: directoryOf({ placements, archived }),
+    }),
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
         checkScopeLineage: async () => ({ kind: "consistent" }),
         hasPermission: async ({ permission }) => permission !== "organization:manage",
+        canBatchByIds: async () => ({
+          teams: new Map(),
+          projects: new Map(),
+          organizationRole: null,
+        }),
       }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (key) =>

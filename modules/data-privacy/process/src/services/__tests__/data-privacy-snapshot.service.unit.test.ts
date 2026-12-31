@@ -21,6 +21,7 @@ import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memo
 import { DataPrivacyPermissionsService } from "../data-privacy-permissions.service.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { DataPrivacySnapshotService } from "../data-privacy-snapshot.service.ts";
+import { PiiNamesRuleCountService } from "../pii-names-rule-count.service.ts";
 
 /** The policy reads the snapshot stands on, as `create` names them. */
 type SnapshotPolicies = Parameters<typeof DataPrivacySnapshotService.create>[0]["policies"];
@@ -36,8 +37,8 @@ const directory = createApiFixture<DataPrivacyDirectoryReader>(
     }),
     findOrganizationDirectory: async () => ({
       departments: [],
-      teams: [{ id: "team-1", name: "Platform" }],
-      projects: [{ id: "web-app", name: "Web app", teamId: "team-1" }],
+      teams: [{ id: "team-1", name: "Platform", archived: false }],
+      projects: [{ id: "web-app", name: "Web app", teamId: "team-1", archived: false }],
       groups: [],
     }),
   },
@@ -79,6 +80,9 @@ function snapshotAs(role: "admin" | "member", rule = adminsOnlyProjectRule) {
       organizationRole: null,
     }),
   });
+  const scopes = DataPrivacyProjectScopeService.create({
+    repository: MemoryDataPrivacyProjectScopeRepository.create(),
+  });
   return DataPrivacySnapshotService.create({
     policies: createApiFixture<SnapshotPolicies>(
       {
@@ -88,13 +92,12 @@ function snapshotAs(role: "admin" | "member", rule = adminsOnlyProjectRule) {
       "snapshot policies",
     ),
     directory,
-    scopes: DataPrivacyProjectScopeService.create({
-      repository: MemoryDataPrivacyProjectScopeRepository.create(),
-    }),
+    scopes,
     permissions: DataPrivacyPermissionsService.create({ authz }),
     apiKeys: { listAll: async () => [] },
     acceptance: { isAccepted: async () => true },
     financing: { describe: async () => ({ kind: "none" }) },
+    namesRules: PiiNamesRuleCountService.create({ scopes }),
   }).getSnapshot({ userId: "user-1", projectId: "web-app" });
 }
 

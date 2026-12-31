@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   custom,
+  DEPARTMENT,
   ESSENTIAL,
   ORGANIZATION,
   organization,
@@ -35,7 +36,6 @@ const SCOPES: { at: string; scope: DataPrivacyScope }[] = [
   { at: "a project", scope: PROJECT },
 ];
 
-const DEPARTMENT: DataPrivacyScope = { scopeType: "DEPARTMENT", scopeId: "department-1" };
 const ADDED_PROJECT: DataPrivacyScope = { scopeType: "PROJECT", scopeId: "project-added" };
 const placed = (id: string) => ({
   projectId: id,
@@ -197,6 +197,45 @@ describe("given a self-hosted install without a license that hid names before", 
 
       await expect(save({ config: STRICT })).rejects.toMatchObject(UNLICENSED);
     });
+  });
+});
+
+describe("given a self-hosted install whose only rule that hides names is on something archived", () => {
+  const LEFT: { on: string; scope: DataPrivacyScope }[] = [
+    { on: "project", scope: PROJECT },
+    { on: "team", scope: TEAM },
+    { on: "department", scope: DEPARTMENT },
+  ];
+
+  /** @scenario "A rule left on something archived does not count as hiding names" */
+  it.each(LEFT)("refuses Strict elsewhere while no live project is in the $on", async (left) => {
+    const { app, save } = await install({
+      placements: [
+        { ...placed(projectId), departmentId: DEPARTMENT.scopeId },
+        { ...placed(ADDED_PROJECT.scopeId), teamId: "team-live" },
+      ],
+      archived: [projectId, left.scope.scopeId],
+      before: [{ scope: left.scope, config: STRICT }],
+    });
+
+    for (const scope of [ADDED_PROJECT, ORGANIZATION]) {
+      await expect(save({ scope, config: STRICT })).rejects.toMatchObject(UNLICENSED);
+    }
+    const page = await app.getOrganizationSnapshot({ organizationId, userId: "user-member" });
+    expect(page.rulesHidingNames).toBe(0);
+  });
+
+  /** @scenario "A rule on an archived team or department counts while a live project sits in it" */
+  it.each(LEFT.slice(1))("stores Strict while a live project is in the $on", async ({ scope }) => {
+    const { save, storedPii } = await install({
+      placements: [{ ...placed(projectId), departmentId: DEPARTMENT.scopeId }],
+      archived: [scope.scopeId],
+      before: [{ scope, config: STRICT }],
+    });
+
+    await save({ config: STRICT });
+
+    await expect(storedPii()).resolves.toEqual(STRICT.pii);
   });
 });
 

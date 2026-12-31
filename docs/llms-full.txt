@@ -54548,7 +54548,7 @@ export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="span_only"
 
 Once the content reaches LangWatch, your [Data Privacy](/platform/data-privacy) rules apply: PII and secrets are redacted before storage, and you can drop or restrict input and output per organization, team or project.
 
-The default Essential PII redaction does not catch everything (names and locations, for example, need the Strict level), and captured content is readable by everyone with access to the project. Check your privacy settings before turning capture on. A common setup is to capture at the proxy, restrict input and output in LangWatch, and decide there who can read what.
+The default Essential PII redaction does not catch everything (names and locations, for example, need the Strict level, which on a self-hosted deployment can need an [Enterprise license](/platform/data-privacy#names-and-places-on-a-self-hosted-deployment)), and captured content is readable by everyone with access to the project. Check your privacy settings before turning capture on. A common setup is to capture at the proxy, restrict input and output in LangWatch, and decide there who can read what.
 
 ## Linking proxy calls to your application traces
 
@@ -75401,7 +75401,8 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 
 - **Starting to hide names:** in an organization where no privacy rule hides names or places, the first rule that does, at Strict or at Custom with names or locations ticked, needs an [Enterprise license](/self-hosting/licensing), also where the rule-based check answers it. Without one the save is refused, in the app and with `402 pii_names_license_required` in the API. Off, Essential and a Custom rule without names or locations need no license.
-- **Organizations that already hide names:** while any rule hides names, on the organization, a department, a team or a project, it keeps hiding them, can be edited, and you can add more rules that hide names, all without a license.
+- **Organizations that already hide names:** while any rule hides names, on the organization, a department, a team or a project, it keeps hiding them, can be edited, and you can add more rules that hide names, all without a license. A rule left on an archived project does not count.
+- **What Strict runs without a license:** the rule-based check inside LangWatch, which finds fewer names than the model.
 - **Turning it off:** once the last rule that hides names is set to Essential or removed, hiding names again needs the license. Without one, the page warns first.
 - **When a license ends:** no rule stops hiding names.
 
@@ -90681,6 +90682,8 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **Hiding names in traces needs an Enterprise license, unless your organization already does it.** An organization with any rule that hides names or places when you upgrade, at Strict or at Custom with names or locations ticked, keeps it without a license: existing rules can be edited and new ones added.
 
   In an organization with no such rule the first one needs the license: the page refuses the save, and `PUT /api/data-privacy/rules` and setting `piiRedactionLevel` to `STRICT` on a project answer `402 pii_names_license_required`.
+
+  The API reads a project at Custom as `STRICT`, also when its rule hides no names. Leave `piiRedactionLevel` out of an update that is not meant to change it.
 
   Do not switch off the last such rule to test it: turning it on again needs the license.
 - **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.

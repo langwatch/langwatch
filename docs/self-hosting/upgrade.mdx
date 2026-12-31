@@ -359,6 +359,8 @@ Two schema changes touch a whole large table while the upgrade runs.
 
   In an organization with no such rule the first one needs the license: the page refuses the save, and `PUT /api/data-privacy/rules` and setting `piiRedactionLevel` to `STRICT` on a project answer `402 pii_names_license_required`.
 
+  The API reads a project at Custom as `STRICT`, also when its rule hides no names. Leave `piiRedactionLevel` out of an update that is not meant to change it.
+
   Do not switch off the last such rule to test it: turning it on again needs the license.
 - **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
 - **PII evaluations and guardrails after the upgrade.** The upgrade does not change whether your PII evaluations and guardrails are on or off. The ones that are on stay on, also without the model or the license. Until both are there they check no text and their page says why, so set them up first or switch off the ones you do not need.

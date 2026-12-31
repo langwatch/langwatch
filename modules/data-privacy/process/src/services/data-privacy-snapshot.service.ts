@@ -2,7 +2,6 @@
  * Everything one render of the data-privacy settings page is built from.
  */
 import {
-  hidesNames,
   namedApiKeyIds,
   resolveDataPrivacy,
   type DataPrivacyPolicy,
@@ -21,6 +20,7 @@ import { offerableApiKeys } from "../rules/audience-api-keys.rules.ts";
 import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.service.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
+import type { PiiNamesRuleCountService } from "./pii-names-rule-count.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:snapshot");
@@ -54,6 +54,7 @@ type DataPrivacySnapshotDependencies = {
   apiKeys: OrganizationApiKeys;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
   financing: Pick<PiiModelFinancingService, "describe">;
+  namesRules: Pick<PiiNamesRuleCountService, "count">;
   clock?: () => Instant;
 };
 
@@ -69,6 +70,7 @@ export class DataPrivacySnapshotService {
   private readonly apiKeys: OrganizationApiKeys;
   private readonly acceptance: DataPrivacySnapshotDependencies["acceptance"];
   private readonly financing: DataPrivacySnapshotDependencies["financing"];
+  private readonly namesRules: DataPrivacySnapshotDependencies["namesRules"];
   private readonly clock: () => Instant;
 
   private constructor(options: DataPrivacySnapshotDependencies & { clock: () => Instant }) {
@@ -79,6 +81,7 @@ export class DataPrivacySnapshotService {
     this.apiKeys = options.apiKeys;
     this.acceptance = options.acceptance;
     this.financing = options.financing;
+    this.namesRules = options.namesRules;
     this.clock = options.clock;
   }
 
@@ -198,7 +201,7 @@ export class DataPrivacySnapshotService {
       },
       piiRedactionModelAccepted,
       piiModelFinancing,
-      rulesHidingNames: rows.filter(({ config }) => hidesNames(config.pii)).length,
+      rulesHidingNames: await this.namesRules.count({ rules: rows, directory }),
     };
   }
 

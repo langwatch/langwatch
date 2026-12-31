@@ -16,6 +16,7 @@ import { type EntitlementApi, isEnterpriseTier } from "@langwatch/entitlement-co
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 
+import type { DataPrivacyDirectoryReader } from "../app/data-privacy.app.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import { isPayingForStrict } from "../rules/pii-redaction-payer.rules.ts";
 import type { DataPrivacyService } from "./data-privacy.service.ts";
@@ -24,12 +25,15 @@ import type {
   PiiModelFinancingService,
   RuleTarget,
 } from "./pii-model-financing.service.ts";
+import type { PiiNamesRuleCountService } from "./pii-names-rule-count.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-names-price");
 
 type NamesPriceDependencies = {
   rules: Pick<DataPrivacyService, "listOrganizationRules" | "readResolvedForProject">;
+  directory: Pick<DataPrivacyDirectoryReader, "findOrganizationDirectory">;
+  namesRules: Pick<PiiNamesRuleCountService, "count">;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
   financing: Pick<PiiModelFinancingService, "stateOf" | "isOnFreePlan">;
   billing: Pick<BillingApi, "getCreditPayer">;
@@ -59,7 +63,8 @@ export class PiiNamesPriceService {
     const stored = rules.find((rule) => isRuleAt({ rule, target }));
     if (!hidesNames(piiAfter(stored?.config))) return;
     if (this.deps.selfHosted) {
-      if (rules.some(({ config }) => hidesNames(config.pii))) return;
+      const directory = await this.deps.directory.findOrganizationDirectory({ organizationId });
+      if ((await this.deps.namesRules.count({ rules, directory })) > 0) return;
       return this.#assertLicensed({ organizationId });
     }
     if (await this.#hidNamesBefore({ target, rules, stored })) return;

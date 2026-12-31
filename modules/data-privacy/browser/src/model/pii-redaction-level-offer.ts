@@ -84,7 +84,7 @@ export const RULE_BASED_LIMIT_NOTE = `${RULE_BASED_LIMIT} The ${PII_REDACTION_MO
 const STRICT_RULE_BASED = `Strict here uses the rule-based detector. ${RULE_BASED_LIMIT_NOTE}`;
 /** Self-hosted without a license, while no rule of the organization hides names. */
 export const NAMES_NEED_LICENSE_NOTE =
-  "Hiding names and places needs an Enterprise license, which this server does not have.";
+  "Hiding names and places needs an Enterprise license, which your organization does not have.";
 
 /** Self-hosted Strict without the model: why, and what to do. Never names LangWatch Cloud. */
 export const STRICT_RULE_BASED_NOTES = {

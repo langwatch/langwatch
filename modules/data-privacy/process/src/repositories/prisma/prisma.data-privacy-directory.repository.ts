@@ -70,12 +70,12 @@ export class PrismaDataPrivacyDirectoryRepository implements DataPrivacyDirector
       }),
       this.database.team.findMany({
         where: { organizationId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, archivedAt: true },
         orderBy: { name: "asc" },
       }),
       this.database.project.findMany({
         where: { team: { organizationId }, kind: { not: "internal_governance" } },
-        select: { id: true, name: true, teamId: true },
+        select: { id: true, name: true, teamId: true, archivedAt: true },
         orderBy: { name: "asc" },
       }),
       this.database.group.findMany({
@@ -91,8 +91,13 @@ export class PrismaDataPrivacyDirectoryRepository implements DataPrivacyDirector
         name,
         archived: archivedAt !== null,
       })),
-      teams,
-      projects,
+      teams: teams.map(({ id, name, archivedAt }) => ({ id, name, archived: archivedAt !== null })),
+      projects: projects.map(({ id, name, teamId, archivedAt }) => ({
+        id,
+        name,
+        teamId,
+        archived: archivedAt !== null,
+      })),
       groups,
     };
   }

@@ -86,6 +86,7 @@ import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
 import { PiiLocalCheckService } from "../services/pii-local-check.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
 import { PiiNamesPriceService } from "../services/pii-names-price.service.ts";
+import { PiiNamesRuleCountService } from "../services/pii-names-rule-count.service.ts";
 import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
 import { PiiReadAroundCountService } from "../services/pii-read-around-count.service.ts";
@@ -122,10 +123,10 @@ export type DataPrivacyProjectLineage = Readonly<{
 export type DataPrivacyOrganizationDirectory = Readonly<{
   /** The organization's own name, for a page read with no project to carry it. */
   organizationName?: string | null;
-  /** Archived departments stay in the list so existing rules keep a name. */
+  /** What is archived stays in each list so existing rules keep a name. */
   departments: readonly { id: string; name: string; archived: boolean }[];
-  teams: readonly { id: string; name: string }[];
-  projects: readonly { id: string; name: string; teamId: string }[];
+  teams: readonly { id: string; name: string; archived: boolean }[];
+  projects: readonly { id: string; name: string; teamId: string; archived: boolean }[];
   /** The custom RBAC groups a `restrict` rule may name as its audience. */
   groups: readonly { id: string; name: string }[];
 }>;
@@ -431,6 +432,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       model: piiModel.stretches,
       spend,
     });
+    const namesRules = PiiNamesRuleCountService.create({ scopes: projectScopes });
     return new DataPrivacyModule({
       privacy,
       redaction: OtlpSpanPiiRedactionService.create({
@@ -450,6 +452,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         apiKeys: channels.apiKeys,
         acceptance,
         financing,
+        namesRules,
       }),
       financing,
       ruleWrites: DataPrivacyRuleWriteService.create({
@@ -463,6 +466,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
         financing,
         namesPrice: PiiNamesPriceService.create({
           rules: privacy,
+          directory: repositories.directory,
+          namesRules,
           acceptance,
           financing,
           billing: dependencies.billing,
