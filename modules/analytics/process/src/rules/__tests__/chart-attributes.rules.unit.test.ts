@@ -193,6 +193,7 @@ describe("visibleFeedbackEvent", () => {
     expect(seen()).toEqual(event);
     expect(seen("event.details.note").event_details).toEqual([{ key: "reason", value: "clear" }]);
     expect(seen("metrics.vote").metrics).toEqual([]);
+    expect(seen("event.type")).toEqual({ ...event, event_type: "[REDACTED]" });
     expect(seen("event.details.reason", "event.metrics.vote")).toMatchObject({
       metrics: [],
       event_details: [{ key: "event.details.note" }],

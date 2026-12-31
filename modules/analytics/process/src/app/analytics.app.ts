@@ -1228,7 +1228,7 @@ export class AnalyticsModule
     return hiddenAttributes;
   }
 
-  /** Refuses a filter on an attribute restricted from its reader, whose rules are read only then. */
+  /** Refuses a filter on an attribute restricted from its reader; only then are the rules read. */
   async #refuseRestrictedFilters({
     projectId,
     filters,

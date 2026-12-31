@@ -223,3 +223,4 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
     Scenario: Feedback is listed without its restricted details
       When a member outside the rule's audience lists the feedback left on messages
       Then the restricted details and scores are left out
+      And the type of the event reads as redacted when a rule restricts it

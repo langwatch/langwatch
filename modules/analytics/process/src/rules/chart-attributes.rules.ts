@@ -159,7 +159,10 @@ export function canReadDocuments({
   return !isAttributeHidden({ key: "langwatch.rag.contexts", hiddenAttributes });
 }
 
-/** A feedback event without the details and scores restricted from the reader. */
+/** What a feedback event's type reads as under a rule on it; the field is always a text. */
+const HIDDEN_EVENT_TYPE = "[REDACTED]";
+
+/** A feedback event without the type, details and scores restricted from the reader. */
 export function visibleFeedbackEvent({
   event,
   hiddenAttributes,
@@ -181,8 +184,10 @@ export function visibleFeedbackEvent({
         !isAttributeHidden({ key: name, hiddenAttributes }) &&
         !isNestedValueHidden({ key: name, value, hiddenAttributes }),
     );
+  const isTypeHidden = isAttributeHidden({ key: EVENT_TYPE_ATTRIBUTE, hiddenAttributes });
   return {
     ...event,
+    ...(isTypeHidden && { event_type: HIDDEN_EVENT_TYPE }),
     ...(event.metrics && {
       metrics: event.metrics.filter(({ key, value }) =>
         isVisible({ records: ["event.metrics.", "metrics."], key, value: String(value) }),
