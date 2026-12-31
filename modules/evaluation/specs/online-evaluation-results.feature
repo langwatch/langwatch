@@ -143,6 +143,12 @@ Feature: Online evaluation results in the list and the Results tab
       But it still reads as stopped until next month while that budget cannot be read
 
     @unit
+    Scenario: A retired check's stop is read on the model that judges it
+      Given a retired check stopped until next month by the budget of the model that judges it
+      When the viewer opens the online evaluations list
+      Then it still reads as stopped until next month, whatever model it was saved with
+
+    @unit
     Scenario: A slow budget does not hold the list back
       Given two stopped evaluations, one whose budget does not answer in time and one with room again
       When the viewer opens the online evaluations list

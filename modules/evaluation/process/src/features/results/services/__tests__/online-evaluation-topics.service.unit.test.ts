@@ -80,6 +80,7 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
   const service = OnlineEvaluationResultsService.create({
     budgets: MemoryProviderSpendChannel.create(),
     settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: { judgesOf: async () => [] },
     repository,
     windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({

@@ -164,6 +164,7 @@ function serviceOver({ monitorIds }: { monitorIds: readonly string[] }) {
   return OnlineEvaluationResultsService.create({
     budgets: MemoryProviderSpendChannel.create(),
     settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: { judgesOf: async () => [] },
     repository: ClickHouseOnlineEvaluationResultsRepository.create({
       resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
       resolveQueryClient: async () => client,

@@ -361,6 +361,7 @@ function serviceOver(
   const service = OnlineEvaluationResultsService.create({
     budgets: MemoryProviderSpendChannel.create(),
     settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: { judgesOf: async () => [] },
     repository: repositoryOver(client),
     windows: windows ?? MemoryEvaluationBatchWindowRepository.create(),
     monitors: createApiFixture<MonitorApi>({

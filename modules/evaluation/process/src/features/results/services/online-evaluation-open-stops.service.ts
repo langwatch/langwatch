@@ -12,7 +12,9 @@ import {
   batchCallsAModel,
   batchRunsTopicClustering,
 } from "../../../rules/evaluation-batch.rules.ts";
+import { resolvedVersionOf } from "../../../rules/evaluation-resolved-version.rules.ts";
 import { judgeModelOf, stopEndOf } from "../../../rules/online-evaluation-budget.rules.ts";
+import type { EvaluationRetiredEvaluatorService } from "../../execution/services/evaluation-retired-evaluator.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
 /** A results page waits this long for the budgets, then leaves the marks as they are. */
@@ -21,6 +23,8 @@ const STOPS_TIMEOUT_MS = 1_500;
 type OnlineEvaluationOpenStopsDeps = Readonly<{
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+  /** The judge a retired check runs as, whose model its live run asks the budgets for. */
+  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
   timeoutMs?: number | undefined;
 }>;
 
@@ -88,7 +92,13 @@ export class OnlineEvaluationOpenStopsService {
         evaluatorRecordType: monitor.evaluator?.type,
         recoveryDisabled: await isRecoveryOff,
       });
-      const { model } = judgeModelOf(settings);
+      const [retired] = await this.deps.retiredJudges.judgesOf({
+        projectId,
+        evaluatorType: resolvedVersionOf(monitor).evaluatorType,
+        settings,
+      });
+      const { model } = judgeModelOf(retired ? { ...settings, ...retired.settings } : settings);
+      if (retired && model === undefined) return undefined;
       const check = await this.deps.budgets.checkOnlineEvaluationBudget({
         projectId,
         onlineEvaluationId: monitor.id,

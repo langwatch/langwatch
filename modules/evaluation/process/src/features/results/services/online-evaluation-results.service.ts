@@ -63,6 +63,7 @@ import {
 } from "../../../rules/online-evaluation-topics.rules.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationRetiredEvaluatorService } from "../../execution/services/evaluation-retired-evaluator.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
 import {
@@ -86,6 +87,7 @@ type OnlineEvaluationResultsDeps = Readonly<{
   /** Whether a stopped evaluation's budgets have room again. */
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
   lateTracesTimeoutMs?: number;
@@ -111,6 +113,7 @@ export class OnlineEvaluationResultsService {
     this.openStops = OnlineEvaluationOpenStopsService.create({
       budgets: deps.budgets,
       settingsRecovery: deps.settingsRecovery,
+      retiredJudges: deps.retiredJudges,
       timeoutMs: deps.stopsTimeoutMs,
     });
     this.skipReasons = OnlineEvaluationSkipReasonsService.create({

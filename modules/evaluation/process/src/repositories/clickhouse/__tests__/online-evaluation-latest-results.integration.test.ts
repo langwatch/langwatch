@@ -213,6 +213,7 @@ function listLatestResults({
   const service = OnlineEvaluationResultsService.create({
     budgets: MemoryProviderSpendChannel.create(),
     settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: { judgesOf: async () => [] },
     repository: ClickHouseOnlineEvaluationResultsRepository.create({
       resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
       resolveQueryClient: async () => client,

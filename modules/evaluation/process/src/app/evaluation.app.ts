@@ -511,6 +511,7 @@ export class EvaluationModule implements EvaluationApiContract {
     reviewBatches,
     batchWindows,
     budgets,
+    retiredJudges,
     members,
     commands,
     clustering,
@@ -532,6 +533,7 @@ export class EvaluationModule implements EvaluationApiContract {
     reviewBatches: EvaluationRepositories["reviewBatches"];
     batchWindows: EvaluationRepositories["batchWindows"];
     budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+    retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
@@ -587,6 +589,7 @@ export class EvaluationModule implements EvaluationApiContract {
       readers,
       traces: dependencies.traces,
       budgets,
+      retiredJudges,
       settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
       editorFlag: EvaluationEditorFlagService.create({
         flags: dependencies.featureFlags,
@@ -1107,6 +1110,7 @@ export class EvaluationModule implements EvaluationApiContract {
       dependencies,
       repositories,
       budgets: channels.spend,
+      retiredJudges: preparation.retiredJudges,
       commands,
       lifecycle,
       microbatch,
@@ -1191,6 +1195,8 @@ export class EvaluationModule implements EvaluationApiContract {
     >;
     /** Whether a stopped online evaluation's budgets have room again. */
     budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+    /** The judge a retired check runs as, which names the budgets that stop it. */
+    retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
     lifecycle?: EvaluationLifecycleService;
@@ -1211,6 +1217,7 @@ export class EvaluationModule implements EvaluationApiContract {
       dependencies,
       repositories,
       budgets,
+      retiredJudges,
       commands,
       lifecycle,
       microbatch,
@@ -1242,6 +1249,7 @@ export class EvaluationModule implements EvaluationApiContract {
       reviewBatches: repositories.reviewBatches,
       batchWindows: repositories.batchWindows,
       budgets,
+      retiredJudges,
       members,
       commands,
       lifecycle,

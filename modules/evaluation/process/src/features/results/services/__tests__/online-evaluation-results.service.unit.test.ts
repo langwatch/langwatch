@@ -15,7 +15,10 @@ import {
 } from "@langwatch/evaluation-contract";
 import { QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
+import type {
+  OnlineEvaluationBudgetCheck,
+  OnlineEvaluationBudgetCheckInput,
+} from "@langwatch/gateway-contract";
 import {
   MonitorNotFoundError,
   type MonitorApi,
@@ -39,6 +42,7 @@ import {
   EvaluationEditorFlagService,
   ONLINE_EVALUATIONS_EDITOR_FLAG,
 } from "../../../execution/services/evaluation-editor-flag.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../../../execution/services/evaluation-retired-evaluator.service.ts";
 import { OnlineEvaluationResultsService } from "../online-evaluation-results.service.ts";
 
 const PROJECT = "project-results";
@@ -122,8 +126,11 @@ async function serviceOver({
   batchWindows = [],
   budget = { decision: "allow" },
   checkBudget = async () => budget,
+  projectModel = null,
 }: {
-  checkBudget?: () => Promise<OnlineEvaluationBudgetCheck>;
+  checkBudget?: (asked: OnlineEvaluationBudgetCheckInput) => Promise<OnlineEvaluationBudgetCheck>;
+  /** The project's normal evaluator model, which judges a retired check. */
+  projectModel?: string | null;
   /** Where the evaluations' budgets stand now. */
   budget?: OnlineEvaluationBudgetCheck;
   runs: EvaluationRunData[];
@@ -156,6 +163,15 @@ async function serviceOver({
   const service = OnlineEvaluationResultsService.create({
     budgets: { checkOnlineEvaluationBudget: checkBudget },
     settingsRecovery: { isDisabled: async () => false },
+    retiredJudges: EvaluationRetiredEvaluatorService.create({
+      projectModels: { findModelToCall: async () => projectModel },
+      decisionModels: {
+        resolveDecisionModel: async () => ({ kind: "langwatch" }),
+        listDecisionModelsForProject: async () => [],
+      },
+      modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },
+      isSaas: true,
+    }),
     stopsTimeoutMs: 50,
     repository,
     windows: repositories.batchWindows,
@@ -548,6 +564,43 @@ describe("OnlineEvaluationResultsService", () => {
             spentUsd: 1.1,
             resumesAt: Date.parse("2026-12-14T00:00:00Z"),
           },
+        },
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBe(cappedUntil.getTime());
+    });
+
+    /** @scenario "A retired check's stop is read on the model that judges it" */
+    it.each<[string, Record<string, unknown>, string | null]>([
+      ["that names no model", {}, "azure/gpt-5-mini"],
+      ["whose own model has room", { model: "openai/gpt-5-mini" }, "azure/gpt-5-mini"],
+      ["that no model can judge", { model: "openai/gpt-5-mini" }, null],
+    ])("keeps the mark of a retired check %s", async (_words, parameters, projectModel) => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const tomorrow = Date.parse("2026-12-14T00:00:00Z");
+      const spent = { limitUsd: 1, spentUsd: 1.1 };
+      const cap = { ...spent, budget: { kind: "daily_cap" as const }, resumesAt: tomorrow };
+      const ofJudge = {
+        ...spent,
+        budget: {
+          kind: "budget" as const,
+          id: "budget_1",
+          name: "Judges",
+          scope: "ORGANIZATION" as const,
+        },
+        resumesAt: cappedUntil.getTime(),
+      };
+      const { service } = await serviceOver({
+        monitors: [
+          monitor({ id: "judge", cappedUntil, parameters, checkType: "langevals/sentiment" }),
+        ],
+        runs: [],
+        projectModel,
+        checkBudget: async ({ model }) => {
+          if (model === "azure/gpt-5-mini") return { decision: "stop", stop: ofJudge };
+          return model ? { decision: "allow" } : { decision: "stop", stop: cap };
         },
       });
 
