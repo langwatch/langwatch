@@ -23,6 +23,11 @@ vi.mock("@langwatch/browser-host/capabilities", async (importOriginal) => ({
   useUiDeclarations: () => world.declarations.current,
 }));
 
+// The usage example highlights through shiki asynchronously; these tests read the secret row only.
+vi.mock("../ui/sections/virtual-key-usage-snippet.tsx", () => ({
+  VirtualKeyUsageSnippet: () => null,
+}));
+
 import { VirtualKeySecretReveal } from "../ui/sections/virtual-key-secret-reveal.tsx";
 
 const lentTour: GuidedTourHooks = {
