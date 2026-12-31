@@ -273,6 +273,13 @@ Feature: Platform administration package boundary
     Then the edit fails and the subscription stays PENDING
 
   @unit
+  Scenario: A subscription write that hides its organization is refused
+    Given an organization with a PENDING Growth subscription
+    When an operator creates a subscription without a plain organization id, or moves one through a relation object
+    Then the write is refused as invalid, naming the organization
+    And nothing is saved and no retention is set
+
+  @unit
   Scenario: A bulk subscription edit that names no rows is refused
     Given an organization with an active subscription and a PENDING one
     When an operator sends a bulk subscription edit without explicit ids

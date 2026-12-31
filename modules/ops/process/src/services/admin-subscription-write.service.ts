@@ -111,6 +111,7 @@ export class AdminSubscriptionWriteService {
       typeof data.stripeSubscriptionId === "string"
         ? []
         : ["stripeSubscriptionId"]),
+      ...(this.namesOrganization(input) ? [] : ["organizationId"]),
     ];
     if (nonPlain.length > 0) {
       throw new ValidationError(
@@ -131,6 +132,12 @@ export class AdminSubscriptionWriteService {
       stripeSubscriptionId: data.stripeSubscriptionId as string | null | undefined,
     };
     return this.idsOf(input).map((id) => (id === undefined ? fields : { ...fields, id }));
+  }
+
+  /** A relation object hides the organization from the check, as a create that names none does. */
+  private namesOrganization({ method, params }: AdminOperationInput): boolean {
+    if (params.data?.organization !== undefined) return false;
+    return method !== "create" || Boolean(params.data?.organizationId);
   }
 
   /** A create names no stored row yet; an update its one; a bulk edit must list its ids. */

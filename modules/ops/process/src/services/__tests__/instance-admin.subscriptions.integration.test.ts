@@ -6,6 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { createLogger } from "@langwatch/observability";
 import type { AdminOperationInput } from "@langwatch/ops-contract";
 import {
@@ -14,6 +15,7 @@ import {
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PrismaInstanceAdminRepository } from "../../repositories/prisma/prisma.instance-admin.repository.ts";
@@ -64,7 +66,9 @@ describe.skipIf(!DB_URL)("Cloud admin's subscription writes on Postgres", () => 
           ).map(planSlotOf),
         ...(landsAfterCheck ? { landsAfterCheck } : {}),
       }),
-      retention: { applyGrowthRetention: async () => undefined },
+      retention: createApiFixture<DataRetentionApi>({
+        applyGrowthRetention: async () => undefined,
+      }),
       audit: new SilentAudit(),
     });
 

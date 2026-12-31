@@ -2,7 +2,9 @@
  * An organization holds one live Stripe-backed plan; Cloud admin asks billing before it writes one.
  * @see ../../../../specs/admin.feature
  */
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { AdminOperationInput } from "@langwatch/ops-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryInstanceAdminRepository } from "../../repositories/memory/memory.instance-admin.repository.ts";
@@ -52,7 +54,7 @@ async function cloudAdmin({
       rows: async () => [...(store.adminRows.get("subscription")?.values() ?? [])].map(planSlotOf),
       ...(landsAfterCheck ? { landsAfterCheck: () => landsAfterCheck(seed) } : {}),
     }),
-    retention: { applyGrowthRetention },
+    retention: createApiFixture<DataRetentionApi>({ applyGrowthRetention }),
     audit,
   });
   await seed(linked("sub_live", "ACTIVE"));
@@ -232,7 +234,10 @@ describe("given an organization whose Growth plan starts without a payment", () 
     /** @scenario "Growth stays inactive when its retention cannot be saved" */
     it("leaves it pending when the retention cannot be saved", async () => {
       const { service, seed, rowOf } = await cloudAdmin({
-        applyGrowthRetention: () => Promise.reject(new Error("retention store down")),
+        applyGrowthRetention: () =>
+          Promise.reject(
+            Object.assign(new Error("retention store down"), { code: "retention_store_down" }),
+          ),
       });
       await seed(pending);
 
@@ -240,7 +245,41 @@ describe("given an organization whose Growth plan starts without a payment", () 
         service.execute(
           subscriptionWrite("update", { id: pending.id, data: { status: "ACTIVE" } }),
         ),
-      ).rejects.toThrow("retention store down");
+      ).rejects.toMatchObject({ code: "retention_store_down" });
+      expect((await rowOf(pending.id)).status).toBe("PENDING");
+    });
+  });
+
+  describe("when an operator's write does not name the organization plainly", () => {
+    /** @scenario "A subscription write that hides its organization is refused" */
+    it.each([
+      ["create", { data: { status: "ACTIVE", plan: pending.plan } }],
+      [
+        "create",
+        {
+          data: {
+            status: "ACTIVE",
+            plan: pending.plan,
+            organization: { connect: { id: "org_manual" } },
+          },
+        },
+      ],
+      [
+        "update",
+        {
+          id: pending.id,
+          data: { status: "ACTIVE", organization: { connect: { id: "org_other" } } },
+        },
+      ],
+    ] as const)("refuses the %s %o and sets no retention", async (method, params) => {
+      const { service, seed, rowOf, audit, applyGrowthRetention } = await cloudAdmin();
+      await seed(pending);
+
+      await expect(service.execute(subscriptionWrite(method, { ...params }))).rejects.toMatchObject(
+        { code: "validation_error" },
+      );
+      expect(applyGrowthRetention).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
       expect((await rowOf(pending.id)).status).toBe("PENDING");
     });
   });
