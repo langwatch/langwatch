@@ -25,6 +25,8 @@ Declare the hooks on the agent that `connectAgent` or `@langwatch.connect_agent`
 
 The example tests a refund-support agent. The scenario holds its world as two parameters, `customer` and `order`, each a JSON object, the same way a [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)'s does. Each hook receives them in `params`, like any other run parameter. Setup creates them, and teardown deletes them in reverse.
 
+The hooks run for every scenario against the agent. So this setup creates no records when a scenario has neither parameter, and raises when it has only one, so a misspelled parameter name does not pass silently.
+
 <CodeGroup>
 
 ```typescript TypeScript
@@ -43,6 +45,11 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ messages, 
 });
 
 supportAgent.scenario.setup(async (run, params) => {
+  // Hooks run for every scenario on this agent: with no test data, create no records
+  if (params.customer == null && params.order == null) return { changes: [], state: {} };
+  if (params.customer == null || params.order == null) {
+    throw new Error("Test data needs both `customer` and `order`, and this run has only one");
+  }
   // Every record is tagged with the run id, so never create untagged data
   if (!run.scenarioRunId) throw new Error("No run id: setup creates no test data without one");
   // params.customer and params.order: the scenario's test data, as JSON objects
@@ -58,7 +65,7 @@ supportAgent.scenario.setup(async (run, params) => {
 });
 
 supportAgent.scenario.teardown(async (run, state) => {
-  // null when setup failed; {} when it returned nothing
+  // null when setup failed, unless only its changes had the wrong shape
   if (!state) return;
   if (!run.scenarioRunId) return { changes: ["Skipped every delete: the run has no id to match the records' tags against"] };
   // For example { changes: ["Deleted order ord_7", "Deleted customer cus_42"] }
@@ -82,7 +89,14 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 
 @support_agent.scenario.setup
-async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+async def setup(
+    run: langwatch.agent.ScenarioRun, customer: dict | None = None, order: dict | None = None
+) -> dict:
+    # Hooks run for every scenario on this agent: with no test data, create no records
+    if customer is None and order is None:
+        return {"changes": [], "state": {}}
+    if customer is None or order is None:
+        raise ValueError("Test data needs both `customer` and `order`, and this run has only one")
     # Every record is tagged with the run id, so never create untagged data
     if not run.scenario_run_id:
         raise ValueError("No run id: setup creates no test data without one")
@@ -98,7 +112,7 @@ async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -
 
 @support_agent.scenario.teardown
 async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
-    # None when setup failed; {} when it returned nothing
+    # None when setup failed, unless only its changes had the wrong shape; {} with no test data
     if not state:
         return None
     if not run.scenario_run_id:
@@ -186,7 +200,7 @@ They can then check the agent's answers against the real test data. The note is 
 | Situation | What happens |
 |---|---|
 | Setup succeeds | The turns run with the state setup returned. |
-| Setup fails, times out, or the agent is offline | No turn runs. The run ends in `ERROR` with no verdict, shows as **Not scored**, and does not count towards the pass rate. LangWatch still calls teardown, with the state `null` (`None` in Python), so setup must undo its own partial work before it throws. If the agent is still offline, teardown shows as not run. |
+| Setup fails, times out, or the agent is offline | No turn runs. The run ends in `ERROR` with no verdict, shows as **Not scored**, and does not count towards the pass rate. LangWatch still calls teardown. It gets the state `null` (`None` in Python), unless setup ran to its end and failed only on what it returned, such as a change that is not a string. So setup must undo its own partial work before it throws. If the agent is still offline, teardown shows as not run. |
 | The turns pass or fail | Teardown runs either way. |
 | Teardown fails, times out, or does not run | The score does not change. The run shows the error and "Test data may be left behind." A teardown that failed or timed out also shows the state it was given. |
 | Live instances of the agent exist, but none declared the hook | The call fails with `hook_not_declared`, and the agent function does not run. |

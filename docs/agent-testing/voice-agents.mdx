@@ -14,7 +14,7 @@ This page gets one voice test running from the platform, against an ElevenLabs a
 ## Before you start
 
 <Note>
-  Voice agents are in private beta. On cloud, write to support@langwatch.ai to enable them for your organization. Self-hosted, set `FEATURE_FLAG_FORCE_ENABLE=release_voice_agents_enabled` on the app. To test a phone number on a self-hosted production install, also set `VOICE_PUBLIC_BASE_URL`, or `VOICE_TUNNEL=true`, so Twilio can reach the worker: see [Environment variables](/self-hosting/configuration/environment-variables#voice-agents).
+  Voice agents are in private beta. On cloud, write to support@langwatch.ai to enable them for your organization. Self-hosted, set `FEATURE_FLAG_FORCE_ENABLE=release_voice_agents_enabled` on the app. To test a phone number on a self-hosted production install, also set `VOICE_PUBLIC_BASE_URL`, or `VOICE_TUNNEL=true`, on the workers, so Twilio can reach them: see [Environment variables](/self-hosting/configuration/environment-variables#voice-agents).
 </Note>
 
 Add the providers under **Settings > Model Providers**. See [Model Providers](/platform/model-providers).

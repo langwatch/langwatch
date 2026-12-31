@@ -19,7 +19,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it.
 
-The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and removes no record. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
+The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks: if your API answers 404 for a missing GET route, teardown reports each record as already deleted and removes none. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the module's paths and field names.
 
 Install the packages on a first run:
 
@@ -193,6 +193,8 @@ This is the whole agent file. `runSupportAgent` (`run_support_agent`) stands in 
 
 Setup reads `customer` and `order` from `params` and creates them. It returns `{ changes, state }`: a sentence per record it created, which the judge and the simulated user read, and the records with real ids as the state, which only the agent and teardown get. The agent function reads what it needs from the state.
 
+The hooks run for every scenario against the agent, so setup creates no records when a scenario has neither parameter. It raises when a scenario has only one, so a misspelled parameter name does not pass silently.
+
 Teardown deletes in reverse, only records tagged with this run, and returns a sentence per record as `changes`. It gets `null` (`None`) when setup failed, unless setup failed only because its changes had the wrong shape: then it still gets the state.
 
 <CodeGroup>
@@ -219,6 +221,11 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) =
 });
 
 supportAgent.scenario.setup(async (run, params) => {
+  // Hooks run for every scenario on this agent: with no test data, create no records
+  if (params.customer == null && params.order == null) return { changes: [], state: {} };
+  if (params.customer == null || params.order == null) {
+    throw new Error("Test data needs both `customer` and `order`, and this run has only one");
+  }
   // Every record is tagged with the run id, so never create untagged or shared-tag data
   if (!run.scenarioRunId) throw new Error("No run id: setup creates no test data without one");
   const created = await createTestData({
@@ -270,7 +277,14 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 
 @support_agent.scenario.setup
-async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+async def setup(
+    run: langwatch.agent.ScenarioRun, customer: dict | None = None, order: dict | None = None
+) -> dict:
+    # Hooks run for every scenario on this agent: with no test data, create no records
+    if customer is None and order is None:
+        return {"changes": [], "state": {}}
+    if customer is None or order is None:
+        raise ValueError("Test data needs both `customer` and `order`, and this run has only one")
     # Every record is tagged with the run id, so never create untagged or shared-tag data
     if not run.scenario_run_id:
         raise ValueError("No run id: setup creates no test data without one")

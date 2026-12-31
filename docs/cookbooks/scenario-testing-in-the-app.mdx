@@ -19,7 +19,7 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and removes no record. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
+The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks: if your API answers 404 for a missing GET route, teardown reports each record as already deleted and removes none. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
 
 If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 
@@ -48,6 +48,8 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 5. Create the agent.
 
 **Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer. It returns what it created as `changes`, which the judge reads, and both records with their real ids as the run's state.
+
+The connector's blocks run for every scenario against it, so setup creates no records when a scenario has neither parameter. It raises when a scenario has only one, so a misspelled parameter name does not pass silently.
 
 If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. Each record gets an `externalRef` holding the run id, a field the test data never sets. The app owner can then find a run's leftovers, and teardown deletes only records with this run's tag.
 
@@ -79,16 +81,22 @@ ORDER_DEFAULTS = {"status": "pending", "total": 20}
 
 class Code:
     def __call__(self, input: dict):
+        params = input["params"]
+        # Every scenario on this connector runs setup: with no test data, create no records
+        if "customer" not in params and "order" not in params:
+            return {"changes": [], "state": {}}
+        if "customer" not in params or "order" not in params:
+            raise ValueError("Test data needs both customer and order, and this run has only one")
+
         key = input["idempotencyKey"]
         run_id = input["run"].get("scenarioRunId")
         if not run_id:  # every record is tagged with the run id; never create untagged data
             raise ValueError("No run id: setup creates no test data without one")
-        params = input["params"]
 
-        order = {**ORDER_DEFAULTS, **params.get("order", {}), "externalRef": run_id}
+        order = {**ORDER_DEFAULTS, **params["order"], "externalRef": run_id}
         # Read the total before any record exists, so a bad value leaves no data behind
         total = float(order["total"])
-        customer = {**CUSTOMER_DEFAULTS, **params.get("customer", {}), "externalRef": run_id}
+        customer = {**CUSTOMER_DEFAULTS, **params["customer"], "externalRef": run_id}
         customer.setdefault("email", f"test-{run_id}-customer@example.com")
         customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
@@ -111,7 +119,7 @@ class Code:
 
 Setup's changes are capped at 50 changes, 500 characters each and 16 KiB in all. Over a limit, setup still succeeds, the changes are marked too large, and the judge sees neither the changes nor the state.
 
-**Call** sends each turn to the agent's endpoint with Anna's customer id from the state:
+**Call** sends each turn to the agent's endpoint, with Anna's customer id when the state holds one:
 
 ```python
 import json
@@ -120,7 +128,10 @@ import urllib.request
 
 class Code:
     def __call__(self, input: dict):
-        body = {"customerId": input["state"]["customer"]["id"], "messages": input["history"]}
+        body = {"messages": input["history"]}
+        customer = input["state"].get("customer")
+        if customer:  # a scenario with no test data has none
+            body["customerId"] = customer["id"]
         request = urllib.request.Request(
             secrets.SUPPORT_API_URL + "/chat",
             data=json.dumps(body).encode(),
