@@ -34,6 +34,8 @@ async function buildSchema({ database }: { database: string }): Promise<void> {
     `CREATE VIEW ${database}.recent AS SELECT id FROM ${database}.events WHERE id > 10`,
     `CREATE TABLE ${database}.versions (version UInt64) ENGINE = MergeTree ORDER BY version`,
     `INSERT INTO ${database}.versions VALUES (1), (2)`,
+    // Named like the column that the materialised view reads.
+    `CREATE TABLE ${database}.value (id UInt64) ENGINE = MergeTree ORDER BY id`,
   ]) {
     await admin.command({ query });
   }
@@ -98,7 +100,14 @@ describe("cloneClickHouseTemplate", () => {
 
       expect(build).toHaveBeenCalledTimes(1);
       const expected = await objectNames(TEMPLATE);
-      expect(expected).toEqual(["events", "events_to_totals", "recent", "totals", "versions"]);
+      expect(expected).toEqual([
+        "events",
+        "events_to_totals",
+        "recent",
+        "totals",
+        "value",
+        "versions",
+      ]);
       expect(await objectNames(FIRST)).toEqual(expected);
       expect(await objectNames(SECOND)).toEqual(expected);
       expect(
@@ -127,7 +136,7 @@ describe("cloneClickHouseTemplate", () => {
 
   describe("given a suite that names the tables it uses", () => {
     /** @scenario "A suite copies only the tables it names" */
-    it("copies those and the views between them, and refuses a name the template lacks", async () => {
+    it("copies those and the views between them, and refuses a name that is no table", async () => {
       const copy = (tables: string[]) =>
         cloneClickHouseDatabase({ client: admin, from: TEMPLATE, to: SOME, tables });
 
@@ -137,6 +146,7 @@ describe("cloneClickHouseTemplate", () => {
       expect(await objectNames(SOME)).toEqual(["events", "events_to_totals", "recent", "totals"]);
 
       await expect(copy(["evnets"])).rejects.toThrow(/has no table evnets/);
+      await expect(copy(["events", "recent"])).rejects.toThrow(/has no table recent/);
     });
   });
 

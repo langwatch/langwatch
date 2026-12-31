@@ -146,7 +146,7 @@ export async function cloneClickHouseDatabase({
   await createAll({ client, statements: views.map(statementFor) });
 }
 
-/** Whether an object is a wanted table, or a view that names no other object than wanted ones. */
+/** Whether an object is a wanted table, or a view that reads and writes wanted tables only. */
 function keepsOnly({
   wanted,
   objects,
@@ -157,15 +157,18 @@ function keepsOnly({
   from: string;
 }): (object: TemplateObject) => boolean {
   if (wanted === undefined) return () => true;
-  const missing = wanted.filter((name) => !objects.some((object) => object.name === name));
+  const tables = objects.filter(({ engine }) => !VIEW_ENGINES.has(engine)).map(({ name }) => name);
+  const missing = wanted.filter((name) => !tables.includes(name));
   if (missing.length > 0) throw new Error(`${from} has no table ${missing.join(", ")}`);
-  const unwanted = objects
-    .filter(({ name, engine }) => !VIEW_ENGINES.has(engine) && !wanted.includes(name))
-    .map(({ name }) => new RegExp(`\\b${name}\\b`));
-  return ({ name, engine, create_table_query: statement }) =>
-    VIEW_ENGINES.has(engine)
-      ? !unwanted.some((pattern) => pattern.test(statement))
-      : wanted.includes(name);
+  // ClickHouse stores a view's tables with their database, which tells them from its columns.
+  const unwanted = tables
+    .filter((name) => !wanted.includes(name))
+    .map((name) => new RegExp(`(?<![\\w.])\`?${from}\`?\\.\`?${name}\\b`));
+  return ({ name, engine, create_table_query: statement }) => {
+    if (!VIEW_ENGINES.has(engine)) return wanted.includes(name);
+    const code = statement.replace(STRING_LITERAL, "''");
+    return !unwanted.some((pattern) => pattern.test(code));
+  };
 }
 
 /** One single-quoted SQL literal, escapes included. */
