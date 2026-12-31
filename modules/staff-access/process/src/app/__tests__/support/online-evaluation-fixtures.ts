@@ -174,7 +174,7 @@ export type Row = Record<string, unknown> & { monitorId: string; projectId: stri
 export const itemsOf = (output: unknown) => (output as { items: Row[] }).items;
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL;
-export const hasPostgres = databaseUrl !== undefined;
+export const hasPostgres = Boolean(databaseUrl);
 
 const connect = (url: string) =>
   PrismaConnectionService.create({
