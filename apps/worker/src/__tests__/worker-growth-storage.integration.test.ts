@@ -153,6 +153,17 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
       return checkout.subscriptionId;
     }
 
+    /** Hands billing the customer's messages from the given one on, each after the last. */
+    async function handleMessages({ customerId, from = 0 }: { customerId: string; from?: number }) {
+      const events = await paymentsim.eventsOf({ customerId });
+      for (const event of events.slice(from)) {
+        expect(await stripeCallback().processStripeEvent({ event })).toMatchObject({
+          status: "ok",
+        });
+      }
+      return events.map(({ type }) => type);
+    }
+
     beforeAll(async () => {
       paymentsim = await LivePaymentsim.start();
       worker = await bootIsolatedLiveWorker({
@@ -172,6 +183,8 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
       await worker?.close();
       await paymentsim?.close();
     });
+
+    afterEach(() => paymentsim.holdDeliveries(false));
 
     describe("when the payment carries no retention pick", () => {
       /** @scenario "Paying for Growth without a retention pick keeps data for 91 days" */
@@ -285,6 +298,7 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
       it(
         "activates the plan and saves no rule",
         async () => {
+          await paymentsim.holdDeliveries(true);
           const organizationId = await organizationOnFree();
           const customer = await paymentsim.stripe("/customers", { name: "ACME Launch" });
           await prisma.organization.update({
@@ -303,13 +317,13 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
             "line_items[0][quantity]": "1",
           });
           await paymentsim.pay({ url: String(session.url) });
-          await vi.waitFor(
-            async () => expect((await planOf(pending.id)).status).toBe("ACTIVE"),
-            POLL,
-          );
+          const launch = await handleMessages({ customerId: customer.id });
+          expect((await planOf(pending.id)).status).toBe("ACTIVE");
 
-          // Its own later Growth start is handled after Launch's, and fills only what has no rule.
+          // Every Launch message is handled, so its own Growth start comes after Launch's. That
+          // one fills only what has no rule.
           await payForGrowth(organizationId, { retentionDays: SHORTEST_PICK });
+          await handleMessages({ customerId: customer.id, from: launch.length });
           expect(await savedAfterPaying(organizationId)).toEqual(everyCategory(SHORTEST_PICK));
         },
         TEST_TIMEOUT_MS,
@@ -317,25 +331,6 @@ describe.skipIf(!liveStoresConfigured || !goPresent)(
     });
 
     describe("when an existing Growth organization changes seats, renews and hears every message again", () => {
-      afterEach(() => paymentsim.holdDeliveries(false));
-
-      /** Hands billing the customer's messages from the given one on, each after the last. */
-      async function handleMessages({
-        customerId,
-        from = 0,
-      }: {
-        customerId: string;
-        from?: number;
-      }) {
-        const events = await paymentsim.eventsOf({ customerId });
-        for (const event of events.slice(from)) {
-          expect(await stripeCallback().processStripeEvent({ event })).toMatchObject({
-            status: "ok",
-          });
-        }
-        return events.map(({ type }) => type);
-      }
-
       /** Buys two more seats on the subscription, as Stripe is told by a seat change. */
       async function changeSeats(stripeSubscriptionId: string) {
         const subscription = await paymentsim.stripe(`/subscriptions/${stripeSubscriptionId}`);

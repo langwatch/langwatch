@@ -78316,7 +78316,7 @@ You can pay for Strict with prepaid credits, from $10 to $5,000 a time, valid fo
 
 ## Custom data retention
 
-Retention controls how long your events are kept before they're automatically removed. Plans keep events for 49 days by default. A new Growth subscription starts at 90 days, or at the period you pick at checkout. A longer period your organization already has is kept, and subscriptions that started earlier keep their period. Paid plans change the window in **Settings → Data Retention**, per organization, team or project:
+Retention controls how long your events are kept before they're automatically removed. Plans keep events for 49 days by default. A new Growth subscription starts at 90 days, or at the period you pick at checkout. Periods your organization already set are kept, unless you pick a longer one at checkout. Subscriptions that started earlier keep their period. Paid plans change the window in **Settings → Data Retention**, per organization, team or project:
 
 | Plan | Default retention | Windows you can set |
 | --- | --- | --- |
