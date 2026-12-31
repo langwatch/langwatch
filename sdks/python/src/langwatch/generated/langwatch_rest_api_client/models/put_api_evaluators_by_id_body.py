@@ -23,9 +23,8 @@ class PutApiEvaluatorsByIdBody:
         name (str | Unset):
         config (PutApiEvaluatorsByIdBodyConfig | Unset):
         fail_on (list[str] | None | Unset): The answers of an LLM judge that count as a fail: "true" or "false" for
-            langevals/llm_boolean, category names for langevals/llm_category; langwatch/agent_judge follows its
-            resultType. A judge of categories passes or fails only when this is set. Left out keeps the saved ones; null
-            clears them.
+            langevals/llm_boolean, category names for langevals/llm_category; langwatch/agent_judge follows its resultType.
+            A judge of categories passes or fails only when this is set. Left out keeps the saved ones; null clears them.
         decision_asks (None | PutApiEvaluatorsByIdBodyDecisionAsksType0 | Unset): Up to four extra yes/no questions and
             up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other
             evaluator. Left out keeps the saved ones; null clears them.

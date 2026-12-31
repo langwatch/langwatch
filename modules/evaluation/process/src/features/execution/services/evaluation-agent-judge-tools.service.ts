@@ -187,7 +187,8 @@ export class EvaluationAgentJudgeToolsService {
         run,
         name: "get_span",
         description:
-          "Reads one span of the judged trace or of an earlier trace of its conversation: its input, output, error and timing.",
+          "Reads one span of the judged trace or of an earlier trace of its conversation: " +
+          "its input, output, error and timing.",
         inputSchema: spanInputSchema,
         answer: async ({ span_id: spanId }) => {
           const { spans, protections } = await read();
@@ -201,7 +202,8 @@ export class EvaluationAgentJudgeToolsService {
         run,
         name: "search_spans",
         description:
-          "Lists spans of the judged trace and of earlier traces of its conversation, with the start of their input and output. Give no filter to list them all.",
+          "Lists spans of the judged trace and of earlier traces of its conversation, with the " +
+          "start of their input and output. Give no filter to list them all.",
         inputSchema: searchInputSchema,
         answer: async (search: SpanSearch) => {
           const { spans, protections } = await read();
@@ -262,7 +264,10 @@ export class EvaluationAgentJudgeToolsService {
       this.toolOf({
         run,
         name: "run_query",
-        description: `Runs one LangWatchQL SELECT over this project's data and answers at most ${AGENT_JUDGE_QUERY_ROWS} rows. Filter on the view's time column. The views:\n${viewsTextOf(schema)}`,
+        description:
+          `Runs one LangWatchQL SELECT over this project's data and answers at most ` +
+          `${AGENT_JUDGE_QUERY_ROWS} rows. Filter on the view's time column. The views:\n` +
+          viewsTextOf(schema),
         inputSchema: queryInputSchema,
         answer: async ({ sql }, signal) => {
           if (this.deps.analytics.mightJudgeLangWatchQL({ sql })) {

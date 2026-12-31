@@ -182,14 +182,24 @@ export function viewAnswerOf({
   ].join("\n");
 }
 
+type Visibility = Readonly<{ canSee: boolean }> | null | undefined;
+
+/** What hides captured content: a trace read's protections, or a query's. */
+type ContentProtections = Readonly<{
+  canSeeCapturedInput?: boolean | null | undefined;
+  canSeeCapturedOutput?: boolean | null | undefined;
+  contentCategories?: Readonly<{ system?: Visibility; tools?: Visibility }> | null | undefined;
+  hiddenAttributes?: readonly string[] | undefined;
+}>;
+
 /** The parts of the captured content these protections hide, as a member reads them. */
-export function hiddenPartsOf(protections: Protections): string[] {
+export function hiddenPartsOf(protections: ContentProtections): string[] {
   const { contentCategories: categories } = protections;
   return [
     ...(protections.canSeeCapturedInput ? [] : ["input"]),
     ...(protections.canSeeCapturedOutput ? [] : ["output"]),
-    ...(categories && !categories.system.canSee ? ["system instructions"] : []),
-    ...(categories && !categories.tools.canSee ? ["tool calls"] : []),
+    ...(categories?.system && !categories.system.canSee ? ["system instructions"] : []),
+    ...(categories?.tools && !categories.tools.canSee ? ["tool calls"] : []),
     ...(protections.hiddenAttributes?.length ? ["some attributes"] : []),
   ];
 }
