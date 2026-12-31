@@ -2405,6 +2405,9 @@ describe("given Test it", () => {
   it("counts as unsaved only what the member changed, and nothing once saved", async () => {
     renderNew();
     await user().click(screen.getByTestId("plain-level"));
+    await waitFor(() => expect(document.body).toHaveStyle({ pointerEvents: "none" }));
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("level-settings")).toBeNull());
     await user().click(screen.getByTestId("backtest-tab"));
     expect(store.hasUnsavedChanges()).toBe(false);
 
