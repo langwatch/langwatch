@@ -47,6 +47,7 @@ export async function judgeDraftTrace({
         data: mapped?.data ?? evaluatorDataOfVariables({ evaluatorType, variables }),
         droppedCategories,
         systemInstructions,
+        traceId,
         traceMedia,
         settings: draft.settings,
         engine: draft.engine,

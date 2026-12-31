@@ -12,7 +12,11 @@ import {
   type OnlineEvaluationBacktestResult,
   type OnlineEvaluationBacktestRow,
 } from "@langwatch/evaluation-contract";
-import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  isLlmJudgeEvaluator,
+  isPromptJudgeEvaluator,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
@@ -277,6 +281,7 @@ export class EvaluationDraftBacktestService {
             : {}),
           ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
           ...(traceMedia === undefined ? {} : { traceMedia }),
+          ...(traceId === undefined ? {} : { traceId }),
           signal,
         }),
       )
@@ -305,7 +310,7 @@ export class EvaluationDraftBacktestService {
     protections,
   }: Pick<RowRun, "projectId" | "draft" | "protections"> &
     Pick<BacktestRowInput, "traceId" | "captured">): Promise<JudgeTraceMedia | undefined> {
-    if (traceId === undefined || !isLlmJudgeEvaluator(draft.evaluatorType)) return undefined;
+    if (traceId === undefined || !isPromptJudgeEvaluator(draft.evaluatorType)) return undefined;
     const media = await this.deps.execution.readTraceMedia({ projectId, traceId, protections });
     return captured === undefined ? media : { ...media, capturedAs: captured };
   }

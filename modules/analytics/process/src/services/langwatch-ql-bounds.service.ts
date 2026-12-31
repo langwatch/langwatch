@@ -1,5 +1,6 @@
 import {
   LangWatchQLRateLimitedError,
+  LWQL_AGENT_JUDGE_PER_MINUTE,
   LWQL_ALERT_SWEEP_PER_MINUTE,
   LWQL_BACKFILL_PER_MINUTE,
   LWQL_BACKFILL_PREVIEW_PER_MINUTE,
@@ -15,6 +16,7 @@ import type { AnalyticsRateLimitRepository } from "../repositories/analytics-rat
 const BUDGET_WINDOWS: Readonly<
   Record<LangWatchQLRateBudget, Readonly<{ keyPrefix: string; requests: number }>>
 > = {
+  agent_judge: { keyPrefix: "lwql-agent-judge", requests: LWQL_AGENT_JUDGE_PER_MINUTE },
   alert_sweep: { keyPrefix: "lwql-alert-sweep", requests: LWQL_ALERT_SWEEP_PER_MINUTE },
   backfill: { keyPrefix: "lwql-backfill", requests: LWQL_BACKFILL_PER_MINUTE },
   backfill_preview: {

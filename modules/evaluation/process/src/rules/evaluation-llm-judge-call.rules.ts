@@ -42,6 +42,7 @@ export function runEngineReadingOf({
   evaluatorType: string;
   settings: Record<string, unknown> | undefined;
 }): EvaluatorEngineReading {
+  if (engine?.kind === "agent") return { kind: "engine", engine };
   if (!engine || !isJudgeEngine(engine)) return callEngineReadingOf(run);
   const { settings } = run;
   return {

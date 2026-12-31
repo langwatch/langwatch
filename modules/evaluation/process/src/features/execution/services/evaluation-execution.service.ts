@@ -21,6 +21,7 @@ import {
   isExactCheckType,
   isLlmJudgeEvaluator,
   isNativeEvaluatorType,
+  isPromptJudgeEvaluator,
   judgeTextOf,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
@@ -192,6 +193,8 @@ export type RunEvaluationParams = {
   data: DataForEvaluation;
   settings?: Record<string, unknown>;
   trace?: Trace;
+  /** The judged trace's id, for a caller that holds its data and not the trace. */
+  traceId?: string | undefined;
   /** What the trace lost at ingestion, for a caller that holds its data and not the trace. */
   droppedCategories?: string[] | undefined;
   /** The trace's own system instructions, for that same caller. */
@@ -403,7 +406,7 @@ export class EvaluationExecutionService {
       settings: normalizedSettings,
       // Only an LLM judge reads files, and a conversation's transcript is not one trace's text.
       traceMedia:
-        isThreadLevel || !isLlmJudgeEvaluator(evaluatorType) ? {} : judgeTraceMediaOf(trace),
+        isThreadLevel || !isPromptJudgeEvaluator(evaluatorType) ? {} : judgeTraceMediaOf(trace),
     };
   }
 
@@ -456,12 +459,12 @@ export class EvaluationExecutionService {
     }
 
     const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
+    const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
+    if (here?.kind === "judged") return here.result;
+
     const builtInType = evaluatorType as EvaluatorTypes;
     const evaluator = AVAILABLE_EVALUATORS[builtInType];
     if (!evaluator) throw new EvaluatorNotFoundError(evaluatorType);
-
-    const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
-    if (here?.kind === "judged") return here.result;
 
     // Before any provider lookup, so a project with no model provider can judge too.
     const dispatch = instantEvalJudgeOf({ evaluatorType: builtInType, settings });

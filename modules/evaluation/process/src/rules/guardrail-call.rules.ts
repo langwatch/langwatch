@@ -14,6 +14,7 @@ import {
   type StoredResultsEngine,
 } from "@langwatch/evaluation-contract";
 import {
+  AGENT_JUDGE_EVALUATOR_TYPE,
   findEvaluatorDefinitions,
   judgeTextOf,
   promptVariablesOf,
@@ -96,6 +97,7 @@ export function deriveStoredResultsEngine({
   level?: string | undefined;
 }): StoredResultsEngine | null {
   if (checkType === QUERY_EVALUATOR_TYPE) return "deterministic";
+  if (checkType === AGENT_JUDGE_EVALUATOR_TYPE) return "agent";
   if (checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE) return "topic_clustering";
   return level === "batch" ? "batch" : null;
 }

@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
-
 import type {
   EvaluatorApi,
   EvaluatorEngine,
-  EvaluatorJudgeEngine,
+  EvaluatorVerdictEngine,
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -56,10 +54,13 @@ import {
 import {
   judgeStableContextOf,
   traceSystemInstructionsOf,
-  promptCacheLifetimeMsOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import { settledJudgeRunOf } from "../../../rules/evaluation-settled-judge.rules.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
+import {
+  EvaluationAgentJudgeService,
+  type EvaluationAgentJudgeDeps,
+} from "./evaluation-agent-judge.service.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import {
   EvaluationJudgeCallRefusalService,
@@ -69,6 +70,7 @@ import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.servic
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 import { EvaluationProjectChatModelsService } from "./evaluation-project-chat-models.service.ts";
+import { EvaluationStableBlockService } from "./evaluation-stable-block.service.ts";
 
 /** The feature the judge call names in the spend ledger; the evaluator's own model runs. */
 const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
@@ -88,6 +90,8 @@ type EvaluationLlmJudgeDeps = Readonly<{
   media: Pick<EvaluationJudgeMediaService, "read">;
   /** Whether a monitor's stable block repeats; without it, no cache marker is sent. */
   stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats" | "stableBlockSent">;
+  /** What an agent judge's tools read; a process that gives none runs no agent judge (ADR-293). */
+  agent?: EvaluationAgentJudgeDeps;
   /** Whether the deployment names a langevals service; without one, no check is left to it. */
   hasLangevals?: boolean;
 }>;
@@ -99,8 +103,12 @@ export type LlmJudgeHere =
 
 const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
 
-/** A monitor's stable block, by the digest of its text as sent (ADR-249). */
-type StableBlock = { projectId: string; monitorId: string; digest: string };
+/** Why a run on the agent engine is skipped while its project's editor flag is off. */
+const AGENT_JUDGE_OFF: CausedEvaluationResult = {
+  status: "skipped",
+  details: "Agent judges are not turned on for this project",
+  reason: "evaluator_cannot_run",
+};
 
 /** The mapped data of a run: built-in evaluators read `default`, workflows `custom`. */
 type LlmJudgeRunData = {
@@ -116,7 +124,7 @@ type LlmJudgeRunData = {
 type LlmJudgeCall = Readonly<{
   projectId: string;
   evaluatorType: string;
-  engine: EvaluatorJudgeEngine;
+  engine: EvaluatorVerdictEngine;
   settings: Record<string, unknown> | undefined;
   data: Record<string, unknown>;
   droppedCategories: string[];
@@ -130,14 +138,16 @@ type LlmJudgeCall = Readonly<{
   queued?: boolean;
   /** The online evaluation the call's spend row names (ADR-275). */
   onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
+  /** The judged trace, or its id alone, which an agent judge's tools read. */
+  trace?: Trace | undefined;
+  traceId?: string | undefined;
 }>;
 
-type LlmJudgeAsk = Pick<
+type LlmJudgeAsk = Omit<
   LlmJudgeCall,
-  "projectId" | "data" | "monitorId" | "promptCache" | "signal" | "onlineEvaluation"
+  "evaluatorType" | "settings" | "droppedCategories" | "traceMedia" | "queued"
 > &
   Readonly<{
-    engine: EvaluatorJudgeEngine;
     settings: LlmJudgeSettings;
     queued: boolean;
     view: JudgeMediaView;
@@ -148,6 +158,7 @@ type LlmJudgeAnswer = { object: LlmJudgeVerdict; usage: JudgeUsage; costUsd: num
 type LlmJudgeAsked =
   | Extract<LlmJudgeRequest, { kind: "skip" }>
   | { kind: "refused"; error: unknown }
+  | { kind: "unanswered"; result: CausedEvaluationResult }
   | {
       kind: "answered";
       answered: LlmJudgeAnswer;
@@ -171,12 +182,16 @@ export class EvaluationLlmJudgeService {
 
   private readonly failures = EvaluationJudgeFailureService.create();
   private readonly refusals: EvaluationJudgeCallRefusalService;
+  private readonly stableBlocks: EvaluationStableBlockService;
+  private readonly agent: EvaluationAgentJudgeService | undefined;
 
   private constructor(
     private readonly deps: EvaluationLlmJudgeDeps,
     private readonly editorFlag: EvaluationEditorFlagService,
   ) {
     this.refusals = EvaluationJudgeCallRefusalService.create(deps);
+    this.stableBlocks = EvaluationStableBlockService.create(deps);
+    this.agent = deps.agent && EvaluationAgentJudgeService.create(deps.agent);
   }
 
   /** Whether the project has the editor's judge options on; an unreadable flag is off. */
@@ -191,7 +206,7 @@ export class EvaluationLlmJudgeService {
     return this.editorFlag.isOn(projectId, organizationOf);
   }
 
-  /** A run's LLM judge engine judged here; a run of any other engine is handed on. */
+  /** A run's LLM or agent judge engine judged here; a run of any other engine is handed on. */
   async judgeHere({
     projectId,
     evaluatorType,
@@ -202,6 +217,7 @@ export class EvaluationLlmJudgeService {
     signal,
     variables,
     trace,
+    traceId,
     onlineEvaluation,
     systemInstructions,
     traceMedia,
@@ -211,7 +227,9 @@ export class EvaluationLlmJudgeService {
     evaluatorType: string;
     data: LlmJudgeRunData;
     /** The matched trace; its own system instructions join the stable context (ADR-249). */
-    trace?: Pick<Trace, "spans"> | undefined;
+    trace?: Trace | undefined;
+    /** The trace's id, for a caller that holds no trace: an agent judge's tools read it. */
+    traceId?: string | undefined;
     /** Those instructions, for a caller that holds them and not the trace. */
     systemInstructions?: string | undefined;
     /** The files of the trace's input and output, which its captured text leaves out. */
@@ -240,7 +258,10 @@ export class EvaluationLlmJudgeService {
     });
     if (reading.kind !== "engine" || data.type !== "default") return ELSEWHERE;
     const { engine } = reading;
-    if (engine.kind !== "llm_judge") return ELSEWHERE;
+    if (engine.kind !== "llm_judge" && engine.kind !== "agent") return ELSEWHERE;
+    if (engine.kind === "agent" && !(await this.isOn({ projectId }))) {
+      return { kind: "judged", result: AGENT_JUDGE_OFF };
+    }
     // A call that names no model runs, and is checked, on the catalogue's.
     const settings =
       monitor || savedSettings?.model
@@ -276,6 +297,8 @@ export class EvaluationLlmJudgeService {
       droppedCategories,
       onlineEvaluation,
       traceMedia,
+      trace,
+      traceId,
     });
     return { kind: "judged", result: monitor ? result : callResultOf(result) };
   }
@@ -300,39 +323,6 @@ export class EvaluationLlmJudgeService {
   /** The project's chat models, for one choice of the model a judge asks. */
   chatModelsOf({ projectId }: { projectId: string }): EvaluationProjectChatModelsService {
     return EvaluationProjectChatModelsService.create({ models: this.deps.models, projectId });
-  }
-
-  /** The monitor's stable block by digest; none for a draft run or a request with no block. */
-  private stableBlockOf({
-    projectId,
-    monitorId,
-    stableText,
-  }: {
-    projectId: string;
-    monitorId: string | undefined;
-    stableText: string;
-  }): StableBlock | undefined {
-    if (!stableText || monitorId === undefined) return undefined;
-    return { projectId, monitorId, digest: createHash("sha256").update(stableText).digest("hex") };
-  }
-
-  /**
-   * The marker's lifetime: the rate's pick, kept only when the monitor sent this same stable block
-   * within that lifetime, so a block that differs on every trace, or returns after its cache
-   * expired, never pays the write premium.
-   */
-  private async cacheTtlOf({
-    block,
-    ttl,
-  }: {
-    block: StableBlock | undefined;
-    ttl: EvaluationMonitorPromptCache["ttl"];
-  }): Promise<EvaluationMonitorPromptCache["ttl"]> {
-    if (!ttl || !block || !this.deps.stableBlocks) return undefined;
-    const withinMs = promptCacheLifetimeMsOf(ttl);
-    return (await this.deps.stableBlocks.stableBlockRepeats({ ...block, withinMs }))
-      ? ttl
-      : undefined;
   }
 
   /** The files of the fields the judge reads, or the skip of a field that is one unread file. */
@@ -398,6 +388,7 @@ export class EvaluationLlmJudgeService {
         ? await ask(judgeMediaViewOf({ ...media, deafModel: deaf.model }))
         : first;
     if (asked.kind === "skip") return skippedResultOf(asked);
+    if (asked.kind === "unanswered") return asked.result;
     if (asked.kind === "refused") {
       const { error } = asked;
       return this.failures.resultOf({ error, queued, projectId, model: run.settings.model });
@@ -434,10 +425,15 @@ export class EvaluationLlmJudgeService {
     queued,
     onlineEvaluation,
     signal,
+    trace,
+    traceId,
   }: LlmJudgeAsk): Promise<LlmJudgeAsked> {
     const budget = llmJudgeTokenBudgetOf({ ...settings, mediaTokens: view.tokens });
     const { skipOverMaxTokens, scoreFromList, maxTokens } = settings;
-    const examples = llmJudgeExampleTurnsOf({ engine, budget, isScored: !scoreFromList });
+    const examples =
+      engine.kind === "agent"
+        ? { messages: [], tokens: 0 }
+        : llmJudgeExampleTurnsOf({ engine, budget, isScored: !scoreFromList });
     const request = llmJudgeRequestOf({
       resultType: engine.resultType,
       settings: {
@@ -452,38 +448,48 @@ export class EvaluationLlmJudgeService {
     });
     if (request.kind === "skip") return request;
     signal?.throwIfAborted();
-    const block = this.stableBlockOf({ projectId, monitorId, stableText: request.stableText });
-    const ttl = await this.cacheTtlOf({ block, ttl: promptCache?.ttl });
+    const block = this.stableBlocks.blockOf({
+      projectId,
+      monitorId,
+      stableText: request.stableText,
+    });
+    const ttl = await this.stableBlocks.ttlOf({ block, ttl: promptCache?.ttl });
+    const call = {
+      projectId,
+      featureKey: LLM_JUDGE_FEATURE_KEY,
+      ...(settings.model === undefined ? {} : { model: settings.model }),
+      system: request.system,
+      messages: [...examples.messages, ...request.messages],
+      schema: request.schema,
+      timeoutMs: LLM_JUDGE_TIMEOUT_MS,
+      deterministic: true,
+      ...(settings.temperature === undefined ? {} : { temperature: settings.temperature }),
+      ...(settings.reasoningEffort === undefined
+        ? {}
+        : { reasoningEffort: settings.reasoningEffort }),
+      promptCache: { key: `${projectId}:${monitorId ?? "draft"}`, ...(ttl ? { ttl } : {}) },
+      ...(signal ? { signal } : {}),
+      ...(queued ? { maxRetries: 0 } : {}),
+      ...(onlineEvaluation ? { onlineEvaluation } : {}),
+    };
 
     let answered: LlmJudgeAnswer;
+    let agentNote = "";
     try {
-      answered = await this.deps.models.judgeStructured({
-        projectId,
-        featureKey: LLM_JUDGE_FEATURE_KEY,
-        ...(settings.model === undefined ? {} : { model: settings.model }),
-        system: request.system,
-        messages: [...examples.messages, ...request.messages],
-        schema: request.schema,
-        timeoutMs: LLM_JUDGE_TIMEOUT_MS,
-        deterministic: true,
-        ...(settings.temperature === undefined ? {} : { temperature: settings.temperature }),
-        ...(settings.reasoningEffort === undefined
-          ? {}
-          : { reasoningEffort: settings.reasoningEffort }),
-        promptCache: {
-          key: `${projectId}:${monitorId ?? "draft"}`,
-          ...(ttl ? { ttl } : {}),
-        },
-        ...(signal ? { signal } : {}),
-        ...(queued ? { maxRetries: 0 } : {}),
-        ...(onlineEvaluation ? { onlineEvaluation } : {}),
-      });
+      if (engine.kind === "agent") {
+        if (!this.agent) throw new Error("This process runs no agent judge");
+        const run = { call, engine, content: data, maxTokens: budget, monitorId, trace, traceId };
+        const looked = await this.agent.ask(run);
+        if (looked.kind === "unanswered") return looked;
+        ({ answered, note: agentNote } = looked);
+      } else {
+        answered = await this.deps.models.judgeStructured(call);
+      }
     } catch (error) {
       return { kind: "refused", error };
     }
-    // Only a block the provider answered counts as sent; a refused call leaves no record.
-    if (block && promptCache?.ttl) await this.deps.stableBlocks?.stableBlockSent(block);
-    const note = [request.note, view.note].filter(Boolean).join(" ");
+    if (block && promptCache?.ttl) await this.stableBlocks.sent(block);
+    const note = [request.note, view.note, agentNote].filter(Boolean).join(" ");
     return { kind: "answered", answered, note, judgedOn: view.judgedOn };
   }
 }

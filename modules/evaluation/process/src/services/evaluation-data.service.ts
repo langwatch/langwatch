@@ -20,8 +20,8 @@ import {
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
 import {
-  findEvaluatorDefinitions,
-  isLlmJudgeEvaluator,
+  findFieldDefinitions,
+  isPromptJudgeEvaluator,
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
@@ -134,8 +134,8 @@ export class EvaluationDataService {
     const mappings = effectiveEvaluatorMappings({
       mappings: params.mappings,
       level: isThreadLevel ? "thread" : "trace",
-      isBuiltIn: findEvaluatorDefinitions(evaluatorType).length > 0,
-      readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
+      isBuiltIn: findFieldDefinitions(evaluatorType).length > 0,
+      readsWholeTrace: isPromptJudgeEvaluator(evaluatorType),
     });
 
     const data = isThreadLevel
@@ -152,14 +152,14 @@ export class EvaluationDataService {
       return { type: "custom", data: { ...params.upstream, ...data } };
     }
 
-    const [evaluator] = findEvaluatorDefinitions(evaluatorType);
+    const [evaluator] = findFieldDefinitions(evaluatorType);
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
 
     const declared = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const mapped = Object.keys(mappings.mapping);
-    const prompt = isLlmJudgeEvaluator(evaluatorType) ? (params.prompt ?? "") : "";
+    const prompt = isPromptJudgeEvaluator(evaluatorType) ? (params.prompt ?? "") : "";
     // A judge's own prompt may name a mapped field its type does not declare; it may be empty.
     const named = promptVariablesOf(prompt).filter(
       (field) => mapped.includes(field) && !declared.includes(field),

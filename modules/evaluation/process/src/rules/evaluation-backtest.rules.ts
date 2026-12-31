@@ -9,7 +9,7 @@ import type {
   OnlineEvaluationTestTrace,
   TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
-import { isJudgeEngine } from "@langwatch/evaluator-contract";
+import { isVerdictEngine } from "@langwatch/evaluator-contract";
 
 /** An expected cell read as the judge's own answer, and one read as its verdict. */
 const ANSWERS: ReadonlyMap<string, boolean> = new Map([
@@ -62,7 +62,7 @@ export function isCategoryDraft({
   engine,
   evaluatorType,
 }: Pick<OnlineEvaluationTestInput["draft"], "engine" | "evaluatorType">): boolean {
-  if (engine && isJudgeEngine(engine)) return engine.resultType === "category";
+  if (engine && isVerdictEngine(engine)) return engine.resultType === "category";
   return evaluatorType === "langevals/llm_category";
 }
 

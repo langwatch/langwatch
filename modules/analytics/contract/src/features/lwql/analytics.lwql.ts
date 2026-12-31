@@ -346,12 +346,15 @@ export type LangWatchQLRunContext = Readonly<{
 
 /** The per-project windows a run may count against besides the members' one. */
 export const LWQL_RATE_BUDGETS = [
+  "agent_judge",
   "alert_sweep",
   "backfill",
   "backfill_preview",
   "insight_board_check",
 ] as const;
 export type LangWatchQLRateBudget = (typeof LWQL_RATE_BUDGETS)[number];
+/** Statements agent judges may run per project per minute, apart from members' (ADR-293). */
+export const LWQL_AGENT_JUDGE_PER_MINUTE = 120;
 /** Statements the value alert sweep may run per project per minute, apart from members'. */
 export const LWQL_ALERT_SWEEP_PER_MINUTE = 30;
 /** Statements the insights board check may run per project per minute, apart from members'. */
@@ -376,6 +379,7 @@ export const LWQL_TELEMETRY_CALLERS = [
   "saved_chart",
   "source_presence",
   "insight_run",
+  "agent_judge",
 ] as const;
 /** One door a run can come in by. */
 export type LangWatchQLTelemetryCaller = (typeof LWQL_TELEMETRY_CALLERS)[number];

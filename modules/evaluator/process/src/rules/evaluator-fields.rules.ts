@@ -9,7 +9,7 @@ import {
   EvaluatorInvalidTypeError,
   type EvaluatorWithFields,
   fieldType,
-  findEvaluatorDefinitions,
+  findFieldDefinitions,
   isLlmJudgeEvaluator,
   isRetiredEvaluatorType,
   judgeTextOf,
@@ -45,7 +45,7 @@ export function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithF
     evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
       ? evaluatorConfig.data.evaluatorType
       : undefined;
-  const [definition] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
+  const [definition] = evaluatorType ? findFieldDefinitions(evaluatorType) : [];
   const fields: EvaluatorField[] = definition
     ? [
         ...definition.requiredFields.map((identifier) => ({

@@ -5,7 +5,7 @@
  */
 import { mappingStateSchema } from "@langwatch/dataset-contract";
 import type { OnlineEvaluationTestInput } from "@langwatch/evaluation-contract";
-import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import { isPromptJudgeEvaluator } from "@langwatch/evaluator-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type {
@@ -63,7 +63,7 @@ export async function withMappedInputs({
   traces: DraftTestTraceInput[];
 }): Promise<DraftTestTraceInput[]> {
   if (!mapped || hasVariables) {
-    if (mediaFor === undefined || level !== "trace" || !isLlmJudgeEvaluator(mediaFor)) {
+    if (mediaFor === undefined || level !== "trace" || !isPromptJudgeEvaluator(mediaFor)) {
       return traces;
     }
     return withTraceMedia({ deps, projectId, userId, traces });
