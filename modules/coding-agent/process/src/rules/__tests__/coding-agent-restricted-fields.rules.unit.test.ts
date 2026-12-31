@@ -96,4 +96,20 @@ describe("given a session under a rule on its branch", () => {
 
     expect(toolCounts).toEqual({});
   });
+
+  /** @scenario "A session leaves out the fields copied from a restricted attribute" */
+  it.each(["tool_name", "tool.name", "gen_ai.tool.name"])(
+    "empties the MCP servers and tools read from the tool's name, under a rule on %s",
+    (rule) => {
+      const mcp = { mcpServers: ["orders"], mcpTools: ["find_order"] };
+      const read = (hidden: string) =>
+        withoutRestrictedFields({
+          row: codingAgentSessionFixture(mcp),
+          isRestricted: (attribute) => attribute === hidden,
+        });
+
+      expect(read(rule)).toMatchObject({ mcpServers: [], mcpTools: [] });
+      expect(read("acme.plan")).toMatchObject(mcp);
+    },
+  );
 });

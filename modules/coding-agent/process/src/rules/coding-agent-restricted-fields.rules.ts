@@ -24,6 +24,14 @@ const BRANCH = ["vcs.ref.head.name"];
 const PULL_REQUEST = [...REPOSITORY, ...REPOSITORY_NAME, ...BRANCH];
 const MODEL = ["metadata.model", "model"];
 const TOOL = ["tool.name", "tool_name", "gen_ai.tool.name"];
+/** An MCP call also names its server and its tool in the name of the tool. */
+const MCP_SERVER = [
+  "mcp_server.name",
+  "mcp_server",
+  "mcp_server_name",
+  "server_name",
+  "plugin.name",
+];
 const AGENT_TYPE = ["agent_type", "subagent_type", "query_source"];
 
 const FIELD_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
@@ -59,8 +67,8 @@ const FIELD_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   model: MODEL,
   models: MODEL,
   isFork: ["is_fork"],
-  mcpServers: ["mcp_server.name", "mcp_server", "mcp_server_name", "server_name", "plugin.name"],
-  mcpTools: ["mcp_tool.name"],
+  mcpServers: [...TOOL, ...MCP_SERVER],
+  mcpTools: [...TOOL, "mcp_tool.name"],
   compactionTrigger: ["trigger"],
   compactionTriggers: ["trigger"],
   errorType: ["error.type", "exception.type", "error_type"],
