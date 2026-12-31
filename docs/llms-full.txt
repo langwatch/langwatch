@@ -76342,7 +76342,7 @@ Periods are whole weeks, because every retention-managed table is partitioned by
 
 The shortest period is 7 days. The longest is 1 year (371 days) on a paid cloud plan below Enterprise, and 65,534 days on Enterprise and on a licensed self-hosted deployment. Deletion runs in the background as the storage layer merges expired data, so data can stay on disk for a while after its period ends.
 
-On the Growth plan the 90 days option (91 stored days) is included. A new Growth subscription starts on it, or on the period picked at checkout. The picked period replaces shorter organization policies; longer ones, and those that keep data forever, stay as they are. A longer period adds the extra storage to your bill, and setting one needs billing access.
+On the Growth plan the 90 days option (91 stored days) is included. A new Growth subscription starts on it, or on the period picked at checkout. Policies your organization already set are kept, unless you pick a longer period at checkout; one that keeps data forever always stays. A longer period adds the extra storage to your bill, and setting one needs billing access.
 
 ## Add a policy
 
