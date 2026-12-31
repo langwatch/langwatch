@@ -66,6 +66,21 @@ function givenValueOf({ value, source }: { value: unknown; source: string | unde
   return isNullSource ? "" : (value ?? "");
 }
 
+function assertRequiredFieldsMapped({
+  evaluatorType,
+  evaluator,
+  mapped,
+}: {
+  evaluatorType: string;
+  evaluator: { name: string; requiredFields: readonly string[] };
+  mapped: string[];
+}): void {
+  const field = evaluator.requiredFields.find((required) => !mapped.includes(required));
+  if (!field) return;
+  const message = unmappedFieldMessageOf({ field, name: evaluator.name });
+  throw new EvaluatorConfigError(message, { meta: { evaluatorType, field } });
+}
+
 export class EvaluationDataService {
   static create(deps: EvaluationExecutionDeps): EvaluationDataService {
     return new EvaluationDataService(deps);
@@ -172,11 +187,7 @@ export class EvaluationDataService {
     const filtered = Object.fromEntries(
       fields.map((field) => [field, givenValueOf({ value: data[field], source: sourceOf(field) })]),
     );
-    const field = evaluator.requiredFields.find((required) => !mapped.includes(required));
-    if (field) {
-      const message = unmappedFieldMessageOf({ field, name: evaluator.name });
-      throw new EvaluatorConfigError(message, { meta: { evaluatorType, field } });
-    }
+    assertRequiredFieldsMapped({ evaluatorType, evaluator, mapped });
     // Only a field the check gives no verdict without skips the trace; any other may be empty.
     // Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
     const empty = fieldsNeededBy(evaluatorType).find((field) =>
