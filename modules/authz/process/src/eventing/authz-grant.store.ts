@@ -1025,8 +1025,16 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       refuseAddedPlatformPermissions({ stored, permissions });
       refuseMovedViewerRight({ stored, roleId, permissions });
     }
-    // A caller's fixed time keeps a late retry of its fact older than any later define.
-    const occurredAtMs = callerOccurredAtMs ?? this.nowAfter(stored);
+    const isAsWanted = (row: LedgerRoleDefinition | null) =>
+      row !== null &&
+      row.name === name &&
+      (row.description ?? null) === (description || null) &&
+      samePermissions({ stored: row.permissions, wanted: permissions });
+    // A caller's fixed time keeps a late retry of its fact older than any later define. A save
+    // that changes nothing is confirmed before it folds, so it never claims the time after the
+    // stored role's: the next edit reads the same role and would lose a tie with it.
+    const occurredAtMs =
+      callerOccurredAtMs ?? (isAsWanted(stored) ? this.now() : this.nowAfter(stored));
     const role: DefineRoleCommandData["role"] = {
       roleId,
       name,
@@ -1056,18 +1064,8 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       // The CANONICAL Role head, like every other read-your-writes check
       // here: a deleted row confirms nothing, and the compat CustomRole rows
       // can carry a definition the fold never authored.
-      check: async () => {
-        const row = await this.options.reads.findLiveRole({ roleId, organizationId });
-        return (
-          row !== null &&
-          row.name === name &&
-          (row.description ?? null) === (description || null) &&
-          samePermissions({
-            stored: row.permissions,
-            wanted: permissions,
-          })
-        );
-      },
+      check: async () =>
+        isAsWanted(await this.options.reads.findLiveRole({ roleId, organizationId })),
       required: requireProjection,
     });
     await this.options.epoch.bump({ organizationId });

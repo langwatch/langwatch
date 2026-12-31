@@ -33,14 +33,19 @@ const ROLE = {
   actor: ACTOR,
 };
 
-/** Folds each role command as it is sent. */
+/** Folds each role command as it is sent, or `behind` the next one. */
 class FoldingDispatcher extends AuthzGrantsCommandDispatcher {
+  behind = false;
+  private readonly waiting: Parameters<AuthzGrantProjection["map"]>[0][] = [];
+
   constructor(private readonly projection: AuthzGrantProjection) {
     super();
   }
 
   private async fold(events: readonly Parameters<AuthzGrantProjection["map"]>[0][]) {
-    for (const event of events) {
+    this.waiting.push(...events);
+    if (this.behind) return;
+    for (const event of this.waiting.splice(0)) {
       await this.projection.store.append(this.projection.map(event), {} as never);
     }
   }
@@ -79,11 +84,12 @@ class FoldingDispatcher extends AuthzGrantsCommandDispatcher {
 /** A ledger whose clock reads each of `clock` in turn, then stays on the last. */
 function ledgerWithClock(...clock: number[]) {
   const memory = AuthzMemoryStore.create();
+  const dispatcher = new FoldingDispatcher(
+    AuthzGrantProjection.create(MemoryAuthzGrantProjectionRepository.create({ memory })),
+  );
   const ledger = EventingAuthzLedgerAdapter.create({
     reads: MemoryAuthzLedgerReadRepository.create({ memory }),
-    dispatcher: new FoldingDispatcher(
-      AuthzGrantProjection.create(MemoryAuthzGrantProjectionRepository.create({ memory })),
-    ),
+    dispatcher,
     lineage: { findProjectLineage: async () => null },
     epoch: MemoryAuthzEpochRepository.create({ memory }),
     revocation: MemoryAuthzRevocationRepository.create({ memory }),
@@ -91,7 +97,7 @@ function ledgerWithClock(...clock: number[]) {
     now: () => (clock.length > 1 ? clock.shift()! : clock[0]!),
     poll: { intervalMs: 1, timeoutMs: 5 },
   });
-  return { ledger, memory };
+  return { ledger, memory, dispatcher };
 }
 
 describe.each([
@@ -125,6 +131,23 @@ describe.each([
       });
 
       expect(memory.roleHeads[0]?.deletedAt).not.toBeNull();
+    });
+  });
+});
+
+describe("given a stored role saved again as it is, on a server whose clock runs behind", () => {
+  describe("when it is edited a millisecond after its stored time, before the save folds", () => {
+    /** @scenario "A save that changes nothing never costs the edit after it" */
+    it("stores and confirms the edit", async () => {
+      const { ledger, memory, dispatcher } = ledgerWithClock(T0, T0 - 5, T0 + 1);
+      await ledger.defineRole({ ...ROLE, permissions: ["traces:view"] });
+      dispatcher.behind = true;
+      await ledger.defineRole({ ...ROLE, permissions: ["traces:view"] });
+      dispatcher.behind = false;
+
+      await ledger.defineRole({ ...ROLE, permissions: ["datasets:view"] });
+
+      expect(memory.roleHeads[0]?.permissions).toEqual(["datasets:view"]);
     });
   });
 });

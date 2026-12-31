@@ -435,6 +435,12 @@ Feature: Authorization grants
     # The fold keeps the later business time, so an edit is stamped after the row it replaces.
 
   @unit
+  Scenario: A save that changes nothing never costs the edit after it
+    Given a stored role saved again as it is, on a server whose clock runs behind
+    When it is edited before that save is folded
+    Then the edit is stored and the write is reported as done
+
+  @unit
   Scenario: A role deleted in the millisecond it was last written is deleted
     Given a stored role
     When it is deleted in that same millisecond, or on a server whose clock runs behind
