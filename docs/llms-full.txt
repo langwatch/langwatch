@@ -75404,7 +75404,7 @@ A **Restricted** row also covers a key inside an attribute whose value is a JSON
 
 A **Restricted** attribute reads the same in every view for someone outside the audience. The trace view shows a placeholder for its value. [LangWatchQL](/features/langwatchql/common-questions#the-field-is-not-available-to-you) leaves the key out of attribute maps, and refuses a column copied from it. A dashboard filter does not offer its values.
 
-A chart, a filtered list or export, or a list of conversations that needs the attribute is refused. The same attribute typed in the search bar of the traces page finds no traces. An online evaluation's condition on the attribute cannot be previewed or tested.
+A chart, a filtered list or export, or a list of conversations that needs the attribute is refused. In the search bar of the traces page, a term on the attribute finds no traces, and a term that excludes it, such as `-user:ana`, leaves no trace out. An online evaluation's condition on the attribute cannot be previewed or tested.
 
 Reports, alerts and automations run for the project, not for one member. The messages they send hide the value of a **Restricted** attribute from every recipient, such as the name of a group in a chart. A number in a message can still be filtered by the attribute.
 
