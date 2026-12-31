@@ -1,10 +1,12 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 
+	"github.com/bytedance/sonic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -15,7 +17,9 @@ import (
 // own, which Claude on Azure and both families on Vertex share.
 func answersInChat(call translatedResponses) bool {
 	switch call.cred.ProviderID {
-	case domain.ProviderAzure, domain.ProviderGemini:
+	case domain.ProviderAzure:
+		return !isClaudeOnAzure(call.cred, call.model)
+	case domain.ProviderGemini:
 		return false
 	case domain.ProviderVertex:
 		return call.provider == bfschemas.Vertex && !bfschemas.IsAnthropicModel(call.model) &&
@@ -72,7 +76,11 @@ func (r *BifrostRouter) dispatchResponsesAsChat(ctx context.Context, c chatCall)
 		return nil, err
 	}
 	answer, berr := r.completeChat(c.bfCtx, chat, c.call.cred)
-	if berr != nil {
+	if _, unread := bfSchemaParseFailure(berr); unread {
+		if answer = chatAfterByteOrderMark(berr); answer == nil {
+			return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
+		}
+	} else if berr != nil {
 		if forwarded, ok := r.responseFromBifrostError(berr, c.bfCtx, c.call.req.Type); ok {
 			return forwarded, nil
 		}
@@ -81,6 +89,21 @@ func (r *BifrostRouter) dispatchResponsesAsChat(ctx context.Context, c chatCall)
 	resp := responsesFromChat(answer)
 	settleResponse(resp)
 	return &domain.Response{Body: publicWireBody(resp), StatusCode: http.StatusOK, Usage: extractResponsesUsage(resp, webSearchStepsOf(c.call.cred.ProviderID))}, nil
+}
+
+// chatAfterByteOrderMark is the chat answer Bifrost could not read because of
+// the byte order mark before it, or nil. Its raw body would reach the caller of
+// /v1/responses as a chat completion.
+func chatAfterByteOrderMark(berr *bfschemas.BifrostError) *bfschemas.BifrostChatResponse {
+	body, ok := extractRawResponseBytes(berr.ExtraFields.RawResponse)
+	if !ok {
+		return nil
+	}
+	var answer bfschemas.BifrostChatResponse
+	if sonic.Unmarshal(bytes.TrimPrefix(body, []byte(byteOrderMark)), &answer) != nil {
+		return nil
+	}
+	return &answer
 }
 
 // dispatchResponsesAsChatStream is the streaming sibling. Mistral's chat stream
@@ -111,7 +134,7 @@ func (r *BifrostRouter) dispatchResponsesAsChatStream(ctx context.Context, c cha
 		it.cancel = cancel
 		return it, nil
 	}
-	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, chat)
+	ch, berr := r.streamChat(c.bfCtx, chat, c.call.cred)
 	if berr != nil {
 		return nil, openError(ctx, berr, bifrostResponseHeaders(c.bfCtx))
 	}

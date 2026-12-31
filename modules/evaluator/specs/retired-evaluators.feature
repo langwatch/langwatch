@@ -344,6 +344,13 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And the same holds when its saved model is shut down, is not served by the project's providers, or is a decision model
 
   @unit
+  Scenario: An online answer match without a model runs on the project's normal model
+    Given a Cloud project with the new online evaluation editor off whose normal evaluator model is on Azure
+    And an online evaluation that names "langevals/llm_answer_match" and no model
+    When it is evaluated on a trace
+    Then the Azure model is asked as an LLM judge, on the same route as every other judge
+
+  @unit
   Scenario: With the new editor off the project's own decision model still comes first
     Given a Cloud project with the new online evaluation editor off whose Instant Evals run on its own ready decision model
     When an older check saved with another model is evaluated

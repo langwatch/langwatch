@@ -867,6 +867,32 @@ describe("a run that names a retired evaluator", () => {
     });
   });
 
+  describe("given an online answer match saved without a model", () => {
+    /** @scenario "An online answer match without a model runs on the project's normal model" */
+    it("asks the project's Azure model as a judge", async () => {
+      const model = "azure/gpt-5-mini";
+      const { runOnline, calls, sent } = setup({
+        judge: notSetUp,
+        isEditorOn: false,
+        projectModel: model,
+      });
+      const mapping = {
+        output: { source: "output" },
+        expected_output: { source: "metadata", key: "expected_output" },
+      };
+
+      const result = await runOnline({
+        evaluatorType: "langevals/llm_answer_match",
+        settings: {},
+        mappings: { mapping, expansions: [] } as never,
+      });
+
+      expect(sent.map((request) => request.model)).toEqual([model]);
+      expect(calls).toEqual([]);
+      expect(result).toMatchObject({ status: "processed" });
+    });
+  });
+
   describe("given a word-overlap score", () => {
     const data = { output: "It ships tomorrow.", expected_output: "It leaves in a day." };
 

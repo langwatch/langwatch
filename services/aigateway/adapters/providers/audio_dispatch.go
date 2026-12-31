@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -25,10 +26,6 @@ import (
 const (
 	openAIAudioDefaultBaseURL = "https://api.openai.com"
 
-	// azureAudioAPIVersion is sent on Azure's deployment-scoped transcription
-	// path when the credential names no version of its own.
-	azureAudioAPIVersion = "2025-04-01-preview"
-
 	// transcriptionMaxResponseBytes caps a transcript that arrives as one
 	// body. A 25 MB upload transcribes to far less.
 	transcriptionMaxResponseBytes = 32 << 20
@@ -39,6 +36,8 @@ type audioEndpoint struct {
 	url        string
 	authHeader string
 	authValue  string
+	// extra are the headers an Azure credential saved.
+	extra map[string][]string
 }
 
 // audioCall is one audio request on its way to a provider: the request, the
@@ -119,12 +118,12 @@ func azureAudioEndpoint(call audioCall, resource string) (audioEndpoint, bool) {
 		}
 		version := credExtra(cred, "api_version")
 		if version == "" {
-			version = azureAudioAPIVersion
+			version = azureDefaultAPIVersion
 		}
 		target = endpoint + "/openai/deployments/" + url.PathEscape(deployment) +
 			"/audio/transcriptions?api-version=" + url.QueryEscape(version)
 	}
-	return audioEndpoint{url: target, authHeader: "api-key", authValue: cred.APIKey}, true
+	return audioEndpoint{url: target, authHeader: "api-key", authValue: cred.APIKey, extra: azureV1Headers(cred)}, true
 }
 
 // elevenLabsSpeechEndpoint is ElevenLabs' synthesis path for a voice, with
@@ -154,6 +153,7 @@ func (r *BifrostRouter) postAudio(ctx context.Context, endpoint audioEndpoint, b
 		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{"reason": err.Error()})
 	}
 	httpReq.Header.Set("Content-Type", body.contentType)
+	maps.Copy(httpReq.Header, endpoint.extra)
 	httpReq.Header.Set(endpoint.authHeader, endpoint.authValue)
 	return openAudioStream(ctx, r.audioClient(), httpReq)
 }
