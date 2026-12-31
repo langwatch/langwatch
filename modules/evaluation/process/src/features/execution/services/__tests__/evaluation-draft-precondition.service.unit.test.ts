@@ -58,6 +58,11 @@ describe("picking the matches of a condition on a restricted attribute", () => {
       condition: onKey("salary_band", "is", "b2"),
       rule: "metadata.salary_band",
     },
+    ...["metadata.salary_band", "langwatch·metadata·salary_band"].map((key) => ({
+      name: `a metadata value written as ${key}`,
+      condition: onKey(key, "is", "b2"),
+      rule: "salary_band",
+    })),
   ];
 
   /** @scenario "A condition on a restricted attribute is refused" */

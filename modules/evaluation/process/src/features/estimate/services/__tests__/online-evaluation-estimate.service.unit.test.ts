@@ -1988,7 +1988,7 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     await expect(
       service.estimate(inputOf({ preconditions: restricted }), BY),
     ).rejects.toMatchObject({ code: "trace_attribute_values_withheld" });
-    expect(analytics.passes.some(({ pass }) => pass.kind === "keys")).toBe(false);
+    expect(analytics.passes).toEqual([]);
   });
 
   /** @scenario "A batch's estimate leaves the kept conditions out, as it runs" */

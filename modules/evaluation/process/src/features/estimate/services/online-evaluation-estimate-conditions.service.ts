@@ -40,6 +40,18 @@ export class OnlineEvaluationEstimateConditionsService {
 
   private constructor(private readonly deps: EstimateConditionsDeps) {}
 
+  /** Refuses a draft whose conditions a rule restricts, before any trace is counted. */
+  refuseRestricted({
+    run,
+    preconditions = [],
+  }: {
+    run: EstimateRun;
+    preconditions: OnlineEvaluationEstimateInput["preconditions"];
+  }): void {
+    if (run.judgedLevel === "batch") return;
+    refuseRestrictedConditions({ preconditions, protections: run.caller.protections });
+  }
+
   /**
    * How many of the first matches meet the draft's kept conditions: ids are random, so past the
    * scan they stand for the rest. A batch item is judged without the conditions (ADR-274).
@@ -54,8 +66,6 @@ export class OnlineEvaluationEstimateConditionsService {
     preconditions: OnlineEvaluationEstimateInput["preconditions"];
   }): Promise<z.infer<typeof metSchema>> {
     if (run.judgedLevel === "batch") return { met: 0, checked: 0 };
-    // Before the count is looked at, so a draft that matches no trace is refused alike.
-    refuseRestrictedConditions({ preconditions, protections: run.caller.protections });
     if (preconditions.length === 0 || counted.count === 0) return { met: 0, checked: 0 };
     if (holdsQueryOnlyPrecondition(preconditions)) return { met: 0, checked: counted.count };
     const { cache, reads } = this.deps;

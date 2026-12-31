@@ -23,6 +23,17 @@ export type ConditionProtections = Pick<
 >;
 
 /**
+ * Every attribute a condition reads. Custom metadata is also matched under its key without the
+ * record it was written with, so that shorter name counts too.
+ */
+function attributesOf({ field, key, subkey, value }: CheckPrecondition): string[] {
+  const names = filterFieldAttributes({ field, key, subkey, names: [value] });
+  const short = key?.replaceAll("·", ".").replace(/^(langwatch\.)?metadata\./, "");
+  if (field !== "metadata.value" || !short) return [...names];
+  return [...new Set([...names, ...filterFieldAttributes({ field, key: short })])];
+}
+
+/**
  * Whether a condition on a whole attribute tells a key hidden inside it. A pattern that starts
  * with a wildcard can reach into any attribute, so equality counts only against a JSON object.
  */
@@ -58,13 +69,12 @@ export function refuseRestrictedConditions({
   if (hiddenAttributes.length === 0 || findPreconditionRunProblems(preconditions).length > 0)
     return;
   const isHidden = createAttributeNameMatcher(hiddenAttributes);
-  const refused = preconditions.find((condition) => {
-    const { field, key, subkey, value } = condition;
-    return filterFieldAttributes({ field, key, subkey, names: [value] }).some(
+  const refused = preconditions.find((condition) =>
+    attributesOf(condition).some(
       (attribute) =>
         isHidden(attribute) || tellsHiddenKey({ condition, attribute, hiddenAttributes }),
-    );
-  });
+    ),
+  );
   if (!refused) return;
   if (isContentPolicyUnreadable) throw new DataPrivacyRulesUnavailableError();
   throw new TraceAttributeValuesWithheldError(refused.field);
