@@ -83,6 +83,11 @@ async function doorOver({
   hasLangevals?: boolean;
 } = {}) {
   const asked: string[] = [];
+  /** What the project has now; a test takes its default model away after the move. */
+  const project = {
+    hasDefault: isModelSetUp,
+    providers: {} as Record<string, ModelProviderExecution>,
+  };
   const evaluators = evaluatorOverMemory({ isSaas, azureSafety: hasAzureKeys });
   const judgeStructured: ModelProviderApi["judgeStructured"] = async (call) => {
     const { schema, ...sent } = call;
@@ -159,11 +164,11 @@ async function doorOver({
                     },
                   }),
                 }
-              : ({} as Record<string, ModelProviderExecution>),
+              : project.providers,
           resolveModelForFeature: async ({ featureKey, projectId }) => {
             const role = "DEFAULT" as const;
             const displayName = "New evaluator model";
-            if (!isModelSetUp) {
+            if (!project.hasDefault) {
               const refused = { featureKey, role, featureDisplayName: displayName, projectId };
               throw new ModelNotConfiguredError(refused);
             }
@@ -271,7 +276,7 @@ async function doorOver({
       dryRun: false,
       monitorParameters: { french: [parameters] },
     });
-  return { call, move, asked, monitorSlug: monitor.slug };
+  return { call, move, asked, project, monitorSlug: monitor.slug };
 }
 
 describe("a check that wants a French reply, given a Dutch one", () => {
@@ -305,8 +310,51 @@ describe("a check that wants a French reply, given a Dutch one", () => {
 
     expect(before).toMatchObject({ status: "processed", passed: false, score: 0 });
     expect(after).toMatchObject({ status: "processed", passed: false, score: 0 });
-    expect(asked[1]).toBe(asked[0]);
+    // The same model and question; the call's other fields are beside it for a saved judge.
+    const [first, second] = asked.map((sent) => sent.split('"messages"')[0]);
+    expect(second).toBe(first);
   });
+});
+
+describe("a check moved without a model, over the evaluate API", () => {
+  const anthropic = createApiFixture<ModelProviderExecution>({
+    provider: "anthropic",
+    enabled: true,
+    isSystem: false,
+    customKeys: { ANTHROPIC_API_KEY: "test" },
+    customModels: null,
+    serverAddress: undefined,
+  });
+
+  /** @scenario "A moved check goes on asking the project's default model" */
+  it.each(["evaluations", "guardrails"])(
+    "asks the project's default model, then one of its own, then none, at /%s",
+    async (door) => {
+      const { call, move, asked, project } = await doorOver({
+        config: { settings: FRENCH },
+        isEditorOn: true,
+      });
+      expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+      const path = `${door}/evaluators/french`;
+
+      const onDefault = await call(path);
+      project.hasDefault = false;
+      project.providers = { anthropic };
+      const onOwn = await call(path);
+      project.providers = {};
+      const onNone = await call(path);
+
+      expect([onDefault, onOwn]).toMatchObject([{ passed: false }, { passed: false }]);
+      expect(asked.map((sent) => sent.split(": ")[0])).toEqual([
+        PROJECT_MODEL,
+        "anthropic/claude-haiku-5-5",
+      ]);
+      expect(onNone).toMatchObject({
+        status: "error",
+        details: expect.stringContaining("Settings > Model Providers"),
+      });
+    },
+  );
 });
 
 describe("a check saved or called with a model of its own", () => {
@@ -441,8 +489,8 @@ describe("a guardrail call by the old id", () => {
         status: "error",
         passed: !isEditorOn,
       });
-      // With the editor off no model of the project's own is left to ask.
-      expect(asked).toHaveLength(isEditorOn ? 1 : 0);
+      // No model of the project's own is left to ask.
+      expect(asked).toEqual([]);
     },
   );
 

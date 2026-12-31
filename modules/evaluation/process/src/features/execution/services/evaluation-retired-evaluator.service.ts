@@ -32,6 +32,7 @@ import {
   NO_LANGUAGE_TO_COMPARE_WITH,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
 import { hasPromptValue } from "../../../rules/judge-prompt-conditions.rules.ts";
+import { judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
@@ -58,6 +59,11 @@ export type EvaluationRetiredEvaluatorDeps = Readonly<{
    */
   isSaas: boolean;
 }>;
+
+/** What judges for a check that names no model: the project's normal model, or one of its own. */
+export type ProjectModelChoice =
+  | Readonly<{ kind: "normal" | "own"; model: string }>
+  | Readonly<{ kind: "none" }>;
 
 /** The project's chat models, its providers read once for the choice they are for. */
 type ProjectChatModels = Pick<EvaluationProjectChatModelsService, "canCall" | "findOwn">;
@@ -201,6 +207,21 @@ export class EvaluationRetiredEvaluatorService {
     return model ? { ...check, settings: { ...settings, model } } : check;
   }
 
+  /**
+   * The model an online run asks, which its budgets are asked for: the one its settings name, else
+   * for an LLM judge the project's. None for a check whose model is not known.
+   */
+  async askedModelOf(
+    check: Pick<LangevalsRunCheck, "projectId" | "evaluatorType" | "settings">,
+  ): Promise<{ model?: string }> {
+    if (!check.settings?.model && isLlmJudgeEvaluator(check.evaluatorType)) {
+      const choice = await this.projectModelOf(check.projectId);
+      return choice.kind === "none" ? {} : { model: choice.model };
+    }
+    const { settings } = await this.#onProjectModel({ ...check, monitor: {} });
+    return judgeModelOf(settings);
+  }
+
   /** The judge a run is answered by; none for one that still answers itself, as on Azure. */
   async judgesOf(input: {
     projectId: string;
@@ -240,14 +261,24 @@ export class EvaluationRetiredEvaluatorService {
   async #findProjectModels({ projectId, settings, chatModels }: SavedCheck): Promise<string[]> {
     const saved = settings?.model;
     if (typeof saved === "string" && (await chatModels?.canCall(saved))) return [saved];
+    const choice = await this.projectModelOf(projectId, { chatModels });
+    return choice.kind === "none" ? [] : [choice.model];
+  }
+
+  /** The project's normal evaluator model where it can be called, else the small one of its own. */
+  async projectModelOf(
+    projectId: string,
+    { chatModels }: Pick<SavedCheck, "chatModels"> = this.chatModelsOf(projectId),
+  ): Promise<ProjectModelChoice> {
     const featureKey = PROJECT_JUDGE_FEATURE_KEY;
     const normal = await this.deps.projectModels.findModelToCall({ projectId, featureKey });
-    if (!chatModels) return normal ? [normal] : [];
-    if (normal && (await chatModels.canCall(normal))) return [normal];
-    for (const model of await chatModels.findOwn()) {
-      if (await chatModels.canCall(model)) return [model];
+    if (normal && (!chatModels || (await chatModels.canCall(normal)))) {
+      return { kind: "normal", model: normal };
     }
-    return [];
+    for (const model of (await chatModels?.findOwn()) ?? []) {
+      if (await chatModels?.canCall(model)) return { kind: "own", model };
+    }
+    return { kind: "none" };
   }
 
   /** The decision model that judges, or none; on the hosted product never LangWatch Instant. */

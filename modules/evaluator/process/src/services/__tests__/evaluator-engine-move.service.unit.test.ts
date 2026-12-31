@@ -338,6 +338,33 @@ describe("EvaluatorEngineMoveService", () => {
       });
 
       /** @scenario "On the hosted product a moved check keeps the model that answers it" */
+      it("goes on asking the default model where its saved one cannot be called", async () => {
+        const { repository, service, create } = setup({ ...cloud, callable: [] });
+        const config = { evaluatorType: "langevals/off_topic", settings: { model: SAVED } };
+        await create({ id: "topic", config });
+
+        await service.moveToEngines({ projectId, dryRun: false });
+
+        const row = await repository.findById({ id: "topic", projectId });
+        expect(row?.engine).toMatchObject({ kind: "llm_judge" });
+        expect(row?.config).not.toHaveProperty("settings.model");
+      });
+
+      /** @scenario "On the hosted product a moved check keeps the model that answers it" */
+      it("counts no model and an empty one as the same", async () => {
+        const { service, create } = setup(cloud);
+        await create({ id: "topic", config: { evaluatorType: "langevals/off_topic" } });
+
+        const { items } = await service.moveToEngines({
+          projectId,
+          dryRun: false,
+          monitorParameters: { topic: [{ model: "" }, {}] },
+        });
+
+        expect(items).toMatchObject([{ outcome: "moved" }]);
+      });
+
+      /** @scenario "On the hosted product a moved check keeps the model that answers it" */
       it("leaves two saved models, and a check no model answers, as they are", async () => {
         const topic = { evaluatorType: "langevals/off_topic" };
         const two = setup(cloud);

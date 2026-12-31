@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { RunEvaluationParams } from "../evaluation-execution.service.ts";
 import { EvaluationMovedJudgeService } from "../evaluation-moved-judge.service.ts";
+import type { ProjectModelChoice } from "../evaluation-retired-evaluator.service.ts";
 
 const PROMPT = "Compare {{output}} with {{expected_output}}.";
 const ONLY_OUTPUT = { output: "It ships today.", expected_output: "" };
@@ -18,14 +19,14 @@ function movedFrom(
   types: string[],
   {
     isEditorOn = true,
-    findModelToCall = async () => null,
-  }: { isEditorOn?: boolean; findModelToCall?: () => Promise<string | null> } = {},
+    projectModelOf = async () => ({ kind: "none" }),
+  }: { isEditorOn?: boolean; projectModelOf?: () => Promise<ProjectModelChoice> } = {},
 ) {
   const findRetiredTypes = vi.fn(async () => types);
   const service = EvaluationMovedJudgeService.create({
     evaluators: { findRetiredTypes },
     editorFlag: { isOn: async () => isEditorOn },
-    projectModels: { findModelToCall },
+    retired: { projectModelOf },
   });
   /** The settings a run reaches its judge with, and what it answers. */
   const settingsAskedOf = async (run: Partial<RunEvaluationParams> = {}) => {
@@ -64,34 +65,49 @@ function movedFrom(
 describe("EvaluationMovedJudgeService", () => {
   /** @scenario "A moved check goes on asking the project's default model" */
   it("asks the project's model of that moment, unless the check was saved with one", async () => {
-    let projectModel: string | null = "openai/gpt-6-luna";
-    const moved = movedFrom([LANGUAGE_DETECTION], { findModelToCall: async () => projectModel });
+    let choice: ProjectModelChoice = { kind: "normal", model: "openai/gpt-6-luna" };
+    const moved = movedFrom([LANGUAGE_DETECTION], { projectModelOf: async () => choice });
     const saved = { settings: { prompt: PROMPT, model: "anthropic/claude-sonnet-5-5" } };
 
     const before = await moved.settingsAskedOf();
-    projectModel = "anthropic/claude-haiku-5-5";
+    choice = { kind: "own", model: "anthropic/claude-haiku-5-5" };
     const after = await moved.settingsAskedOf({ guardrailDirection: "request" });
     const pinned = await moved.settingsAskedOf(saved);
-    projectModel = null;
+    const filledIn = await moved.settingsAskedOf({ ...saved, isDefaultModel: true });
+    choice = { kind: "none" };
     const none = await moved.settingsAskedOf();
 
     expect(before.asked).toEqual([{ prompt: PROMPT, model: "openai/gpt-6-luna" }]);
     expect(after.asked).toEqual([{ prompt: PROMPT, model: "anthropic/claude-haiku-5-5" }]);
     expect(pinned.asked).toEqual([saved.settings]);
+    expect(filledIn.asked).toEqual(after.asked);
     expect(none.asked).toEqual([]);
     expect(none.result).toMatchObject({ status: "error", error_type: "model_not_configured" });
   });
 
   /** @scenario "A judge a member saved without a model is called as before" */
   it("leaves a judge no upgrade wrote, and an online run, as they are", async () => {
-    const findModelToCall = async () => "openai/gpt-6-luna";
+    const normal = async () => ({ kind: "normal", model: "openai/gpt-6-luna" }) as const;
+    const other = async () => ({ kind: "own", model: "openai/gpt-5" }) as const;
+    const none = async () => ({ kind: "none" }) as const;
+    const filledIn = { settings: { prompt: PROMPT, model: "openai/gpt-6-luna" } };
     const monitor = { id: "monitor-1", isGuardrail: false, engine: null };
-    const written = movedFrom([], { findModelToCall });
-    const online = movedFrom([LANGUAGE_DETECTION], { findModelToCall });
+    const written = movedFrom([], { projectModelOf: other });
+    const online = movedFrom([LANGUAGE_DETECTION], { projectModelOf: normal });
 
     expect((await written.settingsAskedOf()).asked).toEqual([{ prompt: PROMPT }]);
+    expect((await written.settingsAskedOf({ monitor })).asked).toEqual([{ prompt: PROMPT }]);
+    expect((await written.settingsAskedOf({ ...filledIn, isDefaultModel: true })).asked).toEqual([
+      filledIn.settings,
+    ]);
     expect((await online.settingsAskedOf({ monitor })).asked).toEqual([{ prompt: PROMPT }]);
     expect(online.findRetiredTypes).not.toHaveBeenCalled();
+    const without = movedFrom([LANGUAGE_DETECTION], { projectModelOf: none });
+    expect((await without.settingsAskedOf({ monitor })).asked).toEqual([]);
+    const own = movedFrom([LANGUAGE_DETECTION], { projectModelOf: other });
+    expect((await own.settingsAskedOf({ monitor })).asked).toEqual([
+      { prompt: PROMPT, model: "openai/gpt-5" },
+    ]);
   });
 
   /** @scenario "Every run of a saved moved check keeps its required fields" */

@@ -22,10 +22,10 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: A call by the old id runs the judge the upgrade writes
-    Given a Cloud project with the new online evaluation editor on
+    Given a project whose decision questions run on a decision model of its own
     And a call that names "lingua/language_detection" and no expected language
     When it is evaluated
-    Then LangWatch Instant is asked the template's question over the input and the output
+    Then that model is asked the template's question over the input and the output
     And a reply in the wrong language answers not passed, and one in the right language passed
     And the details name the judge and the model that ran
     And the result carries what the call cost
@@ -334,7 +334,9 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And the upgrade moved it to a judge saved without a model
     When the project's default model changes
     Then the moved check runs on the new one, online and when it is called or guards
-    And with no default model the call answers an error that says the project has no model
+    And with no default model it asks the cheapest current model of the project's own providers
+    And with no such provider it answers an error that says the project has no model
+    And no model the project did not choose or switch on is ever asked
     But one moved with a saved model stays on that model
 
   @unit

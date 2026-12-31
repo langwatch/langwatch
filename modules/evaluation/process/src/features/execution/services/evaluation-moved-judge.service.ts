@@ -19,15 +19,14 @@ import {
   unreadJudgeNamesOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
-import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
 import {
+  type EvaluationRetiredEvaluatorService,
   NO_MODEL_TO_ASK,
-  PROJECT_JUDGE_FEATURE_KEY,
 } from "./evaluation-retired-evaluator.service.ts";
 
 export type EvaluationMovedJudgeDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "findRetiredTypes">;
-  projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
+  retired: Pick<EvaluationRetiredEvaluatorService, "projectModelOf">;
   editorFlag?: { isOn(projectId: string): Promise<boolean> } | undefined;
 }>;
 
@@ -48,29 +47,19 @@ export class EvaluationMovedJudgeService {
   }): Promise<SingleEvaluationResult> {
     const [skipped] = await this.findSkips(run);
     if (skipped) return skipped;
-    if (!(await this.#asksProjectModel(run))) return runEvaluation(run);
-    const { projectId, settings } = run;
-    const featureKey = PROJECT_JUDGE_FEATURE_KEY;
-    const model = await this.deps.projectModels.findModelToCall({ projectId, featureKey });
-    return model ? runEvaluation({ ...run, settings: { ...settings, model } }) : NO_MODEL_TO_ASK;
-  }
-
-  /**
-   * Whether a call or a guardrail runs a moved check saved without a model, as the upgrade saves
-   * one that ran on the project's. An online run asks the project's model by itself.
-   */
-  async #asksProjectModel({
-    projectId,
-    evaluatorId,
-    evaluatorVersion: version,
-    evaluatorType,
-    settings,
-    monitor,
-  }: RunEvaluationParams): Promise<boolean> {
-    if (monitor || settings?.model || !evaluatorId) return false;
-    if (!isLlmJudgeEvaluator(evaluatorType)) return false;
+    const { projectId, evaluatorId, evaluatorVersion: version, settings, monitor } = run;
+    const isNamed = Boolean(settings?.model) && !run.isDefaultModel;
+    if (isNamed || !evaluatorId || !isLlmJudgeEvaluator(run.evaluatorType)) {
+      return runEvaluation(run);
+    }
+    const choice = await this.deps.retired.projectModelOf(projectId);
+    // An online run asks the project's normal model by itself.
+    if (monitor && choice.kind === "normal") return runEvaluation(run);
+    // A judge a member wrote runs as it is; one the upgrade wrote asks what its check asked.
     const types = await this.deps.evaluators.findRetiredTypes({ projectId, evaluatorId, version });
-    return types.length > 0;
+    if (types.length === 0) return runEvaluation(run);
+    if (choice.kind === "none") return NO_MODEL_TO_ASK;
+    return runEvaluation({ ...run, settings: { ...settings, model: choice.model } });
   }
 
   /** The skipped result of a run its judge has nothing to read for; none for one to be judged. */

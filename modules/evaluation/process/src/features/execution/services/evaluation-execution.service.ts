@@ -75,6 +75,7 @@ import { EvaluationMovedJudgeService } from "./evaluation-moved-judge.service.ts
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
+import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationRetiredEvaluatorDeps } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
@@ -191,6 +192,8 @@ export type RunEvaluationParams = {
   evaluatorType: string;
   data: DataForEvaluation;
   settings?: Record<string, unknown>;
+  /** The settings' model is a default filled in, not one the evaluator or the call names. */
+  isDefaultModel?: boolean | undefined;
   trace?: Trace;
   /** What the trace lost at ingestion, for a caller that holds its data and not the trace. */
   droppedCategories?: string[] | undefined;
@@ -240,7 +243,10 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
-    this.movedJudges = EvaluationMovedJudgeService.create(deps);
+    this.movedJudges = EvaluationMovedJudgeService.create({
+      ...deps,
+      retired: EvaluationRetiredEvaluatorService.create(deps),
+    });
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.modelJudges = EvaluationModelJudgeService.create(deps);

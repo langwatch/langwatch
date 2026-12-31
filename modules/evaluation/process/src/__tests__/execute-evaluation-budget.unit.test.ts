@@ -4,7 +4,6 @@
  * @see modules/evaluation/specs/online-evaluation-budgets.feature
  */
 import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
-import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { nowEpochMs } from "@langwatch/time";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,16 +37,23 @@ const cappedMonitor = (updatedAt?: Date) =>
     ...(updatedAt ? { updatedAt } : {}),
   });
 
+const OWN_DECISIONS = "openai/decisions:gpt-6-luna";
+
 /** The real execution path over a gateway answering as told. */
 function harness({
   selfHostedModel,
+  ownDecisionModel,
   ...input
-}: NonNullable<Parameters<typeof budgetHarness>[0]> & { selfHostedModel?: string } = {}) {
+}: NonNullable<Parameters<typeof budgetHarness>[0]> & {
+  selfHostedModel?: string;
+  ownDecisionModel?: string;
+} = {}) {
   const budget = budgetHarness(input);
   const deps = buildExecutionDeps({
     monitor: cappedMonitor(),
     executionResult: JUDGED,
     ...(selfHostedModel === undefined ? {} : { selfHostedModel }),
+    ...(ownDecisionModel === undefined ? {} : { ownDecisionModel }),
   });
   const intent = EvaluationExecutionIntentService.create({ ...deps, budgets: budget.budgets });
   let sequence = 0;
@@ -390,7 +396,7 @@ describe("an online evaluation under a blocking budget that is spent", () => {
   /** @scenario "An online evaluation naming a retired evaluator counts toward the caps and budgets" */
   /** @scenario "The budget and the variables of an unmoved online evaluation are its judge's" */
   it.each([
-    { install: {}, model: LANGWATCH_WRITTEN_MODEL_ID },
+    { install: { ownDecisionModel: OWN_DECISIONS }, model: OWN_DECISIONS },
     { install: { selfHostedModel: "openai/gpt-5-mini" }, model: "openai/gpt-5-mini" },
   ])("stops a retired evaluator a spent budget of $model covers", async ({ install, model }) => {
     const run = harness({ answer: budgetSpent(), ...install });
@@ -401,6 +407,19 @@ describe("an online evaluation under a blocking budget that is spent", () => {
 
     expect(run.judge).not.toHaveBeenCalled();
     expect(run.channel.checked).toEqual([expect.objectContaining({ model })]);
+  });
+
+  /** @scenario "A judge saved without a model is stopped by the budgets of the project's model" */
+  it("asks for the project's model where an LLM judge names none", async () => {
+    const run = harness({ answer: budgetSpent(), selfHostedModel: "openai/gpt-5-mini" });
+    const checkType = "langevals/llm_boolean";
+    const parameters = { prompt: "Is the answer polite?" };
+    run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType, parameters });
+
+    await run.evaluate();
+
+    expect(run.judge).not.toHaveBeenCalled();
+    expect(run.channel.checked).toEqual([expect.objectContaining({ model: "openai/gpt-5-mini" })]);
   });
 
   /** @scenario "A guardrail is charged but never stopped" */

@@ -168,6 +168,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And saving another change keeps it on the project's default model
     And picking a model saves that one
 
+  @integration
+  Scenario: A judge on the project's default model shows no other model
+    Given a saved LLM judge that names no model
+    And a project whose default model is not set, or not offered by its providers
+    When a member opens it
+    Then no model is shown, and the editor says to pick one or to set a default model
+    But with a default model its providers offer, that one is shown
+
   @unit
   Scenario: A new LLM judge starts on the project's default model
     Given the project's default model setting names a model one of its providers offers

@@ -386,6 +386,11 @@ export function withPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: strin
   };
 }
 
+/** An LLM judge on a model a member picked, which it keeps when the project's default changes. */
+export function withLlmModel({ judge, model }: { judge: JudgeDraft; model: string }): JudgeDraft {
+  return { ...judge, llmModel: model, isOnProjectModel: false };
+}
+
 /** The judge with its messages edited; the prompt follows them. */
 export function withMessages({
   judge,

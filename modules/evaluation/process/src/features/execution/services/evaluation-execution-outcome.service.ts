@@ -25,7 +25,6 @@ import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts"
 import {
   budgetStopSkipOf,
   checkCallsNoModel,
-  judgeModelOf,
   onlineEvaluationSpendReferenceOf,
   spendDayOf,
 } from "../../../rules/online-evaluation-budget.rules.ts";
@@ -40,6 +39,7 @@ import type { PreparedEvaluation } from "./evaluation-execution-preparation.serv
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
+import type { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.service.ts";
 
 /** The saved evaluator a run reads: its workflow, its code, or the check a judge came from. */
@@ -65,6 +65,8 @@ export class EvaluationExecutionOutcomeService {
     executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
     reportedEvents: EvaluationReportedEventService;
     failures: Pick<EvaluationExecutionFailureService, "handle">;
+    /** The model a run asks, whose provider's budgets are asked first. */
+    retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf">;
     /** Counts the settled run toward its monitor's error rate; absent where nothing counts. */
     monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
     /** The result columns an online run records; absent, runs record none. */
@@ -82,6 +84,7 @@ export class EvaluationExecutionOutcomeService {
       executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
       reportedEvents: EvaluationReportedEventService;
       failures: Pick<EvaluationExecutionFailureService, "handle">;
+      retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf">;
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       budgets?: Pick<OnlineEvaluationBudgetService, "check">;
@@ -157,12 +160,19 @@ export class EvaluationExecutionOutcomeService {
     if (callFree.kind === "answered") {
       return this.report({ data, prepared, result: callFree.result, costId: null });
     }
-    const judge = judgeModelOf(prepared.settings);
+    const callsModel = !checkCallsNoModel(prepared.evaluatorType);
+    const judge = callsModel
+      ? await this.deps.retiredJudges.askedModelOf({
+          projectId: data.tenantId,
+          evaluatorType: prepared.evaluatorType,
+          settings,
+        })
+      : {};
     const isAfforded = (await this.deps.backfills?.affords({ data, model: judge.model })) ?? true;
     if (!isAfforded) {
       return this.dropBackfilled({ data, prepared });
     }
-    const asksNoBudget = !!data.backfill || checkCallsNoModel(prepared.evaluatorType);
+    const asksNoBudget = !!data.backfill || !callsModel;
     const budget = asksNoBudget
       ? undefined
       : await this.deps.budgets?.check({ data, monitor: prepared.monitor, ...judge });

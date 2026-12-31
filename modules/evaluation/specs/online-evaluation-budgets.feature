@@ -163,6 +163,13 @@ Feature: Online evaluations spend within the gateway's budgets
     Then it is stopped like any other check that calls a model
 
   @unit
+  Scenario: A judge saved without a model is stopped by the budgets of the project's model
+    Given an LLM judge saved without a model, as a moved check that ran on the project's model is
+    And a spent budget limited to the provider of the project's model
+    When a trace is evaluated
+    Then the judge is not called
+
+  @unit
   Scenario: A guardrail's call names the online evaluation it is made for
     When a guardrail runs through the gateway or the evaluate route
     Then its run names the online evaluation, whose day it is charged to

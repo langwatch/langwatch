@@ -108,7 +108,7 @@ function retiredPlanOf({
     if (reading.kind !== "retired") continue;
     readings.set(JSON.stringify([reading.prompt, reading.categories ?? []]), reading);
   }
-  const models = new Set(settings.map((each) => recordOf(each).model));
+  const models = new Set(settings.map((each) => recordOf(each).model || undefined));
   const [model] = models.size === 1 ? models : [];
   const savedModel = typeof model === "string" ? model : undefined;
   const [reading, other] = readings.values();
