@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   refuseRestrictedConversation,
   refuseRestrictedFilters,
+  refusingWhileUnreadable,
   restrictedFieldMatcher,
   shownEventName,
   visibleCustomersAndLabels,
@@ -140,6 +141,19 @@ describe("given privacy rules that cannot be read", () => {
       UNAVAILABLE,
     );
     expect(refusal(() => refuseRestrictedConversation(unread))).toMatchObject(UNAVAILABLE);
+  });
+
+  /** @scenario "A read refused by privacy rules that cannot be read may be retried" */
+  it("refuses a search by a field read from an attribute, and matches no other name", () => {
+    const matcherFor = (protections: Parameters<typeof restrictedFieldMatcher>[0]) =>
+      refusingWhileUnreadable({ isHidden: restrictedFieldMatcher(protections), protections });
+
+    expect(refusal(() => matcherFor(unread)("user"))).toMatchObject({
+      code: "data_privacy_rules_unavailable",
+      httpStatus: 503,
+    });
+    expect(matcherFor(unread)("status")).toBe(false);
+    expect(matcherFor(hiding("langwatch.user_id"))("user")).toBe(true);
   });
 });
 

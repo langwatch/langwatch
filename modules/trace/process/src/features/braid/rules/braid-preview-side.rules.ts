@@ -15,6 +15,7 @@ import type { Protections, SpanTreeNode } from "@langwatch/trace-contract";
 import {
   refuseWithheldValues,
   restrictedAttributeMatcher,
+  restrictedValueMatcher,
 } from "../../../rules/trace-field-attributes.rules.ts";
 import { withoutRestrictedCopies } from "../../../rules/trace-read-mappers.rules.ts";
 
@@ -58,10 +59,15 @@ export function refuseRestrictedCondition({
   compiledWhere: CompiledWhere | undefined;
   protections: Protections;
 }): void {
-  if (!compiledWhere) return;
+  if (!compiledWhere || !protections.hiddenAttributes?.length) return;
   const isRestricted = restrictedAttributeMatcher(protections);
+  const holdsRestricted = restrictedValueMatcher(protections);
   for (const term of braidConditionTermsOf(compiledWhere.tree)) {
-    if ("key" in term && isRestricted(term.key)) {
+    if (!("key" in term)) continue;
+    const isValueRestricted =
+      term.kind === "attributeEquals" &&
+      holdsRestricted({ attribute: term.key, value: term.value });
+    if (isRestricted(term.key) || isValueRestricted) {
       refuseWithheldValues({ field: term.key, protections });
     }
   }

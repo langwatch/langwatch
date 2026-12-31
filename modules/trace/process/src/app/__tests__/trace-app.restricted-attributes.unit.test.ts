@@ -95,6 +95,33 @@ describe("given a rule on the user id", () => {
   });
 });
 
+describe("given a search written in the filter bar", () => {
+  const sqlUnder = (query: string, protections: Protections) =>
+    createTraceAppHarness().translateTraceFilter({
+      query,
+      tenantId: PROJECT_ID,
+      timeRange: { from: 1_000, to: 2_000 },
+      protections,
+    })?.sql;
+  const unread = { ...hiding("*"), policyUnresolved: true };
+
+  /** @scenario "A read refused by privacy rules that cannot be read may be retried" */
+  it.each(["user:user-1", "-user:user-1", "trace.attribute.acme.plan:gold"])(
+    "refuses %s for now while the rules cannot be read",
+    (query) => {
+      expect(() => sqlUnder(query, unread)).toThrowError(
+        expect.objectContaining({ code: "data_privacy_rules_unavailable", httpStatus: 503 }),
+      );
+    },
+  );
+
+  /** @scenario "A filter on a field read from a restricted attribute matches nothing" */
+  it("matches nothing under a rule that was read", () => {
+    expect(sqlUnder("user:user-1", hiding("langwatch.user_id"))).toContain("0 = 1");
+    expect(sqlUnder("user:user-1", hiding("acme.*"))).not.toContain("0 = 1");
+  });
+});
+
 describe("given a rule on the conversation id", () => {
   const protections = hiding("gen_ai.conversation.id");
 

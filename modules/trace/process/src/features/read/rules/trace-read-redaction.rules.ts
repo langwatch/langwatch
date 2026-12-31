@@ -781,15 +781,17 @@ export const applyDerivedTraceEventProtections = (
   const gate = spanEventContentGate({ protections });
 
   return events.map((stored) => {
-    const event = { ...stored, name: shownEventName({ ...stored, protections }) };
-    const beyondCutoff = cutoffMs != null && event.timestamp < cutoffMs;
+    const name = shownEventName({ ...stored, protections });
+    const beyondCutoff = cutoffMs != null && stored.timestamp < cutoffMs;
     if (!contentVisible || beyondCutoff) {
-      return { ...event, attributes: blank(event.attributes) };
+      return { ...stored, name, attributes: blank(stored.attributes) };
     }
-    const gated = gate(event);
+    // The gate knows an event by its stored name, which a rule may hide from the viewer.
+    const gated = gate(stored);
 
     return {
       ...gated,
+      name,
       attributes:
         createAttributeRedactor({ hidden: protections.hiddenAttributes })(gated.attributes) ??
         gated.attributes,

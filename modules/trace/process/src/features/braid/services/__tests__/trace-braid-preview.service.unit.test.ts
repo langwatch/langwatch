@@ -570,6 +570,21 @@ describe("TraceBraidPreviewService", () => {
     });
 
     /** @scenario "The braid dialog answers nothing by a restricted attribute" */
+    it("refuses an equality with JSON that holds a restricted key, and counts other JSON", async () => {
+      const { service, reads } = serviceOver({ hiddenFromOwner: ["profile.age"] });
+      const preview = (json: string) =>
+        service.preview({
+          ...proofs,
+          where: `attributes["profile"] == ${JSON.stringify(json)}`,
+          fromMs: 0,
+        });
+
+      await expect(preview('{"age":42}')).rejects.toMatchObject(WITHHELD);
+      expect(reads.findReaderTraceIds).not.toHaveBeenCalled();
+      await expect(preview('{"city":"Utrecht"}')).resolves.toMatchObject({ refusal: null });
+    });
+
+    /** @scenario "The braid dialog answers nothing by a restricted attribute" */
     it("does not offer its name", async () => {
       const { service } = serviceOver({
         hiddenFromOwner: ["acme.*"],

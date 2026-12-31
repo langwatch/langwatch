@@ -160,6 +160,40 @@ describe("given a rule on the attribute a row, a step or a nested value is copie
     ]);
   });
 
+  /** @scenario "Evaluation span events withhold their content from a viewer who cannot see tool calls" */
+  it("withholds an evaluation event's content when a rule hides its name too", () => {
+    const visible = { canSee: true, restrictVisibleTo: null };
+    const read = redactV2Content(
+      {
+        attributes: {},
+        events: [
+          {
+            name: "gen_ai.evaluation.result",
+            attributes: {
+              "event.type": "gen_ai.evaluation.result",
+              "gen_ai.evaluation.explanation": "The balance is 9120 euros.",
+            },
+          },
+        ],
+      },
+      {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: {
+          input: visible,
+          output: visible,
+          system: visible,
+          tools: { canSee: false, restrictVisibleTo: "Admins" },
+        },
+        ...hiding("event.type"),
+      },
+      contentPrivacy,
+    );
+
+    expect(read.events[0]?.name).toBe("[REDACTED] (visible to Admins)");
+    expect(JSON.stringify(read)).not.toContain("9120");
+  });
+
   /** @scenario "A key inside a JSON attribute is hidden by a rule on that key" */
   it("hides a key inside an attribute whose text is JSON", () => {
     const text = '\n\t{"age":42,"city":"Utrecht"}';

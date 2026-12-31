@@ -931,6 +931,7 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     When "dave" opens the trace's event timeline in the drawer or on its share page, or a span's detail
     Then each evaluation event's inputs, details, explanation and error text are withheld
     And its name, score, verdict and label, and the event's span and time, are still shown
+    And its content stays withheld when a rule hides the event's name as well
     And a viewer who can see tool calls reads every evaluation event in full
 
   @unit
@@ -1179,6 +1180,7 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     Given a rule restricts an attribute from the viewer
     When the viewer reads a trace's log records
     Then that attribute is left out and the others are unchanged
+    And a record's text that only repeats its restricted name is left out too
 
   @unit
   Scenario: Hiding a key inside a JSON attribute keeps the numbers beside it as written
@@ -1230,7 +1232,7 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
   @unit
   Scenario: A read refused by privacy rules that cannot be read may be retried
     Given the project's privacy rules cannot be read
-    When the viewer filters by a field read from an attribute, or lists conversations
+    When the viewer filters or searches by a field read from an attribute, or lists conversations
     Then the refusal says the rules cannot be read right now, as a temporary fault
     And it does not say that a rule restricts the attribute
 

@@ -522,6 +522,7 @@ import {
   refuseRestrictedConversation,
   refuseRestrictedFilters,
   visibleEventRollups,
+  refusingWhileUnreadable,
   restrictedFieldMatcher,
   visibleCustomersAndLabels,
   visibleFieldNames,
@@ -3550,12 +3551,18 @@ export class TraceModule implements TraceApi, CollectorApp {
       ...(attributes
         ? {
             searchContent: canSearchCapturedContent(attributes.protections),
-            isHiddenAttribute: hiddenAttributeKeyMatcher(attributes),
-            isHiddenEventAttribute: hiddenAttributeKeyMatcher({
-              ...attributes,
-              isEventAttribute: true,
+            isHiddenAttribute: refusingWhileUnreadable({
+              isHidden: hiddenAttributeKeyMatcher(attributes),
+              protections: attributes.protections,
             }),
-            isHiddenField: restrictedFieldMatcher(attributes.protections),
+            isHiddenEventAttribute: refusingWhileUnreadable({
+              isHidden: hiddenAttributeKeyMatcher({ ...attributes, isEventAttribute: true }),
+              protections: attributes.protections,
+            }),
+            isHiddenField: refusingWhileUnreadable({
+              isHidden: restrictedFieldMatcher(attributes.protections),
+              protections: attributes.protections,
+            }),
           }
         : {}),
     });

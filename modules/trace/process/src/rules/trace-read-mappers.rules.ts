@@ -750,19 +750,7 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   if (!hasEventAttributes) return;
 
   (redacted as Record<string, unknown>).events = events?.map((event) =>
-    event.attributes
-      ? {
-          ...event,
-          ...(event.name !== undefined && {
-            name: shownEventName({
-              name: event.name,
-              attributes: event.attributes,
-              protections,
-            }),
-          }),
-          attributes: redactor(event.attributes),
-        }
-      : event,
+    event.attributes ? { ...event, attributes: redactor(event.attributes) } : event,
   );
 }
 
@@ -953,7 +941,11 @@ function redactV2Dto<T extends RedactableV2Dto>({
   redactHiddenAttributes({ redacted, dto, protections, contentPrivacy, isProtectedSpan });
   stripHiddenTurnsFromCarriers({ redacted, roles, stripToolCalls, contentPrivacy });
   const carriers = redacted as T & V2RedactionFlags & ContentCarriers;
-  if (carriers.events) carriers.events = carriers.events.map(spanEventContentGate({ protections }));
+  if (carriers.events) {
+    const { events: stored } = dto as ContentCarriers;
+    const gated = carriers.events.map(spanEventContentGate({ protections }));
+    carriers.events = withShownNames({ events: gated, stored, protections });
+  }
   hideToolContentForViewer({ carriers, protections, isProtectedSpan, shownSteps });
 
   return redacted;
@@ -964,6 +956,24 @@ type ContentCarriers = {
   error?: unknown;
   events?: { name?: string; attributes?: Record<string, unknown> }[];
 };
+
+/** Gated events, each named as the viewer may read it: the gate knows it by its stored name. */
+function withShownNames({
+  events,
+  stored = [],
+  protections,
+}: {
+  events: NonNullable<ContentCarriers["events"]>;
+  stored: ContentCarriers["events"];
+  protections: V2Protections;
+}): NonNullable<ContentCarriers["events"]> {
+  return events.map((event, index) => {
+    if (event.name === undefined) return event;
+    const attributes = stored[index]?.attributes;
+    const name = shownEventName({ name: event.name, attributes, protections });
+    return name === event.name ? event : { ...event, name };
+  });
+}
 
 /**
  * Under a hidden tools category a trace's text and error read the audience placeholder, as they may
@@ -1363,10 +1373,13 @@ export function redactTraceLogContent({
   const shouldHideBody =
     row.body.length > 0 && row.body !== eventName && !canSeeCategory(bodyCategory, protections);
 
+  // A body that repeats the event's name is a copy of it, so the rule on the name hides both.
+  const isNameHidden = restrictedAttributeMatcher(protections)(LOG_EVENT_NAME_ATTR);
+  const body = isNameHidden && row.body === eventName ? "" : row.body;
   const shownOf = (attributes: TraceLogRecordDto["attributes"]) =>
     withoutRestrictedAttributes({ attributes, protections });
   if (hiddenKeys.length === 0 && hiddenDerivedKeys.length === 0 && !shouldHideBody) {
-    return { ...row, attributes: shownOf(row.attributes) };
+    return { ...row, body, attributes: shownOf(row.attributes) };
   }
 
   const attributes = { ...row.attributes };
@@ -1383,7 +1396,7 @@ export function redactTraceLogContent({
 
   return {
     ...row,
-    body: shouldHideBody ? "" : row.body,
+    body: shouldHideBody ? "" : body,
     attributes: shownOf(attributes),
     bodyRedacted: true,
     bodyVisibleTo: formatVisibleToLabel(hiddenCategories, protections),

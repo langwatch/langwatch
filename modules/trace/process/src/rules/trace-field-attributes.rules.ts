@@ -92,6 +92,17 @@ export function withoutRestrictedAttributes<T extends Record<string, unknown>>({
   return redact(Object.fromEntries(shown)) as T;
 }
 
+/** Whether a value of an attribute holds a key a rule hides inside its JSON text. */
+export function restrictedValueMatcher(
+  protections: AttributeRules,
+): (read: { attribute: string; value: string }) => boolean {
+  const redact = createAttributeRedactor({ hidden: protections.hiddenAttributes });
+  return ({ attribute, value }) => {
+    const record = { [attribute]: value };
+    return redact(record) !== record;
+  };
+}
+
 /** Whether a search field, or a facet of the same name, holds an attribute hidden by a rule. */
 export function restrictedFieldMatcher(protections: AttributeRules): (field: string) => boolean {
   const isRestricted = restrictedAttributeMatcher(protections);
@@ -108,6 +119,24 @@ export function refuseWithheldValues({
 }): never {
   if (protections.policyUnresolved) throw new DataPrivacyRulesUnavailableError();
   throw new TraceAttributeValuesWithheldError(field);
+}
+
+/**
+ * A matcher of hidden names for a search: while the rules cannot be read a match is refused for
+ * now, since "matches nothing" would answer as if a rule had said so.
+ */
+export function refusingWhileUnreadable({
+  isHidden,
+  protections,
+}: {
+  isHidden: (name: string) => boolean;
+  protections: Pick<Protections, "policyUnresolved">;
+}): (name: string) => boolean {
+  if (!protections.policyUnresolved) return isHidden;
+  return (name) => {
+    if (isHidden(name)) throw new DataPrivacyRulesUnavailableError();
+    return false;
+  };
 }
 
 /**
@@ -156,18 +185,14 @@ export function refuseRestrictedFilters({
   const rules = attributeRulesOf(protections);
   if (!rules.hiddenAttributes?.length) return;
   const isRestricted = restrictedAttributeMatcher(rules);
-  const redact = createAttributeRedactor({ hidden: rules.hiddenAttributes });
-  const holdsRestricted = (attribute: string, value: string) => {
-    const record = { [attribute]: value };
-    return redact(record) !== record;
-  };
+  const holdsRestricted = restrictedValueMatcher(rules);
   const grouped = GROUP_FIELDS.get(query.groupBy ?? "");
   if (query.groupBy && grouped && isRestricted(grouped)) {
     refuseWithheldValues({ field: query.groupBy, protections: rules });
   }
   const refused = filterAttributeReads(query.filters).find(({ attribute, value }) => {
     if (isRestricted(attribute)) return true;
-    return value !== undefined && holdsRestricted(attribute, value);
+    return value !== undefined && holdsRestricted({ attribute, value });
   });
   if (refused) refuseWithheldValues({ field: refused.field, protections: rules });
 }

@@ -620,6 +620,22 @@ describe("redactTraceLogContent", () => {
         expect(out.resourceAttributes["langwatch.origin"]).not.toBe("coding_agent");
       },
     );
+
+    /** @scenario "A captured log record leaves out a restricted attribute" */
+    it.each([true, false])(
+      "leaves out the body that repeats a restricted name, with captured input readable: %s",
+      (canSeeCapturedInput) => {
+        const bodyUnder = (pattern: string) =>
+          redactTraceLogContent(logRow({ "event.name": "acme.refund_asked" }), {
+            canSeeCapturedInput,
+            canSeeCapturedOutput: true,
+            hiddenAttributes: [{ pattern, visibleTo: "Admins" }],
+          }).body;
+
+        expect(bodyUnder("event.name")).toBe("");
+        expect(bodyUnder("acme.*")).toBe("acme.refund_asked");
+      },
+    );
   });
 
   describe("given a viewer without captured-content visibility", () => {
