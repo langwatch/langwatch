@@ -250,40 +250,40 @@ export type LangWatchHostedModel = Readonly<{
 }>;
 
 /**
- * The judge route pricing the Evals average and Judge's under-8,000 step were taken from. The
- * live route pricing is deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages
- * when its version moves.
+ * The judge route pricing the Evals and Judge averages were taken from. The live route pricing is
+ * deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages when its version moves.
  */
-export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-11-27.prod-1";
+export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-12-31.prod-5";
 
-/**
- * Evals and Judge: what a typical call is charged, or will be from a step's chargedFrom day
- * (cost x 1.3, ADR-190), not a rate.
- */
+/** Per 1M input tokens, output included: the average of what calls are charged. */
+const EVALS_LISTED_USD = 0.27;
+const JUDGE_LISTED_USD_UNDER_8K = 0.27;
+const JUDGE_LISTED_USD_FROM_8K = 0.2;
+
+/** Evals and Judge: what a typical call is charged (cost x 1.3, ADR-190), not a rate. */
 const JUDGE_LISTED_PRICE_BASE = { unit: "tokens", outputUsdPer1M: 0, isAverage: true } as const;
 
 /** Evals: one input price, output included. */
 const EVALS_LISTED_PRICE = {
   ...JUDGE_LISTED_PRICE_BASE,
-  inputUsdPer1M: 0.37,
+  inputUsdPer1M: EVALS_LISTED_USD,
   routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
 } as const;
 
-/**
- * Judge: under 8,000 input tokens, the route pricing average. From 8,000, 1.57 is listed ahead
- * of 1 January: until then such a call is charged less (real cost x 1.3), so that step names
- * the day, not the route pricing version.
- */
+/** Judge: one average under 8,000 input tokens and one from 8,000, output included. */
 const JUDGE_LISTED_PRICE = {
   ...JUDGE_LISTED_PRICE_BASE,
-  inputUsdPer1M: 0.24,
+  inputUsdPer1M: JUDGE_LISTED_USD_UNDER_8K,
   tiers: [
     {
       belowInputTokens: 8000,
-      inputUsdPer1M: 0.24,
+      inputUsdPer1M: JUDGE_LISTED_USD_UNDER_8K,
       routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
     },
-    { inputUsdPer1M: 1.57, chargedFrom: "2027-01-01" },
+    {
+      inputUsdPer1M: JUDGE_LISTED_USD_FROM_8K,
+      routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+    },
   ],
 } as const;
 
