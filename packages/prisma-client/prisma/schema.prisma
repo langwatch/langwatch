@@ -253,6 +253,10 @@ model User {
   /// employer's organization, not silenced forever by a decision they made
   /// about the old one. Empty means never dismissed anything.
   joinOfferDismissedDomains     String[]                 @default([])
+  /// The short page tours this person has closed, by name, so each opens once
+  /// for them on any project, browser or device. Empty means none was closed.
+  /// Spec: modules/user/specs/user.feature
+  dismissedTours                String[]                 @default([])
   /// This person's answer about browser notifications, one entry per topic:
   /// { "langy": "enabled" | "declined" }. A topic that is absent was never
   /// answered. The browser's own permission is not stored here.

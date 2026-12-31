@@ -1,5 +1,13 @@
 Feature: Canonical user lifecycle
 
+  # A page tour opens once for each person, so its closing is kept with the account.
+  @unit
+  Scenario: A page tour a person closed stays closed on every project and device
+    Given a person who closed no page tour
+    When they close the online evaluation editor's tour, twice
+    Then it is stored once with their account
+    And another person's tours are still open
+
   # Deactivation's door, its revokes and their order are auth's (D-A1U-5 revised):
   # modules/auth/specs/account-lifecycle.feature. User writes the row and records the fact.
   @unit

@@ -17,6 +17,7 @@ import {
   userApiSuccessSchema,
 } from "./user.responses.ts";
 import {
+  userApiDismissTourInputSchema,
   userApiEmptyInputSchema,
   userApiNotificationTopicInputSchema,
   userApiOrganizationInputSchema,
@@ -29,6 +30,7 @@ import {
 } from "./user.schemas.ts";
 import {
   userAccountInfoSchema,
+  userDismissedToursSchema,
   userNotificationPreferenceSavedSchema,
   userNotificationPreferenceSchema,
   userSecureAccountOfferSchema,
@@ -52,6 +54,14 @@ export const userTrpc = defineTrpcContract("user")
   .mutation("dismissTraceExplorerTour")
   .withInput(userApiEmptyInputSchema)
   .withOutput(userTourPreferenceSchema)
+
+  .query("getDismissedTours")
+  .withInput(userApiEmptyInputSchema)
+  .withOutput(userDismissedToursSchema)
+
+  .mutation("dismissTour")
+  .withInput(userApiDismissTourInputSchema)
+  .withOutput(userDismissedToursSchema)
 
   // Whether the caller wants browser notifications for one topic. The browser
   // permission is a separate fact the browser holds; this is the person's answer.

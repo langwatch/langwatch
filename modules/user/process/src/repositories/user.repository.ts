@@ -147,6 +147,8 @@ export interface UserRepository {
   setPasskeyNudgeDismissedAt(input: { id: string; dismissedAt: Instant }): Promise<void>;
   findJoinOfferDismissedDomains(id: string): Promise<string[]>;
   addJoinOfferDismissedDomain(input: { id: string; domain: string }): Promise<void>;
+  findDismissedTours(id: string): Promise<string[]>;
+  addDismissedTour(input: { id: string; tour: string }): Promise<void>;
   updateProfile(input: StoredProfileChange): Promise<UserProfile>;
   findAccountInfo(id: string): Promise<UserAccountInfo | null>;
   findTraceExplorerTourPreference(id: string): Promise<UserTourPreference>;

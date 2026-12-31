@@ -854,6 +854,15 @@
           "documentation": "The domains this person has said \"no thanks\" to being offered their\ncolleagues on (D12). Per domain rather than one flag: somebody who\nchanges jobs and verifies a second address should be offered their new\nemployer's organization, not silenced forever by a decision they made\nabout the old one. Empty means never dismissed anything."
         },
         {
+          "name": "dismissedTours",
+          "columnName": "dismissedTours",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The short page tours this person has closed, by name, so each opens once\nfor them on any project, browser or device. Empty means none was closed.\nSpec: modules/user/specs/user.feature"
+        },
+        {
           "name": "notificationPreferences",
           "columnName": "notificationPreferences",
           "type": "Json",

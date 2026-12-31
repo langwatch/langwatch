@@ -50,6 +50,8 @@ import type {
   UserProfile,
   UserSsoStatus,
   UserTourPreference,
+  UserDismissedTours,
+  UserDismissTourInput,
   UserNotificationPreference,
   UserNotificationPreferenceSaved,
   UserNotificationTopicInput,
@@ -84,6 +86,10 @@ export interface UserApi {
   recordSignIn(input: { caller: UserCaller }): Promise<void>;
   getTraceExplorerTourPreference(input: UserIdInput): Promise<UserTourPreference>;
   dismissTraceExplorerTour(input: UserIdInput): Promise<UserTourPreference>;
+  /** The page tours this person has closed, on any project or device. */
+  getDismissedTours(input: UserIdInput): Promise<UserDismissedTours>;
+  /** Records that this person closed a tour; closing it again changes nothing. */
+  dismissTour(input: UserDismissTourInput): Promise<UserDismissedTours>;
   getLangyCodeAccessPreference(input: UserIdInput): Promise<UserCodeAccessPreference>;
   setLangyCodeAccessPreference(input: UserIdInput & UserCodeAccessPreference): Promise<void>;
   /** The person's own answer about one topic's browser notifications. */

@@ -48,6 +48,8 @@ import type {
   UserProfilesInput,
   UserSsoStatus,
   UserTourPreference,
+  UserDismissedTours,
+  UserDismissTourInput,
   UserCodeAccessPreference,
   UserNotificationPreference,
   UserNotificationPreferenceSaved,
@@ -99,6 +101,7 @@ import { UserSignInAccountService } from "../services/user-sign-in-account.servi
 import { UserCredentialService } from "../services/user-signin-credential.service.ts";
 import { UserSignupReadsService } from "../services/user-signup-reads.service.ts";
 import { UserSuspensionHoldService } from "../services/user-suspension-hold.service.ts";
+import { UserTourService } from "../services/user-tour.service.ts";
 import { UserService } from "../services/user.service.ts";
 
 const logger = createLogger("langwatch:user-app");
@@ -223,6 +226,7 @@ export class UserModule implements UserApi {
       lifecycle,
       holds: UserSuspensionHoldService.create({ repository: repositories.users }),
       signupReads: UserSignupReadsService.create({ repository: repositories.users }),
+      tours: UserTourService.create({ repository: repositories.users }),
       createdFactBackfill: UserCreatedFactBackfillService.create({
         users: repositories.users,
         standings: repositories.standings,
@@ -252,6 +256,7 @@ export class UserModule implements UserApi {
 
   readonly #users: UserService;
   readonly #signupReads: UserSignupReadsService;
+  readonly #tours: UserTourService;
   readonly #lifecycle: UserLifecycleNoticeService;
   readonly #holds: UserSuspensionHoldService;
   readonly #createdFactBackfill: UserCreatedFactBackfillService;
@@ -275,6 +280,7 @@ export class UserModule implements UserApi {
     lifecycle: UserLifecycleNoticeService;
     holds: UserSuspensionHoldService;
     signupReads: UserSignupReadsService;
+    tours: UserTourService;
     createdFactBackfill: UserCreatedFactBackfillService;
     credentials: UserCredentialService;
     signInAccounts: UserSignInAccountService;
@@ -290,6 +296,7 @@ export class UserModule implements UserApi {
   }) {
     this.#users = input.users;
     this.#signupReads = input.signupReads;
+    this.#tours = input.tours;
     this.#lifecycle = input.lifecycle;
     this.#holds = input.holds;
     this.#createdFactBackfill = input.createdFactBackfill;
@@ -397,6 +404,15 @@ export class UserModule implements UserApi {
   /** Records that this user has seen the trace explorer's introduction. */
   dismissTraceExplorerTour(input: UserIdInput): Promise<UserTourPreference> {
     return this.#users.dismissTraceExplorerTour(input);
+  }
+
+  /** The short page tours this person has closed. */
+  getDismissedTours(input: UserIdInput): Promise<UserDismissedTours> {
+    return this.#tours.getDismissed(input);
+  }
+
+  dismissTour(input: UserDismissTourInput): Promise<UserDismissedTours> {
+    return this.#tours.dismiss(input);
   }
 
   getLangyCodeAccessPreference(input: UserIdInput): Promise<UserCodeAccessPreference> {
