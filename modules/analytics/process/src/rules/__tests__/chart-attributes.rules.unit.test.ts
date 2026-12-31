@@ -14,6 +14,7 @@ import {
   chartAttributeReads,
   findRestrictedFields,
   visibleFeedbackEvent,
+  withFixedOrigins,
 } from "../chart-attributes.rules.ts";
 
 type SeriesFilters = NonNullable<AnalyticsSeries["filters"]>;
@@ -122,6 +123,32 @@ describe("a metric taken from an attribute", () => {
   ] as const)("allows a count of %s and names any other aggregation", (metric, rule) => {
     expect(under(rule, { metric, aggregation: "cardinality" })).toEqual([]);
     expect(under(rule, { metric, aggregation: "max" })).toEqual([metric]);
+  });
+});
+
+describe("a chart that leaves out traces by their origin", () => {
+  const RULE = "langwatch.origin";
+
+  /** @scenario "A chart that leaves out an origin is refused when the origin is restricted" */
+  it("names the origins left out, but not Langy's, which every chart may leave out", () => {
+    expect(fieldsUnder(RULE, { excludeOrigins: ["simulation"] })).toEqual(["excludeOrigins"]);
+    expect(fieldsUnder(RULE, { excludeOrigins: ["langy", "simulation"] })).toEqual([
+      "excludeOrigins",
+    ]);
+    expect(fieldsUnder(RULE, { excludeOrigins: ["langy"] })).toEqual([]);
+    expect(fieldsUnder("acme.*", { excludeOrigins: ["simulation"] })).toEqual([]);
+  });
+
+  /** @scenario "A chart counts the same with and without Langy's traces when the origin is restricted" */
+  it("leaves Langy's traces out whether or not that was asked", () => {
+    const shown = (excludeOrigins: string[] | undefined, rule: string) =>
+      withFixedOrigins({ input: { excludeOrigins }, hiddenAttributes: [rule] }).excludeOrigins;
+
+    expect(shown(undefined, RULE)).toEqual(["langy"]);
+    expect(shown([], RULE)).toEqual(["langy"]);
+    expect(shown(["langy"], RULE)).toEqual(["langy"]);
+    expect(shown(undefined, "acme.*")).toBeUndefined();
+    expect(shown([], "acme.*")).toEqual([]);
   });
 });
 

@@ -273,6 +273,21 @@ describe("AnalyticsModule.getTimeseries", () => {
       ).resolves.toEqual({ previousPeriod: [], currentPeriod: [] });
     });
 
+    /** @scenario "A chart that leaves out an origin is refused when the origin is restricted" */
+    it("refuses the member a count that leaves out an origin, and answers one without Langy", async () => {
+      const { app } = await appOver({ policy: restricting("langwatch.origin") });
+      const authorization = analyticsProof({ projectId: "project-1", userId: "user-1" });
+      const count = { ...byUser, groupBy: undefined };
+
+      await expect(
+        app.getTimeseries({ ...count, excludeOrigins: ["simulation"] }, { authorization }),
+      ).rejects.toMatchObject({ ...REFUSED, meta: { fields: ["excludeOrigins"] } });
+      await expect(
+        app.getTimeseries({ ...count, excludeOrigins: ["langy"] }, { authorization }),
+      ).resolves.toBeDefined();
+      await expect(app.getTimeseries(count, { authorization })).resolves.toBeDefined();
+    });
+
     /** @scenario "A chart read with an API key follows the rule's audience" */
     it("answers the key the rule names, and refuses another", async () => {
       const { app } = await appOver({

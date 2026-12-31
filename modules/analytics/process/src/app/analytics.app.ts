@@ -151,6 +151,7 @@ import {
   findRestrictedFields,
   refuseRestrictedFields,
   visibleFeedbackEvent,
+  withFixedOrigins,
 } from "../rules/chart-attributes.rules.ts";
 import {
   isPickerHidden,
@@ -1097,7 +1098,14 @@ export class AnalyticsModule
         authorization: options.authorization,
       });
     }
-    return this.#dependencies.analytics.getTimeseries(input, options);
+    const { authorization } = options ?? {};
+    if (!authorization || input.excludeOrigins?.length) {
+      return this.#dependencies.analytics.getTimeseries(input, options);
+    }
+    const { projectId } = input;
+    const hiddenAttributes = await this.#hiddenAttributesFor({ projectId, authorization });
+    const shown = withFixedOrigins({ input, hiddenAttributes });
+    return this.#dependencies.analytics.getTimeseries(shown, options);
   }
 
   /** The retrieval documents a project's traces cite most. */

@@ -15,6 +15,7 @@ import {
   type FilterAttributeRead,
   filterAttributeReads,
   filterFieldAttributes,
+  LANGY_TRACE_ORIGIN,
 } from "@langwatch/trace-contract";
 
 import {
@@ -30,10 +31,12 @@ type ChartRequest = Readonly<{
   groupBy?: string | undefined;
   filters?: ChartFilters | undefined;
   series?: readonly AnalyticsSeries[] | undefined;
+  excludeOrigins?: readonly string[] | undefined;
 }>;
 
 const VOTE = "event.metrics.vote";
 const SCORE = "event.metrics.score";
+const ORIGIN = "langwatch.origin";
 
 /** Groupings that are not named as the filter on the same attribute is. */
 const GROUP_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map([
@@ -71,12 +74,16 @@ export function chartAttributeReads({
   groupBy,
   filters,
   series = [],
+  excludeOrigins = [],
 }: ChartRequest): FilterAttributeRead[] {
+  // Every chart may leave out Langy's own traces: `withFixedOrigins` keeps that from telling them.
+  const excluded = excludeOrigins.some((origin) => origin !== LANGY_TRACE_ORIGIN) ? [ORIGIN] : [];
   const grouped = groupBy
     ? readsOf(groupBy, GROUP_ATTRIBUTES.get(groupBy) ?? filterFieldAttributes({ field: groupBy }))
     : [];
   return [
     ...grouped,
+    ...readsOf("excludeOrigins", excluded),
     ...filterAttributeReads(filters),
     ...series.flatMap((one) => [...filterAttributeReads(one.filters), ...metricReads(one)]),
   ];
@@ -95,6 +102,21 @@ export function findRestrictedFields({
     isAttributeOrSourceHidden({ attributes: [attribute], hiddenAttributes }) ||
     (value !== undefined && isNestedValueHidden({ key: attribute, value, hiddenAttributes }));
   return [...new Set(reads.filter(isHidden).map(({ field }) => field))];
+}
+
+/**
+ * The chart without Langy's own traces for a reader the origin is restricted from, asked for or
+ * not: its numbers with and without them would tell how many traces have that origin.
+ */
+export function withFixedOrigins<T extends { excludeOrigins?: string[] | undefined }>({
+  input,
+  hiddenAttributes,
+}: {
+  input: T;
+  hiddenAttributes: readonly string[];
+}): T {
+  if (!isAttributeOrSourceHidden({ attributes: [ORIGIN], hiddenAttributes })) return input;
+  return { ...input, excludeOrigins: [LANGY_TRACE_ORIGIN] };
 }
 
 /** Refuses restricted fields: by a rule, or for now while the rules cannot be read. */

@@ -162,6 +162,17 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       Then it is refused, saying it uses a restricted attribute
 
     @unit
+    Scenario: A chart that leaves out an origin is refused when the origin is restricted
+      When a member outside the rule's audience opens a chart that leaves out the traces of an origin
+      Then the chart is refused, saying it uses a restricted attribute
+      And a chart that leaves out only Langy's own traces, as the charts page asks, is answered
+
+    @unit
+    Scenario: A chart counts the same with and without Langy's traces when the origin is restricted
+      When a member outside the rule's audience opens a chart, asking to leave Langy's own traces out or not
+      Then both leave them out, so the two counts cannot be compared
+
+    @unit
     Scenario: A chart measured by a restricted attribute is refused
       When a member outside the rule's audience opens a chart measured by a value taken from the attribute, or counted for one type of event under a rule on the event type
       Then the chart is refused, saying it uses a restricted attribute
