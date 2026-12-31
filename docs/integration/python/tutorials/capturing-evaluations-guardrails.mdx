@@ -200,7 +200,9 @@ This holds while the online evaluations editor is on, as it is by default. On a 
 
 When the request itself fails, for example on a network error, most evaluators return `passed=True`, and a timeout returns `passed=False`. `presidio/pii_detection` returns `passed=False` on every failed request, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
 
-On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. A self-hosted server that has the PII model skips it when it has no Enterprise license. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
+On LangWatch Cloud, a new PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. One from before 12 January 2027 runs the free [simple check](/evaluations/evaluators/built-in-evaluators#pii-detection) instead, which returns `passed=False` when it finds something.
+
+A self-hosted server that has the PII model skips the check when it has no Enterprise license. A skipped check returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
 
 For safety-focused real-time evaluations such as PII detection or prompt injection monitors, see [Setting up Real-Time Evaluations](/evaluations/online-evaluation/setup-monitors).
 
