@@ -47,24 +47,35 @@ export function findModelsShutDownOn({ date }: { date: string }): string[] {
 
 const modelShutdownNotificationSchema = z.object({
   type: z.literal(MODEL_SHUTDOWN_NOTIFICATION_TYPE),
-  notices: z.array(
-    z.object({ model: z.string(), date: z.string(), stage: z.enum(["first", "reminder"]) }),
+  /** Per admin, because a personal project is named to its owner only. */
+  recipients: z.array(
+    z.object({
+      userId: z.string(),
+      notices: z.array(
+        z.object({ model: z.string(), date: z.string(), stage: z.enum(["first", "reminder"]) }),
+      ),
+    }),
   ),
 });
 export type ModelShutdownNotification = z.infer<typeof modelShutdownNotificationSchema>;
 
-/** What the emails already recorded for an organization told it, per model and day. */
+/** What one admin was told: which email, about which model and day. */
+export type SentModelShutdownNotice = ModelShutdownNotice & Readonly<{ userId: string }>;
+
+/** What the emails already recorded for an organization told each admin. */
 export function findSentNotices({
   notifications,
 }: {
   notifications: readonly Pick<Notification, "metadata">[];
-}): ModelShutdownNotice[] {
-  return notifications.flatMap(
-    ({ metadata }) => modelShutdownNotificationSchema.safeParse(metadata).data?.notices ?? [],
-  );
+}): SentModelShutdownNotice[] {
+  return notifications
+    .flatMap(
+      ({ metadata }) => modelShutdownNotificationSchema.safeParse(metadata).data?.recipients ?? [],
+    )
+    .flatMap(({ userId, notices }) => notices.map((notice) => ({ ...notice, userId })));
 }
 
-/** The notices no email has given yet; a batch id counts as its model. */
+/** The notices an admin was not given yet; a batch id counts as its model. */
 export function findPendingNotices({
   due,
   sent,

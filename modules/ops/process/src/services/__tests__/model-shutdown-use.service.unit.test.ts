@@ -8,6 +8,7 @@ import type {
 import type { ModelProviderExecution } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TopicApi } from "@langwatch/topic-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -17,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelShutdownUsePeers } from "../model-shutdown-use.service.ts";
 import {
   evaluatorsWith,
+  gatewayRunning,
   mailWorld,
   modelProvidersWith,
   monitorOn,
@@ -26,6 +28,8 @@ import {
   STOPPING_MODEL,
   usesOver,
 } from "./model-shutdown-mail.fixture.ts";
+
+type ListedMonitor = Awaited<ReturnType<MonitorApi["list"]>>[number];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RUN_AT = Date.parse("2026-12-31T09:00:00Z");
@@ -123,7 +127,7 @@ const defaultPeers = ({
         checkType: "langevals/llm_judge",
         evaluatorId: "three",
         evaluatorLabel: threeAt.pinned ?? null,
-      } as Awaited<ReturnType<MonitorApi["list"]>>[number],
+      } as ListedMonitor,
     ],
   }),
   topics: createApiFixture<TopicApi>({
@@ -210,9 +214,14 @@ const routes: {
     rows: { openai: { customKeys: { OPENAI_BASE_URL: "https://llm.acme.test" } } },
   },
   {
-    route: "a custom model",
+    route: "a custom model at an own address",
     model: STOPPING_MODEL,
-    rows: { openai: { customModels: [{ id: bareModel, label: "Ours", type: "chat" }] } },
+    rows: {
+      openai: {
+        customKeys: { OPENAI_BASE_URL: "https://llm.acme.test" },
+        customModels: [{ id: bareModel, label: "Ours", type: "chat" }],
+      },
+    },
   },
   { route: "a provider switched off", model: STOPPING_MODEL, rows: { openai: { enabled: false } } },
   { route: "no provider at all", model: STOPPING_MODEL, rows: {} },
@@ -324,6 +333,56 @@ describe("what an email before a model shutdown names", () => {
     });
   });
 
+  describe("given guardrails on the model", () => {
+    /** @scenario "A guardrail a virtual key runs is listed without a run" */
+    it("names the one a virtual key runs, and not the one nothing ran", async () => {
+      const guardrail = (name: string) =>
+        monitorOn({ monitorId: `monitor_${name}`, name, evaluatorId: name, isGuardrail: true });
+      const html = await mailHtml({
+        peers: {
+          gateway: gatewayRunning("on-key"),
+          monitors: createApiFixture<MonitorApi>({
+            findEnabledOnModels: async () => [guardrail("on-key"), guardrail("unused")],
+          }),
+        },
+      });
+
+      expect(html).toContain(">on-key<");
+      expect(html).not.toContain(">unused<");
+    });
+  });
+
+  describe("given the runs of the last 30 days cannot be read", () => {
+    /** @scenario "What needs no run is still named when the runs cannot be read" */
+    it("names the online evaluation and the workflow, and logs the rest", async () => {
+      const { logger, lines } = createTestLogger();
+      const unreadable = () => Promise.reject(new Error("too large"));
+      const { sent, runOn } = mailWorld({
+        uses: usesOver({
+          logger,
+          peers: {
+            evaluators: evaluatorsWith({ findModelUses: async () => [savedOn("evaluator_tone")] }),
+            evaluations: createApiFixture<EvaluationApi>({ countEvaluatorOutcomes: unreadable }),
+            traces: createApiFixture<TraceApi>({ findUsedPromptIds: unreadable }),
+            workflows: createApiFixture<WorkflowApi>({ findOnModels: async () => [refundCheck] }),
+            prompts: createApiFixture<PromptApi>({
+              findOnModels: async () => [promptOn("prompt_summary", "claims-summary")],
+            }),
+          },
+        }),
+      });
+
+      await runOn("2026-12-31");
+
+      expect(sent[0]?.html).toContain("Answer relevancy");
+      expect(sent[0]?.html).toContain("Refund check");
+      expect(sent[0]?.html).not.toContain("claims-summary");
+      expect(lines.findLine("warn", "could not check which evaluators")).toMatchObject({
+        organizationId: "organization_acme",
+      });
+    });
+  });
+
   describe("given a published workflow on the model", () => {
     /** @scenario "A published workflow is named and has to be published again" */
     it("names it and says to publish it again", async () => {
@@ -342,6 +401,23 @@ describe("what an email before a model shutdown names", () => {
       expect(new Set(asked)).toEqual(new Set([true]));
       expect(html).toContain("https://app.acme.test/support-agent/studio/workflow_refund");
       expect(html).toContain("Publish a workflow again after you change it.");
+      expect(html).not.toContain("An evaluator that stays on");
+    });
+
+    /** @scenario "A published workflow is named and has to be published again" */
+    it("says to move the evaluator when only the version it stays on is on the model", async () => {
+      const html = await mailHtml({
+        peers: {
+          evaluators: evaluatorsWith({ findPinnedWorkflowVersionIds: async () => ["version_1"] }),
+          workflows: createApiFixture<WorkflowApi>({
+            findOnModels: async ({ pinnedVersionIds }) =>
+              pinnedVersionIds.includes("version_1") ? [refundCheck] : [],
+          }),
+        },
+      });
+
+      expect(html).toContain("Refund check");
+      expect(html).toContain("An evaluator that stays on an older version of it");
     });
   });
 
@@ -354,6 +430,64 @@ describe("what an email before a model shutdown names", () => {
 
       expect(html).toContain("(topic clustering and 3 evaluators without their own model use it)");
       expect(html).toContain("https://app.acme.test/settings/model-providers");
+    });
+
+    /** @scenario "An evaluation without a saved evaluator counts for the default model" */
+    it("counts an older evaluation that names no model itself", async () => {
+      const older = (id: string, row: Partial<ListedMonitor>) => {
+        const judge: Partial<ListedMonitor> = {
+          id,
+          enabled: true,
+          executionMode: "ON_MESSAGE",
+          checkType: "langevals/llm_boolean",
+          evaluatorId: null,
+          parameters: { prompt: "Is it polite?" },
+          ...row,
+        };
+        return judge as ListedMonitor;
+      };
+      const html = await mailHtml({
+        peers: {
+          ...defaultPeers({ lastRunAt: null, used: [] }),
+          monitors: createApiFixture<MonitorApi>({
+            findEnabledOnModels: async () => [],
+            list: async () => [
+              older("monitor_older", {}),
+              older("monitor_own", { parameters: { model: "openai/gpt-6-luna" } }),
+              older("monitor_rule", { checkType: "langevals/basic", parameters: {} }),
+              older("monitor_off", { enabled: false }),
+            ],
+          }),
+        },
+      });
+
+      expect(html).toContain("(1 evaluator without its own model uses it)");
+    });
+
+    /** @scenario "A guardrail a virtual key runs is listed without a run" */
+    it("counts a guardrail on the default model that a virtual key runs", async () => {
+      const peers = defaultPeers({ lastRunAt: null, used: [] });
+      const html = await mailHtml({
+        peers: {
+          ...peers,
+          gateway: gatewayRunning("three"),
+          monitors: createApiFixture<MonitorApi>({
+            findEnabledOnModels: async () => [],
+            list: async () => [
+              {
+                id: "monitor_three",
+                projectId: "project_support",
+                enabled: true,
+                executionMode: "AS_GUARDRAIL",
+                checkType: "langevals/llm_judge",
+                evaluatorId: "three",
+              } as ListedMonitor,
+            ],
+          }),
+        },
+      });
+
+      expect(html).toContain("(1 evaluator without its own model uses it)");
     });
 
     /** @scenario "An evaluator runs on the default model at the version its evaluation pins" */
@@ -388,7 +522,18 @@ describe("what an email before a model shutdown names", () => {
       expect(await mailHtml({ peers })).toContain("Support agent");
     });
 
-    /** @scenario "Nothing on a model called through another provider, an own address or a custom model is listed" */
+    /** @scenario "What calls OpenAI at a regional address is listed" */
+    it("names it when OpenAI's EU address added the model as a custom one", async () => {
+      const openai: Partial<ModelProviderExecution> = {
+        customKeys: { OPENAI_BASE_URL: "https://eu.api.openai.com/v1" },
+        customModels: [{ id: bareModel, label: bareModel, type: "chat" }],
+      };
+      const peers = peersThrough({ peers: peersOn(STOPPING_MODEL), rows: { openai } });
+
+      expect(await mailHtml({ peers })).toContain("Support agent");
+    });
+
+    /** @scenario "Nothing on a model called through another provider or an own address is listed" */
     /** @scenario "Nothing on a provider that is switched off is listed" */
     it.each(routes)("leaves it out when the project calls it through $route", async (route) => {
       const peers = peersThrough({ peers: peersOn(route.model), rows: route.rows });

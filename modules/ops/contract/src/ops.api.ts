@@ -471,7 +471,7 @@ export type OrganizationModelShutdownMail = Readonly<{
   organizationId: string;
   /** Whether the release flag is on for it, without which the daily run sends nothing. */
   isReleased: boolean;
-  /** The emails about this day it already got. */
+  /** The emails about this day already recorded for it; one that failed to send is among them. */
   sentStages: readonly ("first" | "reminder")[];
   /** Active admins with an address. */
   admins: number;

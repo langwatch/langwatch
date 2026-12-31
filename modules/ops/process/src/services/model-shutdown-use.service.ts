@@ -1,26 +1,16 @@
 /**
- * What uses a model that is about to shut down, each fact from the module that owns it: across
- * every project first, then per organization what ran lately and what calls the provider itself.
+ * What an organization still uses of the models that are about to shut down: what ran lately and
+ * what calls the provider itself, each fact from the module that owns it.
  * Spec: modules/ops/specs/model-shutdown-mail.feature
  */
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import {
-  type EvaluatorApi,
-  type EvaluatorModelUse,
-  runsModelAtLabel,
-} from "@langwatch/evaluator-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { pMapLimited } from "@langwatch/eventing";
-import {
-  isAtOwnAddress,
-  isCustomModelOf,
-  type ModelProviderApi,
-  toSelectableProvider,
-} from "@langwatch/model-provider-contract";
-import type { MonitorApi, MonitorModelRun } from "@langwatch/monitor-contract";
-import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
-import type { PromptApi, PromptModelUse } from "@langwatch/prompt-contract";
+import { isAtOwnAddress, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
+import type { PromptModelUse } from "@langwatch/prompt-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
-import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type {
   NamedModelUse,
@@ -29,10 +19,15 @@ import type {
 import {
   isPromptUsed,
   MODEL_USE_WINDOW_DAYS,
-  type ModelUseKind,
   modelUsePath,
   shutdownModelOf,
 } from "../rules/model-shutdown-mail.rules.ts";
+import {
+  type ModelShutdownCandidate,
+  type ModelShutdownCandidatePeers,
+  ModelShutdownCandidateService,
+  type SavedModelUse,
+} from "./model-shutdown-candidate.service.ts";
 import {
   type EvaluatorRuns,
   type ModelShutdownDefaultUsePeers,
@@ -40,105 +35,44 @@ import {
   type ModelUseWindow,
 } from "./model-shutdown-default-use.service.ts";
 
-export interface ModelShutdownUsePeers {
-  readonly monitors: ModelShutdownDefaultUsePeers["monitors"] &
-    Pick<MonitorApi, "findEnabledOnModels">;
-  readonly evaluators: ModelShutdownDefaultUsePeers["evaluators"] &
-    Pick<EvaluatorApi, "findModelUses" | "findPinnedWorkflowVersionIds" | "getAll">;
-  readonly workflows: Pick<WorkflowApi, "findOnModels">;
-  readonly prompts: Pick<PromptApi, "findOnModels">;
-  readonly modelProviders: ModelShutdownDefaultUsePeers["modelProviders"] &
-    Pick<ModelProviderApi, "countDefaultsByModel" | "getExecutionProviders">;
-  readonly topics: ModelShutdownDefaultUsePeers["topics"];
+interface UsePeers {
+  readonly evaluators: Pick<EvaluatorApi, "getAll">;
+  readonly modelProviders: Pick<ModelProviderApi, "getExecutionProviders">;
   readonly evaluations: Pick<EvaluationApi, "countEvaluatorOutcomes">;
   readonly traces: Pick<TraceApi, "findUsedPromptIds">;
-  readonly projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization" | "listNamesByIds">;
+  readonly projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
 }
 
+export type ModelShutdownUsePeers = UsePeers &
+  ModelShutdownCandidatePeers &
+  ModelShutdownDefaultUsePeers;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PROJECT_IDS_PER_READ = 1000;
 const PROJECT_READS_IN_FLIGHT = 8;
 
-/** Something saved on a model; `needsRun` when only a use in the window makes it count. */
-type SavedUse = Readonly<{
-  projectId: string;
-  kind: ModelUseKind;
-  model: string;
-  id: string;
-  name: string;
-  hasQuery: boolean;
-  needsRun: boolean;
-}>;
-
-/** What one organization has saved on the models, before its projects are read. */
-export type ModelShutdownCandidate = Readonly<{
-  organizationId: string;
-  projects: readonly ProjectIdentity[];
-  saved: readonly SavedUse[];
-  prompts: readonly PromptModelUse[];
-  hasDefaults: boolean;
-  /** Every model named by any of these. */
-  models: readonly string[];
-  /** Why the organization could not be read; `findUses` throws it, for this organization only. */
-  failure?: unknown;
-}>;
-
 export class ModelShutdownUseService {
-  static create(peers: ModelShutdownUsePeers): ModelShutdownUseService {
-    return new ModelShutdownUseService(peers, ModelShutdownDefaultUseService.create(peers));
+  static create(
+    peers: ModelShutdownUsePeers,
+    logger: Pick<Logger, "warn"> = createLogger("langwatch:ops:model-shutdown-use"),
+  ): ModelShutdownUseService {
+    return new ModelShutdownUseService(peers, logger, {
+      candidates: ModelShutdownCandidateService.create(peers),
+      defaults: ModelShutdownDefaultUseService.create(peers),
+    });
   }
 
   private constructor(
-    private readonly peers: ModelShutdownUsePeers,
-    private readonly defaults: ModelShutdownDefaultUseService,
+    private readonly peers: UsePeers,
+    private readonly logger: Pick<Logger, "warn">,
+    private readonly parts: Readonly<{
+      candidates: ModelShutdownCandidateService;
+      defaults: ModelShutdownDefaultUseService;
+    }>,
   ) {}
 
-  /** The organizations with something saved on one of the models, archived projects left out. */
-  async findCandidates({
-    models,
-  }: {
-    models: readonly string[];
-  }): Promise<ModelShutdownCandidate[]> {
-    const evaluators = await this.peers.evaluators.findModelUses({ models });
-    const [monitors, workflows, prompts, defaults] = await Promise.all([
-      this.monitorsOn({ models, evaluators }),
-      this.workflowsOn({ models }),
-      this.peers.prompts.findOnModels({ models }),
-      this.peers.modelProviders.countDefaultsByModel({ models }),
-    ]);
-    const saved = [...monitors, ...evaluatorsAsSaved(evaluators), ...workflows];
-    const onDefaults = await this.projectsOnDefaults({
-      organizationIds: [...new Set(defaults.map(({ organizationId }) => organizationId))],
-    });
-    const projects = await this.liveProjects({
-      projectIds: [
-        ...[...saved, ...prompts].map(({ projectId }) => projectId),
-        ...onDefaults.projectIds,
-      ],
-    });
-    const organizationIds = new Set([
-      ...projects.map(({ organizationId }) => organizationId),
-      ...onDefaults.failures.keys(),
-    ]);
-    return [...organizationIds].map((organizationId) => {
-      const own = projects.filter((project) => project.organizationId === organizationId);
-      const ids = new Set(own.map(({ id }) => id));
-      const isOwn = ({ projectId }: { projectId: string }) => ids.has(projectId);
-      const ownSaved = saved.filter(isOwn);
-      const ownPrompts = prompts.filter(isOwn);
-      const ownDefaults = defaults.filter((each) => each.organizationId === organizationId);
-      return {
-        organizationId,
-        projects: own,
-        saved: ownSaved,
-        prompts: ownPrompts,
-        hasDefaults: ownDefaults.length > 0,
-        models: [
-          ...new Set([...ownSaved, ...ownPrompts, ...ownDefaults].map(({ model }) => model)),
-        ],
-        failure: onDefaults.failures.get(organizationId),
-      };
-    });
+  /** The organizations with something saved on one of the models. */
+  findCandidates(input: { models: readonly string[] }): Promise<ModelShutdownCandidate[]> {
+    return this.parts.candidates.findCandidates(input);
   }
 
   /** Per project, what still uses the models at their provider's own API. */
@@ -155,9 +89,10 @@ export class ModelShutdownUseService {
     const { organizationId, projects, failure } = candidate;
     if (failure !== undefined) throw failure;
     const window = { from: until - MODEL_USE_WINDOW_DAYS * DAY_MS, to: until };
-    const ran = await this.evaluatorsRunIn({
-      projectIds: projects.map(({ id }) => id),
-      window,
+    const ran = await this.orWhatNeedsNoRun<EvaluatorRuns>({
+      read: () => this.evaluatorsRunIn({ projectIds: projects.map(({ id }) => id), window }),
+      otherwise: new Map(),
+      facts: { organizationId },
     });
     const sharedPrompts = await this.sharedPromptsUsed({
       organizationId,
@@ -175,7 +110,7 @@ export class ModelShutdownUseService {
         const [saved, prompts, defaults] = await Promise.all([
           this.savedUsesOf({ ...read, saved: candidate.saved }),
           this.promptUsesOf({ ...read, prompts: candidate.prompts, sharedPrompts }),
-          candidate.hasDefaults ? this.defaults.findDefaultUses(read) : [],
+          candidate.hasDefaults ? this.parts.defaults.findDefaultUses(read) : [],
         ]);
         const named = [...saved, ...prompts].toSorted((a, b) => a.name.localeCompare(b.name));
         if (named.length + defaults.length > 0) found.push({ project, named, defaults });
@@ -184,105 +119,33 @@ export class ModelShutdownUseService {
     return found.toSorted((a, b) => a.project.name.localeCompare(b.project.name));
   }
 
-  /** Online evaluations and guardrails, each at the evaluator version its label runs. */
-  private async monitorsOn({
-    models,
-    evaluators,
+  /**
+   * What ran lately, or nothing when it cannot be read: the online evaluations and workflows that
+   * run by themselves are still named, and the evaluators and prompts are not.
+   */
+  private async orWhatNeedsNoRun<T>({
+    read,
+    otherwise,
+    facts,
   }: {
-    models: readonly string[];
-    evaluators: readonly EvaluatorModelUse[];
-  }): Promise<SavedUse[]> {
-    const byEvaluator = new Map<string, EvaluatorModelUse[]>();
-    for (const use of evaluators) {
-      byEvaluator.set(use.evaluatorId, [...(byEvaluator.get(use.evaluatorId) ?? []), use]);
+    read: () => Promise<T>;
+    otherwise: T;
+    facts: Readonly<Record<string, string>>;
+  }): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      this.logger.warn({ error, ...facts }, "could not check which evaluators or prompts ran");
+      return otherwise;
     }
-    const monitors = await this.peers.monitors.findEnabledOnModels({
-      models,
-      evaluatorIds: [...byEvaluator.keys()],
-    });
-    const modelsOf = ({
-      isOnOwnSettings,
-      ownModels,
-      evaluatorId,
-      evaluatorLabel,
-    }: MonitorModelRun) =>
-      isOnOwnSettings
-        ? ownModels
-        : (byEvaluator.get(evaluatorId ?? "") ?? [])
-            .filter((use) => runsModelAtLabel({ use, label: evaluatorLabel }))
-            .map(({ model }) => model);
-    return monitors.flatMap((monitor) =>
-      modelsOf(monitor).map((model) => ({
-        projectId: monitor.projectId,
-        kind: "onlineEvaluations" as const,
-        model,
-        id: monitor.monitorId,
-        name: monitor.name,
-        hasQuery: monitor.hasQuery,
-        // A guardrail runs only when a call asks for it.
-        needsRun: monitor.isGuardrail,
-      })),
-    );
   }
 
-  private async workflowsOn({ models }: { models: readonly string[] }): Promise<SavedUse[]> {
-    const pinnedVersionIds = await this.peers.evaluators.findPinnedWorkflowVersionIds();
-    const found = await this.peers.workflows.findOnModels({
-      models,
-      pinnedVersionIds,
-      publishedOnly: true,
+  private usedPromptIdsOf(input: { projectId: string } & ModelUseWindow): Promise<string[]> {
+    return this.orWhatNeedsNoRun<string[]>({
+      read: () => this.peers.traces.findUsedPromptIds(input),
+      otherwise: [],
+      facts: { projectId: input.projectId },
     });
-    return found.map(({ projectId, model, workflowId, name }) => ({
-      projectId,
-      kind: "workflows",
-      model,
-      id: workflowId,
-      name,
-      hasQuery: false,
-      needsRun: false,
-    }));
-  }
-
-  /** The projects of each organization; one that cannot be read does not stop the others. */
-  private async projectsOnDefaults({
-    organizationIds,
-  }: {
-    organizationIds: readonly string[];
-  }): Promise<{ projectIds: string[]; failures: Map<string, unknown> }> {
-    const projectIds: string[] = [];
-    const failures = new Map<string, unknown>();
-    await pMapLimited({
-      items: [...organizationIds],
-      concurrency: PROJECT_READS_IN_FLIGHT,
-      fn: async (organizationId) => {
-        try {
-          projectIds.push(
-            ...(await this.peers.projects.findLiveNonGovernanceIdsByOrganization({
-              organizationId,
-            })),
-          );
-        } catch (error) {
-          failures.set(organizationId, error);
-        }
-      },
-    });
-    return { projectIds, failures };
-  }
-
-  private async liveProjects({
-    projectIds,
-  }: {
-    projectIds: readonly string[];
-  }): Promise<ProjectIdentity[]> {
-    const ids = [...new Set(projectIds)];
-    const live: ProjectIdentity[] = [];
-    for (let start = 0; start < ids.length; start += PROJECT_IDS_PER_READ) {
-      const page = ids.slice(start, start + PROJECT_IDS_PER_READ);
-      live.push(
-        ...(await this.peers.projects.listNamesByIds({ projectIds: page, liveOnly: true })),
-      );
-    }
-    return live;
   }
 
   /** The evaluators and monitors that ran in the window, by project. */
@@ -306,8 +169,9 @@ export class ModelShutdownUseService {
   }
 
   /**
-   * The announced days hold for a provider's own API, not for an own address or a custom model.
-   * With the provider switched off nothing is called, so there is nothing to stop.
+   * The announced days hold for a provider's own API, its regional addresses included, and not for
+   * an address of the customer's own. The address decides for a custom model too: saving OpenAI's
+   * EU address adds all of its models as custom ones. A provider switched off is not called.
    */
   private async modelsAtVendor({
     projectId,
@@ -319,13 +183,9 @@ export class ModelShutdownUseService {
     const rows = await this.peers.modelProviders.getExecutionProviders({ projectId });
     const enabled = Object.fromEntries(Object.entries(rows).filter(([, row]) => row.enabled));
     const switchedOn = new Set(Object.values(enabled).map(({ provider }) => provider));
-    const providers = Object.values(rows).map((row) =>
-      toSelectableProvider({ ...row, servedModels: null }),
-    );
     return models.filter(
       (modelId) =>
         switchedOn.has(modelId.split("/")[0] ?? "") &&
-        !isCustomModelOf({ modelId: shutdownModelOf(modelId), providers }) &&
         !isAtOwnAddress({ model: modelId, providers: enabled }),
     );
   }
@@ -338,7 +198,7 @@ export class ModelShutdownUseService {
   }: {
     projectId: string;
     models: readonly string[];
-    saved: readonly SavedUse[];
+    saved: readonly SavedModelUse[];
     ran: EvaluatorRuns;
   }): Promise<NamedModelUse[]> {
     const counted = saved.filter(
@@ -354,7 +214,8 @@ export class ModelShutdownUseService {
       counted.flatMap((use) => {
         const name = use.kind === "evaluators" ? evaluatorNames.get(use.id) : use.name;
         if (name === undefined) return [];
-        return [{ kind: use.kind, model: use.model, name, path: modelUsePath(use) }];
+        const { kind, model, isPinned } = use;
+        return [{ kind, model, name, path: modelUsePath(use), isPinned }];
       }),
     );
   }
@@ -386,8 +247,7 @@ export class ModelShutdownUseService {
     const own = prompts.filter(
       (use) => isOwn(use) && !use.isOrganizationWide && models.includes(use.model),
     );
-    const usedIds =
-      own.length > 0 ? await this.peers.traces.findUsedPromptIds({ projectId, ...window }) : [];
+    const usedIds = own.length > 0 ? await this.usedPromptIdsOf({ projectId, ...window }) : [];
     const used = own.filter((prompt) => isPromptUsed({ prompt, usedIds }));
     return onePerModel(
       [...used, ...sharedPrompts.filter(isOwn)].map(({ promptId, model, name }) => ({
@@ -421,7 +281,7 @@ export class ModelShutdownUseService {
       items: await this.peers.projects.findLiveNonGovernanceIdsByOrganization({ organizationId }),
       concurrency: PROJECT_READS_IN_FLIGHT,
       fn: async (projectId) => {
-        const usedIds = await this.peers.traces.findUsedPromptIds({ projectId, ...window });
+        const usedIds = await this.usedPromptIdsOf({ projectId, ...window });
         const ran = shared.filter((prompt) => isPromptUsed({ prompt, usedIds }));
         if (ran.length === 0) return;
         const atVendor = await this.modelsAtVendor({ projectId, models });
@@ -430,19 +290,6 @@ export class ModelShutdownUseService {
     });
     return [...used];
   }
-}
-
-/** An evaluator counts by its own runs; its name is read with its project. */
-function evaluatorsAsSaved(uses: readonly EvaluatorModelUse[]): SavedUse[] {
-  return uses.map(({ projectId, model, evaluatorId }) => ({
-    projectId,
-    kind: "evaluators",
-    model,
-    id: evaluatorId,
-    name: "",
-    hasQuery: false,
-    needsRun: true,
-  }));
 }
 
 /** Each thing once per model, a batch id counted as its model. */

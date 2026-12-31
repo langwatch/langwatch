@@ -639,7 +639,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     answers:
       "Who the daily email about `shutdownDate` would reach if it went out now, by the same rules " +
       "and whatever the release flag says; nothing is sent or recorded. Per organization: whether " +
-      "the flag is on, the emails about that day it already got, its admins with an address and " +
+      "the flag is on, the emails about that day already recorded, its admins with an address and " +
       "those who would get one, and how many projects and items it would name. The limit counts " +
       "organizations with something saved on the models, so a page can be shorter; read on while " +
       "nextCursor is set, and total counts this page. No address and no name of an item.",
@@ -657,7 +657,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               plan: z.string(),
               paid: z.boolean(),
               isFlagOn: z.boolean(),
-              /** The emails about that day the organization already got. */
+              /** The emails about that day already recorded, one that failed to send included. */
               sentStages: z.array(z.enum(["first", "reminder"])),
               /** Active admins with an address. */
               admins: z.number().int(),

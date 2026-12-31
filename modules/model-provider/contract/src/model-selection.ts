@@ -23,6 +23,7 @@ import {
   findModelProviderDefinition,
   type ModelProviderEditorValue as MaybeStoredModelProvider,
 } from "./model-provider-registry.ts";
+import { isVendorAddress, savedAddressesOf } from "./vendor-address.ts";
 
 export type ModelOptionGroup = {
   provider: string;
@@ -158,7 +159,10 @@ export function savedModelNoticeOf({ modelId }: { modelId: string }): SavedModel
     : { isDue: false };
 }
 
-/** Whether an admin added the model as a custom one, which no provider's shutdown touches. */
+/**
+ * Whether an admin added the model as a custom one, which no provider's shutdown touches. Saving a
+ * vendor's regional address adds all of its models that way; those stop on the vendor's day.
+ */
 export const isCustomModelOf = ({
   modelId,
   providers,
@@ -166,7 +170,9 @@ export const isCustomModelOf = ({
   modelId: string;
   providers: readonly MaybeStoredModelProvider[];
 }): boolean => {
-  const rows = mergeProviderRowsByKey(providers);
+  const rows = mergeProviderRowsByKey(
+    providers.filter(({ customKeys }) => !savedAddressesOf(customKeys).some(isVendorAddress)),
+  );
   return (["chat", "embedding"] as const).some((mode) =>
     enabledCustomModelIds(rows, mode).includes(modelId),
   );

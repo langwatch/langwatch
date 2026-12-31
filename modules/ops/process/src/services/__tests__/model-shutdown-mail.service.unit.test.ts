@@ -32,8 +32,9 @@ const offVendor: { called: string; row: Partial<ModelProviderExecution> }[] = [
     row: { customKeys: { OPENAI_BASE_URL: "https://llm.acme.test" } },
   },
   {
-    called: "as a custom model",
+    called: "as a custom model at an own address",
     row: {
+      customKeys: { OPENAI_BASE_URL: "https://llm.acme.test" },
       customModels: [{ id: STOPPING_MODEL.replace("openai/", ""), label: "Ours", type: "chat" }],
     },
   },
@@ -237,10 +238,37 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
 
       expect([sent, recorded]).toEqual([[], []]);
     });
+
+    /** @scenario "An organization without the release flag is not emailed" */
+    it("emails only the organization that has it on", async () => {
+      const other = projectOf({ id: "project_other", organizationId: "organization_other" });
+      const monitors = createApiFixture<MonitorApi>({
+        findEnabledOnModels: async () => [monitorOn({ projectId: other.id }), monitorOn()],
+      });
+      const { recorded, runOn } = mailWorld({
+        isReleased: ["organization_other"],
+        uses: usesOver({ projects: [projectOf(), other], peers: { monitors } }),
+      });
+
+      await runOn("2026-12-31");
+
+      expect(recorded.map(({ organizationId }) => organizationId)).toEqual(["organization_other"]);
+    });
+  });
+
+  describe("when the deployment has no public address", () => {
+    /** @scenario "A deployment without mail or a public address sends and records nothing" */
+    it("sends and records nothing", async () => {
+      const { sent, recorded, runOn } = mailWorld({ publicBaseUrl: "" });
+
+      await runOn("2026-12-31");
+
+      expect([sent, recorded]).toEqual([[], []]);
+    });
   });
 
   describe("when the deployment has no mail gateway", () => {
-    /** @scenario "A deployment without mail sends and records nothing" */
+    /** @scenario "A deployment without mail or a public address sends and records nothing" */
     it("sends and records nothing", async () => {
       const { sent, recorded, runOn } = mailWorld({ hasGateway: false });
 
@@ -294,6 +322,52 @@ describe("given an online evaluation on a model that shuts down on 14 January 20
       expect(htmlTo("ada@acme.test")).toContain("Answer relevancy");
       expect(htmlTo("grace@acme.test")).toContain("Answer relevancy");
       expect(htmlTo("grace@acme.test")).not.toContain("Drafts");
+    });
+  });
+
+  describe("when a shared project starts to use the model after an admin's personal one", () => {
+    const personal = projectOf({ id: "project_ada", isPersonal: true, ownerUserId: "ada" });
+    const worldOfAda = () => {
+      const runs = [
+        monitorOn({ monitorId: "monitor_ada", projectId: personal.id, name: "Drafts" }),
+      ];
+      const monitors = createApiFixture<MonitorApi>({ findEnabledOnModels: async () => runs });
+      const uses = usesOver({ projects: [projectOf(), personal], peers: { monitors } });
+      return { runs, ...mailWorld({ uses }) };
+    };
+
+    /** @scenario "What one admin was told does not keep the email from another" */
+    it("gives the other admins a first email of their own, once", async () => {
+      const { sent, runs, runOn } = worldOfAda();
+
+      await runOn("2026-12-31");
+      expect(addressesOf(sent)).toEqual(["ada@acme.test"]);
+
+      runs.push(monitorOn());
+      await runOn("2027-01-05");
+      await runOn("2027-01-06");
+
+      expect(addressesOf(sent)).toEqual(["ada@acme.test", "grace@acme.test"]);
+      expect(sent[1]?.html).toContain("Answer relevancy");
+      expect(sent[1]?.html).not.toContain("Drafts");
+    });
+
+    /** @scenario "What one admin was told does not keep the email from another" */
+    it("calls it no reminder where the first admin already got theirs", async () => {
+      const { sent, runs, runOn } = worldOfAda();
+
+      await runOn("2026-12-31");
+      await runOn("2027-01-11");
+      runs.push(monitorOn());
+      await runOn("2027-01-12");
+
+      expect(sent.map(({ to }) => to)).toEqual([
+        "ada@acme.test",
+        "ada@acme.test",
+        "grace@acme.test",
+      ]);
+      expect(sent[1]?.subject).toMatch(/^Reminder: /);
+      expect(sent[2]?.subject).not.toContain("Reminder");
     });
   });
 

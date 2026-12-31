@@ -30,3 +30,10 @@ Feature: The online evaluations list says when a model shuts down
     When the online evaluations are listed
     Then its row says nothing about a shutdown
     But when that custom provider is switched off and OpenAI is on, its row says the day
+
+  @integration
+  Scenario: An evaluation on a vendor's regional address says the day
+    Given the project calls OpenAI at its EU address, which added GPT-5.4 nano as a custom model
+    And an online evaluation judges with it
+    When the online evaluations are listed
+    Then its row says the day, because the model is still OpenAI's own

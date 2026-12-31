@@ -486,6 +486,23 @@ describe("given online evaluations on 10 March 2027", () => {
 
     expect(screen.queryByTestId("monitor-model-notice")).toBeNull();
   });
+
+  /** @scenario "An evaluation on a vendor's regional address says the day" */
+  it("says it for a model OpenAI's EU address added as a custom one", () => {
+    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
+    state.providers = [
+      {
+        provider: "openai",
+        enabled: true,
+        customKeys: { OPENAI_BASE_URL: "https://eu.api.openai.com/v1" },
+        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
+      },
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toBeInTheDocument();
+  });
 });
 
 describe("given a reader replicating an online evaluation", () => {

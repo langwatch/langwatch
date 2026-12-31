@@ -7,6 +7,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EvaluationApi, EvaluatorOutcomeCount } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
 import {
   type ModelProviderApi,
@@ -30,7 +31,10 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi, UserFullProfile } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
-import { ModelShutdownMailService } from "../model-shutdown-mail.service.ts";
+import {
+  MODEL_SHUTDOWN_MAIL_FLAG,
+  ModelShutdownMailService,
+} from "../model-shutdown-mail.service.ts";
 import {
   type ModelShutdownUsePeers,
   ModelShutdownUseService,
@@ -141,15 +145,32 @@ export function providerRow(
   };
 }
 
+/** A gateway whose working virtual keys run the guardrails on these evaluators. */
+export const gatewayRunning = (...evaluatorIds: string[]) =>
+  createApiFixture<GatewayApi>({
+    findAttachedGuardrails: async (asked) =>
+      evaluatorIds
+        .filter((id) => asked.evaluatorIds.includes(id))
+        .map((evaluatorId) => ({
+          projectId: "project_support",
+          evaluatorId,
+          evaluatorLabel: null,
+          usesMonitor: true,
+        })),
+  });
+
 /** The uses service over peers that know only the online evaluation of ACME. */
 export function usesOver({
   projects = [projectOf()],
   peers = {},
+  logger,
 }: {
   projects?: readonly ProjectIdentity[];
   peers?: Partial<ModelShutdownUsePeers>;
+  logger?: Parameters<typeof ModelShutdownUseService.create>[1];
 }): ModelShutdownUseService {
-  return ModelShutdownUseService.create({
+  const all: ModelShutdownUsePeers = {
+    gateway: gatewayRunning(),
     monitors: createApiFixture<MonitorApi>({
       findEnabledOnModels: async () => [monitorOn()],
       list: async () => [],
@@ -168,7 +189,8 @@ export function usesOver({
         projects.filter(({ id }) => projectIds.includes(id)),
     }),
     ...peers,
-  });
+  };
+  return ModelShutdownUseService.create(all, logger);
 }
 
 export const evaluatorsWith = (overrides: Partial<EvaluatorApi> = {}) =>
@@ -191,12 +213,16 @@ export function mailWorld({
   admins = [adminOf("ada"), adminOf("grace")],
   hasGateway = true,
   isReleased = true,
+  publicBaseUrl = "https://app.acme.test/",
   sendEmail = async () => {},
 }: {
   uses?: ModelShutdownUseService;
   admins?: readonly UserFullProfile[];
   hasGateway?: boolean;
-  isReleased?: boolean;
+  /** Whether the release flag is on, for everyone or for the organizations named. */
+  isReleased?: boolean | readonly string[];
+  /** Empty for a deployment without a public address. */
+  publicBaseUrl?: string;
   sendEmail?: () => Promise<void>;
 } = {}) {
   const sent: SendEmailCommand[] = [];
@@ -205,7 +231,14 @@ export function mailWorld({
   const clock = { now: "2026-12-31T09:00:00Z" };
   const service = ModelShutdownMailService.create({
     uses,
-    featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isReleased }),
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (flag, target) => {
+        if (flag !== MODEL_SHUTDOWN_MAIL_FLAG || target.kind !== "organization") return false;
+        return typeof isReleased === "boolean"
+          ? isReleased
+          : isReleased.includes(target.organizationId);
+      },
+    }),
     organizations: createApiFixture<OrganizationApi>({
       getProvisioningSummary: async (id) => ({
         id,
@@ -246,7 +279,7 @@ export function mailWorld({
       },
     }),
     renderer: ReactEmailMailRenderer.create(),
-    publicBaseUrl: "https://app.acme.test/",
+    publicBaseUrl: publicBaseUrl || undefined,
     now: () => Temporal.Instant.from(clock.now),
     logger,
   });

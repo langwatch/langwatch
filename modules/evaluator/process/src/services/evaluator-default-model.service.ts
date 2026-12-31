@@ -1,8 +1,7 @@
-import type { EvaluatorOnDefaultModel } from "@langwatch/evaluator-contract";
+import { type EvaluatorOnDefaultModel, runsOnDefaultModel } from "@langwatch/evaluator-contract";
 import { pMapLimited } from "@langwatch/eventing";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
-import { runsOnDefaultModel } from "../rules/evaluator-default-model.rules.ts";
 
 type Deps = Readonly<{
   repository: Pick<EvaluatorRepository, "findAll" | "findLabels" | "findVersion">;

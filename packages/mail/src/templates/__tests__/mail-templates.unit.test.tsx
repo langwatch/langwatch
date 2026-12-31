@@ -52,11 +52,12 @@ describe("given the mail template registry", () => {
      * @scenario "A template that is not registered is caught"
      */
     it("lists every template component file", () => {
+      const sharedParts = ["email-layout.tsx", "digest-parts.tsx", "model-shutdown-parts.tsx"];
       const barrel = readFileSync(resolve(templatesDir, "index.ts"), "utf8");
       const componentFiles = readdirSync(templatesDir)
         .filter((entry) => entry.endsWith(".tsx"))
         // Shared parts, not messages: nothing to register.
-        .filter((entry) => !["email-layout.tsx", "digest-parts.tsx"].includes(entry));
+        .filter((entry) => !sharedParts.includes(entry));
 
       const unreached = componentFiles.filter((file) => !barrel.includes(`"./${file}"`));
 

@@ -1,6 +1,6 @@
 /**
  * Emails the admins of an organization that uses a model about to shut down, 14 and 3 days ahead:
- * one email a run, recorded per model and day before it is sent, so nothing is told twice.
+ * one email a run, recorded per admin, model and day before it is sent, so nothing is told twice.
  * Spec: modules/ops/specs/model-shutdown-mail.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -23,24 +23,28 @@ import type { UserApi } from "@langwatch/user-contract";
 import {
   mailPropsOf,
   type ModelShutdownMailDraft,
-  noticesNamedIn,
   type ProjectModelUses,
 } from "../rules/model-shutdown-mail-content.rules.ts";
 import {
   findDueModelShutdowns,
   findModelsShutDownOn,
-  findPendingNotices,
   findSentNotices,
   MODEL_SHUTDOWN_NOTIFICATION_TYPE,
-  type ModelShutdownMailStage,
   type ModelShutdownNotice,
   type ModelShutdownNotification,
-  type ModelUseKind,
+  type SentModelShutdownNotice,
 } from "../rules/model-shutdown-mail.rules.ts";
-import type {
-  ModelShutdownCandidate,
-  ModelShutdownUseService,
-} from "./model-shutdown-use.service.ts";
+import {
+  countsOf,
+  mailsFor,
+  type MailPlan,
+  pendingModelsOf,
+  readableBy,
+  type Recipient,
+  stagesOn,
+} from "../rules/model-shutdown-recipient.rules.ts";
+import type { ModelShutdownCandidate } from "./model-shutdown-candidate.service.ts";
+import type { ModelShutdownUseService } from "./model-shutdown-use.service.ts";
 
 export const MODEL_SHUTDOWN_MAIL_FLAG = "release_model_shutdown_mail_enabled";
 
@@ -61,14 +65,6 @@ interface ModelShutdownMailDeps {
   readonly logger: Pick<Logger, "info" | "warn" | "error">;
 }
 
-type Recipient = Readonly<{ userId: string; email: string }>;
-type RecipientUses = Recipient & Readonly<{ uses: readonly ProjectModelUses[] }>;
-/** What an email about these models would name in an organization, and who would get it. */
-type MailPlan = Readonly<{
-  uses: readonly ProjectModelUses[];
-  admins: readonly Recipient[];
-  recipients: readonly RecipientUses[];
-}>;
 export class ModelShutdownMailService {
   static create(
     deps: Omit<ModelShutdownMailDeps, "logger"> & Partial<Pick<ModelShutdownMailDeps, "logger">>,
@@ -128,7 +124,8 @@ export class ModelShutdownMailService {
       const { organizationId } = candidate;
       if (!organizationIds.includes(organizationId)) continue;
       try {
-        const plan = await this.planFor({ candidate, models, now });
+        const admins = await this.recipientsOf({ organizationId });
+        const plan = await this.planFor({ candidate, models, now, admins });
         if (plan.uses.length === 0) continue;
         const [isReleased, sent] = await Promise.all([
           this.isReleasedFor({ organizationId }),
@@ -154,14 +151,14 @@ export class ModelShutdownMailService {
     });
   }
 
-  /** What the organization was told since 30 days before this moment, per model and day. */
+  /** What each admin was told since 30 days before this moment, per model and day. */
   private async sentNoticesOf({
     organizationId,
     before,
   }: {
     organizationId: string;
     before: Instant;
-  }): Promise<ModelShutdownNotice[]> {
+  }): Promise<SentModelShutdownNotice[]> {
     const notifications = await this.deps.notifications.listRecentByOrganization({
       organizationId,
       since: toDate(before.subtract({ hours: 24 * 30 })),
@@ -173,15 +170,15 @@ export class ModelShutdownMailService {
     candidate,
     models,
     now,
+    admins,
   }: {
     candidate: ModelShutdownCandidate;
     models: readonly string[];
     now: Instant;
+    admins: readonly Recipient[];
   }): Promise<MailPlan> {
     const until = now.epochMilliseconds;
     const uses = await this.deps.uses.findUses({ candidate, models, until });
-    if (uses.length === 0) return { uses, admins: [], recipients: [] };
-    const admins = await this.recipientsOf({ organizationId: candidate.organizationId });
     const recipients = admins
       .map((recipient) => ({ ...recipient, uses: readableBy({ recipient, uses }) }))
       .filter((recipient) => recipient.uses.length > 0);
@@ -218,20 +215,22 @@ export class ModelShutdownMailService {
     appUrl: string;
   }): Promise<void> {
     const { organizationId } = candidate;
-    const sent = await this.sentNoticesOf({ organizationId, before: now });
-    const pending = findPendingNotices({ due, sent }).filter(({ model }) =>
-      candidate.models.includes(model),
-    );
-    if (pending.length === 0) return;
+    const [admins, sent] = await Promise.all([
+      this.recipientsOf({ organizationId }),
+      this.sentNoticesOf({ organizationId, before: now }),
+    ]);
+    const inUse = due.filter(({ model }) => candidate.models.includes(model));
+    const models = pendingModelsOf({ admins, due: inUse, sent });
+    if (models.length === 0) return;
 
-    const { recipients } = await this.planFor({ candidate, models: pending.map(modelOf), now });
-    if (recipients.length === 0) return;
+    const { recipients } = await this.planFor({ candidate, models, now, admins });
+    const mails = mailsFor({ recipients, due: inUse, sent });
+    if (mails.length === 0) return;
 
     const { name, slug } = await this.deps.organizations.getProvisioningSummary(organizationId);
-    const draft = { organizationName: name || slug, appUrl, due: pending, sent };
     const metadata: ModelShutdownNotification = {
       type: MODEL_SHUTDOWN_NOTIFICATION_TYPE,
-      notices: noticesNamedIn({ uses: recipients.flatMap(({ uses }) => uses), due: pending }),
+      recipients: mails.map(({ userId, due: notices }) => ({ userId, notices: [...notices] })),
     };
     const { id: notificationId } = await this.deps.notifications.create({
       organizationId,
@@ -239,12 +238,19 @@ export class ModelShutdownMailService {
       sentAt: toDate(now),
     });
     const sends = await Promise.allSettled(
-      recipients.map((recipient) => this.sendOne({ recipient, draft, notificationId })),
+      mails.map(({ email, uses, due: notices, sent: told }) =>
+        this.sendOne({
+          email,
+          uses,
+          draft: { organizationName: name || slug, appUrl, due: notices, sent: told },
+          notificationId,
+        }),
+      ),
     );
     const failures = sends.flatMap((send) => (send.status === "rejected" ? [send.reason] : []));
     const facts = {
       organizationId,
-      notices: metadata.notices,
+      models: [...new Set(mails.flatMap((mail) => mail.due.map(({ model }) => model)))],
       sent: sends.length - failures.length,
       failed: failures.length,
     };
@@ -257,11 +263,13 @@ export class ModelShutdownMailService {
   }
 
   private async sendOne({
-    recipient: { email, uses },
+    email,
+    uses,
     draft,
     notificationId,
   }: {
-    recipient: RecipientUses;
+    email: string;
+    uses: readonly ProjectModelUses[];
     draft: ModelShutdownMailDraft;
     notificationId: string;
   }): Promise<void> {
@@ -288,52 +296,6 @@ export class ModelShutdownMailService {
   }
 }
 
-/** How much an email plan holds, with no name or address in it. */
-function countsOf({
-  uses,
-  admins,
-  recipients,
-}: MailPlan): Omit<OrganizationModelShutdownMail, "organizationId" | "isReleased" | "sentStages"> {
-  const named = uses.flatMap((project) => project.named);
-  const countOf = (kind: ModelUseKind) => named.filter((use) => use.kind === kind).length;
-  return {
-    admins: admins.length,
-    recipients: recipients.length,
-    projects: uses.length,
-    defaultModels: uses.flatMap(({ defaults }) => defaults).length,
-    onlineEvaluations: countOf("onlineEvaluations"),
-    workflows: countOf("workflows"),
-    prompts: countOf("prompts"),
-    evaluators: countOf("evaluators"),
-  };
-}
-
-/** Somebody's personal project is named to its owner only (ADR-272). */
-function readableBy({
-  recipient,
-  uses,
-}: {
-  recipient: Recipient;
-  uses: readonly ProjectModelUses[];
-}): ProjectModelUses[] {
-  return uses.filter(
-    ({ project }) => !project.isPersonal || project.ownerUserId === recipient.userId,
-  );
-}
-
 const startOf = (date: string): Instant => Temporal.Instant.from(`${date}T00:00:00Z`);
 
 const modelOf = ({ model }: { model: string }): string => model;
-
-/** The emails about a day the organization already got, the first before the reminder. */
-function stagesOn({
-  date,
-  sent,
-}: {
-  date: string;
-  sent: readonly ModelShutdownNotice[];
-}): ModelShutdownMailStage[] {
-  return (["first", "reminder"] as const).filter((stage) =>
-    sent.some((told) => told.date === date && told.stage === stage),
-  );
-}

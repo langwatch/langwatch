@@ -337,7 +337,7 @@ Feature: Platform ops functions
     Given a redeemed "ops:read" session naming "models.shutdown_mail_recipients"
     And two organizations use a model that shuts down on 1 April 2027, one with the release flag on
     When the agent calls "models.shutdown_mail_recipients" for that day, one organization at a time
-    Then each organization carries its plan, whether the flag is on, the emails it already got, its admins and how many would get one
+    Then each organization carries its plan, whether the flag is on, the emails already recorded for it, its admins and how many would get one
     And it carries how many projects and items of each kind the email would name
     And no address, no name and no content, and no email is sent
 

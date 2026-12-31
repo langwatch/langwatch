@@ -1,9 +1,6 @@
-import {
-  AVAILABLE_EVALUATORS,
-  type EvaluatorConfig,
-  evaluatorPaidSettingsOf,
-  takesProjectModel,
-} from "@langwatch/evaluator-contract";
+import { evaluatorPaidSettingsOf } from "./evaluator-engine-alias.ts";
+import { type EvaluatorConfig, takesProjectModel } from "./evaluator.ts";
+import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 
 /** The settings the evaluator type declares, or none for a type the catalogue does not describe. */
 export function declaredSettings(config: EvaluatorConfig): Record<string, { default: unknown }> {

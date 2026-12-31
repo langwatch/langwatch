@@ -5,16 +5,25 @@
 import {
   type EvaluatorApi,
   runsModelAtLabel,
+  runsOnDefaultModel,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import {
+  type MonitorApi,
+  monitorModelsOf,
+  monitorPaidSettingsOf,
+} from "@langwatch/monitor-contract";
 import type { TopicApi } from "@langwatch/topic-contract";
 
 import type { DefaultModelUse } from "../rules/model-shutdown-mail-content.rules.ts";
 import { shutdownModelOf } from "../rules/model-shutdown-mail.rules.ts";
+import {
+  type ModelShutdownGuardrailPeers,
+  ModelShutdownGuardrailService,
+} from "./model-shutdown-guardrail.service.ts";
 
-export interface ModelShutdownDefaultUsePeers {
+export interface ModelShutdownDefaultUsePeers extends ModelShutdownGuardrailPeers {
   readonly modelProviders: Pick<ModelProviderApi, "findResolvedDefault">;
   readonly monitors: Pick<MonitorApi, "list">;
   readonly topics: Pick<TopicApi, "findDefaultEvaluations" | "getClusteringStatus">;
@@ -29,10 +38,13 @@ type ProjectMonitors = Awaited<ReturnType<MonitorApi["list"]>>;
 
 export class ModelShutdownDefaultUseService {
   static create(peers: ModelShutdownDefaultUsePeers): ModelShutdownDefaultUseService {
-    return new ModelShutdownDefaultUseService(peers);
+    return new ModelShutdownDefaultUseService(peers, ModelShutdownGuardrailService.create(peers));
   }
 
-  private constructor(private readonly peers: ModelShutdownDefaultUsePeers) {}
+  private constructor(
+    private readonly peers: ModelShutdownDefaultUsePeers,
+    private readonly guardrails: ModelShutdownGuardrailService,
+  ) {}
 
   /** The default models something of the project runs on. */
   async findDefaultUses(read: {
@@ -69,7 +81,10 @@ export class ModelShutdownDefaultUseService {
       .filter((use) => use.hasTopicClustering || use.evaluators > 0);
   }
 
-  /** The evaluators on the default model that ran, or whose version an enabled monitor runs. */
+  /**
+   * The evaluators on the default model that ran, or whose version an enabled monitor runs. An
+   * older evaluation with no saved evaluator counts as one.
+   */
   private async countOnDefault({
     projectId,
     ran,
@@ -81,18 +96,28 @@ export class ModelShutdownDefaultUseService {
   }): Promise<number> {
     const onDefault = await this.peers.evaluators.findOnDefaultModel({ projectId });
     const hasRun = (id: string) => ran.get(projectId)?.has(id) ?? false;
-    const running = monitors.filter(
-      ({ id, enabled, executionMode }) => enabled && (executionMode === "ON_MESSAGE" || hasRun(id)),
+    const enabled = monitors.filter((monitor) => monitor.enabled);
+    const isOnVirtualKey = await this.guardrails.readAttached({
+      guardrails: enabled.filter(({ executionMode }) => executionMode === "AS_GUARDRAIL"),
+    });
+    const running = enabled.filter(
+      (monitor) =>
+        monitor.executionMode === "ON_MESSAGE" || hasRun(monitor.id) || isOnVirtualKey(monitor),
     );
-    return onDefault.filter(
+    const saved = running.filter((monitor) => {
+      const { isOwn, models } = monitorModelsOf(monitor);
+      return !isOwn || models.length === 0;
+    });
+    const evaluators = onDefault.filter(
       (use) =>
         (use.isLatest && hasRun(use.evaluatorId)) ||
-        running.some(
+        saved.some(
           ({ evaluatorId, evaluatorLabel }) =>
             evaluatorId === use.evaluatorId &&
             runsModelAtLabel({ use, label: evaluatorLabel ?? null }),
         ),
-    ).length;
+    );
+    return evaluators.length + running.filter(holdsNoModel).length;
   }
 
   /** Whether a topic clustering evaluation is on, or the daily clustering ran in the window. */
@@ -118,4 +143,14 @@ export class ModelShutdownDefaultUseService {
     const isMoved = moved.some(({ monitorId }) => monitors.some(({ id }) => id === monitorId));
     return !isMoved && status.lastRunAt !== null && status.lastRunAt >= window.from;
   }
+}
+
+/** Whether an evaluation without a saved evaluator names no model in its own settings. */
+function holdsNoModel(monitor: ProjectMonitors[number]): boolean {
+  if (monitor.evaluatorId) return false;
+  const { checkType } = monitor;
+  return (
+    monitorPaidSettingsOf(monitor).model.trim() === "" &&
+    runsOnDefaultModel({ type: "evaluator", config: { evaluatorType: checkType } })
+  );
 }

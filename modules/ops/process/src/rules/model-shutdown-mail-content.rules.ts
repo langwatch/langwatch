@@ -26,6 +26,8 @@ export type NamedModelUse = Readonly<{
   model: string;
   name: string;
   path: string;
+  /** Whether an evaluator stays on the workflow version that uses the model. */
+  isPinned?: boolean;
 }>;
 
 /** What runs on a project's default model. */
@@ -41,7 +43,7 @@ export type ProjectModelUses = Readonly<{
   defaults: readonly DefaultModelUse[];
 }>;
 
-/** What every admin's email of an organization shares: what is due, and what was told before. */
+/** What an email to one admin is about: what is due, and what this admin was told before. */
 export type ModelShutdownMailDraft = Pick<ModelShutdownEmailProps, "organizationName" | "appUrl"> &
   Readonly<{ due: readonly ModelShutdownNotice[]; sent: readonly ModelShutdownNotice[] }>;
 
@@ -62,6 +64,25 @@ export function noticesNamedIn({
   return [...notices]
     .filter(([model]) => used.has(model))
     .map(([model, notice]) => ({ ...notice, model }));
+}
+
+/** The uses these notices are about, without the projects that have none. */
+export function usesNamedBy({
+  uses,
+  notices,
+}: {
+  uses: readonly ProjectModelUses[];
+  notices: readonly ModelShutdownNotice[];
+}): ProjectModelUses[] {
+  const models = new Set(notices.map(({ model }) => shutdownModelOf(model)));
+  const isNamed = ({ model }: { model: string }) => models.has(shutdownModelOf(model));
+  return uses
+    .map(({ project, named, defaults }) => ({
+      project,
+      named: named.filter(isNamed),
+      defaults: defaults.filter(isNamed),
+    }))
+    .filter(({ named, defaults }) => named.length + defaults.length > 0);
 }
 
 /** Uses with the earliest shutdown first, so what a line or the email leaves out is the latest. */
@@ -132,6 +153,7 @@ export function mailPropsOf({
     appUrl,
     isReminder,
     hasWorkflow: uses.some(({ named }) => named.some(({ kind }) => kind === "workflows")),
+    hasPinnedWorkflow: uses.some(({ named }) => named.some(({ isPinned }) => isPinned)),
     models: models.map(({ model, provider, day }) => ({ name: model, provider, day })),
     projects,
     moreProjects: uses.slice(PROJECTS_SHOWN).map(({ project: { name, slug } }) => ({

@@ -7,8 +7,10 @@ Feature: Email before a model an organization uses shuts down
 
   What uses a model: an enabled online evaluation, a published workflow, a default model that topic
   clustering or an evaluator without a model of its own runs on, and an evaluator or a prompt used
-  in the last 30 days. The announced days are those of each provider's own API, so a model called
-  through Azure, Bedrock, Vertex, an address of the customer's own or a custom model is left out.
+  in the last 30 days. A prompt that only simulations run is not counted: they leave no prompt on
+  their spans. The announced days are those of each provider's own API, its regional addresses
+  included, so a model called through Azure, Bedrock, Vertex or an address of the customer's own is
+  left out.
 
   Off until the release flag release_model_shutdown_mail_enabled is switched on, per organization
   or for everyone.
@@ -85,22 +87,42 @@ Feature: Email before a model an organization uses shuts down
     Then no email is sent and nothing is recorded
 
   @unit
-  Scenario: A deployment without mail sends and records nothing
-    Given a self-hosted deployment with no mail gateway
+  Scenario: A deployment without mail or a public address sends and records nothing
+    Given a self-hosted deployment with no mail gateway, or with no public address for the links
     When the daily run passes on 31 December 2026
     Then no email is sent and nothing is recorded
 
   @unit
   Scenario: A model that is not called at its provider's own API is left out
-    Given every project of ACME calls the model through its own address, or added it as a custom model
+    Given every project of ACME calls the model through its own address, listed there as a custom model or not
     When the daily run passes on 31 December 2026
     Then no email is sent
 
   @unit
-  Scenario: Nothing on a model called through another provider, an own address or a custom model is listed
+  Scenario: Nothing on a model called through another provider or an own address is listed
     Given an online evaluation, a published workflow, a prompt, an evaluator and a default model of ACME
-    When each of them calls the model through Azure, Bedrock, Vertex, an own address or a custom model
+    When each of them calls the model through Azure, Bedrock, Vertex or an own address
     Then the email lists none of them
+
+  @unit
+  Scenario: What calls OpenAI at a regional address is listed
+    Given ACME calls OpenAI at its EU address, whose models were added as custom ones on saving it
+    When the daily run passes on 31 December 2026
+    Then the email lists what uses the model as for OpenAI's default address
+
+  @unit
+  Scenario: A guardrail a virtual key runs is listed without a run
+    Given a guardrail of ACME on the model that a working virtual key runs, which leaves no run
+    And another guardrail on the model that nothing ran
+    When the daily run passes on 31 December 2026
+    Then the email names the first and not the other
+
+  @unit
+  Scenario: What needs no run is still named when the runs cannot be read
+    Given the evaluation runs or the traces of the last 30 days cannot be read
+    When the daily run passes on 31 December 2026
+    Then the email names the online evaluations and published workflows on the model
+    And the evaluators and prompts it could not check are left out, and that is logged
 
   @unit
   Scenario: Nothing on a provider that is switched off is listed
@@ -155,6 +177,8 @@ Feature: Email before a model an organization uses shuts down
     Given a published workflow of ACME on the model
     When the daily run passes on 31 December 2026
     Then the email names the workflow and says to publish it again after the change
+    When an evaluator stays on an older version of the workflow and only that one is on the model
+    Then the email also says to set the evaluator to the new version
 
   @unit
   Scenario: The default model is named with what runs on it
@@ -162,6 +186,13 @@ Feature: Email before a model an organization uses shuts down
     And topic clustering and 3 evaluators without a model of their own run on it
     When the daily run passes on 31 December 2026
     Then the email names the default model with topic clustering and the 3 evaluators
+
+  @unit
+  Scenario: An evaluation without a saved evaluator counts for the default model
+    Given an older online evaluation that holds its settings itself and names no model
+    And one that names a model of its own, one that calls no model and one that is switched off
+    When the default model shuts down on 14 January 2027
+    Then only the first counts for the default model
 
   @unit
   Scenario: An evaluator runs on the default model at the version its evaluation pins
@@ -184,6 +215,16 @@ Feature: Email before a model an organization uses shuts down
     When the daily run passes on 31 December 2026
     Then the owner's email names both projects
     And the other admins' email names the shared project only
+
+  @unit
+  Scenario: What one admin was told does not keep the email from another
+    Given only an admin's personal project used the model, and its owner got the first email
+    And a shared project of ACME started to use the model
+    When the daily run passes on 5 January 2027, and again on 6 January
+    Then each other admin of ACME gets one first email, which names the shared project
+    And the owner gets no second first email
+    When the owner already got the reminder too
+    Then the other admins' email is still not called a reminder
 
   @unit
   Scenario: Only active admins with an address are emailed

@@ -62,6 +62,7 @@ import {
   type JudgeExamplesHeld,
   type RemoveEvaluatorLabelInput,
   type RestoreEvaluatorVersionInput,
+  declaredSettings,
   EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
   takesProjectModel,
@@ -85,7 +86,6 @@ import {
   type EvaluatorWorkflowArchiveCascadePipeline,
 } from "../eventing/evaluator-workflow-archive-cascade.pipeline.ts";
 import type { EvaluatorRepositories } from "../repositories/evaluator.repositories.ts";
-import { declaredSettings } from "../rules/evaluator-default-model.rules.ts";
 import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { checkWorkflowLink } from "../rules/evaluator-workflow-link.rules.ts";
