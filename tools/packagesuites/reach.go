@@ -17,17 +17,20 @@ import (
 // Graph is the part of the Nx project graph the reach is computed from.
 type Graph struct {
 	roots map[string]string
+	// folders are each project's root, by name.
+	folders map[string]string
 	// dependants are each project's direct dependants.
 	dependants map[string][]string
 	// runtime is what a project's dependants run of it, their test key's part of it.
 	runtime map[string]*fileSet
 	// testReads are the files outside its package a project's own tests read.
 	testReads map[string]*fileSet
+	// testsNotRead are the test files a testReads glob covers and the project never opens.
+	testsNotRead map[string]*fileSet
 	// generates are the outside inputs of targets that write what dependants then run.
 	generates map[string][]*fileSet
-	// exportsTests are projects that export a file of their tests, which dependants import.
-	exportsTests map[string]bool
-	shared       *fileSet
+	shared    *fileSet
+	workspace string
 }
 
 type nxNode struct {
@@ -59,10 +62,6 @@ var onlyReads = regexp.MustCompile(`^(lint|typecheck|test)(:|$)`)
 // everywhere are the root files whose reach only Nx knows, which it works out per package.
 var everywhere = regexp.MustCompile(`^(package\.json|pnpm-lock\.yaml|\.npmrc|\.nvmrc|\.node-version|\.nxignore|patches/.*)$`)
 
-var testFile = regexp.MustCompile(`\.(test|spec|stories)\.[a-z]+$`)
-
-var testSupport = regexp.MustCompile(`(^|/)(__tests__|__fixtures__)/`)
-
 // ReadGraph reads `nx graph --file` output beside the workspace's nx.json and manifests.
 func ReadGraph(root, graphFile string) (*Graph, error) {
 	var exported nxGraph
@@ -77,12 +76,12 @@ func ReadGraph(root, graphFile string) (*Graph, error) {
 		return nil, fmt.Errorf("%s holds no projects, or nx.json no sharedGlobals and runtimeReads", graphFile)
 	}
 	g := &Graph{
-		roots: map[string]string{}, dependants: map[string][]string{}, runtime: map[string]*fileSet{},
-		testReads: map[string]*fileSet{}, generates: map[string][]*fileSet{}, exportsTests: map[string]bool{},
-		shared: inputsOf(config.NamedInputs).files("", "sharedGlobals"),
+		roots: map[string]string{}, folders: map[string]string{}, dependants: map[string][]string{}, runtime: map[string]*fileSet{},
+		testReads: map[string]*fileSet{}, testsNotRead: map[string]*fileSet{}, generates: map[string][]*fileSet{},
+		shared: inputsOf(config.NamedInputs).files("", "sharedGlobals"), workspace: root,
 	}
 	for name, node := range exported.Graph.Nodes {
-		g.addNode(filepath.Join(root, node.Data.Root, "package.json"), nodeOf{name, node, inputsOf(config.NamedInputs, node.Data.NamedInputs)})
+		g.addNode(nodeOf{name, node, inputsOf(config.NamedInputs, node.Data.NamedInputs)})
 	}
 	for source, targets := range exported.Graph.Dependencies {
 		for _, dependency := range targets {
@@ -99,12 +98,12 @@ type nodeOf struct {
 	inputs inputs
 }
 
-func (g *Graph) addNode(manifest string, project nodeOf) {
+func (g *Graph) addNode(project nodeOf) {
 	name, at := project.name, project.node.Data.Root
-	g.roots[at] = name
+	g.roots[at], g.folders[name] = name, at
 	g.runtime[name] = project.inputs.files(at, "runtimeReads")
 	g.testReads[name] = project.inputs.files(at, "testReads")
-	g.exportsTests[name] = exportsTestFiles(manifest)
+	g.testsNotRead[name] = project.inputs.files(at, "testsNotRead")
 	for target, spec := range project.node.Data.Targets {
 		if onlyReads.MatchString(target) {
 			continue
@@ -126,37 +125,11 @@ func readJSON(file string, into any) error {
 	return nil
 }
 
-// testingEntry is an entry for tests, which may re-export support files under __tests__.
-var testingEntry = regexp.MustCompile(`(^|/)testing(-[a-z-]+)?[/.]`)
-
-// exportsTestFiles is true for a manifest whose exports name test support or an entry for tests.
-func exportsTestFiles(manifest string) bool {
-	var read struct {
-		Exports any `json:"exports"`
-	}
-	return readJSON(manifest, &read) == nil && namesTestFile(read.Exports)
-}
-
-func namesTestFile(exported any) bool {
-	switch value := exported.(type) {
-	case string:
-		return testSupport.MatchString(value) || testingEntry.MatchString(value)
-	case []any:
-		return slices.ContainsFunc(value, namesTestFile)
-	case map[string]any:
-		for _, item := range value {
-			if namesTestFile(item) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // Reached is every project whose suites a change to these files can reach, or false when only
 // Nx's own list can say: a shared input, the lockfile, or a member the graph no longer holds.
 func (g *Graph) Reached(changed []string) (map[string]bool, bool) {
 	reached, spread := map[string]bool{}, map[string]bool{}
+	support := changedSupport{graph: g, changed: changed, run: map[string]map[string]bool{}}
 	for _, file := range changed {
 		owner, owned := g.ownerOf(file)
 		if everywhere.MatchString(file) || g.shared.matches(file) || g.leftTheGraph(file, owner) {
@@ -164,7 +137,7 @@ func (g *Graph) Reached(changed []string) (map[string]bool, bool) {
 		}
 		if owned {
 			reached[owner] = true
-			if g.isRunByDependants(owner, file) {
+			if g.runtime[owner].matches(file) || support.isRun(owner, file) {
 				g.spread(owner, spread)
 			}
 		}
@@ -178,7 +151,7 @@ func (g *Graph) Reached(changed []string) (map[string]bool, bool) {
 
 func (g *Graph) addReaders(file string, reached, spread map[string]bool) {
 	for name, reads := range g.testReads {
-		if reads.matches(file) {
+		if reads.names(file) || reads.matches(file) && !g.testsNotRead[name].matches(file) {
 			reached[name] = true
 		}
 	}
@@ -189,13 +162,27 @@ func (g *Graph) addReaders(file string, reached, spread map[string]bool) {
 	}
 }
 
-// isRunByDependants is true for a file dependants run: what their test key holds of the package,
-// and test support when the package exports some of it, which that key leaves out.
-func (g *Graph) isRunByDependants(owner, file string) bool {
-	if g.runtime[owner].matches(file) {
-		return true
+// changedSupport answers which changed test support dependants run, walking each package once.
+type changedSupport struct {
+	graph   *Graph
+	changed []string
+	run     map[string]map[string]bool
+}
+
+// isRun is true for test support the package's dependants run, or whose package cannot be read.
+func (s changedSupport) isRun(owner, file string) bool {
+	if !testSupport.MatchString(file) || testFile.MatchString(file) {
+		return false
 	}
-	return g.exportsTests[owner] && testSupport.MatchString(file) && !testFile.MatchString(file)
+	run, walked := s.run[owner]
+	if !walked {
+		var err error
+		if run, err = supportRun(filesOf(s.graph.workspace, s.graph.folders[owner]), s.graph.runtime[owner], s.changed); err != nil {
+			run = nil
+		}
+		s.run[owner] = run
+	}
+	return run == nil || run[file]
 }
 
 // spread adds a project and everything that depends on it.
@@ -312,6 +299,11 @@ func (s *fileSet) add(glob string, negated bool) {
 func (s *fileSet) matches(file string) bool {
 	matches := func(p filePattern) bool { return strings.HasPrefix(file, p.prefix) && p.pattern.MatchString(file) }
 	return slices.ContainsFunc(s.include, matches) && !slices.ContainsFunc(s.exclude, matches)
+}
+
+// names is true for a file the set holds by its own path, not by a glob.
+func (s *fileSet) names(file string) bool {
+	return slices.ContainsFunc(s.include, func(p filePattern) bool { return p.text == file })
 }
 
 // outside is the set without the patterns inside the folder.

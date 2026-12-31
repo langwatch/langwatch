@@ -12,7 +12,7 @@ import (
 const reachNxConfig = `{"namedInputs":{
   "sharedGlobals":["{workspaceRoot}/tsconfig.base.json"],
   "default":["{projectRoot}/**/*","sharedGlobals"],
-  "production":["default","!{projectRoot}/**/*.test.{ts,tsx}","!{projectRoot}/**/__tests__/**/*","!{projectRoot}/**/*.md"],
+  "production":["default","!{projectRoot}/**/*.test.{ts,tsx}","!{projectRoot}/**/__tests__/**/*","!{projectRoot}/**/__fixtures__/**/*","!{projectRoot}/**/*.md"],
   "runtimeReads":["production"],
   "testReads":[]
 }}`
@@ -25,7 +25,9 @@ const reachGraph = `{"graph":{"nodes":{
   "@fix/lib":{"data":{"root":"packages/lib","targets":{"build":{"inputs":["production",{"fileset":"{workspaceRoot}/skills/**/*"},{"env":"X"}]},
     "typecheck:src":{"inputs":["{workspaceRoot}/types/**/*"]}}}},
   "@fix/app":{"data":{"root":"packages/app","targets":{}}},
-  "@fix/other":{"data":{"root":"packages/other","targets":{}}}
+  "@fix/other":{"data":{"root":"packages/other","namedInputs":{
+    "testReads":["{workspaceRoot}/packages/lib/**/*","{workspaceRoot}/packages/lib/src/__tests__/named.test.ts"],
+    "testsNotRead":["{workspaceRoot}/packages/**/*.test.ts"]},"targets":{}}}
  },"dependencies":{
   "@fix/app":[{"source":"@fix/app","target":"@fix/lib","type":"static"}],
   "@fix/lib":[{"source":"@fix/lib","target":"@fix/core","type":"static"},{"source":"@fix/lib","target":"npm:zod","type":"static"}]
@@ -35,10 +37,17 @@ func reachWorkspace(t *testing.T, extra map[string]string) (string, []PnpmProjec
 	t.Helper()
 	files := map[string]string{
 		"nx.json": reachNxConfig, "graph.json": reachGraph, ".github/package-suites.excluded": "# none\n",
-		"packages/core/package.json":  `{"scripts":{"test":"vitest run"},"exports":{".":"./src/index.ts"}}`,
-		"packages/lib/package.json":   `{"scripts":{"test":"vitest run"},"exports":{"./testing":{"default":"./src/__tests__/testing.ts"}}}`,
-		"packages/app/package.json":   manifestTestOnly,
-		"packages/other/package.json": manifestTestOnly,
+		"packages/core/package.json":                        `{"scripts":{"test":"vitest run"},"exports":{".":"./src/index.ts"}}`,
+		"packages/lib/package.json":                         `{"scripts":{"test":"vitest run"},"exports":{"./testing":{"default":"./src/__tests__/testing.ts"}}}`,
+		"packages/lib/src/__tests__/testing.ts":             `export * from "./support/rows.js"; export const files = import.meta.glob("./samples/*.json");`,
+		"packages/lib/src/__tests__/support/rows.ts":        `import { base } from "./base";\nexport const all = readFileSync(join(import.meta.dirname, "rows.json"));`,
+		"packages/lib/src/__tests__/support/base.ts":        "export const base = 1;",
+		"packages/lib/src/__tests__/support/rows.json":      "[]",
+		"packages/lib/src/__tests__/support/own.harness.ts": `import { rows } from "./rows.ts";`,
+		"packages/lib/src/__tests__/samples/one.json":       "{}",
+		"packages/lib/src/__tests__/a.test.ts":              `import { own } from "./support/own.harness.ts";`,
+		"packages/app/package.json":                         manifestTestOnly,
+		"packages/other/package.json":                       manifestTestOnly,
 	}
 	for name, body := range extra {
 		files[name] = body
@@ -82,15 +91,46 @@ func TestAFileTestsReadReachesTheReader(t *testing.T) {
 
 // @scenario "Exported test support reaches the dependants that import it"
 func TestExportedTestSupportReachesDependants(t *testing.T) {
-	assertReaches(t, "packages/lib/src/__tests__/support/rows.ts", "@fix/lib", "@fix/app")
+	for _, file := range []string{"testing.ts", "support/rows.ts", "support/base.ts", "support/rows.json", "samples/one.json", "samples/deleted.json"} {
+		assertReaches(t, "packages/lib/src/__tests__/"+file, "@fix/lib", "@fix/app", "@fix/other")
+	}
 	assertReaches(t, "packages/lib/src/__tests__/a.test.ts", "@fix/lib")
 	assertReaches(t, "packages/core/src/__tests__/support/rows.ts", "@fix/core")
+}
+
+// @scenario "Test support no dependant can import reaches its own package only"
+func TestOwnTestSupportReachesItsPackage(t *testing.T) {
+	assertReaches(t, "packages/lib/src/__tests__/support/own.harness.ts", "@fix/lib", "@fix/other")
+}
+
+// @scenario "Test support the source of a package names reaches its dependants"
+func TestSupportTheSourceNamesReachesDependants(t *testing.T) {
+	_, _, graph := reachWorkspace(t, map[string]string{
+		"packages/core/src/index.ts":                   `export { sample } from "#__fixtures__/sample"; const folder = join(import.meta.dirname, "__tests__/data");`,
+		"packages/core/src/__fixtures__/sample.ts":     "export const sample = 1;",
+		"packages/core/src/__fixtures__/unused.ts":     "export const unused = 1;",
+		"packages/core/src/__tests__/data/a/rows.json": "[]",
+		"packages/core/vitest.config.ts":               `export default { setup: "./src/__fixtures__/unused.ts" };`,
+	})
+	for file, want := range map[string]int{"__fixtures__/sample.ts": 3, "__tests__/data/a/rows.json": 3, "__fixtures__/unused.ts": 1} {
+		reached, known := graph.Reached([]string{"packages/core/src/" + file})
+		require.True(t, known)
+		assert.Len(t, reached, want, file)
+	}
+}
+
+// @scenario "A package that scans source but skips test files is not reached by one"
+func TestASourceScanLeavesTestFilesOut(t *testing.T) {
+	assertReaches(t, "packages/lib/src/__tests__/a.test.ts", "@fix/lib")
+	assertReaches(t, "packages/lib/src/__tests__/named.test.ts", "@fix/lib", "@fix/other")
+	assertReaches(t, "packages/lib/src/index.ts", "@fix/lib", "@fix/app", "@fix/other")
 }
 
 // @scenario "Test support behind a testing entry reaches the dependants that import it"
 func TestSupportBehindATestingEntryReachesDependants(t *testing.T) {
 	_, _, graph := reachWorkspace(t, map[string]string{
-		"packages/core/package.json": `{"scripts":{"test":"vitest run"},"exports":{"./testing":{"default":"./src/testing.ts"}}}`,
+		"packages/core/src/testing.ts": `export { rows } from "./__tests__/support/rows.ts";`,
+		"packages/core/package.json":   `{"scripts":{"test":"vitest run"},"exports":{"./testing":{"default":"./src/testing.ts"}}}`,
 	})
 	reached, known := graph.Reached([]string{"packages/core/src/__tests__/support/rows.ts"})
 	require.True(t, known)
@@ -137,13 +177,13 @@ func TestAFewLightPackagesRunOnOneShard(t *testing.T) {
 	require.NoError(t, err)
 	outputs, err := selection.Outputs()
 	require.NoError(t, err)
-	assert.Equal(t, "projects=[\"@fix/core\"]\nshards=[1]\n", outputs)
+	assert.Equal(t, "projects=[\"@fix/core\"]\nshards=[1]\napps=[\"platform-api\"]\n", outputs)
 
 	nothing, err := selectFor(t, reachAll, []string{"specs/a.feature"}, nil)
 	require.NoError(t, err)
 	outputs, err = nothing.Outputs()
 	require.NoError(t, err)
-	assert.Equal(t, "projects=[]\nshards=[1]\n", outputs, "shard 1 still runs its other checks")
+	assert.Equal(t, "projects=[]\nshards=[1]\napps=[\"platform-api\"]\n", outputs, "shard 1 still runs its other checks")
 }
 
 // @scenario "Fewer shards never end later than the full count would"
@@ -175,4 +215,15 @@ func TestReadGraphRefusesAGraphItCannotUse(t *testing.T) {
 
 func TestChangedFilesAreOnePerLine(t *testing.T) {
 	assert.Equal(t, []string{"a b.ts", "c.ts"}, ChangedFiles("a b.ts\nc.ts\n"))
+}
+
+// @scenario "The application suites run for what the change reaches"
+func TestTheApplicationsComeFromTheReach(t *testing.T) {
+	for _, c := range []struct{ projects, want []string }{
+		{[]string{"@langwatch/ui", "@langwatch/platform-api", "@langwatch/api"}, []string{"platform-api", "ui"}},
+		{[]string{"@langwatch/worker"}, []string{"worker"}},
+		{[]string{"@langwatch/time"}, []string{"platform-api"}},
+	} {
+		assert.Equal(t, c.want, Selection{Projects: c.projects}.apps())
+	}
 }

@@ -8,7 +8,7 @@ import { join, matchesGlob } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { reads } from "../test-reads-plugin.mjs";
+import { reads, testsNotRead } from "../test-reads-plugin.mjs";
 import { memberRoots } from "../workspace-members.mjs";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -52,6 +52,50 @@ void describe("given the packages whose tests start another workspace program", 
         globs.filter((glob) => /\{[^}]*\/[^}]*\}/.test(glob)),
         [],
       );
+    });
+  });
+
+  void describe("when a row leaves out the test files its scans skip", () => {
+    /** @scenario "A package that scans source but skips test files is not reached by one" */
+    void it("holds every test file the api's own tests name, by its path", () => {
+      const row = reads["@langwatch/platform-api"];
+      const folder = join(root, "apps/api/src");
+      const named = readdirSync(folder, { recursive: true })
+        .filter((file) => file.endsWith(".ts"))
+        .flatMap((file) =>
+          [
+            ...readFileSync(join(folder, file), "utf8").matchAll(
+              /["'`][./]*((?:modules|enterprise|packages)\/[^"'`*\s]+)["'`]/g,
+            ),
+          ].map(([, path]) => path),
+        )
+        .filter((path) =>
+          testsNotRead["@langwatch/platform-api"].some((glob) => matchesGlob(path, glob)),
+        );
+      assert.ok(
+        named.length > 0,
+        "the api names no test file: drop its testsNotRead row's exception",
+      );
+      for (const path of named) assert.ok(row.includes(path), `${path} has no row of its own`);
+    });
+
+    /** @scenario "A package that scans source but skips test files is not reached by one" */
+    void it("is true of both scans of the api", () => {
+      const source = (file) => readFileSync(join(root, "apps/api/src/__tests__", file), "utf8");
+      const walk = source("project-filter.invariant.integration.test.ts");
+      assert.match(walk, /\["__tests__", .*\]\.includes\(entry\.name\)\) continue;/);
+      assert.match(walk, /entry\.name\.includes\("\.test\."\)\) continue;/);
+      const scan = /const EXCLUDED_SOURCE =\s+\/(.+)\/;/.exec(
+        source("trace-vocabulary-scan.fixture.ts"),
+      );
+      assert.ok(scan, "EXCLUDED_SOURCE is gone");
+      const excluded = new RegExp(scan[1]);
+      for (const path of [
+        "packages/a/src/__tests__/b.ts",
+        "modules/a/process/src/b.unit.test.ts",
+      ]) {
+        assert.ok(excluded.test(path), path);
+      }
     });
   });
 

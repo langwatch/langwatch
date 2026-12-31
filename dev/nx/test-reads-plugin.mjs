@@ -78,6 +78,8 @@ export const reads = {
     "services/langyagent/**/*",
   ],
   "@langwatch/platform-api": [
+    // Named beside a filter it proves, so by itself: testsNotRead leaves its folder out.
+    "modules/analytics/process/src/services/__tests__/langwatch-ql-query-scope.unit.test.ts",
     "modules/*/{contract,process}/src/**/*.ts",
     "enterprise/modules/*/{contract,process}/src/**/*.ts",
     "packages/*/src/**/*.ts",
@@ -332,6 +334,17 @@ export const reads = {
   "@langwatch/docs-site": ["docs/**/*", "skills/_compiled/**/*", "CHANGELOG.md"],
 };
 
+// Test files a row above covers with a glob but its suites never open: the two source scans of
+// the api skip them. A pull request that changes only these leaves the package out, unless its row
+// names the file itself or it imports the support a package exports. No cache key takes them.
+const api = "@langwatch/platform-api";
+export const testsNotRead = {
+  [api]: ["modules", "enterprise", "packages"].flatMap((area) => [
+    `${area}/**/__tests__/**/*`,
+    `${area}/**/*.test.ts`,
+  ]),
+};
+
 const members = memberPatterns(new URL("../..", import.meta.url).pathname);
 
 export const createNodes = [
@@ -340,7 +353,8 @@ export const createNodes = [
     files.map((file) => {
       const root = dirname(file);
       const { name } = JSON.parse(readFileSync(join(context.workspaceRoot, file), "utf8"));
-      const testReads = (reads[name] ?? []).map((glob) => `{workspaceRoot}/${glob}`);
-      return [file, { projects: { [root]: { namedInputs: { testReads } } } }];
+      const rowOf = (table) => (table[name] ?? []).map((glob) => `{workspaceRoot}/${glob}`);
+      const namedInputs = { testReads: rowOf(reads), testsNotRead: rowOf(testsNotRead) };
+      return [file, { projects: { [root]: { namedInputs } } }];
     }),
 ];
