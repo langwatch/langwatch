@@ -8,6 +8,7 @@ import { holdsQueryOnlyPrecondition } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
 import { z } from "zod";
 
+import { refuseRestrictedConditions } from "../../../rules/evaluation-restricted-conditions.rules.ts";
 import {
   DRAFT_PRECONDITION_SCAN,
   type EvaluationDraftPreconditionService,
@@ -52,8 +53,10 @@ export class OnlineEvaluationEstimateConditionsService {
     counted: Readonly<{ count: number; start: string; end: string; days: number }>;
     preconditions: OnlineEvaluationEstimateInput["preconditions"];
   }): Promise<z.infer<typeof metSchema>> {
-    const isChecked = preconditions.length > 0 && run.judgedLevel !== "batch" && counted.count > 0;
-    if (!isChecked) return { met: 0, checked: 0 };
+    if (run.judgedLevel === "batch") return { met: 0, checked: 0 };
+    // Before the count is looked at, so a draft that matches no trace is refused alike.
+    refuseRestrictedConditions({ preconditions, protections: run.caller.protections });
+    if (preconditions.length === 0 || counted.count === 0) return { met: 0, checked: 0 };
     if (holdsQueryOnlyPrecondition(preconditions)) return { met: 0, checked: counted.count };
     const { cache, reads } = this.deps;
     const key = estimateCacheKey([

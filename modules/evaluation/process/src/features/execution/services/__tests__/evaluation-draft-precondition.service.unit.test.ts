@@ -98,6 +98,15 @@ describe("picking the matches of a condition on a restricted attribute", () => {
     ).resolves.toEqual(CHECKED);
   });
 
+  /** @scenario "Conditions no run can read list nothing, and no trace is read for them" */
+  it("lists nothing for a stored list no run can read, whatever is restricted", async () => {
+    const condition = JSON.parse("null") as CheckPrecondition;
+
+    await expect(
+      pickUnder({ condition, hiddenAttributes: ["langwatch.user_id"] }),
+    ).resolves.toEqual(CHECKED);
+  });
+
   /** @scenario "A condition is refused for now while the privacy rules cannot be read" */
   it("says the rules cannot be read instead of naming a rule", async () => {
     const unreadable = { hiddenAttributes: ["*"], isContentPolicyUnreadable: true };

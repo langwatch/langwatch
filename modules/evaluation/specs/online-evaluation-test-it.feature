@@ -139,6 +139,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Given a draft that keeps a condition on an attribute a rule restricts from the member
     When the member previews, counts or tests the draft
     Then it is refused as withheld attribute values and no trace is read
+    And it is refused alike when its query matches no trace
 
   @unit
   Scenario: A condition on an attribute that holds a restricted key is refused

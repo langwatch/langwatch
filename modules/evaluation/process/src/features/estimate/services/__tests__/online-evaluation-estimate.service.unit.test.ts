@@ -1976,6 +1976,21 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     expect(none.calls).toMatchObject({ perDay: 0, isAtLeast: false });
   });
 
+  /** @scenario "A condition on a restricted attribute is refused" */
+  it.each([4, 0])("refuses a condition on one, with %i matches", async (matched) => {
+    const protections = { ...VIEWER, hiddenAttributes: ["langwatch.user_id"] };
+    const analytics = analyticsOf({ matched, sampleRows, protections });
+    const { service } = serviceOf({ analytics, inputs });
+    const restricted: typeof preconditions = [
+      { field: "metadata.user_id", rule: "is", value: "user-1" },
+    ];
+
+    await expect(
+      service.estimate(inputOf({ preconditions: restricted }), BY),
+    ).rejects.toMatchObject({ code: "trace_attribute_values_withheld" });
+    expect(analytics.passes.some(({ pass }) => pass.kind === "keys")).toBe(false);
+  });
+
   /** @scenario "A batch's estimate leaves the kept conditions out, as it runs" */
   it("counts every match at batch level", async () => {
     const analytics = analyticsOf({ matched: 1_400, sampleRows });

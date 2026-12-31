@@ -3,7 +3,10 @@
  * restricts from them.
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  */
-import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import {
+  findPreconditionRunProblems,
+  type LangWatchQLProtections,
+} from "@langwatch/analytics-contract";
 import { createAttributeNameMatcher, patternReachesInside } from "@langwatch/data-privacy-contract";
 import {
   type CheckPrecondition,
@@ -41,7 +44,10 @@ function tellsHiddenKey({
   );
 }
 
-/** Refuses a condition on an attribute restricted from the viewer: its matches would tell it. */
+/**
+ * Refuses a condition on an attribute restricted from the viewer: its matches would tell it. A
+ * list no run can apply matches no trace, so it tells nothing and is not refused here.
+ */
 export function refuseRestrictedConditions({
   preconditions,
   protections: { hiddenAttributes = [], isContentPolicyUnreadable },
@@ -49,6 +55,8 @@ export function refuseRestrictedConditions({
   preconditions: CheckPreconditions;
   protections: ConditionProtections;
 }): void {
+  if (hiddenAttributes.length === 0 || findPreconditionRunProblems(preconditions).length > 0)
+    return;
   const isHidden = createAttributeNameMatcher(hiddenAttributes);
   const refused = preconditions.find((condition) => {
     const { field, key, subkey, value } = condition;
@@ -60,4 +68,22 @@ export function refuseRestrictedConditions({
   if (!refused) return;
   if (isContentPolicyUnreadable) throw new DataPrivacyRulesUnavailableError();
   throw new TraceAttributeValuesWithheldError(refused.field);
+}
+
+/**
+ * The kept conditions a test or preview checks, refused before a match is read. A batch item is
+ * judged without them, as the runtime judges it (ADR-274).
+ */
+export function checkedConditionsOf({
+  level,
+  preconditions = [],
+  protections,
+}: {
+  level: string;
+  preconditions: CheckPreconditions | undefined;
+  protections: ConditionProtections;
+}): CheckPreconditions {
+  if (level === "batch") return [];
+  refuseRestrictedConditions({ preconditions, protections });
+  return preconditions;
 }
