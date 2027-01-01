@@ -78,7 +78,12 @@ function bootWorker() {
           }),
         }),
       }),
-      testPeer({ token: BillingApi, instance: createDataRetentionTestBilling() }),
+      testPeer({
+        token: BillingApi,
+        instance: createDataRetentionTestBilling({
+          subscriptions: [{ plan: "GROWTH", pausedForPayment: false }],
+        }),
+      }),
       testPeer({ token: FeatureFlagApi, instance: createDataRetentionTestFlags({ state: "on" }) }),
       testPeer({
         token: AuditLogApi,

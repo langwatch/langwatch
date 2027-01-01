@@ -6,7 +6,11 @@ import { setTimeout as sleep } from "node:timers/promises";
  * Contract test run against both memory and Postgres backends; isolation is
  * per-organization. See {@link specs/data-retention-service.feature}
  */
-import type { RetentionPolicy, ScopeAssignment } from "@langwatch/data-retention-contract";
+import type {
+  RetentionCategory,
+  RetentionPolicy,
+  ScopeAssignment,
+} from "@langwatch/data-retention-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -21,7 +25,10 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { DataRetentionRepository } from "../data-retention.repository.ts";
+import type {
+  DataRetentionRepository,
+  SeenRetentionSetting,
+} from "../data-retention.repository.ts";
 import { MemoryDataRetentionRepository } from "../memory/memory.data-retention.repository.ts";
 import { PrismaDataRetentionRepository } from "../prisma/prisma.data-retention.repository.ts";
 
@@ -124,29 +131,29 @@ function contractCases(backend: Backend): void {
     /** @scenario "A raise applies only to the setting it was decided on" */
     it("replaces a policy only while it is the one that was read", async () => {
       const repository = backend.repository();
-      const rule = { organizationId: acme(), scope: team(), category: "traces" as const };
-      const raise = (seen: RetentionPolicy) =>
-        repository.replaceIfUnchanged({ ...rule, retentionDays: 91, seen });
+      const scope = team();
+      const rule = { organizationId: acme(), scope, category: "traces" as const };
+      const raise = (seen: RetentionPolicy | undefined, organizationId = acme()) =>
+        repository.saveWhereUnchanged({
+          organizationId,
+          scope,
+          retentionDays: 91,
+          settings: [seen ? { category: "traces", seen } : { category: "traces" }],
+        });
       const first = await repository.createIfAbsentForScope({ ...rule, retentionDays: 49 });
 
       await sleep(5);
       const savedAgain = await repository.upsertForScope({ ...rule, retentionDays: 49 });
-      await expect(raise(first)).resolves.toBe(false);
-      await expect(raise({ ...savedAgain, retentionDays: 35 })).resolves.toBe(false);
-      await expect(
-        repository.replaceIfUnchanged({
-          ...rule,
-          organizationId: other(),
-          retentionDays: 91,
-          seen: savedAgain,
-        }),
-      ).resolves.toBe(false);
+      await expect(raise(first)).resolves.toEqual([]);
+      await expect(raise({ ...savedAgain, retentionDays: 35 })).resolves.toEqual([]);
+      await expect(raise(savedAgain, other())).resolves.toEqual([]);
+      await expect(raise(undefined)).resolves.toEqual([]);
       await expect(repository.findAllInOrganization({ organizationId: acme() })).resolves.toEqual([
         savedAgain,
       ]);
 
       await sleep(5);
-      await expect(raise(savedAgain)).resolves.toBe(true);
+      await expect(raise(savedAgain)).resolves.toEqual(["traces"]);
       const [raised] = await repository.findAllInOrganization({ organizationId: acme() });
       expect(raised).toMatchObject({ id: first.id, createdAt: first.createdAt, retentionDays: 91 });
       expect(raised!.updatedAt.getTime()).toBeGreaterThan(savedAgain.updatedAt.getTime());
@@ -154,11 +161,51 @@ function contractCases(backend: Backend): void {
         60_000,
       );
 
-      await repository.deleteForScope({ scope: team(), category: "traces" });
-      await expect(raise(raised!)).resolves.toBe(false);
+      await repository.deleteForScope({ scope, category: "traces" });
+      await expect(raise(raised!)).resolves.toEqual([]);
       await expect(repository.findAllInOrganization({ organizationId: acme() })).resolves.toEqual(
         [],
       );
+    });
+
+    /** @scenario "Every category is saved together" */
+    it("saves the unchanged categories together, and none when one of them fails", async () => {
+      const repository = backend.repository();
+      const scope = team();
+      const rule = { organizationId: acme(), scope, retentionDays: 49 };
+      const traces = await repository.upsertForScope({ ...rule, category: "traces" });
+      const scenarios = await repository.upsertForScope({ ...rule, category: "scenarios" });
+      const raise = (settings: readonly SeenRetentionSetting[]) =>
+        repository.saveWhereUnchanged({ ...rule, retentionDays: 91, settings });
+      const daysOf = async () =>
+        Object.fromEntries(
+          (await repository.findAllInOrganization({ organizationId: acme() })).map((row) => [
+            row.category,
+            row.retentionDays,
+          ]),
+        );
+
+      // Neither backend can store this category, so the third save fails after two that held.
+      const unstorable = "traces\u0000" as RetentionCategory;
+      await expect(
+        raise([
+          { category: "traces", seen: traces },
+          { category: "experiments" },
+          { category: unstorable },
+        ]),
+      ).rejects.toBeInstanceOf(Error);
+      await expect(daysOf()).resolves.toEqual({ traces: 49, scenarios: 49 });
+
+      await sleep(5);
+      await repository.upsertForScope({ ...rule, category: "scenarios", retentionDays: 35 });
+      await expect(
+        raise([
+          { category: "traces", seen: traces },
+          { category: "scenarios", seen: scenarios },
+          { category: "experiments" },
+        ]),
+      ).resolves.toEqual(["traces", "experiments"]);
+      await expect(daysOf()).resolves.toEqual({ traces: 91, scenarios: 35, experiments: 91 });
     });
 
     it("rewrites the same policy rather than adding a second one", async () => {

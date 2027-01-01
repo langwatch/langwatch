@@ -9,6 +9,12 @@ import {
   type RetentionCategory,
   type ScopeAssignment,
 } from "@langwatch/data-retention-contract";
+import {
+  type ActiveSubscriptionFact,
+  type BillingApi,
+  GROWTH_SEAT_PLAN_TYPES,
+  PlanTypes,
+} from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi, Plan, PlanSource } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -37,11 +43,11 @@ function changeOf(action: string, scope: ScopeAssignment): AuditEntry {
   return { action, args: { projectId, scope, category: "traces" } };
 }
 
-function planOf({ type, planSource }: { type: string; planSource: PlanSource }): Plan {
+function planFrom(planSource: PlanSource): Plan {
   return {
     planSource,
-    type,
-    name: type,
+    type: "GROWTH",
+    name: "Growth",
     free: planSource === "free",
     maxMembers: 5,
     maxMembersLite: 0,
@@ -52,13 +58,20 @@ function planOf({ type, planSource }: { type: string; planSource: PlanSource }):
   };
 }
 
+/** Active subscriptions, the newest first, as billing answers them. */
+function active(...plans: ActiveSubscriptionFact["plan"][]): ActiveSubscriptionFact[] {
+  return plans.map((plan) => ({ plan, pausedForPayment: false }));
+}
+
 function setup({
   entries = [SIGN_UP],
-  plan = { type: "GROWTH_SEAT_EUR_MONTHLY", planSource: "subscription" as PlanSource },
+  subscriptions = active("GROWTH_SEAT_EUR_MONTHLY"),
+  planSource = "subscription",
   hold = "on",
 }: {
   entries?: readonly AuditEntry[];
-  plan?: { type: string; planSource: PlanSource };
+  subscriptions?: readonly ActiveSubscriptionFact[];
+  planSource?: PlanSource;
   hold?: FeatureFlagState;
 } = {}) {
   const retroactive = MemoryRetroactiveRetentionRepository.create();
@@ -72,7 +85,10 @@ function setup({
   const flag = { state: hold };
   const logger = { info: vi.fn() };
   const service = GrowthIncludedRetentionService.create({
-    entitlement: createApiFixture<EntitlementApi>({ getActivePlan: async () => planOf(plan) }),
+    billing: createApiFixture<BillingApi>({ findActiveSubscriptions: async () => subscriptions }),
+    entitlement: createApiFixture<EntitlementApi>({
+      getActivePlan: async () => planFrom(planSource),
+    }),
     history: RetentionChangeHistoryService.create({ auditLog: auditLogOf(entries) }),
     hold: StoredRetentionHoldService.create({
       featureFlags: createApiFixture<FeatureFlagApi>({
@@ -315,19 +331,113 @@ describe("given an organization on a live Growth subscription", () => {
   });
 });
 
-describe("given an organization without a live Growth subscription", () => {
-  /** @scenario "Only a live Growth subscription counts" */
+const GROWTH_PLANS: readonly PlanTypes[] = [PlanTypes.GROWTH, ...GROWTH_SEAT_PLAN_TYPES];
+const OTHER_PLANS = Object.values(PlanTypes).filter((plan) => !GROWTH_PLANS.includes(plan));
+const OTHER_PAID_PLANS = OTHER_PLANS.filter((plan) => plan !== PlanTypes.FREE);
+
+describe("given the active subscriptions of an organization", () => {
+  /** @scenario "Every Growth subscription counts" */
   it.each([
-    { type: "FREE", planSource: "free" },
-    { type: "GROWTH_SEAT_EUR_MONTHLY", planSource: "license" },
-    { type: "GROWTH", planSource: "license" },
-    { type: "ENTERPRISE", planSource: "subscription" },
-    { type: "LAUNCH", planSource: "subscription" },
-  ] as const)("leaves $type from $planSource alone", async (plan) => {
-    const world = setup({ plan });
+    ...GROWTH_PLANS.map((plan) => ({ name: plan, subscriptions: active(plan) })),
+    { name: "GROWTH and a newer FREE", subscriptions: active("FREE", "GROWTH") },
+    { name: "GROWTH and an older FREE", subscriptions: active("GROWTH", "FREE") },
+    {
+      name: "a paid Growth beside an unpaid one",
+      subscriptions: [{ plan: "GROWTH" as const, pausedForPayment: true }, ...active("GROWTH")],
+    },
+  ])("gives the included time to $name", async ({ subscriptions }) => {
+    const world = setup({ subscriptions });
+    await world.saveAll(49);
+
+    await expect(world.visit()).resolves.toMatchObject({ status: "finalized" });
+    await expect(world.daysOf()).resolves.toEqual(INCLUDED);
+  });
+
+  /** @scenario "Only a live Growth subscription counts" */
+  it.each([...OTHER_PLANS, "other" as const])("leaves %s alone", async (plan) => {
+    const world = setup({ subscriptions: active(plan) });
     await world.saveAll(49);
 
     await expectLeftAlone(world, { reason: "no_live_growth_subscription", days: STARTED_ON });
+  });
+
+  /** @scenario "Only a live Growth subscription counts" */
+  it.each(["free", "license"] as const)(
+    "leaves one without an active subscription alone, its plan from %s",
+    async (planSource) => {
+      const world = setup({ subscriptions: [], planSource });
+      await world.saveAll(49);
+
+      await expectLeftAlone(world, { reason: "no_live_growth_subscription", days: STARTED_ON });
+    },
+  );
+
+  /** @scenario "Another paid plan, a licence or an unpaid subscription leaves it alone" */
+  it.each([...OTHER_PAID_PLANS, "other" as const])(
+    "leaves Growth beside %s alone, newer or older",
+    async (plan) => {
+      for (const subscriptions of [active(plan, "GROWTH"), active("GROWTH", plan)]) {
+        const world = setup({ subscriptions });
+        await world.saveAll(49);
+
+        await expectLeftAlone(world, { reason: "other_paid_subscription", days: STARTED_ON });
+      }
+    },
+  );
+
+  /** @scenario "Another paid plan, a licence or an unpaid subscription leaves it alone" */
+  it("leaves it alone when its plan comes from a licence", async () => {
+    const world = setup({ planSource: "license" });
+    await world.saveAll(49);
+
+    await expectLeftAlone(world, { reason: "plan_from_licence", days: STARTED_ON });
+  });
+
+  /** @scenario "Another paid plan, a licence or an unpaid subscription leaves it alone" */
+  it("leaves it alone when Growth is paused because it was not paid", async () => {
+    const world = setup({ subscriptions: [{ plan: "GROWTH", pausedForPayment: true }] });
+    await world.saveAll(49);
+
+    await expectLeftAlone(world, { reason: "growth_subscription_unpaid", days: STARTED_ON });
+  });
+});
+
+describe("given a visit that stops halfway", () => {
+  /** @scenario "A visit that fails is finished by the next one" */
+  it("saves no category when the second save fails, and all of them at the next visit", async () => {
+    const world = setup();
+    await world.saveAll(49);
+    const write = world.policies.upsertForScope.bind(world.policies);
+    const spy = vi
+      .spyOn(world.policies, "upsertForScope")
+      .mockImplementationOnce(write)
+      .mockRejectedValueOnce(new Error("connection lost"));
+
+    await expect(world.visit()).rejects.toThrow("connection lost");
+    expect(spy).toHaveBeenCalledTimes(2);
+    await expect(world.daysOf()).resolves.toEqual(STARTED_ON);
+
+    await expect(world.visit()).resolves.toMatchObject({ status: "finalized" });
+    await expect(world.daysOf()).resolves.toEqual(INCLUDED);
+  });
+
+  /** @scenario "A visit that fails is finished by the next one" */
+  it("clears the cached setting at the next visit when the first could not", async () => {
+    const world = setup();
+    await world.saveAll(49);
+    const clear = vi
+      .spyOn(world.repositories.cache, "delete")
+      .mockRejectedValueOnce(new Error("cache unreachable"));
+
+    await expect(world.visit()).rejects.toThrow("cache unreachable");
+    await expect(world.daysOf()).resolves.toEqual(INCLUDED);
+    clear.mockClear();
+
+    await expect(world.visit()).resolves.toMatchObject({
+      status: "finalized",
+      report: { skipped: "nothing_to_change" },
+    });
+    expect(clear).toHaveBeenCalledWith(projectId);
   });
 });
 

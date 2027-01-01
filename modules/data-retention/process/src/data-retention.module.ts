@@ -74,6 +74,7 @@ export const dataRetentionProcessModule: PublishedProcessModule<
       needsOldWritersGone: true,
       migrateTenant: (args) =>
         GrowthIncludedRetentionService.create({
+          billing: dependencies.billing,
           entitlement: dependencies.entitlement,
           history: RetentionChangeHistoryService.create({ auditLog: dependencies.auditLog }),
           hold: StoredRetentionHoldService.create({

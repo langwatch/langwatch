@@ -5,7 +5,11 @@ import {
   type RetentionCategory,
   type RetentionPolicy,
 } from "@langwatch/data-retention-contract";
-import { isGrowthSeatEventPlan } from "@langwatch/enterprise-billing-contract";
+import {
+  GROWTH_SEAT_PLAN_TYPES,
+  PlanTypes,
+  type BillingApi,
+} from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
@@ -19,6 +23,9 @@ const SAME_SAVE_MS = 1_000;
 
 type SkipReason =
   | "no_live_growth_subscription"
+  | "growth_subscription_unpaid"
+  | "other_paid_subscription"
+  | "plan_from_licence"
   | "own_clickhouse_server"
   | "nothing_to_change"
   | "organization_changed_storage"
@@ -36,6 +43,7 @@ type SavedDays = Readonly<{
 }>;
 
 type Options = Readonly<{
+  billing: Pick<BillingApi, "findActiveSubscriptions">;
   entitlement: Pick<EntitlementApi, "getActivePlan">;
   history: Pick<RetentionChangeHistoryService, "getHistory">;
   hold: Pick<StoredRetentionHoldService, "isSwitchedOn">;
@@ -64,9 +72,8 @@ export class GrowthIncludedRetentionService {
 
   async migrateTenant({ tenantId }: { tenantId: string }): Promise<TenantMigrationOutcome> {
     const organizationId = tenantId;
-    if (!(await this.#hasLiveGrowthSubscription(organizationId))) {
-      return this.#skip({ organizationId, reason: "no_live_growth_subscription" });
-    }
+    const planReason = await this.#planReasonToLeaveAlone({ organizationId });
+    if (planReason) return this.#skip({ organizationId, reason: planReason });
     const { policies, projectScopes } = this.options.repositories;
     const projectIds = await projectScopes.findProjectIds({ organizationId });
     if (await this.#hasOwnServer({ organizationId, projectId: projectIds[0] })) {
@@ -76,7 +83,11 @@ export class GrowthIncludedRetentionService {
       (row) => row.scopeType === "ORGANIZATION" && row.scopeId === organizationId,
     );
     const targets = raisable(settings);
-    if (targets.length === 0) return this.#skip({ organizationId, reason: "nothing_to_change" });
+    if (targets.length === 0) {
+      // An earlier visit can have saved the setting and stopped before it cleared the cache.
+      await this.#clearCache({ projectIds });
+      return this.#skip({ organizationId, reason: "nothing_to_change" });
+    }
 
     const reason = await this.#reasonToLeaveAlone({ organizationId, projectIds, settings });
     if (reason) return this.#skip({ organizationId, reason });
@@ -89,9 +100,22 @@ export class GrowthIncludedRetentionService {
     return { status: "finalized", report: { kind: "growth_included_retention", saved } };
   }
 
-  async #hasLiveGrowthSubscription(organizationId: string): Promise<boolean> {
-    const plan = await this.options.entitlement.getActivePlan({ organizationId });
-    return plan.planSource === "subscription" && !plan.free && isGrowthSeatEventPlan(plan.type);
+  /** At least one paid Growth subscription, no other paid plan beside it, and no licence. */
+  async #planReasonToLeaveAlone({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<SkipReason | undefined> {
+    const active = await this.options.billing.findActiveSubscriptions({ organizationId });
+    const paid = active.filter(({ plan }) => plan !== PlanTypes.FREE);
+    const growth = paid.filter(({ plan }) => includesGrowthStorage(plan));
+    if (growth.length === 0) return "no_live_growth_subscription";
+    if (growth.length < paid.length) return "other_paid_subscription";
+    if (growth.every(({ pausedForPayment }) => pausedForPayment)) {
+      return "growth_subscription_unpaid";
+    }
+    const { planSource } = await this.options.entitlement.getActivePlan({ organizationId });
+    return planSource === "license" ? "plan_from_licence" : undefined;
   }
 
   /** Its projects share one server; an organization without projects is looked up by its route. */
@@ -140,7 +164,7 @@ export class GrowthIncludedRetentionService {
     return savedByHand ? "change_not_in_audit_log" : undefined;
   }
 
-  /** Each write holds only if the setting is still as it was read, so a customer's save wins. */
+  /** All categories or none, each only if still as it was read, so a customer's save wins. */
   async #save({
     organizationId,
     projectIds,
@@ -150,23 +174,25 @@ export class GrowthIncludedRetentionService {
     projectIds: readonly string[];
     targets: readonly RaisableSetting[];
   }): Promise<SavedDays[]> {
-    const { policies, cache } = this.options.repositories;
-    const saved: SavedDays[] = [];
-    for (const { category, seen } of targets) {
-      const rule = {
-        organizationId,
-        scope: { scopeType: "ORGANIZATION" as const, scopeId: organizationId },
+    const saved = await this.options.repositories.policies.saveWhereUnchanged({
+      organizationId,
+      scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
+      retentionDays: GROWTH_INCLUDED_RETENTION_DAYS,
+      settings: targets,
+    });
+    await this.#clearCache({ projectIds });
+    return targets
+      .filter(({ category }) => saved.includes(category))
+      .map(({ category, seen }) => ({
         category,
-        retentionDays: GROWTH_INCLUDED_RETENTION_DAYS,
-      };
-      const wasSaved = seen
-        ? await policies.replaceIfUnchanged({ ...rule, seen })
-        : (await policies.createIfAbsentForScope(rule)).retentionDays === rule.retentionDays;
-      if (!wasSaved) continue;
-      saved.push({ category, oldDays: seen?.retentionDays ?? null, newDays: rule.retentionDays });
-    }
+        oldDays: seen?.retentionDays ?? null,
+        newDays: GROWTH_INCLUDED_RETENTION_DAYS,
+      }));
+  }
+
+  async #clearCache({ projectIds }: { projectIds: readonly string[] }): Promise<void> {
+    const { cache } = this.options.repositories;
     await Promise.all(projectIds.map((projectId) => cache.delete(projectId)));
-    return saved;
   }
 
   /** Done for good: an organization that buys Growth later gets the time when its plan starts. */
@@ -193,6 +219,16 @@ export class GrowthIncludedRetentionService {
       report: { kind: "growth_included_retention", waiting },
     };
   }
+}
+
+const PLANS_WITH_GROWTH_STORAGE: ReadonlySet<string> = new Set([
+  PlanTypes.GROWTH,
+  ...GROWTH_SEAT_PLAN_TYPES,
+]);
+
+/** For this step only: billing's own `isGrowthSeatEventPlan` knows the seat plans alone. */
+function includesGrowthStorage(plan: string): boolean {
+  return PLANS_WITH_GROWTH_STORAGE.has(plan);
 }
 
 type RaisableSetting = Readonly<{ category: RetentionCategory; seen?: RetentionPolicy }>;

@@ -95,19 +95,46 @@ Feature: Existing Growth plans get the storage time they include
   # Who is not visited with a change
 
   @unit
+  Scenario Outline: Every Growth subscription counts
+    Given the active subscriptions of "acme" are <active>
+    When the step visits "acme"
+    Then every category of "acme" keeps data for 91 days
+
+    Examples:
+      | active                                      |
+      | Growth                                      |
+      | Growth per seat, monthly or annual          |
+      | Growth and a newer Free one                 |
+      | Growth and an older Free one                |
+      | one Growth that is paid and one that is not |
+
+  @unit
   Scenario Outline: Only a live Growth subscription counts
-    Given the plan of "acme" is <plan>
+    Given "acme" has <plan>
     When the step visits "acme"
     Then no setting of "acme" changes
     And the log names the reason "no_live_growth_subscription"
 
     Examples:
-      | plan                                 |
-      | Free, also after a cancelled Growth  |
-      | a Growth licence                     |
-      | a trial licence                      |
-      | an Enterprise subscription           |
-      | a Launch subscription                |
+      | plan                                                    |
+      | no active subscription, also after a cancelled Growth   |
+      | an active Free subscription only                        |
+      | a licence or a trial licence and no active subscription |
+      | an active subscription to any plan that is not Growth   |
+
+  @unit
+  Scenario Outline: Another paid plan, a licence or an unpaid subscription leaves it alone
+    Given "acme" has an active Growth subscription
+    And <also>
+    When the step visits "acme"
+    Then no setting of "acme" changes
+    And the log names the reason "<reason>"
+
+    Examples:
+      | also                                                     | reason                     |
+      | an active paid subscription to another plan, old or new  | other_paid_subscription    |
+      | its plan comes from a licence                            | plan_from_licence          |
+      | the subscription is unpaid for 21 days, so it has Free   | growth_subscription_unpaid |
 
   @unit
   Scenario: An organization on its own ClickHouse server is left alone
@@ -157,6 +184,26 @@ Feature: Existing Growth plans get the storage time they include
     Given "acme" saves 35 days after the step read its settings
     When the step writes
     Then "acme" keeps data for 35 days
+
+  @unit
+  Scenario Outline: A visit that fails is finished by the next one
+    Given <failure> while the step visits "acme"
+    And no category is left raised on its own
+    When the step visits "acme" again
+    Then every category of "acme" keeps data for 91 days
+    And the cached setting of its projects is cleared
+
+    Examples:
+      | failure                          |
+      | the second save fails            |
+      | the cached setting is not cleared |
+
+  @integration
+  Scenario: Every category is saved together
+    Given settings of 49 days for several categories
+    When they are raised together and one save fails
+    Then none of them is raised
+    And when one was changed since it was read, the others are raised and that one stands
 
   @integration
   Scenario: A raise applies only to the setting it was decided on

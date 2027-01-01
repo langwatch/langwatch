@@ -1,7 +1,7 @@
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi, AuthzCanBatchByIdsInput } from "@langwatch/authz-contract";
 import type { ScopeAssignment } from "@langwatch/data-retention-contract";
-import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { ActiveSubscriptionFact, BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
 import { ResourceScope } from "@langwatch/process";
@@ -183,8 +183,11 @@ function testPlan(plan: Readonly<{ free: boolean; type: string }>): Plan {
 }
 
 /** Billing that holds no Growth subscription: every storage report is skipped. */
-export function createDataRetentionTestBilling(): BillingApi {
+export function createDataRetentionTestBilling(
+  input: Readonly<{ subscriptions?: readonly ActiveSubscriptionFact[] }> = {},
+): BillingApi {
   return createApiFixture<BillingApi>({
+    findActiveSubscriptions: async () => input.subscriptions ?? [],
     recordRetentionStorage: async () => ({ line: "skipped", reportedGbMonths: null }),
   });
 }

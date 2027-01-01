@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createDataRetentionTestApp,
+  createDataRetentionTestBilling,
   createDataRetentionTestEntitlement,
   createDataRetentionTestProjectScopes,
   MemoryRetentionDirectory,
@@ -149,6 +150,9 @@ describe("given 91 days were saved and removed before the plan stored 49", () =>
       const plan = await createDataRetentionTestEntitlement().getActivePlan({ organizationId });
       const logger = { info: vi.fn() };
       const step = GrowthIncludedRetentionService.create({
+        billing: createDataRetentionTestBilling({
+          subscriptions: [{ plan: "GROWTH_SEAT_EUR_MONTHLY", pausedForPayment: false }],
+        }),
         entitlement: createApiFixture<EntitlementApi>({
           getActivePlan: async () => ({
             ...plan,
