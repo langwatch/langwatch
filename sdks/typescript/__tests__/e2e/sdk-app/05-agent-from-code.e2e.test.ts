@@ -15,8 +15,8 @@ import {
   RUN_BUDGET_MS,
   client,
   hasModelProviderKey,
-  modelSpendRefusal,
   pollUntil,
+  spendingLimitRefusal,
   unique,
 } from "./support/journey";
 
@@ -85,9 +85,10 @@ describe("given an agent defined in the application's own code", () => {
 
         expect(finished.scenarioId).toBe(scenario.id);
         expect(TERMINAL).toContain(finished.status);
-        if (calls === 0) {
-          const refusal = await modelSpendRefusal();
-          context.skip(refusal !== undefined, refusal);
+        const refusal = spendingLimitRefusal(finished.results?.error);
+        if (calls === 0 && refusal) {
+          console.warn(`Skipped, the model was refused: ${refusal}`);
+          context.skip(refusal);
         }
         expect(
           calls,

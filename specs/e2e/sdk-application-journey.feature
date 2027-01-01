@@ -91,7 +91,7 @@ Feature: SDK application journey
 
   @e2e
   Scenario: An agent defined in code is reachable and answers a simulation run
-    # Skipped, with the gateway's own text, while the model key's budget is spent (402).
+    # Skipped, with the gateway's own text, when the run ended on a spending limit (402).
     Given the application has connected an agent over the HTTP transport
     And a scenario and a test suite that target that agent
     When the application runs the test suite
