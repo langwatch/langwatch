@@ -58,6 +58,7 @@ import {
   evaluatorFailureLogFieldsOf,
   evaluatorSettingsSchemaFor,
   getEvaluatorDefaultSettings,
+  isLlmJudgeEvaluator,
   PII_DETECTION_EVALUATOR,
   type CustomEvaluatorDefinition,
   type EvaluatorDefinition,
@@ -966,6 +967,7 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
     checkType,
     data: read.data,
     settings,
+    isDefaultModel: merged.isDefaultModel,
     params,
     saved,
     monitor,
@@ -1221,7 +1223,10 @@ async function mergeEvaluatorSettings({
   monitor: EvaluationMonitorSummary | null;
   isLegacyPairwiseDispatch: boolean;
   evaluatorDefinition: ResolvedEvaluatorDefinition;
-}): Promise<{ settings: Record<string, unknown> | undefined } | { refusal: LegacyAnswer }> {
+}): Promise<
+  | { settings: Record<string, unknown> | undefined; isDefaultModel: boolean }
+  | { refusal: LegacyAnswer }
+> {
   const settingsSchema = evaluatorSettingsSchemaFor(checkType);
   const stored = saved.settings ?? monitor?.parameters ?? {};
 
@@ -1256,6 +1261,7 @@ async function mergeEvaluatorSettings({
         schema: settingsSchema.found ? settingsSchema.schema : undefined,
         settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
       }),
+      isDefaultModel: isLlmJudgeEvaluator(checkType) && !asked.model,
     };
   } catch (error) {
     logInvalid({ error, projectId, message: "invalid settings received for the evaluator" });
@@ -1360,6 +1366,17 @@ function reportedEvaluatorIdOf({
   );
 }
 
+/** What a run is told of the saved evaluator behind it. */
+function savedRunOf(saved: ResolvedEvaluator) {
+  const evaluatorId = saved.savedEvaluatorId ?? saved.monitorEvaluatorId;
+  const evaluatorVersion = saved.evaluatorVersion ?? null;
+  return {
+    ...(evaluatorId ? { evaluatorId } : {}),
+    ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
+    verdictEngine: saved.verdictEngine ?? null,
+  };
+}
+
 /** The run, its cost, the verdict it reports, and the body the caller reads. */
 async function runAndReport({
   app,
@@ -1367,6 +1384,7 @@ async function runAndReport({
   checkType,
   data,
   settings,
+  isDefaultModel,
   params,
   saved,
   monitor,
@@ -1379,6 +1397,8 @@ async function runAndReport({
   checkType: string;
   data: EvaluationDispatchData;
   settings: Record<string, unknown>;
+  /** Neither the saved evaluator nor the call names the model in the settings. */
+  isDefaultModel: boolean;
   params: EvaluationRESTParams;
   saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
@@ -1392,7 +1412,6 @@ async function runAndReport({
   const evaluatorId = reportedEvaluatorIdOf({ saved, isGuardrail, monitor, params, checkType });
   const evaluatorName = saved.name;
   const evaluatorVersion = saved.evaluatorVersion ?? null;
-  const runEvaluatorId = saved.savedEvaluatorId ?? saved.monitorEvaluatorId;
 
   const runWith = (runSignal: AbortSignal) =>
     app.runEvaluator({
@@ -1400,9 +1419,8 @@ async function runAndReport({
       evaluatorType: checkType,
       data,
       settings,
-      ...(runEvaluatorId ? { evaluatorId: runEvaluatorId } : {}),
-      ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
-      verdictEngine: saved.verdictEngine ?? null,
+      ...(isDefaultModel ? { isDefaultModel } : {}),
+      ...savedRunOf(saved),
       ...(isGuardrail ? { isGuardrail: true } : {}),
       ...(isGuardrail && monitor
         ? { onlineEvaluation: { id: monitor.id, name: monitor.name } }
@@ -1466,7 +1484,32 @@ async function runAndReport({
     ? recordedBehindVerdict({ report, projectId })
     : published({ report, callerWaiting }));
 
-  return verdictAnswer({ result, isGuardrail, failsClosed, checkType });
+  const isUnjudged = isGuardrail && !failsClosed && result.status !== "processed";
+  const passesAs = isUnjudged
+    ? await unjudgedTypeOf({ app, projectId, checkType, settings, saved })
+    : checkType;
+
+  return verdictAnswer({ result, isGuardrail, failsClosed, checkType: passesAs });
+}
+
+/** Whose rule a guardrail without a verdict follows: its old id's for a check the upgrade moved. */
+async function unjudgedTypeOf({
+  app,
+  projectId,
+  checkType: evaluatorType,
+  settings,
+  saved,
+}: {
+  app: EvaluationApi;
+  projectId: string;
+  checkType: string;
+  settings: Record<string, unknown>;
+  saved: ResolvedEvaluator;
+}): Promise<string> {
+  const { evaluatorId, evaluatorVersion } = savedRunOf(saved);
+  if (!evaluatorId || !isLlmJudgeEvaluator(evaluatorType)) return evaluatorType;
+  const asked = { projectId, evaluatorType, settings, evaluatorId, evaluatorVersion };
+  return app.getGuardrailEvaluatorType(asked);
 }
 
 /** The run's result for the caller; a guardrail without a verdict does not pass (ADR-282). */

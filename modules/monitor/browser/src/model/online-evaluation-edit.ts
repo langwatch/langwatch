@@ -45,6 +45,8 @@ export type SavedMonitor = Pick<
   updatedAt: string;
   /** A time, read here only as set or not: it arrives as text over the wire. */
   autoPausedAt?: unknown;
+  /** Its judge still asks the question the upgrade wrote, so it reads as its older check. */
+  asksMovedQuestion?: true | undefined;
   evaluator: Readonly<{
     id: string;
     name: string;

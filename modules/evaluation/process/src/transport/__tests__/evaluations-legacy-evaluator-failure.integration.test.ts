@@ -48,12 +48,15 @@ function mountWith({
   reportEvaluation = vi.fn(() => Promise.resolve()),
   recordEvaluationCost = () => Promise.resolve({ id: "cost-1" }),
   isFailingClosed = false,
+  checkType = GUARDRAIL_MONITOR.checkType,
 }: {
   runEvaluator: EvaluationApi["runEvaluator"];
   reportEvaluation?: EvaluationApi["reportEvaluation"];
   recordEvaluationCost?: EvaluationApi["recordEvaluationCost"];
   /** Whether the project has release_online_evaluations_editor on. */
   isFailingClosed?: boolean;
+  /** What the guardrail runs. */
+  checkType?: string;
 }) {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
@@ -74,7 +77,7 @@ function mountWith({
         ...lateEvaluateCallsOverMemory(),
         guardrailCallsFailClosed: async () => isFailingClosed,
         findMonitorBySlug: ({ slug }) =>
-          Promise.resolve(slug === GUARDRAIL_SLUG ? GUARDRAIL_MONITOR : null),
+          Promise.resolve(slug === GUARDRAIL_SLUG ? { ...GUARDRAIL_MONITOR, checkType } : null),
         listCustomEvaluators: () => Promise.resolve([]),
         findModelForFeature: () => Promise.resolve(null),
         runEvaluator,
@@ -294,6 +297,34 @@ describe("given a code evaluator or a workflow as a guardrail, on a flag that is
       kind: "evaluator_error",
       passed: false,
       hint: error.details,
+    });
+  });
+
+  /** @scenario "A guardrail whose model address the server refuses blocks" */
+  it("answers passed false where the server refuses the judge's model address", async () => {
+    const refusedAddress =
+      "This server does not allow the model provider's address. Ask the server's administrator to allow it.";
+
+    const runEvaluator = vi.fn<EvaluationApi["runEvaluator"]>(() =>
+      Promise.resolve({
+        status: "error",
+        error_type: "EvaluatorError",
+        details: refusedAddress,
+        traceback: [],
+      }),
+    );
+    const send = mountWith({ runEvaluator, checkType: "langevals/llm_boolean" });
+
+    const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
+
+    expect(runEvaluator).toHaveBeenCalledWith(
+      expect.objectContaining({ evaluatorType: "langevals/llm_boolean" }),
+    );
+    expect(await response.json()).toMatchObject({
+      status: "error",
+      kind: "evaluator_error",
+      passed: false,
+      hint: expect.stringMatching(/does not allow the address .* Check the address first/),
     });
   });
 

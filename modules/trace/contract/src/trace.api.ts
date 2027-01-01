@@ -37,6 +37,7 @@ import type {
   TraceTopicClusteringPageInput,
   TraceTopicLabelCounts,
   TraceTopicLabelCountsInput,
+  TraceTopicPresence,
 } from "./features/analytics/trace-topic-clustering-read.ts";
 import type {
   ClassifyClaudeCallInput,
@@ -1255,6 +1256,12 @@ export interface TraceApi
   readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
   /** Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move. */
   readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
+  /** Whether `[occurredSinceMs, occurredBeforeMs)` has traces, and traces with a topic. */
+  readTopicPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceTopicPresence>;
   /** Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids. */
   readConversationPresence(input: {
     projectId: string;

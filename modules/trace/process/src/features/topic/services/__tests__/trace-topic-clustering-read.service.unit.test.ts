@@ -49,6 +49,14 @@ class RecordingClusteringSampleRepository extends TraceClusteringSampleRepositor
     return [];
   }
 
+  async hasTraces(): Promise<boolean> {
+    return false;
+  }
+
+  async hasTopics(): Promise<boolean> {
+    return false;
+  }
+
   async hasConversations(): Promise<boolean> {
     return false;
   }

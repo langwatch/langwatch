@@ -8,8 +8,10 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import {
   PLATFORM_DEFAULT_DATA_PRIVACY,
   type DataPrivacyApi,
+  resolveAudience,
 } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
+import { mapTraceToDatasetEntry } from "@langwatch/dataset-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { CLOUD_FREE_LICENSING_PLAN } from "@langwatch/plans";
@@ -18,6 +20,7 @@ import type { ProjectApi, ProjectWithTeam } from "@langwatch/project-contract";
 import { ShareApi } from "@langwatch/share-contract";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { traceSchema } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
@@ -51,12 +54,21 @@ const readsProject = (params: Record<string, unknown>) =>
   (Array.isArray(params.tenantScope_own) && params.tenantScope_own.every((id) => id === PROJECT));
 
 /** A ClickHouse that holds one trace for PROJECT, started `ageDays` ago. */
-function clickHouseHolding({ ageDays, asked }: { ageDays: number; asked: Query[] }) {
+function clickHouseHolding({
+  ageDays,
+  asked,
+  spanRows = [],
+}: {
+  ageDays: number;
+  asked: Query[];
+  spanRows?: Record<string, unknown>[];
+}) {
   const startedAt = Date.now() - ageDays * DAY_MS;
   const resolve: TraceClickHouseResolver = async (tenantId): Promise<TraceClickHouseClient> => ({
     query: async ({ query, query_params = {} }) => {
       asked.push({ tenantId, query, params: query_params });
       const held = readsProject(query_params);
+      if (held && /SpanAttributes/.test(query)) return { json: async () => spanRows };
       if (held && query.includes("trace_summaries")) {
         return {
           json: async () => [
@@ -75,6 +87,40 @@ function clickHouseHolding({ ageDays, asked }: { ageDays: number; asked: Query[]
   });
   return resolve;
 }
+
+/** The stored span a tracked event is recorded as. */
+const FEEDBACK_SPAN_ROW = {
+  SpanId: "span-1",
+  TraceId: TRACE,
+  TenantId: PROJECT,
+  ParentSpanId: null,
+  ParentTraceId: null,
+  ParentIsRemote: null,
+  Sampled: true,
+  StartTimeMs: 1_000,
+  EndTime: 1_100,
+  DurationMs: 100,
+  SpanName: "order_feedback",
+  SpanKind: 1,
+  ResourceAttributes: {},
+  SpanAttributes: {
+    "event.type": "order_feedback",
+    "event.metrics.score": "4",
+    "event.metrics.vote": "1",
+    "event.details.feedback": "arrived late",
+    "event.details.team": "north",
+  },
+  StatusCode: 1,
+  StatusMessage: "",
+  ScopeName: "test",
+  ScopeVersion: "1.0",
+  Events_Timestamp: [],
+  Events_Name: [],
+  Events_Attributes: [],
+  Links_TraceId: [],
+  Links_SpanId: [],
+  Links_Attributes: [],
+};
 
 const project = (organizationId: string): ProjectWithTeam =>
   createApiFixture<ProjectWithTeam>({
@@ -222,5 +268,60 @@ describe("given a process that composed its own ClickHouse", () => {
     });
     const fallback = await unresolvedPlan.getById({ projectId: PROJECT, traceId: TRACE });
     expect(fallback.redacted_by_visibility_window).toBe(true);
+  });
+});
+
+/** The dataset row an automation writes of the trace: the record it reads, through its mapping. */
+async function datasetRow(hiddenPatterns: string[]) {
+  const tree = compose({
+    resolve: clickHouseHolding({ ageDays: 1, asked: [], spanRows: [FEEDBACK_SPAN_ROW] }),
+    plans: planWithWindow(null),
+    dataPrivacy: createApiFixture<DataPrivacyApi>({
+      getResolvedForProjects: async () => ({
+        ...PLATFORM_DEFAULT_DATA_PRIVACY,
+        customAttributes: hiddenPatterns.map((pattern) => ({
+          pattern,
+          disposition: "restrict",
+          audience: resolveAudience({ admins: true }),
+        })),
+      }),
+    }),
+  });
+  const record = await tree.getById({ projectId: PROJECT, traceId: TRACE });
+  const ofEvent = (subkey: string) => ({ source: "events", key: "order_feedback", subkey });
+  const [row] = mapTraceToDatasetEntry({
+    trace: traceSchema.parse(record),
+    mapping: {
+      feedback: ofEvent("event_details.feedback"),
+      team: ofEvent("event_details.team"),
+      score: ofEvent("metrics.score"),
+      vote: ofEvent("metrics.vote"),
+      events: { source: "events" },
+      spans: { source: "spans" },
+    },
+    expansions: new Set(),
+  });
+  return row;
+}
+
+describe("given an automation that adds a trace's events to a dataset", () => {
+  /** @scenario "A dataset row an automation writes follows an attribute rule on events" */
+  it("writes no value of a detail or a metric a rule names, and keeps the others", async () => {
+    const row = await datasetRow(["event.details.feedback", "event.metrics.score"]);
+
+    expect(row).toMatchObject({ team: '["north"]', vote: "[1]", score: "[null]" });
+    expect(row?.feedback).toContain("[REDACTED]");
+    expect(JSON.stringify(row)).not.toContain("arrived late");
+    expect(JSON.stringify(row)).not.toContain('score\\":4');
+  });
+
+  /** @scenario "A dataset row an automation writes follows an attribute rule on events" */
+  it("writes the event as captured under no rule", async () => {
+    expect(await datasetRow([])).toMatchObject({
+      feedback: '["arrived late"]',
+      team: '["north"]',
+      score: "[4]",
+      vote: "[1]",
+    });
   });
 });

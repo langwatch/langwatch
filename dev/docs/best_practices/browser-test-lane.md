@@ -60,6 +60,12 @@ measured sizes of text that needs them. On a Linux machine without the libraries
 Playwright stops the launch, naming what is missing and the command to run; once
 per machine, run `pnpm --filter <package> exec playwright install-deps chromium`.
 
+**`Failed to fetch dynamically imported module` can be the network, not the
+module.** Chromium aborts every request that is connecting when an IP address on
+the machine comes or goes (`net::ERR_NETWORK_CHANGED`), and a container's network
+interface brings an IPv6 link-local address with it. CI jobs that run the package
+suites turn IPv6 off for new interfaces first, and `cmd/ciguard` checks that they do.
+
 **Keep the files inside the package's tsconfig `include`.** Vite 8 transforms
 with oxc, which reads JSX settings from the tsconfig covering each file — a
 browser test outside `include` fails with `Tsconfig not found` before a single

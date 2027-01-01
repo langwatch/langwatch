@@ -590,6 +590,14 @@ Feature: The upgrade command
     And the plan subcommand prints the plan as JSON when asked
     And an unknown subcommand is refused by name
 
+  # A pipeline parses the answer, so not one log line may stand beside it.
+  @integration
+  Scenario: An upgrade command asked for JSON writes only JSON to stdout
+    Given "upgrade steps" with "--json"
+    When the tasks process runs it
+    Then stdout parses as one JSON document
+    And every log line is on stderr
+
   @unit
   Scenario: upgrade plan --to names the release to preview, and nothing else takes it
     When "upgrade plan --to 3.22.0" is parsed

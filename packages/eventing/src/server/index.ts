@@ -126,6 +126,7 @@ export {
   EventLogRetention,
   type EventLogRetentionClassification,
   type EventLogRetentionClient,
+  type HoldsRowsToRewrite,
   RETENTION_RAISE_ONLY_ROW_FILTER,
 } from "./tables/event-log-retention.ts";
 export {

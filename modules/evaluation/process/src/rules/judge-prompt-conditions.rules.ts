@@ -43,11 +43,21 @@ function hasTurn(value: unknown): boolean {
 }
 
 /** Whether the run gives the prompt a value of that name. */
-export function hasPromptValue({ name, data }: { name: string; data: Fields }): boolean {
+export function hasPromptValue({
+  name,
+  data,
+  isNullText = false,
+}: {
+  name: string;
+  data: Fields;
+  /** The run's null sources are empty already, so the text `null` is what was said. */
+  isNullText?: boolean | undefined;
+}): boolean {
   if (!Object.hasOwn(data, name)) return false;
   const value = data[name];
   if (name === CONVERSATION) return hasTurn(value);
-  return LIST_FIELDS.has(name) ? hasText(toLangevalsContexts(value)) : hasText(value);
+  if (LIST_FIELDS.has(name)) return hasText(toLangevalsContexts(value));
+  return hasText(value) || (isNullText && typeof value === "string" && value.trim() === "null");
 }
 
 /** Whether a judge has anything to read under that name: its text, or a file it is sent. */
@@ -55,13 +65,15 @@ export function hasJudgedValue({
   name,
   data,
   traceMedia,
+  isNullText,
 }: {
   name: string;
   data: Fields;
   /** The files of the trace's input and output, which its captured text leaves out. */
   traceMedia?: JudgeTraceMedia | undefined;
+  isNullText?: boolean | undefined;
 }): boolean {
-  if (hasPromptValue({ name, data })) return true;
+  if (hasPromptValue({ name, data, isNullText })) return true;
   if (traceMedia === undefined || !Object.hasOwn(data, name)) return false;
   return traceFilesOf({ field: name, value: data[name], traceMedia }).length > 0;
 }
@@ -71,13 +83,15 @@ export function settledJudgePromptOf({
   prompt,
   data,
   traceMedia,
+  isNullText,
 }: {
   prompt: string;
   data: Fields;
   traceMedia?: JudgeTraceMedia | undefined;
+  isNullText?: boolean | undefined;
 }): string {
   return settledPromptOf({
     prompt,
-    hasValue: (name) => hasJudgedValue({ name, data, traceMedia }),
+    hasValue: (name) => hasJudgedValue({ name, data, traceMedia, isNullText }),
   });
 }

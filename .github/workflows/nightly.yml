@@ -315,6 +315,11 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
+      - name: Give container interfaces no IPv6 address
+        # specs/ci/browser-test-lane.feature: a container's address coming or going
+        # makes Chromium abort requests that are connecting (ERR_NETWORK_CHANGED).
+        run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
           sparse-checkout: |

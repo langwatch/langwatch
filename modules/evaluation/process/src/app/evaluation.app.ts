@@ -653,6 +653,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
       }),
+      evaluators: dependencies.evaluators,
       traces: dependencies.traces,
     });
     this.#commands = commands;
@@ -885,6 +886,7 @@ export class EvaluationModule implements EvaluationApiContract {
       settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
       confirmedOrganization,
       retiredJudges: EvaluationRetiredEvaluatorService.create({
+        evaluators: dependencies.evaluators,
         decisionModels: dependencies.modelProviders,
         projectModels: models,
         llmJudge,
@@ -1422,6 +1424,8 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#guardrails.check(input);
   guardrailCallsFailClosed: EvaluationApiContract["guardrailCallsFailClosed"] = (input) =>
     this.#guardrailCalls.failsClosed(input);
+  getGuardrailEvaluatorType: EvaluationApiContract["getGuardrailEvaluatorType"] = (input) =>
+    this.#guardrailCalls.getEvaluatorType(input);
   readGuardrailConversation: EvaluationApiContract["readGuardrailConversation"] = (input) =>
     this.#guardrailCalls.readConversation(input);
   answerPlainJsonCall: EvaluationApiContract["answerPlainJsonCall"] = (input) =>

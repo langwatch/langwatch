@@ -375,6 +375,13 @@ affinity: {}
 podLabels: {}
 podAnnotations: {}
 
+# Extra environment entries for the gateway container, in the shape of a
+# container's env list. HTTPS_PROXY, HTTP_PROXY and NO_PROXY send provider
+# calls through an outbound proxy. With networkPolicy.enabled, also open the
+# proxy's address and port in egressToProviders and providerPorts.
+# A name the chart sets itself is refused.
+extraEnvs: []
+
 # NetworkPolicy — deny-by-default ingress + egress. Enable in
 # production; dev environments may prefer to leave it off until the
 # selectors are tuned for the local cluster's namespace layout.

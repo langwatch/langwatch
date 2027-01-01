@@ -15,7 +15,12 @@ import {
   type RetroactiveMutationProgress,
 } from "@langwatch/data-retention-contract";
 import { RETENTION_TABLE_CATEGORY_MAP } from "@langwatch/data-retention-contract/retention-tables";
-import { EventLogRetention, RETENTION_RAISE_ONLY_ROW_FILTER } from "@langwatch/eventing/server";
+import {
+  EventLogRetention,
+  type HoldsRowsToRewrite,
+  RETENTION_RAISE_ONLY_ROW_FILTER,
+} from "@langwatch/eventing/server";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { z } from "zod";
 
 import { EVENT_LOG_RETENTION_CLASSIFICATION } from "../../rules/event-log-retention.rules.ts";
@@ -26,6 +31,13 @@ import {
   type KeepForeverRewrite,
   type RetroactiveRetentionRepository,
 } from "../retroactive-retention.repository.ts";
+import {
+  everyReplicaOf,
+  findServerReplicas,
+  NoClusterOfReplicasError,
+  quoted,
+  THIS_DATABASE,
+} from "./clickhouse.server-replicas.mapper.ts";
 
 const mutationRowSchema = z
   .object({
@@ -65,7 +77,10 @@ const tenantFilterSql = "position(command, {tenantFilterNeedle:String}) > 0";
 const tableNameRowsSchema = z.array(z.object({ name: z.string() }));
 // `uniqExact` is UInt64, which ClickHouse's JSON output sends as a string.
 const countRowsSchema = z.array(z.object({ total: z.coerce.number() }));
+const runningRowsSchema = z.array(z.object({ running: z.coerce.number() }));
 const DAY_MS = 86_400_000;
+/** A look for rows to rewrite that takes longer is given up, and the rewrite is sent. */
+const ROWS_LOOK_SETTINGS = { max_execution_time: 10, max_threads: 4 };
 
 /** Each category's main table, the id one stored item is counted by, and its TTL time column. */
 const PAST_RETENTION_COUNT_SOURCE = {
@@ -87,19 +102,27 @@ function tenantFilterParams(projectId: string): Record<string, string> {
  * per-tenant client — every call below names the project it acts for.
  */
 export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRetentionRepository {
+  #saidCountsOneReplica = false;
+
   static create(options: {
     clickhouse: ClickHouseQueryClient;
+    logger?: Pick<Logger, "warn">;
   }): ClickHouseRetroactiveRetentionRepository {
     const eventLogRetention = EventLogRetention.create({
       client: options.clickhouse,
       classification: EVENT_LOG_RETENTION_CLASSIFICATION,
     });
-    return new ClickHouseRetroactiveRetentionRepository(options.clickhouse, eventLogRetention);
+    return new ClickHouseRetroactiveRetentionRepository(
+      options.clickhouse,
+      eventLogRetention,
+      options.logger ?? createLogger("langwatch:data-retention:retroactive-retention"),
+    );
   }
 
   private constructor(
     private readonly clickhouse: ClickHouseQueryClient,
     private readonly eventLogRetention: EventLogRetention,
+    private readonly logger: Pick<Logger, "warn">,
   ) {}
 
   /**
@@ -160,11 +183,13 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
       throw new RetroactiveMutationInProgressError(activeMutations);
     }
 
+    const holdsRows = await this.rowsLook({ projectId: input.projectId });
     // Once for both of eventing's tables: it raises its own index where the target holds it.
     const eventLogRewrite = {
       tenantId: input.projectId,
       category: input.category,
       retentionDays: input.newRetentionDays,
+      holdsRows,
     };
     const eventingTables = input.raiseOnly
       ? await this.eventLogRetention.raiseCategory(eventLogRewrite)
@@ -178,43 +203,148 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
     for (const table of categoryTables) {
       if (this.isEventingTable(table)) continue;
 
-      await this.clickhouse.command({
-        tenantId: input.projectId,
+      await this.rewriteRows({
+        projectId: input.projectId,
         table,
-        kind: "write",
-        sql:
-          `ALTER TABLE ${table} ` +
-          "UPDATE _retention_days = {retentionDays:UInt16} " +
-          "WHERE TenantId = {tenantId:String} " +
-          (input.raiseOnly
-            ? `AND ${RETENTION_RAISE_ONLY_ROW_FILTER}`
-            : "AND _retention_days != {retentionDays:UInt16}"),
-        params: {
-          tenantId: input.projectId,
-          retentionDays: input.newRetentionDays,
-        },
+        rowFilter: input.raiseOnly
+          ? RETENTION_RAISE_ONLY_ROW_FILTER
+          : "_retention_days != {retentionDays:UInt16}",
+        retentionDays: input.newRetentionDays,
+        holdsRows,
       });
     }
 
     // An index row spans rows of differing retention, so a rewrite only ever raises it.
     for (const index of heldIndexes) {
-      await this.clickhouse.command({
-        tenantId: input.projectId,
+      await this.rewriteRows({
+        projectId: input.projectId,
         table: index,
-        kind: "write",
-        sql:
-          `ALTER TABLE ${index} ` +
-          "UPDATE _retention_days = {retentionDays:UInt16} " +
-          "WHERE TenantId = {tenantId:String} " +
-          "AND _retention_days < {retentionDays:UInt16}",
-        params: {
-          tenantId: input.projectId,
-          retentionDays: idIndexRetentionDays(input.newRetentionDays),
-        },
+        rowFilter: "_retention_days < {retentionDays:UInt16}",
+        retentionDays: idIndexRetentionDays(input.newRetentionDays),
+        holdsRows,
       });
     }
 
     return { tables: [...new Set([...categoryTables, ...heldIndexes, ...eventingTables])] };
+  }
+
+  /** One update of the project's rows `rowFilter` matches; none is sent when no row does. */
+  private async rewriteRows({
+    projectId,
+    table,
+    rowFilter,
+    retentionDays,
+    holdsRows,
+  }: {
+    projectId: string;
+    table: string;
+    rowFilter: string;
+    retentionDays: number;
+    holdsRows: HoldsRowsToRewrite;
+  }): Promise<void> {
+    const where = `TenantId = {tenantId:String} AND ${rowFilter}`;
+    const params = { tenantId: projectId, retentionDays };
+    if (!(await holdsRows({ tenantId: projectId, table, where, params }))) return;
+    await this.clickhouse.command({
+      tenantId: projectId,
+      table,
+      kind: "write",
+      sql: `ALTER TABLE ${table} UPDATE _retention_days = {retentionDays:UInt16} WHERE ${where}`,
+      params,
+    });
+  }
+
+  /**
+   * Whether any replica holds a row a rewrite matches: one replica can lack rows just stored on
+   * another, which the update itself would reach. A look that fails answers yes, so it is sent.
+   */
+  private async rowsLook({ projectId }: { projectId: string }): Promise<HoldsRowsToRewrite> {
+    const replicas = await findServerReplicas({
+      read: (input) => this.readSystem({ tenantId: projectId, ...input }),
+    }).catch(() => null);
+    if (replicas === null) return async () => true;
+    return async ({ tenantId, table, where, params }) => {
+      const everywhere =
+        replicas.cluster === null
+          ? table
+          : `clusterAllReplicas(${quoted(replicas.cluster)}, currentDatabase(), ${table})`;
+      try {
+        const { rows } = await this.clickhouse.query<unknown>({
+          tenantId,
+          table,
+          kind: "read",
+          sql: `SELECT 1 AS held FROM ${everywhere} WHERE ${where} LIMIT 1`,
+          params,
+          settings: ROWS_LOOK_SETTINGS,
+          retryOnTimeout: false,
+          // A row of any age may need the new period, and the first one found ends the read.
+          SKIP_COLD_SCAN_CHECK: true,
+        });
+        return rows.length > 0;
+      } catch {
+        return true;
+      }
+    };
+  }
+
+  /**
+   * A replica lists every update of a replicated table but is done with each at its own time, so
+   * one counts until all are. A replica that is away fails the count; where no cluster reads them
+   * all, the one reached answers alone.
+   */
+  async countUnfinishedRewrites(input: ClickHouseTarget): Promise<number> {
+    const route = { tenantId: "", ...input };
+    const countOn = async (mutations: string): Promise<number> => {
+      const rows = await this.readSystem({
+        ...route,
+        table: "system.mutations",
+        sql: `
+          SELECT toUInt32(max(unfinished)) AS running
+          FROM (
+            SELECT uniqExact(mutation_id) AS unfinished
+            FROM ${mutations}
+            WHERE database = ${THIS_DATABASE}
+              AND position(command, '_retention_days') > 0
+              AND NOT is_done AND NOT is_killed
+            GROUP BY table
+          )
+        `,
+      });
+      return runningRowsSchema.parse(rows)[0]?.running ?? 0;
+    };
+    const replicas = await findServerReplicas({
+      read: (read) => this.readSystem({ ...route, ...read }),
+    }).catch((error: unknown) => {
+      if (!(error instanceof NoClusterOfReplicasError)) throw error;
+      this.#sayCountsOneReplica({ error });
+      return { cluster: null, count: 1 };
+    });
+    return countOn(everyReplicaOf({ replicas, table: "system.mutations" }));
+  }
+
+  /** Once per process: every change counts, and the answer stays the same. */
+  #sayCountsOneReplica({ error }: { error: NoClusterOfReplicasError }): void {
+    if (this.#saidCountsOneReplica) return;
+    this.#saidCountsOneReplica = true;
+    this.logger.warn(
+      { error },
+      "Unfinished stored retention updates are counted on one replica: no cluster reads them all",
+    );
+  }
+
+  private async readSystem(input: {
+    tenantId: string;
+    organizationId?: string;
+    table: string;
+    sql: string;
+  }): Promise<unknown[]> {
+    const { rows } = await this.clickhouse.query<unknown>({
+      ...input,
+      kind: "read",
+      // System tables carry no tenant column: this asks what the routed server holds and runs.
+      SKIP_TENANT_CHECK: true,
+    });
+    return rows;
   }
 
   async countPastRetention(input: {

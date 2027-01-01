@@ -46,14 +46,34 @@ export const topicProcessModule: PublishedProcessModule<"topic", TopicApi, Topic
         tenants: "project",
         title: "Topics move to a topic clustering online evaluation",
         description:
-          "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history.",
+          "Gives each project whose traces got a topic in the last 30 days an enabled daily topic clustering online evaluation, carries its topic names over and writes those 30 days of topics as its history. Any other project keeps its daily clustering and moves once it gets topics.",
         // An older worker would handle the history as new results: alerts, billing, dependents.
         needsOldWritersGone: true,
         requiresOperatorConfirmation: false,
         runsAutomaticallyOnSelfHosted: true,
         enrolledAutomatically: true,
+        // A project with no topics in use settles, and moves once it has some.
+        migratedIsSteady: true,
         candidateTenants: app.moveCandidates(),
         migrateTenant: (args) => app.moveDailyToEvaluation(args),
+      }),
+      // Its own id, since the projects an earlier release moved finished the step above.
+      defineMigrationStep({
+        id: "topic:remove-unused-topic-evaluations",
+        kind: "tenant",
+        mode: "background",
+        tenants: "project",
+        title: "Topics evaluations that never had topics are removed",
+        description:
+          "Removes the Topics online evaluation and its evaluator that the upgrade created for a project whose topics were not in use, only when it never gave a result and no member changed it. One in a project without recent traces, or whose older traces may have been deleted, stays. A project gets a new one once its traces get topics.",
+        // An older worker would create the evaluation again.
+        needsOldWritersGone: true,
+        requiresOperatorConfirmation: false,
+        runsAutomaticallyOnSelfHosted: true,
+        enrolledAutomatically: true,
+        migratedIsSteady: true,
+        candidateTenants: app.unusedRemovalCandidates(),
+        migrateTenant: (args) => app.removeUnusedTopicEvaluation(args),
       }),
     ]);
 
