@@ -1,7 +1,13 @@
 import { prismaTables } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
-import { PiiModelFinancingRepository } from "../pii-model-financing.repository.ts";
+import {
+  type PiiCheckMarks,
+  type PiiChecksNoticeClaim,
+  PiiModelFinancingRepository,
+} from "../pii-model-financing.repository.ts";
+
+type CheckMarksRow = { freeMonthlyNanoUsd: bigint | null; maximumNanoUsd: bigint | null };
 
 type FinancingDatabase = Pick<PrismaClient, "$executeRaw" | "$queryRaw">;
 
@@ -94,5 +100,73 @@ export class PrismaPiiModelFinancingRepository extends PiiModelFinancingReposito
       SET "capNoticedMonth" = NULL, "updatedAt" = now()
       WHERE "organizationId" = ${organizationId}
         AND "capNoticedMonth" = ${new Date(noticeDay)}::date`;
+  }
+
+  async getCheckMarks({ organizationId }: { organizationId: string }): Promise<PiiCheckMarks> {
+    const [row] = await this.database.$queryRaw<CheckMarksRow[]>`
+      SELECT "checksFreeMonthlyNanoUsd" AS "freeMonthlyNanoUsd",
+        "checksMaximumNanoUsd" AS "maximumNanoUsd"
+      FROM "PiiModelFinancing"
+      WHERE "organizationId" = ${organizationId}`;
+    const { freeMonthlyNanoUsd = null, maximumNanoUsd = null } = row ?? {};
+    return {
+      freeMonthlyNanoUsd: freeMonthlyNanoUsd === null ? null : Number(freeMonthlyNanoUsd),
+      maximumNanoUsd: maximumNanoUsd === null ? null : Number(maximumNanoUsd),
+    };
+  }
+
+  async setCheckMarks({
+    organizationId,
+    marks,
+  }: {
+    organizationId: string;
+    marks: PiiCheckMarks;
+  }): Promise<void> {
+    await this.database.$executeRaw`
+      INSERT INTO "PiiModelFinancing"
+        ("organizationId", "checksFreeMonthlyNanoUsd", "checksMaximumNanoUsd", "updatedAt")
+      VALUES (${organizationId}, ${marks.freeMonthlyNanoUsd}, ${marks.maximumNanoUsd}, now())
+      ON CONFLICT ("organizationId") DO UPDATE SET
+        "checksFreeMonthlyNanoUsd" = EXCLUDED."checksFreeMonthlyNanoUsd",
+        "checksMaximumNanoUsd" = EXCLUDED."checksMaximumNanoUsd",
+        "updatedAt" = now()`;
+  }
+
+  /** One statement, as the cap notice: of many processes exactly one takes it. */
+  async claimChecksNotice({
+    organizationId,
+    noticeDay,
+    maximumNanoUsd,
+    charged,
+  }: PiiChecksNoticeClaim): Promise<boolean> {
+    const claimed = await this.database.$executeRaw`
+      INSERT INTO "PiiModelFinancing" AS "last" ("organizationId", "checksNoticedMonth",
+        "checksNoticedMaximumNanoUsd", "checksNoticedCharged", "updatedAt")
+      VALUES (${organizationId}, ${new Date(noticeDay)}::date, ${maximumNanoUsd}, ${charged}, now())
+      ON CONFLICT ("organizationId") DO UPDATE SET
+        "checksNoticedMonth" = EXCLUDED."checksNoticedMonth",
+        "checksNoticedMaximumNanoUsd" = EXCLUDED."checksNoticedMaximumNanoUsd",
+        "checksNoticedCharged" = EXCLUDED."checksNoticedCharged",
+        "updatedAt" = now()
+      WHERE "last"."checksNoticedMonth" IS NULL
+        OR "last"."checksNoticedMonth" < EXCLUDED."checksNoticedMonth"
+        OR "last"."checksNoticedMaximumNanoUsd" <> EXCLUDED."checksNoticedMaximumNanoUsd"
+        OR "last"."checksNoticedCharged" <> EXCLUDED."checksNoticedCharged"`;
+    return claimed > 0;
+  }
+
+  async releaseChecksNotice({
+    organizationId,
+    noticeDay,
+    maximumNanoUsd,
+    charged,
+  }: PiiChecksNoticeClaim): Promise<void> {
+    await this.database.$executeRaw`
+      UPDATE "PiiModelFinancing"
+      SET "checksNoticedMonth" = NULL, "updatedAt" = now()
+      WHERE "organizationId" = ${organizationId}
+        AND "checksNoticedMonth" = ${new Date(noticeDay)}::date
+        AND "checksNoticedMaximumNanoUsd" = ${maximumNanoUsd}
+        AND "checksNoticedCharged" = ${charged}`;
   }
 }

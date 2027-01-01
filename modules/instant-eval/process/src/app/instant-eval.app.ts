@@ -43,6 +43,7 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalClassifierLimits,
   type InstantEvalJudgement,
+  type InstantEvalLateSpend,
   type InstantEvalQuestion,
   type InstantEvalVerdict,
   isLangWatchJudgeHost,
@@ -371,6 +372,8 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
         judges: setup.channels.judges,
+        runs: dispatcher.outcomeCommands(),
+        pricing: judge.pricing,
       },
     });
     const searchRouting = InstantEvalSearchRoutingService.create({
@@ -494,6 +497,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
               rows: repositories.judgments,
             }),
             cancellations,
+            pageAttempts: repositories.pageAttempts,
             budget,
             gatewayBudget,
             analytics,
@@ -503,6 +507,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
             routing: setup.channels.judges,
           }),
           commands: () => dispatcher.outcomeCommands(),
+        },
+        retention: {
+          resolve: (tenantId) =>
+            setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
         },
       }),
     });
@@ -665,6 +673,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     judge,
     judgments,
     cancellations,
+    pageAttempts,
     budget,
     gatewayBudget,
     analytics,
@@ -679,6 +688,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     judge: InstantEvalJudgeChannel;
     judgments: Pick<InstantEvalRepositories["judgments"], "insert">;
     cancellations: InstantEvalCancellationRepository;
+    pageAttempts: InstantEvalRepositories["pageAttempts"];
     budget: InstantEvalFreeBudgetService;
     gatewayBudget: InstantEvalGatewayBudgetService;
     analytics: AnalyticsApi;
@@ -703,11 +713,13 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       judge,
       judgments,
       cancellation: cancellations,
+      pageAttempts,
       budget,
       results,
       gatewayBudget,
       ownModels,
       routing,
+      spend: judgedSpend,
     });
     const finishes = InstantEvalFinishService.create({
       spend: judgedSpend,
@@ -982,9 +994,11 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   async classify(input: {
     projectId: string;
+    organizationId?: string;
     text: string;
     questions: readonly InstantEvalQuestion[];
     signal?: AbortSignal;
+    onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement> {
     return this.classifications.classify(input);
   }

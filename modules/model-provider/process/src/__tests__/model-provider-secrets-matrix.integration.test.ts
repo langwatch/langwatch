@@ -152,6 +152,7 @@ const HAND_FIXTURES: Record<string, Fixture> = {
     secret: "GOOGLE_APPLICATION_CREDENTIALS",
     typed: SERVICE_ACCOUNT("typed"),
     secretOptional: false,
+    endpoint: { field: "VERTEXAI_LOCATION", next: "us-central1" },
     header: "x-acme",
   },
   gemini: {
@@ -553,6 +554,7 @@ describe.skipIf(!DB_URL)("provider secrets on every save shape (real Postgres)",
      * @scenario Every provider keeps its secrets through every save shape
      * @scenario A save from the previous release's drawer keeps every masked secret
      * @scenario Moving the endpoint keeps no stored secret that was not typed again
+     * @scenario Changing a Vertex AI location or project asks for the key again
      * @scenario Moving the Azure Safety endpoint asks for the subscription key again
      * @scenario Moving a provider to another endpoint does not carry its stored secret along
      */

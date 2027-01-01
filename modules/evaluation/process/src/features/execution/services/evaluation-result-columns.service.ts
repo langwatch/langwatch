@@ -68,7 +68,7 @@ export class EvaluationResultColumnsService {
       });
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project records evaluation result columns; recording none",
       );
       return false;

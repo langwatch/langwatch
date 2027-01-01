@@ -86,6 +86,22 @@ describe.skipIf(!DB_URL)("the serving roster over the upgrade ledger", () => {
     });
   });
 
+  describe("when an old process exits while its drain is still writing", () => {
+    /** @scenario "A process that exits while still writing holds old-writer steps for two more minutes" */
+    it("keeps the entry live for what is asked and dead past it", async () => {
+      const ledger = UpgradeLedgerRepository.create({ postgres: scratch.postgres });
+      await ledger.writeRosterEntry(oldApi);
+      const lapse = { processId: oldApi.processId, staleAfterMs: 600_000 };
+
+      await ledger.lapseRosterEntry({ ...lapse, liveForMs: 120_000 });
+      expect(await ledger.findLiveRoster({ staleAfterMs: 600_000 })).toHaveLength(1);
+      expect(await ledger.findLiveRoster({ staleAfterMs: 479_000 })).toEqual([]);
+
+      await ledger.lapseRosterEntry({ ...lapse, liveForMs: 600_000 });
+      expect(await ledger.findLiveRoster({ staleAfterMs: 479_000 })).toEqual([]);
+    });
+  });
+
   describe("when a process stops gracefully", () => {
     /** @scenario "A gracefully stopped process is no longer live" */
     it("leaves no live row for it and keeps the other process live", async () => {

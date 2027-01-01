@@ -273,7 +273,7 @@ export default function AnnotationScoresScreen() {
                   To learn more about scores and how to use them, please visit our{" "}
                   <Link
                     color="orange.fg"
-                    href="https://docs.langwatch.ai/annotations/scores"
+                    href="https://langwatch.ai/docs/annotations/scores"
                     isExternal
                   >
                     documentation

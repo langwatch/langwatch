@@ -23,6 +23,11 @@ const VERCEL_LABEL_NAMES: readonly string[] = ["labels", "tags"];
  */
 export const RESERVED_CAUSALITY_DEPTH = "langwatch.reserved.causality_depth";
 
+/** Marks the span, and so the trace, of a voice session that closed with no usage reported. */
+export const USAGE_NOT_REPORTED_ATTRIBUTE = "langwatch.usage_not_reported";
+/** Marks the span of usage reported after its session had closed without any. */
+export const USAGE_REPORTED_LATE_ATTRIBUTE = "langwatch.usage_reported_late";
+
 /** Arrives as an int on the OTLP path and a string on others; anything else,
  *  including blank or fractional strings, is not a depth. */
 function parseCausalityDepth(raw: unknown): number | undefined {
@@ -77,6 +82,8 @@ const SPAN_ATTR_MAPPINGS = [
   // the gateway's own spend commands, carrying attribution the trace never sees.
   ["langwatch.virtual_key_id", "langwatch.virtual_key_id"],
   ["langwatch.gateway_request_id", "langwatch.gateway_request_id"],
+  [USAGE_NOT_REPORTED_ATTRIBUTE, USAGE_NOT_REPORTED_ATTRIBUTE],
+  [USAGE_REPORTED_LATE_ATTRIBUTE, USAGE_REPORTED_LATE_ATTRIBUTE],
   // The provider the request was actually dispatched to (a ModelProvider
   // row id), so usage views can break spend down by the vendor that served
   // the call.
@@ -150,6 +157,17 @@ const STANDARD_RESOURCE_PREFIXES = [
   "faas.",
   "webengine.",
 ] as const;
+
+/** The trace attributes the tables fill from an attribute of another name. */
+export function renamedTraceAttributes(): string[] {
+  return [
+    ...[...RESOURCE_ATTR_MAPPINGS, ...SPAN_ATTR_MAPPINGS]
+      .filter(([source, dest]) => source !== dest)
+      .map(([, dest]) => dest),
+    ...RESOURCE_ATTR_CANONICAL_MAPPINGS.map(({ dest }) => dest),
+    ATTR_KEYS.LANGWATCH_LABELS,
+  ];
+}
 
 /**
  * Every stored attribute `extractTraceSpanAttributes` may fill one trace attribute from, read off

@@ -54,7 +54,13 @@ The answer holds a verdict for each question the model answered, and what the ca
 {
   "model": "langwatch/instant-preview",
   "verdicts": [{ "id": "resolved", "probability": 0.92 }],
-  "usage": { "input_tokens": 31, "output_tokens": 0, "cost_usd": 0.0000017 }
+  "usage": {
+    "input_tokens": 31,
+    "output_tokens": 0,
+    "cost_usd": 0.0000017,
+    "escalated": false,
+    "fallback": false
+  }
 }
 ```
 
@@ -90,6 +96,8 @@ answer = client.chat.completions.create(
 ```
 
 System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision; on Evals and Judge an unsure decision can be passed to an LLM. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered: `decision` or `llm`.
+
+These are the chat and Responses values; [System One](/ai-gateway/api/systemone) and [Decisions](/ai-gateway/api/decisions) on Instant answer `decision`, `escalated` or `fallback`.
 
 The answer is checked against your schema before it is sent, with two limits: a `pattern` is passed to the model but not checked, and `format` is not checked. A schema with `patternProperties` is refused with `400 schema_unusable`. Check those constraints yourself if you rely on them.
 
@@ -148,15 +156,21 @@ The helper calls `LANGWATCH_GATEWAY_URL` when it is set. Without it, the helper 
 
 ## Prices and credits
 
-Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
+Each call is charged to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
 
-On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
+LangWatch may ask a second model when the first does not answer in time. If the first one finishes later, its cost may be charged too, as a separate entry in Usage, and `usage.cost_usd` in the answer does not include it.
+
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill if the plan is [charged for Instant Evals](/pricing#instant-evals); otherwise it is not charged on the bill at the moment.
+
+Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`.
+
+The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
 ## Try them in the Playground
 
 On LangWatch Cloud, open **Models > Playground** to try a model without code. Pick a model and a mode, paste a message or a conversation, and select **Run** to see the answer, how long it took and what it cost. PII Redaction 1 shows its price for your text before you run it.
 
-Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then your monthly bill on a usage plan. It never draws the free allowance.
+Anyone whose role can call models runs it; a viewer can only look. Each run is a real model call, paid from your prepaid credits first, then by your monthly usage plan as described in [Prices and credits](#prices-and-credits). It never draws the free allowance.
 
 Your budgets apply as they do to an API call: a spent blocking budget on the project, its team or your organization refuses the run with the budget named. If the budget check itself cannot run, the run goes ahead, as an API call does.
 

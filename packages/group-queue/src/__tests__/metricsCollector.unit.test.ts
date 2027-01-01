@@ -1374,6 +1374,19 @@ describe("GroupQueueMetricsCollector — parked tenant transitions", () => {
     expect(stopped[0]).toMatchObject({ level: 30, queueName: QUEUE, tenantId: "tenant-a" });
   });
 
+  /** @scenario "The parked gauge and log name the project once" */
+  it("adds a tenant's limited groups to its other parked groups", async () => {
+    const { redis } = makeRedis({ parked: { "tenant-a": 3, "tenant-a~limited": 4 } });
+    const { lines, collect } = collectorWithTestLogger(redis);
+
+    await collect();
+
+    expect(lastGauge("gq_parked_groups")).toBe(7);
+    const started = parkLines(lines, "started being parked");
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ tenantId: "tenant-a", parkedGroups: 7 });
+  });
+
   it("treats a tenant whose parked set emptied as no longer parked", async () => {
     const parked: Record<string, number> = { "tenant-a": 2 };
     const { redis } = makeRedis({ parked });

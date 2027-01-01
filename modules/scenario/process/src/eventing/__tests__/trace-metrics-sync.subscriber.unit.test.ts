@@ -15,8 +15,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   TRACE_SPAN_METRICS_SETTLE_MS,
+  carriesScenarioRunMarker,
   createTraceSpanMetricsSyncHandler,
   hasSimulationMetrics,
+  scenarioTraceSpanSchema,
 } from "../trace-metrics-sync.subscriber.ts";
 
 const logged = await vi.hoisted(async () => {
@@ -56,6 +58,67 @@ function setup(found: TraceSummaryData | null) {
 describe("the trace settle window", () => {
   it("is main's 60 seconds", () => {
     expect(TRACE_SPAN_METRICS_SETTLE_MS).toBe(60_000);
+  });
+});
+
+const RUN_ID = { key: "scenario.run_id", value: { stringValue: "run-1" } };
+
+function admits({ span, resource = [] }: { span: unknown[]; resource?: unknown[] }) {
+  return carriesScenarioRunMarker(
+    scenarioTraceSpanSchema.parse({
+      span: { attributes: span },
+      resource: { attributes: resource },
+    }),
+  );
+}
+
+describe("the scenario run marker filter", () => {
+  /** @scenario "The run id starts the metrics sync wherever the trace summary reads it" */
+  it.each([
+    ["on the span", { span: [RUN_ID] }],
+    ["on the resource", { span: [], resource: [RUN_ID] }],
+    [
+      "nested under scenario",
+      {
+        span: [
+          {
+            key: "scenario",
+            value: { kvlistValue: { values: [{ key: "run_id", value: RUN_ID.value }] } },
+          },
+        ],
+      },
+    ],
+  ])("admits a span with the run id %s", (_, attributes) => {
+    expect(admits(attributes)).toBe(true);
+  });
+
+  /** @scenario "Only a span that names a simulation run starts the metrics sync" */
+  it.each([
+    ["no attributes", []],
+    ["an empty run id", [{ key: "scenario.run_id", value: { stringValue: "" } }]],
+    ["a run id with no value", [{ key: "scenario.run_id", value: {} }]],
+    ["a null run id", [{ key: "scenario.run_id", value: { stringValue: null } }]],
+    [
+      "other scenario attributes",
+      [
+        { key: "scenario.role", value: { stringValue: "Agent" } },
+        { key: "scenario", value: { kvlistValue: { values: [] } } },
+      ],
+    ],
+  ])("declines a span with %s, so no job or read follows", (_, span) => {
+    expect(admits({ span })).toBe(false);
+  });
+
+  it("declines a span that has no resource", () => {
+    expect(
+      carriesScenarioRunMarker(
+        scenarioTraceSpanSchema.parse({ span: { attributes: [] }, resource: null }),
+      ),
+    ).toBe(false);
+  });
+
+  it("admits a span whose attributes cannot be read", () => {
+    expect(carriesScenarioRunMarker(scenarioTraceSpanSchema.parse({ span: "?" }))).toBe(true);
   });
 });
 

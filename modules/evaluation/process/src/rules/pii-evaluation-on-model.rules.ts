@@ -12,13 +12,20 @@ import {
   type PiiEvaluationOnModel,
 } from "@langwatch/data-privacy-contract";
 import { convertTo } from "@langwatch/dataset-contract";
-import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+  type EvaluatorUnavailability,
+  PII_CHECKS_MAXIMUM_MAIL,
+} from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
   PII_DETECTION_EVALUATOR,
   piiEntitySwitchesOf,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+
+import { NOT_RUN_SKIP_REASONS } from "./evaluation-backfill.rules.ts";
+import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
 
 /** The threshold langevals' Presidio evaluator defaults to. */
 const DEFAULT_MIN_THRESHOLD = 0.5;
@@ -72,9 +79,11 @@ export function piiEvaluationResultOf({
   };
 }
 
+/** Why a model that is set up gave no answer. */
+type PiiModelFailure = Exclude<PiiEvaluationFailure, "not_configured">;
+
 /** What each failure tells the reader of the evaluation. */
-const FAILURE_DETAILS: Readonly<Record<PiiEvaluationFailure, string>> = {
-  not_configured: "this deployment has no PII model configured",
+const FAILURE_DETAILS: Readonly<Record<PiiModelFailure, string>> = {
   busy: "the PII model has too many long texts waiting, try again shortly",
   breaker_open: "the PII model is unavailable, try again shortly",
   timeout: "the PII model did not answer before the evaluation deadline",
@@ -84,7 +93,7 @@ const FAILURE_DETAILS: Readonly<Record<PiiEvaluationFailure, string>> = {
 };
 
 /** A check the model did not answer, as an error result: never a Presidio one (ADR-213). */
-export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvaluationResult {
+export function piiEvaluationErrorOf(reason: PiiModelFailure): SingleEvaluationResult {
   return {
     status: "error",
     error_type: `pii_model_${reason}`,
@@ -93,9 +102,33 @@ export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvalua
   };
 }
 
+/** A check on a server with no PII model, which cannot run at all: skipped, never an error. */
+const PII_MODEL_MISSING_RESULT = {
+  status: "skipped",
+  details: "PII detection did not check this text: the PII model is not set up on this server.",
+  reason: NOT_RUN_SKIP_REASONS.piiModelNotConfigured,
+} as const satisfies CausedEvaluationResult;
+
 /** A guardrail that is not paid for: skipped with the reason, its text goes through unchecked. */
-export function piiNotPaidResultOf({ message }: { message: string }): SingleEvaluationResult {
-  return { status: "skipped", details: message };
+export function piiNotPaidResultOf({ message }: { message: string }): CausedEvaluationResult {
+  return { status: "skipped", details: message, reason: NOT_RUN_SKIP_REASONS.piiPlanRequired };
+}
+
+/** The reason a check with no payer is stored with: none of them was judged. */
+const REFUSAL_SKIP_REASONS: Readonly<Record<PiiCheckRefusal, string>> = {
+  price_not_accepted: NOT_RUN_SKIP_REASONS.piiPriceNotAccepted,
+  not_chargeable: NOT_RUN_SKIP_REASONS.piiNotChargeable,
+  plan_required: NOT_RUN_SKIP_REASONS.piiPlanRequired,
+  monthly_maximum_reached: EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+};
+
+/** A check with no payer: skipped with why. */
+function piiRefusedResultOf(reason: PiiCheckRefusal): CausedEvaluationResult {
+  return {
+    status: "skipped",
+    details: PII_CHECK_REFUSAL_TEXTS[reason],
+    reason: REFUSAL_SKIP_REASONS[reason],
+  };
 }
 
 /** The evaluation result of any answer, or of why there is none. */
@@ -107,15 +140,16 @@ export function piiEvaluationResultOfAnswer({
   minThreshold: number;
 }): SingleEvaluationResult {
   if (answer.kind === "answered") return piiEvaluationResultOf({ answer, minThreshold });
-  return answer.kind === "not_paid"
-    ? piiNotPaidResultOf({ message: PII_CHECK_REFUSAL_TEXTS[answer.reason] })
+  if (answer.kind === "not_paid") return piiRefusedResultOf(answer.reason);
+  return answer.reason === "not_configured"
+    ? PII_MODEL_MISSING_RESULT
     : piiEvaluationErrorOf(answer.reason);
 }
 
 const PII_CHECKS_MAIL = "mailto:support@langwatch.ai?subject=Turn%20on%20PII%20checks";
 
 const CLOUD_PLAN_REQUIRED: EvaluatorUnavailability = {
-  reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+  reason: "PII detection needs a paid plan.",
   howToEnable: "Upgrade your plan to use it.",
   upgrade: true,
 };
@@ -133,6 +167,11 @@ const NOT_PAID_AVAILABILITY: Readonly<Record<PiiCheckRefusal, EvaluatorUnavailab
     link: { label: "Contact us", href: PII_CHECKS_MAIL },
   },
   plan_required: CLOUD_PLAN_REQUIRED,
+  monthly_maximum_reached: {
+    reason: "This month's maximum for PII checks is reached.",
+    howToEnable: "Checks run again next month (UTC). Contact us to raise the maximum.",
+    link: { label: "Contact us", href: PII_CHECKS_MAXIMUM_MAIL },
+  },
 };
 
 /** An empty input and output: nothing to look for, so a pass with no call. */
@@ -152,8 +191,7 @@ export function piiEvaluatorAvailabilityOf(
   if (access.kind === "plan_required") {
     const unavailable = access.selfHosted
       ? {
-          reason:
-            "PII detection runs on the LangWatch PII model, which needs an Enterprise licence.",
+          reason: "PII detection needs an Enterprise licence.",
           howToEnable: "Add an Enterprise licence to this server to use it.",
           upgrade: true,
         }

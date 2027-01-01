@@ -1,4 +1,4 @@
-import { throttleAddressOf } from "./throttle-address.rules.ts";
+import { callerAddressBucket } from "@langwatch/api/rest";
 
 /**
  * The rate-limit bucket a legacy token check is counted in: the address the door resolved for
@@ -6,5 +6,5 @@ import { throttleAddressOf } from "./throttle-address.rules.ts";
  * shares the one unknown bucket.
  */
 export function callerKeyOf(callerAddress: string | null): string {
-  return `ip:${throttleAddressOf(callerAddress)}`;
+  return `ip:${callerAddressBucket(callerAddress)}`;
 }

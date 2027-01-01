@@ -161,6 +161,8 @@ const langyClaimUiActionInputSchemaDefinition = z.object({
   ...projectScope,
   conversationId: z.string(),
   actionId: z.string(),
+  /** One tab's one try at the claim, sent again when the answer to it was lost. */
+  attemptId: z.string().min(1).max(100).optional(),
 });
 export interface LangyClaimUiActionInputSchema extends Named<
   typeof langyClaimUiActionInputSchemaDefinition

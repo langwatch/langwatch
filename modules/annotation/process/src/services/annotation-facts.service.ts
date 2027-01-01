@@ -62,12 +62,14 @@ export class AnnotationFactsService {
   }
 
   async annotationDeleted(input: { annotation: Annotation }): Promise<void> {
-    const { id, projectId, traceId } = input.annotation;
+    const { id, projectId, traceId, anchorKind, anchorId } = input.annotation;
     await this.#connected().recordAnnotationDeleted.send({
       tenantId: projectId,
       annotationId: id,
       projectId,
       traceId,
+      anchorKind,
+      anchorId,
       occurredAt: nowInstant().epochMilliseconds,
     });
   }

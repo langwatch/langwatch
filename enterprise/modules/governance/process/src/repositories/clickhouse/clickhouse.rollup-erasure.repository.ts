@@ -15,13 +15,13 @@ const GOVERNANCE_OCSF_EVENTS_TABLE = "governance_ocsf_events";
 /** `mutations_sync` so the erasure does not return while the rows still exist. */
 export class ClickHouseRollupErasureRepository extends RollupErasureRepository {
   private constructor(
-    private readonly clickhouse: Pick<ClickHouseQueryClient, "query" | "command">,
+    private readonly clickhouse: Pick<ClickHouseQueryClient, "query" | "command" | "mutate">,
   ) {
     super();
   }
 
   static create(
-    clickhouse: Pick<ClickHouseQueryClient, "query" | "command">,
+    clickhouse: Pick<ClickHouseQueryClient, "query" | "command" | "mutate">,
   ): ClickHouseRollupErasureRepository {
     return new ClickHouseRollupErasureRepository(clickhouse);
   }
@@ -34,13 +34,16 @@ export class ClickHouseRollupErasureRepository extends RollupErasureRepository {
     traceIds: readonly string[];
   }): Promise<void> {
     if (traceIds.length === 0) return;
-    await this.clickhouse.command({
-      tenantId,
-      table: GOVERNANCE_OCSF_EVENTS_TABLE,
-      kind: "write",
-      sql: `ALTER TABLE ${GOVERNANCE_OCSF_EVENTS_TABLE} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
-      params: { tenantId, traceIds: [...traceIds] },
-      settings: { mutations_sync: 2 },
+    await this.clickhouse.mutate({
+      mutations: [
+        {
+          tenantId,
+          table: GOVERNANCE_OCSF_EVENTS_TABLE,
+          change: "DELETE",
+          where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+          params: { tenantId, traceIds: [...traceIds] },
+        },
+      ],
     });
   }
 

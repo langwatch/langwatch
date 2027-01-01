@@ -1,7 +1,7 @@
 import { createLogger } from "@langwatch/observability";
 import {
   type ErasureRetryResult,
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   type TraceErasureTracesMarkedEventData,
   traceErasureFailureReason,
 } from "@langwatch/trace-contract";
@@ -48,7 +48,7 @@ export class TraceErasureRecoveryService {
     try {
       await this.deps.job.eraseMarkedChunk(marked);
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       const attempt = deliveryAttempt ?? 1;
       const { organizationId, requestId, projectId, traceIds, chunk } = marked;
       logger.error(

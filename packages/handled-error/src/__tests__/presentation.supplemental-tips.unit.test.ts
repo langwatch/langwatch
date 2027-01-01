@@ -59,4 +59,26 @@ describe("supplementalTips", () => {
       expect(supplementalTips({ tips, description })).toEqual([]);
     });
   });
+
+  describe("when no bill can charge the organization for PII checks", () => {
+    /** @scenario "A price that no bill can charge closes the dialog" */
+    it("names our support address once", () => {
+      const refusal: HandledErrorShape = {
+        code: "pii_financing_not_chargeable",
+        meta: {},
+        httpStatus: 409,
+        fault: "customer",
+        retryable: false,
+        tips: [],
+        docsUrl: undefined,
+        traceId: undefined,
+        reasons: [],
+      };
+      const { description } = explainHandledError(refusal);
+      const tips = remediation("pii_financing_not_chargeable").tips ?? [];
+
+      const shown = [description, ...supplementalTips({ tips, description })].join(" ");
+      expect(shown.split("support@langwatch.ai")).toHaveLength(2);
+    });
+  });
 });

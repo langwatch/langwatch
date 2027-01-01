@@ -19,6 +19,7 @@ import { HttpInstantEvalGatewayLegs } from "../http/http.instant-eval-gateway-le
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalJudgeChannels } from "../http/http.instant-eval-judge.channels.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../memory/memory.instant-eval-provider-spend.channel.ts";
 
 const GATEWAY = "https://gateway.example.com";
@@ -152,6 +153,7 @@ describe("HttpInstantEvalLlmJudgeChannel through the gateway", () => {
     expect(answer).toEqual({
       outcome: "skipped",
       reason: "classifier_provider_unavailable",
+      isRetryable: true,
       inputTokens: 0,
       outputTokens: 0,
     });
@@ -159,6 +161,61 @@ describe("HttpInstantEvalLlmJudgeChannel through the gateway", () => {
 });
 
 describe("HttpInstantEvalHostedDecisionsChannel through the gateway", () => {
+  /** @scenario "A System One backend is asked through the gateway's own route" */
+  it("sends a System One model to /v1/systemone and reads its probability and tokens", async () => {
+    let sent: { authorization?: unknown; body?: Record<string, unknown> } = {};
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, (options) => {
+        sent = {
+          authorization: (options.headers as Record<string, string>).authorization,
+          body: JSON.parse(options.body as string) as Record<string, unknown>,
+        };
+        return {
+          answers: { upset: { type: "noul", noul: 0.12 } },
+          usage: { input_tokens: 90, output_tokens: 0 },
+        };
+      });
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "vk",
+      gatewayBaseUrl: GATEWAY,
+      dispatcher: agent,
+    });
+
+    const judgement = await channel.classify({
+      text: "user: late",
+      questions: [QUESTION],
+      model: "azure/decision-model-a",
+      isSystemOne: true,
+    });
+
+    expect(judgement).toMatchObject({
+      verdicts: [{ questionId: "upset", probability: 0.12 }],
+      inputTokens: 90,
+    });
+    expect(sent.authorization).toBe("Bearer vk");
+    expect(sent.body).toMatchObject({ model: "azure/decision-model-a", state: "user: late" });
+    expect(sent.body).not.toHaveProperty("prompt_cache_options");
+  });
+
+  /** @scenario "A System One backend is asked through the gateway's own route" */
+  it("sends a System One model nowhere without a gateway", async () => {
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "lw-decisions",
+      dispatcher: agent,
+    });
+
+    await expect(
+      channel.classify({
+        text: "user: late",
+        questions: [QUESTION],
+        model: "azure/decision-model-a",
+        isSystemOne: true,
+      }),
+    ).resolves.toMatchObject({ skippedReason: "classifier_not_configured" });
+  });
+
   /** @scenario "Each leg calls the gateway's matching surface with the virtual key" */
   it("sends Decisions to /v1/decisions with a bearer key, still billed to LangWatch", async () => {
     let authorization: unknown;
@@ -268,7 +325,10 @@ async function built({
       nodeEnvironment: "production",
     },
     secrets: secretsOf(environment),
-    bound: { spend: spendHolding(record).spend },
+    bound: {
+      spend: spendHolding(record).spend,
+      flags: MemoryInstantEvalHostedSwitchesChannel.create(),
+    },
   });
   await channels.gatewayKeyCheck?.verify();
   if (!channels.hostedDecisions) throw new Error("no decisions leg built");
@@ -632,7 +692,7 @@ describe("the gateway key guard", () => {
       const channels = await HttpInstantEvalJudgeChannels.create({
         config: { ...CONFIG, gatewayBaseUrl: GATEWAY },
         secrets: secretsOf(GATEWAY_ENV),
-        bound: { spend: held.spend },
+        bound: { spend: held.spend, flags: MemoryInstantEvalHostedSwitchesChannel.create() },
       });
       await channels.gatewayKeyCheck?.verify();
       agent
@@ -676,7 +736,7 @@ describe("a gateway refusal", () => {
 
   /** @scenario "A gateway failure is a skip, and the leg timeout still applies" */
   it.each([
-    [402, { error: { type: "budget_exceeded" } }, "classifier_rate_limited"],
+    [402, { error: { type: "budget_exceeded" } }, "classifier_hosted_limit_reached"],
     [402, { error: { type: "other" } }, "classifier_provider_unavailable"],
     [401, { error: { type: "invalid_api_key" } }, "classifier_provider_unavailable"],
     [403, {}, "classifier_provider_unavailable"],
@@ -733,9 +793,35 @@ describe("a gateway refusal", () => {
     },
   );
 
+  /** @scenario "LangWatch's own spent gateway budget is told apart from a busy model" */
+  it.each(["/v1/messages", "/v1/decisions"])("logs a spent budget on %s at error", async (path) => {
+    const logger = { warn: vi.fn(), error: vi.fn() };
+    agent
+      .get(GATEWAY)
+      .intercept({ path, method: "POST" })
+      .reply(402, { error: { type: "budget_exceeded" } });
+    const settings = { gatewayBaseUrl: GATEWAY, dispatcher: agent, logger };
+
+    if (path === "/v1/messages") {
+      const channel = HttpInstantEvalLlmJudgeChannel.create({
+        keys: { anthropic_messages: "vk" },
+        ...settings,
+      });
+      await channel.judge(request("anthropic_messages"));
+    } else {
+      const channel = HttpInstantEvalHostedDecisionsChannel.create({ apiKey: "vk", ...settings });
+      await channel.classify(classifyRequest);
+    }
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 402 }),
+      expect.stringContaining("gateway key reached LangWatch's own budget"),
+    );
+  });
+
   /** @scenario "A gateway failure is a skip, and the leg timeout still applies" */
   it.each([
-    [402, { error: { type: "budget_exceeded" } }, "classifier_rate_limited"],
+    [402, { error: { type: "budget_exceeded" } }, "classifier_hosted_limit_reached"],
     [401, {}, "classifier_provider_unavailable"],
     [503, {}, "classifier_provider_unavailable"],
   ])("reads a %i on the decisions leg as %s", async (status, body, reason) => {
@@ -831,7 +917,7 @@ describe("a Gemini decisions model through the gateway", () => {
 
   /** @scenario "A gateway error on the Gemini surface is a skip" */
   it.each([
-    [402, { error: { type: "budget_exceeded" } }, "classifier_rate_limited"],
+    [402, { error: { type: "budget_exceeded" } }, "classifier_hosted_limit_reached"],
     [401, {}, "classifier_provider_unavailable"],
     [404, { error: { type: "model_not_recognized" } }, "classifier_failed"],
     [503, {}, "classifier_provider_unavailable"],

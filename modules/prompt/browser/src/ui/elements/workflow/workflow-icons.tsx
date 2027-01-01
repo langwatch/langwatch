@@ -12,7 +12,6 @@ import {
   GitBranch,
   Globe,
   House,
-  Shield,
 } from "lucide-react";
 
 const sizeMap = {
@@ -137,8 +136,6 @@ const STUDIO_NODE_KINDS: Record<
 
 const CLASS_ICONS: Record<string, React.ReactNode> = {
   ExactMatchEvaluator: <EqualsIcon />,
-  "azure/prompt_injection": <Shield />,
-  "openai/moderation": <Shield />,
   WeaviateRM: <WeaviateIcon />,
 };
 

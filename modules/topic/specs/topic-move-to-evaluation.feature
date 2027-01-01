@@ -1,6 +1,6 @@
 Feature: Projects on the daily topic clustering move to a topic clustering online evaluation
-  The upgrade step topic:move-daily-to-evaluation moves each project that has topics from the
-  daily topic clustering (ADR-051) to a batch-level online evaluation that runs the topic
+  The upgrade step topic:move-daily-to-evaluation moves each project whose traces got a topic in
+  the last 30 days from the daily topic clustering (ADR-051) to a batch-level online evaluation that runs the topic
   clustering engine (ADR-262). It is a tenant step per project, behind
   release_online_evaluations_editor. It creates the evaluator and the online evaluation through
   their owners' APIs, marks the evaluation as the project's default topic evaluation, carries the
@@ -10,8 +10,184 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   (topic-readers-switch.feature).
 
   Background:
-    Given a project with topics from the daily topic clustering
+    Given a project with topics from the daily topic clustering, some given to traces of the last 30 days
     And its organization has release_online_evaluations_editor on
+
+  # --- Which projects move ---
+
+  @unit
+  Scenario: A project whose traces got no topic in the last 30 days gets no evaluation
+    Given a project with topics whose newest trace with a topic is older than 30 days
+    Or a project with topics and no trace with a topic at all
+    When the step runs for the project
+    Then no evaluator, online evaluation or default topic evaluation is created
+    And the project counts as done, and no person is asked to do anything
+    And it is so with the editor flag off or with no NLP service configured
+
+  @unit
+  Scenario: A project that starts getting topics later is moved then
+    Given the step left a project with no topics in the last 30 days as it was
+    When the daily clustering gives a trace a topic and the step runs again
+    Then the project is moved with its history
+
+  @unit
+  Scenario: A project whose recent topics cannot be read waits
+    Given the traces of the last 30 days cannot be read
+    When the step runs for the project
+    Then nothing is created and the project waits for the next pass
+
+  @unit
+  Scenario: A move that already created its evaluation goes on without recent topics
+    Given an earlier pass created the evaluation and the project has no topics in the last 30 days since
+    When the step runs again
+    Then the move finishes on the evaluation it created
+
+  # --- Topics evaluations created for projects that never used topics ---
+  # The step topic:remove-unused-topic-evaluations, over the projects an earlier release moved.
+
+  @unit
+  Scenario: A Topics evaluation the move created and nothing used is removed
+    Given the move created a Topics evaluation for a project with no topics in the last 30 days
+    And the evaluation has no result and no member changed it or its evaluator
+    And the project has traces of the last 30 days
+    And it is sure that no trace since 30 days before the evaluation was made had a topic
+    When the clean-up runs for the project
+    Then the online evaluation is deleted, its evaluator is archived and the project has no default topic evaluation
+    And the project's Topic rows are untouched and its daily clustering may run again
+
+  @unit
+  Scenario: A Topics evaluation with a result stays
+    Given the move created a Topics evaluation for a project with no topics in the last 30 days
+    When the evaluation has a live result, or the move sent a result of its history
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation of a project whose traces still get topics stays
+    Given the project's traces got a topic in the last 30 days
+    When the clean-up runs for the project
+    Then it changes nothing
+    And a move that had not finished goes on
+
+  @unit
+  Scenario: A Topics evaluation of a project that went idle stays
+    Given the move created a Topics evaluation with no result
+    And the project has no traces of the last 30 days
+    When the clean-up runs for the project
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation whose project had topics when it was made stays
+    Given the project's traces got topics until after the evaluation was made, and none in the last 30 days
+    When the clean-up runs for the project
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation whose project's daily clustering ran in its history stays
+    Given a Topics evaluation with no result, and no trace since 30 days before it was made has a topic
+    When the daily clustering has a cost or a run over traces since then
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation whose traces or results may have been deleted stays
+    Given a Topics evaluation with no result in a project with traces and no topics in the last 30 days
+    When the project's retention does not reach back to 30 days before the evaluation was made
+    Or no trace from before that time is left, so a shorter retention may have deleted later ones
+    Then the clean-up changes nothing
+
+  @integration
+  Scenario: Whether a project's topics are in use is read from its traces at their latest version
+    Given projects with a topic in the last 30 days, with only older ones, with no traces, and with topics a later version of the trace removed
+    When the step reads whether their topics are in use
+    Then only the first is read as in use
+    And a trace that was archived counts neither as a trace nor as a topic
+
+  @integration
+  Scenario: Errors and skips of a Topics evaluation are not results
+    Given an online evaluation with only failed and skipped runs, and one with a label
+    When the clean-up reads their results
+    Then only the second one has a result
+
+  @unit
+  Scenario: A Topics evaluation a member touched stays
+    Given the move created a Topics evaluation with no result
+    When a member edited, paused or switched on the evaluation, repurposed it, gave its evaluator a version or a label, or runs that evaluator in another online evaluation
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation something else follows stays
+    Given the move created a Topics evaluation with no result
+    When an automation, active or paused, follows it, or its filters or query name the evaluation, its evaluator or its name Topics
+    Or another online evaluation, enabled or not, reads its results
+    Then the clean-up changes nothing, so the automation is not deleted with it
+
+  @unit
+  Scenario: The clean-up holds a project whose editor flag is off and goes on once it is on
+    Given the move created an unused Topics evaluation, and an earlier clean-up may have stopped halfway
+    When release_online_evaluations_editor is off for the project or cannot be read
+    Then nothing is removed and the project is held, waiting on the flag or for the next pass
+    When the flag is on and the clean-up runs again
+    Then the evaluation is removed
+
+  @unit
+  Scenario: A Topics evaluation a member created is never touched
+    Given a member added a Topics evaluation from the templates
+    When the clean-up runs for the project
+    Then the member's evaluation and its evaluator stay
+
+  @unit
+  Scenario: A Topics evaluation whose use cannot be read waits
+    Given the project's topics, its retention, the evaluation's results or what follows it cannot be read
+    When the clean-up runs for the project
+    Then nothing is removed and the project waits for the next pass
+
+  @unit
+  Scenario: A clean-up that stopped halfway goes on where it stopped
+    Given the clean-up stopped after any of its writes
+    When it runs again
+    Then the evaluation is gone, its evaluator is archived and a further run changes nothing
+
+  @unit
+  Scenario: A member's change after the clean-up stopped halfway is kept
+    Given the clean-up stopped after it marked the project's row, or after it deleted the evaluation
+    When a member changes the evaluation or its evaluator, or sets an automation on it, before the clean-up runs again
+    Then what the member changed stays
+    And an evaluation that stays is the project's default topic evaluation again
+
+  @unit
+  Scenario: An evaluation written since it was created is not read as untouched
+    Given the system created an online evaluation, enabled
+    When it was written more than a second later, or is no longer enabled
+    Then it is read as changed
+
+  @unit
+  Scenario: A move that stopped after it made the new evaluator goes on with that one
+    Given the clean-up removed the project's Topics evaluation and its traces got topics later
+    And the move made the new evaluator and could not save the project's row
+    When the move runs again
+    Then the project has that one evaluator and one online evaluation
+
+  @unit
+  Scenario: A project whose evaluation was removed is moved again once its traces get topics
+    Given the clean-up removed the project's Topics evaluation
+    When the daily clustering gives a trace a topic and the clean-up runs again
+    Then the project gets a new evaluator and online evaluation under new ids, with its history
+
+  @unit
+  Scenario: The clean-up waits until every process of the previous release is gone
+    Given an older worker would create the evaluation again
+    Then the clean-up is declared to run only once every serving process ships it, on Cloud and self-hosted
+
+  @integration
+  Scenario: The clean-up walks the projects the move wrote a row for
+    Given projects with and without a row of the move
+    When the clean-up reads its projects a page at a time
+    Then it reads each project with a row once and no other
+
+  @integration
+  Scenario: A removed evaluation and the one that takes its place are kept on the project's one row
+    Given the move created an unused Topics evaluation in Postgres
+    When the clean-up removes it and the project's traces get topics later
+    Then the project's one row names the new evaluator and online evaluation
 
   # --- The evaluation it creates ---
 
@@ -167,6 +343,29 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Given 5 traces in the last 30 days, 4 of them with a topic and 2 of those in conversations
     When the backfill reads them two at a time
     Then it reads the 4 assigned traces once each, with their conversation ids, over 2 pages
+
+  @unit
+  Scenario: Every project moved by any worker shares one sending rate
+    Given many projects are moved at the same time after an upgrade, on more than one worker
+    When each has a full page of backfill results to send
+    Then the pages go out one after another at a fixed number of results a minute
+    And a project with few results takes only its own share of that rate
+
+  @unit
+  Scenario: A pass stops sending history after five minutes and the next pass goes on
+    Given projects with more history than one pass can send in 5 minutes, all of them together
+    When the pass has sent for 5 minutes
+    Then each project it was sending for keeps its position and waits for the next pass
+    And a project it had not reached yet gets its evaluation, and its history on the next pass
+    And a project whose evaluation an earlier pass created is left for the next pass without more work
+    And the pass goes on to the steps after it
+
+  @unit
+  Scenario: Two rounds of history are an hour apart
+    Given projects with history left, so a new pass starts about a minute after the last one
+    When passes run on any worker within an hour of the pass that last started sending history
+    Then they send none and leave the history waiting
+    And the first pass after that hour sends for 5 minutes again
 
   # --- Idempotent, checkpointed, gated ---
 
@@ -372,10 +571,23 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the project is moved
 
   @unit
-  Scenario: The editor flag alone moves the project and writes its history
+  Scenario: Without the NLP service a project keeps the daily clustering
+    Given an install with no NLP service configured, whose daily clustering runs on LangEvals
     When the step runs for the project
+    Then nothing is created and the project is held, waiting on the service
+
+  @unit
+  Scenario: The move waits until every process of the previous release is gone
+    Given an older worker would handle backfill results as new ones
+    Then the step is declared to run only once every serving process ships it
+
+  @unit
+  Scenario: Every project gets its evaluation before any history is sent
+    When the step runs for a project that has no evaluation from the move yet
     Then the evaluation is created, its topics are seeded and it is the default topic evaluation
-    And the backfill results are sent in the same pass and the project is moved
+    And the project waits, with its history left for the next pass
+    When the step runs again
+    Then the backfill results are sent and the project is moved
 
   @unit
   Scenario: A project held before its history gets it on the next pass, once
@@ -392,6 +604,11 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     When the step runs for the project
     Then the project is held with the refusal as its reason
     And no default topic evaluation is marked
+
+  @unit
+  Scenario: The move writes the statements every topic evaluation of LangWatch's reads
+    When the step picks the statement of a trace-level or a conversation-level topic evaluation
+    Then it is the one the topic contract holds, which the evaluation's windows read again
 
   @integration
   Scenario: The default topic evaluation and the move's progress are kept per project

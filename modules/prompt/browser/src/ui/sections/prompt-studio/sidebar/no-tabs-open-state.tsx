@@ -25,7 +25,7 @@ export function NoTabsOpenState() {
             {
               kind: "docs",
               label: "Read about prompt management",
-              href: "https://docs.langwatch.ai/prompt-management/overview",
+              href: "https://langwatch.ai/docs/prompt-management/overview",
             },
           ]}
         />

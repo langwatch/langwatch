@@ -34,6 +34,7 @@ import type { InstantEvalClassifyRequest } from "../../channels/instant-eval-cla
 import type { InstantEvalDecisionModelAnswer } from "../../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalProviderSpend } from "../../channels/instant-eval-judge.channels.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
 import type { InstantEvalJudgeHoldRepository } from "../../repositories/instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
@@ -211,6 +212,7 @@ function harness({
     limiter,
   });
   const service = InstantEvalJudgeService.create({
+    flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels,
     ...(spend ? { spend } : {}),
     repositories,
@@ -927,6 +929,7 @@ describe("given a judge call the classifier answers", () => {
       const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const kept: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
+        flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories,
         limiter,
@@ -1146,6 +1149,7 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
       const { logger, lines } = createTestLogger();
       const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
+        flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories: MemoryInstantEvalJudgeRepositories.create(),
         limiter,
@@ -1164,7 +1168,10 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
         // Production's serialisers, so the line holds what a real one would.
-        logger: logger.child({}, { serializers: NODE_LOG_SERIALIZERS }),
+        logger: logger.child(
+          {},
+          { serializers: { ...NODE_LOG_SERIALIZERS, outboxError: NODE_LOG_SERIALIZERS.error } },
+        ),
       });
 
       await expect(service.recordSpend(record)).rejects.toThrow(/queue down/);
@@ -1175,7 +1182,7 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
         projectId: PROJECT_ID,
         requestId: "instanteval_run-1",
         error: { message: "queue down" },
-        outboxError: { name: "Error", message: "database down" },
+        outboxError: { message: "database down" },
         fact: attempts[0],
       });
     });
@@ -1262,7 +1269,7 @@ describe("given a judge call on an own decision model", () => {
         const ledger = MemoryInstantEvalProviderSpendChannel.create();
         const { service } = harness({ decisionAnswer, spend: ledger });
 
-        const judgement = await service.classifyOnce({
+        const judgement = await service.classifyUnmetered({
           ...call,
           decisionModel: { ...decisionModel, meteredBy: "gateway" },
         });
@@ -1446,6 +1453,24 @@ describe("given a judge call that carries a route", () => {
     });
   });
 
+  /** @scenario "A caller's stop keeps the legs already paid billed" */
+  it("records nothing yet for a stop whose open send may still be charged, and says so", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    const stop = new InstantEvalJudgeStoppedError({
+      inputTokens: 0,
+      costNanoUsd: 0,
+      mayStillBeCharged: true,
+      cause: new DOMException("stopped", "AbortError"),
+    });
+    vi.spyOn(router, "classify").mockRejectedValue(stop);
+
+    const judging = service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+    await expect(judging).rejects.toMatchObject({ name: "AbortError", mayStillBeCharged: true });
+    expect(recorded).toHaveLength(0);
+  });
+
   /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
   it("records a stopped routed call's paid output tokens beside its input tokens, at the same price", async () => {
     const { service, router, recorded, seed } = harness();
@@ -1471,7 +1496,7 @@ describe("given a judge call that carries a route", () => {
   });
 
   /** @scenario "A caller's stop keeps the legs already paid billed" */
-  it("records a stop under its own request id, so the redelivery with the same key bills too", async () => {
+  it("bills a stop and the redelivery under the same key as two rows", async () => {
     const { service, router, recorded, repositories, seed } = harness();
     await seed();
     const requestKey = "project-1:evaluation-1:execution";
@@ -1486,10 +1511,7 @@ describe("given a judge call that carries a route", () => {
     await expect(service.judge(routed)).rejects.toBeInstanceOf(InstantEvalJudgeStoppedError);
     await service.judge(routed);
 
-    expect(recorded.map((fact) => fact.requestId)).toEqual([
-      "minted-1",
-      `instantevaljudge_${requestKey}`,
-    ]);
+    expect(recorded.map((fact) => fact.requestId)).toEqual(["minted-1", "minted-2"]);
     // Both rows are kept: the stopped legs and the full redelivered call were both paid.
     const { spendNanoUsd } = await repositories.spend.getTotal({ organizationId: ORGANIZATION_ID });
     expect(spendNanoUsd).toBe(
@@ -1645,7 +1667,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("asks the router, not the classifier, and records no spend", async () => {
       const { service, classifier, recorded } = harness();
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "llm_judge", tokens: 100 },
       });
@@ -1662,7 +1684,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
       const { service, classifier } = harness();
       const held: number[] = [];
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "search", tokens: 100 },
         costCeiling: {
@@ -1686,7 +1708,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("asks the router, which answers from the backends it can reach", async () => {
       const { service } = harness({ hasClassifier: false });
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "llm_judge", tokens: 100 },
       });
@@ -1700,7 +1722,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("is a skip, never a refusal", async () => {
       const { service } = harness({ hasClassifier: false });
 
-      const judgement = await service.classifyOnce(call);
+      const judgement = await service.classifyUnmetered(call);
 
       expect(judgement.skippedReason).toBe("classifier_not_configured");
     });

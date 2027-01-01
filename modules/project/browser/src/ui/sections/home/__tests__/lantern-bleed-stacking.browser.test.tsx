@@ -44,6 +44,7 @@ vi.mock("../../../../behavior/home-api.ts", () => ({
 vi.mock("../components/langy-home-hero.tsx", () => ({
   LangyHomeHero: () => <Box height="320px">Good afternoon</Box>,
 }));
+vi.mock("../../legacy-key-refusal-notice.tsx", () => ({ LegacyKeyRefusalNotice: () => null }));
 vi.mock("../components/traces-overview.tsx", () => ({ TracesOverview: () => null }));
 vi.mock("../components/recent-items-section.tsx", () => ({ RecentItemsSection: () => null }));
 vi.mock("../components/onboarding-progress.tsx", () => ({ OnboardingProgress: () => null }));

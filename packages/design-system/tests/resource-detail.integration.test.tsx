@@ -236,7 +236,7 @@ describe("given a key with no usage", () => {
     renderWithDesignSystem(<ResourceDetail start={{ key: { usage: [], lastUsed: null } }} />);
     expect(await screen.findByText("No requests yet")).toBeTruthy();
     const docs = screen.getByRole("link", { name: /Send a first request/ });
-    expect(docs.getAttribute("href")).toMatch(/^https:\/\/docs\.langwatch\.ai\//);
+    expect(docs.getAttribute("href")).toMatch(/^https:\/\/langwatch\.ai\/docs\//);
     expect(screen.getByText("Never")).toBeTruthy();
   });
 });

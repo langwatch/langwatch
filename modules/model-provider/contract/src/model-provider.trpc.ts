@@ -66,7 +66,15 @@ export const modelProviderTrpc = defineTrpcContract("modelProvider")
    */
   .query("listDecisionModelsForProject")
   .withInput(modelProviderProjectTrpcInputSchema)
-  .withOutput(z.array(z.object({ value: z.string(), label: z.string() })))
+  .withOutput(
+    z.array(
+      z.object({
+        value: z.string(),
+        label: z.string(),
+        onlyIfPicked: z.literal(true).optional(),
+      }),
+    ),
+  )
 
   /**
    * The decision models a Default models config on these scopes may hold: only those that run

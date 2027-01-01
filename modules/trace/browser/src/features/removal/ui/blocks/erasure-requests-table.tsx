@@ -5,6 +5,7 @@ import { Button, Text } from "@langwatch/design-system/primitives";
 import { FileCheck, RotateCcw } from "lucide-react";
 
 import {
+  describeErased,
   describeSubject,
   type ErasureRow,
   requesterName,
@@ -58,7 +59,7 @@ export function ErasureRequestsTable({
               )}
             </ListTable.Cell>
             <ListTable.Cell tone="muted">{row.reference ?? "-"}</ListTable.Cell>
-            <ListTable.Cell numeric>{row.traceCount.toLocaleString("en-US")}</ListTable.Cell>
+            <ListTable.Cell numeric>{describeErased({ row })}</ListTable.Cell>
             <ListTable.Cell>
               <ErasureStatusChip status={row.status} progressPercent={row.progressPercent} />
             </ListTable.Cell>

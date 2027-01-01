@@ -37,8 +37,12 @@ export function experimentPeerState(): ExperimentPeerState {
 }
 
 /** Experiment as staff access sees it: the kinds and sizes the state holds, and what was asked. */
-export function experimentPeer(state: ExperimentPeerState): ExperimentApi {
+export function experimentPeer(
+  state: ExperimentPeerState,
+  storedErrors: Pick<ExperimentApi, "listStoredErrorLeftovers">,
+): ExperimentApi {
   return createApiFixture<ExperimentApi>({
+    ...storedErrors,
     findKinds: async (input) => {
       state.kindAsks.push(input);
       return state.kinds

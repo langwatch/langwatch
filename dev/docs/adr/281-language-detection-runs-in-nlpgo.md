@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 
-**Status:** Proposed. Amends decision 2 of [ADR-274](./274-online-evaluations-move-to-engines-and-queries.md).
+**Status:** Superseded by [ADR-286](./286-language-detection-asks-a-decision-model.md).
 
 > One line: `lingua/language_detection` keeps its type and settings, and runs in the NLP service on lingua-go with the small language models, so langevals can be removed without losing it. Its verdict differs from langevals' on 34 of the 1,110 compared texts, and can differ on a text over 100 KB.
 
@@ -62,5 +62,4 @@ Wrong is a verdict against the known answer. Unsure is a skip because no languag
 
 ## References
 
-- [`specs/nlp-go/language-detection.feature`](../../../specs/nlp-go/language-detection.feature)
-- [`modules/evaluation/specs/language-detection-in-nlpgo.feature`](../../../modules/evaluation/specs/language-detection-in-nlpgo.feature)
+- [ADR-286](./286-language-detection-asks-a-decision-model.md) replaces the detector and removes its code and specs.

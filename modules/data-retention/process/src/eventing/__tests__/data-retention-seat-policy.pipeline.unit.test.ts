@@ -5,7 +5,7 @@
  * @see specs/billing/seat-subscription-retention-policy.feature
  */
 import {
-  PLATFORM_DEFAULT_RETENTION_DAYS,
+  GROWTH_INCLUDED_RETENTION_DAYS,
   type RetentionCategory,
   retentionCategories,
   type RetentionPolicy,
@@ -64,28 +64,30 @@ function policyRules(existing: PolicyWrite[] = []) {
     createdAt: new Date(0),
     updatedAt: new Date(0),
   });
+  const write = async (input: {
+    scope: { scopeType: string; scopeId: string };
+    category: RetentionCategory;
+    retentionDays: number;
+  }) => {
+    if (state.failNextWrite) {
+      state.failNextWrite = false;
+      throw new Error("retention store down");
+    }
+    const row = {
+      organizationId: input.scope.scopeId,
+      category: input.category,
+      retentionDays: input.retentionDays,
+    };
+    written.push(row);
+    return asPolicy(row, written.length);
+  };
   const rules = {
     listOrganizationRules: async ({ organizationId }: { organizationId: string }) =>
       [...existing, ...written]
         .filter((row) => row.organizationId === organizationId)
         .map(asPolicy),
-    setForScope: async (input: {
-      scope: { scopeType: string; scopeId: string };
-      category: RetentionCategory;
-      retentionDays: number;
-    }) => {
-      if (state.failNextWrite) {
-        state.failNextWrite = false;
-        throw new Error("retention store down");
-      }
-      const row = {
-        organizationId: input.scope.scopeId,
-        category: input.category,
-        retentionDays: input.retentionDays,
-      };
-      written.push(row);
-      return asPolicy(row, written.length);
-    },
+    fillForScope: write,
+    setForScope: write,
   };
   return { rules, written, state };
 }
@@ -104,7 +106,10 @@ function harness(existing: PolicyWrite[] = []) {
   // The extension it records is the extension pipeline's concern, covered beside it.
   const extensions = RetentionExtensionService.create({
     seatPolicies: { applyActivationRetention },
-    projects: { findScopeProjectIds: async () => [] },
+    projects: {
+      findScopeProjectIds: async () => [],
+      getResolvedForProjects: async () => new Map(),
+    },
   });
   extensions.connect({
     record: async () => undefined,
@@ -143,23 +148,29 @@ const activation = (organizationId: string, plan: string): SubscriptionStartedEv
   memberUserIds: ["user-1"],
 });
 
-const everyCategoryAtTheDefault = (organizationId: string) =>
+const everyCategoryAsGrowthIncludes = (organizationId: string) =>
   retentionCategories.map((category) => ({
     organizationId,
     category,
-    retentionDays: PLATFORM_DEFAULT_RETENTION_DAYS,
+    retentionDays: GROWTH_INCLUDED_RETENTION_DAYS,
   }));
 
 describe("given billing records a paid Growth Seat subscription as started", () => {
   describe("when data-retention's subscriber receives the fact", () => {
     /** @scenario A first paid Growth Seat activation provisions the organization policies */
-    it("sets an organization policy at the platform default for every category", async () => {
+    it.each([
+      "GROWTH_SEAT_EUR_MONTHLY",
+      "GROWTH_SEAT_EUR_ANNUAL",
+      "GROWTH_SEAT_USD_MONTHLY",
+      "GROWTH_SEAT_USD_ANNUAL",
+    ])("sets the 91 days Growth includes for every category on %s", async (plan) => {
       const { started, written } = harness();
 
-      await started(activation("org-acme", "GROWTH_SEAT_EUR_MONTHLY"), "event-1");
+      await started(activation("org-acme", plan), "event-1");
 
       await vi.waitFor(() => expect(written).toHaveLength(retentionCategories.length));
-      expect(written).toEqual(everyCategoryAtTheDefault("org-acme"));
+      expect(written).toEqual(everyCategoryAsGrowthIncludes("org-acme"));
+      expect(written.map((row) => row.retentionDays)).toEqual([91, 91, 91]);
     });
 
     /** @scenario A billing event never overwrites an existing retention policy */
@@ -173,7 +184,7 @@ describe("given billing records a paid Growth Seat subscription as started", () 
       await vi.waitFor(() => expect(applyActivationRetention).toHaveBeenCalledTimes(1));
       await Promise.all(applyActivationRetention.mock.results.map((result) => result.value));
       expect(written).toEqual(
-        everyCategoryAtTheDefault("org-acme").filter((row) => row.category !== "traces"),
+        everyCategoryAsGrowthIncludes("org-acme").filter((row) => row.category !== "traces"),
       );
     });
 
@@ -189,7 +200,7 @@ describe("given billing records a paid Growth Seat subscription as started", () 
       await started(activation("org-acme", "GROWTH_SEAT_EUR_MONTHLY"), "event-redelivered");
 
       await vi.waitFor(() =>
-        expect(written).toEqual(expect.arrayContaining(everyCategoryAtTheDefault("org-acme"))),
+        expect(written).toEqual(expect.arrayContaining(everyCategoryAsGrowthIncludes("org-acme"))),
       );
       expect(written).toHaveLength(retentionCategories.length);
     });

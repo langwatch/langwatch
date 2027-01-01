@@ -32,9 +32,9 @@ import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.f
 
 const { organizationId, projectId } = dataPrivacyTestGraph;
 const ORGANIZATION = { scopeType: "ORGANIZATION", scopeId: organizationId } as const;
-const FILLER = "the policy covers damage to the roof and the walls of the house. ".repeat(20);
-const LETTER = `The file of Oldenkamp is open. ${FILLER}Contact: Mira Oldenkamp`;
-const STRETCH = "Contact: Mira Oldenkamp";
+const FILLER = "the train leaves from the last platform and stops at each small town. ".repeat(20);
+const LETTER = `The booking of Tillemans is open. ${FILLER}Contact: Orla Tillemans`;
+const STRETCH = "Contact: Orla Tillemans";
 const PATTERNS: PiiReadAround["patterns"] = [
   { pattern: "Contact:", unit: "characters", before: 0, after: 30 },
 ];
@@ -50,8 +50,8 @@ function analyzer({ fails = false } = {}) {
       results: texts.map((text) => ({
         status: "processed" as const,
         raw_response: {
-          anonymized: text.trim().replaceAll(/(?:Mira|Zoë) Oldenkamp/g, "<PERSON>"),
-          results: [...text.trim().matchAll(/(?:Mira|Zoë) Oldenkamp/g)].map((match) => ({
+          anonymized: text.trim().replaceAll(/(?:Orla|Zoë) Tillemans/g, "<PERSON>"),
+          results: [...text.trim().matchAll(/(?:Orla|Zoë) Tillemans/g)].map((match) => ({
             entity_type: "PERSON",
             start: match.index,
             end: match.index + match[0].length,
@@ -193,16 +193,16 @@ const save = ({ app }: Project, config: DataPrivacyConfig) =>
 
 describe("given a Strict rule", () => {
   /** @scenario "A rule without patterns redacts as before" */
-  it("sends whole texts to the model, and to the analyzer when the model is refused", async () => {
+  it("sends whole texts to the model, and checks them in the process when the model is refused", async () => {
     const free = await project();
     const refused = await project({ isFree: false });
-    const found = LETTER.replace("Mira Oldenkamp", "[PERSON]");
+    const found = LETTER.replace("Orla Tillemans", "[PERSON]");
 
     expect(await free.store(LETTER)).toEqual([found]);
-    expect(free.model.sent.join("")).toContain("The file of Oldenkamp is open.");
+    expect(free.model.sent.join("")).toContain("The booking of Tillemans is open.");
     expectNoRuleBasedAnalysis(free);
-    await refused.store(LETTER);
-    expect(refused.presidio.sent).toEqual([LETTER]);
+    expect((await refused.store(LETTER)).join("")).not.toContain("Orla Tillemans");
+    expect(refused.presidio.sent).toEqual([]);
   });
 
   describe("when it counts around patterns", () => {
@@ -237,11 +237,11 @@ describe("given a Strict rule", () => {
     /** @scenario "A name found in one span is masked in the others of the batch" */
     it("sends one stretch, masks the person in every span and bills the stretch", async () => {
       const acme = await project({ mode: "redact" });
-      const stored = await acme.store(LETTER, `Oldenkamp called. ${FILLER}`);
+      const stored = await acme.store(LETTER, `Tillemans called. ${FILLER}`);
 
       expect(acme.model.sent.filter(Boolean)).toEqual([STRETCH]);
       expect(stored).toEqual([
-        `The file of [PERSON] is open. ${FILLER}Contact: [PERSON]`,
+        `The booking of [PERSON] is open. ${FILLER}Contact: [PERSON]`,
         `[PERSON] called. ${FILLER}`,
       ]);
       expect(acme.priced).toEqual([
@@ -276,7 +276,7 @@ describe("given a Strict rule", () => {
       const acme = await project({ mode: "redact", ...given });
       const [stored] = await acme.store(LETTER);
 
-      expect(stored).toBe(`The file of [PERSON] is open. ${FILLER}Contact: [PERSON] [PERSON]`);
+      expect(stored).toBe(`The booking of [PERSON] is open. ${FILLER}Contact: [PERSON]`);
       expect(acme.model.sent.filter(Boolean).length).toBeGreaterThanOrEqual(leastSent);
       expect(acme.priced).toEqual([]);
       expectNoRuleBasedAnalysis(acme);
@@ -291,7 +291,7 @@ describe("given a Strict rule", () => {
       });
       const [stored] = await acme.store(LETTER);
 
-      expect(stored).not.toMatch(/Mira|Oldenkamp/);
+      expect(stored).not.toMatch(/Orla|Tillemans/);
       expect(acme.model.sent.filter(Boolean)).toEqual([]);
       expectNoRuleBasedAnalysis(acme);
     });
@@ -305,7 +305,7 @@ describe("given a Strict rule", () => {
       await acme.app.redactMetricAttributes(metric, "ESSENTIAL", projectId);
 
       for (const text of [log.body, log.attributes.note, metric.attributes.note]) {
-        expect(text).not.toMatch(/Mira|Oldenkamp/);
+        expect(text).not.toMatch(/Orla|Tillemans/);
       }
       expectNoRuleBasedAnalysis(acme);
     });
@@ -314,7 +314,7 @@ describe("given a Strict rule", () => {
 
 describe("given a value right after an escape in JSON", () => {
   const BREAKS = ["\n", "\t", "\r", "\r\n", " ", "<", "\\"];
-  const names = ["Mira Oldenkamp", "Zoë Oldenkamp"];
+  const names = ["Orla Tillemans", "Zoë Tillemans"];
   const cases = BREAKS.flatMap((separator) => names.map((name) => ({ separator, name })));
   const asciiJson = (value: unknown) =>
     JSON.stringify(value).replace(
@@ -337,7 +337,7 @@ describe("given a value right after an escape in JSON", () => {
     const acme = await project({ mode: "redact", ...given });
     for (const { separator, name } of cases) {
       const text = `Contact:${separator}${name}${separator}ACN${separator}004 085 616${separator}end`;
-      const far = `${FILLER}${separator}Oldenkamp${separator}called`;
+      const far = `${FILLER}${separator}Tillemans${separator}called`;
       for (const depth of [1, 2, 3]) {
         const nest = (value: string): string =>
           Array.from({ length: depth }).reduce<string>(
@@ -348,10 +348,10 @@ describe("given a value right after an escape in JSON", () => {
         const label = JSON.stringify({ separator, name, depth, stored });
 
         const message = messageIn(stored, depth);
-        expect(message, label).not.toMatch(/Mira|Zo|Oldenkamp|085/);
+        expect(message, label).not.toMatch(/Orla|Zo|Tillemans|085/);
         expect(message.startsWith(`Contact:${separator}[PERSON]`), label).toBe(true);
         expect(message.endsWith(`${separator}[AU_ACN]${separator}end`), label).toBe(true);
-        const elsewhere = isSpread ? far.replace("Oldenkamp", "[PERSON]") : far;
+        const elsewhere = isSpread ? far.replace("Tillemans", "[PERSON]") : far;
         expect(messageIn(other, depth), label).toBe(elsewhere);
       }
     }

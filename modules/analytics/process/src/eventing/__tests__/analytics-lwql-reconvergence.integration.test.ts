@@ -130,6 +130,7 @@ describe("given a rendered install whose config store has not mounted the named 
     check: runLwqlReconvergence({
       probe: () => Promise.resolve("config_store"),
       refreshAnswer: () => Promise.resolve(),
+      keepReaderProfile: () => Promise.resolve(),
       converge: () => Promise.resolve(),
       findDrift: () => findLwqlAppOwnedDrift({ database: database(), plan: plan() }),
       convergeAppOwned,

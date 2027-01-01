@@ -1,12 +1,14 @@
+import type { RestAuditRow } from "@langwatch/api/hosting";
 import {
   canonicalErrorResponse,
   createRestRuntime,
   recordProjectCredential,
 } from "@langwatch/api/rest";
-import type {
-  LangyApi,
-  LangyUiActionDispatchInput,
-  LangyUiActionsListed,
+import {
+  type LangyApi,
+  type LangyUiActionDispatchInput,
+  type LangyUiActionsListed,
+  LangyUiMemberDeniedError,
 } from "@langwatch/langy-contract";
 /** @see specs/langy/langy-ui-actions.feature */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -123,6 +125,74 @@ describe("given a worker's session key on a project the rollout reached", () => 
         projectId: PROJECT_ID,
         raw: JSON.stringify(body),
       });
+    });
+  });
+});
+
+/** The door as a team conversation's key meets it, with the rows its calls leave. */
+function buildTeamDoor(options: { refuses?: boolean } = {}) {
+  const rows: RestAuditRow[] = [];
+  const identify = ({ request }: { request: Request }) => {
+    recordProjectCredential(request, {
+      type: "apiKey",
+      apiKeyId: "team-key-1",
+      userId: null,
+      organizationId: PROJECT.organizationId,
+      ingestSourceType: null,
+      ingestionTemplateId: null,
+      isLangyTeamKey: true,
+      project: PROJECT,
+    });
+    return { actor: null, scope: null, permission: null };
+  };
+  const app = createApiFixture<LangyApi>({
+    dispatchUiAction: async ({ onActingFor }) => {
+      onActingFor?.({ userId: "user-sender" });
+      if (options.refuses) throw new LangyUiMemberDeniedError("experiments:update");
+      return { dark: false, outcome: { executedVia: "browser", result: null } };
+    },
+  });
+  const hono = createRestRuntime({
+    audit: { record: (row) => void rows.push(row) },
+    authorization: restTestAuthorization(),
+    identity: {
+      authenticate: () => {
+        throw new Error("the UI-action door opens without a permission, deferred to the action");
+      },
+      identify,
+    },
+  }).mount(langyUiActionsRest.router(), {
+    app: () => app,
+    onError: (error, context) => canonicalErrorResponse(error, context),
+  });
+  const dispatch = () =>
+    hono.request("http://api.test/api/langy/ui/actions", {
+      method: "POST",
+      body: JSON.stringify({ conversationId: "conv-1", kind: "workbench.duplicateTarget" }),
+      headers: { "content-type": "application/json" },
+    });
+  return { rows, dispatch };
+}
+
+describe("given a team conversation's key, which no person owns", () => {
+  describe("when its page action is done or refused", () => {
+    /** @scenario "The audit log names the member a team turn acted for" */
+    it.each([
+      { refuses: false, status: 200, errorCode: undefined },
+      { refuses: true, status: 403, errorCode: "langy_ui_member_denied" },
+    ])("records the sender with the key at $status", async ({ refuses, status, errorCode }) => {
+      const door = buildTeamDoor({ refuses });
+
+      const response = await door.dispatch();
+
+      expect(response.status).toBe(status);
+      expect(door.rows).toHaveLength(1);
+      expect(door.rows[0]).toMatchObject({
+        action: "langy.dispatchUiAction",
+        actorId: "user-sender",
+        apiKeyId: "team-key-1",
+      });
+      expect(door.rows[0]?.errorCode).toBe(errorCode);
     });
   });
 });

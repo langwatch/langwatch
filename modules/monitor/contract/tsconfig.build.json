@@ -22,6 +22,12 @@
   ],
   "references": [
     {
+      "path": "../../../packages/time/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/redaction/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {
@@ -34,19 +40,19 @@
       "path": "../../evaluator/contract/tsconfig.build.json"
     },
     {
+      "path": "../../evaluation/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../dataset/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/config/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/authorization/tsconfig.build.json"
+    },
+    {
       "path": "../../analytics/contract/tsconfig.build.json"
     }
-  ],
-  // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
-  "nx": {
-    "sync": {
-      "ignoredDependencies": ["@langwatch/evaluation-contract"]
-    }
-  }
+  ]
 }

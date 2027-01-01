@@ -239,7 +239,7 @@ describe("given no agents", () => {
   it("offers a docs page and a prompt for a coding agent", async () => {
     renderWithDesignSystem(<ResourceCatalogue agents={[]} />);
     const docs = await screen.findByRole("link", { name: "Read about agents" });
-    expect(docs.getAttribute("href")).toMatch(/^https:\/\/docs\.langwatch\.ai\//);
+    expect(docs.getAttribute("href")).toMatch(/^https:\/\/langwatch\.ai\/docs\//);
     expect(
       screen.getByRole("button", { name: "Copy a prompt for your coding agent" }),
     ).toBeTruthy();

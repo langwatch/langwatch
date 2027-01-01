@@ -4,6 +4,7 @@ import type { PlanInfo } from "@langwatch/enterprise-licensing-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type {
+  ActiveSubscriptionFact,
   BillingStripePriceFact,
   BillingSubscriptionCount,
   OrganizationBillingFacts,
@@ -201,6 +202,11 @@ export interface BillingApi {
    */
   noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
   /**
+   * An organization's PII checks near their monthly maximum, or paused at it: tells operators on
+   * the plan-limit Slack channel. False when nothing was sent; a failed send never throws.
+   */
+  noticePiiChecksMaximum(input: PiiChecksMaximumNotice): Promise<boolean>;
+  /**
    * Whether the organization's PII model use could be charged now: usable credits where they are
    * released, or a bill that carries the PII price. Read strictly: anything unread is `unknown`.
    */
@@ -216,6 +222,14 @@ export interface BillingApi {
    * `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
    */
   getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
+  /**
+   * Every subscription the organization holds active now, newest first. `getActiveSubscriptionPlan`
+   * answers the newest one only.
+   * @throws {BillingFactsUnavailableError} off LangWatch Cloud
+   */
+  findActiveSubscriptions(input: {
+    organizationId: string;
+  }): Promise<readonly ActiveSubscriptionFact[]>;
 }
 
 export type PiiChargeability = "chargeable" | "not_chargeable" | "unknown";
@@ -231,6 +245,21 @@ export type PiiFinancingCapNotice = Readonly<{
   month: string;
   spentNanoUsd: number;
   capNanoUsd: number;
+}>;
+
+/** What an organization's PII checks used in a UTC month at list price, and their maximum. */
+export type PiiChecksMaximumNotice = Readonly<{
+  organizationId: string;
+  /** `warning`: at 80 percent, checks still run. `maximum`: they paused. */
+  alert: "warning" | "maximum";
+  /** When, to the minute in UTC, as `2026-12-25T16:30Z`. */
+  at: string;
+  /** The UTC month, as `2026-12`. */
+  month: string;
+  usedNanoUsd: number;
+  maximumNanoUsd: number;
+  /** Whether a guardrail ran this month: its texts pass unchecked while paused. */
+  guardrails: boolean;
 }>;
 
 export const BillingApi = moduleApi<BillingApi>()("billing");

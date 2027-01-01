@@ -65,7 +65,7 @@ export function ScenarioVersionList({
           {
             kind: "docs",
             label: "Read about versions",
-            href: "https://docs.langwatch.ai/agent-testing/scenarios",
+            href: "https://langwatch.ai/docs/agent-testing/scenarios",
           },
         ]}
         testId="version-history-empty"

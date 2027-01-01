@@ -23,6 +23,7 @@ import {
   type LangwatchModelsDoorAnswer,
   publicRefusal,
   refusal,
+  NOT_ANSWERED_IN_TIME,
   unchargedSkipRefusal,
 } from "./langwatch-models-door-refusals.rules.ts";
 
@@ -276,12 +277,15 @@ export function completionDoorAnswerOf({
         body: completionWireOf({ wire, model, answer, id, createdAt }),
       };
     case "skipped":
-      return publicRefusal(unchargedSkipRefusal(answer.reason));
+      return publicRefusal(unchargedSkipRefusal(answer));
     case "incomplete":
       return incompleteAnswer({
-        input_tokens: answer.inputTokens,
-        output_tokens: answer.outputTokens,
-        cost_usd: answer.priceUsd,
+        usage: {
+          input_tokens: answer.inputTokens,
+          output_tokens: answer.outputTokens,
+          cost_usd: answer.priceUsd,
+        },
+        mayStillBeCharged: answer.mayStillBeCharged,
       });
     case "refused":
       switch (answer.code) {
@@ -290,6 +294,7 @@ export function completionDoorAnswerOf({
         case "schema_unusable":
           return refusal(400, answer.code, answer.message);
         case "llm_unavailable":
+          if (answer.mayStillBeCharged) return publicRefusal(NOT_ANSWERED_IN_TIME);
           return refusal(503, answer.code, answer.message);
         default:
           return publicRefusal(JUDGE_REFUSALS[answer.code]);

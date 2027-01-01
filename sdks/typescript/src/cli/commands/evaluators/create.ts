@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import chalk from "chalk";
 
 import { EvaluatorsApiService } from "@/client-sdk/services/evaluators";
@@ -10,7 +8,15 @@ import { commandValidationError, reportCommandError } from "../../utils/errorOut
 import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
 import { failSpinner } from "../../utils/spinnerError";
+import { shellQuote } from "../../utils/timeWindow";
 import { closestEvaluatorTypes, isValidEvaluatorType } from "./catalog";
+import {
+  readCodeFile,
+  readCodeInputs,
+  readDecisionAsks,
+  readJsonObject,
+  refuse,
+} from "./evaluatorFlags";
 import { readFailOn } from "./failOn";
 
 type CreateEvaluatorOptions = {
@@ -19,43 +25,14 @@ type CreateEvaluatorOptions = {
   input?: string[];
   settings?: string;
   failOn?: string;
-};
-
-/** Fails the command with a validation error before any network call. */
-const refuse = (message: string, fields: string[]): never => {
-  reportCommandError({ error: commandValidationError(message, { fields }) });
-  process.exit(1);
-};
-
-/** `name` or `name:type`, the type defaulting to `str` as the editor's does. */
-const parseCodeInput = (spec: string): { identifier: string; type: string } => {
-  const parts = spec.split(":").map((part) => part.trim());
-  const [identifier = "", type = "str"] = parts;
-  if (parts.length > 2 || !identifier || !type) {
-    refuse(`--input "${spec}" must be name or name:type`, ["input"]);
-  }
-  return { identifier, type };
-};
-
-/** The `--settings` JSON object. */
-const readSettings = (settings: string): Record<string, unknown> => {
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(settings);
-  } catch {
-    // Refused below with every other value that is not an object.
-    void 0;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return refuse("--settings must be a JSON object", ["settings"]);
-  }
-  return parsed as Record<string, unknown>;
+  decisionAsks?: string;
+  workflowId?: string;
 };
 
 /** A built-in evaluator, its catalogue type checked before any network call. */
 const builtInEvaluatorBody = (
   name: string,
-  { type = "", settings, failOn }: CreateEvaluatorOptions,
+  { type = "", settings, failOn, decisionAsks }: CreateEvaluatorOptions,
 ): CreateEvaluatorBody => {
   // A type slug the platform would reject fails HERE, before any network
   // round-trip, with the closest real slugs in the message and the same
@@ -86,26 +63,47 @@ const builtInEvaluatorBody = (
     name,
     config: {
       evaluatorType: type,
-      ...(settings === undefined ? {} : { settings: readSettings(settings) }),
+      ...(settings === undefined
+        ? {}
+        : { settings: readJsonObject(settings, "--settings", "settings") }),
     },
     ...(failOn === undefined ? {} : { failOn: readFailOn(failOn) }),
+    ...(decisionAsks === undefined ? {} : { decisionAsks: readDecisionAsks(decisionAsks) }),
   };
 };
 
 /** A custom code evaluator: the program from a file, its inputs from the flags. */
 const codeEvaluatorBody = (name: string, options: CreateEvaluatorOptions): CreateEvaluatorBody => {
-  const inputs = (options.input ?? []).map(parseCodeInput);
+  const inputs = readCodeInputs(options.input);
   if (inputs.length === 0) {
     refuse("A code evaluator needs at least one --input (e.g. --input output)", ["input"]);
   }
-  let code = "";
-  try {
-    code = readFileSync(options.code ?? "", "utf8");
-  } catch {
-    refuse(`Could not read the code file "${options.code}"`, ["code"]);
+  return { name, type: "code", config: { code: readCodeFile(options.code ?? ""), inputs } };
+};
+
+/** The create body of the one kind the flags name; flags of another kind are refused. */
+const createBody = (name: string, options: CreateEvaluatorOptions): CreateEvaluatorBody => {
+  const { type, code, workflowId, input, settings, failOn, decisionAsks } = options;
+  if ([type, code, workflowId].filter((kind) => kind !== undefined).length !== 1) {
+    refuse(
+      "Pass exactly one of --type <evaluatorType> (a built-in evaluator), --code <file> (a custom code evaluator) or --workflow-id <id> (a workflow)",
+      ["type", "code", "workflowId"],
+    );
   }
-  if (!code.trim()) refuse(`The code file "${options.code}" is empty`, ["code"]);
-  return { name, type: "code", config: { code, inputs } };
+  if (code === undefined && input?.length) {
+    refuse("--input declares a code evaluator's inputs; no other kind takes it", ["input"]);
+  }
+  if (type === undefined && [settings, failOn, decisionAsks].some((flag) => flag !== undefined)) {
+    refuse("--settings, --fail-on and --decision-asks are only for a built-in --type", [
+      "settings",
+      "failOn",
+      "decisionAsks",
+    ]);
+  }
+  if (workflowId !== undefined) return { name, type: "workflow", config: {}, workflowId };
+  return code === undefined
+    ? builtInEvaluatorBody(name, options)
+    : codeEvaluatorBody(name, options);
 };
 
 /**
@@ -116,29 +114,7 @@ export const createEvaluatorCommand = async (
   name: string,
   options: CreateEvaluatorOptions,
 ): Promise<CommandResult | void> => {
-  if ((options.type === void 0) === (options.code === void 0)) {
-    refuse(
-      "Pass exactly one of --type <evaluatorType> (a built-in evaluator) or --code <file> (a custom code evaluator)",
-      ["type", "code"],
-    );
-  }
-  if (options.type !== void 0 && options.input?.length) {
-    refuse("--input declares a code evaluator's inputs; a built-in --type takes none", [
-      "type",
-      "input",
-    ]);
-  }
-  if (options.code !== void 0 && (options.settings !== void 0 || options.failOn !== void 0)) {
-    refuse("--settings and --fail-on are for a built-in --type; a code evaluator takes neither", [
-      "code",
-      "settings",
-      "failOn",
-    ]);
-  }
-  const body =
-    options.code === void 0
-      ? builtInEvaluatorBody(name, options)
-      : codeEvaluatorBody(name, options);
+  const body = createBody(name, options);
 
   await resolveCredentials();
 
@@ -162,8 +138,11 @@ export const createEvaluatorCommand = async (
   return {
     data: evaluator,
     table: () => {
+      const next = `langwatch monitor create ${shellQuote(evaluator.name)} --evaluator-id ${evaluator.id}`;
+      console.log(`  ${chalk.gray("ID:")}            ${chalk.green(evaluator.id)}`);
+      console.log(`  ${chalk.gray("Judge traffic:")} ${chalk.cyan(next)}`);
       if (evaluator.platformUrl) {
-        console.log(`  ${chalk.bold("View:")}  ${chalk.underline(evaluator.platformUrl)}`);
+        console.log(`  ${chalk.bold("View:")}          ${chalk.underline(evaluator.platformUrl)}`);
       }
     },
   };

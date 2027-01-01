@@ -61,6 +61,11 @@ export function nowEpochMs(): number {
   return Date.now();
 }
 
+/** A length of time as a timer takes it: whole milliseconds, at least one. */
+export function wholeTimerMs(ms: number): number {
+  return Math.max(1, Math.floor(ms));
+}
+
 /** A `Date` from a boundary that only speaks `Date`, as an instant. */
 export function fromDate(value: Date): Instant {
   return Temporal.Instant.fromEpochMilliseconds(value.getTime());

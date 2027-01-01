@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import { type PiiAnalysisService, PresidioNotUsedError } from "../pii-analysis.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../pii-redaction-policy.service.ts";
 
 const TENANT = createTenantId("project-web-app");
@@ -23,11 +23,12 @@ const unreadable: Pick<DataPrivacyResolutionService, "getResolvedForProject"> = 
 };
 
 /** The redaction service over an analysis service that leaves every text as it was sent. */
-function makeService() {
+function makeService({ isAnalysisUsed = true } = {}) {
   const sent: string[] = [];
   const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
     clearGoogleDlp: async () => ({ kind: "unchanged" }),
     clearPresidio: async ({ texts }) => {
+      if (!isAnalysisUsed) throw new PresidioNotUsedError("not used");
       sent.push(...texts);
       return texts.map(() => null);
     },
@@ -35,7 +36,6 @@ function makeService() {
   };
   const service = OtlpSpanPiiRedactionService.create({
     transport,
-    isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
@@ -95,6 +95,40 @@ describe("given a project whose privacy policy cannot be read", () => {
 
       expect(log.body).toBe(MASKED);
       expect(metric.attributes["app.note"]).toBe(MASKED);
+    });
+  });
+
+  describe("when LangWatch checks a span, a log record and a metric point itself", () => {
+    /** @scenario "Secrets are masked when the project's policy cannot be read and LangWatch checks the text itself" */
+    it.each([
+      ["of two words", "correct horse"],
+      ["that looks like an identifier", "0d3c8a51-6b7e-4f20-9a14-5e8f1b2c7d60"],
+    ])("masks a password %s by its name, and a bearer token", async (_, secret) => {
+      const { service } = makeService({ isAnalysisUsed: false });
+      const token = "Authorization: Bearer abc123token456xyz";
+      const attributes = () => ({ "db.password": secret, "app.note": token });
+      const masked = { "db.password": "[SECRET]", "app.note": "Authorization: Bearer [SECRET]" };
+      const span = spanWith(token);
+      span.attributes.push({ key: "db.password", value: { stringValue: secret } });
+      const log = { body: token, attributes: attributes(), resourceAttributes: {} };
+      const metric = { attributes: attributes(), resourceAttributes: {} };
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+      await service.redactLog(log, "ESSENTIAL", TENANT);
+      await service.redactMetricAttributes(metric, "ESSENTIAL", TENANT);
+
+      const [note, password] = span.attributes;
+      expect([note?.value.stringValue, password?.value.stringValue]).toEqual([
+        masked["app.note"],
+        masked["db.password"],
+      ]);
+      expect(log).toMatchObject({ body: masked["app.note"], attributes: masked });
+      expect(metric.attributes).toEqual(masked);
     });
   });
 

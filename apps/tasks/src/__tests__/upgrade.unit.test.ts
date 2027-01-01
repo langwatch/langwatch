@@ -24,7 +24,7 @@ function inputOver({ sql }: { sql: UpgradePostgres }): TaskInput {
       throw new Error("the upgrade command reads the ledger through sql only");
     },
     sql,
-    hold: async (run) => run(),
+    hold: async (run) => run({ signal: new AbortController().signal }),
     close: async () => {},
   };
   return {

@@ -325,7 +325,7 @@ Feature: Evaluation execution - Backend
 
   @unimplemented
   Scenario: Build workflow for evaluator target
-    Given an evaluator target "target-eval-1" with evaluatorType "langevals/sentiment"
+    Given an evaluator target "target-eval-1" with evaluatorType "langevals/llm_boolean"
     And dataset entry with output "This is wonderful!"
     When I build the workflow
     Then the workflow contains an evaluator node with id "target-eval-1"

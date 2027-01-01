@@ -146,7 +146,7 @@ The subchart auto-tunes internal memory limits based on this value.
 ### Evaluations service OOM kills
 
 The evaluations service runs a pool of workers, and each worker that serves a
-local-model evaluator (PII detection, language detection) loads its own copy of
+local-model evaluator (PII detection) loads its own copy of
 that model, around 2.1Gi per worker. Its memory is therefore set by how many
 workers it runs, and the chart sizes the pool from `langevals.resources`: ask
 for less CPU and you get a smaller pool and a smaller footprint.
@@ -258,7 +258,7 @@ The api never migrates; the workers run the upgrade when they start. The api log
 
 The refusal names the cause: outstanding steps, or no ClickHouse configured (set `CLICKHOUSE_URL`, run the upgrade, start again). **Ops > Upgrades** and `pnpm task upgrade status` show the state.
 
-On Helm, read the workers' log. When upgrades are serialised (`serializeUpgrades` on and no `app.dataplane`), the pre-upgrade Job runs it instead:
+On Helm, read the workers' log. When upgrades are serialised (`app.storedObjects.localFilesystem.serializeUpgrades` on and no `app.dataplane`), the pre-upgrade Job runs it instead:
 
 ```bash
 kubectl -n langwatch logs deploy/<release>-workers --tail=100
@@ -330,7 +330,7 @@ LangWatch includes Skynet, an internal event debugging tool that lets you inspec
 
 ### How much disk space does ClickHouse need?
 
-Roughly 1 KB per span (compressed). See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for detailed estimates.
+Roughly 2 to 5 KB per span (compressed), more with long texts. See [Storage Sizing](/self-hosting/configuration/storage-sizing) for detailed estimates.
 
 ### Can I use an existing PostgreSQL, Redis?
 
@@ -346,7 +346,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. LangEvals only redacts traces with Presidio and runs the daily topic clustering of projects without an active **Topics** evaluation. Leave it out if you use neither. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. They do not run on Codex models, with or without it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -354,6 +354,10 @@ langwatch_nlp:
 langevals:
   enabled: false
 ```
+
+Without an NLP service, LLM judges, comparisons, code evaluators, regex rules, format checks, and context checks on long texts answer with an error and give no verdict. For a guardrail of the AI Gateway, the [failure mode](/ai-gateway/guardrails#failure-modes) then decides: fail closed blocks the request, and fail open lets it through. For a guardrail call to the API, see [Guardrails](/api-reference/evaluations/overview#guardrails).
+
+If you run the NLP service outside this chart, set `langwatch_nlp.enabled: false` and point `app.upstreams.nlp` at it. The app and the workers send `LANGWATCH_NLP_INTERNAL_SECRET` from the app Secret on every call. Set the same value on your NLP service, or it refuses the calls. With no value set, it accepts calls without the secret.
 
 ### How do I disable telemetry?
 

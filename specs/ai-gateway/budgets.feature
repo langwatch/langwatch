@@ -229,6 +229,42 @@ Feature: AI Gateway — Budgets
     Then gateway_budget_ledger_events collapses the duplicate via ReplacingMergeTree
     And gateway_budget_scope_totals does NOT double-count the spend
 
+  # The totals add up when a row is stored, so the look at the ledger before an insert is not enough
+  # for two senders that look at the same time. The server drops the second insert by its token. A
+  # server of one replica keeps no tokens unless its tables say so.
+  @integration
+  Scenario: Two senders of one debit count its spend once
+    Given two senders of the same request's debit that both find no debit stored
+    When both store it
+    Then the total of each budget counts the request once
+    And the ledger holds one row for each budget
+
+  @integration
+  Scenario: A second sender that knows one budget more charges only that one
+    Given two senders of the same request's debit that both find no debit stored
+    And the second one also charges a budget that the first one does not know
+    When both store it
+    Then the total of each budget counts the request once
+
+  @integration
+  Scenario: A repeated debit in one flush with another request takes nothing from that one
+    Given two senders of one request's debit and a sender of another request's debit to the same budget
+    When the server stores the repeated debit and the other request's debit in one flush
+    Then the total of the budget counts each request once
+
+  @unit
+  Scenario: A debit that fails has no insert under way
+    Given a request that charges two budgets, each with an insert of its own
+    When the insert of the first budget fails while the other one is under way
+    Then the debit fails with that failure once the other insert ended
+
+  @unit
+  Scenario: A debit is stored on a server that takes no insert token for a view
+    Given a ClickHouse server that refuses an async insert whose token counts for a view
+    When a request is debited
+    Then the debit is stored without a token
+    And the project's next debit is sent without a token at once
+
   @integration @unimplemented
   Scenario: Cost attribution uses provider-reported tokens × pricing catalog
     Given a gateway request completes with provider-reported usage
