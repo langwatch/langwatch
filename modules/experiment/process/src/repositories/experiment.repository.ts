@@ -27,6 +27,12 @@ export type WorkbenchWriteResult =
       runId?: string;
     };
 
+export type EvaluationsListCandidateQuery = {
+  projectId: string;
+  search?: string | undefined;
+  kinds?: readonly ExperimentListKind[] | undefined;
+};
+
 export type EvaluationsListPageQuery = {
   projectId: string;
   skip: number;
@@ -66,11 +72,7 @@ export abstract class ExperimentRepository {
    * status path reads run summaries for these ids only, so the run-history scan follows the
    * page's own name/kind filters instead of the whole project.
    */
-  abstract findEvaluationsListCandidateIds(input: {
-    projectId: string;
-    search?: string | undefined;
-    kinds?: readonly ExperimentListKind[] | undefined;
-  }): Promise<string[]>;
+  abstract findEvaluationsListCandidateIds(input: EvaluationsListCandidateQuery): Promise<string[]>;
   /** The usage report's count, archived included; the caller never passes an empty project list. */
   abstract countUsage(input: {
     projectIds: readonly string[];

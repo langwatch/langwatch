@@ -5,6 +5,7 @@
 import type { Dataset, DatasetApi } from "@langwatch/dataset-contract";
 import {
   experimentEvaluationsListInputSchema,
+  experimentRunSummaryListInputSchema,
   ExperimentIdOrSlugRequiredError,
   type Experiment,
   type ExperimentEvaluationsListInput,
@@ -12,11 +13,19 @@ import {
   type ExperimentIdOrSlugInput,
   type ExperimentListKind,
   type ExperimentListRunStatus,
+  type ExperimentPage,
   type ExperimentRunListingSummary,
+  type ExperimentRunSummaryListInput,
 } from "@langwatch/experiment-contract";
 import { nowInstant } from "@langwatch/time";
 
 import type { ExperimentWorkflowLinkService } from "../features/workflow/services/experiment-workflow-link.service.ts";
+import type { ExperimentRunRepository } from "../repositories/experiment-run.repository.ts";
+import type {
+  EvaluationsListCandidateQuery,
+  EvaluationsListPageQuery,
+  ExperimentRepository,
+} from "../repositories/experiment.repository.ts";
 import {
   evaluationsListRowOf,
   experimentListRunStatusOf,
@@ -169,6 +178,33 @@ async function listRowsForPage({
       };
     })
     .toSorted((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export abstract class ExperimentListingReadsService {
+  protected constructor(
+    private readonly experimentRepository: ExperimentRepository,
+    private readonly runRepository: ExperimentRunRepository,
+  ) {}
+
+  /** One page of the evaluations list, narrowed in storage before the page is cut. */
+  listEvaluationsPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
+    return this.experimentRepository.listEvaluationsListPage(input);
+  }
+
+  /**
+   * The list's project/search/kind filter set as ids, before status filtering or paging. The
+   * status path reads run summaries for these ids only, so the run-history scan follows the
+   * page's own name/kind filters instead of the whole project.
+   */
+  listEvaluationsCandidateIds(input: EvaluationsListCandidateQuery): Promise<string[]> {
+    return this.experimentRepository.findEvaluationsListCandidateIds(input);
+  }
+
+  listRunSummaries(
+    input: ExperimentRunSummaryListInput,
+  ): Promise<Record<string, ExperimentRunListingSummary>> {
+    return this.runRepository.findSummaries(experimentRunSummaryListInputSchema.parse(input));
+  }
 }
 
 export class ExperimentListingService {
