@@ -21,8 +21,8 @@ const HOSTED_IDS = [
   "langwatch/pii-redaction-1",
 ];
 
-const EVALS_USD_UNDER_8K = 0.075;
-const EVALS_USD_FROM_8K = 0.27;
+const EVALS_USD_UNDER_8K = 0.08;
+const EVALS_USD_FROM_8K = 0.31;
 const JUDGE_USD_UNDER_8K = 0.35;
 const JUDGE_USD_FROM_8K = 0.2;
 
