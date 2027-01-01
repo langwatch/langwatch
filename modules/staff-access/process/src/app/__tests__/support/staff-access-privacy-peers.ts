@@ -5,6 +5,8 @@
 import {
   PiiModelScopeNeedsStrictError,
   type DataPrivacyApi,
+  type PiiCheckTerms,
+  type PiiCheckTermsWrite,
   type PiiModelKeptFreeWrite,
   type PiiModelScope,
   type PiiModelScopeWrite,
@@ -27,12 +29,21 @@ export type PrivacyPeerState = {
   /** Every scope write data privacy was asked for, with the audit rows written before it. */
   writes: (PiiModelScopeWrite & { auditRowsBefore: number })[];
   keptFree: (PiiModelKeptFreeWrite & { auditRowsBefore: number })[];
+  checkTerms: (PiiCheckTermsWrite & { auditRowsBefore: number })[];
   reads: { organizationId: string; projectId: string }[];
   scopes: Map<string, PiiModelScope>;
 };
 
+/** The moment a charge set on this peer starts at. */
+const CHARGED_SINCE = Date.UTC(2026, 11, 27, 6, 30);
+
+function checkTermsAfter({ kind }: PiiCheckTermsWrite): PiiCheckTerms["terms"] {
+  if (kind === "charged") return { kind, by: "staff", since: CHARGED_SINCE };
+  return { kind: kind === "kept_free" ? kind : "not_accepted" };
+}
+
 export function privacyPeerState(): PrivacyPeerState {
-  return { writes: [], keptFree: [], reads: [], scopes: new Map() };
+  return { writes: [], keptFree: [], checkTerms: [], reads: [], scopes: new Map() };
 }
 
 export function privacyPeer({
@@ -43,7 +54,11 @@ export function privacyPeer({
   audit: readonly unknown[];
 }): Pick<
   DataPrivacyApi,
-  "findPiiReadAroundEstimates" | "getPiiModelScope" | "setPiiModelScope" | "setPiiModelKeptFree"
+  | "findPiiReadAroundEstimates"
+  | "getPiiModelScope"
+  | "setPiiModelScope"
+  | "setPiiModelKeptFree"
+  | "setPiiCheckTerms"
 > {
   const scopeOf = ({
     organizationId,
@@ -79,6 +94,16 @@ export function privacyPeer({
     setPiiModelKeptFree: async (input) => {
       state.keptFree.push({ ...input, auditRowsBefore: audit.length });
       return { keptFree: input.keptFree, onFreeList: true };
+    },
+    setPiiCheckTerms: async (input) => {
+      state.checkTerms.push({ ...input, auditRowsBefore: audit.length });
+      return {
+        terms: checkTermsAfter(input),
+        monthlyMaximumNanoUsd:
+          ((input.kind === "none" ? undefined : input.monthlyMaximumUsd) ?? 100) * 1e9,
+        usedNanoUsd: 2_400_000_000,
+        pausedUntil: input.kind === "kept_free" ? Date.UTC(2027, 0, 1) : null,
+      };
     },
     setPiiModelScope: async (input) => {
       state.writes.push({ ...input, auditRowsBefore: audit.length });

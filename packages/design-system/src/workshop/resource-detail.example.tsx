@@ -65,7 +65,7 @@ export interface ResourceDetailStart {
 type Language = "python" | "typescript" | "go" | "bash";
 
 const KEYS_HREF = "/gateway/virtual-keys";
-const DOCS = "https://docs.langwatch.ai/ai-gateway/quickstart";
+const DOCS = "https://langwatch.ai/docs/ai-gateway/quickstart";
 const GATEWAY_URL = "https://gateway.langwatch.ai/v1";
 const MODEL = "openai/gpt-5-mini";
 const SECRET_PLACEHOLDER = "$LANGWATCH_VK_SECRET";

@@ -48,7 +48,6 @@ function serviceFor(
       },
       close: async () => undefined,
     },
-    isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     dataPrivacy: new DataPrivacyResolutionFake(policy),

@@ -4,9 +4,8 @@
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
 import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
+import { batchItemOf, type BatchSchedule, periodNounOf } from "@langwatch/monitor-contract/draft";
 import { Temporal } from "@langwatch/time";
-
-import { periodNounOf, type BatchSchedule } from "./online-evaluation-batch.ts";
 
 const count = (value: number) => value.toLocaleString("en-US");
 
@@ -22,6 +21,23 @@ export type BatchStatusWords = Readonly<{
 
 /** The reason a failed window shows when it recorded none. */
 const UNKNOWN_FAILURE = "Stopped before it finished";
+
+/**
+ * The header over how far each window got: the items its counts are in, by what each window ran
+ * on. A window that kept none counts as the query reads now, and windows that differ name both.
+ */
+export function batchItemsHeaderOf({
+  query,
+  batches,
+}: {
+  query: string | null | undefined;
+  batches: readonly Pick<OnlineEvaluationBatch, "item">[];
+}): string {
+  const now = batchItemOf(query ?? undefined) === "conversation" ? "conversation" : "trace";
+  const items = new Set(batches.map(({ item = now }) => item));
+  if (items.size > 1) return "Traces or conversations";
+  return items.has("conversation") ? "Conversations" : "Traces";
+}
 
 /** A window's status in one line: how many of its matches were judged, or why it stopped. */
 export function batchStatusOf({ batch }: { batch: OnlineEvaluationBatch }): BatchStatusWords {

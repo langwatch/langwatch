@@ -21,6 +21,7 @@ import {
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
 import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../../memory/memory.evaluation-batch-window.repository.ts";
 import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../online-evaluation-results.repository.ts";
 
@@ -199,6 +200,7 @@ function getResults(monitorId: string) {
       resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
       resolveQueryClient: async () => client,
     }),
+    windows: MemoryEvaluationBatchWindowRepository.create(),
     monitors: createApiFixture<MonitorApi>({
       list: async () => monitors,
       getById: async ({ id }) => {
@@ -207,13 +209,14 @@ function getResults(monitorId: string) {
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({
+    readers: {
+      protectionsOf: async () => ({
         canSeeCosts: true,
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
       }),
-    }),
+    },
+    traces: createApiFixture<TraceApi>({}),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),

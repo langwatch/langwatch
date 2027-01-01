@@ -103,6 +103,7 @@ async function streamPromptExecution({
     await workflow.postStudioEvent({
       projectId,
       event: preparedEvent,
+      waitForEngine: false,
       onEvent: (serverEvent: StudioServerEvent) => {
         const result = handleEngineEvent({
           serverEvent,

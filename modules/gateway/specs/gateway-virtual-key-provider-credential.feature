@@ -103,6 +103,33 @@ Feature: A virtual key carries its own provider credential
     Then the input is refused, so no read can show them
 
   @integration
+  Scenario: An OpenAI credential can name the address it calls
+    Given a virtual key created with an OpenAI key and the address "https://eu.api.openai.com/v1"
+    When the gateway asks for the key's configuration
+    Then its one provider is OpenAI at that address with the key's secret
+    And reads of the key show the address and not the secret
+
+  @integration
+  Scenario: Changing the address of an OpenAI credential takes the key again
+    Given a virtual key with its own OpenAI credential
+    When it is updated with only a new address
+    Then it is refused with 422 and the stored credential is unchanged
+    When it is updated with the new address and the key
+    Then the gateway configuration carries the new address
+
+  @integration
+  Scenario: An OpenAI address the outbound address policy refuses is refused on write
+    Given an OpenAI credential whose address is a link-local address
+    When a key is created with it
+    Then it is refused with 400 naming "base_url", and no key is created
+
+  @unit
+  Scenario: An OpenAI address is an https URL without a user name or password
+    Given an OpenAI credential whose address is not https, or holds a user name or password
+    Then the input is refused
+    And an OpenAI credential without an address is accepted and calls OpenAI's default one
+
+  @integration
   Scenario: A credential that will not open dispatches to nothing
     Given a virtual key whose stored credential will not open or does not read
     When the gateway asks for the key's configuration

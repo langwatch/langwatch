@@ -14,6 +14,7 @@ package postgresbrew
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -34,7 +35,13 @@ type Server struct {
 	adminMu sync.Mutex
 	admin   string
 	psql    string // the psql binary; tests swap it
+	// readyWait is how long Ensure waits for a server that is not ready yet.
+	readyWait time.Duration
 }
+
+// defaultReadyWait covers a normal start or restart; a longer crash recovery is
+// reported to the developer instead of waited out.
+const defaultReadyWait = 30 * time.Second
 
 // New builds a Server. formula defaults to domain.DefaultPostgresFormula when
 // empty; port defaults to domain.DefaultPostgresPort.
@@ -45,21 +52,18 @@ func New(formula string, port int) *Server {
 	if port == 0 {
 		port = domain.DefaultPostgresPort
 	}
-	return &Server{formula: formula, port: port, psql: "psql"}
+	return &Server{formula: formula, port: port, psql: "psql", readyWait: defaultReadyWait}
 }
 
 // Ensure starts the configured formula via `brew services start` unless a
-// server already answers on the port (any version and any install, a Linux
-// package included — reused as-is, never resized or reconfigured), then
-// ensures the shared PostgresRole exists. Returns the loopback port every
-// worktree's DATABASE_URL connects to.
+// server already holds the port (any version and any install; reused as-is),
+// waits until it accepts connections, then ensures the shared PostgresRole.
+// Returns the loopback port every worktree's DATABASE_URL connects to.
 func (s *Server) Ensure(ctx context.Context) (int, error) {
 	// A server already answering is reused without asking brew: `brew services
 	// list` costs seconds on a loaded machine, pg_isready a few milliseconds.
-	if !s.ready(ctx) {
-		if _, err := exec.LookPath("brew"); err != nil {
-			return 0, fmt.Errorf("no Postgres answers on :%d and brew is not installed — haven starts Postgres via `brew services` (install: https://brew.sh)", s.port)
-		}
+	// One that refuses connections is there already, so only silence starts one.
+	if s.probe(ctx) == serverSilent && hasBrew() {
 		if isRunning, _ := runningPostgresFormula(ctx); !isRunning {
 			if err := s.start(ctx); err != nil {
 				return 0, err
@@ -67,7 +71,7 @@ func (s *Server) Ensure(ctx context.Context) (int, error) {
 		}
 	}
 
-	if err := s.waitReady(ctx, 30*time.Second); err != nil {
+	if err := s.waitReady(ctx); err != nil {
 		return 0, err
 	}
 	if err := s.ensureRole(ctx); err != nil {
@@ -111,24 +115,65 @@ func runningPostgresFormula(ctx context.Context) (bool, string) {
 	return false, ""
 }
 
-func (s *Server) waitReady(ctx context.Context, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if s.ready(ctx) {
+func (s *Server) waitReady(ctx context.Context) error {
+	deadline := time.Now().Add(s.readyWait)
+	for {
+		state := s.probe(ctx)
+		if state == serverReady {
 			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !time.Now().Before(deadline) {
+			return s.notReadyError(state)
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
-	return fmt.Errorf("postgres (%s) did not become ready on :%d within %s — check `brew services info %s`",
-		s.formula, s.port, timeout, s.formula)
 }
 
-func (s *Server) ready(ctx context.Context) bool {
-	return exec.CommandContext(ctx, "pg_isready", "-h", "127.0.0.1", "-p", fmt.Sprint(s.port)).Run() == nil
+// notReadyError says why the wait ran out, in terms of what to look at next.
+func (s *Server) notReadyError(state serverState) error {
+	if state == serverRefusing {
+		return fmt.Errorf("the Postgres on :%d is still starting up or recovering, and refused connections for %s (its log says how far it is)", s.port, s.readyWait)
+	}
+	if !hasBrew() {
+		return fmt.Errorf("no Postgres answered on :%d within %s, and haven can only start one through brew, which is not installed", s.port, s.readyWait)
+	}
+	return fmt.Errorf("no Postgres (%s) answered on :%d within %s; check `brew services info %s`", s.formula, s.port, s.readyWait, s.formula)
 }
+
+func hasBrew() bool {
+	_, err := exec.LookPath("brew")
+	return err == nil
+}
+
+// serverState is what a server says to a connection attempt.
+type serverState int
+
+const (
+	serverSilent   serverState = iota // nothing answers on the port
+	serverRefusing                    // a server is there, starting up or recovering
+	serverReady
+)
+
+// probe asks pg_isready, whose exit code 1 means the server is refusing
+// connections, as it does during startup and crash recovery.
+func (s *Server) probe(ctx context.Context) serverState {
+	//nolint:gosec // fixed command; the only variable is haven's own port number
+	err := exec.CommandContext(ctx, "pg_isready", "-h", "127.0.0.1", "-p", fmt.Sprint(s.port)).Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return serverReady
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return serverRefusing
+	default:
+		return serverSilent
+	}
+}
+
+func (s *Server) ready(ctx context.Context) bool { return s.probe(ctx) == serverReady }
 
 // linuxSuperuser is the superuser a distribution's Postgres package creates.
 const linuxSuperuser = "postgres"

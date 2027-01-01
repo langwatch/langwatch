@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -31,7 +32,7 @@ func Guardrail(pre GuardrailPreFunc, post GuardrailPostFunc, chunk GuardrailChun
 				if !call.Bundle.Config.Guardrails.HasAny() {
 					return next(ctx, call)
 				}
-				if reason := guardrailsNotApplicable(call.Request.Type); reason != "" {
+				if reason := call.Bundle.Config.Guardrails.NotAppliedTo(call.Request.Type); reason != "" {
 					stampGuardrailsNotApplied(call, reason)
 					return next(ctx, call)
 				}
@@ -73,7 +74,7 @@ func Guardrail(pre GuardrailPreFunc, post GuardrailPostFunc, chunk GuardrailChun
 				if !call.Bundle.Config.Guardrails.HasAny() {
 					return next(ctx, call)
 				}
-				if reason := guardrailsNotApplicable(call.Request.Type); reason != "" {
+				if reason := call.Bundle.Config.Guardrails.NotAppliedTo(call.Request.Type); reason != "" {
 					stampGuardrailsNotApplied(call, reason)
 					return next(ctx, call)
 				}
@@ -104,29 +105,14 @@ func Guardrail(pre GuardrailPreFunc, post GuardrailPostFunc, chunk GuardrailChun
 					chunk:  chunk,
 					bundle: call.Bundle,
 					req:    call.Request,
+					logger: logger,
 				}, nil
 			}
 		},
 	}
 }
 
-// guardrailsNotApplicable names the request types a guardrail cannot judge,
-// and why, or "" for every type it can.
-//
-// A realtime session mint carries a session declaration, not a prompt, and
-// the conversation itself never passes through the gateway. Running the
-// key's guardrails against that body would pass a check on content nobody
-// spoke yet and report protection over a socket the gateway cannot see. The
-// caller is told so on the response, because a silently skipped guardrail is
-// the failure that looks exactly like a working one.
-func guardrailsNotApplicable(t domain.RequestType) string {
-	if t == domain.RequestTypeRealtimeSession {
-		return "realtime_session"
-	}
-	return ""
-}
-
-// stampGuardrailsNotApplied records the skip for the response header.
+// stampGuardrailsNotApplied records the skip for the response header and the span.
 func stampGuardrailsNotApplied(call *Call, reason string) {
 	call.Meta.Update(func(m *Meta) { m.GuardrailsNotApplied = reason })
 }
@@ -160,19 +146,26 @@ func guardrailOutcome(ctx context.Context, in guardrailOutcomeInput) error {
 			zap.String("direction", in.direction), zap.String("cause", logsafe.Cause(in.err)))
 		// The client gets a fixed message. The underlying error names the
 		// control plane host and its failure detail, which belongs in the log
-		// and the span, not in a response body an API caller can read.
+		// and the span, not in a response body an API caller can read. A check
+		// that timed out may answer the next time, so the client may retry.
 		return herr.New(ctx, domain.ErrGuardrailUpstreamUnavailable, herr.M{
 			"message": "guardrail could not be evaluated",
-		}, in.err)
+		}, in.err).WithRetryable(true)
 	}
 	if in.verdict.Action == domain.GuardrailBlock {
 		return herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": in.verdict.Message})
+	}
+	if in.verdict.FailedOpen {
+		cause := errors.New(in.verdict.FailOpenReason)
+		in.logger.Warn("guardrail_fail_open",
+			zap.String("direction", in.direction), zap.String("cause", logsafe.Cause(cause)))
+		recordGuardrailDegradation(ctx, in.direction, cause)
 	}
 	return nil
 }
 
 // recordGuardrailDegradation stamps a fail-open bypass onto the active span.
-// A key that opted into fail-open trades enforcement for availability, and the
+// A key or a guardrail set to fail open trades enforcement for availability, and the
 // operator has to be able to see when that trade actually fired. A log line
 // alone is not enough: the request that skipped its guardrail is the one being
 // traced.
@@ -197,7 +190,10 @@ type guardrailStreamWrapper struct {
 	chunk   GuardrailChunkFunc
 	bundle  *domain.Bundle
 	req     *domain.Request
+	logger  *zap.Logger
 	blocked bool
+	// failedOpen is set by the first chunk let through without a verdict.
+	failedOpen bool
 }
 
 func (w *guardrailStreamWrapper) Next(ctx context.Context) bool {
@@ -213,7 +209,25 @@ func (w *guardrailStreamWrapper) Next(ctx context.Context) bool {
 		_ = w.inner.Close()
 		return false
 	}
+	if err == nil && verdict.FailedOpen {
+		err = errors.New(verdict.FailOpenReason)
+	}
+	if err != nil {
+		w.recordFailOpen(ctx, err)
+	}
 	return true
+}
+
+// recordFailOpen reports the stream's first unjudged chunk in the log and on
+// the span. Once per stream: a slow evaluator would otherwise log every chunk.
+func (w *guardrailStreamWrapper) recordFailOpen(ctx context.Context, cause error) {
+	if w.failedOpen {
+		return
+	}
+	w.failedOpen = true
+	w.logger.Warn("guardrail_fail_open",
+		zap.String("direction", "stream_chunk"), zap.String("cause", logsafe.Cause(cause)))
+	recordGuardrailDegradation(ctx, "stream_chunk", cause)
 }
 
 func (w *guardrailStreamWrapper) Chunk() []byte       { return w.inner.Chunk() }

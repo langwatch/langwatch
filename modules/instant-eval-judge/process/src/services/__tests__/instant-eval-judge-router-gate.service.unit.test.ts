@@ -203,6 +203,8 @@ describe("InstantEvalJudgeRouterService, given a gated plan", () => {
         answeredBy: { "llm-b": 1 },
         escalated: 0,
         flags: ["gate:hard"],
+        // Not escalated, but an LLM answered alone.
+        isLlmAnswered: true,
       });
       expect(hostedDecisions.requests).toHaveLength(0);
       expect(llmJudge.requests).toHaveLength(1);

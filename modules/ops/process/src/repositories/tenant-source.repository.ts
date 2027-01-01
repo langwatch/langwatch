@@ -4,6 +4,8 @@ import type { TenantSource } from "@langwatch/system-migrations";
 export interface OrganizationTenantSourceRepository extends TenantSource {
   /** Only the organizations with work left in one of these migrations. */
   pendingFor(args: { migrationNames: readonly string[] }): TenantSource;
+  /** Opens what finished before the organization had a project; answers how many records. */
+  reopenForNewProjects(args: { migrationNames: readonly string[] }): Promise<number>;
 }
 
 /**

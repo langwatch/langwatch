@@ -103,6 +103,31 @@ describe("TopicMoveService", () => {
       }
     });
 
+    /** @scenario "The daily clustering resumes for a moved project whose organization turns the editor flag off" */
+    it("answers no active topic evaluation while the editor flag is off", async () => {
+      const h = harness();
+      await h.move();
+      const active = () => h.service.findActiveDefaultEvaluations({ projectId: PROJECT });
+
+      h.state.flag = "off";
+      await expect(active()).resolves.toEqual([]);
+
+      h.state.flag = "on";
+      await expect(active()).resolves.toHaveLength(1);
+    });
+
+    /** @scenario "An unreadable editor flag leaves a moved project on its topic evaluation" */
+    it("still answers the active topic evaluation while the editor flag cannot be read", async () => {
+      const h = harness();
+      await h.move();
+
+      h.state.flag = "unreadable";
+
+      await expect(
+        h.service.findActiveDefaultEvaluations({ projectId: PROJECT }),
+      ).resolves.toHaveLength(1);
+    });
+
     /** @scenario "A project the step has not moved has no default topic evaluation" */
     it("answers no default topic evaluation before the step ran", async () => {
       const h = harness();

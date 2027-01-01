@@ -21,6 +21,8 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { LangyApi } from "@langwatch/langy-contract";
+import { LogApi } from "@langwatch/log-contract";
+import { MetricApi } from "@langwatch/metric-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
@@ -78,6 +80,8 @@ async function boot(role: "api" | "worker") {
       testPeer({ token: GatewayApi, instance: createApiFixture<GatewayApi>() }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
+      testPeer({ token: LogApi, instance: createApiFixture<LogApi>() }),
+      testPeer({ token: MetricApi, instance: createApiFixture<MetricApi>() }),
       testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
       testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>() }),
       testPeer({ token: BillingApi, instance: createApiFixture<BillingApi>() }),

@@ -26,11 +26,14 @@ export type TestSharedWindow = { projectId: string; from: number; until?: number
  */
 export function analyticsProof({
   projectId,
+  userId,
   shared = [],
   permission = "analytics:view",
   expiresAt = nowInstant().epochMilliseconds + TEST_PROOF_LIFETIME_MS,
 }: {
   projectId: string;
+  /** The member the read is for; a platform read when left out. */
+  userId?: string;
   shared?: readonly TestSharedWindow[];
   permission?: ProofBearingPermission;
   expiresAt?: number;
@@ -50,7 +53,10 @@ export function analyticsProof({
   }));
   return sealAuthorization({
     actor: internalActor("analytics.test"),
-    principal: { type: "internal", codePath: "analytics.test" },
+    principal:
+      userId === undefined
+        ? { type: "internal", codePath: "analytics.test" }
+        : { type: "user", id: userId },
     scope: { organizationId: TEST_ORGANIZATION_ID },
     grants: [own, ...members],
     expiresAt,

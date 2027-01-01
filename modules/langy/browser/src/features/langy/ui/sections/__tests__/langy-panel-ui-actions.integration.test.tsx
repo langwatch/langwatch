@@ -368,6 +368,7 @@ describe("Feature: Langy drives the open page through typed UI actions", () => {
             projectId: "project-demo",
             conversationId: "conv-1",
             actionId: "action-1",
+            attemptId: expect.any(String),
           });
           await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
         });

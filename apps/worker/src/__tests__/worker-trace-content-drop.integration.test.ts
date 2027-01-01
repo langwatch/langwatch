@@ -4,6 +4,7 @@ import {
   type DataPrivacyConfig,
 } from "@langwatch/data-privacy-contract";
 import { generate } from "@langwatch/ksuid";
+import { LogApi } from "@langwatch/log-contract";
 import { type OtlpKeyValue } from "@langwatch/otlp/trace-request";
 import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
 import { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -136,6 +137,57 @@ async function recordedSpanKeys(
   return Object.keys(span?.spanAttributes ?? {});
 }
 
+/** Sends one Claude Code log record through LogApi and reads back the stored one. */
+async function recordedLog(
+  { application }: Worker,
+  {
+    organizationId,
+    projectId,
+    traceId,
+  }: { organizationId: string; projectId: string; traceId: string },
+) {
+  const result = await application.service(LogApi).collectOtlpLogs({
+    tenantId: projectId,
+    organizationId,
+    piiRedactionLevel: "ESSENTIAL",
+    logRequest: {
+      resourceLogs: [
+        {
+          resource: { attributes: keyValues({ "service.name": "claude-code" }) },
+          scopeLogs: [
+            {
+              scope: { name: "com.anthropic.claude_code.events" },
+              logRecords: [
+                {
+                  timeUnixNano: `${Date.now()}000000`,
+                  traceId,
+                  spanId: "0123456789abcdef",
+                  body: { stringValue: "claude_code.api_request_body" },
+                  attributes: keyValues({
+                    "event.name": "api_request_body",
+                    model: "claude-opus-5",
+                    body: JSON.stringify({
+                      model: "claude-opus-5",
+                      messages: [{ role: "user", content: "the secret question" }],
+                    }),
+                  }),
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  expect(result).toMatchObject({ outcome: "collected", acceptedLogRecords: 1 });
+
+  const stored = () =>
+    application.service(TraceApi).getLogsByTraceId({ tenantId: projectId, traceId });
+  await expect.poll(async () => (await stored()).length, { timeout: 60_000 }).toBe(1);
+
+  return (await stored())[0];
+}
+
 describe.skipIf(!liveStoresConfigured)("given the worker records spans for a project", () => {
   let prisma: PrismaClient;
   let worker: Worker;
@@ -177,6 +229,27 @@ describe.skipIf(!liveStoresConfigured)("given the worker records spans for a pro
       });
 
       expect(keys).not.toContain("langwatch.input");
+    });
+  });
+
+  describe("when a coding agent's log carries the full request body", () => {
+    /** @scenario A coding-agent's full request body is never stored when input is dropped */
+    it("stores the log record without the body, keeping its model", async () => {
+      const { organizationId, projectId } = await seedProject(prisma, "log");
+      const traceId = "1".repeat(32);
+      const before = await recordedLog(worker, { organizationId, projectId, traceId });
+      await ruleFor(worker, organizationId, dropping({ input: "drop" }));
+
+      const after = await recordedLog(worker, {
+        organizationId,
+        projectId,
+        traceId: "2".repeat(32),
+      });
+
+      expect(JSON.stringify(before)).toContain("the secret question");
+      expect(JSON.stringify(after)).not.toContain("the secret question");
+      expect(after?.attributes.model).toBe("claude-opus-5");
+      expect(after?.attributes[PRIVACY_DROPPED_MARKER_ATTR]).toBe("input");
     });
   });
 

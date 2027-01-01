@@ -179,6 +179,7 @@ const LET_THROUGH_MUTATIONS_NAMING_A_PROJECT: string[] = [
   "modelProvider.codexApplyCodingDefaults",
   "modelProvider.codexSignInPoll",
   "modelProvider.codexSignInStart",
+  "monitors.acceptPiiChecksPrice",
   "monitors.isNameAvailable",
   "pinnedTrace.pin",
   "pinnedTrace.unpin",
@@ -186,6 +187,8 @@ const LET_THROUGH_MUTATIONS_NAMING_A_PROJECT: string[] = [
   "presence.leave",
   "presence.update",
   "project.archiveById",
+  // The owner's own notice; an aggregate is never personal, so it closes nothing there.
+  "project.closeLegacyKeyNotice",
   "project.revokeProjectApiKey",
   "project.update",
   "project.updateAggregateRule",

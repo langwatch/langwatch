@@ -58,6 +58,14 @@ export function isServerTimeout(error: unknown): boolean {
 }
 
 /**
+ * ClickHouse's TOO_MANY_SIMULTANEOUS_QUERIES (202), by its code: the message names the limit that
+ * was reached and has no fixed wording. The server refuses the statement before it runs.
+ */
+export function isServerOverload(error: unknown): boolean {
+  return error instanceof Error && "code" in error && String(error.code) === "202";
+}
+
+/**
  * Whether a failure is worth another attempt. Deliberately conservative:
  * anything unrecognised is permanent, since retrying costs the full budget
  * and can worsen a server overload the retries themselves caused.
@@ -68,7 +76,7 @@ export function isTransientClickHouseError({
 }: TransientClassificationInput): boolean {
   if (!(error instanceof Error)) return false;
 
-  if (isDriverTimeout(error)) return true;
+  if (isDriverTimeout(error) || isServerOverload(error)) return true;
 
   for (const fragment of transientMessageFragments) {
     if (error.message.includes(fragment)) return true;

@@ -47,9 +47,10 @@ const codexModelPrefix = "openai_codex/"
 
 // newCodexClient builds the streaming HTTP client. No overall Timeout — a
 // codex turn can stream for minutes; cancellation rides the request context.
-func newCodexClient() *http.Client {
+func newCodexClient(policy customerEndpointPolicy) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
+			DialContext:         policy.operatorEgress().Dialer(30 * time.Second).DialContext,
 			MaxIdleConnsPerHost: 20,
 			IdleConnTimeout:     90 * time.Second,
 			ForceAttemptHTTP2:   true,

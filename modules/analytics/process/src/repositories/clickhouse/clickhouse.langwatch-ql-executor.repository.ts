@@ -28,6 +28,7 @@ import {
   withoutTenantCapability,
   withTenantCapability,
 } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
+import { sentWithinConnectionLimit } from "../../rules/lwql-connection-limit.rules.ts";
 import { isFlooredViewName } from "../../rules/lwql-dedup-floor.rules.ts";
 import { isTraceIdsViewName } from "../../rules/lwql-dedup-trace-ids.rules.ts";
 import { isWindowedViewName } from "../../rules/lwql-dedup-window.rules.ts";
@@ -48,6 +49,7 @@ import {
   isClickHouseObjectAccessDeniedError,
   isClickHouseObjectMissingError,
   isClickHousePostgresConnectionError,
+  isClickHousePostgresConnectionLimitError,
   isClickHousePostgresStatementTimeoutError,
   isClickHouseRequestTimeout,
   isClickHouseResultTooLargeError,
@@ -212,9 +214,9 @@ function statementRefusalFor({
     return new LangWatchQLResultTooLargeError(LWQL_MAX_RESULT_BYTES, { reasons: [toError(error)] });
   }
 
-  // The shared identity is at its concurrency ceiling: refused before running,
-  // and worth the caller's retry rather than an unknown 500.
-  if (isClickHouseTooManyQueriesError(error)) {
+  // The shared identity is at its concurrency ceiling, or PostgreSQL's login at its connection
+  // limit: refused before running, and worth the caller's retry rather than an unknown 500.
+  if (isClickHouseTooManyQueriesError(error) || isClickHousePostgresConnectionLimitError(error)) {
     return new LangWatchQLBusyError({ reasons: [toError(error)] });
   }
 
@@ -261,14 +263,15 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
   static create({
     connection,
     target = "shared",
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }: {
     connection: LangWatchQLConnection;
     target?: LangWatchQLTarget;
+    sleep?: (ms: number) => Promise<void>;
   }): ClickHouseLangWatchQLExecutorRepository {
-    return new ClickHouseLangWatchQLExecutorRepository(
-      connection,
-      target,
-      createClient({
+    return new ClickHouseLangWatchQLExecutorRepository(connection, target, {
+      sleep,
+      client: createClient({
         url: connection.url,
         username: connection.username,
         password: connection.password,
@@ -279,13 +282,16 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
         // a refusal reaches the app only through the scrubbed error.
         log: { level: ClickHouseLogLevel.OFF },
       }),
-    );
+    });
   }
 
   private constructor(
     private readonly connection: LangWatchQLConnection,
     override readonly target: LangWatchQLTarget,
-    private readonly client: ClickHouseClient,
+    private readonly io: Readonly<{
+      client: ClickHouseClient;
+      sleep: (ms: number) => Promise<void>;
+    }>,
   ) {
     super();
   }
@@ -317,6 +323,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
             keyMapGuard: {
               database: this.connection.database,
               projectIds: keyMapGuard.projectIds,
+              isLocalCopy: keyMapGuard.isLocalCopy,
             },
           }
         : {}),
@@ -326,14 +333,19 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
     const startedAt = nowInstant().epochMilliseconds;
 
     try {
-      const resultSet = await this.client.query({
-        // The statement the service handed down, the capability's clause and any key-map check;
-        // the driver adds only the `FORMAT` it reads the response in.
-        query: statement,
-        format: "JSON",
-        query_params: bound
-          ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }) }
-          : undefined,
+      const resultSet = await sentWithinConnectionLimit({
+        isLimit: isClickHousePostgresConnectionLimitError,
+        sleep: this.io.sleep,
+        send: () =>
+          this.io.client.query({
+            // The statement the service handed down, the capability's clause and any key-map
+            // check; the driver adds only the `FORMAT` it reads the response in.
+            query: statement,
+            format: "JSON",
+            query_params: bound
+              ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }) }
+              : undefined,
+          }),
       });
       const response = await resultSet.json<Record<string, unknown>>();
       const rows = response.data;
@@ -360,6 +372,6 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
   }
 
   override async close(): Promise<void> {
-    await this.client.close();
+    await this.io.client.close();
   }
 }

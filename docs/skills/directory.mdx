@@ -615,6 +615,8 @@ Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `la
 
 # Set Up Online Evaluations and Guardrails
 
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+
 Online evaluations apply reusable evaluators to production traffic:
 
 - An online evaluation measures live traces or threads asynchronously.
@@ -636,7 +638,7 @@ Do not create a batch experiment from this skill.
 
 Use an online evaluation when the user wants continuous scoring, quality trends, sampling, or evaluation by trace or thread.
 
-Use a guardrail when the result must affect the request or response immediately, such as jailbreak detection, PII blocking, or policy enforcement.
+Use a guardrail when the result must affect the request or response immediately, such as prompt injection detection, PII blocking, or policy enforcement.
 
 If the user's wording is broad, inspect the application and choose the safer non-blocking online evaluation unless they explicitly require synchronous enforcement.
 
@@ -714,6 +716,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -721,6 +743,10 @@ Discover the installed CLI contract first:
 ```bash
 langwatch monitor create --help
 ```
+
+With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
+
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
 
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
@@ -734,6 +760,8 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
+   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 
    ```sql online-evaluation
@@ -742,21 +770,29 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    WHERE Origin IN ('', 'application') AND TraceCount > 3
    ```
 
-   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+   Check it before saving. The answer names each issue and what to change, about how much matched, and what judging it costs a day. Nothing matched means the condition is wrong or there is no such traffic: say which.
 
    ```bash
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
+
+4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
    ```bash
-   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
+   ```
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -777,11 +813,15 @@ langwatch monitor get <idOrSlugOrName> --format json
 
 The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
 
+## Change the Evaluator
+
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
+
 ## Add a Guardrail
 
 For platform-managed guardrails, create or edit the monitor with `AS_GUARDRAIL` after reading `langwatch monitor create --help` or `langwatch monitor update --help`.
 
-For an in-code guardrail, follow the language-specific documentation. A Python integration has this general shape:
+For an in-code guardrail, follow the language-specific documentation. Save the evaluator in the project first, then call it as `evaluators/<slug>`. `langwatch evaluator list --format json` gives the slugs. A Python integration has this general shape:
 
 ```python
 import langwatch
@@ -789,8 +829,8 @@ import langwatch
 @langwatch.trace()
 def my_agent(user_input):
     result = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak detection",
+        "evaluators/prompt-injection",
+        name="Prompt injection",
         as_guardrail=True,
         data={"input": user_input},
     )
@@ -806,9 +846,21 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Confirm a real evaluation result appears in Online Evaluations analytics.
+3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces: look for its `conversationId`. A batch is judged on its schedule:
+
+   ```bash
+   langwatch monitor results <monitorId> --latest --format json
+   ```
+
+   `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
+
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+
+   ```bash
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
+   ```
 
 For a guardrail:
 
@@ -816,6 +868,20 @@ For a guardrail:
 2. Verify the allowed path still works.
 3. Verify the blocked path does not reach the protected operation.
 4. Verify both outcomes are traced without exposing sensitive content.
+
+## Read the Results
+
+```bash
+langwatch monitor list --results --format json
+langwatch monitor results <monitorId> --days 7 --format json
+langwatch monitor results <monitorId> --failed --format json
+```
+
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+
+`contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
+
+If the LangWatch MCP server is connected, `platform_get_monitor_results` reads the same: `view` is `overview`, `latest`, `batches` or `topics`.
 
 ## Common Mistakes
 
@@ -1763,7 +1829,7 @@ A run plan's configuration is the scope (all scenarios, the scenarios of one or 
 
 Running a test suite, and running a single scenario, are shorter forms of running a plan: the plan is named after the test suite or the scenario and the target. Running is the only write; there is no separate save.
 
-The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `langwatch simulation` command; results live under `langwatch simulation-run`.
+The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `simulation` command; results live under `langwatch simulation-run`.
 
 ### The flow
 
@@ -1986,6 +2052,28 @@ Paths: `conversation` → `first_user_message`, `last_agent_message`, `transcrip
 
 Through MCP the same surface is `platform_create_test_suite` and `platform_update_test_suite` (`fields`, `evaluators`), `platform_create_scenario` and `platform_update_scenario` (`fields`), `platform_run_plan` (`evaluators`) and `platform_get_simulation_run` (`results.evaluations`); `discover_schema({ category: "scenarios" })` lists the field rules and the mapping paths.
 
+### Test data: setup, teardown and what the judge reads
+
+When a scenario needs records to exist, such as a gold customer with a delivered order, the ideal process is:
+
+1. **The scenario holds the test data** as fictional JSON run parameters, never copied from production, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
+2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
+3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown. A hook needs Python `langwatch` 2.4.0 or TypeScript `langwatch` 3.4.0 for this; an earlier SDK sends the whole object as the state.
+4. **Teardown deletes in reverse**, only records tagged with this run, and returns `{ changes }`, what it deleted or skipped. It is safe on partial data and safe to run twice.
+
+```python
+return {
+    "changes": ["Created customer cus_1: Anna, loyalty tier gold", "Created order ord_1 for cus_1: delivered, total 49.90"],
+    "state": {"customer": customer, "order": order},
+}
+```
+
+The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
+
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+
 ### Iterating
 
 Review the results and read the conversations. Change the criteria with `langwatch scenario update <id> --criteria "…"` only when the conversations show they grade the wrong thing, never to let a failing agent pass, and run it again. ALWAYS run the scenario. An unrun scenario is worth nothing.
@@ -2066,6 +2154,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do NOT write a parameter value into the situation text ("the customer is on the pro plan") when the target declares that parameter. Supply it with `--param plan=pro`, or a `?plan=pro` suffix on the target, so the agent really runs with it
 - Do NOT pass `--param` a name that no scenario and no target in the run declares, or a value outside a declared option list. Both are refused before anything is scheduled
 - Do NOT choose the agent or prompt on the user's behalf, and do NOT decide for them between one scenario and the whole test suite. Ask one short question and wait
+- Do NOT leave the facts the criteria check out of setup's `changes`, or put them only in the state. The judge reads the changes, not the state, and cannot hold the agent to a fact it was never told
 - Do NOT `--wait` inside an interactive turn. Trigger, hand over the link, and let results stream in. Save `--wait` for CI, where its non-zero exit on failure is the whole point
 ````
 
@@ -2182,8 +2271,8 @@ LangWatch.
 Read the codebase first. Find two things: the entry point that runs the agent, which is what the connect function calls, and the file that starts the service, which is where the connect function goes.
 
 ```bash
-pip install langwatch          # Python
-npm install langwatch zod      # TypeScript, Node only
+pip install "langwatch>=2.4.0"          # Python
+npm install "langwatch@>=3.4.0" zod     # TypeScript, Node only
 ```
 
 The process needs `LANGWATCH_API_KEY` in its environment. It is the same project key the CLI uses. Without a key the SDK logs one line and opens no connection.
@@ -2309,6 +2398,63 @@ The SDK reads the environment from the `environment` argument, then `LANGWATCH_A
 `development` makes the agent personal: only its owner can run it when the key is personal, and only that machine registers it when the key is a project key. Name the environment `dev-shared` for a development box the whole team runs against. On a project key the machine is its hostname, so a container whose hostname changes on every recreate registers a new row each start; give it an environment name or pin the hostname (`hostname:` in Compose, `--hostname` on `docker run`).
 
 Leave `environment` out when the service already sets `LANGWATCH_AGENT_ENVIRONMENT`, `APP_ENV`, `ENVIRONMENT` or `NODE_ENV`. The SDK reads them on its own.
+
+### Setup and teardown hooks, when scenarios need test data
+
+Add hooks only when a scenario needs records to exist before its first turn, such as a customer with an order. The scenario holds the test data as JSON run parameters, with the API's own field names. Setup creates the records through the app's real create API, in dependency order, and tags each with the run id in a field the test data never sets. Teardown deletes them in reverse.
+
+Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one per record, with the ids and the facts the criteria check. `state` is the records with their ids, handed to every turn and to teardown. Teardown returns `{ changes }`: what it deleted.
+
+To use the ids in a turn, add `state: dict | None = None` to the Python connect function, or read `state` from the call in TypeScript. It holds the state setup returned. A scenario with no test data has no ids there, so read them with `.get` (`?.` in TypeScript).
+
+This needs Python `langwatch` 2.4.0 or TypeScript `langwatch` 3.4.0, the versions Step 2 installs, so upgrade an older one first. An earlier SDK sends the whole returned object as the state: the run lists no changes, and teardown finds no records to delete.
+
+```python
+@support_agent.scenario.setup
+async def setup(
+    run: langwatch.agent.ScenarioRun, customer: dict | None = None, order: dict | None = None
+) -> dict:
+    # Hooks run for every scenario on this agent: with no test data, create no records
+    if customer is None and order is None:
+        return {"changes": [], "state": {}}
+    if customer is None or order is None:
+        raise ValueError("Test data needs both `customer` and `order`, and this run has only one")
+    if not run.scenario_run_id:  # every record is tagged with the run id; never create untagged data
+        raise ValueError("No run id: setup creates no test data without one")
+    # ORDER_DEFAULTS: your values for the fields the scenario leaves out. Read the total before any
+    # record exists, so a bad value leaves no data behind.
+    total = float({**ORDER_DEFAULTS, **order}["total"])
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
+    return {
+        "changes": [
+            f"Created customer {created['customer']['id']}: {created['customer'].get('name')}",
+            f"Created order {created['order']['id']}: {created['order'].get('status')}, total {total:.2f}",
+        ],
+        "state": created,
+    }
+
+
+@support_agent.scenario.teardown
+async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    if not state:  # None when setup failed, unless only its changes had the wrong shape
+        return None
+    if not run.scenario_run_id:  # no tag to match, so delete no record
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
+    # delete_test_data reads ids with .get, deletes only records tagged with this run, and returns
+    # {"changes": ["Deleted order ord_1", "Skipped customer cus_9: not tagged with this run"]}
+    return await delete_test_data(state, run.scenario_run_id)
+```
+
+- Hooks run for every scenario against this agent. Give each hook argument a default, and create no records when the scenario has no test data. Raise when it has only part of it, so a misspelled parameter name does not pass silently. A Python argument with no default is required, so runs without it are refused.
+- The judge and the simulated user read setup's `changes` on every turn, not the state. The exception: a setup that returns a state and no `changes` still shows the run's current state to both, until the next major release. In a red team run, only the judge gets the changes: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
+- Return only `changes` and `state`; any other key makes the whole object the state. So does a `changes` that is not a list, such as a single string: the hook does not fail, but the run lists no changes, and the turns and teardown get the wrong state.
+- Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
+- A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
+- Tag every record with the run id. With no run id, setup raises and teardown deletes no record and reports that as a change; never fall back to an empty or shared tag.
+- Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup. The exception is a setup that fails only because its changes have the wrong shape, such as a change that is not a string: teardown still gets the state setup returned.
+- Keep secrets out of `changes` and the state. Anyone with access to the run sees both on the run page, and `changes` go into the judge's prompt and reach the model provider.
+
+In TypeScript, keep what `connectAgent` returns (`const supportAgent = connectAgent(...)` in Step 3), then register `supportAgent.scenario.setup(async (run, params) => ...)` and `supportAgent.scenario.teardown(async (run, state) => ...)`, returning the same shapes. TypeScript setup starts with the same check: `if (params.customer == null && params.order == null) return { changes: [], state: {} };`, and throws when only one of the two is there. Also check: [Setup and teardown hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks), [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), and the [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid), which has the whole file.
 
 ## Step 4: Start the service and confirm the agent is Online
 
@@ -4477,6 +4623,8 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 
 # Set Up Online Evaluations and Guardrails
 
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+
 Online evaluations apply reusable evaluators to production traffic:
 
 - An online evaluation measures live traces or threads asynchronously.
@@ -4498,7 +4646,7 @@ Do not create a batch experiment from this skill.
 
 Use an online evaluation when the user wants continuous scoring, quality trends, sampling, or evaluation by trace or thread.
 
-Use a guardrail when the result must affect the request or response immediately, such as jailbreak detection, PII blocking, or policy enforcement.
+Use a guardrail when the result must affect the request or response immediately, such as prompt injection detection, PII blocking, or policy enforcement.
 
 If the user's wording is broad, inspect the application and choose the safer non-blocking online evaluation unless they explicitly require synchronous enforcement.
 
@@ -4532,6 +4680,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -4539,6 +4707,10 @@ Discover the installed CLI contract first:
 ```bash
 langwatch monitor create --help
 ```
+
+With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
+
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
 
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
@@ -4552,6 +4724,8 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
+   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 
    ```sql online-evaluation
@@ -4560,21 +4734,29 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    WHERE Origin IN ('', 'application') AND TraceCount > 3
    ```
 
-   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+   Check it before saving. The answer names each issue and what to change, about how much matched, and what judging it costs a day. Nothing matched means the condition is wrong or there is no such traffic: say which.
 
    ```bash
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
+
+4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
    ```bash
-   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
+   ```
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -4595,11 +4777,15 @@ langwatch monitor get <idOrSlugOrName> --format json
 
 The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
 
+## Change the Evaluator
+
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
+
 ## Add a Guardrail
 
 For platform-managed guardrails, create or edit the monitor with `AS_GUARDRAIL` after reading `langwatch monitor create --help` or `langwatch monitor update --help`.
 
-For an in-code guardrail, follow the language-specific documentation. A Python integration has this general shape:
+For an in-code guardrail, follow the language-specific documentation. Save the evaluator in the project first, then call it as `evaluators/<slug>`. `langwatch evaluator list --format json` gives the slugs. A Python integration has this general shape:
 
 ```python
 import langwatch
@@ -4607,8 +4793,8 @@ import langwatch
 @langwatch.trace()
 def my_agent(user_input):
     result = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak detection",
+        "evaluators/prompt-injection",
+        name="Prompt injection",
         as_guardrail=True,
         data={"input": user_input},
     )
@@ -4624,9 +4810,21 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Confirm a real evaluation result appears in Online Evaluations analytics.
+3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces: look for its `conversationId`. A batch is judged on its schedule:
+
+   ```bash
+   langwatch monitor results <monitorId> --latest --format json
+   ```
+
+   `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
+
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+
+   ```bash
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
+   ```
 
 For a guardrail:
 
@@ -4634,6 +4832,20 @@ For a guardrail:
 2. Verify the allowed path still works.
 3. Verify the blocked path does not reach the protected operation.
 4. Verify both outcomes are traced without exposing sensitive content.
+
+## Read the Results
+
+```bash
+langwatch monitor list --results --format json
+langwatch monitor results <monitorId> --days 7 --format json
+langwatch monitor results <monitorId> --failed --format json
+```
+
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+
+`contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
+
+If the LangWatch MCP server is connected, `platform_get_monitor_results` reads the same: `view` is `overview`, `latest`, `batches` or `topics`.
 
 ## Common Mistakes
 
@@ -5378,7 +5590,7 @@ A run plan's configuration is the scope (all scenarios, the scenarios of one or 
 
 Running a test suite, and running a single scenario, are shorter forms of running a plan: the plan is named after the test suite or the scenario and the target. Running is the only write; there is no separate save.
 
-The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `langwatch simulation` command; results live under `langwatch simulation-run`.
+The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `simulation` command; results live under `langwatch simulation-run`.
 
 ### The flow
 
@@ -5601,6 +5813,28 @@ Paths: `conversation` → `first_user_message`, `last_agent_message`, `transcrip
 
 Through MCP the same surface is `platform_create_test_suite` and `platform_update_test_suite` (`fields`, `evaluators`), `platform_create_scenario` and `platform_update_scenario` (`fields`), `platform_run_plan` (`evaluators`) and `platform_get_simulation_run` (`results.evaluations`); `discover_schema({ category: "scenarios" })` lists the field rules and the mapping paths.
 
+### Test data: setup, teardown and what the judge reads
+
+When a scenario needs records to exist, such as a gold customer with a delivered order, the ideal process is:
+
+1. **The scenario holds the test data** as fictional JSON run parameters, never copied from production, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
+2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
+3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown. A hook needs Python `langwatch` 2.4.0 or TypeScript `langwatch` 3.4.0 for this; an earlier SDK sends the whole object as the state.
+4. **Teardown deletes in reverse**, only records tagged with this run, and returns `{ changes }`, what it deleted or skipped. It is safe on partial data and safe to run twice.
+
+```python
+return {
+    "changes": ["Created customer cus_1: Anna, loyalty tier gold", "Created order ord_1 for cus_1: delivered, total 49.90"],
+    "state": {"customer": customer, "order": order},
+}
+```
+
+The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
+
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+
 ### Iterating
 
 Review the results and read the conversations. Change the criteria with `langwatch scenario update <id> --criteria "…"` only when the conversations show they grade the wrong thing, never to let a failing agent pass, and run it again. ALWAYS run the scenario. An unrun scenario is worth nothing.
@@ -5673,6 +5907,7 @@ Once tests are green, summarize what you delivered and suggest 2-3 domain-specif
 - Do NOT write a parameter value into the situation text ("the customer is on the pro plan") when the target declares that parameter. Supply it with `--param plan=pro`, or a `?plan=pro` suffix on the target, so the agent really runs with it
 - Do NOT pass `--param` a name that no scenario and no target in the run declares, or a value outside a declared option list. Both are refused before anything is scheduled
 - Do NOT choose the agent or prompt on the user's behalf, and do NOT decide for them between one scenario and the whole test suite. Ask one short question and wait
+- Do NOT leave the facts the criteria check out of setup's `changes`, or put them only in the state. The judge reads the changes, not the state, and cannot hold the agent to a fact it was never told
 - Do NOT `--wait` inside an interactive turn. Trigger, hand over the link, and let results stream in. Save `--wait` for CI, where its non-zero exit on failure is the whole point
 ````
 
@@ -6627,6 +6862,8 @@ Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `la
 
 # Triage Failing Experiments and Evaluations
 
+**Versions:** this workflow needs `--target`, `--index` and `--exclude-index` on `langwatch experiment results`, and the `datasetRow` field its JSON answer carries. They are in `langwatch` 3.6.0 or later, and in any CLI built from current source. Before the first read, run `langwatch experiment results --help`. If it does not list `--exclude-index`, say so, name the version `langwatch --version` reports, tell the user to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out, and stop. Do not read results without these flags: holdout rows must stay unread.
+
 From "the run failed" to the specific rows, evaluators, and inputs responsible, then to a root cause. Work the steps in order.
 
 ## Prerequisites
@@ -6663,19 +6900,29 @@ A run can fail two ways, and they triage differently:
 
 ## Step 2: Isolate the Failing Rows
 
+Before you read any output, list only the failing dataset rows, pick a few of them and set those rows aside unread as holdout, so you can check later that the fix carries to rows it was not built from (the loop in Step 4 uses them):
+
 ```bash
-langwatch experiment results <slug> --filter failed -o json
-langwatch experiment results <slug> --filter failed --evaluator <name> -o json
-langwatch experiment results <slug> --run-id <id> --limit 50 -o json
+langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o json --jq ".dataset[].datasetRow"
+```
+
+`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per target and repetition, so a row can appear more than once: count and pick distinct rows. When the run holds several targets, make this list and pick the holdouts across all of them, without `--target`, so a row a comparison column failed is counted too; add `--target <id>` to a read below to look at one target's rows. `datasetRow` is the key the index flags below take; never pass the run's `index`. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
+
+Then read the other failing rows with their evaluator scores and details, passing the holdout rows comma-separated (leave the flag out when you kept no holdout):
+
+```bash
+langwatch experiment results <slug> --run-id <id> --filter failed --exclude-index <holdouts> -o json
+langwatch experiment results <slug> --run-id <id> --filter failed --evaluator <name> --exclude-index <holdouts> -o json
 ```
 
 - `--filter failed` keeps only the rows that failed at least one evaluator. Start there, not with the full result set.
 - `--wait <seconds>` keeps reading until the run has ended and every result it reported is stored. Results are stored after the run reports them, so a read taken straight after a large run holds only part of it; the CLI warns on stderr when that happens. Pass `--run-id <id> --wait 600` after a run you just started, and treat exit status 2 as "still partial".
 - `--evaluator <name>` shows one evaluator's column when several ran: is the regression concentrated in one evaluator (a scoring problem) or spread across all of them (a real behavior regression)?
+- `--exclude-index 3,7` drops those dataset rows and their evaluations from the answer. Pass it on every diagnosis read, of any run, once you have picked holdouts. Once you have chosen the candidate, read its run with `--index <holdouts>` for the holdout check (rows listed in `meta.missingIndex` have no result in that run: report the check as incomplete for them), and make no further edits from what it shows.
 
-For each failing row, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
+For each failing row you read, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
 
-Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then `results --run-id`), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. When most failures are one-offs, report that, and treat the instability itself as the finding.
+Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then read that run's ID with `--index <rows>` and no `--filter failed`, so passing rows show too), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. When most failures are one-offs, report that, and treat the instability itself as the finding.
 
 ## Step 3: Inspect the Evaluators
 
@@ -7994,7 +8241,7 @@ If anything fails or confuses you while following this skill (broken commands, d
 
 LangWatchQL analytics is switched per project. If any command answers with error code `lwql_not_enabled`, the feature is off for this project — tell the user, do not retry.
 
-The `langwatch dashboard` commands use the project of your API key. Only `langwatch dashboard widget schema` also reads `LANGWATCH_PROJECT_ID` and accepts `--project <slug-or-id>`; pass `--project` there only when you need a *different* project than the one in scope. Do not invent a `langwatch project ...` command to look the project up (there isn't one; `langwatch projects list` is the read command, plural).
+The `langwatch dashboard` commands use the project of your API key. Only `langwatch dashboard widget schema` also reads `LANGWATCH_PROJECT_ID` and accepts `--project <slug-or-id>`; pass `--project` there only when you need a *different* project than the one in scope. Do not invent a singular `project` command to look the project up (there isn't one; `langwatch projects list` is the read command, plural).
 
 ## Step 1: Discover the schema before writing any SQL
 

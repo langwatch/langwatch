@@ -455,7 +455,7 @@ export function BatchRunsSidebar({
             {
               kind: "docs",
               label: "How experiments work",
-              href: "https://docs.langwatch.ai/evaluations/experiments/overview",
+              href: "https://langwatch.ai/docs/evaluations/experiments/overview",
             },
           ]}
           testId="batch-runs-empty"

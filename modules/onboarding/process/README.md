@@ -6,7 +6,7 @@ The server half of [onboarding](../README.md). Onboarding: the guided paths a ne
 
 ## Installation
 
-`defineProcessModule("onboarding").withApi(OnboardingModule).withTransports(onboardingTrpcTransport, integrationsChecksTrpcTransport, onboardingRest).withEventing(guidedOnboardingLifecycleEventing).provideMiddlewareContext(…)`, `src/onboarding.module.ts:12`.
+`defineProcessModule("onboarding").withApi(OnboardingModule).withTransports(onboardingTrpcTransport, integrationsChecksTrpcTransport, onboardingRest).withEventing(guidedOnboardingLifecycleEventing).provideMiddlewareContext(…)`, `src/onboarding.module.ts:15`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -139,11 +139,11 @@ Permission `traces:create`. Hidden from the OpenAPI document. Declared at `src/t
 Answers at `/api/onboarding/guided/paths/:path/complete`, `/api/v1/onboarding/guided/paths/:path/complete`; also, undocumented, `/api/onboarding/2026-08-07/guided/paths/:path/complete`, `/api/v1/onboarding/2026-08-07/guided/paths/:path/complete`, `/api/onboarding/latest/guided/paths/:path/complete`, `/api/v1/onboarding/latest/guided/paths/:path/complete`.
 
 ```typescript
-// Params: guidedPathRestParamsSchema, ../contract/src/onboarding-schemas.ts:141
+// Params: guidedPathRestParamsSchema, ../contract/src/onboarding-schemas.ts:159
 interface Params {
   path: string;
 }
-// Body: guidedPathCompleteRestInputSchema, ../contract/src/onboarding-schemas.ts:149
+// Body: guidedPathCompleteRestInputSchema, ../contract/src/onboarding-schemas.ts:167
 type Body = Record<string, unknown>;
 type Response = z.infer<typeof guidedStateOutputSchema>; // ../contract/src/onboarding.trpc.ts:64
 ```
@@ -157,11 +157,11 @@ Permission `traces:create`. Hidden from the OpenAPI document. Declared at `src/t
 Answers at `/api/onboarding/guided/start/:start`, `/api/v1/onboarding/guided/start/:start`; also, undocumented, `/api/onboarding/2026-08-07/guided/start/:start`, `/api/v1/onboarding/2026-08-07/guided/start/:start`, `/api/onboarding/latest/guided/start/:start`, `/api/v1/onboarding/latest/guided/start/:start`.
 
 ```typescript
-// Params: guidedStartRestParamsSchema, ../contract/src/onboarding-schemas.ts:158
+// Params: guidedStartRestParamsSchema, ../contract/src/onboarding-schemas.ts:176
 interface Params {
   start: "coding" | "call";
 }
-// Body: guidedStartRestInputSchema, ../contract/src/onboarding-schemas.ts:166
+// Body: guidedStartRestInputSchema, ../contract/src/onboarding-schemas.ts:184
 type Body = Record<string, unknown>;
 type Response = z.infer<typeof guidedStateOutputSchema>; // ../contract/src/onboarding.trpc.ts:64
 ```
@@ -316,6 +316,8 @@ Declared at `src/eventing/guided-onboarding-lifecycle.pipeline.ts:39`. Events: `
 
 ## Configuration
 
-None: no `static secrets` or `static config` leaf.
+| Kind   | Leaf     | Environment variable | Declared at                              |
+| ------ | -------- | -------------------- | ---------------------------------------- |
+| config | `isSaas` | `IS_SAAS`            | `../contract/src/onboarding.config.ts:4` |
 
 <!-- readme:generated:end -->

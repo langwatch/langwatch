@@ -30,6 +30,7 @@ function instance(overrides: Partial<SelfHostedInstance> = {}): SelfHostedInstan
       users: 10,
       projects: 3,
       first_project_at: "2026-01-02T00:00:00.000Z",
+      first_member_at: null,
       traces_28d: 1200,
       active_users_28d: 6,
     },
@@ -73,7 +74,7 @@ function renderDrawer(value: SelfHostedInstance) {
 describe("InstanceDetailDrawer", () => {
   describe("given an install with reached and unreached rungs, domains and usage", () => {
     /** @scenario The drawer shows the ladder, the domains and the usage numbers */
-    it("shows the rungs it reached with the day, the rungs it never reached, and the domains", () => {
+    it("shows each rung as reached, never reached or not reported, and the domains", () => {
       renderDrawer(instance());
 
       expect(screen.getByText("Created a project")).toBeTruthy();
@@ -81,8 +82,13 @@ describe("InstanceDetailDrawer", () => {
       expect(reachedRung?.querySelector("time")?.getAttribute("datetime")).toBe(
         "2026-01-02T00:00:00Z",
       );
-      expect(screen.getByText("Added a second member")).toBeTruthy();
-      expect(screen.getAllByText("never reached").length).toBeGreaterThan(0);
+      expect(screen.getByText("Added a second member").parentElement?.textContent).toContain(
+        "never reached",
+      );
+      expect(screen.getAllByText("never reached")).toHaveLength(1);
+      expect(screen.getByText("Created a prompt").parentElement?.textContent).toContain(
+        "not reported",
+      );
       expect(screen.getByText("acme.test")).toBeTruthy();
       expect(screen.getByText("8 users")).toBeTruthy();
       expect(screen.getByText("1.2K")).toBeTruthy();

@@ -82,6 +82,10 @@ class RecordingCommands implements InstantEvalOutcomeCommands {
     return undefined;
   }
 
+  async recordSpendBesideBilled(): Promise<unknown> {
+    throw new Error("no intent records spend beside a run; the spend service does");
+  }
+
   async recordPageFailed(args: Record<string, unknown>): Promise<unknown> {
     if (this.failsWith) throw this.failsWith;
     this.pageFailures.push(args);
@@ -829,7 +833,7 @@ describe("given a finish whose outcome cannot be recorded", () => {
 
       expect(logger.error).toHaveBeenCalledTimes(1);
       expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ runId: RUN_ID, error: "bus is away" }),
+        expect.objectContaining({ runId: RUN_ID, error: new Error("bus is away") }),
         expect.stringMatching(/not recorded.*may stay RUNNING/),
       );
     });

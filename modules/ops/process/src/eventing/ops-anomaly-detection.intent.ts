@@ -30,10 +30,7 @@ export function runAnomalyDetection(deps: AnomalyDetectionDeps): () => Promise<v
         logger.info(result, "anomaly tick");
       }
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "anomaly detector tick failed (will retry on next interval)",
-      );
+      logger.warn({ error }, "anomaly detector tick failed (will retry on next interval)");
     }
 
     try {
@@ -42,10 +39,7 @@ export function runAnomalyDetection(deps: AnomalyDetectionDeps): () => Promise<v
         before: startedAt - DETECTION_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "anomaly detection outbox retention failed",
-      );
+      logger.warn({ error }, "anomaly detection outbox retention failed");
     }
   };
 }

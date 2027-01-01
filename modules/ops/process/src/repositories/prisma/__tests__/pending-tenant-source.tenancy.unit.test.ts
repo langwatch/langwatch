@@ -81,6 +81,18 @@ describe("given a pass asks which tenants still have work for its migrations", (
   });
 
   /** @scenario "A pass may ask which tenants have work left across the whole installation" */
+  it("accepts the installation-wide opening of organizations with a first project", async () => {
+    const { prisma, queryRaw } = guardedPrisma([{ tenant_id: "org-1" }, { tenant_id: "org-2" }]);
+
+    await expect(
+      PrismaOrganizationTenantSourceRepository.create({ prisma }).reopenForNewProjects({
+        migrationNames: ["monitor:move-to-queries"],
+      }),
+    ).resolves.toBe(2);
+    expect(queryRaw).toHaveBeenCalledOnce();
+  });
+
+  /** @scenario "A pass may ask which tenants have work left across the whole installation" */
   /** @scenario "A pass with no migrations to drive visits nobody" */
   it("asks nothing at all when the pass drives no migrations", async () => {
     const { prisma, queryRaw } = guardedPrisma([{ id: "user-1" }]);
@@ -95,6 +107,11 @@ describe("given a pass asks which tenants still have work for its migrations", (
         .pendingFor({ migrationNames: [] })
         .findTenantIdsAfter({ cursor: null, limit: 100 }),
     ).resolves.toEqual([]);
+    await expect(
+      PrismaOrganizationTenantSourceRepository.create({ prisma }).reopenForNewProjects({
+        migrationNames: [],
+      }),
+    ).resolves.toBe(0);
     expect(queryRaw).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,11 @@
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
-import { HeroAskFieldToken, ProjectSwitcherToken } from "@langwatch/project-client";
+import {
+  HeroAskFieldToken,
+  LegacyKeyRefusalNoticeToken,
+  ProjectSwitcherToken,
+} from "@langwatch/project-client";
 
 export const projectWeb = defineBrowserModule("project")
   .withHosts({
@@ -48,4 +52,8 @@ export const projectWeb = defineBrowserModule("project")
     }),
   })
   /** Main's project selector, lent to pages outside the navigation shell (§10). */
-  .lends(ProjectSwitcherToken, { load: () => import("./ui/blocks/project-switcher.tsx") });
+  .lends(ProjectSwitcherToken, { load: () => import("./ui/blocks/project-switcher.tsx") })
+  /** The owner's notice that the old key was refused, lent to the API keys page (ADR-002). */
+  .lends(LegacyKeyRefusalNoticeToken, {
+    load: () => import("./ui/sections/legacy-key-refusal-notice.tsx"),
+  });

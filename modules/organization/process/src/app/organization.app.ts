@@ -169,6 +169,7 @@ import {
   type SeatRequestResolved,
   type SeatRequestScope,
   type SignUpCardDoor,
+  type PiiPriceAcceptances,
 } from "@langwatch/organization-contract";
 import type * as organizationContractModule from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
@@ -278,6 +279,7 @@ import {
 import type { OrganizationGrantCache } from "../services/organization-member-role.service.ts";
 import { OrganizationMembershipService } from "../services/organization-membership.service.ts";
 import { OrganizationOperatorDirectoryService } from "../services/organization-operator-directory.service.ts";
+import { OrganizationPiiPriceService } from "../services/organization-pii-price.service.ts";
 import { OrganizationScopeGraphService } from "../services/organization-scope-graph.service.ts";
 import { OrganizationSeatLeaseService } from "../services/organization-seat-lease.service.ts";
 import { OrganizationSeatLicenseService } from "../services/organization-seat-license.service.ts";
@@ -346,6 +348,7 @@ interface OrganizationCaller {
 /** What the process composes this feature's application from. */
 interface ServerOrganizationAppDependencies {
   organizations: OrganizationEntityService;
+  piiPrice: OrganizationPiiPriceService;
   signInPolicies: OrganizationSignInPolicyService;
   membership: OrganizationMembershipService;
   groups: OrganizationGroupScopeService;
@@ -501,6 +504,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     const groups = OrganizationGroupScopeService.create({ organizations });
     const application = new OrganizationModule({
       organizations,
+      piiPrice: OrganizationPiiPriceService.create({
+        repository: setup.repositories.organization,
+      }),
       signInPolicies: OrganizationSignInPolicyService.create({
         repository: setup.repositories.organization,
       }),
@@ -1452,14 +1458,30 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean> {
-    return this.#dependencies.organizations.isPiiRedactionModelAccepted(input);
+    return this.#dependencies.piiPrice.isPiiRedactionModelAccepted(input);
   }
 
   recordPiiRedactionModelAcceptance(input: {
     organizationId: string;
     userId: string;
   }): Promise<void> {
-    return this.#dependencies.organizations.recordPiiRedactionModelAcceptance(input);
+    return this.#dependencies.piiPrice.recordPiiRedactionModelAcceptance(input);
+  }
+
+  getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances> {
+    return this.#dependencies.piiPrice.getPiiPriceAcceptances(input);
+  }
+
+  recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void> {
+    return this.#dependencies.piiPrice.recordPiiChecksPriceAcceptance(input);
+  }
+
+  recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    return this.#dependencies.piiPrice.recordPiiChecksStaffCharge(input);
+  }
+
+  withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    return this.#dependencies.piiPrice.withdrawPiiChecksStaffCharge(input);
   }
 
   readGuidedOnboardingState(input: { organizationId: string }): Promise<GuidedOnboardingRecord> {

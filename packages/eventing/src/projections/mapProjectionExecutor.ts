@@ -1,6 +1,8 @@
 import { createLogger } from "@langwatch/observability";
 
 import type { Event } from "../domain/types.ts";
+import type { EventKeyHolder } from "../stores/repositories/eventRepository.types.ts";
+import { compareOrdinal } from "../utils/compareOrdinal.ts";
 import type { BulkAppendContext, MapProjectionDefinition } from "./mapProjection.types.ts";
 import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
 
@@ -20,12 +22,8 @@ export class MapProjectionExecutor {
     event: E,
     context: ProjectionStoreContext,
   ): Promise<Record | null> {
-    if (
-      projection.options?.dedupeByIdempotencyKey &&
-      (await this.isDuplicateDelivery(projection, event, context))
-    ) {
-      return null;
-    }
+    const duplicates = await this.duplicateDeliveries(projection, [event], [context]);
+    if (duplicates.has(event)) return null;
 
     const record = projection.map(event);
 
@@ -70,15 +68,11 @@ export class MapProjectionExecutor {
       record: Record;
       context: ProjectionStoreContext;
     }[] = [];
+    const duplicates = await this.duplicateDeliveries(projection, events, contexts);
     for (let index = 0; index < events.length; index++) {
       const event = events[index]!;
       const context = contexts[index]!;
-      if (
-        projection.options?.dedupeByIdempotencyKey &&
-        (await this.isDuplicateDelivery(projection, event, context))
-      ) {
-        continue;
-      }
+      if (duplicates.has(event)) continue;
       const record = projection.map(event);
       if (record !== null) mapped.push({ event, record, context });
     }
@@ -113,40 +107,91 @@ export class MapProjectionExecutor {
   }
 
   /**
-   * Whether this event is a duplicate delivery: an earlier event holds the
-   * same idempotency key. Fails open on key-holder lag (worst case: transient
+   * The duplicate deliveries among these: an earlier event holds the same
+   * idempotency key. Fails open on key-holder lag (worst case: transient
    * over-count, never undercount).
    */
-  private async isDuplicateDelivery<Record, E extends Event>(
+  private async duplicateDeliveries<Record, E extends Event>(
     projection: MapProjectionDefinition<Record, E>,
-    event: E,
-    context: ProjectionStoreContext,
-  ): Promise<boolean> {
-    const key = event.idempotencyKey;
-    if (!key || !projection.eventLoaderUpTo) return false;
+    events: readonly E[],
+    contexts: readonly ProjectionStoreContext[],
+  ): Promise<ReadonlySet<E>> {
+    const duplicates = new Set<E>();
+    if (!projection.options?.dedupeByIdempotencyKey) return duplicates;
 
-    const history = await projection.eventLoaderUpTo({
-      tenantId: context.tenantId,
-      aggregateId: context.aggregateId,
-      upToEvent: event,
-    });
-    const holder = history.find((e) => e.idempotencyKey === key);
-    const isDuplicate = holder !== undefined && holder.id !== event.id;
-
-    if (isDuplicate) {
+    const keyed = events.flatMap((event, index) =>
+      event.idempotencyKey ? [{ event, key: event.idempotencyKey, context: contexts[index]! }] : [],
+    );
+    const firstEventIdOf = await this.firstHolderLookup(projection, keyed);
+    for (const { event, key, context } of keyed) {
+      const firstEventId = await firstEventIdOf(event, context);
+      if (firstEventId === undefined || firstEventId === event.id) continue;
+      duplicates.add(event);
       logger.info(
         {
           projection: projection.name,
           aggregateId: context.aggregateId,
           tenantId: context.tenantId,
           eventId: event.id,
-          firstEventId: holder.id,
+          firstEventId,
           idempotencyKey: key,
         },
         "Skipping duplicate delivery — idempotency key already held by an earlier event",
       );
     }
-
-    return isDuplicate;
+    return duplicates;
   }
+
+  /**
+   * How to ask who first held an event's key, up to that event: one read of
+   * the whole batch's keys when the log answers it, else each event's history.
+   */
+  private async firstHolderLookup<Record, E extends Event>(
+    projection: MapProjectionDefinition<Record, E>,
+    keyed: readonly { event: E; context: ProjectionStoreContext }[],
+  ): Promise<
+    (event: E, context: ProjectionStoreContext) => Promise<string | undefined> | string | undefined
+  > {
+    const { keyHolderLoader, eventLoaderUpTo } = projection;
+    if (keyHolderLoader) {
+      const holders = new Map<string, EventKeyHolder>();
+      for (const tenantId of new Set(keyed.map(({ context }) => context.tenantId))) {
+        const found = await keyHolderLoader({
+          tenantId,
+          events: keyed.flatMap((item) => (item.context.tenantId === tenantId ? [item.event] : [])),
+        });
+        for (const holder of found) holders.set(holderKey({ tenantId, ...holder }), holder);
+      }
+      return (event, { tenantId }) => {
+        const { aggregateId, idempotencyKey = "" } = event;
+        const holder = holders.get(holderKey({ tenantId, aggregateId, idempotencyKey }));
+        return holder && heldUpTo(holder, event) ? holder.eventId : undefined;
+      };
+    }
+    if (eventLoaderUpTo) {
+      return async (event, { tenantId, aggregateId }) => {
+        const history = await eventLoaderUpTo({ tenantId, aggregateId, upToEvent: event });
+        return history.find((e) => e.idempotencyKey === event.idempotencyKey)?.id;
+      };
+    }
+    return () => undefined;
+  }
+}
+
+function holderKey({
+  tenantId,
+  aggregateId,
+  idempotencyKey,
+}: {
+  tenantId: string;
+  aggregateId: string;
+  idempotencyKey: string;
+}): string {
+  return JSON.stringify([tenantId, aggregateId, idempotencyKey]);
+}
+
+/** Whether the holder is this event or one the log accepted before it, never a later copy. */
+function heldUpTo(holder: EventKeyHolder, event: Event): boolean {
+  if (holder.eventTimestamp !== event.createdAt) return holder.eventTimestamp < event.createdAt;
+  return compareOrdinal(holder.eventId, event.id) <= 0;
 }

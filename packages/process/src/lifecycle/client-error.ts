@@ -1,7 +1,8 @@
 import type { Duplex } from "node:stream";
 
-/** Request lines whose value is a credential: logged by name only. */
-const SECRET_HEADER = /^(cookie|authorization|proxy-authorization|x-auth-token|x-api-key)\s*:/i;
+/** Request lines whose value is a credential, `DOOR_PEER_HEADER` included: logged by name only. */
+const SECRET_HEADER =
+  /^(cookie|authorization|proxy-authorization|x-auth-token|x-api-key|x-langwatch-door-peer)\s*:/i;
 /** How much of a refused request the log line keeps. */
 const HEAD_CHARS = 400;
 /** The one line either door writes for a request it could not parse. */

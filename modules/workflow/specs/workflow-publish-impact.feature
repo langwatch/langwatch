@@ -77,3 +77,19 @@ Feature: The Publish dialog says what a new workflow version changes
     When the person opens the Publish dialog
     Then it says it could not check what the publish changes and offers "Retry"
     And clicking "Retry" reads the online evaluations again
+
+  @unit
+  Scenario: A publish that would stop a guardrail is refused and publishes nothing
+    Given evaluator refuses the version, as a gateway guardrail could not run it
+    When the person publishes that version
+    Then the publish is refused with "evaluator_guardrails_stopped" and the workflow publishes nothing new
+    And the version is published once evaluator no longer refuses it
+    And evaluator is not asked about the first version a workflow publishes
+
+  @unit
+  Scenario: Unpublishing a workflow a guardrail runs is refused and it stays published
+    Given a published workflow, and evaluator refuses as a gateway guardrail runs an evaluator on it
+    When the person unpublishes the workflow
+    Then it is refused with "evaluator_guardrails_stopped" and the version stays published
+    And it is unpublished once evaluator no longer refuses it
+    And evaluator is not asked about a workflow that publishes nothing, and nothing is written
