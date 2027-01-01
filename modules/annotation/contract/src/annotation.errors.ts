@@ -14,6 +14,18 @@ export class AnnotationNotFoundError extends HandledError {
   }
 }
 
+export class AnnotationCorrectionExistsError extends HandledError {
+  declare readonly code: "annotation_correction_exists";
+
+  constructor() {
+    super("annotation_correction_exists", "You already have a correction on this result.", {
+      httpStatus: 409,
+      fault: "customer",
+    });
+    this.name = "AnnotationCorrectionExistsError";
+  }
+}
+
 export class AnnotationQueueMemberInvalidError extends HandledError {
   declare readonly code: "annotation_queue_member_invalid";
 

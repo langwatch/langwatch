@@ -1,4 +1,5 @@
 import {
+  AnnotationCorrectionExistsError,
   AnnotationNotFoundError,
   annotationSchema,
   projectionAnnotationSchema,
@@ -14,7 +15,11 @@ import {
 } from "@langwatch/annotation-contract";
 import { PrismaRepository, type PrismaModelClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
-import { Prisma, type Annotation as AnnotationRow } from "@langwatch/prisma-client/generated";
+import {
+  Prisma,
+  type PrismaClient,
+  type Annotation as AnnotationRow,
+} from "@langwatch/prisma-client/generated";
 
 import type { AnnotationRepository, EraseTracesInput } from "../annotation.repository.ts";
 
@@ -71,16 +76,28 @@ function parseProjectionRow(
   });
 }
 
-export type AnnotationDatabase = PrismaModelClient<"Annotation">;
+export type AnnotationDatabase = PrismaModelClient<"Annotation"> &
+  Pick<PrismaClient, "$transaction">;
 
 export class PrismaAnnotationRepository
-  extends PrismaRepository.for("Annotation")
+  extends PrismaRepository.transactionalFor("Annotation")
   implements AnnotationRepository
 {
   static readonly create = this.factory((prisma) => new PrismaAnnotationRepository(prisma));
 
-  async create(input: CreateAnnotationInput): Promise<Annotation> {
-    const row = await this.prisma.annotation.create({
+  create(input: CreateAnnotationInput): Promise<Annotation> {
+    if (!input.correction || !input.userId) return this.#insert(this.prisma, input);
+    return this.serializableTransaction(async (db) => {
+      await this.#assertAvailable(db, input);
+      return this.#insert(db, input);
+    });
+  }
+
+  async #insert(
+    db: PrismaModelClient<"Annotation">,
+    input: CreateAnnotationInput,
+  ): Promise<Annotation> {
+    const row = await db.annotation.create({
       data: {
         id: input.id,
         projectId: input.projectId,
@@ -102,9 +119,58 @@ export class PrismaAnnotationRepository
     return parseRow(row);
   }
 
+  /** Serializable isolation also protects the gap when both first saves find no row. */
+  async #assertAvailable(
+    db: PrismaModelClient<"Annotation">,
+    target: Pick<AnnotationRow, "projectId" | "traceId"> &
+      Partial<Pick<AnnotationRow, "userId" | "anchorKind" | "anchorId">>,
+  ): Promise<void> {
+    const { projectId, traceId, userId, anchorKind, anchorId } = target;
+    if (!userId || anchorKind !== "evaluation" || !anchorId) return;
+    const existing = await db.annotation.findFirst({
+      where: {
+        projectId,
+        traceId,
+        userId,
+        anchorKind,
+        anchorId,
+        correction: { not: Prisma.AnyNull },
+      },
+      select: { id: true },
+    });
+    if (existing) throw new AnnotationCorrectionExistsError();
+  }
+
   async update(input: UpdateAnnotationInput): Promise<Annotation> {
+    if (!input.correction) return this.#update(this.prisma, input);
+    return this.serializableTransaction(async (db) => {
+      const current = await db.annotation.findFirst({
+        where: {
+          id: input.id,
+          projectId: input.projectId,
+          ...(input.traceId === void 0 ? {} : { traceId: input.traceId }),
+        },
+        select: {
+          projectId: true,
+          traceId: true,
+          userId: true,
+          anchorKind: true,
+          anchorId: true,
+          correction: true,
+        },
+      });
+      if (!current) throw new AnnotationNotFoundError(input.id);
+      if (!current.correction) await this.#assertAvailable(db, current);
+      return this.#update(db, input);
+    });
+  }
+
+  async #update(
+    db: PrismaModelClient<"Annotation">,
+    input: UpdateAnnotationInput,
+  ): Promise<Annotation> {
     try {
-      const row = await this.prisma.annotation.update({
+      const row = await db.annotation.update({
         where: {
           id: input.id,
           projectId: input.projectId,

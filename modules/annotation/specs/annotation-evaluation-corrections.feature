@@ -69,3 +69,12 @@ Feature: A person corrects an evaluation result with an annotation
     When the public API answers it
     Then the documented shape names no correction
     And the answer still carries it for a caller that reads it
+
+  @integration
+  Scenario: Two simultaneous corrections by one reviewer leave one annotation
+    Given one person reviewing the same evaluation result in two tabs
+    When both tabs save a correction together
+    Then only one creation succeeds and the other reports an existing correction
+    And the refused creation leaves the first note unchanged
+    And a separate comment cannot become a second correction
+    And another person's correction stays separate

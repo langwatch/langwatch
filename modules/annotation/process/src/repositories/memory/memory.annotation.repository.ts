@@ -1,4 +1,5 @@
 import {
+  AnnotationCorrectionExistsError,
   AnnotationNotFoundError,
   annotationSchema,
   createAnnotationInputSchema,
@@ -33,6 +34,22 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
     return `${projectId}:${annotationId}`;
   }
 
+  #assertAvailable({
+    projectId,
+    traceId,
+    userId,
+    anchorKind,
+    anchorId,
+  }: Pick<Annotation, "projectId" | "traceId" | "userId" | "anchorKind" | "anchorId">): void {
+    if (!userId || anchorKind !== "evaluation" || !anchorId) return;
+    for (const row of this.#annotations.values()) {
+      if (row.projectId !== projectId || row.traceId !== traceId || row.userId !== userId) continue;
+      if (row.anchorKind === anchorKind && row.anchorId === anchorId && row.correction) {
+        throw new AnnotationCorrectionExistsError();
+      }
+    }
+  }
+
   async create(input: CreateAnnotationInput): Promise<Annotation> {
     const parsed = createAnnotationInputSchema.parse(input);
     const now = toDate(nowInstant());
@@ -49,6 +66,7 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
       updatedAt: now,
     });
 
+    if (annotation.correction) this.#assertAvailable(annotation);
     this.#annotations.set(this.#key(annotation.projectId, annotation.id), annotation);
 
     return structuredClone(annotation);
@@ -80,6 +98,7 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
       updatedAt: toDate(nowInstant()),
     });
 
+    if (annotation.correction && !current.correction) this.#assertAvailable(annotation);
     this.#annotations.set(this.#key(annotation.projectId, annotation.id), annotation);
 
     return structuredClone(annotation);
