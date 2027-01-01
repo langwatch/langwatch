@@ -6,7 +6,7 @@ Feature: A check that is off says which key it needs to check anything
   Background:
     Given a check on Azure Content Safety, Azure Prompt Shield or Azure Jailbreak needs an Azure Safety key of the project
     And a check on OpenAI Moderation needs an OpenAI key in the environment of a self-hosted server
-    And OpenAI Moderation does not run on LangWatch Cloud
+    And OpenAI Moderation was never set up on LangWatch Cloud
 
   @integration
   Scenario: A check that is off without its Azure Safety key says so in its row
@@ -46,5 +46,5 @@ Feature: A check that is off says which key it needs to check anything
   Scenario: A check on OpenAI Moderation that is off says what it needs where it runs
     Given an online evaluation on OpenAI Moderation that is off
     When its words are written
-    Then on LangWatch Cloud they say OpenAI Moderation does not run there, and to judge with a model
+    Then on LangWatch Cloud they say it never checked anything, as OpenAI Moderation was never set up, and to judge with a model
     And on a self-hosted server they say it needs OPENAI_API_KEY on the server

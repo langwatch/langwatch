@@ -32,13 +32,13 @@ describe("serviceNeededWhenOff", () => {
 
 describe("missingKeyWordsOf", () => {
   /** @scenario "A check on OpenAI Moderation that is off says what it needs where it runs" */
-  it("says OpenAI Moderation does not run on Cloud, and names the server's key elsewhere", () => {
+  it("says OpenAI Moderation was never set up on Cloud, and names the server's key elsewhere", () => {
     const service = serviceNeededWhenOff(check());
     if (!service) throw new Error("OpenAI Moderation names no service");
     const words = { service, executionMode: "ON_MESSAGE" };
 
     expect(missingKeyWordsOf({ ...words, isSaaS: true })).toEqual({
-      why: "This check can't check anything: OpenAI Moderation does not run on LangWatch Cloud.",
+      why: "This check never checked anything: OpenAI Moderation was never set up on LangWatch Cloud.",
       fix: "To keep checking for this, edit it to judge with a model instead.",
     });
     expect(missingKeyWordsOf({ ...words, isSaaS: false })).toEqual({

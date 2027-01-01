@@ -51,7 +51,7 @@ export function missingKeyWordsOf({
   }
   if (isSaaS) {
     return {
-      why: "This check can't check anything: OpenAI Moderation does not run on LangWatch Cloud.",
+      why: "This check never checked anything: OpenAI Moderation was never set up on LangWatch Cloud.",
       fix: `To keep checking for this, ${instead}.`,
     };
   }
