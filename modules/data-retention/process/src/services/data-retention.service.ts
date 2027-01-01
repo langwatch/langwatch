@@ -39,6 +39,7 @@ import {
   shortensRetention,
   unknownProjectRetention,
 } from "../rules/retention-period.rules.ts";
+import { ProjectRetentionBatchService } from "./project-retention-batch.service.ts";
 import type { StorageMeterService } from "./storage-meter.service.ts";
 
 type DataRetentionServiceOptions = Readonly<{
@@ -66,11 +67,9 @@ type ScopeRule = Readonly<{
   retentionDays: number;
 }>;
 
-/** Projects whose placements one retention lookup reads at once. */
-const RETENTION_LOOKUP_CHUNK = 1_000;
-
 export class DataRetentionService {
   readonly #logger: Pick<Logger, "warn">;
+  readonly #batch: ProjectRetentionBatchService;
 
   static create(options: DataRetentionServiceOptions): DataRetentionService {
     return new DataRetentionService({
@@ -81,6 +80,7 @@ export class DataRetentionService {
 
   private constructor(private readonly options: DataRetentionServiceOptions) {
     this.#logger = options.logger ?? createLogger("langwatch:data-retention");
+    this.#batch = ProjectRetentionBatchService.create(options);
   }
 
   /** The days a row with no override in its cascade is kept for. */
@@ -398,44 +398,13 @@ export class DataRetentionService {
     return this.options.storageMeter.getTotalStorageBytesForTenants(input);
   }
 
-  /**
-   * Many projects' retention from batched reads, a chunk of projects at a time: their placements,
-   * then their organisations' rules. A project with no row is left out, as `getResolvedForProject`
-   * refuses it.
-   */
-  async getResolvedForProjects({
+  /** Many projects' retention from batched reads; a project with no row is left out. */
+  getResolvedForProjects({
     projectIds,
   }: {
     projectIds: readonly string[];
   }): Promise<Map<string, ResolvedRetention>> {
-    const resolved = new Map<string, ResolvedRetention>();
-    for (let start = 0; start < projectIds.length; start += RETENTION_LOOKUP_CHUNK) {
-      const placements = await this.options.projectScopes.findProjectPlacements({
-        projectIds: projectIds.slice(start, start + RETENTION_LOOKUP_CHUNK),
-      });
-      const policies = await this.options.policies.findAllInOrganizations({
-        organizationIds: [...new Set(placements.map((each) => each.organizationId))],
-      });
-      for (const placement of placements) {
-        const chain = resolveScopeChain(placement);
-        const rows = policies.filter(
-          (policy) =>
-            policy.organizationId === placement.organizationId &&
-            chain.some(
-              (scope) => scope.scopeType === policy.scopeType && scope.scopeId === policy.scopeId,
-            ),
-        );
-        resolved.set(
-          placement.projectId,
-          resolveRetention({
-            rows,
-            chain,
-            defaultRetentionDays: this.options.defaultRetentionDays,
-          }),
-        );
-      }
-    }
-    return resolved;
+    return this.#batch.getResolvedForProjects({ projectIds });
   }
 
   private async invalidateForScope(input: {
