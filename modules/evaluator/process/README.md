@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:191`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:201`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -949,7 +949,7 @@ Declared at `src/eventing/evaluator-workflow-archive-cascade.pipeline.ts:35`.
 
 | Kind   | Leaf            | Environment variable | Declared at                             |
 | ------ | --------------- | -------------------- | --------------------------------------- |
-| secret | `openAi`        | `OPENAI_API_KEY`     | `src/app/evaluator.app.ts:213`          |
+| secret | `openAi`        | `OPENAI_API_KEY`     | `src/app/evaluator.app.ts:219`          |
 | config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/evaluator.config.ts:7` |
 | config | `isSaas`        | `IS_SAAS`            | `../contract/src/evaluator.config.ts:7` |
 

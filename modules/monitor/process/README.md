@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:110`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:114`; nothing else in this package is public.
 
 #### `list`
 
