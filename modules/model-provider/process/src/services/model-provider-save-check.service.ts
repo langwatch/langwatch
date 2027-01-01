@@ -7,6 +7,8 @@ import {
   findModelReplacements,
   isAtOwnAddress,
   isCustomModelOf,
+  type ModelProvider,
+  type ModelProviderExecution,
   modelShutdownOf,
   providerModelIdOf,
   translateModelIdForLitellm,
@@ -20,7 +22,7 @@ import {
 } from "@langwatch/model-provider-contract";
 
 type ModelProviderSaveCheckDeps = Readonly<{
-  modelProviders: Pick<ModelProviderApi, "getExecutionProviders">;
+  modelProviders: Pick<ModelProviderApi, "getExecutionProviders" | "findRowServingModel">;
 }>;
 
 /** A named model with a shutdown date behind it or within 30 days, and its id in the catalogue. */
@@ -33,7 +35,26 @@ type DueModel = Readonly<{
 
 /** The one spelling of an id a save may write as `mistralai/…`, with `:batch` or with dots. */
 const catalogueIdOf = (modelId: string): string =>
-  translateModelIdForLitellm(providerModelIdOf(modelId.replace(/:batch$/, "")));
+  translateModelIdForLitellm(providerModelIdOf(standardIdOf(modelId)));
+
+/** The id without the batch lane, which runs the same model on the same provider row. */
+const standardIdOf = (modelId: string): string => modelId.replace(/:batch$/, "");
+
+type ProviderRow = ModelProvider | ModelProviderExecution;
+type ProviderRows = Readonly<Record<string, ProviderRow>>;
+
+/** Whether the row that serves a model keeps it past the vendor's day. */
+function keepsModel({ modelId, row }: { modelId: string; row: ProviderRow }): boolean {
+  if (row.enabled && isAtOwnAddress({ model: modelId, providers: { [row.provider]: row } })) {
+    return true;
+  }
+  // The address goes along: a provider's own one adds its models as custom ones.
+  const provider = {
+    ...toSelectableProvider({ ...row, servedModels: null }),
+    customKeys: row.customKeys,
+  };
+  return isCustomModelOf({ modelId, providers: [provider] });
+}
 
 function dueModelsOf({ models, savedModels }: Omit<ModelsToSave, "projectId">): DueModel[] {
   const saved = new Set(savedModels.map(catalogueIdOf));
@@ -85,16 +106,56 @@ export class ModelProviderSaveCheckService {
     named: DueModel[];
   }): Promise<DueModel[]> {
     const rows = await this.deps.modelProviders.getExecutionProviders({ projectId });
-    const enabled = Object.fromEntries(Object.entries(rows).filter(([, row]) => row.enabled));
-    // The address goes along: a provider's own one adds its models as custom ones.
-    const providers = Object.values(rows).map((row) => ({
-      ...toSelectableProvider({ ...row, servedModels: null }),
-      customKeys: row.customKeys,
-    }));
-    return named.filter(
-      ({ modelId }) =>
-        !isCustomModelOf({ modelId, providers }) &&
-        !isAtOwnAddress({ model: modelId, providers: enabled }),
+    const checked = await Promise.all(
+      named.map(async (model) => ({
+        model,
+        isKept: await this.isKept({ projectId, rows, model }),
+      })),
     );
+    return checked.filter(({ isKept }) => !isKept).map(({ model }) => model);
+  }
+
+  /** Whether the project serves the model itself, under any spelling of its id. */
+  private async isKept({
+    projectId,
+    rows,
+    model,
+  }: {
+    projectId: string;
+    rows: ProviderRows;
+    model: DueModel;
+  }): Promise<boolean> {
+    const spellings = [model.modelId, standardIdOf(model.modelId), model.catalogueId];
+    const kept = await Promise.all(
+      [...new Set(spellings)].map(async (modelId) => {
+        const row = await this.findServingRow({ projectId, rows, modelId });
+        return row !== undefined && keepsModel({ modelId, row });
+      }),
+    );
+    return kept.includes(true);
+  }
+
+  /** The row a run calls: the selected one, unless only another row of the provider lists it. */
+  private async findServingRow({
+    projectId,
+    rows,
+    modelId,
+  }: {
+    projectId: string;
+    rows: ProviderRows;
+    modelId: string;
+  }): Promise<ProviderRow | undefined> {
+    const [provider = "", ...rest] = modelId.split("/");
+    const model = rest.join("/");
+    const selected = rows[provider];
+    if (!selected) return undefined;
+    const listed = [...selected.customModels, ...selected.customEmbeddingsModels];
+    if (listed.some(({ id }) => id === model)) return selected;
+    const other = await this.deps.modelProviders.findRowServingModel({
+      projectId,
+      provider,
+      model,
+    });
+    return other ?? selected;
   }
 }

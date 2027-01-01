@@ -40,6 +40,13 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     And so it is when saving that address added the model as a custom one
 
   @unit
+  Scenario: The provider row that serves the model decides
+    Given a stopped model that only another provider row of the organisation lists as a custom one
+    When something new is saved on it
+    Then the save goes through, as a run calls that row
+    And a custom model or an address of its own is found under any spelling of the id
+
+  @unit
   Scenario: A model is judged by what it is, however its id is written
     Given a model that was shut down
     When something new names it with dots, with its provider's other name, or as a batch model
@@ -53,10 +60,10 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     And only a few models have no replacement
 
   @unit
-  Scenario: The models of an evaluator and an online evaluation are read where they are saved
-    Given a config that names its model at the top level, in its settings or not at all
-    When the models it names are read
-    Then each one is found, and nothing else is
+  Scenario: The models of an online evaluation are read where a run reads them
+    Given parameters that name a model at the top level, in nested settings or not at all
+    When the models they name are read
+    Then only the ones at the top level are found, which a run calls
 
   @integration
   Scenario: The evaluators API checks a new model
@@ -81,6 +88,7 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
   Scenario: Only the model an evaluator runs is judged
     When an evaluator is created with a stopped model left beside the settings that name another
     Then it is saved
+    And so is one whose only model is beside its settings, which creation never reads
     But a stopped model in those settings is refused
 
   @integration

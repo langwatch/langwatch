@@ -762,13 +762,15 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   checkModelsForSave(input: EvaluatorModelCheck): Promise<ModelSaveWarning[]> {
-    const { type } = input;
-    const models = evaluatorModelsOf({ type, config: input.config });
+    const { type, savedConfig } = input;
+    // Creation fills `settings` from the project's defaults, so a model beside them never runs.
+    const config = savedConfig === undefined ? { settings: input.config.settings } : input.config;
+    const models = evaluatorModelsOf({ type, config });
     if (models.length === 0) return Promise.resolve([]);
     return this.#dependencies.modelProviders.checkModelsForSave({
       projectId: input.projectId,
       models,
-      savedModels: evaluatorModelsOf({ type, config: input.savedConfig }),
+      savedModels: evaluatorModelsOf({ type, config: savedConfig }),
     });
   }
 

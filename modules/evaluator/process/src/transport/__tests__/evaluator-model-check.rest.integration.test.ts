@@ -159,6 +159,14 @@ describe("the evaluators REST family and the model a save names", () => {
     await expect(send("POST", "", { name: "New", config: leftover })).resolves.toMatchObject({
       status: 200,
     });
+    const ignored = {
+      evaluatorType: "langevals/llm_boolean",
+      model: STOPPED,
+      prompt: "Is it polite?",
+    };
+    await expect(send("POST", "", { name: "Flat", config: ignored })).resolves.toMatchObject({
+      status: 200,
+    });
     await expect(send("POST", "", { name: "Newer", config: stopped })).resolves.toMatchObject({
       status: 422,
       body: { code: "model_shut_down" },

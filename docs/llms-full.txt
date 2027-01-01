@@ -75891,7 +75891,7 @@ When you create or change an evaluator, a prompt, a scenario or an online evalua
 | The model | What happens |
 |-----------|--------------|
 | Was shut down | The save is refused with `422 model_shut_down`. The answer names the day and, where there is one, a model to use instead |
-| Shuts down within 30 days | The item is saved. The answer carries `warnings`, and the CLI prints them on stderr |
+| Shuts down within 30 days | The item is saved. The API answer carries `warnings`. The CLI prints them on stderr, or keeps them in its `--json` output. The TypeScript SDK's `Prompt` object leaves them out |
 
 An item keeps the model it already has. Models at an address of your own, custom models, and models on Azure, Amazon Bedrock and Vertex AI are not checked.
 

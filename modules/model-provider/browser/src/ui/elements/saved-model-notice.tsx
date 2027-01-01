@@ -12,24 +12,26 @@ import { AlertTriangle, CalendarClock } from "lucide-react";
 import { api } from "../../behavior/model-provider-api.ts";
 
 /**
- * Says which of a row's saved models shut down, or shut down within 30 days. A custom model, or
- * a provider at the customer's own address, may keep answering, so the providers are read first,
- * and only when there is something to say.
+ * Says which of a row's saved models shut down, or do within 30 days. A custom model on any row,
+ * or the selected row at the customer's own address, may keep answering, so the rows are read
+ * first, and only when there is something to say.
  * @see modules/model-provider/specs/saved-model-notice.feature
  */
 export function SavedModelNotice({ models, isMark = false }: SavedModelNoticeProps) {
   const { project } = useOrganizationTeamProject();
   const due = [...new Set(models)].filter((modelId) => savedModelNoticeOf({ modelId }).isDue);
+  const input = { projectId: project?.id ?? "" };
+  const options = { enabled: !!project?.id && due.length > 0 };
   const { data: providers } = api.modelProvider.listAllForProjectForFrontend.useQuery(
-    { projectId: project?.id ?? "" },
-    { enabled: !!project?.id && due.length > 0 },
+    input,
+    options,
   );
-  if (!providers) return null;
+  const { data: selected } = api.modelProvider.getAllForProjectForFrontend.useQuery(input, options);
+  if (!providers || !selected) return null;
 
   const isElsewhere = (model: string) =>
-    providers.some(
-      (row) => row.enabled && isAtOwnAddress({ model, providers: { [row.provider]: row } }),
-    );
+    !!selected[model.split("/")[0] ?? ""]?.enabled &&
+    isAtOwnAddress({ model, providers: selected });
   return due
     .filter((modelId) => !isCustomModelOf({ modelId, providers }))
     .filter((modelId) => !isElsewhere(modelId))

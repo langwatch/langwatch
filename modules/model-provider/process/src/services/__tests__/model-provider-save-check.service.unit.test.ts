@@ -14,17 +14,23 @@ import { ModelProviderSaveCheckService } from "../model-provider-save-check.serv
 const STOPPED = "openai/gpt-5";
 const STOPS_SOON = "openai/gpt-4.1-mini";
 
+type Row = Partial<Pick<ModelProviderExecution, "enabled" | "customKeys" | "customModels">>;
+
+const OWN_ADDRESS = { OPENAI_BASE_URL: "https://llm.acme.example/v1" };
+const GPT_5 = { id: "gpt-5", label: "GPT-5", type: "chat" as const };
+
+/** The project's own OpenAI row, and the one of its organisation that lists custom models. */
 const check = ({
+  provider = "openai",
   row = {},
+  otherRow,
   ...input
-}: Partial<ModelsToSave> & {
-  row?: Partial<Pick<ModelProviderExecution, "enabled" | "customKeys" | "customModels">>;
-}) =>
+}: Partial<ModelsToSave> & { provider?: string; row?: Row; otherRow?: Row }) =>
   ModelProviderSaveCheckService.create({
     modelProviders: createApiFixture<ModelProviderApi>({
       getExecutionProviders: async () => ({
-        openai: createApiFixture<ModelProviderExecution>({
-          provider: "openai",
+        [provider]: createApiFixture<ModelProviderExecution>({
+          provider,
           enabled: true,
           customKeys: { OPENAI_API_KEY: "test" },
           customModels: [],
@@ -32,6 +38,16 @@ const check = ({
           ...row,
         }),
       }),
+      findRowServingModel: async ({ model }) =>
+        otherRow?.customModels?.some(({ id }) => id === model)
+          ? createApiFixture<ModelProviderExecution>({
+              provider,
+              enabled: true,
+              customKeys: null,
+              customEmbeddingsModels: [],
+              ...otherRow,
+            })
+          : null,
     }),
   }).check({ projectId: "project-1", models: [], savedModels: [], ...input });
 
@@ -121,6 +137,38 @@ describe("ModelProviderSaveCheckService", () => {
     { why: "it is Azure's or Bedrock's", models: ["azure/gpt-5", "bedrock/openai.gpt-5"] },
   ])("lets it through when $why", async ({ row, models }) => {
     await expect(check({ models, ...(row ? { row } : {}) })).resolves.toEqual([]);
+  });
+
+  /** @scenario The provider row that serves the model decides */
+  it("lets a model through that another row serves as a custom one", async () => {
+    const otherRow = { customKeys: OWN_ADDRESS, customModels: [GPT_5] };
+
+    await expect(check({ models: [STOPPED], otherRow })).resolves.toEqual([]);
+  });
+
+  /** @scenario The provider row that serves the model decides */
+  it("refuses one that another row lists from the provider's regional address", async () => {
+    const otherRow = {
+      customKeys: { OPENAI_BASE_URL: "https://eu.api.openai.com/v1" },
+      customModels: [GPT_5],
+    };
+
+    await expect(
+      check({ models: [STOPPED], row: { customKeys: OWN_ADDRESS }, otherRow }),
+    ).rejects.toMatchObject({ code: "model_shut_down" });
+  });
+
+  /** @scenario The provider row that serves the model decides */
+  it.each([
+    { models: ["openai/gpt-5:batch"], provider: "openai", row: { customModels: [GPT_5] } },
+    {
+      models: ["mistralai/devstral-2512"],
+      provider: "mistral",
+      row: { customKeys: { MISTRAL_BASE_URL: "https://llm.acme.example/v1" } },
+    },
+  ])("lets $models through for the $provider row that serves it", async (input) => {
+    await expect(check(input)).resolves.toEqual([]);
+    await expect(check({ ...input, row: {} })).rejects.toMatchObject({ code: "model_shut_down" });
   });
 
   /** @scenario Only the provider's own API is judged */

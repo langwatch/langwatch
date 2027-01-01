@@ -42,13 +42,11 @@ const MODEL_KEYS = ["model", "embeddings_model"] as const;
 const recordOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? { ...value } : {};
 
-/** The models an evaluator's config or a monitor's parameters name, at the top or in `settings`. */
-export function findModelsIn(config: unknown): string[] {
-  const top = recordOf(config);
-  return [top, recordOf(top.settings)].flatMap((fields) =>
-    MODEL_KEYS.flatMap((key) => {
-      const value = fields[key];
-      return typeof value === "string" && value !== "" ? [value] : [];
-    }),
-  );
+/** The models a monitor's parameters name. A run reads them flat, so nothing nested counts. */
+export function findModelsIn(parameters: unknown): string[] {
+  const fields = recordOf(parameters);
+  return MODEL_KEYS.flatMap((key) => {
+    const value = fields[key];
+    return typeof value === "string" && value !== "" ? [value] : [];
+  });
 }

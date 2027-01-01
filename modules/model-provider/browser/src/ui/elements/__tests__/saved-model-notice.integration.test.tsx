@@ -13,7 +13,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { stored } = vi.hoisted(() => ({
-  stored: { providers: [] as unknown[] | undefined, asked: [] as boolean[] },
+  stored: {
+    providers: [] as {
+      provider: string;
+      enabled: boolean;
+      customModels: unknown;
+      customKeys?: Record<string, string | null>;
+    }[],
+    asked: [] as boolean[],
+  },
 }));
 
 vi.mock("../../../behavior/model-provider-api.ts", () => ({
@@ -23,6 +31,16 @@ vi.mock("../../../behavior/model-provider-api.ts", () => ({
         useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => {
           stored.asked.push(enabled);
           return { data: enabled ? stored.providers : undefined };
+        },
+      },
+      // One row for each provider, the first that is on, as the service picks it.
+      getAllForProjectForFrontend: {
+        useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => {
+          const rows = stored.providers.toSorted((a, b) => Number(b.enabled) - Number(a.enabled));
+          const byProvider = Object.fromEntries(
+            rows.toReversed().map((row) => [row.provider, row]),
+          );
+          return { data: enabled ? byProvider : undefined };
         },
       },
     },
@@ -142,6 +160,17 @@ describe("given a row on 10 March 2027", () => {
     show({ models: ["openai/gpt-5", "openai/gpt-3.5-turbo"] });
 
     expect(said()).toEqual([]);
+  });
+
+  /** @scenario "A provider at the customer's own address says nothing" */
+  it("says it when only a provider row the project does not use is at its own address", () => {
+    stored.providers = [
+      OPENAI,
+      { ...OPENAI, customKeys: { OPENAI_BASE_URL: "https://llm.acme.example/v1" } },
+    ];
+    show({ models: ["openai/gpt-5"] });
+
+    expect(said()).toEqual([GONE]);
   });
 
   /** @scenario "A provider at the customer's own address says nothing" */

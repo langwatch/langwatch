@@ -61,6 +61,7 @@ Feature: Every list says when a saved model shuts down
     Then it says nothing about a shutdown
     But when the address is one of OpenAI's own, such as its EU address, it says the day
     And it does so when saving that address added the model as a custom one
+    And when only a provider row the project does not use is at the customer's own address
 
   @integration
   Scenario: A model reached through Azure says nothing

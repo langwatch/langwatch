@@ -551,9 +551,11 @@ describe("given a judge that can be tested", () => {
     const quoteKey = quote.status === "ready" ? quote.key : "";
     expect(await call("monitor.startTest", { quoteKey })).toEqual({ status: "started", traces: 1 });
 
-    expect(await read()).toMatchObject({
-      test: { status: "done", rows: [{ status: "processed", passed: true, score: null }] },
-    });
+    await waitFor(async () =>
+      expect(await read()).toMatchObject({
+        test: { status: "done", rows: [{ status: "processed", passed: true, score: null }] },
+      }),
+    );
     expect(wrote("test")).toHaveLength(1);
   });
 
@@ -561,7 +563,7 @@ describe("given a judge that can be tested", () => {
     await openJudged();
     const quote = await call<MonitorTestQuote>("monitor.quoteTest");
     await call("monitor.startTest", { quoteKey: quote.status === "ready" ? quote.key : "" });
-    expect((await read()).test.rows).toHaveLength(1);
+    await waitFor(async () => expect((await read()).test.rows).toHaveLength(1));
 
     store.listed = [{ traceId: "trace_later", variables: { input: "Is breakfast in?" } }];
     await update({ name: "Later" });

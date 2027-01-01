@@ -46,17 +46,17 @@ describe("given the chat models with a shutdown date", () => {
   });
 });
 
-describe("given a saved config", () => {
-  /** @scenario The models of an evaluator and an online evaluation are read where they are saved */
+describe("given the parameters of an online evaluation", () => {
+  /** @scenario The models of an online evaluation are read where a run reads them */
   it.each([
     { config: { model: "openai/a" }, models: ["openai/a"] },
-    { config: { settings: { model: "openai/a" } }, models: ["openai/a"] },
     {
-      config: { model: "openai/a", settings: { model: "openai/b", embeddings_model: "openai/c" } },
-      models: ["openai/a", "openai/b", "openai/c"],
+      config: { model: "openai/a", embeddings_model: "openai/b", settings: { model: "openai/c" } },
+      models: ["openai/a", "openai/b"],
     },
-    { config: { settings: { model: "", prompt: "openai/a" } }, models: [] },
-    { config: { settings: null, model: 3 }, models: [] },
+    { config: { settings: { model: "openai/a" } }, models: [] },
+    { config: { model: "", prompt: "openai/a" }, models: [] },
+    { config: { model: 3 }, models: [] },
     { config: null, models: [] },
   ])("reads $models from $config", ({ config, models }) => {
     expect(findModelsIn(config)).toEqual(models);
