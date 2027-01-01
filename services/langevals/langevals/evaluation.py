@@ -59,7 +59,12 @@ class EvaluationResultSet(BaseModel):
                     value = result_dict.get(key, None)
                     key_column = f"{evaluator_definitions.evaluator_name}_{key}"
                     if key_column not in records:
-                        records[key_column] = []
+                        # Earlier rows had no value for this key; backfill them
+                        # so every column keeps the same length as the entries.
+                        records[key_column] = [
+                            earlier.status if earlier.status != "processed" else None
+                            for earlier in self.results[i][:j]
+                        ]
                     records[key_column].append(
                         status if status != "processed" else value
                     )
