@@ -119,6 +119,12 @@ uv run python -c "from dotenv import load_dotenv; load_dotenv(); import os; prin
 node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_API_KEY))"
 ```
 
+When the app gets `.env` from `--env-file=.env` instead of dotenv, the TypeScript check is this one, since the command above fails where dotenv is not installed:
+
+```bash
+node --env-file=.env -e "console.log(Boolean(process.env.LANGWATCH_API_KEY))"
+```
+
 The command prints only whether `LANGWATCH_API_KEY` is set, never its value. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
 
 ## Step 4: Verify

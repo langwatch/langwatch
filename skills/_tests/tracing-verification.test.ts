@@ -54,6 +54,9 @@ describe("given the tracing skill", () => {
       expect(rendered).toContain(
         `node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_API_KEY))"`,
       );
+      expect(rendered).toContain(
+        "```bash\nnode --env-file=.env -e \"console.log(Boolean(process.env.LANGWATCH_API_KEY))\"\n```",
+      );
       expect(rendered).toContain("never retry the check with another path");
       expect(rendered).toContain(
         "This is the first and only check: copy the command for the language as written, run it once from the project root",
