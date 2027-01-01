@@ -106,7 +106,9 @@ function promptJudgeAfter({
   const answers = read.categories.map(({ name }) => name);
   return {
     ...next,
-    ...(sent.model === undefined ? {} : { [model]: read[model] }),
+    ...(sent.model === undefined
+      ? {}
+      : { [model]: read[model], isOnProjectModel: read.isOnProjectModel }),
     ...(sent.categories === undefined
       ? {}
       : {

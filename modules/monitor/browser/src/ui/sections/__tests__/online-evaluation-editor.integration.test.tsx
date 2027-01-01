@@ -212,6 +212,8 @@ const store = vi.hoisted(() => ({
   allowanceReads: [] as { input: unknown; filters: unknown }[],
   /** Holds the project's default model back, as a slow read does. */
   isDefaultModelPending: false,
+  /** What the project's default model setting names. */
+  defaultModel: null as { model: string } | null,
   listReads: [] as { filters: unknown }[],
   listReadFails: false,
 }));
@@ -674,7 +676,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 : answered(store.decision.own),
           },
           getResolvedDefault: {
-            useQuery: () => answered(store.isDefaultModelPending ? undefined : null),
+            useQuery: () => answered(store.isDefaultModelPending ? undefined : store.defaultModel),
           },
           listAllForProjectForFrontend: {
             useQuery: () => ({
@@ -836,6 +838,7 @@ beforeEach(() => {
   store.invalidated = [];
   store.allowanceReads = [];
   store.isDefaultModelPending = false;
+  store.defaultModel = null;
   store.listReads = [];
   store.listReadFails = false;
 });
@@ -2398,6 +2401,23 @@ describe("given Test it", () => {
     expect(store.hasUnsavedChanges()).toBe(true);
     await name("Polite answers");
     expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "A judge on the project's default model shows no other model" */
+  it("shows a judge without a model on the project's default, or says there is none", async () => {
+    const { model: _model, ...settings } = SAVED_JUDGE.config.settings;
+    const evaluator = { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } };
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
+    store.providers = [{ provider: "anthropic", enabled: true }];
+    const { unmount } = renderEdit();
+    expect(await screen.findByTestId("llm-model-no-default")).toHaveTextContent("default model");
+    expect(screen.getByTestId("llm-model")).toHaveTextContent(/^$/);
+    unmount();
+
+    store.defaultModel = { model: "anthropic/latest" };
+    renderEdit();
+    expect(await screen.findByTestId("llm-model")).toHaveTextContent(/^anthropic\/claude/);
+    expect(screen.queryByTestId("llm-model-no-default")).toBeNull();
   });
 
   /** @scenario "Leaving the editor with unsaved changes asks first" */

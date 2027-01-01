@@ -178,6 +178,8 @@ export type Monitor = z.infer<typeof monitorSchema>;
 
 const monitorWithEvaluatorSchemaDefinition = monitorSchema.safeExtend({
   evaluator: evaluatorSchema.nullable(),
+  /** Read for one shown on its own: its judge still asks the question the upgrade wrote. */
+  asksMovedQuestion: z.literal(true).optional(),
 });
 export interface MonitorWithEvaluatorSchema extends Named<
   typeof monitorWithEvaluatorSchemaDefinition

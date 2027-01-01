@@ -34,16 +34,19 @@ function dataFor({
   mapping,
   prompt,
   trace = TRACE,
+  isEditorOn = true,
 }: {
   mapping: Record<string, unknown>;
   prompt: string;
   trace?: Trace;
+  isEditorOn?: boolean;
 }) {
   return EvaluationDataService.create(
     createApiFixture<EvaluationExecutionDeps>({
       traces: createApiFixture<EvaluationExecutionDeps["traces"]>({
         readThreadsTraces: async () => [trace],
       }),
+      editorFlag: { isOn: async () => isEditorOn },
     }),
   ).buildDataForEvaluation({
     evaluatorType: "langevals/llm_boolean",
@@ -84,6 +87,32 @@ describe("given a check of the expected output the upgrade moved to an LLM judge
       expect(built.data).toMatchObject({ output: "It leaves in a day.", expected_output: "" });
     },
   );
+
+  /** @scenario "A judge reads an expected output mapped to an empty list as none" */
+  it("hands over an empty list as no expected output, and a written [] as it is", async () => {
+    const fromSpans = { ...mapping, expected_output: { source: "spans" } };
+    const written = { ...TRACE, metadata: { expected_output: "[]" } };
+
+    const empty = await dataFor({ mapping: fromSpans, prompt: SAME_MEANING_PROMPT });
+    expect(empty.data).toMatchObject({ expected_output: "" });
+
+    const kept = await dataFor({ mapping, prompt: SAME_MEANING_PROMPT, trace: written });
+    expect(kept.data).toMatchObject({ expected_output: "[]" });
+  });
+
+  /** @scenario "A judge reads an empty list as the text it is with the new editor off" */
+  it("hands over an empty list and the word null unchanged with the editor off", async () => {
+    const fromSpans = { ...mapping, expected_output: { source: "spans" } };
+    const trace = { ...TRACE, output: { value: "null" } };
+    const run = { mapping: fromSpans, prompt: SAME_MEANING_PROMPT, trace };
+
+    const before = await dataFor({ ...run, isEditorOn: false });
+    expect(before.data).toMatchObject({ output: "null", expected_output: "[]" });
+    expect(before).not.toHaveProperty("isNullText");
+
+    const now = await dataFor(run);
+    expect(now).toMatchObject({ data: { output: "null", expected_output: "" }, isNullText: true });
+  });
 
   it("leaves out a mapped field the question does not name, which skips no trace", async () => {
     const trace = { ...TRACE, metadata: {} };

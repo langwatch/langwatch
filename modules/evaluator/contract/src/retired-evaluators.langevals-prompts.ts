@@ -21,6 +21,16 @@ const DEFAULT_ANSWER_MATCH_PROMPT =
 const DEFAULT_POSITIVE_REFERENCE = "Comment of a very happy and satisfied user";
 const DEFAULT_NEGATIVE_REFERENCE = "Comment of a user who is extremely dissatisfied";
 
+/**
+ * Whether a prompt may be one the upgrade wrote: each of its questions has one of these. A judge a
+ * member wrote may too, so only its versions tell; this saves reading them for most.
+ */
+export function mayBeRetiredQuestion(prompt: string): boolean {
+  return ["Answer true if", "Always answer false", "Say which of the topics", "Say how the"].some(
+    (words) => prompt.includes(words),
+  );
+}
+
 /** The label for a message about none of the allowed topics. */
 const OFF_TOPIC_LABEL = "other";
 const NO_TOPIC_LABEL = "allowed";
