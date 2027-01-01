@@ -128,6 +128,21 @@ describe("configured Node logger transports", () => {
     printed.mockRestore();
   });
 
+  it("writes console lines to stderr when stdout holds only the answer", () => {
+    const answered = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const printed = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    createLoggerFactory({ environment: "production", isConsoleOnStderr: true }).createLogger(
+      "transport-stderr",
+    );
+    pinoMock.multistream.mock.lastCall?.[0][0]?.stream.write("a line\n");
+
+    expect(printed).toHaveBeenCalledWith("a line\n");
+    expect(answered).not.toHaveBeenCalled();
+    answered.mockRestore();
+    printed.mockRestore();
+  });
+
   it("reports a transport that fails after setup and writes its lines to stdout", () => {
     const failing = fakeTransport();
     pinoMock.transport.mockReturnValue(failing);

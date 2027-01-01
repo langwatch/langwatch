@@ -82,6 +82,16 @@ export class ClusteringError extends Error {
   }
 }
 
+/** A run's recorded topics are not stored yet; the outbox waits it out without an attempt. */
+export class ClusteringTopicsNotStoredError extends ClusteringError {
+  readonly awaitsCheck = true;
+
+  constructor(message: string) {
+    super(CLUSTERING_ERROR_CODES.INTERNAL, message);
+    this.name = "ClusteringTopicsNotStoredError";
+  }
+}
+
 /** Ward linkage needs two items at least, as scipy's linkage refuses fewer. */
 export class TooFewItemsToLinkError extends Error {
   readonly code = "too_few_items_to_link";

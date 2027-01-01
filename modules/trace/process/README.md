@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:253`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:254`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`, `FailedTraceErasureApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -1323,6 +1323,14 @@ Ids only (ADR-202): the traces that carry a topic, newest first, for the topic m
 
 ```typescript
 readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
+```
+
+#### `readTopicPresence`
+
+Whether `[occurredSinceMs, occurredBeforeMs)` has traces, and traces with a topic.
+
+```typescript
+readTopicPresence(input: { projectId: string; occurredSinceMs: number; occurredBeforeMs: number; }): Promise<TraceTopicPresence>;
 ```
 
 #### `readConversationPresence`

@@ -373,7 +373,10 @@ import {
   type AdminAccessServiceOptions,
 } from "../services/admin-access.service.ts";
 import { AdminAuditService } from "../services/admin-audit.service.ts";
-import type { AdminSubscriptionRule } from "../services/admin-subscription-write.service.ts";
+import type {
+  AdminGrowthRetention,
+  AdminSubscriptionRule,
+} from "../services/admin-subscription-write.service.ts";
 import { AnomalyDetectorService } from "../services/anomaly-detector.service.ts";
 import { BlobStoreService } from "../services/blob-store.service.ts";
 import { EventExplorerService } from "../services/event-explorer.service.ts";
@@ -2836,6 +2839,7 @@ function buildOpsInfrastructure(input: {
         accounts: dependencies.auth,
         shares: dependencies.shares,
         billing: dependencies.billing,
+        retention: dependencies.retention,
         scheduler: {
           schedules: dependencies.automations,
           projects: dependencies.projects,
@@ -2957,6 +2961,8 @@ interface OpsOperationsOptions {
   shares: InstanceAdminShares;
   /** Billing's one-live-plan rule; absent where nothing edits a subscription. */
   billing?: AdminSubscriptionRule | undefined;
+  /** What a Growth plan set active by hand keeps; absent where nothing edits a subscription. */
+  retention?: AdminGrowthRetention | undefined;
   /** Whether one organization's own connection decides its sign-in. */
   ssoRouting?: OrganizationSsoRouting | undefined;
   scheduler: {
@@ -3001,6 +3007,7 @@ export class OpsOperations {
         projects: this.options.scheduler.projects,
         shares: this.options.shares,
         billing: this.options.billing,
+        retention: this.options.retention,
         ssoRouting: this.options.ssoRouting,
         operatorAddressesFixed: this.options.operatorAddressesFixed,
       }),

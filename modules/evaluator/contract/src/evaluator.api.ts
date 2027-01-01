@@ -377,10 +377,14 @@ export interface EvaluatorApi {
   listVersions(input: EvaluatorLineageScope): Promise<EvaluatorVersions>;
   /**
    * The retired type the upgrade moved this evaluator's judge from (ADR-286), at `version` or the
-   * latest; a copy answers for its source. None when it was never moved.
+   * latest; a copy answers for its source. None when it was never moved. With `question`, none
+   * either unless the upgrade wrote that very question.
    */
   findRetiredTypes(
-    input: EvaluatorLineageScope & { version?: number | null | undefined },
+    input: EvaluatorLineageScope & {
+      version?: number | null | undefined;
+      question?: string | undefined;
+    },
   ): Promise<string[]>;
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
   restoreVersion(

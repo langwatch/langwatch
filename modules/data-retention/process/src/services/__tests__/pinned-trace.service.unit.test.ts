@@ -47,6 +47,11 @@ class RecordingRetroactive implements RetroactiveRetentionRepository {
     return 0;
   }
 
+  async countUnfinishedRewrites(): Promise<number> {
+    this.calls.push("countUnfinishedRewrites");
+    return 0;
+  }
+
   async findMutationProgress(): Promise<never[]> {
     this.calls.push("getMutationProgress");
 

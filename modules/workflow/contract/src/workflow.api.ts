@@ -361,6 +361,8 @@ export interface WorkflowApi {
     isAborted?: () => Promise<boolean>;
     /** Who started the run, as the engine attributes it; `workflow` when absent. */
     origin?: WorkflowRunOrigin;
+    /** False fails a run at once while the engine is away, for a page that is waiting on it. */
+    waitForEngine?: boolean;
   }): Promise<void>;
   /**
    * One scenario turn relayed to the project's own engine: its status and body verbatim, a 504

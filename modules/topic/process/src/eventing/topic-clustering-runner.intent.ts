@@ -9,6 +9,7 @@ import { type Instant, Temporal, nowInstant } from "@langwatch/time";
 import {
   CLUSTERING_ERROR_CODES,
   ClusteringError,
+  ClusteringTopicsNotStoredError,
   type ClusteringErrorCode,
   type TopicClusteringResponse,
   type TopicClusteringSubtopic,
@@ -45,6 +46,12 @@ export const TOPIC_CLUSTERING_REQUEST_DEADLINE_MS = Math.floor(
 /** How long a page waits for its run's recorded topics to be stored; well inside its lease. */
 export const TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS = 60_000;
 const RUN_MODEL_POLL_MS = 1_000;
+
+/**
+ * How long a page is offered again without an attempt while its run's topics are not stored: a
+ * worker backlog clears in hours. Past it the page fails, well before the run counts as stale.
+ */
+export const TOPIC_CLUSTERING_RUN_MODEL_PATIENCE_MS = 12 * 60 * 60 * 1000;
 
 const PAYLOAD_KIND = {
   batch: "topic_clustering_batch",
@@ -368,7 +375,10 @@ async function findPageTopics({
   };
 }
 
-/** The project's topics once its model has folded a record this run made; else a retry. */
+/**
+ * The project's topics once its model has folded a record this run made; else a retry. A page
+ * offered again after the wait looks once, so it holds no slot another project's page could use.
+ */
 async function findTopicsWithRunModel({
   deps,
   projectId,
@@ -378,7 +388,9 @@ async function findTopicsWithRunModel({
   projectId: string;
   recordedSinceMs: number;
 }): Promise<TopicClusteringTopicIndexRow[]> {
-  const polls = Math.ceil(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS / RUN_MODEL_POLL_MS);
+  const sinceRecordedMs = nowInstant().epochMilliseconds - recordedSinceMs;
+  const waitMs = Math.max(0, TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS - sinceRecordedMs);
+  const polls = Math.ceil(waitMs / RUN_MODEL_POLL_MS);
   for (let poll = 0; poll <= polls; poll++) {
     if (poll > 0) await new Promise((resolve) => setTimeout(resolve, RUN_MODEL_POLL_MS));
     // The store moves its cursor after every topic row, so a folded record means a whole model.
@@ -387,10 +399,12 @@ async function findTopicsWithRunModel({
       return deps.repository.findTopicIndexRows(projectId);
     }
   }
-  throw new ClusteringError(
-    CLUSTERING_ERROR_CODES.INTERNAL,
-    `The topics an earlier page of this run recorded are not stored after ${TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS}ms`,
-  );
+  const waitedMs = nowInstant().epochMilliseconds - recordedSinceMs;
+  const message = `The topics an earlier page of this run recorded are not stored after ${waitedMs}ms`;
+  if (waitedMs < TOPIC_CLUSTERING_RUN_MODEL_PATIENCE_MS) {
+    throw new ClusteringTopicsNotStoredError(message);
+  }
+  throw new ClusteringError(CLUSTERING_ERROR_CODES.INTERNAL, message);
 }
 
 const getProjectTopicClusteringModelProvider = async (

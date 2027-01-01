@@ -2,6 +2,7 @@ import { SecretsChain } from "@langwatch/secrets";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveTasksConfig } from "../config.ts";
+import { answersInJson } from "../logger-setup.ts";
 import { runTasks } from "../main.ts";
 import type { LeasedRun } from "../migration-lock.ts";
 
@@ -142,5 +143,16 @@ describe("given a migration sequence", () => {
       });
       expect(calls.order).toEqual(["lock", "unlock"]);
     });
+  });
+});
+
+describe("answersInJson", () => {
+  it.each(["status", "plan", "steps"])("is true for upgrade %s --json", (command) => {
+    expect(answersInJson(["upgrade", command, "--json"])).toBe(true);
+  });
+
+  it("is false for a command that prints text, and for the upgrade run", () => {
+    expect(answersInJson(["upgrade", "status"])).toBe(false);
+    expect(answersInJson(["upgrade"])).toBe(false);
   });
 });

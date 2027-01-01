@@ -1188,6 +1188,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     onEvent: (event: StudioServerEvent) => void;
     isAborted?: () => Promise<boolean>;
     origin?: WorkflowRunOrigin;
+    waitForEngine?: boolean;
   }): Promise<void> {
     return this.#infrastructure.studioRuns.postEvent(
       await this.#infrastructure.evaluationStops.armed(input),
@@ -1242,7 +1243,9 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     if (message.type === "execute_optimization") throw new WorkflowOptimizationRemovedError();
 
     return studioEventsOf({
-      start: (onEvent) => this.postStudioEvent({ projectId, event: message, onEvent }),
+      // The editor cannot call back a run that waits: Stop would leave it to run and be paid for.
+      start: (onEvent) =>
+        this.postStudioEvent({ projectId, event: message, onEvent, waitForEngine: false }),
       failureFrame: (error) =>
         studioFailureFrame({ error, message, finishedAtMs: nowInstant().epochMilliseconds }),
     });

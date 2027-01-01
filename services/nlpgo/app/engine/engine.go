@@ -21,6 +21,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/sdks/go/prompts"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
@@ -243,6 +244,18 @@ func causedBy(err error, ne *NodeError) *NodeError {
 		ne.refusal = refuser.LogRefusal()
 	}
 	return ne
+}
+
+// llmFailureText is what a member reads of a failed model call: the sentence a
+// refusal of ours carries, else the error as it is.
+func llmFailureText(err error) string {
+	var handled herr.E
+	if errors.As(err, &handled) {
+		if message, ok := handled.Meta["message"].(string); ok && message != "" {
+			return message
+		}
+	}
+	return err.Error()
 }
 
 // codeRunnerBusyError is the error of a node whose code got no turn.
@@ -887,7 +900,7 @@ func (e *Engine) runSignature(ctx context.Context, node *dsl.Node, inputs map[st
 	resp, err := e.llm.Execute(llmCtx, req)
 	endLLMSpan(llmSpan, resp, err)
 	if err != nil {
-		ne := causedBy(err, &NodeError{Type: "llm_error", Message: err.Error()})
+		ne := causedBy(err, &NodeError{Type: "llm_error", Message: llmFailureText(err)})
 		ne.refusal.Model = model
 		if ne.refusal.Provider == "" {
 			ne.refusal.Provider = provider

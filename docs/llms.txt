@@ -240,6 +240,8 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Test an Agent Fully in Code](https://langwatch.ai/docs/cookbooks/scenario-testing-in-code.md): Create Anna's customer and order in a pytest test or vitest hooks, run the scenario with that state, delete the data in reverse, and see the run in LangWatch.
 - [Test an Agent with Code and the Platform](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid.md): Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
 - [Test an Agent in the App with a Scenario Connector](https://langwatch.ai/docs/cookbooks/scenario-testing-in-the-app.md): Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
+- [Test a Connected Agent on Shared Test Data](https://langwatch.ai/docs/cookbooks/scenario-testing-shared-test-data.md): Run scenarios one at a time against seeded records, delete what each run made, keep one organization per region, and set privacy rules so the judge can still read what it checks.
+- [Test an Agent from Python with Its Own Test Data](https://langwatch.ai/docs/cookbooks/scenario-testing-python-test-data.md): A pytest refund test that creates its own customer and order, checks the real record, always cleans up, and includes a case that must be caught.
 
 ### Use Cases
 

@@ -376,10 +376,10 @@ listVersions(input: EvaluatorLineageScope): Promise<EvaluatorVersions>;
 
 #### `findRetiredTypes`
 
-The retired type the upgrade moved this evaluator's judge from (ADR-286), at `version` or the latest; a copy answers for its source. None when it was never moved.
+The retired type the upgrade moved this evaluator's judge from (ADR-286), at `version` or the latest; a copy answers for its source. None when it was never moved. With `question`, none either unless the upgrade wrote that very question.
 
 ```typescript
-findRetiredTypes(input: EvaluatorLineageScope & { version?: number | null | undefined }): Promise<string[]>;
+findRetiredTypes(input: EvaluatorLineageScope & { version?: number | null | undefined; question?: string | undefined; }): Promise<string[]>;
 ```
 
 #### `restoreVersion`

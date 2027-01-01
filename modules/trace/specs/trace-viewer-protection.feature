@@ -709,6 +709,21 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     And a viewer who can see tool calls reads every event as captured
 
   @unit
+  Scenario: An attribute rule applies to a trace's events
+    Given a rule restricts one detail or one metric of an event to "Admins"
+    When "dave" reads the events of one trace, or of a page of traces
+    Then that detail reads "[REDACTED] (visible to Admins)" and that metric is left out
+    And the event's other details and metrics are visible to "dave"
+    And a rule on all of an event's details, or on its type, applies the same way
+
+  @unit
+  Scenario: A dataset row an automation writes follows an attribute rule on events
+    Given a rule restricts one detail and one metric of an event to "Admins"
+    When an automation adds the trace's events to a dataset
+    Then the row holds the placeholder for that detail and no value for that metric
+    And the event's other details and metrics are in the row as captured
+
+  @unit
   Scenario: Tool content in a trace's metadata is hidden over REST
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" reads over REST a trace whose metadata holds custom fields, a tool's arguments or error text

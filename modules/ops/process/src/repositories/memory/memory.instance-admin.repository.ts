@@ -86,6 +86,14 @@ export class MemoryInstanceAdminRepository extends InstanceAdminRepository {
     return { data: this.rowsOf("user").get(id) ?? null };
   }
 
+  async findSubscriptionPlans({ ids }: { ids: readonly string[] }): Promise<PlanSlotRow[]> {
+    const rows = this.rowsOf("subscription");
+    return ids.flatMap((id) => {
+      const row = rows.get(id);
+      return row ? [planSlotOf(row)] : [];
+    });
+  }
+
   private rowsOf(resource: AdminOperationInput["resource"]): Map<string, AdminRow> {
     const existing = this.store.adminRows.get(resource);
     if (existing) return existing;
