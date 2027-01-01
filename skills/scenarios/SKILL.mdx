@@ -207,7 +207,7 @@ For Python, scenario tracing is configured via `scenario.configure(...)` combine
 **2. Agent-under-test tracing**: instrument YOUR OWN agent code so its internal LLM calls, tool invocations, and chain spans are captured:
 
 - Python: `import langwatch; langwatch.setup()` at startup, then decorate the agent entry point with `@langwatch.trace()`.
-- TypeScript: call `setupObservability` from the `langwatch` package in your agent's initialization.
+- TypeScript: call `setupObservability` from `langwatch/observability/node` in your agent's initialization.
 
 **Per-adapter nuance for voice:** when the adapter IS the agent (OpenAI Realtime, Gemini Live), the scenario tracing covers the session. When connecting to a deployed agent (Pipecat/Twilio/ElevenLabs hosted) or wrapping a text agent (Composable), the user's agent process must be instrumented separately in its own codebase.
 
