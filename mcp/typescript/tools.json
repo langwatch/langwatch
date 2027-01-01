@@ -18,7 +18,6 @@
     "platform_archive_scenario",
     "platform_archive_test_suite",
     "platform_assign_prompt_tag",
-    "platform_backtest_monitor",
     "platform_check_monitor_query",
     "platform_check_trigger_query",
     "platform_create_agent",

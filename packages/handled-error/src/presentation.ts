@@ -3740,20 +3740,6 @@ const presentations = {
     title: "A backfill is already running",
     describe: () => "Stop the running backfill or wait until it is done, then start a new one.",
   },
-  online_evaluation_backtest_column_missing: {
-    title: "A column is missing",
-    describe: () =>
-      "The dataset has no column with that name. Pick the columns again and run the backtest.",
-  },
-  online_evaluation_backtest_dataset_not_found: {
-    title: "Dataset not found",
-    describe: () => "The dataset was not found. It may have been archived. Pick another one.",
-  },
-  online_evaluation_backtest_topics_unsupported: {
-    title: "Topics cannot be backtested on past traces",
-    describe: () =>
-      "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
-  },
   online_evaluation_review_batch_closed: {
     title: "This review batch is finished",
     describe: () => "Start a new batch to review more results.",
@@ -3782,6 +3768,14 @@ const presentations = {
     describe: () =>
       "A budget that blocks spending is used up, so nothing was judged. Raise it, or wait if it resets on its own, then test again.",
   },
+  online_evaluation_test_column_missing: {
+    title: "A column is missing",
+    describe: () => "The dataset has no column with that name. Pick the columns again and run it.",
+  },
+  online_evaluation_test_dataset_not_found: {
+    title: "Dataset not found",
+    describe: () => "The dataset was not found. It may have been archived. Pick another one.",
+  },
   online_evaluation_test_limit_required: {
     title: "A spending limit is needed",
     describe: () =>
@@ -3795,6 +3789,11 @@ const presentations = {
   online_evaluation_test_query_missing: {
     title: "The online evaluation has no query",
     describe: () => "Send the query to test with it, or add one to the online evaluation first.",
+  },
+  online_evaluation_test_topics_unsupported: {
+    title: "Topics have no verdict per row",
+    describe: () =>
+      "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
   },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",

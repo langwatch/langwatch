@@ -91,7 +91,7 @@ export const monitorPreviewFields = {
     .min(1)
     .max(MONITOR_TEST_MAX_ROWS)
     .optional()
-    .describe("How many of the newest to read (default: 5, a backtest 20)"),
+    .describe("How many of the newest to read (default: 5)"),
 };
 
 const judgeFields = {
@@ -110,7 +110,7 @@ const judgeFields = {
 export const monitorTestFields = {
   ...monitorPreviewFields,
   limit: monitorPreviewFields.limit.describe(
-    "How many of the newest to judge (default: 5, a backtest 20). traceIds are all judged, and a topic test groups up to 100 texts, whatever limit says",
+    "How many to judge, newest first (default: 5, or 20 with datasetId). traceIds are all judged, and a topic test groups up to 100 texts, whatever limit says",
   ),
   evaluatorId: z
     .string()
@@ -137,6 +137,20 @@ export const monitorTestFields = {
     .max(MONITOR_TEST_MAX_ROWS)
     .optional()
     .describe("At level conversation, the conversations of traceIds"),
+  datasetId: z
+    .string()
+    .optional()
+    .describe("Judge this dataset's rows in place of traces: its id or slug"),
+  columns: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe(
+      'With datasetId, the column each variable of the evaluator reads, e.g. {"input":"question"}',
+    ),
+  expectedColumn: z
+    .string()
+    .optional()
+    .describe("With datasetId, the column with the expected answer"),
 };
 
 /** An evaluator on rows the agent sends. */

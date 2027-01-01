@@ -293,7 +293,7 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     const { service, runs } = harness({ exists: false });
 
     expect(await codeOf(service.backtest({ input: inputOf(), by: USER }))).toBe(
-      "online_evaluation_backtest_dataset_not_found",
+      "online_evaluation_test_dataset_not_found",
     );
     expect(runs).toHaveLength(0);
   });
@@ -312,7 +312,7 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     });
 
     expect(await codeOf(service.backtest({ input, by: USER }))).toBe(
-      "online_evaluation_backtest_topics_unsupported",
+      "online_evaluation_test_topics_unsupported",
     );
     expect(reads).toHaveLength(0);
     expect(runs).toHaveLength(0);
@@ -338,11 +338,11 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     const unknown = inputOf({ columns: { input: "prompt", output: "answer" } });
 
     expect(await codeOf(service.backtest({ input: unknown, by: USER }))).toBe(
-      "online_evaluation_backtest_column_missing",
+      "online_evaluation_test_column_missing",
     );
     expect(
       await codeOf(service.backtest({ input: inputOf({ expectedColumn: "gold" }), by: USER })),
-    ).toBe("online_evaluation_backtest_column_missing");
+    ).toBe("online_evaluation_test_column_missing");
     expect(runs).toHaveLength(0);
   });
 
@@ -549,7 +549,7 @@ describe("Feature: Test an unsaved evaluator on rows", () => {
     const draft = { evaluatorType, engine: { kind: "specialised" as const, evaluatorType } };
 
     expect(await codeOf(service.testRows({ input: testOf({ draft }), by: USER }))).toBe(
-      "online_evaluation_backtest_topics_unsupported",
+      "online_evaluation_test_topics_unsupported",
     );
     expect(runs).toHaveLength(0);
   });

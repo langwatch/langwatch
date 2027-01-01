@@ -24405,15 +24405,6 @@ openapi: "POST /api/v1/evaluators/{evaluatorId}/versions/{version}/restore"
 
 ---
 
-# FILE: ./api-reference/evaluators-config/test-an-evaluator-on-rows-you-send.mdx
-
----
-title: "Test an evaluator on rows you send"
-openapi: "POST /api/v1/evaluators/test"
----
-
----
-
 # FILE: ./api-reference/evaluators-config/update-evaluators.mdx
 
 ---
@@ -26585,24 +26576,6 @@ openapi: "POST /api/v1/monitors/{id}/toggle"
 
 ---
 
-# FILE: ./api-reference/monitors/backtest-an-online-evaluation-on-a-dataset.mdx
-
----
-title: "Backtest an online evaluation on a dataset"
-openapi: "POST /api/v1/monitors/backtest/dataset"
----
-
----
-
-# FILE: ./api-reference/monitors/backtest-an-online-evaluation-on-past-traces.mdx
-
----
-title: "Backtest an online evaluation on past traces"
-openapi: "POST /api/v1/monitors/backtest"
----
-
----
-
 # FILE: ./api-reference/monitors/check-a-query.mdx
 
 ---
@@ -26742,10 +26715,19 @@ openapi: "GET /api/v1/monitors/results/summary"
 
 ---
 
-# FILE: ./api-reference/monitors/test-an-online-evaluation-on-recent-traces.mdx
+# FILE: ./api-reference/monitors/test-an-online-evaluation-on-a-dataset.mdx
 
 ---
-title: "Test an online evaluation on recent traces"
+title: "Test an online evaluation on a dataset"
+openapi: "POST /api/v1/monitors/test/dataset"
+---
+
+---
+
+# FILE: ./api-reference/monitors/test-an-online-evaluation-on-your-traces.mdx
+
+---
+title: "Test an online evaluation on your traces"
 openapi: "POST /api/v1/monitors/test"
 ---
 
@@ -29695,15 +29677,6 @@ openapi: "POST /api/v1/triggers/{triggerId}/test-fire"
 
 ---
 
-# FILE: ./api-reference/triggers/check-an-automation-s-query.mdx
-
----
-title: "Check an automation's query"
-openapi: "POST /api/v1/triggers/check-query"
----
-
----
-
 # FILE: ./api-reference/triggers/create-a-slack-alert-trigger.mdx
 
 ---
@@ -29945,10 +29918,6 @@ The CLI and the MCP server page the same way: `langwatch trigger fires <id> --cu
 
 ## CLI and MCP
 
-<Note>
-  `trigger check-query` needs `langwatch` 3.6.0 or later. `platform_check_trigger_query` needs a local `@langwatch/mcp-server` 3.6.0 or later.
-</Note>
-
 | Task | CLI | MCP tool |
 |------|-----|----------|
 | List, read | `langwatch trigger list`, `langwatch trigger get <id>` | `platform_list_triggers`, `platform_get_trigger` |
@@ -29957,7 +29926,6 @@ The CLI and the MCP server page the same way: `langwatch trigger fires <id> --cu
 | Create a report | `langwatch trigger create <name> --action SEND_EMAIL --action-params '{"members":["team@example.com"]}' --report '<json>'` | `platform_create_trigger` with `report` |
 | Update | `langwatch trigger update <id> …` | `platform_update_trigger` |
 | Pause, resume | `langwatch trigger disable <id>`, `langwatch trigger enable <id>` | `platform_update_trigger` with `active` |
-| Check a query before saving | `langwatch trigger check-query --query '<sql>' [--monitor-id <id>]` | `platform_check_trigger_query` |
 | Test fire | `langwatch trigger test-fire <id>` | `platform_test_fire_trigger` |
 | Fire history | `langwatch trigger fires <id> [--limit <n>] [--cursor <cursor>]` | `platform_list_trigger_fires` |
 | Delete | `langwatch trigger delete <id>` | `platform_delete_trigger` |
@@ -44502,23 +44470,20 @@ description: Create, check, price and change an online evaluation from the LangW
 An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
 
 <Note>
-  **Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `monitor preview`, `monitor test`, `monitor backtest`, `evaluator test`, `trigger check-query`, `evaluator restore`, `--only-when`, `monitor create --disabled`, `monitor list --results` and `evaluator update --decision-asks` need `langwatch` 3.6.0 or later. `platform_get_monitor_results`, `platform_preview_monitor`, `platform_test_monitor`, `platform_backtest_monitor`, `platform_test_evaluator`, `platform_check_trigger_query`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later.
+  **Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `monitor preview`, `monitor test`, `evaluator restore`, `--only-when`, `monitor create --disabled`, `monitor list --results` and `evaluator update --decision-asks` need `langwatch` 3.6.0 or later. `platform_get_monitor_results`, `platform_preview_monitor`, `platform_test_monitor`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later.
 </Note>
 
 | Step | CLI | MCP tool |
 |------|-----|----------|
 | Turn on a ready-made one | `langwatch monitor templates`, `langwatch monitor apply-template` | `platform_list_monitor_templates`, `platform_apply_monitor_template` |
 | Create the evaluator | `langwatch evaluator create` | `platform_create_evaluator` |
-| Try the evaluator on rows you write | `langwatch evaluator test` | `platform_test_evaluator` |
 | Check the query and its cost | `langwatch monitor check-query` | `platform_check_monitor_query` |
 | See which traces it picks | `langwatch monitor preview` | `platform_preview_monitor` |
 | Try the judge on them | `langwatch monitor test` | `platform_test_monitor` |
-| Compare with past results | `langwatch monitor backtest` | `platform_backtest_monitor` |
 | Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
 | Change it, switch it on or off | `langwatch monitor update` | `platform_update_monitor` |
 | Read the results | `langwatch monitor results` | `platform_get_monitor_results` |
 | Change the evaluator, go back to a version | `langwatch evaluator update`, `langwatch evaluator restore` | `platform_update_evaluator`, `platform_restore_evaluator_version` |
-| Check the alert's query | `langwatch trigger check-query` | `platform_check_trigger_query` |
 | Add the alert | `langwatch trigger create` | `platform_create_trigger` |
 
 ## Judge conversations, step by step
@@ -44585,12 +44550,7 @@ langwatch monitor update <monitorId> --enabled true
 <Step title="Add the alert">
 An automation on the results fires once for each conversation that failed. In `evaluations`, `EvaluatorId` holds the id of the monitor, not of the evaluator.
 
-`trigger check-query` checks the statement first and lists the newest traces it matched, without firing. It needs `triggers:view` and `traces:view` on the API key. The list also needs `analytics:view`, and `evaluations:view` for a query on `evaluations`.
-
 ```bash
-langwatch trigger check-query --monitor-id <monitorId> \
-  --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0"
-
 langwatch trigger create "Request not solved" \
   --monitor-id <monitorId> \
   --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
@@ -44605,49 +44565,37 @@ Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dail
 
 ## Test before you save
 
-A test runs the evaluator on the newest matching traces and answers the verdicts. It does not store an evaluation result. Name a saved online evaluation, add flags to try a change to it, or pass a query and an evaluator that are not saved.
+A test runs the evaluator on the newest of your traces that match, or on a dataset, and answers the verdicts. It does not store an evaluation result. Name a saved online evaluation, add flags to try a change to it, or pass a query and an evaluator that are not saved.
 
 ```bash
 langwatch monitor preview <monitorId> --days 3
 langwatch monitor test <monitorId> --evaluator-version 4 --limit-usd 0.5
-langwatch monitor backtest <monitorId> --query-file new-query.sql --limit-usd 1
-langwatch monitor backtest --evaluator-id <evaluatorId> --dataset answers \
+langwatch monitor test <monitorId> --query-file new-query.sql --days 30 --limit 50 --limit-usd 1
+langwatch monitor test --evaluator-id <evaluatorId> --dataset answers \
   --column input=question --column output=answer --expected verdict --limit-usd 1
 ```
 
 | To do | CLI | MCP tool | REST API |
 |-------|-----|----------|----------|
 | See the traces and variables, no judge | `monitor preview` | `platform_preview_monitor` | `POST /api/v1/monitors/preview-traces` |
-| Judge the newest matches | `monitor test` | `platform_test_monitor` | `POST /api/v1/monitors/test` |
-| Judge past traces beside the stored results | `monitor backtest` | `platform_backtest_monitor` | `POST /api/v1/monitors/backtest` |
-| Judge rows you send beside the answers you expect | `evaluator test` | `platform_test_evaluator` | `POST /api/v1/evaluators/test` |
-| Judge a dataset beside its expected answers | `monitor backtest --dataset` | `platform_backtest_monitor` with `datasetId` | `POST /api/v1/monitors/backtest/dataset` |
+| Judge your traces | `monitor test` | `platform_test_monitor` | `POST /api/v1/monitors/test` |
+| Judge a dataset | `monitor test --dataset` | `platform_test_monitor` with `datasetId` | `POST /api/v1/monitors/test/dataset` |
+
+A test of a saved online evaluation also shows what it stored for each trace before, and counts how many answers are the same. Change the evaluator, the query or the conditions with flags to see what would change before you save it. A trace that the evaluator's current version has not judged has no stored result to compare with. A test on a dataset compares each answer with the `--expected` column.
 
 One run judges at most 50 rows and answers within about a minute. `--limit` sets how many; with `--trace-ids` every named trace is judged. A topic evaluation is different: its test groups up to 100 texts with one call, whatever `--limit` says. For more rows, [run an experiment](/evaluations/experiments/overview).
-
-### Test an evaluator on its own rows
-
-Before any query exists, run a saved evaluator, or one described by `--type` and `--settings`, on rows you write. Each row has the variables the evaluator reads and, if you want a comparison, the answer you expect.
-
-```bash
-langwatch evaluator test <evaluatorId> --limit-usd 0.5 \
-  --row '{"variables":{"input":"Where is my order?"},"expected":"true"}' \
-  --row '{"variables":{"input":"Thanks, all good."},"expected":"false"}'
-```
-
-`--rows-file` reads the rows from a file instead: a JSON array, or one row a line.
 
 ### What a test costs
 
 Judge calls are paid. An evaluator that can cost money needs a spending limit: `--limit-usd`, or `limitUsd` over MCP and REST. Without one the request is refused before any trace is read. No call starts once the calls made and still running are expected to go over the limit; the rows left out come back as `skipped` and `stoppedAtLimit` is true. Budgets that block apply as well.
 
-LangWatch estimates the price of a call before it runs, and then uses what the calls really cost. A call can cost more than its estimate, and the first call on a dataset or on rows you send has no estimate, so the total can end above the limit.
+LangWatch estimates the price of a call before it runs, and then uses what the calls really cost. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end above the limit. The limit cannot stop a topic evaluation either: it groups its texts in one go, with no estimate first.
 
-- **Unknown cost**: LangWatch cannot read what a workflow, custom code, your own decision model or a model with no known price spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows is the only cap, which is `--limit`, the ids in `--trace-ids`, or the rows you send.
+- **Unknown cost**: LangWatch cannot read what a workflow, custom code, your own decision model or a model with no known price spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows is the only cap, which is `--limit`, or the ids in `--trace-ids`.
 - **A lost connection**: do not send the request again without checking. It may have run, and a second request is a new paid run. A client that disconnects stops new judge calls; those already running finish and are paid.
 - **A call still running**: `hasLateCosts` is true when a call had not answered in time. Its cost is recorded later.
 
-A preview needs `evaluations:manage` and `traces:view` on the API key. A test and a backtest also need `cost:view`, and a dataset backtest needs `datasets:view` in place of `traces:view`. The evaluator reads only what the key may see: hidden content is not judged.
+A preview needs `evaluations:manage` and `traces:view` on the API key. A test also needs `cost:view`, and a test on a dataset needs `datasets:view` in place of `traces:view`. The evaluator reads only what the key may see: hidden content is not judged.
 
 The project needs the new online evaluations editor. Without it these commands answer 403.
 
@@ -44664,7 +44612,7 @@ A template that judges one tool needs `--span`. The list ends with the tool span
 
 ## Judge only when a condition holds
 
-`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them. `preview`, `test` and `backtest` take them too, so a match they leave out is not judged or paid. A dataset backtest refuses them.
+`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them. `preview` and `test` take them too, so a match they leave out is not judged or paid. A test on a dataset refuses them.
 
 ```bash
 langwatch monitor check-query --evaluator-id <evaluatorId> \
@@ -50878,11 +50826,10 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 ### Online evaluations
 
 <Note>
-  `monitor list --results`, `monitor results`, `batches`, `topics`, `preview`, `test`, `backtest` and `evaluator test` need `langwatch` 3.6.0 or later.
+  `monitor list --results`, `monitor results`, `batches`, `topics`, `preview` and `test` need `langwatch` 3.6.0 or later.
 </Note>
 
 ```bash
-langwatch evaluator test <id> --rows-file rows.json --limit-usd 0.5
 langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor test --level conversation --query-file conversations.sql --evaluator-id <id> --limit-usd 0.5
 langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
@@ -50893,7 +50840,7 @@ langwatch monitor results <id> --failed
 
 `check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges.
 
-`preview` lists the traces a query picks, at no cost. `test` judges them and `backtest` compares the verdicts with stored results or a dataset's expected answers. Neither stores a result. The judge calls are paid, so an evaluator that can cost money needs `--limit-usd`, and running the command again pays again.
+`preview` lists the traces a query picks, at no cost. `test` judges them and compares a saved online evaluation's answers with the results it stored. With `--dataset` it judges a dataset and compares with the expected answers. Neither command stores a result. The judge calls are paid, so an evaluator that can cost money needs `--limit-usd`, and running the command again pays again.
 
 `results` shows the pass rate or score, the runs, the cost and the most frequent errors and skips. For the verdicts that failed, use `--failed`: it lists each failed result with its trace and the judge's explanation. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
@@ -55338,13 +55285,12 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 ### Evaluations (requires API key)
 
-`platform_get_monitor_results`, `platform_preview_monitor`, `platform_test_monitor`, `platform_backtest_monitor`, `platform_test_evaluator`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later.
+`platform_get_monitor_results`, `platform_preview_monitor`, `platform_test_monitor`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later.
 
 | Tool | Description |
 |------|-------------|
 | `platform_list_evaluators` | List the saved evaluators in the project |
 | `platform_get_evaluator` | Get a saved evaluator with its type, settings and input mappings |
-| `platform_test_evaluator` | Run an evaluator on rows you send, under a spending limit, and compare with the answers you expect |
 | `platform_create_evaluator` | Create a saved evaluator |
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
@@ -55353,8 +55299,7 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_get_monitor_results` | Read what an online evaluation answered: its result, runs, cost and most frequent errors, the newest or failed results with their traces, its batches, or its topics |
 | `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
 | `platform_preview_monitor` | List the traces an online evaluation or a query picks, with the evaluator's variables. Runs no judge |
-| `platform_test_monitor` | Judge the newest matching traces before saving, under a spending limit. The answer says what it cost |
-| `platform_backtest_monitor` | Judge past traces or a dataset's rows, under a spending limit, and compare with the stored results or the expected answers |
+| `platform_test_monitor` | Judge the newest of your matching traces, or a dataset, under a spending limit. Compares with the stored results or the expected answers, and says what it cost |
 | `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
 | `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
 | `platform_delete_monitor` | Delete an online evaluation |
@@ -92197,7 +92142,7 @@ Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `la
 
 # Set Up Online Evaluations and Guardrails
 
-**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `monitor preview`, `monitor test`, `monitor backtest`, `evaluator test`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results`, `platform_preview_monitor`, `platform_test_monitor`, `platform_backtest_monitor` and `platform_test_evaluator` need `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `platform_preview_monitor`, `platform_test_monitor`, `platform_backtest_monitor`, `platform_test_evaluator`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `monitor preview`, `monitor test`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results`, `platform_preview_monitor` and `platform_test_monitor` need `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `platform_preview_monitor`, `platform_test_monitor`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
 
 Online evaluations apply reusable evaluators to production traffic:
 
@@ -92373,9 +92318,9 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
    ```
 
-   To try the judge on examples the user gives you, before there is a query, send them as rows: `langwatch evaluator test <id> --row '{"variables":{"input":"..."},"expected":"true"}' --limit-usd <usd> --format json`.
+   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset, add `--dataset <id> --column <variable>=<column> --expected <column>`.
 
-   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow, custom code, the organization's own decision model or a model with no known price: tell the user it is unknown, not zero, and that only the number of rows caps such a run: `--limit`, or the rows you send to `evaluator test`. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
+   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow, custom code, the organization's own decision model or a model with no known price: tell the user it is unknown, not zero, and that only `--limit` caps such a run. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. When `hasLateCosts` is true, say "at least" too: a call was still running and its cost comes later. The limit cannot stop a topic evaluation, which groups up to 100 texts in one go: say so before you test one. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
 
 6. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
@@ -92482,7 +92427,7 @@ If the LangWatch MCP server is connected, `platform_get_monitor_results` reads t
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
 - Do not save a query you have not checked with `langwatch monitor check-query`.
-- Do not repeat a `monitor test`, `monitor backtest` or `evaluator test` that failed or timed out without asking: each run is paid.
+- Do not repeat a `monitor test` that failed or timed out without asking: each run is paid.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
 ````
@@ -96137,7 +96082,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 
 # Set Up Online Evaluations and Guardrails
 
-**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `monitor preview`, `monitor test`, `monitor backtest`, `evaluator test`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results`, `platform_preview_monitor`, `platform_test_monitor`, `platform_backtest_monitor` and `platform_test_evaluator` need `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `platform_preview_monitor`, `platform_test_monitor`, `platform_backtest_monitor`, `platform_test_evaluator`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `monitor preview`, `monitor test`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results`, `platform_preview_monitor` and `platform_test_monitor` need `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `platform_preview_monitor`, `platform_test_monitor`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
 
 Online evaluations apply reusable evaluators to production traffic:
 
@@ -96269,9 +96214,9 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
    ```
 
-   To try the judge on examples the user gives you, before there is a query, send them as rows: `langwatch evaluator test <id> --row '{"variables":{"input":"..."},"expected":"true"}' --limit-usd <usd> --format json`.
+   To change a saved online evaluation, name it: `langwatch monitor test <monitorId>` with the changed flags. Each answer then has the `previous` one beside it and `agreement` counts the same ones. To judge a dataset, add `--dataset <id> --column <variable>=<column> --expected <column>`.
 
-   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow, custom code, the organization's own decision model or a model with no known price: tell the user it is unknown, not zero, and that only the number of rows caps such a run: `--limit`, or the rows you send to `evaluator test`. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
+   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow, custom code, the organization's own decision model or a model with no known price: tell the user it is unknown, not zero, and that only `--limit` caps such a run. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. When `hasLateCosts` is true, say "at least" too: a call was still running and its cost comes later. The limit cannot stop a topic evaluation, which groups up to 100 texts in one go: say so before you test one. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
 
 6. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
@@ -96378,7 +96323,7 @@ If the LangWatch MCP server is connected, `platform_get_monitor_results` reads t
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
 - Do not save a query you have not checked with `langwatch monitor check-query`.
-- Do not repeat a `monitor test`, `monitor backtest` or `evaluator test` that failed or timed out without asking: each run is paid.
+- Do not repeat a `monitor test` that failed or timed out without asking: each run is paid.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
 

@@ -6,11 +6,11 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestDatasetBodyColumns")
+T = TypeVar("T", bound="PostApiMonitorsTestDatasetBodyColumns")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestDatasetBodyColumns:
+class PostApiMonitorsTestDatasetBodyColumns:
     """The dataset column each of the evaluator's variables reads, by variable name."""
 
     additional_properties: dict[str, str] = _attrs_field(init=False, factory=dict)
@@ -25,10 +25,10 @@ class PostApiMonitorsBacktestDatasetBodyColumns:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        post_api_monitors_backtest_dataset_body_columns = cls()
+        post_api_monitors_test_dataset_body_columns = cls()
 
-        post_api_monitors_backtest_dataset_body_columns.additional_properties = d
-        return post_api_monitors_backtest_dataset_body_columns
+        post_api_monitors_test_dataset_body_columns.additional_properties = d
+        return post_api_monitors_test_dataset_body_columns
 
     @property
     def additional_keys(self) -> list[str]:

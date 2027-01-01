@@ -1,6 +1,6 @@
 /**
- * The flags of `monitor preview`, `monitor test` and `monitor backtest`, read into the fields the
- * REST API takes. A malformed flag fails here, before any request and before any judge call.
+ * The flags of `monitor preview` and `monitor test`, read into the fields the REST API takes. A
+ * malformed flag fails here, before any request and before any judge call.
  */
 import type {
   MonitorTestJudge,
@@ -39,7 +39,41 @@ export interface MonitorTestFlags extends MonitorSubjectFlags {
   limitUsd?: string;
   traceIds?: string;
   conversationIds?: string;
+  dataset?: string;
+  column?: string[];
+  expected?: string;
 }
+
+/** The flags that choose traces: a test on a dataset judges the dataset's rows. */
+const TRACE_FLAGS = {
+  query: "--query",
+  queryFile: "--query-file",
+  level: "--level",
+  schedule: "--schedule",
+  timezone: "--timezone",
+  windowDays: "--window-days",
+  onlyWhen: "--only-when",
+  days: "--days",
+  traceIds: "--trace-ids",
+  conversationIds: "--conversation-ids",
+} as const satisfies Partial<Record<keyof MonitorTestFlags, string>>;
+
+/** Refuses a dataset's flags without a dataset, and a trace's flags beside one. */
+export const refuseMixedFlags = (flags: MonitorTestFlags): void => {
+  if (flags.dataset === undefined) {
+    if (flags.column === undefined && flags.expected === undefined) return;
+    refuseFlag("--column and --expected need --dataset", ["dataset"]);
+  }
+  const sent = (Object.keys(TRACE_FLAGS) as (keyof typeof TRACE_FLAGS)[]).filter(
+    (name) => flags[name] !== undefined,
+  );
+  if (sent.length > 0) {
+    refuseFlag(
+      `${sent.map((name) => TRACE_FLAGS[name]).join(", ")} chooses traces. Leave it out with --dataset`,
+      sent,
+    );
+  }
+};
 
 const readSettings = (settings: string | undefined): Record<string, unknown> => {
   if (settings === undefined) return {};
@@ -151,6 +185,9 @@ export const readPickedTraces = ({
     name: "conversationIds",
     value: conversationIds,
   });
+  if (conversations !== undefined && traces === undefined) {
+    refuseFlag("--conversation-ids needs --trace-ids. On its own it picks nothing", ["traceIds"]);
+  }
   return {
     ...(traces === undefined ? {} : { traceIds: traces }),
     ...(conversations === undefined ? {} : { conversationIds: conversations }),

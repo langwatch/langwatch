@@ -1,4 +1,4 @@
-Feature: Preview, test and backtest an online evaluation over the API
+Feature: Preview and test an online evaluation over the API
   As a developer working from a terminal or a coding agent
   I want to see which traces an online evaluation picks and try its judge on them with an API key
   So that I can get it right before I save it or turn it on
@@ -45,9 +45,10 @@ Feature: Preview, test and backtest an online evaluation over the API
 
     Judge calls are paid. Over a key an evaluator that can cost money needs limitUsd, the
     spending limit of the request, and the answer says what it cost. A call counts from its start
-    at the highest price seen, or the estimated one, so the total can end above the limit. Some costs cannot be read, and then the number of
-    rows is the only cap: those of a workflow, of custom code, of the organization's own decision
-    model and of a model with no known price.
+    at the highest price seen, or the estimated one, so the total can end above the limit. Some
+    costs cannot be read, and then the number of rows is the only cap: those of a workflow, of
+    custom code, of the organization's own decision model and of a model with no known price. A
+    topic evaluation groups up to 100 texts in one go, which no limit can stop.
 
     @integration
     Scenario: A key tests a saved evaluation and reads the verdicts and the cost
@@ -70,7 +71,7 @@ Feature: Preview, test and backtest an online evaluation over the API
     @integration
     Scenario: A test runs the evaluator it names, not another on the same workflow
       Given two saved evaluators that share a workflow, each with its own workflow version
-      When a key tests or backtests an evaluation that uses one of them
+      When a key tests an evaluation that uses one of them, on traces or on a dataset
       Then that evaluator's own workflow version runs, as in its online runs
 
     @integration
@@ -136,6 +137,19 @@ Feature: Preview, test and backtest an online evaluation over the API
       Given a judge call that fails after its provider charged 0.02 USD
       When a key tests an evaluation on two traces
       Then the total cost is 0.04 USD and no call has an unknown cost
+      And each failed call is one cost row
+
+    @integration
+    Scenario: An evaluator that was replaced is priced as the judge that answers for it
+      Given a retired evaluator that the organization's own decision model answers for
+      When a key tests it with a limit
+      Then the total cost is null and every call has an unknown cost
+
+    @integration
+    Scenario: A judge saved without a model runs on the default its price was read for
+      Given an LLM judge without a model, and a project with a default model
+      When a key tests it
+      Then the traces are judged on the project's default model
 
     @integration
     Scenario: Conditions sent for a batch refuse the test
@@ -150,6 +164,12 @@ Feature: Preview, test and backtest an online evaluation over the API
       When a key previews or tests it
       Then the request is refused with 422 and names the saved conditions
       And no judge runs
+
+    @integration
+    Scenario: Conditions sent in place of unreadable saved ones are the ones read
+      Given a saved online evaluation whose conditions are in a form its runs cannot read
+      When a key tests it with conditions of its own
+      Then the test runs with the conditions sent
 
     @integration
     Scenario: A cost below zero is unknown
@@ -188,8 +208,8 @@ Feature: Preview, test and backtest an online evaluation over the API
 
   Rule: Langy asks the person before a paid run
 
-    A key Langy works with starts a test or a backtest only after the person clicked Yes on a card
-    for exactly that request, as specs/langy/langy-spending-confirmation.feature says. Other keys
+    A key Langy works with starts a test only after the person clicked Yes on a card for exactly
+    that request, as specs/langy/langy-spending-confirmation.feature says. Other keys
     are not asked, and a preview costs nothing. A limit below the price of one call, and a dataset
     or column that does not exist, are refused only after the Yes, with nothing spent.
 
@@ -202,10 +222,16 @@ Feature: Preview, test and backtest an online evaluation over the API
       And after a Yes the same request runs once
 
     @integration
-    Scenario: Langy's backtests wait for a click too
-      When Langy backtests an evaluation on past traces, or a judge on a dataset
-      Then each request is refused with langy_confirmation_required and no judge runs
-      And the card says how many traces or dataset rows it judges at most
+    Scenario: Langy's test on a dataset waits for a click too
+      When Langy tests a judge on a dataset
+      Then the request is refused with langy_confirmation_required and no judge runs
+      And the card says how many dataset rows it judges at most
+
+    @integration
+    Scenario: The card says the limit cannot stop a topic test
+      When Langy tests a topic evaluation with a limit of 1 row and 1 USD
+      Then the card says it groups the texts of at most 100 traces in one go
+      And it says the limit cannot stop it
 
     @integration
     Scenario: The card counts the traces picked by id
@@ -234,6 +260,19 @@ Feature: Preview, test and backtest an online evaluation over the API
         | workflow version    |
 
     @integration
+    Scenario Outline: A Yes does not cover what the project changed since
+      Given the person clicked Yes on the card to test a saved online evaluation
+      And the evaluation leaves its <part> to the project
+      When the project's <part> changes and Langy sends the same test
+      Then the request is refused with langy_confirmation_required and no judge runs
+
+      Examples:
+        | part                                                    |
+        | published version of a workflow evaluator               |
+        | default model of an LLM judge                           |
+        | decision model that answers for a retired evaluator     |
+
+    @integration
     Scenario: What changes while the request is read is not judged
       Given Langy sends a test of an evaluation that costs nothing, so no card is shown
       When the evaluation is saved with a paid judge before the test reads it
@@ -242,7 +281,7 @@ Feature: Preview, test and backtest an online evaluation over the API
     @integration
     Scenario: A paid run that would be refused shows no card
       When Langy sends a test without a limit, with a spent budget or of an unknown evaluation
-      Or it backtests a topic evaluation, which no backtest takes
+      Or it tests a topic evaluation on a dataset, whose rows have no topics
       Then the request is refused for that reason
       And no card is shown
 
@@ -258,24 +297,31 @@ Feature: Preview, test and backtest an online evaluation over the API
       Then the test runs
       And no card is shown
 
-  Rule: A backtest compares the answers
+  Rule: A test compares the answers
 
     @integration
-    Scenario: A backtest compares with the results the saved evaluation stored
-      Given a saved online evaluation that passed one past trace and failed another
-      When a key backtests it and every trace passes
-      Then the answer counts one match out of two
+    Scenario: A test of a saved evaluation compares with the results it stored
+      Given a saved online evaluation that passed one of your traces and failed another
+      When a key tests it and every trace passes
+      Then each trace has its earlier result and whether the two agree
+      And the answer counts one match out of two
 
     @integration
-    Scenario: A dataset backtest compares with the expected answers
+    Scenario: A test with nothing to compare with answers the results alone
+      Given an evaluation that is not saved, or one whose stored results cannot be read
+      When a key tests it
+      Then each trace has its result and cost, and nothing is compared
+
+    @integration
+    Scenario: A test on a dataset compares with the expected answers
       Given a dataset of two rows with the expected answer in a column
-      When a key backtests a judge on it
+      When a key tests a judge on it
       Then each row has its verdict and expected answer, and the answer counts the matches
 
   Rule: A key does only what it may do
 
-    A preview needs evaluations:manage and traces:view. A test and a backtest also need cost:view,
-    and a dataset backtest needs datasets:view in place of traces:view.
+    A preview needs evaluations:manage and traces:view. A test also needs cost:view, and a test on
+    a dataset needs datasets:view in place of traces:view.
 
     @integration
     Scenario: Each missing permission refuses the request
@@ -304,4 +350,5 @@ Feature: Preview, test and backtest an online evaluation over the API
     @integration
     Scenario: A body that names no query or judge says what to send
       When a key sends neither an evaluation id nor a query, or names its evaluator twice
+      Or it sends conversation ids without the traces they go with
       Then the request is refused with 422 and names the field

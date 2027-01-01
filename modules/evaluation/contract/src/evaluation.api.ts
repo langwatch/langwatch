@@ -99,10 +99,8 @@ import type {
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
 import type {
-  OnlineEvaluationRestBacktestInput,
-  OnlineEvaluationRestBacktestResult,
-  OnlineEvaluationRestDatasetBacktestInput,
-  OnlineEvaluationRestDatasetBacktestResult,
+  OnlineEvaluationRestDatasetTestInput,
+  OnlineEvaluationRestDatasetTestResult,
   OnlineEvaluationRestPreview,
   OnlineEvaluationRestPreviewInput,
   OnlineEvaluationRestTestInput,
@@ -121,11 +119,9 @@ export type OnlineEvaluationReader =
 /** A paid run asked for over a key, before anything of it runs. */
 export type OnlineEvaluationTestSpendingRequest = Readonly<{
   projectId: string;
-  action: "test" | "backtest";
   input:
     | OnlineEvaluationRestTestInput
-    | OnlineEvaluationRestBacktestInput
-    | OnlineEvaluationRestDatasetBacktestInput
+    | OnlineEvaluationRestDatasetTestInput
     | EvaluatorRestTestInput;
 }>;
 
@@ -142,6 +138,8 @@ export type OnlineEvaluationPaidTest = Readonly<{
    * workflow, custom code, the organization's own decision model, a model with no known price.
    */
   isCostReadable: boolean;
+  /** One grouping of a window into topics, which has no estimate the limit could stop it by. */
+  groupsTopics: boolean;
   /** What it judges with and the traces it reads, for a yes to cover; no card shows it. */
   runsOn: Readonly<Record<string, unknown>>;
 }>;
@@ -212,20 +210,17 @@ export interface EvaluationApi {
     request: OnlineEvaluationTestSpendingRequest,
   ): Promise<OnlineEvaluationTestStart>;
   /**
-   * Test it as an API key: the page's run under a spending limit, with what it cost. Refused
-   * without a limit when the evaluator can cost money, and while a budget blocks.
+   * Test it as an API key: the page's run under a spending limit, with what it cost, each answer
+   * beside the one a saved evaluation stored. Refused without a limit when the evaluator can cost
+   * money, and while a budget blocks.
    */
   testOnlineEvaluationForKey(
     request: OnlineEvaluationKeyRequest<OnlineEvaluationRestTestInput>,
   ): Promise<OnlineEvaluationRestTestResult>;
-  /** The same on past traces, beside the verdicts the saved evaluation stored for them. */
-  backtestOnlineEvaluationForKey(
-    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestBacktestInput>,
-  ): Promise<OnlineEvaluationRestBacktestResult>;
   /** The same on a dataset's first rows, beside the expected answers. */
-  backtestOnlineEvaluationOnDatasetForKey(
-    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetBacktestInput>,
-  ): Promise<OnlineEvaluationRestDatasetBacktestResult>;
+  testOnlineEvaluationOnDatasetForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetTestInput>,
+  ): Promise<OnlineEvaluationRestDatasetTestResult>;
   /** An evaluator, saved or not, judging rows the caller typed: the same limit and answer. */
   testEvaluatorForKey(
     request: OnlineEvaluationKeyRequest<EvaluatorRestTestInput>,

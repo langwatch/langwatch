@@ -203,6 +203,7 @@ export class MonitorModule implements MonitorApi {
       featureFlags: dependencies.featureFlags,
       projects: dependencies.projects,
       switches,
+      workflows: dependencies.workflows,
     });
     const holds = MonitorMoveHoldService.create({
       flags: dependencies.featureFlags,

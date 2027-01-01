@@ -1,13 +1,11 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { RestProjectCredentialPrincipal } from "@langwatch/authorization";
-import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { EvaluationCostRecord, OnlineEvaluationReader } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
-import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { OUT_OF_TIME } from "../../../rules/evaluation-draft-test.rules.ts";
 import {
   judgeCallCostOf,
@@ -22,7 +20,7 @@ import { EvaluationDraftBacktestService } from "./evaluation-draft-backtest.serv
 import type { EvaluationDraftExamplesService } from "./evaluation-draft-examples.service.ts";
 import { EvaluationDraftTestService } from "./evaluation-draft-test.service.ts";
 import type { EvaluationDraftTraceReadDeps } from "./evaluation-draft-trace-read.service.ts";
-import { EvaluationTraceBacktestService } from "./evaluation-trace-backtest.service.ts";
+import type { EvaluationStoredVerdictService } from "./evaluation-stored-verdict.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 import type {
   OnlineEvaluationSpendingGate,
@@ -39,23 +37,21 @@ type OnlineEvaluationKeyRunnerDeps = Omit<
 > &
   Readonly<{
     analytics: Omit<EvaluationDraftTraceReadDeps["analytics"], "resolveRunCaller">;
-    monitors: Pick<MonitorApi, "describeQuery" | "findById">;
+    monitors: Pick<MonitorApi, "describeQuery">;
     runner: Runner;
     costs: Costs;
     topics: EvaluationTopics;
-    runs: Pick<EvaluationRunRepository, "findTraceEvaluations">;
+    stored: Pick<EvaluationStoredVerdictService, "savedEvaluation" | "compared">;
     datasets: Pick<DatasetApi, "findDatasetPage">;
-    authz: Pick<AuthzApi, "authorizeInternal">;
     readers: Pick<OnlineEvaluationReaderService, "protectionsOf" | "queryCallerOf">;
   }>;
 
-/** The page's own test and backtests, bound to one request of a key. */
+/** The page's own tests, on traces and on a dataset, bound to one request of a key. */
 export type OnlineEvaluationKeyRuns = Readonly<{
   /** What the services call the key: the id on their cost rows and topic windows. */
   by: Readonly<{ id: string }>;
   tests: EvaluationDraftTestService;
-  traceBacktests: EvaluationTraceBacktestService;
-  datasetBacktests: EvaluationDraftBacktestService;
+  datasetTests: EvaluationDraftBacktestService;
 }>;
 
 const REFUSED_ROWS = {
@@ -82,7 +78,7 @@ function payerOf(credential: RestProjectCredentialPrincipal): {
 }
 
 /**
- * Runs what the page's Test it, preview and backtests run, as an API key: the key's own reads in
+ * Runs what the page's Test it and preview run, as an API key: the key's own reads in
  * place of a member's, and every judge call through the request's spending gate.
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
  */
@@ -122,14 +118,7 @@ export class OnlineEvaluationKeyRunnerService {
     return {
       by: { id },
       tests,
-      traceBacktests: EvaluationTraceBacktestService.create({
-        tests,
-        runs: deps.runs,
-        monitors: deps.monitors,
-        authz: deps.authz,
-        traces,
-      }),
-      datasetBacktests: EvaluationDraftBacktestService.create({
+      datasetTests: EvaluationDraftBacktestService.create({
         flag,
         datasets: deps.datasets,
         runner,

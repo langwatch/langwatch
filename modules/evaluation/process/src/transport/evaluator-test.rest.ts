@@ -35,7 +35,7 @@ export const evaluatorTestRest = defineRestRouter(EvaluationApi)
   .keepsRecords()
   .spends()
   .confirmsSpending(
-    runSpends({ resource: "evaluator", action: "test", body: evaluatorRestTestInputSchema }),
+    runSpends({ resource: "evaluator", body: evaluatorRestTestInputSchema }),
   )
   .runsCode()
   .withMiddlewareContext(onlineEvaluationReaderCredential)

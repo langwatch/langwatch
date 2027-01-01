@@ -6,13 +6,13 @@ import {
   ONLINE_EVALUATION_BACKTEST_MAX_ROWS,
 } from "./evaluation-trpc.schemas.ts";
 import {
-  onlineEvaluationRestDatasetBacktestInputSchema,
-  onlineEvaluationRestDatasetBacktestResultSchema,
+  onlineEvaluationRestDatasetTestInputSchema,
+  onlineEvaluationRestDatasetTestResultSchema,
 } from "./online-evaluation-test-rest.ts";
 import { refuseUnclearSubject } from "./online-evaluation-test-subject.ts";
 
-const judgeShape = onlineEvaluationRestDatasetBacktestInputSchema.shape;
-const spentShape = onlineEvaluationRestDatasetBacktestResultSchema.shape;
+const judgeShape = onlineEvaluationRestDatasetTestInputSchema.shape;
+const spentShape = onlineEvaluationRestDatasetTestResultSchema.shape;
 
 /** One row a caller typed: its variables, and the answer it expects. */
 const evaluatorRestTestRowSchema = z

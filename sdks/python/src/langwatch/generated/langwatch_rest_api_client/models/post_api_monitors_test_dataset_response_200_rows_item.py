@@ -5,26 +5,26 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
-from ..models.post_api_monitors_backtest_dataset_response_200_rows_item_status import (
-    PostApiMonitorsBacktestDatasetResponse200RowsItemStatus,
+from ..models.post_api_monitors_test_dataset_response_200_rows_item_status import (
+    PostApiMonitorsTestDatasetResponse200RowsItemStatus,
 )
 
 if TYPE_CHECKING:
-    from ..models.post_api_monitors_backtest_dataset_response_200_rows_item_variables import (
-        PostApiMonitorsBacktestDatasetResponse200RowsItemVariables,
+    from ..models.post_api_monitors_test_dataset_response_200_rows_item_variables import (
+        PostApiMonitorsTestDatasetResponse200RowsItemVariables,
     )
 
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestDatasetResponse200RowsItem")
+T = TypeVar("T", bound="PostApiMonitorsTestDatasetResponse200RowsItem")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestDatasetResponse200RowsItem:
+class PostApiMonitorsTestDatasetResponse200RowsItem:
     """
     Attributes:
         row_id (str):
-        variables (PostApiMonitorsBacktestDatasetResponse200RowsItemVariables):
-        status (PostApiMonitorsBacktestDatasetResponse200RowsItemStatus):
+        variables (PostApiMonitorsTestDatasetResponse200RowsItemVariables):
+        status (PostApiMonitorsTestDatasetResponse200RowsItemStatus):
         passed (bool | None):
         score (float | None):
         label (None | str):
@@ -35,8 +35,8 @@ class PostApiMonitorsBacktestDatasetResponse200RowsItem:
     """
 
     row_id: str
-    variables: PostApiMonitorsBacktestDatasetResponse200RowsItemVariables
-    status: PostApiMonitorsBacktestDatasetResponse200RowsItemStatus
+    variables: PostApiMonitorsTestDatasetResponse200RowsItemVariables
+    status: PostApiMonitorsTestDatasetResponse200RowsItemStatus
     passed: bool | None
     score: float | None
     label: None | str
@@ -94,16 +94,16 @@ class PostApiMonitorsBacktestDatasetResponse200RowsItem:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.post_api_monitors_backtest_dataset_response_200_rows_item_variables import (
-            PostApiMonitorsBacktestDatasetResponse200RowsItemVariables,
+        from ..models.post_api_monitors_test_dataset_response_200_rows_item_variables import (
+            PostApiMonitorsTestDatasetResponse200RowsItemVariables,
         )
 
         d = dict(src_dict)
         row_id = d.pop("rowId")
 
-        variables = PostApiMonitorsBacktestDatasetResponse200RowsItemVariables.from_dict(d.pop("variables"))
+        variables = PostApiMonitorsTestDatasetResponse200RowsItemVariables.from_dict(d.pop("variables"))
 
-        status = PostApiMonitorsBacktestDatasetResponse200RowsItemStatus(d.pop("status"))
+        status = PostApiMonitorsTestDatasetResponse200RowsItemStatus(d.pop("status"))
 
         def _parse_passed(data: object) -> bool | None:
             if data is None:
@@ -154,7 +154,7 @@ class PostApiMonitorsBacktestDatasetResponse200RowsItem:
 
         agrees = _parse_agrees(d.pop("agrees"))
 
-        post_api_monitors_backtest_dataset_response_200_rows_item = cls(
+        post_api_monitors_test_dataset_response_200_rows_item = cls(
             row_id=row_id,
             variables=variables,
             status=status,
@@ -167,4 +167,4 @@ class PostApiMonitorsBacktestDatasetResponse200RowsItem:
             agrees=agrees,
         )
 
-        return post_api_monitors_backtest_dataset_response_200_rows_item
+        return post_api_monitors_test_dataset_response_200_rows_item

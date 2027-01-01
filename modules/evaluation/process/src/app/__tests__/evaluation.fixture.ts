@@ -194,8 +194,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
     keyTests: {
       preview: unreachable("online evaluation test runtime"),
       test: unreachable("online evaluation test runtime"),
-      backtest: unreachable("online evaluation test runtime"),
-      backtestOnDataset: unreachable("online evaluation test runtime"),
+      testOnDataset: unreachable("online evaluation test runtime"),
       testEvaluator: unreachable("online evaluation test runtime"),
       startOf: unreachable("online evaluation test runtime"),
     },

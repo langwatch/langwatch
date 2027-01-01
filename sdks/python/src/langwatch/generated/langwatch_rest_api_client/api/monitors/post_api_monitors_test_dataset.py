@@ -4,23 +4,23 @@ import httpx
 
 from ... import errors
 from ...client import AuthenticatedClient, Client
-from ...models.post_api_monitors_backtest_dataset_body import PostApiMonitorsBacktestDatasetBody
-from ...models.post_api_monitors_backtest_dataset_response_200 import PostApiMonitorsBacktestDatasetResponse200
-from ...models.post_api_monitors_backtest_dataset_response_402 import PostApiMonitorsBacktestDatasetResponse402
-from ...models.post_api_monitors_backtest_dataset_response_403 import PostApiMonitorsBacktestDatasetResponse403
-from ...models.post_api_monitors_backtest_dataset_response_404 import PostApiMonitorsBacktestDatasetResponse404
+from ...models.post_api_monitors_test_dataset_body import PostApiMonitorsTestDatasetBody
+from ...models.post_api_monitors_test_dataset_response_200 import PostApiMonitorsTestDatasetResponse200
+from ...models.post_api_monitors_test_dataset_response_402 import PostApiMonitorsTestDatasetResponse402
+from ...models.post_api_monitors_test_dataset_response_403 import PostApiMonitorsTestDatasetResponse403
+from ...models.post_api_monitors_test_dataset_response_404 import PostApiMonitorsTestDatasetResponse404
 from ...types import Response, safe_http_status
 
 
 def _get_kwargs(
     *,
-    body: PostApiMonitorsBacktestDatasetBody,
+    body: PostApiMonitorsTestDatasetBody,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
 
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": "/api/v1/monitors/backtest/dataset",
+        "url": "/api/v1/monitors/test/dataset",
     }
 
     _kwargs["json"] = body.to_dict()
@@ -34,29 +34,29 @@ def _get_kwargs(
 def _parse_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
 ) -> (
-    PostApiMonitorsBacktestDatasetResponse200
-    | PostApiMonitorsBacktestDatasetResponse402
-    | PostApiMonitorsBacktestDatasetResponse403
-    | PostApiMonitorsBacktestDatasetResponse404
+    PostApiMonitorsTestDatasetResponse200
+    | PostApiMonitorsTestDatasetResponse402
+    | PostApiMonitorsTestDatasetResponse403
+    | PostApiMonitorsTestDatasetResponse404
     | None
 ):
     if response.status_code == 200:
-        response_200 = PostApiMonitorsBacktestDatasetResponse200.from_dict(response.json())
+        response_200 = PostApiMonitorsTestDatasetResponse200.from_dict(response.json())
 
         return response_200
 
     if response.status_code == 402:
-        response_402 = PostApiMonitorsBacktestDatasetResponse402.from_dict(response.json())
+        response_402 = PostApiMonitorsTestDatasetResponse402.from_dict(response.json())
 
         return response_402
 
     if response.status_code == 403:
-        response_403 = PostApiMonitorsBacktestDatasetResponse403.from_dict(response.json())
+        response_403 = PostApiMonitorsTestDatasetResponse403.from_dict(response.json())
 
         return response_403
 
     if response.status_code == 404:
-        response_404 = PostApiMonitorsBacktestDatasetResponse404.from_dict(response.json())
+        response_404 = PostApiMonitorsTestDatasetResponse404.from_dict(response.json())
 
         return response_404
 
@@ -69,10 +69,10 @@ def _parse_response(
 def _build_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
 ) -> Response[
-    PostApiMonitorsBacktestDatasetResponse200
-    | PostApiMonitorsBacktestDatasetResponse402
-    | PostApiMonitorsBacktestDatasetResponse403
-    | PostApiMonitorsBacktestDatasetResponse404
+    PostApiMonitorsTestDatasetResponse200
+    | PostApiMonitorsTestDatasetResponse402
+    | PostApiMonitorsTestDatasetResponse403
+    | PostApiMonitorsTestDatasetResponse404
 ]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
@@ -88,31 +88,32 @@ def _build_response(
 def sync_detailed(
     *,
     client: AuthenticatedClient,
-    body: PostApiMonitorsBacktestDatasetBody,
+    body: PostApiMonitorsTestDatasetBody,
 ) -> Response[
-    PostApiMonitorsBacktestDatasetResponse200
-    | PostApiMonitorsBacktestDatasetResponse402
-    | PostApiMonitorsBacktestDatasetResponse403
-    | PostApiMonitorsBacktestDatasetResponse404
+    PostApiMonitorsTestDatasetResponse200
+    | PostApiMonitorsTestDatasetResponse402
+    | PostApiMonitorsTestDatasetResponse403
+    | PostApiMonitorsTestDatasetResponse404
 ]:
-    """Backtest an online evaluation on a dataset
+    """Test an online evaluation on a dataset
 
      Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one.
     Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the
     run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop
     them: those of a workflow, of custom code, of the organization's own decision model and of a model
-    with no known price. Nothing is saved as an evaluation result. Sending the request again judges and
-    pays again, so do not retry it blindly after a lost connection.
+    with no known price. A topic evaluation groups up to 100 texts in one go, which the limit cannot
+    stop either. Nothing is saved as an evaluation result. Sending the request again judges and pays
+    again, so do not retry it blindly after a lost connection.
 
     Args:
-        body (PostApiMonitorsBacktestDatasetBody):
+        body (PostApiMonitorsTestDatasetBody):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiMonitorsBacktestDatasetResponse200 | PostApiMonitorsBacktestDatasetResponse402 | PostApiMonitorsBacktestDatasetResponse403 | PostApiMonitorsBacktestDatasetResponse404]
+        Response[PostApiMonitorsTestDatasetResponse200 | PostApiMonitorsTestDatasetResponse402 | PostApiMonitorsTestDatasetResponse403 | PostApiMonitorsTestDatasetResponse404]
     """
 
     kwargs = _get_kwargs(
@@ -129,32 +130,33 @@ def sync_detailed(
 def sync(
     *,
     client: AuthenticatedClient,
-    body: PostApiMonitorsBacktestDatasetBody,
+    body: PostApiMonitorsTestDatasetBody,
 ) -> (
-    PostApiMonitorsBacktestDatasetResponse200
-    | PostApiMonitorsBacktestDatasetResponse402
-    | PostApiMonitorsBacktestDatasetResponse403
-    | PostApiMonitorsBacktestDatasetResponse404
+    PostApiMonitorsTestDatasetResponse200
+    | PostApiMonitorsTestDatasetResponse402
+    | PostApiMonitorsTestDatasetResponse403
+    | PostApiMonitorsTestDatasetResponse404
     | None
 ):
-    """Backtest an online evaluation on a dataset
+    """Test an online evaluation on a dataset
 
      Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one.
     Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the
     run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop
     them: those of a workflow, of custom code, of the organization's own decision model and of a model
-    with no known price. Nothing is saved as an evaluation result. Sending the request again judges and
-    pays again, so do not retry it blindly after a lost connection.
+    with no known price. A topic evaluation groups up to 100 texts in one go, which the limit cannot
+    stop either. Nothing is saved as an evaluation result. Sending the request again judges and pays
+    again, so do not retry it blindly after a lost connection.
 
     Args:
-        body (PostApiMonitorsBacktestDatasetBody):
+        body (PostApiMonitorsTestDatasetBody):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiMonitorsBacktestDatasetResponse200 | PostApiMonitorsBacktestDatasetResponse402 | PostApiMonitorsBacktestDatasetResponse403 | PostApiMonitorsBacktestDatasetResponse404
+        PostApiMonitorsTestDatasetResponse200 | PostApiMonitorsTestDatasetResponse402 | PostApiMonitorsTestDatasetResponse403 | PostApiMonitorsTestDatasetResponse404
     """
 
     return sync_detailed(
@@ -166,31 +168,32 @@ def sync(
 async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
-    body: PostApiMonitorsBacktestDatasetBody,
+    body: PostApiMonitorsTestDatasetBody,
 ) -> Response[
-    PostApiMonitorsBacktestDatasetResponse200
-    | PostApiMonitorsBacktestDatasetResponse402
-    | PostApiMonitorsBacktestDatasetResponse403
-    | PostApiMonitorsBacktestDatasetResponse404
+    PostApiMonitorsTestDatasetResponse200
+    | PostApiMonitorsTestDatasetResponse402
+    | PostApiMonitorsTestDatasetResponse403
+    | PostApiMonitorsTestDatasetResponse404
 ]:
-    """Backtest an online evaluation on a dataset
+    """Test an online evaluation on a dataset
 
      Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one.
     Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the
     run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop
     them: those of a workflow, of custom code, of the organization's own decision model and of a model
-    with no known price. Nothing is saved as an evaluation result. Sending the request again judges and
-    pays again, so do not retry it blindly after a lost connection.
+    with no known price. A topic evaluation groups up to 100 texts in one go, which the limit cannot
+    stop either. Nothing is saved as an evaluation result. Sending the request again judges and pays
+    again, so do not retry it blindly after a lost connection.
 
     Args:
-        body (PostApiMonitorsBacktestDatasetBody):
+        body (PostApiMonitorsTestDatasetBody):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiMonitorsBacktestDatasetResponse200 | PostApiMonitorsBacktestDatasetResponse402 | PostApiMonitorsBacktestDatasetResponse403 | PostApiMonitorsBacktestDatasetResponse404]
+        Response[PostApiMonitorsTestDatasetResponse200 | PostApiMonitorsTestDatasetResponse402 | PostApiMonitorsTestDatasetResponse403 | PostApiMonitorsTestDatasetResponse404]
     """
 
     kwargs = _get_kwargs(
@@ -205,32 +208,33 @@ async def asyncio_detailed(
 async def asyncio(
     *,
     client: AuthenticatedClient,
-    body: PostApiMonitorsBacktestDatasetBody,
+    body: PostApiMonitorsTestDatasetBody,
 ) -> (
-    PostApiMonitorsBacktestDatasetResponse200
-    | PostApiMonitorsBacktestDatasetResponse402
-    | PostApiMonitorsBacktestDatasetResponse403
-    | PostApiMonitorsBacktestDatasetResponse404
+    PostApiMonitorsTestDatasetResponse200
+    | PostApiMonitorsTestDatasetResponse402
+    | PostApiMonitorsTestDatasetResponse403
+    | PostApiMonitorsTestDatasetResponse404
     | None
 ):
-    """Backtest an online evaluation on a dataset
+    """Test an online evaluation on a dataset
 
      Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one.
     Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the
     run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop
     them: those of a workflow, of custom code, of the organization's own decision model and of a model
-    with no known price. Nothing is saved as an evaluation result. Sending the request again judges and
-    pays again, so do not retry it blindly after a lost connection.
+    with no known price. A topic evaluation groups up to 100 texts in one go, which the limit cannot
+    stop either. Nothing is saved as an evaluation result. Sending the request again judges and pays
+    again, so do not retry it blindly after a lost connection.
 
     Args:
-        body (PostApiMonitorsBacktestDatasetBody):
+        body (PostApiMonitorsTestDatasetBody):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiMonitorsBacktestDatasetResponse200 | PostApiMonitorsBacktestDatasetResponse402 | PostApiMonitorsBacktestDatasetResponse403 | PostApiMonitorsBacktestDatasetResponse404
+        PostApiMonitorsTestDatasetResponse200 | PostApiMonitorsTestDatasetResponse402 | PostApiMonitorsTestDatasetResponse403 | PostApiMonitorsTestDatasetResponse404
     """
 
     return (

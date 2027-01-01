@@ -226,9 +226,9 @@ Feature: MCP online evaluation tools
   @unit
   Scenario: Agent tests with a key that hides content
     Given an API key that may not read captured content
-    When the agent previews, tests or backtests an online evaluation
+    When the agent previews or tests an online evaluation
     Then the answer says the variables show no hidden text, and that the judge did not read it
-    And a dataset backtest says neither
+    And a test on a dataset says neither
 
   @unit
   Scenario: Agent previews a query that matches nothing
@@ -237,13 +237,13 @@ Feature: MCP online evaluation tools
 
   @unit
   Scenario: Agent tests with the conditions a match must also meet
-    When the agent previews, tests or backtests with preconditions
+    When the agent previews or tests with preconditions
     Then they are sent, so a match that does not meet them is not judged
     And at level batch the call is refused, and says to put the condition in the query
 
   @unit
   Scenario: Agent stops a paid run
-    When the agent cancels platform_test_monitor, platform_backtest_monitor or platform_test_evaluator
+    When the agent cancels platform_test_monitor or platform_test_evaluator
     Then the request to the platform is closed, so no new judge call starts
 
   @unit
@@ -255,21 +255,21 @@ Feature: MCP online evaluation tools
   @unit
   Scenario: The paid tools tell the agent not to repeat a call that was lost
     When the agent lists the tools
-    Then the test and the backtest say that a second call is a new paid run
+    Then platform_test_monitor says that a second call is a new paid run
 
   @unit
-  Scenario: Agent backtests an online evaluation on past traces
-    When the agent calls platform_backtest_monitor with an id
+  Scenario: Agent tests a saved online evaluation beside its stored results
+    When the agent calls platform_test_monitor with an id
     Then each verdict is beside the stored one, and the answer counts the matches
 
   @unit
-  Scenario: Agent backtests a judge on a dataset
-    When the agent calls platform_backtest_monitor with a dataset and its columns
+  Scenario: Agent tests a judge on a dataset
+    When the agent calls platform_test_monitor with a dataset and its columns
     Then each verdict is beside the expected answer, and the answer counts the matches
 
   @unit
-  Scenario: Agent mixes trace and dataset fields in a backtest
-    When the agent calls platform_backtest_monitor with a dataset and days
+  Scenario: Agent mixes trace and dataset fields in a test
+    When the agent calls platform_test_monitor with a dataset and days
     Then it is refused, naming the field, before any judge call
 
   @unit

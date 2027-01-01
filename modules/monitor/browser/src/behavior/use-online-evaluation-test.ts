@@ -95,7 +95,7 @@ export function judgeTestDraftOf({
   } satisfies EvaluatorTestInput["draft"];
 }
 
-/** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */
+/** The unsaved evaluation as a test hands it to the evaluation module. */
 export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft"] {
   const { statement, write, level = "trace" } = input;
   const schedule = level === "batch" ? input.schedule : undefined;
@@ -171,6 +171,7 @@ function runKeyOf({ draft, reads }: Readonly<{ draft: Draft; reads: TestReads }>
 function draftKeyOf(draft: Draft): string {
   const { statement, write, level = "trace", schedule, preconditions, examplesOf } = draft;
   return JSON.stringify({
+    evaluatorId: draft.evaluatorId,
     preconditions,
     examplesOf,
     statement: statement.trim(),

@@ -739,7 +739,7 @@ describe("platform_preview_monitor", () => {
     const { text } = await call("platform_preview_monitor", { monitorId: "monitor_1" });
 
     expect(text).toContain("None of the newest 200 traces the query matches met the conditions");
-    expect(text).not.toContain("matched no trace");
+    expect(text).not.toContain("No traces met");
   });
 });
 
@@ -765,6 +765,7 @@ describe("platform_test_monitor", () => {
     });
     expect(text).toContain("fail, trace trace_1: The customer is angry.");
     expect(text).toContain("Cost: 0.0008 USD (2 judge calls, limit 0.5 USD)");
+    expect(text).not.toContain("Agreement");
   });
 
   /** @scenario Agent tests an evaluator whose cost cannot be read */
@@ -814,7 +815,7 @@ describe("platform_test_monitor", () => {
       contentHidden: true,
     });
     answers[TEST] = () => ({ traces: [VERDICT], ...SPENT, contentHidden: true });
-    answers["POST /api/v1/monitors/backtest/dataset"] = () => ({
+    answers["POST /api/v1/monitors/test/dataset"] = () => ({
       rows: [],
       agreement: { matched: 0, compared: 0 },
       ...SPENT,
@@ -824,7 +825,7 @@ describe("platform_test_monitor", () => {
 
     const previewed = await call("platform_preview_monitor", { monitorId: "monitor_1" });
     const tested = await call("platform_test_monitor", paid);
-    const onDataset = await call("platform_backtest_monitor", {
+    const onDataset = await call("platform_test_monitor", {
       ...paid,
       datasetId: "dataset_1",
       columns: { input: "question" },
@@ -847,7 +848,7 @@ describe("platform_test_monitor", () => {
 
     for (const tool of ["platform_preview_monitor", "platform_test_monitor"]) {
       const { text } = await call(tool, { monitorId: "monitor_1" });
-      expect(text).toContain("matched no trace in this window, so nothing was judged");
+      expect(text).toContain("No traces met the query and the conditions in this window");
       expect(text).toContain("Raise days");
     }
   });
@@ -855,8 +856,7 @@ describe("platform_test_monitor", () => {
   /** @scenario Agent stops a paid run */
   it.each([
     ["platform_test_monitor", {}],
-    ["platform_backtest_monitor", {}],
-    ["platform_backtest_monitor", { datasetId: "dataset_1", columns: { input: "question" } }],
+    ["platform_test_monitor", { datasetId: "dataset_1", columns: { input: "question" } }],
     ["platform_test_evaluator", { evaluatorId: "evaluator_1", rows: [{ variables: {} }] }],
   ])("closes the request of %s when the call is cancelled", async (name, fields) => {
     const stop = new AbortController();
@@ -881,11 +881,7 @@ describe("platform_test_monitor", () => {
     const { tools } = await client.listTools();
     const described = (name: string) => tools.find((tool) => tool.name === name)?.description;
 
-    for (const name of [
-      "platform_test_monitor",
-      "platform_backtest_monitor",
-      "platform_test_evaluator",
-    ]) {
+    for (const name of ["platform_test_monitor", "platform_test_evaluator"]) {
       expect(described(name)).toContain("do not call it again on your own");
       expect(described(name)).toContain("a second call is a new paid run");
     }
@@ -893,11 +889,11 @@ describe("platform_test_monitor", () => {
   });
 });
 
-describe("platform_backtest_monitor", () => {
-  /** @scenario Agent backtests an online evaluation on past traces */
+describe("platform_test_monitor beside earlier answers", () => {
+  /** @scenario Agent tests a saved online evaluation beside its stored results */
   it("sets each verdict beside the stored one", async () => {
-    answers["POST /api/v1/monitors/backtest"] = () => ({
-      rows: [
+    answers["POST /api/v1/monitors/test"] = () => ({
+      traces: [
         {
           ...VERDICT,
           previous: { status: "processed", passed: true, score: null, label: null },
@@ -908,7 +904,7 @@ describe("platform_backtest_monitor", () => {
       ...SPENT,
     });
 
-    const { text } = await call("platform_backtest_monitor", {
+    const { text } = await call("platform_test_monitor", {
       monitorId: "monitor_1",
       limitUsd: 0.5,
     });
@@ -917,9 +913,9 @@ describe("platform_backtest_monitor", () => {
     expect(text).toContain("0 of 1 match the stored results");
   });
 
-  /** @scenario Agent backtests a judge on a dataset */
+  /** @scenario Agent tests a judge on a dataset */
   it("sends the columns and sets each verdict beside the expected answer", async () => {
-    answers["POST /api/v1/monitors/backtest/dataset"] = () => ({
+    answers["POST /api/v1/monitors/test/dataset"] = () => ({
       rows: [{ ...VERDICT, rowId: "row_1", expected: "false", agrees: true }],
       agreement: { matched: 1, compared: 1 },
       ...SPENT,
@@ -932,14 +928,14 @@ describe("platform_backtest_monitor", () => {
       limitUsd: 0.5,
     };
 
-    const { text } = await call("platform_backtest_monitor", dataset);
+    const { text } = await call("platform_test_monitor", dataset);
 
-    expect(bodyOf("POST /api/v1/monitors/backtest/dataset")).toEqual(dataset);
+    expect(bodyOf("POST /api/v1/monitors/test/dataset")).toEqual(dataset);
     expect(text).toContain("fail (expected: false), row row_1");
     expect(text).toContain("1 of 1 match the expected answers");
   });
 
-  /** @scenario Agent mixes trace and dataset fields in a backtest */
+  /** @scenario Agent mixes trace and dataset fields in a test */
   it.each([
     [{ datasetId: "dataset_1", columns: { input: "question" }, days: 7 }, "days chooses traces"],
     [
@@ -948,8 +944,9 @@ describe("platform_backtest_monitor", () => {
     ],
     [{ datasetId: "dataset_1" }, "datasetId needs columns"],
     [{ columns: { input: "question" } }, "need datasetId"],
+    [{ conversationIds: ["thread_1"] }, "conversationIds needs traceIds"],
   ])("refuses %o before any judge call", async (args, message) => {
-    const { text, isError } = await call("platform_backtest_monitor", {
+    const { text, isError } = await call("platform_test_monitor", {
       monitorId: "monitor_1",
       ...args,
     });
@@ -1072,14 +1069,13 @@ describe("preconditions", () => {
   });
 
   /** @scenario "Agent tests with the conditions a match must also meet" */
-  it("sends them with a preview, a test and a backtest, and refuses them at batch level", async () => {
+  it("sends them with a preview and a test, and refuses them at batch level", async () => {
     const tools = [
       { tool: "platform_preview_monitor", path: "preview-traces" },
       { tool: "platform_test_monitor", path: "test" },
-      { tool: "platform_backtest_monitor", path: "backtest" },
     ];
     for (const { path } of tools) {
-      answers[`POST /api/v1/monitors/${path}`] = () => ({ traces: [], rows: [], ...SPENT });
+      answers[`POST /api/v1/monitors/${path}`] = () => ({ traces: [], ...SPENT });
     }
 
     for (const { tool, path } of tools) {

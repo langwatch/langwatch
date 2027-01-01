@@ -68,7 +68,14 @@ export function testCostSentence({
   most,
   limitUsd,
   isCostReadable,
-}: Pick<OnlineEvaluationPaidTest, "most" | "limitUsd" | "isCostReadable">): string {
+  groupsTopics,
+}: Pick<
+  OnlineEvaluationPaidTest,
+  "most" | "limitUsd" | "isCostReadable" | "groupsTopics"
+>): string {
+  if (groupsTopics) {
+    return `It groups the texts of at most ${most} into topics in one go, with no estimate first, so the limit of USD ${limitUsd} cannot stop it.`;
+  }
   return isCostReadable
     ? `It judges at most ${most} and stops at USD ${limitUsd}.`
     : `It judges at most ${most}. LangWatch cannot read its cost, so the limit of USD ${limitUsd} cannot stop it.`;

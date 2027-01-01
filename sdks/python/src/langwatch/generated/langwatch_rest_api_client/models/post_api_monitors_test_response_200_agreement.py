@@ -5,15 +5,17 @@ from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestDatasetResponse200Agreement")
+T = TypeVar("T", bound="PostApiMonitorsTestResponse200Agreement")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestDatasetResponse200Agreement:
-    """
-    Attributes:
-        matched (int):
-        compared (int):
+class PostApiMonitorsTestResponse200Agreement:
+    """With monitorId: how many answers match the ones the saved evaluation stored for the same traces, of those that could
+    be compared. Left out without monitorId, for topics, and when the stored answers could not be read.
+
+        Attributes:
+            matched (int):
+            compared (int):
     """
 
     matched: int
@@ -42,9 +44,9 @@ class PostApiMonitorsBacktestDatasetResponse200Agreement:
 
         compared = d.pop("compared")
 
-        post_api_monitors_backtest_dataset_response_200_agreement = cls(
+        post_api_monitors_test_response_200_agreement = cls(
             matched=matched,
             compared=compared,
         )
 
-        return post_api_monitors_backtest_dataset_response_200_agreement
+        return post_api_monitors_test_response_200_agreement

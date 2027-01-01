@@ -30,9 +30,13 @@ import {
   EvaluationDraftTraceReadService,
   type EvaluationDraftTraceReadDeps,
 } from "./evaluation-draft-trace-read.service.ts";
+import type { EvaluationStoredVerdictService } from "./evaluation-stored-verdict.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
 type Draft = OnlineEvaluationTestInput["draft"];
+
+/** Paid verdicts are answered without the stored ones when those take longer than this. */
+const STORED_TIMEOUT_MS = 5_000;
 
 type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
   Readonly<{
@@ -40,8 +44,11 @@ type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
     costs: Pick<EvaluationCostService, "recordEntry">;
     /** The corrected examples the judge under test reads. */
     examples: Pick<EvaluationDraftExamplesService, "taught">;
+    /** The verdicts the saved evaluation being edited already stored. */
+    stored: Pick<EvaluationStoredVerdictService, "savedEvaluation" | "compared">;
     /** Groups a topic clustering draft's window, keeping no topics (ADR-262). */
     topics: EvaluationTopics;
+    storedTimeoutMs?: number;
   }>;
 
 /**
@@ -68,10 +75,10 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, limit, window, traceIds, conversationIds } = input;
+    const { projectId, limit, window, traceIds, conversationIds, monitorId } = input;
     const { signal, bounded } = this.startDeadline();
     const draft = await bounded(this.deps.examples.taught({ projectId, draft: input.draft }));
-    const result = await this.run({
+    const judged = await this.run({
       projectId,
       draft,
       limit,
@@ -81,11 +88,42 @@ export class EvaluationDraftTestService {
       userId: by.id,
       signal,
     });
+    const traces = await this.comparedTraces({
+      projectId,
+      monitorId,
+      draft,
+      traces: judged.traces,
+    });
+    const result = { ...judged, traces };
     const protections = await this.deps.traces.resolveViewerProtections({
       projectId,
       userId: by.id,
     });
     return protections.canSeeCosts === true ? result : withoutCost(result);
+  }
+
+  /**
+   * The judged traces beside the verdicts the saved evaluation's current version stored; as they
+   * were judged for a new evaluation, for topics, or when the stored ones cannot be read.
+   */
+  private async comparedTraces({
+    projectId,
+    monitorId,
+    draft,
+    traces,
+  }: {
+    projectId: string;
+    monitorId: string | undefined;
+    draft: Draft;
+    traces: OnlineEvaluationTestTrace[];
+  }): Promise<OnlineEvaluationTestTrace[]> {
+    if (monitorId === undefined || isTopicClusteringEngine(draft.engine)) return traces;
+    const deadlineMs = this.deps.storedTimeoutMs ?? STORED_TIMEOUT_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
+    const read = this.deps.stored
+      .savedEvaluation({ projectId, monitorId })
+      .then((saved) => this.deps.stored.compared({ saved, draft, traces }));
+    return beforeDeadline({ read, signal, deadlineMs }).catch(() => traces);
   }
 
   /**

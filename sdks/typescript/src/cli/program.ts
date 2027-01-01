@@ -23,7 +23,6 @@ import type { CreateModelProviderOptions } from "./commands/model-providers/crea
 import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
 import type { TryModelOptions } from "./commands/models/models";
-import type { MonitorBacktestFlags } from "./commands/monitors/backtest";
 import type { MonitorTestFlags } from "./commands/monitors/testFlags";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
@@ -5206,10 +5205,13 @@ function withMonitorSubjectOptions(command: Command): Command {
 }
 
 /** The flags of a run that judges: what it may spend, and which rows it judges. */
-function withMonitorJudgingOptions(command: Command, rows: { max: string }): Command {
+function withMonitorJudgingOptions(command: Command): Command {
   return withMonitorSubjectOptions(command)
     .option("--limit-usd <usd>", MONITOR_LIMIT_USD_HELP)
-    .option("--limit <count>", `How many to judge, ${rows.max}`)
+    .option(
+      "--limit <count>",
+      "How many to judge, 1 to 50 (default: 5, or 20 with --dataset). A topic evaluation groups up to 100 texts, whatever the limit",
+    )
     .option(
       "--trace-ids <ids>",
       "Judge all of these traces of the preview, whatever --limit says, separated by commas",
@@ -5241,24 +5243,8 @@ function registerMonitorTestCommands(monitorCmd: Command): void {
       monitorCmd
         .command("test [idOrSlugOrName]")
         .description(
-          "Judge the newest traces an online evaluation picks and show the verdicts and the cost. Name a saved one, change it with flags, or pass --query and an evaluator. Stores no result. The judge calls are paid, and running the command again pays again",
+          "Judge the newest of your traces an online evaluation picks and show the verdicts and the cost. A saved one is compared with the results it stored. Change it with flags, or pass --query and an evaluator. With --dataset, judge a dataset and compare with its expected answers. Stores no result. The judge calls are paid, and running the command again pays again",
         ),
-      { max: "1 to 50 (default: 5)" },
-    ),
-    async (reference: string | undefined, options: MonitorTestFlags) => {
-      const { testMonitorCommand: impl } = await import("./commands/monitors/test.js");
-      return impl(reference, options);
-    },
-  );
-
-  emitsResult(
-    withMonitorJudgingOptions(
-      monitorCmd
-        .command("backtest [idOrSlugOrName]")
-        .description(
-          "Judge past traces and compare with the results the online evaluation stored, or judge a dataset's rows and compare with their expected answers. Stores no result. The judge calls are paid, and running the command again pays again",
-        ),
-      { max: "1 to 50 (default: 20)" },
     )
       .option("--dataset <idOrSlug>", "Judge this dataset's rows in place of traces")
       .option(
@@ -5267,8 +5253,8 @@ function registerMonitorTestCommands(monitorCmd: Command): void {
         collectParam,
       )
       .option("--expected <column>", "The dataset column with the expected answer"),
-    async (reference: string | undefined, options: MonitorBacktestFlags) => {
-      const { backtestMonitorCommand: impl } = await import("./commands/monitors/backtest.js");
+    async (reference: string | undefined, options: MonitorTestFlags) => {
+      const { testMonitorCommand: impl } = await import("./commands/monitors/test.js");
       return impl(reference, options);
     },
   );

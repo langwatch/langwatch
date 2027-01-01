@@ -3,9 +3,9 @@ import {
   type EvaluatorTestInput,
   evaluatorTestInputSchema,
   type EvaluatorTestResult,
-  OnlineEvaluationBacktestColumnMissingError,
-  OnlineEvaluationBacktestDatasetNotFoundError,
-  OnlineEvaluationBacktestTopicsUnsupportedError,
+  OnlineEvaluationTestColumnMissingError,
+  OnlineEvaluationTestDatasetNotFoundError,
+  OnlineEvaluationTestTopicsUnsupportedError,
   OnlineEvaluationTestUnavailableError,
   onlineEvaluationBacktestInputSchema,
   type OnlineEvaluationBacktestInput,
@@ -125,13 +125,13 @@ export class EvaluationDraftBacktestService {
     const page = await bounded(
       this.deps.datasets.findDatasetPage({ projectId, slugOrId: datasetId, page: 1, limit }),
     );
-    if (page === null) throw new OnlineEvaluationBacktestDatasetNotFoundError();
+    if (page === null) throw new OnlineEvaluationTestDatasetNotFoundError();
     const missing = backtestMissingColumnsOf({
       datasetColumns: page.columnTypes.map((column) => column.name),
       columns,
       expectedColumn,
     });
-    if (missing.length > 0) throw new OnlineEvaluationBacktestColumnMissingError(missing);
+    if (missing.length > 0) throw new OnlineEvaluationTestColumnMissingError(missing);
 
     const inputs = page.datasetRecords.map((record) => ({
       rowId: record.id,
@@ -199,7 +199,7 @@ export class EvaluationDraftBacktestService {
       throw new OnlineEvaluationTestUnavailableError();
     }
     if (isTopicClusteringEngine(draft.engine)) {
-      throw new OnlineEvaluationBacktestTopicsUnsupportedError();
+      throw new OnlineEvaluationTestTopicsUnsupportedError();
     }
     const protections = await bounded(
       this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),

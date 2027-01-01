@@ -8,25 +8,25 @@ from attrs import define as _attrs_define
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.post_api_monitors_backtest_dataset_body_evaluator_settings import (
-        PostApiMonitorsBacktestDatasetBodyEvaluatorSettings,
+    from ..models.post_api_monitors_test_dataset_body_evaluator_settings import (
+        PostApiMonitorsTestDatasetBodyEvaluatorSettings,
     )
 
 
-T = TypeVar("T", bound="PostApiMonitorsBacktestDatasetBodyEvaluator")
+T = TypeVar("T", bound="PostApiMonitorsTestDatasetBodyEvaluator")
 
 
 @_attrs_define
-class PostApiMonitorsBacktestDatasetBodyEvaluator:
+class PostApiMonitorsTestDatasetBodyEvaluator:
     """An evaluator that is not saved, in place of evaluatorId.
 
     Attributes:
         evaluator_type (str): A built-in evaluator, e.g. langevals/llm_boolean.
-        settings (PostApiMonitorsBacktestDatasetBodyEvaluatorSettings | Unset): Its settings, such as model and prompt.
+        settings (PostApiMonitorsTestDatasetBodyEvaluatorSettings | Unset): Its settings, such as model and prompt.
     """
 
     evaluator_type: str
-    settings: PostApiMonitorsBacktestDatasetBodyEvaluatorSettings | Unset = UNSET
+    settings: PostApiMonitorsTestDatasetBodyEvaluatorSettings | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         evaluator_type = self.evaluator_type
@@ -49,23 +49,23 @@ class PostApiMonitorsBacktestDatasetBodyEvaluator:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.post_api_monitors_backtest_dataset_body_evaluator_settings import (
-            PostApiMonitorsBacktestDatasetBodyEvaluatorSettings,
+        from ..models.post_api_monitors_test_dataset_body_evaluator_settings import (
+            PostApiMonitorsTestDatasetBodyEvaluatorSettings,
         )
 
         d = dict(src_dict)
         evaluator_type = d.pop("evaluatorType")
 
         _settings = d.pop("settings", UNSET)
-        settings: PostApiMonitorsBacktestDatasetBodyEvaluatorSettings | Unset
+        settings: PostApiMonitorsTestDatasetBodyEvaluatorSettings | Unset
         if isinstance(_settings, Unset):
             settings = UNSET
         else:
-            settings = PostApiMonitorsBacktestDatasetBodyEvaluatorSettings.from_dict(_settings)
+            settings = PostApiMonitorsTestDatasetBodyEvaluatorSettings.from_dict(_settings)
 
-        post_api_monitors_backtest_dataset_body_evaluator = cls(
+        post_api_monitors_test_dataset_body_evaluator = cls(
             evaluator_type=evaluator_type,
             settings=settings,
         )
 
-        return post_api_monitors_backtest_dataset_body_evaluator
+        return post_api_monitors_test_dataset_body_evaluator

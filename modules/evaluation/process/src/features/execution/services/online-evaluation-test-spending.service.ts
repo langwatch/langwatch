@@ -11,6 +11,7 @@ import { Temporal } from "@langwatch/time";
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
 import { estimateInputOf } from "../../../rules/evaluation-backfill-price.rules.ts";
 import { draftReadsByConversation } from "../../../rules/evaluation-draft-test.rules.ts";
+import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import {
   testCanCostMoney,
   testCostIsReadable,
@@ -19,6 +20,7 @@ import type { ConfiguredJudge } from "../../../services/evaluation-configured-ju
 import type { OnlineEvaluationEstimateService } from "../../estimate/services/online-evaluation-estimate.service.ts";
 import { DRAFT_MONITOR_ID } from "./evaluation-verdict-run.service.ts";
 import { OnlineEvaluationSpendingGate } from "./online-evaluation-spending-gate.service.ts";
+import type { OnlineEvaluationTestRunJudge } from "./online-evaluation-test-run-judge.service.ts";
 import type { OnlineEvaluationTestScope } from "./online-evaluation-test-subject.service.ts";
 
 const logger = createLogger("langwatch:evaluation:online-evaluation-test-spending");
@@ -31,7 +33,7 @@ type OnlineEvaluationTestSpendingDeps = Readonly<{
 type Asked = Readonly<{
   projectId: string;
   monitorId: string | undefined;
-  judge: ConfiguredJudge;
+  judge: Pick<OnlineEvaluationTestRunJudge, keyof ConfiguredJudge | "standIns">;
   limitUsd: number | undefined;
 }>;
 
@@ -45,7 +47,7 @@ type Request = Asked &
 
 export type OnlineEvaluationTestLimit =
   | Readonly<{ isPaid: false }>
-  | Readonly<{ isPaid: true; limitUsd: number; isCostReadable: boolean }>;
+  | Readonly<{ isPaid: true; limitUsd: number; isCostReadable: boolean; groupsTopics: boolean }>;
 
 /** The gate a test's calls go through, and the limit it was given. */
 export type OnlineEvaluationTestAllowance = Readonly<{
@@ -68,24 +70,32 @@ export class OnlineEvaluationTestSpendingService {
   /** Whether a run can cost money, and then the limit it was given, once no budget blocks it. */
   async limitOf(request: Asked): Promise<OnlineEvaluationTestLimit> {
     const { judge, limitUsd } = request;
-    const { evaluatorType } = judge.resolved;
-    if (!testCanCostMoney({ evaluatorType, engine: judge.engine })) return { isPaid: false };
+    const isPaid = askedJudgesOf(judge).some(({ resolved: { evaluatorType }, engine }) =>
+      testCanCostMoney({ evaluatorType, engine }),
+    );
+    if (!isPaid) return { isPaid: false };
     if (limitUsd === undefined) throw new OnlineEvaluationTestLimitRequiredError();
     await this.assertBudgetsLeft(request);
-    return { isPaid: true, limitUsd, isCostReadable: await this.isCostReadable(request) };
+    const isCostReadable = await this.isCostReadable(request);
+    const groupsTopics = isTopicClusteringEngine(judge.engine);
+    return { isPaid: true, limitUsd, isCostReadable, groupsTopics };
   }
 
   /** Whether the calls say what they cost, by the kind of judge and by the model it runs on. */
   private async isCostReadable({ projectId, judge }: Asked): Promise<boolean> {
-    const { engine, resolved } = judge;
-    if (!testCostIsReadable({ evaluatorType: resolved.evaluatorType, engine })) return false;
-    const priced = estimateInputOf({
-      monitor: { projectId },
-      query: "",
-      byConversation: false,
-      ...judge,
-    });
-    return this.deps.estimates.isCallCostKnown({ projectId, engine: priced.engine });
+    for (const { engine, resolved, settings } of askedJudgesOf(judge)) {
+      if (!testCostIsReadable({ evaluatorType: resolved.evaluatorType, engine })) return false;
+      const { engine: priced } = estimateInputOf({
+        monitor: { projectId },
+        query: "",
+        byConversation: false,
+        resolved,
+        engine,
+        settings,
+      });
+      if (!(await this.deps.estimates.isCallCostKnown({ projectId, engine: priced }))) return false;
+    }
+    return true;
   }
 
   async allow(request: Request): Promise<OnlineEvaluationTestAllowance> {
@@ -118,7 +128,8 @@ export class OnlineEvaluationTestSpendingService {
 
   /** Refuses while a budget that blocks is spent, for each model the judge names. */
   private async assertBudgetsLeft({ projectId, monitorId, judge }: Asked): Promise<void> {
-    for (const model of judgeModelsOf(judge.settings)) {
+    const models = askedJudgesOf(judge).flatMap(({ settings }) => judgeModelsOf(settings));
+    for (const model of new Set(models)) {
       const asked = { projectId, monitorId, model };
       if ((await this.budgetOf(asked)).decision !== "stop") continue;
       // The reading may be older than a raise, so a refusal is read again now.
@@ -159,15 +170,19 @@ export class OnlineEvaluationTestSpendingService {
     }
   }
 
-  /** What one call is expected to cost; null when nothing prices it. */
+  /** What one call is expected to cost; null when nothing prices it, or when it asks several. */
   private async priceOf({ projectId, judge, scope, by }: Request): Promise<number | null> {
-    if (scope === undefined) return null;
+    const [asked, ...others] = askedJudgesOf(judge);
+    if (scope === undefined || asked === undefined || others.length > 0) return null;
+    const { resolved, engine, settings } = asked;
     const { query, level } = scope;
     const input = estimateInputOf({
       monitor: { projectId },
       query,
       byConversation: draftReadsByConversation({ level, query }),
-      ...judge,
+      resolved,
+      engine,
+      settings,
     });
     if (!["llm_judge", "decision", "pii"].includes(input.engine.kind)) return null;
     try {
@@ -179,6 +194,11 @@ export class OnlineEvaluationTestSpendingService {
       return null;
     }
   }
+}
+
+/** The judges a call asks: those that stand in for a retired one, else the judge itself. */
+function askedJudgesOf({ standIns, ...judge }: Asked["judge"]): readonly ConfiguredJudge[] {
+  return standIns.length > 0 ? standIns : [judge];
 }
 
 /** The provider-prefixed models the judge calls; one undefined when its settings name none. */

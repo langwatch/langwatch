@@ -358,7 +358,6 @@ Feature: Online Evaluation Monitor CLI Commands
     When I run "langwatch monitor test <id> --query <sql> --limit-usd 0.5"
     Then I see each trace with its verdict and cost, and the total beside the limit
     And nothing is saved
-    And the next command backtests the same over the same period
 
   @unit
   Scenario: A test without a spending limit is left to the platform to refuse
@@ -392,7 +391,6 @@ Feature: Online Evaluation Monitor CLI Commands
   Scenario: The next command after a test is one that can run
     When I test a query that is not saved, a topic evaluation or an evaluator that is not saved
     Then the next command creates the query's evaluation, reads the topics or is left out
-    And no backtest is suggested, which has no stored result to compare with
 
   @unit
   Scenario: Nothing matched
@@ -409,19 +407,19 @@ Feature: Online Evaluation Monitor CLI Commands
   @unit
   Scenario: Text the project hides from the key is named in a test
     Given an API key that may not read captured content
-    When I preview, test or backtest an online evaluation
+    When I preview or test an online evaluation
     Then I see that the variables show no hidden text and that the judge did not read it
-    And a dataset backtest says neither
+    And a test on a dataset says neither
 
   @unit
   Scenario: Conditions of a test
-    When I preview, test or backtest with "--only-when"
+    When I preview or test with "--only-when"
     Then the conditions are sent, and the next command keeps them
     And they are refused at batch level and with a dataset
 
   @unit
   Scenario: An id with control characters is cleaned before it is shown
-    When a test or a backtest answers an id with a terminal control sequence
+    When a test answers an id with a terminal control sequence
     Then the table and the next command show it without the sequence
 
   @unit
@@ -431,19 +429,32 @@ Feature: Online Evaluation Monitor CLI Commands
     And nothing is requested
 
   @unit
-  Scenario: Backtest an online evaluation on past traces
-    When I run "langwatch monitor backtest <id> --days 14 --limit-usd 0.5"
+  Scenario: A test sets each verdict beside the stored one
+    When I run "langwatch monitor test <id> --days 14 --limit-usd 0.5"
     Then I see each verdict beside the stored one, and how many match
     And the next command opens the first trace that differs
 
   @unit
-  Scenario: Backtest a judge on a dataset
-    When I run "langwatch monitor backtest --evaluator-id <id> --dataset answers --column input=question --expected verdict"
+  Scenario: A test whose stored results could not be read shows the verdicts alone
+    Given an answer of a test that compares nothing
+    When I read it
+    Then I see each verdict, and no stored result or agreement
+
+  @unit
+  Scenario: A paid test that failed on the server is not simply retried
+    Given a paid test that failed with a server error after it was sent
+    When I read the suggestions
+    Then I am told that it may have run and that running it again is a new paid run
+    And I am not told to retry the command
+
+  @unit
+  Scenario: Test a judge on a dataset
+    When I run "langwatch monitor test --evaluator-id <id> --dataset answers --column input=question --expected verdict"
     Then I see each row's verdict beside its expected answer, and how many match
 
   @unit
   Scenario: Trace flags and dataset flags are not mixed
-    When I run "langwatch monitor backtest <id> --dataset answers --days 7"
+    When I run "langwatch monitor test <id> --dataset answers --days 7"
     Then the command fails with validation_error and names the flag to leave out
     And nothing is requested
 

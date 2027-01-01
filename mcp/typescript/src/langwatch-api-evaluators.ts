@@ -1,4 +1,4 @@
-import type { MonitorDatasetBacktest } from "./langwatch-api-monitors.ts";
+import type { MonitorDatasetTest } from "./langwatch-api-monitors.ts";
 import { makeRequest } from "./langwatch-api.ts";
 
 // --- Evaluator types ---
@@ -166,8 +166,8 @@ export interface EvaluatorTestBody {
 export async function testEvaluator(
   body: EvaluatorTestBody,
   signal?: AbortSignal,
-): Promise<MonitorDatasetBacktest> {
+): Promise<MonitorDatasetTest> {
   return makeRequest("POST", "/api/v1/evaluators/test", body, {
     signal,
-  }) as Promise<MonitorDatasetBacktest>;
+  }) as Promise<MonitorDatasetTest>;
 }
