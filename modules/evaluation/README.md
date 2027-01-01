@@ -11,7 +11,7 @@ Evaluations: running evaluators against traces, the evaluation runs that record 
 | Classification | core (`modules/catalogue.json`)                                                                                    |
 | Subjects       | evaluation                                                                                                         |
 | Halves         | [contract](contract) · [process](process/README.md)                                                                |
-| Api token      | `EvaluationApi` = `moduleApi<EvaluationApi>()("evaluation")`, `contract/src/evaluation.api.ts:371` (59 operations) |
+| Api token      | `EvaluationApi` = `moduleApi<EvaluationApi>()("evaluation")`, `contract/src/evaluation.api.ts:384` (59 operations) |
 | Other token    | `EvaluationReviewBrowserApi`, `process/src/transport/evaluation-review.trpc.ts:54`                                 |
 | Installed by   | api, worker, tasks (process)                                                                                       |
 
