@@ -51106,6 +51106,8 @@ prompt, _ := lw.Prompts.Get(ctx, "my-agent", nil)
 ```
 </CodeGroup>
 
+The CLI reads `.env`, but the SDKs do not. If your key is there, load the file in your application: in TypeScript, start Node with `--env-file=.env` (for example `npx tsx --env-file=.env app.ts`); in Python, call `load_dotenv()` from `python-dotenv` first.
+
 ### Tag versions for deployment
 
 Three built-in tags are available: `latest` (auto-assigned), `production`, and `staging`. Assign a tag to the current version:
@@ -67694,6 +67696,8 @@ export LANGWATCH_PROJECT_ID=your_project_id_here  # Required for service API key
 export OPENAI_API_KEY=your_openai_api_key_here
 ```
 
+You can also put these in a `.env` file, without `export`. `npx langwatch login --project` writes `LANGWATCH_API_KEY` there for you. The SDK does not read `.env` on its own, so the run command in Step 4 passes the file to Node.
+
 <Note>
   `LANGWATCH_PROJECT_ID` is required when using a **service API key** (e.g. for CI/CD or
   multi-project setups). Project API keys obtained via `npx langwatch login` or from the project
@@ -67744,7 +67748,7 @@ console.log("Check your LangWatch dashboard!");
 ### Step 4: Run and See Results
 
 ```bash
-npx tsx app.ts
+npx tsx --env-file-if-exists=.env app.ts
 ```
 
 Now visit your LangWatch dashboard - you should see your first trace! 🎉
@@ -68941,7 +68945,7 @@ import { setupObservability } from "langwatch/observability/node";
 setupObservability({
   langwatch: {
     apiKey: process.env.LANGWATCH_API_KEY,
-    endpoint: process.env.LANGWATCH_ENDPOINT_URL
+    endpoint: process.env.LANGWATCH_ENDPOINT
   },
   serviceName: "my-service"
 });
@@ -68953,7 +68957,7 @@ import { setupObservability } from "langwatch/observability/node";
 setupObservability({
   langwatch: {
     apiKey: process.env.LANGWATCH_API_KEY,
-    endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+    endpoint: process.env.LANGWATCH_ENDPOINT,
     processorType: "batch" // or "simple"
   },
   serviceName: "my-service",
@@ -69271,7 +69275,7 @@ import { LangWatch } from "langwatch";
 
 const langwatch = new LangWatch({
   apiKey: process.env.LANGWATCH_API_KEY,
-  endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+  endpoint: process.env.LANGWATCH_ENDPOINT,
 });
 ```
 
@@ -69576,7 +69580,7 @@ const exporter = new LangWatchExporter();
 // Using custom API key and endpoint
 const exporter = new LangWatchExporter({
   apiKey: process.env.LANGWATCH_API_KEY,
-  endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+  endpoint: process.env.LANGWATCH_ENDPOINT,
 });
 ```
 
@@ -69586,12 +69590,11 @@ const exporter = new LangWatchExporter({
 </ParamField>
 
 <ParamField
-  path="endpointURL"
+  path="endpoint"
   type="Optional<string>"
-  default="process.env.LANGWATCH_ENDPOINT_URL or https://app.langwatch.com"
+  default="process.env.LANGWATCH_ENDPOINT or https://app.langwatch.ai"
 >
-  Optional custom endpoint URL for LangWatch ingestion. If not provided, will use environment
-  variables or fallback configuration.
+  Optional base URL of the LangWatch instance to send to. Set it when you self-host.
 </ParamField>
 
 ### `LangWatchTraceExporter`
@@ -69603,7 +69606,7 @@ import { LangWatchTraceExporter } from "langwatch/observability";
 
 const exporter = new LangWatchTraceExporter({
   apiKey: process.env.LANGWATCH_API_KEY,
-  endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+  endpoint: process.env.LANGWATCH_ENDPOINT,
 });
 ```
 
@@ -69616,7 +69619,7 @@ import { LangWatchLogsExporter } from "langwatch/observability";
 
 const exporter = new LangWatchLogsExporter({
   apiKey: process.env.LANGWATCH_API_KEY,
-  endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+  endpoint: process.env.LANGWATCH_ENDPOINT,
 });
 ```
 
@@ -92368,9 +92371,12 @@ def my_function():
 **TypeScript:**
 
 ```typescript
-import { LangWatch } from "langwatch";
-const langwatch = new LangWatch();
+import { setupObservability } from "langwatch/observability/node";
+
+setupObservability({ serviceName: "my-app" });
 ```
+
+`new LangWatch()` does not turn tracing on. It is the API client, for prompts, datasets and experiments.
 
 The exact pattern depends on the framework, so follow the docs, not these examples.
 
@@ -92382,10 +92388,10 @@ graph.invoke(state, config={"callbacks": [langwatch.get_current_trace().get_lang
 
 The same config argument works on `ainvoke` and `stream`. Every node the run touches then becomes a span under the trace: a chain span named after the node, LLM spans for the model calls and tool spans for the tool calls. Attached only to the model call inside one node, the trace holds LLM spans and nothing else, so the tool nodes and the plain function nodes are missing and a check for whether the graph reached its payment step has no span to read.
 
-**The environment loads before LangWatch initialises.** `langwatch.setup()` and `new LangWatch()` read `LANGWATCH_API_KEY` from the process environment the moment they run, and a `.env` file is not the environment until something loads it. A filmed run put `langwatch.setup()` at the top of the entry file, above the import that called `load_dotenv()`, and the process died at import with "LangWatch API key is required but not provided".
+**The environment loads before LangWatch initialises.** `langwatch.setup()` and `setupObservability()` read `LANGWATCH_API_KEY` from the process environment the moment they run, and a `.env` file is not the environment until something loads it. A filmed run put `langwatch.setup()` at the top of the entry file, above the import that called `load_dotenv()`, and the process died at import with "LangWatch API key is required but not provided".
 
 - Python: find what loads the environment (`load_dotenv()` from python-dotenv, a settings module, a config loader) and put `langwatch.setup()` below every import that runs it, never at the top of the entry file. When the project depends on python-dotenv but the entry file does not load it, add `from dotenv import load_dotenv` and `load_dotenv()` at the top of the instrumented entry file, above `import langwatch`.
-- TypeScript: when the project uses dotenv, `import "dotenv/config"` is the first import of the entry file, above the `langwatch` import; the SDK reads the key when it is constructed.
+- TypeScript: when the project uses dotenv, `import "dotenv/config"` is the first import of the entry file, above the `langwatch` import; `setupObservability()` reads the key when it runs. When the project does not use dotenv and the key is in `.env`, pass the file to Node (`npx tsx --env-file=.env app.ts`): the SDK does not read `.env` itself.
 
 Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer.
 
@@ -93495,7 +93501,7 @@ For Python, scenario tracing is configured via `scenario.configure(...)` combine
 **2. Agent-under-test tracing**: instrument YOUR OWN agent code so its internal LLM calls, tool invocations, and chain spans are captured:
 
 - Python: `import langwatch; langwatch.setup()` at startup, then decorate the agent entry point with `@langwatch.trace()`.
-- TypeScript: call `setupObservability` from the `langwatch` package in your agent's initialization.
+- TypeScript: call `setupObservability` from `langwatch/observability/node` in your agent's initialization.
 
 **Per-adapter nuance for voice:** when the adapter IS the agent (OpenAI Realtime, Gemini Live), the scenario tracing covers the session. When connecting to a deployed agent (Pipecat/Twilio/ElevenLabs hosted) or wrapping a text agent (Composable), the user's agent process must be instrumented separately in its own codebase.
 
@@ -96367,9 +96373,12 @@ def my_function():
 **TypeScript:**
 
 ```typescript
-import { LangWatch } from "langwatch";
-const langwatch = new LangWatch();
+import { setupObservability } from "langwatch/observability/node";
+
+setupObservability({ serviceName: "my-app" });
 ```
+
+`new LangWatch()` does not turn tracing on. It is the API client, for prompts, datasets and experiments.
 
 The exact pattern depends on the framework, so follow the docs, not these examples.
 
@@ -96381,10 +96390,10 @@ graph.invoke(state, config={"callbacks": [langwatch.get_current_trace().get_lang
 
 The same config argument works on `ainvoke` and `stream`. Every node the run touches then becomes a span under the trace: a chain span named after the node, LLM spans for the model calls and tool spans for the tool calls. Attached only to the model call inside one node, the trace holds LLM spans and nothing else, so the tool nodes and the plain function nodes are missing and a check for whether the graph reached its payment step has no span to read.
 
-**The environment loads before LangWatch initialises.** `langwatch.setup()` and `new LangWatch()` read `LANGWATCH_API_KEY` from the process environment the moment they run, and a `.env` file is not the environment until something loads it. A filmed run put `langwatch.setup()` at the top of the entry file, above the import that called `load_dotenv()`, and the process died at import with "LangWatch API key is required but not provided".
+**The environment loads before LangWatch initialises.** `langwatch.setup()` and `setupObservability()` read `LANGWATCH_API_KEY` from the process environment the moment they run, and a `.env` file is not the environment until something loads it. A filmed run put `langwatch.setup()` at the top of the entry file, above the import that called `load_dotenv()`, and the process died at import with "LangWatch API key is required but not provided".
 
 - Python: find what loads the environment (`load_dotenv()` from python-dotenv, a settings module, a config loader) and put `langwatch.setup()` below every import that runs it, never at the top of the entry file. When the project depends on python-dotenv but the entry file does not load it, add `from dotenv import load_dotenv` and `load_dotenv()` at the top of the instrumented entry file, above `import langwatch`.
-- TypeScript: when the project uses dotenv, `import "dotenv/config"` is the first import of the entry file, above the `langwatch` import; the SDK reads the key when it is constructed.
+- TypeScript: when the project uses dotenv, `import "dotenv/config"` is the first import of the entry file, above the `langwatch` import; `setupObservability()` reads the key when it runs. When the project does not use dotenv and the key is in `.env`, pass the file to Node (`npx tsx --env-file=.env app.ts`): the SDK does not read `.env` itself.
 
 Before you start the process, check that the key is visible to it the way the project reads it. This is the first and only check: copy the command for the language as written, run it once from the project root, and read the answer.
 
@@ -97256,7 +97265,7 @@ For Python, scenario tracing is configured via `scenario.configure(...)` combine
 **2. Agent-under-test tracing**: instrument YOUR OWN agent code so its internal LLM calls, tool invocations, and chain spans are captured:
 
 - Python: `import langwatch; langwatch.setup()` at startup, then decorate the agent entry point with `@langwatch.trace()`.
-- TypeScript: call `setupObservability` from the `langwatch` package in your agent's initialization.
+- TypeScript: call `setupObservability` from `langwatch/observability/node` in your agent's initialization.
 
 **Per-adapter nuance for voice:** when the adapter IS the agent (OpenAI Realtime, Gemini Live), the scenario tracing covers the session. When connecting to a deployed agent (Pipecat/Twilio/ElevenLabs hosted) or wrapping a text agent (Composable), the user's agent process must be instrumented separately in its own codebase.
 
@@ -101410,7 +101419,7 @@ For Python, scenario tracing is configured via `scenario.configure(...)` combine
 **2. Agent-under-test tracing**: instrument YOUR OWN agent code so its internal LLM calls, tool invocations, and chain spans are captured:
 
 - Python: `import langwatch; langwatch.setup()` at startup, then decorate the agent entry point with `@langwatch.trace()`.
-- TypeScript: call `setupObservability` from the `langwatch` package in your agent's initialization.
+- TypeScript: call `setupObservability` from `langwatch/observability/node` in your agent's initialization.
 
 **Per-adapter nuance for voice:** when the adapter IS the agent (OpenAI Realtime, Gemini Live), the scenario tracing covers the session. When connecting to a deployed agent (Pipecat/Twilio/ElevenLabs hosted) or wrapping a text agent (Composable), the user's agent process must be instrumented separately in its own codebase.
 
