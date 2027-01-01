@@ -44,6 +44,14 @@ export interface EventLogRetentionClient {
   }): Promise<{ rows: unknown[] }>;
 }
 
+/** Whether a table holds a row that a rewrite's filter matches; one that does not is left alone. */
+export type HoldsRowsToRewrite = (rewrite: {
+  tenantId: string;
+  table: string;
+  where: string;
+  params: Record<string, unknown>;
+}) => Promise<boolean>;
+
 /**
  * Which event_log rows each retention category owns, from the retention owner (eventing may not
  * import a product module). Only customer telemetry expires (Alex, 2026-10-09): a never-expiring
@@ -90,6 +98,8 @@ export class EventLogRetention {
     tenantId: string;
     category: string;
     retentionDays: number;
+    /** Asked before each statement; without it every statement is sent. */
+    holdsRows?: HoldsRowsToRewrite;
   }): Promise<string[]> {
     return this.rewriteCategory({
       ...input,
@@ -105,6 +115,8 @@ export class EventLogRetention {
     tenantId: string;
     category: string;
     retentionDays: number;
+    /** Asked before each statement; without it every statement is sent. */
+    holdsRows?: HoldsRowsToRewrite;
   }): Promise<string[]> {
     return this.rewriteCategory({ ...input, rowFilter: RETENTION_RAISE_ONLY_ROW_FILTER });
   }
@@ -114,11 +126,13 @@ export class EventLogRetention {
     category,
     retentionDays,
     rowFilter,
+    holdsRows,
   }: {
     tenantId: string;
     category: string;
     retentionDays: number;
     rowFilter: string;
+    holdsRows?: HoldsRowsToRewrite;
   }): Promise<string[]> {
     this.assertCategory(category);
     assertRetentionDays(retentionDays);
@@ -126,35 +140,56 @@ export class EventLogRetention {
     if (own.length === 0) return [EVENT_LOG_TABLE];
     const predicate = `${this.finiteEventTypeGuard()}AggregateType IN (${sqlList(own)})`;
 
-    await this.client.command({
+    await this.rewriteRows({
       tenantId,
       table: EVENT_LOG_TABLE,
-      kind: "write",
-      sql:
-        `ALTER TABLE ${EVENT_LOG_TABLE} ` +
-        "UPDATE _retention_days = {retentionDays:UInt16} " +
-        "WHERE TenantId = {tenantId:String} " +
+      where:
+        "TenantId = {tenantId:String} " +
         `AND ${rowFilter}` +
         ` AND (${predicate})` +
         ` AND length(${sqlString(markerOf(category))}) > 0`,
-      params: { tenantId, retentionDays },
+      retentionDays,
+      holdsRows,
     });
     if (!(await this.holdsIdIndex({ tenantId }))) return [EVENT_LOG_TABLE];
 
-    await this.client.command({
+    await this.rewriteRows({
       tenantId,
       table: EVENT_LOG_ID_INDEX_TABLE,
-      kind: "write",
-      sql:
-        `ALTER TABLE ${EVENT_LOG_ID_INDEX_TABLE} ` +
-        "UPDATE _retention_days = {retentionDays:UInt16} " +
-        "WHERE TenantId = {tenantId:String} " +
+      where:
+        "TenantId = {tenantId:String} " +
         "AND _retention_days < {retentionDays:UInt16}" +
         ` AND AggregateType IN (${sqlList(own)})` +
         ` AND length(${sqlString(markerOf(category))}) > 0`,
-      params: { tenantId, retentionDays: idIndexRetentionDays(retentionDays) },
+      retentionDays: idIndexRetentionDays(retentionDays),
+      holdsRows,
     });
     return [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE];
+  }
+
+  /** One statement over the rows `where` matches; none when `holdsRows` finds no such row. */
+  private async rewriteRows({
+    tenantId,
+    table,
+    where,
+    retentionDays,
+    holdsRows,
+  }: {
+    tenantId: string;
+    table: string;
+    where: string;
+    retentionDays: number;
+    holdsRows: HoldsRowsToRewrite | undefined;
+  }): Promise<void> {
+    const params = { tenantId, retentionDays };
+    if (holdsRows && !(await holdsRows({ tenantId, table, where, params }))) return;
+    await this.client.command({
+      tenantId,
+      table,
+      kind: "write",
+      sql: `ALTER TABLE ${table} UPDATE _retention_days = {retentionDays:UInt16} WHERE ${where}`,
+      params,
+    });
   }
 
   /**

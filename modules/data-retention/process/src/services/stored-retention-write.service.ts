@@ -11,6 +11,7 @@ import type {
   RecordRetentionAppliedToExistingDataCommandData,
 } from "../eventing/data-retention-facts.commands.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
+import type { StoredRetentionPaceService } from "./stored-retention-pace.service.ts";
 
 /** data_retention_facts' senders, bound once the pipeline registers in this process. */
 export type DataRetentionFactSenders = Readonly<{
@@ -38,19 +39,24 @@ type ProjectCategory = { projectId: string; category: RetentionCategory };
 
 /**
  * Every rewrite of a project's stored rows, each followed by the fact peers re-time their own
- * data from (stored-object ADR-002 §5). A refused rewrite records nothing.
+ * data from (stored-object ADR-002 §5). One refused, deferred or superseded records nothing.
  */
 export class StoredRetentionWriteService {
   #facts: DataRetentionFactSenders | undefined;
 
-  private constructor(private readonly retention: StoredRetentionRewriter) {}
+  private constructor(
+    private readonly retention: StoredRetentionRewriter,
+    private readonly pace: Pick<StoredRetentionPaceService, "run">,
+  ) {}
 
   static create({
     retention,
+    pace,
   }: {
     retention: StoredRetentionRewriter;
+    pace: Pick<StoredRetentionPaceService, "run">;
   }): StoredRetentionWriteService {
-    return new StoredRetentionWriteService(retention);
+    return new StoredRetentionWriteService(retention, pace);
   }
 
   connectFacts(senders: DataRetentionFactSenders): void {
@@ -61,7 +67,11 @@ export class StoredRetentionWriteService {
     input: RetroactiveRetentionUpdateInput,
   ): Promise<{ tables: string[] }> {
     const facts = this.#requireFacts();
-    const result = await this.retention.triggerRetroactiveUpdate(input);
+    const result = await this.pace.run({
+      projectId: input.projectId,
+      category: input.category,
+      rewrite: () => this.retention.triggerRetroactiveUpdate(input),
+    });
     await this.#record({ facts, ...input, retentionDays: input.newRetentionDays });
 
     return result;
@@ -71,7 +81,11 @@ export class StoredRetentionWriteService {
     input: ProjectCategory,
   ): Promise<{ tables: string[]; retentionDays: number }> {
     const facts = this.#requireFacts();
-    const result = await this.retention.raiseStoredRetention(input);
+    const result = await this.pace.run({
+      projectId: input.projectId,
+      category: input.category,
+      rewrite: () => this.retention.raiseStoredRetention(input),
+    });
     await this.#record({
       facts,
       ...input,
@@ -83,14 +97,19 @@ export class StoredRetentionWriteService {
   }
 
   async applyStoredRetention(
-    input: ProjectCategory & { askedRetentionDays?: number },
+    input: Parameters<StoredRetentionRewriter["applyStoredRetention"]>[0],
   ): Promise<{ tables: string[]; retentionDays: number }> {
     const facts = this.#requireFacts();
-    const result = await this.retention.applyStoredRetention(input);
+    const result = await this.pace.run({
+      projectId: input.projectId,
+      category: input.category,
+      rewrite: () => this.retention.applyStoredRetention(input),
+    });
     const { projectId, category } = input;
-    await this.#record({ facts, projectId, category, retentionDays: result.retentionDays });
+    const { tables, retentionDays, isSuperseded } = result;
+    if (!isSuperseded) await this.#record({ facts, projectId, category, retentionDays });
 
-    return result;
+    return { tables, retentionDays };
   }
 
   #requireFacts(): DataRetentionFactSenders {

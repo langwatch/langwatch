@@ -5,6 +5,7 @@ import { MemoryDataRetentionProjectScopeRepository } from "./memory.data-retenti
 import { MemoryDataRetentionRepository } from "./memory.data-retention.repository.ts";
 import { MemoryPinnedTraceRepository } from "./memory.pinned-trace.repository.ts";
 import { MemoryRetentionApplyStatusRepository } from "./memory.retention-apply-status.repository.ts";
+import { MemoryRetentionRewriteLeaseRepository } from "./memory.retention-rewrite-lease.repository.ts";
 import { MemoryRetroactiveRetentionRepository } from "./memory.retroactive-retention.repository.ts";
 import { MemoryStorageMeterCacheRepository } from "./memory.storage-meter-cache.repository.ts";
 import { MemoryStorageMeterRepository } from "./memory.storage-meter.repository.ts";
@@ -21,6 +22,7 @@ export class MemoryDataRetentionRepositories {
       directory: MemoryDataRetentionDirectoryRepository.create(),
       projectScopes: MemoryDataRetentionProjectScopeRepository.create(),
       retroactive: MemoryRetroactiveRetentionRepository.create(),
+      rewriteLease: MemoryRetentionRewriteLeaseRepository.create(),
       storedRetention: MemoryStoredRetentionRepository.create(),
       storedRepair: MemoryStoredRetentionRepairRepository.create(),
       storageMeter: MemoryStorageMeterRepository.create(),

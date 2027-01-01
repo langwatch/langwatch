@@ -310,21 +310,29 @@ export class DataRetentionService {
   }
 
   /**
-   * Rewrites one project's stored rows in `category` to exactly the retention its cascade resolves
-   * to now, shortening included, but never shorter than `askedRetentionDays`, the period the apply
-   * was asked with; answers the tables rewritten and the days applied.
+   * Rewrites one project's stored rows in `category` to the retention its cascade resolves to now,
+   * shorter included, but never under `askedRetentionDays`. An apply asked later that already ran
+   * decides instead: its rows stay, unless the period in force is longer.
    */
   async applyStoredRetention({
     projectId,
     category,
     askedRetentionDays,
+    findLaterAppliedDays,
   }: {
     projectId: string;
     category: RetentionCategory;
     askedRetentionDays?: number;
-  }): Promise<{ tables: string[]; retentionDays: number }> {
+    /** The days of the last apply asked after this one that already ran. */
+    findLaterAppliedDays?: () => Promise<number | undefined>;
+  }): Promise<{ tables: string[]; retentionDays: number; isSuperseded?: true }> {
+    const laterDays = await findLaterAppliedDays?.();
     const inForce = await this.getRetentionDays({ projectId, category });
-    const retentionDays = longerRetentionDays(inForce, askedRetentionDays);
+    if (laterDays !== undefined && longerRetentionDays(inForce, laterDays) === laterDays) {
+      return { tables: [], retentionDays: laterDays, isSuperseded: true };
+    }
+    const retentionDays =
+      laterDays === undefined ? longerRetentionDays(inForce, askedRetentionDays) : inForce;
     const rewrite = { projectId, category, newRetentionDays: retentionDays };
     const { tables } = await this.options.retroactive.triggerUpdate(rewrite);
     return { tables, retentionDays };

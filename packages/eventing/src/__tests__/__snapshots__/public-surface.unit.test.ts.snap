@@ -246,7 +246,7 @@ exports[`the @langwatch/eventing public surface > given the ./server entry > exp
   "EVENT_TABLES: object",
   "EVENT_TABLE_DECLARATIONS: object",
   "EventLogErasure: class [countEvents, eraseAggregates, eraseEvents, eraseEventsOfTraces, heldTables]",
-  "EventLogRetention: class [aggregateTypesWhere, assertCategory, categoryOfMutation, classSql, finiteEventTypeGuard, holdsIdIndex, idIndexRetentionClassSql, indefiniteEventTypeTerms, indefinitePredicate, keepIndefiniteIndexRows, keepIndefiniteRows, raiseCategory, raiseIdIndexRetention, retainCategory, retentionClassSql, rewriteCategory]",
+  "EventLogRetention: class [aggregateTypesWhere, assertCategory, categoryOfMutation, classSql, finiteEventTypeGuard, holdsIdIndex, idIndexRetentionClassSql, indefiniteEventTypeTerms, indefinitePredicate, keepIndefiniteIndexRows, keepIndefiniteRows, raiseCategory, raiseIdIndexRetention, retainCategory, retentionClassSql, rewriteCategory, rewriteRows]",
   "EventingClickHouseEventExplorer: class [findAggregates, findEventsByAggregate, searchAggregates]",
   "EventingClickHouseEventRepository: class [buildPagedQuery, countEventRecords, eraseEventRecordsOfAggregates, findAggregateIdsOfTraces, findEventRecordsOfAggregates, findFirstKeyHolders, getClient, getEventRecord, getEventRecords, getEventRecordsUpTo, getEventRecordsUpToPaged, insertEventLog, insertEventRecords, occurredAtFloor, occurredAtFloorOfAggregates, probeEventRecordsBefore]",
   "EventingClickHouseEventStore: class [enrichRecordsForStorage, instrument, logError, logWarning, onStoreSuccess]",
