@@ -378,6 +378,54 @@ describe("the mounted dataset REST family", () => {
       expect(stub.upsertDataset).not.toHaveBeenCalled();
     });
 
+    /** @scenario "A create body with a key the API does not know is refused, naming it" */
+    it("refuses an unknown key such as datasetRecords instead of dropping it", async () => {
+      const { send, stub } = mount();
+      const response = await send("POST", "/api/dataset", {
+        name: "QA",
+        datasetRecords: [{ input: "hello" }],
+      });
+      expect(response.status).toBe(422);
+      // The key name is the only place the envelope names it; the prose around it is not pinned.
+      await expect(response.json()).resolves.toMatchObject({
+        code: "validation_error",
+        meta: {
+          reasons: [
+            {
+              code: "schema_failure",
+              meta: {
+                type: "unrecognized_keys",
+                message: expect.stringContaining("datasetRecords"),
+              },
+            },
+          ],
+        },
+      });
+      expect(stub.upsertDataset).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A create body with datasetRecords is pointed at where rows go" */
+    it("points datasetRecords at entries and the records endpoint", async () => {
+      const { send } = mount();
+      const response = await send("POST", "/api/dataset", {
+        name: "QA",
+        datasetRecords: [{ input: "hello" }],
+      });
+      await expect(response.json()).resolves.toMatchObject({
+        meta: {
+          reasons: [
+            {
+              meta: {
+                message: expect.stringMatching(
+                  /`entries`.*POST \/api\/dataset\/\{slugOrId\}\/records/,
+                ),
+              },
+            },
+          ],
+        },
+      });
+    });
+
     /** @scenario "Create a dataset validates column types" */
     it("refuses a column whose type is not one the dataset understands", async () => {
       const { send, stub } = mount();
