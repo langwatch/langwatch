@@ -201,8 +201,8 @@ export const TOPICS_NEED_BATCH = "Topic clustering runs only at batch level.";
 
 /** What each engine is good for, as its tile says on hover. */
 const ENGINE_PURPOSE: Readonly<Record<EngineTile, string>> = {
-  llm_judge: "A model reads each trace and answers a question you write in plain words.",
-  decision: "Fast, low-cost answers to simple questions, on every trace.",
+  llm_judge: "A model answers a question you write in plain words.",
+  decision: "Fast, low-cost answers to simple questions.",
   code: "Your own Python code, for exact rules such as checking a format.",
   exact_checks:
     "Checks with one right answer: the same text, rules on the text, or a query result.",
