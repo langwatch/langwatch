@@ -130,15 +130,12 @@ describe("ModelProviderSaveCheckService", () => {
   /** @scenario A model is judged by what it is, however its id is written */
   it("finds the date of every model that has one, by the id it is kept under", async () => {
     vi.setSystemTime(new Date("2100-01-01T09:00:00Z"));
-    const allowed: string[] = [];
     for (const model of [...modelIdsWithShutdownDate, ...modelIdsThatLeftTheCatalogue]) {
-      await check({ models: [model] }).then(
-        () => allowed.push(model),
-        () => undefined,
-      );
+      await expect(check({ models: [model] }), model).rejects.toMatchObject({
+        code: "model_shut_down",
+        meta: { model },
+      });
     }
-
-    expect(allowed).toEqual([]);
   });
 
   /** @scenario A model is judged by what it is, however its id is written */
