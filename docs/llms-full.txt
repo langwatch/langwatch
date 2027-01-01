@@ -13225,6 +13225,8 @@ A key without guardrails gets neither.
   <Step title="Create the guardrail">
     Open **AI Gateway, Guardrails** in the sidebar (`/gateway/guardrails`). Click **New guardrail**, pick the evaluator, the direction and the failure mode.
 
+    The evaluator must read the side of the call you pick. A request has only the input. On a response or a stream chunk, a guardrail set up this way reads only the output. When the evaluator reads neither, or requires a field the call does not have, the guardrail is not saved.
+
     <Frame caption="The New guardrail drawer. The evaluator list holds only the evaluators marked as guardrails in the previous step.">
 
   <img src="/images/ai-gateway/guardrail-drawer.png" alt="The New guardrail drawer with the name, evaluator, direction and failure mode fields" />

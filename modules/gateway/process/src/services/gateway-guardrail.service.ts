@@ -62,6 +62,8 @@ type GuardrailDependencies = {
   changes: Pick<GatewayChangeEventsRepository, "append">;
 };
 
+type MonitorChoice = Pick<CreateGatewayGuardrailInput, "projectId" | "evaluatorId" | "direction">;
+
 /** Private guardrail catalogue collaborator owned by the singular Gateway service. */
 export class GatewayGuardrailService {
   static create(input: GuardrailDependencies): GatewayGuardrailService {
@@ -343,7 +345,7 @@ export class GatewayGuardrailService {
       if (detectsPii) await this.piiPlan.assertIncluded(input);
       return { ...input, evaluatorLabel, variables, usesMonitor: false };
     }
-    await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
+    await this.assertMonitorRuns(input);
     return { ...input, evaluatorLabel: null, variables: null, usesMonitor: true };
   }
 
@@ -356,9 +358,10 @@ export class GatewayGuardrailService {
     existing: GatewayGuardrailResource;
   }): Promise<UpdateGatewayGuardrailInput> {
     if (existing.usesMonitor) {
-      if (input.evaluatorId !== undefined && input.evaluatorId !== existing.evaluatorId) {
-        await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
-      }
+      const { evaluatorId = existing.evaluatorId, direction = existing.direction } = input;
+      const choice = { projectId: input.projectId, evaluatorId, direction };
+      if (evaluatorId !== existing.evaluatorId) await this.assertMonitorRuns(choice);
+      else if (direction !== existing.direction) await this.assertMonitorReads(choice);
       return { ...input, evaluatorLabel: undefined, variables: undefined };
     }
 
@@ -383,19 +386,26 @@ export class GatewayGuardrailService {
     return { ...input, variables: checked.variables };
   }
 
-  private async assertEvaluatorEligible(evaluatorId: string, projectId: string): Promise<void> {
-    const evaluator = await this.evaluators.findById({ id: evaluatorId, projectId });
-    if (!evaluator) {
-      throw new GatewayGuardrailEvaluatorInvalidError();
-    }
+  /** The evaluator has an enabled guardrail monitor, whose check can read this side of the call. */
+  private async assertMonitorRuns(choice: MonitorChoice): Promise<void> {
+    const hasMonitor = await this.assertMonitorReads(choice);
+    if (!hasMonitor) throw new GatewayGuardrailEvaluatorInvalidError();
+  }
 
-    const monitors = await this.monitors.listEnabledGuardrailMonitors({
-      projectId,
-      evaluatorIds: [evaluatorId],
-    });
-    if (monitors.length === 0) {
-      throw new GatewayGuardrailEvaluatorInvalidError();
-    }
+  /** Whether the evaluator has an enabled guardrail monitor; refuses a side it cannot read. */
+  private async assertMonitorReads({
+    projectId,
+    evaluatorId,
+    direction,
+  }: MonitorChoice): Promise<boolean> {
+    const evaluator = await this.evaluators.findById({ id: evaluatorId, projectId });
+    const evaluatorIds = [evaluatorId];
+    const [monitor] = evaluator
+      ? await this.monitors.listEnabledGuardrailMonitors({ projectId, evaluatorIds })
+      : [];
+    if (!evaluator || !monitor) return false;
+    await this.guardrailEvaluators.assertMonitorReads({ evaluator, monitor, direction });
+    return true;
   }
 
   private async organizationIdFor(projectId: string): Promise<string> {

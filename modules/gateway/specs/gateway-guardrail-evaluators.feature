@@ -89,6 +89,38 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then it still runs the monitor's evaluator
 
     @unit
+    Scenario Outline: A guardrail on a monitor is refused where its check has nothing to read
+      Given the editor flag is <flag> and an evaluator with a guardrail monitor whose check reads <read>
+      When a guardrail on that monitor is <change> <moment> the model call
+      Then it is refused with "gateway_guardrail_variables_invalid", naming "<field>"
+
+      Examples:
+        | flag | read                        | change   | moment | field           |
+        | off  | the output alone            | created  | before | output          |
+        | off  | the input alone             | created  | after  | input           |
+        | off  | an expected output          | created  | after  | expected_output |
+        | on   | the output alone            | moved to | before | output          |
+        | on   | the input alone             | moved to | after  | input           |
+
+    @unit
+    Scenario: A guardrail on a monitor is saved where its check has something to read
+      Given an evaluator with a guardrail monitor whose check can read either side of the call
+      When a guardrail on that monitor is created before or after the model call
+      Then the guardrail is saved
+
+    @unit
+    Scenario: A guardrail on a monitor that checks the wrong side can still be edited
+      Given a guardrail on a monitor that has nothing to read where it runs
+      When it is renamed, or moved to the side its check reads
+      Then the edit is saved
+
+    @unit
+    Scenario: A guardrail whose monitor is switched off can still change sides
+      Given a guardrail on a monitor that is no longer enabled
+      When it is moved to after the model call
+      Then the edit is saved
+
+    @unit
     Scenario: Renaming a guardrail does not check its evaluator again
       Given a guardrail whose evaluator's latest version no longer runs on the gateway
       When its name and failure mode are edited
@@ -408,6 +440,12 @@ Feature: A gateway guardrail runs an evaluator at a label
         | code that requires a name it does not map   | the guardrail |
         | code that requires the output and question  | empty         |
         | an LLM judge                                | empty         |
+
+    @unit
+    Scenario: A guardrail made on a monitor is named when nothing is left to read on its side
+      Given a guardrail made on a monitor, before or after the model call
+      When evaluator asks about a version that reads only the input, or only the output
+      Then it is named when the text that version reads is not on the guardrail's side of the call
 
     @unit
     Scenario: A guardrail made on a monitor follows the label of that monitor

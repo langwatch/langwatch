@@ -7663,7 +7663,7 @@ const presentations = {
   gateway_guardrail_variables_invalid: {
     title: "Some variables have nothing to read",
     describe: () =>
-      "Every variable the evaluator requires must read the input or the output of the call. The output exists only after the model call.",
+      "Every variable the evaluator requires must read the input or the output of the call. The output exists only after the model call. There, a guardrail made on an online evaluation reads only the output.",
   },
   gateway_guardrail_evaluator_invalid: {
     // The wire message names the stored execution mode and an internal code.
