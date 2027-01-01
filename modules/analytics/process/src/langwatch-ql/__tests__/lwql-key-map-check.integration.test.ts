@@ -6,6 +6,7 @@
  * @vitest-environment node
  */
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
+import type { LangWatchQLPass } from "@langwatch/analytics-contract";
 import {
   DEFAULT_LWQL_RESOURCE_LIMITS,
   type LangWatchQLResourceLimits,
@@ -404,6 +405,78 @@ describe("given a pushed organisation's own ClickHouse with no path to PostgreSQ
         });
       }
     }
+  });
+
+  describe("when a result column is named like the subquery a wrapper reads", () => {
+    const VALUES = [
+      ["text", "'x'", "x"],
+      ["a number", "toUInt8(7)", 7],
+      ["a list", "[1, 2]", [1, 2]],
+      ["a map", "map('a', 'b')", { a: "b" }],
+      [
+        "a tuple with a TraceId field",
+        "CAST(tuple('z'), 'Tuple(TraceId String)')",
+        { TraceId: "z" },
+      ],
+    ] as const;
+    const statement = (value: string) =>
+      `SELECT TraceId, toDateTime('2026-12-01 00:00:00') AS OccurredAt, OccurredAt AS lwql_row_time, ${[
+        "q",
+        "k",
+        "n",
+        "t",
+        "c",
+        "lwql_g",
+      ]
+        .map((name) => `${value} AS ${name}`)
+        .join(", ")} FROM traces WHERE TraceId IN ('a-1', 'a-2')`;
+    const read = async ({ sql, parameters = {} }: { sql: string; parameters?: object }) => {
+      const input = { executor: reader, projects: [A], sql, parameters: { ...parameters } };
+      const { rows } = await run(input);
+      return rows;
+    };
+
+    describe.each(VALUES)("when it holds %s", (_, value, expected) => {
+      /** @scenario "A result column may carry any name, a wrapper's own included" */
+      it("returns it under each name beside the other columns", async () => {
+        const rows = await read({ sql: `${statement(value)} ORDER BY traces.TraceId` });
+
+        expect(rows.map((row) => row.TraceId)).toEqual(["a-1", "a-2"]);
+        for (const row of rows) {
+          expect(row).toMatchObject({
+            q: expected,
+            k: expected,
+            n: expected,
+            t: expected,
+            c: expected,
+            lwql_g: expected,
+          });
+        }
+      });
+
+      /** @scenario "A result column may carry any name, a wrapper's own included" */
+      it("finds the same traces in every pass", async () => {
+        const sql = statement(value);
+        const keys = { kind: "keys", limit: 10 } as const;
+        const passes: readonly LangWatchQLPass[] = [
+          { ...keys, keyColumns: [] },
+          { ...keys, keyColumns: ["OccurredAt"] },
+          { ...keys, keyColumns: ["OccurredAt"], after: { traceId: "a-0", spanId: null } },
+          { kind: "sample", keyColumns: ["OccurredAt"], limit: 10, buckets: 1 },
+          { kind: "newest", limit: 10 },
+          { kind: "page", traceIds: ["a-1", "a-2"] },
+        ];
+
+        for (const pass of passes) {
+          const rows = await read(langWatchQLPassSql({ sql, pass }));
+          expect(new Set(rows.map((row) => row.TraceId)), pass.kind).toEqual(
+            new Set(["a-1", "a-2"]),
+          );
+        }
+        const [count] = await read(langWatchQLPassSql({ sql, pass: { kind: "count", limit: 10 } }));
+        expect(Number(count?.total)).toBe(2);
+      });
+    });
   });
 
   describe("when a run lists the trace rows of a project the row policy then filters out", () => {

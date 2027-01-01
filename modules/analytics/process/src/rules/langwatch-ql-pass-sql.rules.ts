@@ -20,6 +20,7 @@ import {
 } from "@langwatch/analytics-contract";
 
 import { clickHouseSqlParser, type SqlAstNode } from "./langwatch-ql-parser.rules.ts";
+import { wrapperAlias } from "./langwatch-ql-wrapper-alias.rules.ts";
 import { collectNodes } from "./lwql-dedup-floor.rules.ts";
 import { nodesOf } from "./lwql-lower-bound.rules.ts";
 
@@ -144,15 +145,16 @@ function pagedRead({
   );
 }
 
-/** The page's row ids alone, read under the alias `k`. */
+/** The page's row ids alone. */
 function rowIdsRead({ sql, pass }: { sql: string; pass: KeyedPass }): string {
+  const alias = wrapperAlias({ sql, base: "k" });
   return pagedRead({
     sql,
     pass,
     projection: rowIdColumns(pass.keyColumns)
-      .map((column) => `k.${column}`)
+      .map((column) => `${alias}.${column}`)
       .join(", "),
-    alias: "k",
+    alias,
     where: pageSelection(pass).where,
   });
 }
@@ -164,25 +166,33 @@ function rowIdsRead({ sql, pass }: { sql: string; pass: KeyedPass }): string {
  */
 function boundedKeys({ sql, pass }: { sql: string; pass: KeyedPass }): LangWatchQLComposedPass {
   const { where, parameters } = pageSelection(pass);
+  const alias = wrapperAlias({ sql, base: "q" });
+  const projection = keyProjection({ keyColumns: pass.keyColumns, alias });
   if (pass.keyColumns.every((column) => column === SPAN_COLUMN)) {
     return {
-      sql: pagedRead({ sql, pass, projection: keyProjection(pass.keyColumns), alias: "q", where }),
+      sql: pagedRead({ sql, pass, projection, alias, where }),
       parameters,
     };
   }
-  const id = rowId({ keyColumns: pass.keyColumns, alias: "q" });
+  const id = rowId({ keyColumns: pass.keyColumns, alias });
   return {
     sql:
-      `SELECT ${keyProjection(pass.keyColumns)}\nFROM (\n${sql}\n) AS q` +
+      `SELECT ${projection}\nFROM (\n${sql}\n) AS ${alias}` +
       `\nWHERE ${id} IN (\n${rowIdsRead({ sql, pass })}\n)` +
-      `\nORDER BY ${sortKey({ pass, alias: "q" })}\nLIMIT ${pass.limit}`,
+      `\nORDER BY ${sortKey({ pass, alias })}\nLIMIT ${pass.limit}`,
     parameters,
   };
 }
 
-function keyProjection(keyColumns: readonly LangWatchQLPassKeyColumn[]): string {
+function keyProjection({
+  keyColumns,
+  alias,
+}: {
+  keyColumns: readonly LangWatchQLPassKeyColumn[];
+  alias: string;
+}): string {
   return [LWQL_PASS_TRACE_COLUMN, ...keyColumns]
-    .map((column) => `q.${column} AS ${column}`)
+    .map((column) => `${alias}.${column} AS ${column}`)
     .join(", ");
 }
 
@@ -211,25 +221,31 @@ function newestKeys({
     (newestUntilMs === undefined
       ? ""
       : ` AND OccurredAt < fromUnixTimestamp64Milli({${LWQL_PASS_NEWEST_UNTIL_PARAMETER}:Int64})`);
+  const q = wrapperAlias({ sql, base: "q" });
+  const k = wrapperAlias({ sql, base: "k" });
+  const n = wrapperAlias({ sql, base: "n" });
   const newest =
     `SELECT t.TraceId AS TraceId, t.OccurredAt AS OccurredAt` +
     `\nFROM (SELECT TraceId, OccurredAt FROM ${TRACE_TIMES_VIEW} WHERE ${inWindow}) AS t` +
-    `\nWHERE t.TraceId IN (\nSELECT k.TraceId FROM (\n${sql}\n) AS k` +
-    `\nWHERE k.TraceId IN (SELECT TraceId FROM ${TRACE_TIMES_VIEW} WHERE ${inWindow})\n)` +
+    `\nWHERE t.TraceId IN (\nSELECT ${k}.TraceId FROM (\n${sql}\n) AS ${k}` +
+    `\nWHERE ${k}.TraceId IN (SELECT TraceId FROM ${TRACE_TIMES_VIEW} WHERE ${inWindow})\n)` +
     `\nORDER BY t.OccurredAt DESC, t.TraceId DESC\nLIMIT 1 BY t.TraceId\nLIMIT ${pass.limit}`;
   const parameters = {
     [LWQL_PASS_NEWEST_SINCE_PARAMETER]: newestSinceMs,
     ...(newestUntilMs === undefined ? {} : { [LWQL_PASS_NEWEST_UNTIL_PARAMETER]: newestUntilMs }),
   };
-  const order = `ORDER BY n.OccurredAt DESC, n.TraceId DESC`;
+  const order = `ORDER BY ${n}.OccurredAt DESC, ${n}.TraceId DESC`;
   if (pass.keyColumns.length === 0) {
-    return { sql: `SELECT n.TraceId AS TraceId\nFROM (\n${newest}\n) AS n\n${order}`, parameters };
+    return {
+      sql: `SELECT ${n}.TraceId AS TraceId\nFROM (\n${newest}\n) AS ${n}\n${order}`,
+      parameters,
+    };
   }
   return {
     sql:
-      `SELECT ${keyProjection(pass.keyColumns)}\nFROM (\n${sql}\n) AS q` +
-      `\nINNER JOIN (\n${newest}\n) AS n ON q.TraceId = n.TraceId` +
-      `\n${order}\nLIMIT 1 BY q.TraceId`,
+      `SELECT ${keyProjection({ keyColumns: pass.keyColumns, alias: q })}\nFROM (\n${sql}\n) AS ${q}` +
+      `\nINNER JOIN (\n${newest}\n) AS ${n} ON ${q}.TraceId = ${n}.TraceId` +
+      `\n${order}\nLIMIT 1 BY ${q}.TraceId`,
     parameters,
   };
 }
@@ -293,6 +309,8 @@ export function langWatchQLPassKeysOfTracesSql({
   traceIds: readonly string[];
 }): LangWatchQLComposedPass {
   const selection = pageSelection(pass);
+  const page = wrapperAlias({ sql, base: "q" });
+  const projection = keyProjection({ keyColumns: pass.keyColumns, alias: page });
   const inTraces = (alias: string) =>
     `${alias}.${LWQL_PASS_TRACE_COLUMN} IN (${LWQL_PASS_TRACE_IDS_ARGUMENT})`;
   const where = (alias: string) =>
@@ -300,7 +318,7 @@ export function langWatchQLPassKeysOfTracesSql({
       ? inTraces(alias)
       : `${selection.where(alias)} AND ${inTraces(alias)}`;
   return {
-    sql: pagedRead({ sql, pass, projection: keyProjection(pass.keyColumns), alias: "q", where }),
+    sql: pagedRead({ sql, pass, projection, alias: page, where }),
     parameters: { ...selection.parameters, [LWQL_PASS_TRACE_IDS_PARAMETER]: [...traceIds] },
   };
 }
@@ -358,10 +376,11 @@ function pageSql({
   sql: string;
   pass: Extract<LangWatchQLPass, { kind: "page" }>;
 }): LangWatchQLComposedPass {
-  const inTraces = `q.${LWQL_PASS_TRACE_COLUMN} IN (${LWQL_HYDRATION_TRACE_IDS_ARGUMENT})`;
+  const alias = wrapperAlias({ sql, base: "q" });
+  const inTraces = `${alias}.${LWQL_PASS_TRACE_COLUMN} IN (${LWQL_HYDRATION_TRACE_IDS_ARGUMENT})`;
   const traceIds = { [LWQL_HYDRATION_TRACE_IDS_PARAMETER]: [...pass.traceIds] };
   const wrap = (where: string) =>
-    `SELECT * FROM (\n${sql}\n) AS q\nWHERE ${where}\nORDER BY q.${LWQL_PASS_TRACE_COLUMN}`;
+    `SELECT * FROM (\n${sql}\n) AS ${alias}\nWHERE ${where}\nORDER BY ${alias}.${LWQL_PASS_TRACE_COLUMN}`;
   const { conversationIds } = pass;
   if (conversationIds === undefined) return { sql: wrap(inTraces), parameters: traceIds };
   const column = LWQL_PASS_CONVERSATION_COLUMN;
@@ -369,7 +388,9 @@ function pageSql({
     throw new LangWatchQLPassColumnMissingError({ column });
   }
   return {
-    sql: wrap(`${inTraces} AND q.${column} IN (${LWQL_HYDRATION_CONVERSATION_IDS_ARGUMENT})`),
+    sql: wrap(
+      `${inTraces} AND ${alias}.${column} IN (${LWQL_HYDRATION_CONVERSATION_IDS_ARGUMENT})`,
+    ),
     parameters: {
       ...traceIds,
       [LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER]: [...conversationIds],
@@ -382,10 +403,11 @@ function pageSql({
  * no trace has nothing to list. @see modules/automation/specs/trigger-match-preview.feature
  */
 function newestSql({ sql, limit }: { sql: string; limit: number }): string {
-  const trace = `q.${LWQL_PASS_TRACE_COLUMN}`;
+  const alias = wrapperAlias({ sql, base: "q" });
+  const trace = `${alias}.${LWQL_PASS_TRACE_COLUMN}`;
   return (
-    `SELECT ${trace} AS ${LWQL_PASS_TRACE_COLUMN}\nFROM (\n${sql}\n) AS q\nWHERE ${trace} != ''` +
-    `\nORDER BY q.${LWQL_PASS_ROW_TIME_COLUMN} DESC, ${trace}\nLIMIT 1 BY ${trace}\nLIMIT ${limit}`
+    `SELECT ${trace} AS ${LWQL_PASS_TRACE_COLUMN}\nFROM (\n${sql}\n) AS ${alias}\nWHERE ${trace} != ''` +
+    `\nORDER BY ${alias}.${LWQL_PASS_ROW_TIME_COLUMN} DESC, ${trace}\nLIMIT 1 BY ${trace}\nLIMIT ${limit}`
   );
 }
 
@@ -400,14 +422,15 @@ export function langWatchQLPassSql({
   sql: string;
   pass: LangWatchQLPass;
 }): LangWatchQLComposedPass {
+  const alias = wrapperAlias({ sql, base: "q" });
   switch (pass.kind) {
     case "probe":
-      return { sql: `SELECT * FROM (\n${sql}\n) AS q LIMIT 0`, parameters: {} };
+      return { sql: `SELECT * FROM (\n${sql}\n) AS ${alias} LIMIT 0`, parameters: {} };
     case "count":
       return {
         sql:
           `SELECT count() AS total FROM (\n` +
-          `SELECT q.${LWQL_PASS_TRACE_COLUMN} FROM (\n${sql}\n) AS q LIMIT ${pass.limit}\n) AS c`,
+          `SELECT ${alias}.${LWQL_PASS_TRACE_COLUMN} FROM (\n${sql}\n) AS ${alias} LIMIT ${pass.limit}\n) AS c`,
         parameters: {},
       };
     case "keys":

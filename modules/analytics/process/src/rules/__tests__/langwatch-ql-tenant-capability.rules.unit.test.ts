@@ -144,6 +144,19 @@ describe("given a run on a pushed placement", () => {
       );
     });
 
+    /** @scenario "A result column may carry any name, a wrapper's own included" */
+    it("reads the statement under another name when one of its columns is named q", () => {
+      const { sql } = withTenantCapability({
+        sql: "SELECT TraceId, 1 AS q FROM traces",
+        setting: SETTING,
+        capability: HASH_A,
+        projectIds: ["project-a"],
+        keyMapGuard: { database: "acme_db", projectIds: ["project-a"] },
+      });
+
+      expect(sql).toMatch(/^SELECT q_2\.\* FROM \(\n.*\n\) AS q_2\nCROSS JOIN/);
+    });
+
     it("refuses a key map database that is not a plain identifier", () => {
       expect(() =>
         withTenantCapability({
