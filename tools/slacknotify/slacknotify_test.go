@@ -26,7 +26,7 @@ var failing = slacknotify.Run{
 // the job conclusion in the newest earlier run that ran it, "" for none.
 type fake struct {
 	previous   string
-	superseded bool // a newer run cancelled before it ran the job sits in front
+	superseded bool // a run that a newer push canceled while the job ran sits in front
 
 	broken bool
 	raw    []string
@@ -46,14 +46,16 @@ func (f *fake) start(t *testing.T) slacknotify.Notifier {
 			assert.Equal(t, "completed", q.Get("status"))
 			runs := []map[string]any{{"id": 30}}
 			if f.superseded {
-				runs = append(runs, map[string]any{"id": 25})
+				runs = append(runs, map[string]any{"id": 25, "conclusion": "cancelled"})
 			}
 			if f.previous != "" {
-				runs = append(runs, map[string]any{"id": 20})
+				runs = append(runs, map[string]any{"id": 20, "conclusion": "failure"})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"workflow_runs": runs})
 		case r.URL.Path == "/repos/langwatch/langwatch/actions/runs/25/jobs":
-			_ = json.NewEncoder(w).Encode(map[string]any{"jobs": []map[string]any{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"jobs": []map[string]any{
+				{"name": job + " (1/8)", "conclusion": "cancelled"},
+			}})
 		case r.URL.Path == "/repos/langwatch/langwatch/actions/runs/20/jobs":
 			_ = json.NewEncoder(w).Encode(map[string]any{"jobs": []map[string]any{
 				{"name": "lint", "conclusion": "success"},
@@ -107,7 +109,7 @@ func TestARepeatFailureOrTimeoutDoesNotPostAgain(t *testing.T) {
 	}{{"failure", false}, {"cancelled", false}, {"failure", true}} {
 		name := "the job was " + tc.previous + " in the run before"
 		if tc.superseded {
-			name += ", behind a run cancelled before it started"
+			name += ", behind a run that a newer push canceled"
 		}
 		t.Run(name, func(t *testing.T) {
 			previous := tc.previous
@@ -120,6 +122,16 @@ func TestARepeatFailureOrTimeoutDoesNotPostAgain(t *testing.T) {
 			assert.Empty(t, f.raw)
 		})
 	}
+}
+
+// @scenario "A run that a newer merge cancelled does not count for Slack"
+func TestAFailureAfterACanceledRunPosts(t *testing.T) {
+	f := &fake{previous: "success", superseded: true}
+	result, err := f.start(t).Notify(context.Background(), failing)
+
+	require.NoError(t, err)
+	assert.True(t, result.Posted, result.Reason)
+	assert.Len(t, f.raw, 1)
 }
 
 // @scenario "A red package-suites run on main posts to Slack"

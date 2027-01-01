@@ -11,14 +11,13 @@ import (
 	"github.com/langwatch/langwatch/pkg/ciscan"
 )
 
-// A push to main splits package-suites like a pull request, queues behind the run
+// A push to main splits package-suites like a pull request, cancels the run
 // before it and posts a red run to Slack. See specs/ci/package-suite-integration-lane.feature.
 
 // AppCIWorkflow is the workflow that runs the package suites.
 const AppCIWorkflow = ".github/workflows/langwatch-app-ci.yml"
 
 const (
-	mainQueues    = "${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}"
 	shardCacheKey = "nx-suites-${{ matrix.shard }}-"
 	notifyCommand = "go run ./cmd/slacknotify"
 
@@ -62,7 +61,7 @@ type suitesStep struct {
 }
 
 // MainSuites reports every way a push to main could stop splitting the suites
-// like a pull request in a queued run, or stop telling Slack when a shard fails or times out.
+// like a pull request, wait for the run before it, or stop telling Slack of a failed shard.
 func MainSuites(repoRoot string) ([]string, error) {
 	raw, err := os.ReadFile(filepath.Join(repoRoot, AppCIWorkflow))
 	if err != nil {
@@ -74,8 +73,8 @@ func MainSuites(repoRoot string) ([]string, error) {
 	}
 
 	var problems []string
-	if cancel, _ := wf.Concurrency.CancelInProgress.(string); cancel != mainQueues {
-		problems = append(problems, "cancel-in-progress must be "+mainQueues+", so a push to main queues behind the run before it")
+	if wf.Concurrency.CancelInProgress != true {
+		problems = append(problems, "cancel-in-progress must be true, so a push to main does not queue behind the run before it")
 	}
 	problems = append(problems, shardProblems(wf.Jobs["package-suites"])...)
 	problems = append(problems, selectionProblems(wf.Jobs["affected"])...)
@@ -173,8 +172,8 @@ func cacheKeyProblems(step suitesStep) []string {
 	return problems
 }
 
-// notifyProblems wants a job after package-suites, so a timeout (cancelled, with
-// no failed step) still posts.
+// notifyProblems wants a job after package-suites, so a timeout (canceled, with
+// no failed step) still posts and a run that a newer push canceled does not.
 func notifyProblems(jobs map[string]suitesJob) []string {
 	for name := range jobs {
 		job := jobs[name]
@@ -182,7 +181,7 @@ func notifyProblems(jobs map[string]suitesJob) []string {
 			continue
 		}
 		var problems []string
-		for _, want := range []string{"always()", "refs/heads/main", "needs.package-suites.result == 'failure'", "needs.package-suites.result == 'cancelled'"} {
+		for _, want := range []string{"!cancelled()", "refs/heads/main", "needs.package-suites.result == 'failure'", "needs.package-suites.result == 'cancelled'"} {
 			if !strings.Contains(job.If, want) {
 				problems = append(problems, "the package-suites Slack job's if must include "+want)
 			}

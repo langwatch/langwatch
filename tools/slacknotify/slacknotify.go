@@ -60,7 +60,8 @@ func (n Notifier) Notify(ctx context.Context, run Run) (Result, error) {
 
 type runsPage struct {
 	Runs []struct {
-		ID int64 `json:"id"`
+		ID         int64  `json:"id"`
+		Conclusion string `json:"conclusion"`
 	} `json:"workflow_runs"`
 }
 
@@ -72,17 +73,17 @@ type jobsPage struct {
 }
 
 // wasRed reports whether run.Job failed or was cancelled (a timeout) in the
-// newest earlier finished run on main that ran the job. A run cancelled before
-// it started holds no such job, so it is passed over rather than read as green.
+// newest earlier finished run on main that ran the job. A run that a newer push
+// canceled is passed over: its jobs were cut short and it posted nothing.
 func (n Notifier) wasRed(ctx context.Context, run Run) (bool, string) {
 	var runs runsPage
-	q := url.Values{"branch": {"main"}, "event": {"push"}, "status": {"completed"}, "per_page": {"10"}}
+	q := url.Values{"branch": {"main"}, "event": {"push"}, "status": {"completed"}, "per_page": {"50"}}
 	path := fmt.Sprintf("/repos/%s/actions/workflows/%s/runs?%s", run.Repository, url.PathEscape(run.Workflow), q.Encode())
 	if err := n.get(ctx, path, &runs); err != nil {
 		return false, "could not read earlier runs, posting: " + err.Error()
 	}
 	for _, r := range runs.Runs {
-		if r.ID == run.RunID {
+		if r.ID == run.RunID || r.Conclusion == "cancelled" {
 			continue
 		}
 		conclusion, ran, err := n.jobConclusion(ctx, run, r.ID)

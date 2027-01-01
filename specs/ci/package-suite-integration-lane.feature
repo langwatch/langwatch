@@ -328,7 +328,7 @@ Feature: A package's integration suite runs in CI when it declares one
       Given a merge to main
       When langwatch-app-ci runs for that commit
       Then package-suites runs as eight jobs, the same split a pull request gets
-      And a newer merge waits for that run instead of cancelling it
+      And a newer merge cancels that run, so its own run starts at once
 
     @unit
     Scenario: A red package-suites run on main posts to Slack
@@ -337,8 +337,15 @@ Feature: A package's integration suite runs in CI when it declares one
       Then Slack gets the job, the commit and a link to the run
 
     @unit
+    Scenario: A run that a newer merge cancelled does not count for Slack
+      Given a newer merge cancelled a langwatch-app-ci run on main
+      When the newer run ends with a red package-suites shard
+      Then the cancelled run posted nothing
+      And the red shard is compared with the finished run before the cancelled one
+
+    @unit
     Scenario: A repeat failure or timeout on main posts once
-      Given a package-suites shard failed or was cancelled in the previous finished run on main
+      Given a package-suites shard failed or timed out in the previous finished run on main
       When any shard is red again
       Then Slack gets nothing new
 
