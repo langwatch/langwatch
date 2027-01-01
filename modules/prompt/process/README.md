@@ -318,7 +318,7 @@ getByAddress(input: { address: string; version?: number; tag?: string; projectId
 
 #### `checkModelsForSave`
 
-Checks the models a save through a public door names for the first time.
+Warns about the model a save through a public door names for the first time. It never refuses: the prompt may run in the customer's own code, at an address that still serves the model.
 
 ```typescript
 checkModelsForSave(input: PromptModelCheck): Promise<ModelSaveWarning[]>;

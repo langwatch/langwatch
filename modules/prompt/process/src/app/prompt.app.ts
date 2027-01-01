@@ -1000,7 +1000,12 @@ export class PromptModule implements PromptApi {
       throw new Error("The prompt reader holds no model provider peer on this process");
     }
     const savedModels = savedModel ? [savedModel] : [];
-    return modelProviders.checkModelsForSave({ projectId, models: [model], savedModels });
+    return modelProviders.checkModelsForSave({
+      projectId,
+      models: [model],
+      savedModels,
+      whenShutDown: "warn",
+    });
   }
 
   async createWithTags(

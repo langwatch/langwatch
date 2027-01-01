@@ -45,7 +45,7 @@ class PostApiScenariosResponse201:
             suite declares, keyed by field identifier. A field with no value has no key. Absent on servers that predate
             suite fields.
         warnings (list[PostApiScenariosResponse201WarningsItem] | Unset): Present when the model just saved shuts down
-            within 30 days.
+            within 30 days. On a prompt, also when it was shut down already.
     """
 
     id: str

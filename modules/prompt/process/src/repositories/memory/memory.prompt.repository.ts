@@ -257,7 +257,7 @@ export class MemoryLlmConfigRepository extends LlmConfigRepository {
         projectId,
         organizationId: existing.organizationId,
       });
-    } else if ("handle" in data) {
+    } else if ("handle" in data && data.handle !== undefined) {
       handle = null;
     }
     this.#assertUniqueHandle({

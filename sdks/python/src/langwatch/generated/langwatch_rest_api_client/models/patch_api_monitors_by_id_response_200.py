@@ -65,7 +65,7 @@ class PatchApiMonitorsByIdResponse200:
         match_plan (None | PatchApiMonitorsByIdResponse200MatchPlanType0 | Unset): Which conditions run on the arriving
             trace and which need the conversation or the window.
         warnings (list[PatchApiMonitorsByIdResponse200WarningsItem] | Unset): Present when the model just saved shuts
-            down within 30 days.
+            down within 30 days. On a prompt, also when it was shut down already.
     """
 
     id: str

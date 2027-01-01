@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
 
+from ..models.patch_api_monitors_by_id_response_200_warnings_item_code import (
+    PatchApiMonitorsByIdResponse200WarningsItemCode,
+)
 from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="PatchApiMonitorsByIdResponse200WarningsItem")
@@ -14,21 +17,22 @@ T = TypeVar("T", bound="PatchApiMonitorsByIdResponse200WarningsItem")
 class PatchApiMonitorsByIdResponse200WarningsItem:
     """
     Attributes:
-        code (Literal['model_shutting_down']):
+        code (PatchApiMonitorsByIdResponse200WarningsItemCode): model_shut_down when the day has passed, which only a
+            prompt is saved with.
         message (str):
         model (str):
         shut_down_on (str): The day the provider shuts the model down, as YYYY-MM-DD.
         replacement (str | Unset): A model to use instead, by the id a save takes.
     """
 
-    code: Literal["model_shutting_down"]
+    code: PatchApiMonitorsByIdResponse200WarningsItemCode
     message: str
     model: str
     shut_down_on: str
     replacement: str | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
-        code = self.code
+        code = self.code.value
 
         message = self.message
 
@@ -56,9 +60,7 @@ class PatchApiMonitorsByIdResponse200WarningsItem:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        code = cast(Literal["model_shutting_down"], d.pop("code"))
-        if code != "model_shutting_down":
-            raise ValueError(f"code must match const 'model_shutting_down', got '{code}'")
+        code = PatchApiMonitorsByIdResponse200WarningsItemCode(d.pop("code"))
 
         message = d.pop("message")
 

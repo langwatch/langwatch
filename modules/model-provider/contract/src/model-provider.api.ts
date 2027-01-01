@@ -322,7 +322,7 @@ export interface ModelProviderApi {
    * Checks the models a create or an update names for the first time, for every public door alike.
    * One its provider shuts down within 30 days is answered with a warning. Only the provider's own
    * API is judged: a custom model, or a provider at an address of its own, always passes.
-   * @throws ModelShutDownError when one was shut down already.
+   * @throws ModelShutDownError when one was shut down already, unless `whenShutDown` is "warn".
    */
   checkModelsForSave(input: ModelsToSave): Promise<ModelSaveWarning[]>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */

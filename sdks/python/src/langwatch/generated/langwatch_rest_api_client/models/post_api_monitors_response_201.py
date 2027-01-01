@@ -59,7 +59,7 @@ class PostApiMonitorsResponse201:
         match_plan (None | PostApiMonitorsResponse201MatchPlanType0 | Unset): Which conditions run on the arriving trace
             and which need the conversation or the window.
         warnings (list[PostApiMonitorsResponse201WarningsItem] | Unset): Present when the model just saved shuts down
-            within 30 days.
+            within 30 days. On a prompt, also when it was shut down already.
     """
 
     id: str

@@ -1,9 +1,11 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-/** A save that went through, on a model its provider shuts down within 30 days. */
+/** A save that went through, on a model its provider shut down or shuts down within 30 days. */
 const modelSaveWarningSchemaDefinition = z.object({
-  code: z.literal("model_shutting_down"),
+  code: z
+    .enum(["model_shutting_down", "model_shut_down"])
+    .describe("model_shut_down when the day has passed, which only a prompt is saved with."),
   message: z.string(),
   model: z.string(),
   shutDownOn: z.string().describe("The day the provider shuts the model down, as YYYY-MM-DD."),
@@ -16,7 +18,9 @@ export type ModelSaveWarning = z.infer<typeof modelSaveWarningSchema>;
 const modelSaveWarningsFieldDefinition = z
   .array(modelSaveWarningSchema)
   .optional()
-  .describe("Present when the model just saved shuts down within 30 days.");
+  .describe(
+    "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
+  );
 export interface ModelSaveWarningsField extends Named<typeof modelSaveWarningsFieldDefinition> {}
 export const modelSaveWarningsField: ModelSaveWarningsField = modelSaveWarningsFieldDefinition;
 
@@ -35,6 +39,8 @@ export type ModelsToSave = Readonly<{
   projectId: string;
   models: readonly string[];
   savedModels: readonly string[];
+  /** What a stopped model gets. A prompt warns: its calls may go to an address we never see. */
+  whenShutDown?: "refuse" | "warn";
 }>;
 
 const MODEL_KEYS = ["model", "embeddings_model"] as const;

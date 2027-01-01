@@ -61864,14 +61864,18 @@
                       "format": "uri"
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -63390,14 +63394,18 @@
                       "format": "uri"
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -123895,14 +123903,18 @@
                       ]
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -125295,14 +125307,18 @@
                       }
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -126488,14 +126504,18 @@
                       ]
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -133137,14 +133157,18 @@
                       "type": "string"
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -136377,14 +136401,18 @@
                       "type": "string"
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -137732,14 +137760,18 @@
                       "additionalProperties": false
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -139373,14 +139405,18 @@
                       "format": "uri"
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -140250,14 +140286,18 @@
                       "format": "uri"
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"
@@ -140816,14 +140856,18 @@
                       "format": "uri"
                     },
                     "warnings": {
-                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "description": "Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.",
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "code": {
                             "type": "string",
-                            "const": "model_shutting_down"
+                            "enum": [
+                              "model_shutting_down",
+                              "model_shut_down"
+                            ],
+                            "description": "model_shut_down when the day has passed, which only a prompt is saved with."
                           },
                           "message": {
                             "type": "string"

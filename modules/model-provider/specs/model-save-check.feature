@@ -6,6 +6,7 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
   # Every public door asks the same operation of the model provider module: the REST API, and the
   # CLI, the MCP server and the SDKs, which call it. Workflows have no public door that names a
   # model. The product's own editors do not offer a stopped model and mark a saved one.
+  # A prompt is never refused: many run in the customer's own code, at an address we do not know.
 
   @unit
   Scenario: A new save on a model that was shut down is refused
@@ -14,6 +15,14 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     Then the save is refused with the code "model_shut_down"
     And the answer names the model, the day and a model to use instead
     And so is a save on a stopped model that left our model list
+
+  @unit
+  Scenario: A prompt saved on a model that was shut down carries a warning
+    Given OpenAI shut GPT-5 down on 11 December 2026
+    When a prompt is saved on it after that day
+    Then the save goes through
+    And it warns "GPT-5 shut down on 11 December 2026. Pick another model, for example openai/gpt-6.2-sol."
+    And the warning has the code "model_shut_down", the day and the model to use instead
 
   @unit
   Scenario: A new save on a model that shuts down within 30 days carries a warning
@@ -76,10 +85,15 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
 
   @integration
   Scenario: The prompts API checks a new model
+    When a prompt is created, updated or synced with a model that stops soon
+    Then it is saved, with the warning in the answer
+    And saving a prompt that already had the model says nothing
+
+  @integration
+  Scenario: The prompts API saves a prompt on a stopped model and warns about it
     When a prompt is created, updated or synced with a stopped model it did not have
-    Then it answers 422 "model_shut_down" and saves nothing
-    And one saved on a model that stops soon carries the warning in the answer
-    And syncing a prompt that already ran on the stopped model goes through
+    Then it answers 200 and the prompt is stored with that model
+    And the answer carries the warning
 
   @integration
   Scenario: A sync that writes nothing says nothing of the model
@@ -123,6 +137,7 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     Given a command whose answer carries a warning about its model
     When its result is printed for a person
     Then the warning is on stderr after the result
+    And the command ends with exit code 0, also when the model was shut down already
     And with --json it is in the output, as the API answered it
     But when --json names fields without it, or --jq drops it, it is on stderr
 
@@ -133,6 +148,6 @@ Feature: A new save on a stopped model is refused, and one that stops soon is wa
     Then its text ends with the warning
 
   @unit
-  Scenario: The MCP tools pass a refusal on
-    When a prompt is changed to a stopped model, and given tags in the same call
-    Then the tool answers the refusal, and does not say that the version was saved
+  Scenario: The model a new prompt file of the CLI starts with has no shutdown date
+    When "langwatch prompt create" writes a prompt file
+    Then its provider has announced no shutdown for the model in it

@@ -11,13 +11,7 @@ vi.mock("../langwatch-api.ts", async (importOriginal) => {
   };
 });
 
-import {
-  createPrompt,
-  getPrompt,
-  LangWatchApiError,
-  makeRequest,
-  updatePrompt,
-} from "../langwatch-api.ts";
+import { createPrompt, getPrompt, makeRequest, updatePrompt } from "../langwatch-api.ts";
 import type { ModelWarnings } from "../model-warnings.ts";
 import { handleCreateEvaluator } from "../tools/create-evaluator.ts";
 import { handleCreateMonitor } from "../tools/create-monitor.ts";
@@ -113,22 +107,4 @@ it.each(tools)("says nothing more in $tool when there is none", async ({ answer 
   answerWith(saved);
 
   expect(await answer()).not.toContain("Warning");
-});
-
-/** @scenario The MCP tools pass a refusal on */
-it("passes the refusal of a stopped model on when the update also sets tags", async () => {
-  const refusal = new LangWatchApiError("GPT-5 shut down on 11 December 2026.", 422, "", {
-    code: "model_shut_down",
-  });
-  vi.mocked(updatePrompt).mockRejectedValue(refusal);
-
-  await expect(
-    handleUpdatePrompt({
-      idOrHandle: "tone",
-      model: "openai/gpt-5",
-      commitMessage: "New model",
-      tags: ["production"],
-    }),
-  ).rejects.toBe(refusal);
-  expect(getPrompt).not.toHaveBeenCalled();
 });

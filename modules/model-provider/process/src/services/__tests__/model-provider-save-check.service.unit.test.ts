@@ -82,6 +82,26 @@ describe("ModelProviderSaveCheckService", () => {
     });
   });
 
+  /** @scenario A prompt saved on a model that was shut down carries a warning */
+  it("warns in the past tense when the save asks not to be refused", async () => {
+    const models = [STOPPED, STOPS_SOON];
+
+    await expect(check({ models, whenShutDown: "warn" })).resolves.toEqual([
+      {
+        code: "model_shut_down",
+        message:
+          "GPT-5 shut down on 11 December 2026. Pick another model, for example openai/gpt-6.2-sol.",
+        model: STOPPED,
+        shutDownOn: "2026-12-11",
+        replacement: "openai/gpt-6.2-sol",
+      },
+      expect.objectContaining({ code: "model_shutting_down", model: STOPS_SOON }),
+    ]);
+    await expect(
+      check({ models: [STOPPED], savedModels: [STOPPED], whenShutDown: "warn" }),
+    ).resolves.toEqual([]);
+  });
+
   /** @scenario A new save on a model that shuts down within 30 days carries a warning */
   it("warns once about a model that shuts down within 30 days", async () => {
     await expect(check({ models: [STOPS_SOON, STOPS_SOON, "openai/gpt-6-luna"] })).resolves.toEqual(

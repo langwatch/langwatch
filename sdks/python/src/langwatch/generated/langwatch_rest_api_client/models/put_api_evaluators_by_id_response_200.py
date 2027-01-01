@@ -62,7 +62,7 @@ class PutApiEvaluatorsByIdResponse200:
         decision_asks (None | PutApiEvaluatorsByIdResponse200DecisionAsksType0 | Unset): The extra questions and reason
             codes a judge on a decision model answers next to its verdict. Null when none are saved.
         warnings (list[PutApiEvaluatorsByIdResponse200WarningsItem] | Unset): Present when the model just saved shuts
-            down within 30 days.
+            down within 30 days. On a prompt, also when it was shut down already.
     """
 
     id: str

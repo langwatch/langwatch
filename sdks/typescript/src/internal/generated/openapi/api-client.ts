@@ -10429,10 +10429,13 @@ export interface operations {
                         } | null;
                         /** Format: uri */
                         platformUrl: string;
-                        /** @description Present when the model just saved shuts down within 30 days. */
+                        /** @description Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already. */
                         warnings?: {
-                            /** @constant */
-                            code: "model_shutting_down";
+                            /**
+                             * @description model_shut_down when the day has passed, which only a prompt is saved with.
+                             * @enum {string}
+                             */
+                            code: "model_shutting_down" | "model_shut_down";
                             message: string;
                             model: string;
                             /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
@@ -10818,10 +10821,13 @@ export interface operations {
                         } | null;
                         /** Format: uri */
                         platformUrl: string;
-                        /** @description Present when the model just saved shuts down within 30 days. */
+                        /** @description Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already. */
                         warnings?: {
-                            /** @constant */
-                            code: "model_shutting_down";
+                            /**
+                             * @description model_shut_down when the day has passed, which only a prompt is saved with.
+                             * @enum {string}
+                             */
+                            code: "model_shutting_down" | "model_shut_down";
                             message: string;
                             model: string;
                             /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
@@ -13433,10 +13439,13 @@ export interface operations {
                             [key: string]: components["schemas"]["JsonValue"];
                         };
                         platformUrl: string;
-                        /** @description Present when the model just saved shuts down within 30 days. */
+                        /** @description Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already. */
                         warnings?: {
-                            /** @constant */
-                            code: "model_shutting_down";
+                            /**
+                             * @description model_shut_down when the day has passed, which only a prompt is saved with.
+                             * @enum {string}
+                             */
+                            code: "model_shutting_down" | "model_shut_down";
                             message: string;
                             model: string;
                             /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
@@ -14426,10 +14435,13 @@ export interface operations {
                             [key: string]: components["schemas"]["JsonValue"];
                         };
                         platformUrl: string;
-                        /** @description Present when the model just saved shuts down within 30 days. */
+                        /** @description Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already. */
                         warnings?: {
-                            /** @constant */
-                            code: "model_shutting_down";
+                            /**
+                             * @description model_shut_down when the day has passed, which only a prompt is saved with.
+                             * @enum {string}
+                             */
+                            code: "model_shutting_down" | "model_shut_down";
                             message: string;
                             model: string;
                             /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
@@ -14900,10 +14912,13 @@ export interface operations {
                                 [key: string]: unknown;
                             };
                         };
-                        /** @description Present when the model just saved shuts down within 30 days. */
+                        /** @description Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already. */
                         warnings?: {
-                            /** @constant */
-                            code: "model_shutting_down";
+                            /**
+                             * @description model_shut_down when the day has passed, which only a prompt is saved with.
+                             * @enum {string}
+                             */
+                            code: "model_shutting_down" | "model_shut_down";
                             message: string;
                             model: string;
                             /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
@@ -15136,10 +15151,13 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
-                        /** @description Present when the model just saved shuts down within 30 days. */
+                        /** @description Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already. */
                         warnings?: {
-                            /** @constant */
-                            code: "model_shutting_down";
+                            /**
+                             * @description model_shut_down when the day has passed, which only a prompt is saved with.
+                             * @enum {string}
+                             */
+                            code: "model_shutting_down" | "model_shut_down";
                             message: string;
                             model: string;
                             /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
@@ -15329,10 +15347,13 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
-                        /** @description Present when the model just saved shuts down within 30 days. */
+                        /** @description Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already. */
                         warnings?: {
-                            /** @constant */
-                            code: "model_shutting_down";
+                            /**
+                             * @description model_shut_down when the day has passed, which only a prompt is saved with.
+                             * @enum {string}
+                             */
+                            code: "model_shutting_down" | "model_shut_down";
                             message: string;
                             model: string;
                             /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
@@ -15498,10 +15519,13 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
-                        /** @description Present when the model just saved shuts down within 30 days. */
+                        /** @description Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already. */
                         warnings?: {
-                            /** @constant */
-                            code: "model_shutting_down";
+                            /**
+                             * @description model_shut_down when the day has passed, which only a prompt is saved with.
+                             * @enum {string}
+                             */
+                            code: "model_shutting_down" | "model_shut_down";
                             message: string;
                             model: string;
                             /** @description The day the provider shuts the model down, as YYYY-MM-DD. */

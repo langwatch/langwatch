@@ -1,7 +1,6 @@
 import {
   getPrompt as apiGetPrompt,
   getPromptVersions as apiGetPromptVersions,
-  LangWatchApiError,
   updatePrompt as apiUpdatePrompt,
   type PromptDetailResponse,
   type PromptTag,
@@ -23,8 +22,6 @@ export async function handleUpdatePrompt(
     // The platform commits the version before assigning tags, so a
     // rejection while tags were requested may still have created a version.
     // Re-fetch to find out rather than reporting a bare failure.
-    // A stopped model is refused before any of that, in words the caller can act on.
-    if (err instanceof LangWatchApiError && err.code === "model_shut_down") throw err;
     if (params.tags && params.tags.length > 0) {
       return renderTagFailure({ idOrHandle, params });
     }

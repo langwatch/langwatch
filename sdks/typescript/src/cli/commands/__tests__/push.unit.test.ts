@@ -57,8 +57,10 @@ describe("pushPrompts", () => {
 
   describe("when the save warns about the prompt's model", () => {
     /** @scenario The CLI prints the warning of a save */
-    it("prints the warning with the prompt's name on stderr", async () => {
-      const message = "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.";
+    it.each([
+      "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
+      "GPT-5 shut down on 11 December 2026. Pick another model, for example openai/gpt-6.2-sol.",
+    ])("prints '%s' with the prompt's name on stderr, and no error", async (message) => {
       const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
       vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
         model: "openai/gpt-6-luna",
@@ -87,6 +89,7 @@ describe("pushPrompts", () => {
 
       expect(stderr).toHaveBeenCalledWith(`Warning: tone: ${message}\n`);
       expect(result.pushed).toEqual([{ name: "tone", version: 1 }]);
+      expect(result.errors).toEqual([]);
       stderr.mockRestore();
     });
 

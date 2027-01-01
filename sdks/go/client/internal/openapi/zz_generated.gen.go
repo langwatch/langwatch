@@ -18350,12 +18350,15 @@ func (e PostApiEvaluators200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Valid()
 
 // Defines values for PostApiEvaluators200JSONResponseBodyWarningsCode.
 const (
+	PostApiEvaluators200JSONResponseBodyWarningsCodeModelShutDown     PostApiEvaluators200JSONResponseBodyWarningsCode = "model_shut_down"
 	PostApiEvaluators200JSONResponseBodyWarningsCodeModelShuttingDown PostApiEvaluators200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PostApiEvaluators200JSONResponseBodyWarningsCode enum.
 func (e PostApiEvaluators200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PostApiEvaluators200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PostApiEvaluators200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -18851,12 +18854,15 @@ func (e PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Vali
 
 // Defines values for PutApiEvaluatorsById200JSONResponseBodyWarningsCode.
 const (
+	PutApiEvaluatorsById200JSONResponseBodyWarningsCodeModelShutDown     PutApiEvaluatorsById200JSONResponseBodyWarningsCode = "model_shut_down"
 	PutApiEvaluatorsById200JSONResponseBodyWarningsCodeModelShuttingDown PutApiEvaluatorsById200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PutApiEvaluatorsById200JSONResponseBodyWarningsCode enum.
 func (e PutApiEvaluatorsById200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PutApiEvaluatorsById200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PutApiEvaluatorsById200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -29495,12 +29501,15 @@ func (e PostApiMonitors201JSONResponseBodyMatchPlan0Version) Valid() bool {
 
 // Defines values for PostApiMonitors201JSONResponseBodyWarningsCode.
 const (
+	PostApiMonitors201JSONResponseBodyWarningsCodeModelShutDown     PostApiMonitors201JSONResponseBodyWarningsCode = "model_shut_down"
 	PostApiMonitors201JSONResponseBodyWarningsCodeModelShuttingDown PostApiMonitors201JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyWarningsCode enum.
 func (e PostApiMonitors201JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PostApiMonitors201JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PostApiMonitors201JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -30485,12 +30494,15 @@ func (e GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric) Valid(
 
 // Defines values for PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode.
 const (
+	PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShutDown     PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode = "model_shut_down"
 	PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShuttingDown PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode enum.
 func (e PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -31127,12 +31139,15 @@ func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version) Valid() bool {
 
 // Defines values for PatchApiMonitorsById200JSONResponseBodyWarningsCode.
 const (
+	PatchApiMonitorsById200JSONResponseBodyWarningsCodeModelShutDown     PatchApiMonitorsById200JSONResponseBodyWarningsCode = "model_shut_down"
 	PatchApiMonitorsById200JSONResponseBodyWarningsCodeModelShuttingDown PatchApiMonitorsById200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyWarningsCode enum.
 func (e PatchApiMonitorsById200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PatchApiMonitorsById200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -35642,12 +35657,15 @@ func (e PostApiPrompts200JSONResponseBodyScope) Valid() bool {
 
 // Defines values for PostApiPrompts200JSONResponseBodyWarningsCode.
 const (
+	PostApiPrompts200JSONResponseBodyWarningsCodeModelShutDown     PostApiPrompts200JSONResponseBodyWarningsCode = "model_shut_down"
 	PostApiPrompts200JSONResponseBodyWarningsCodeModelShuttingDown PostApiPrompts200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PostApiPrompts200JSONResponseBodyWarningsCode enum.
 func (e PostApiPrompts200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PostApiPrompts200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PostApiPrompts200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -36281,12 +36299,15 @@ func (e PutApiPromptsById200JSONResponseBodyScope) Valid() bool {
 
 // Defines values for PutApiPromptsById200JSONResponseBodyWarningsCode.
 const (
+	PutApiPromptsById200JSONResponseBodyWarningsCodeModelShutDown     PutApiPromptsById200JSONResponseBodyWarningsCode = "model_shut_down"
 	PutApiPromptsById200JSONResponseBodyWarningsCodeModelShuttingDown PutApiPromptsById200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PutApiPromptsById200JSONResponseBodyWarningsCode enum.
 func (e PutApiPromptsById200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PutApiPromptsById200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PutApiPromptsById200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -37031,12 +37052,15 @@ func (e PostApiPromptsByIdSync200JSONResponseBodyPromptScope) Valid() bool {
 
 // Defines values for PostApiPromptsByIdSync200JSONResponseBodyWarningsCode.
 const (
+	PostApiPromptsByIdSync200JSONResponseBodyWarningsCodeModelShutDown     PostApiPromptsByIdSync200JSONResponseBodyWarningsCode = "model_shut_down"
 	PostApiPromptsByIdSync200JSONResponseBodyWarningsCodeModelShuttingDown PostApiPromptsByIdSync200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PostApiPromptsByIdSync200JSONResponseBodyWarningsCode enum.
 func (e PostApiPromptsByIdSync200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PostApiPromptsByIdSync200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PostApiPromptsByIdSync200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -42881,12 +42905,15 @@ func (e PostApiScenarios201JSONResponseBodyParametersType) Valid() bool {
 
 // Defines values for PostApiScenarios201JSONResponseBodyWarningsCode.
 const (
+	PostApiScenarios201JSONResponseBodyWarningsCodeModelShutDown     PostApiScenarios201JSONResponseBodyWarningsCode = "model_shut_down"
 	PostApiScenarios201JSONResponseBodyWarningsCodeModelShuttingDown PostApiScenarios201JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarios201JSONResponseBodyWarningsCode enum.
 func (e PostApiScenarios201JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PostApiScenarios201JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PostApiScenarios201JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -42959,12 +42986,15 @@ func (e PatchApiScenariosById200JSONResponseBodyParametersType) Valid() bool {
 
 // Defines values for PatchApiScenariosById200JSONResponseBodyWarningsCode.
 const (
+	PatchApiScenariosById200JSONResponseBodyWarningsCodeModelShutDown     PatchApiScenariosById200JSONResponseBodyWarningsCode = "model_shut_down"
 	PatchApiScenariosById200JSONResponseBodyWarningsCodeModelShuttingDown PatchApiScenariosById200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PatchApiScenariosById200JSONResponseBodyWarningsCode enum.
 func (e PatchApiScenariosById200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case PatchApiScenariosById200JSONResponseBodyWarningsCodeModelShutDown:
+		return true
 	case PatchApiScenariosById200JSONResponseBodyWarningsCodeModelShuttingDown:
 		return true
 	default:
@@ -43016,12 +43046,15 @@ func (e PutApiScenariosById200JSONResponseBodyParametersType) Valid() bool {
 
 // Defines values for PutApiScenariosById200JSONResponseBodyWarningsCode.
 const (
+	ModelShutDown     PutApiScenariosById200JSONResponseBodyWarningsCode = "model_shut_down"
 	ModelShuttingDown PutApiScenariosById200JSONResponseBodyWarningsCode = "model_shutting_down"
 )
 
 // Valid indicates whether the value is a known member of the PutApiScenariosById200JSONResponseBodyWarningsCode enum.
 func (e PutApiScenariosById200JSONResponseBodyWarningsCode) Valid() bool {
 	switch e {
+	case ModelShutDown:
+		return true
 	case ModelShuttingDown:
 		return true
 	default:
@@ -209132,8 +209165,9 @@ type PostApiEvaluatorsResponse struct {
 		// Version The version this response shows: the latest, unless a label or a version was asked for.
 		Version *PostApiEvaluators200JSONResponseBody_Version `json:"version"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PostApiEvaluators200JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                           `json:"message"`
 			Model   string                                           `json:"model"`
@@ -209615,8 +209649,9 @@ type PutApiEvaluatorsByIdResponse struct {
 		// Version The version this response shows: the latest, unless a label or a version was asked for.
 		Version *PutApiEvaluatorsById200JSONResponseBody_Version `json:"version"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PutApiEvaluatorsById200JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                              `json:"message"`
 			Model   string                                              `json:"model"`
@@ -218701,8 +218736,9 @@ type PostApiMonitorsResponse struct {
 		// UpdatedById The user who changed the monitor last.
 		UpdatedById *string `json:"updatedById"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PostApiMonitors201JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                         `json:"message"`
 			Model   string                                         `json:"model"`
@@ -218987,8 +219023,9 @@ type PostApiMonitorsTemplatesApplyResponse struct {
 			TemplateId  string `json:"templateId"`
 		} `json:"created"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                                       `json:"message"`
 			Model   string                                                       `json:"model"`
@@ -219213,8 +219250,9 @@ type PatchApiMonitorsByIdResponse struct {
 		// UpdatedById The user who changed the monitor last.
 		UpdatedById *string `json:"updatedById"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PatchApiMonitorsById200JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                              `json:"message"`
 			Model   string                                              `json:"model"`
@@ -223065,8 +223103,9 @@ type PostApiPromptsResponse struct {
 		Version     float32   `json:"version"`
 		VersionId   string    `json:"versionId"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PostApiPrompts200JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                        `json:"message"`
 			Model   string                                        `json:"model"`
@@ -223566,8 +223605,9 @@ type PutApiPromptsByIdResponse struct {
 		Version     float32   `json:"version"`
 		VersionId   string    `json:"versionId"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PutApiPromptsById200JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                           `json:"message"`
 			Model   string                                           `json:"model"`
@@ -223776,8 +223816,9 @@ type PostApiPromptsByIdSyncResponse struct {
 			VersionId   string    `json:"versionId"`
 		} `json:"prompt,omitempty"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PostApiPromptsByIdSync200JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                                `json:"message"`
 			Model   string                                                `json:"model"`
@@ -225749,8 +225790,9 @@ type PostApiScenariosResponse struct {
 		// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 		TraceWaitTimeoutMs *PostApiScenarios201JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PostApiScenarios201JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                          `json:"message"`
 			Model   string                                          `json:"model"`
@@ -225944,8 +225986,9 @@ type PatchApiScenariosByIdResponse struct {
 		// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 		TraceWaitTimeoutMs *PatchApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PatchApiScenariosById200JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                               `json:"message"`
 			Model   string                                               `json:"model"`
@@ -226033,8 +226076,9 @@ type PutApiScenariosByIdResponse struct {
 		// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 		TraceWaitTimeoutMs *PutApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
 
-		// Warnings Present when the model just saved shuts down within 30 days.
+		// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 		Warnings *[]struct {
+			// Code model_shut_down when the day has passed, which only a prompt is saved with.
 			Code    PutApiScenariosById200JSONResponseBodyWarningsCode `json:"code"`
 			Message string                                             `json:"message"`
 			Model   string                                             `json:"model"`
@@ -251080,8 +251124,9 @@ func ParsePostApiEvaluatorsResponse(rsp *http.Response) (*PostApiEvaluatorsRespo
 			// Version The version this response shows: the latest, unless a label or a version was asked for.
 			Version *PostApiEvaluators200JSONResponseBody_Version `json:"version"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PostApiEvaluators200JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                           `json:"message"`
 				Model   string                                           `json:"model"`
@@ -251585,8 +251630,9 @@ func ParsePutApiEvaluatorsByIdResponse(rsp *http.Response) (*PutApiEvaluatorsByI
 			// Version The version this response shows: the latest, unless a label or a version was asked for.
 			Version *PutApiEvaluatorsById200JSONResponseBody_Version `json:"version"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PutApiEvaluatorsById200JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                              `json:"message"`
 				Model   string                                              `json:"model"`
@@ -261601,8 +261647,9 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PostApiMonitors201JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                         `json:"message"`
 				Model   string                                         `json:"model"`
@@ -261875,8 +261922,9 @@ func ParsePostApiMonitorsTemplatesApplyResponse(rsp *http.Response) (*PostApiMon
 				TemplateId  string `json:"templateId"`
 			} `json:"created"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PostApiMonitorsTemplatesApply201JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                                       `json:"message"`
 				Model   string                                                       `json:"model"`
@@ -262107,8 +262155,9 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PatchApiMonitorsById200JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                              `json:"message"`
 				Model   string                                              `json:"model"`
@@ -266310,8 +266359,9 @@ func ParsePostApiPromptsResponse(rsp *http.Response) (*PostApiPromptsResponse, e
 			Version     float32   `json:"version"`
 			VersionId   string    `json:"versionId"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PostApiPrompts200JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                        `json:"message"`
 				Model   string                                        `json:"model"`
@@ -266969,8 +267019,9 @@ func ParsePutApiPromptsByIdResponse(rsp *http.Response) (*PutApiPromptsByIdRespo
 			Version     float32   `json:"version"`
 			VersionId   string    `json:"versionId"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PutApiPromptsById200JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                           `json:"message"`
 				Model   string                                           `json:"model"`
@@ -267211,8 +267262,9 @@ func ParsePostApiPromptsByIdSyncResponse(rsp *http.Response) (*PostApiPromptsByI
 				VersionId   string    `json:"versionId"`
 			} `json:"prompt,omitempty"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PostApiPromptsByIdSync200JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                                `json:"message"`
 				Model   string                                                `json:"model"`
@@ -269374,8 +269426,9 @@ func ParsePostApiScenariosResponse(rsp *http.Response) (*PostApiScenariosRespons
 			// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 			TraceWaitTimeoutMs *PostApiScenarios201JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PostApiScenarios201JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                          `json:"message"`
 				Model   string                                          `json:"model"`
@@ -269575,8 +269628,9 @@ func ParsePatchApiScenariosByIdResponse(rsp *http.Response) (*PatchApiScenariosB
 			// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 			TraceWaitTimeoutMs *PatchApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PatchApiScenariosById200JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                               `json:"message"`
 				Model   string                                               `json:"model"`
@@ -269672,8 +269726,9 @@ func ParsePutApiScenariosByIdResponse(rsp *http.Response) (*PutApiScenariosByIdR
 			// TraceWaitTimeoutMs Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings.
 			TraceWaitTimeoutMs *PutApiScenariosById200JSONResponseBody_TraceWaitTimeoutMs `json:"traceWaitTimeoutMs,omitempty"`
 
-			// Warnings Present when the model just saved shuts down within 30 days.
+			// Warnings Present when the model just saved shuts down within 30 days. On a prompt, also when it was shut down already.
 			Warnings *[]struct {
+				// Code model_shut_down when the day has passed, which only a prompt is saved with.
 				Code    PutApiScenariosById200JSONResponseBodyWarningsCode `json:"code"`
 				Message string                                             `json:"message"`
 				Model   string                                             `json:"model"`

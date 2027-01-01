@@ -55,7 +55,7 @@ class PutApiPromptsByIdResponse200:
         response_format (PutApiPromptsByIdResponse200ResponseFormat | Unset):
         platform_url (str | Unset):
         warnings (list[PutApiPromptsByIdResponse200WarningsItem] | Unset): Present when the model just saved shuts down
-            within 30 days.
+            within 30 days. On a prompt, also when it was shut down already.
     """
 
     id: str

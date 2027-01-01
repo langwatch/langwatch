@@ -76,7 +76,10 @@ function keepsModel({ modelId, row }: { modelId: string; row: ProviderRow }): bo
   return isCustomModelOf({ modelId, providers: [provider] });
 }
 
-function dueModelsOf({ models, savedModels }: Omit<ModelsToSave, "projectId">): DueModel[] {
+function dueModelsOf({
+  models,
+  savedModels,
+}: Pick<ModelsToSave, "models" | "savedModels">): DueModel[] {
   const saved = new Set(savedModels.map(catalogueIdOf));
   return [...new Set(models)].flatMap<DueModel>((modelId) => {
     const catalogueId = catalogueIdOf(modelId);
@@ -107,14 +110,25 @@ export class ModelProviderSaveCheckService {
 
   private constructor(private readonly deps: ModelProviderSaveCheckDeps) {}
 
-  /** Refuses a new model that was shut down; answers a warning for each that soon will be. */
-  async check({ projectId, models, savedModels }: ModelsToSave): Promise<ModelSaveWarning[]> {
+  /**
+   * Refuses a new model that was shut down, unless the save asks for a warning; answers a warning
+   * for each that soon will be.
+   */
+  async check({
+    projectId,
+    models,
+    savedModels,
+    whenShutDown = "refuse",
+  }: ModelsToSave): Promise<ModelSaveWarning[]> {
     const named = dueModelsOf({ models, savedModels });
     if (named.length === 0) return [];
     const due = await this.atVendor({ projectId, named });
     const stopped = due.find(({ isShutDown }) => isShutDown);
-    if (stopped) throw new ModelShutDownError(factsOf(stopped));
-    return due.map((model) => ({ code: "model_shutting_down", ...factsOf(model) }));
+    if (stopped && whenShutDown === "refuse") throw new ModelShutDownError(factsOf(stopped));
+    return due.map((model) => ({
+      code: model.isShutDown ? "model_shut_down" : "model_shutting_down",
+      ...factsOf(model),
+    }));
   }
 
   /** The models the project calls at their provider's own API, which the dates hold for. */
