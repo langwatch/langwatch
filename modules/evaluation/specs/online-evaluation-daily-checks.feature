@@ -126,8 +126,15 @@ Feature: An online evaluation's judge is checked once a day
     Given a project's default models
     Then the first that costs more to read than the judge's own model is used
     And LangWatch's hosted judge and decision models are passed over
-    And a judge on LangWatch's own model is compared by its listed price
+    And a judge on LangWatch Instant is compared by its listed price
     And a model without a known price is passed over
+
+  @unit
+  Scenario: A new listed price of LangWatch's judges does not start judging again
+    Given an evaluation on LangWatch Evals, whose listed price falls
+    When the project's default model costs less than 0.37 USD per 1M input tokens
+    Then it does not count as stronger, whatever Evals is listed at
+    And LangWatch Judge is compared at 0.24 USD per 1M in the same way
 
   @unit
   Scenario: Without a stronger model nothing is judged again
