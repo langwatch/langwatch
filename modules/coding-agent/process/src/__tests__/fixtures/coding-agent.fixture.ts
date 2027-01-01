@@ -520,6 +520,8 @@ export class TestTraceSessions extends CodingAgentTraceSessionRepository {
 
   async eraseTraces(): Promise<void> {}
 
+  async settleSessionDeletes(): Promise<void> {}
+
   async sessionIdsOfTraces(): Promise<string[]> {
     return this.mapping ? [this.mapping.sessionId] : [];
   }

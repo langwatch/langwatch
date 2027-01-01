@@ -27,6 +27,10 @@ export const evaluatorUnavailabilitySchema: EvaluatorUnavailabilitySchema =
   evaluatorUnavailabilitySchemaDefinition;
 export type EvaluatorUnavailability = z.infer<typeof evaluatorUnavailabilitySchema>;
 
+/** Where a member asks to raise the monthly maximum, which only that unavailability links to. */
+export const PII_CHECKS_MAXIMUM_MAIL =
+  "mailto:support@langwatch.ai?subject=Raise%20the%20PII%20checks%20maximum";
+
 /** One evaluator as the picker lists it. */
 const evaluatorCatalogueEntrySchemaDefinition = z.looseObject({
   name: z.string(),

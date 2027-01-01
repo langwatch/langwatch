@@ -10,19 +10,11 @@ import type {
 } from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
-import type {
-  OtlpAnyValue,
-  OtlpKeyValue,
-  OtlpResource,
-  OtlpSpan,
-} from "@langwatch/otlp/trace-request";
-import {
-  isHeldOutIdentifierAttribute,
-  redactStringNative,
-  reservesModelOrToolName,
-} from "@langwatch/redaction/pii";
+import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
+import { redactStringInTurns } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import { spanEntriesOf } from "../rules/otlp-span-entries.rules.ts";
 import {
   markPiiAnalysisIncomplete,
   markUnfinishedIncomplete,
@@ -34,16 +26,9 @@ import {
 import {
   type PiiModelScope,
   piiModelScopeOf,
-  type ScopedText,
-  scopedTextOf,
   UNSCOPED_PII_MODEL,
 } from "../rules/pii-model-scope.rules.ts";
-import {
-  type BudgetedText,
-  budgetedTextOf,
-  analysisItemOf,
-  budgetUsedAfter,
-} from "../rules/pii-redaction-budget.rules.ts";
+import { type BudgetedText, analysisItemOf } from "../rules/pii-redaction-budget.rules.ts";
 import { analysisCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
 import { OtlpRecordPiiRedactionService } from "./otlp-record-pii-redaction.service.ts";
 import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
@@ -60,22 +45,6 @@ type SpanToRedact = {
   span: OtlpSpan;
   resource: OtlpResource | null;
   piiRedactionLevel: PIIRedactionLevel;
-};
-
-/**
- * A collected string value with a back-reference for applying the redacted result.
- */
-type StringEntry = {
-  /** The object containing the string value */
-  owner: OtlpAnyValue | { message?: string | null };
-  /** The property name on owner that holds the string value */
-  field: "stringValue" | "message";
-  /** The parts of the value the model reads: the whole value unless a field rule applies */
-  scoped: ScopedText;
-  /** Each part within the span's budget: the part sent, and whether the rest is cut */
-  budgeted: BudgetedText[];
-  /** A model, provider or tool name: its name/place findings are dropped */
-  isNameExempt: boolean;
 };
 
 export class OtlpSpanPiiRedactionService {
@@ -105,18 +74,18 @@ export class OtlpSpanPiiRedactionService {
    * and resource attribute of a span. Runs the secrets scrubber (when enabled) and
    * essential-PII recognizers (when the effective level is essential).
    */
-  private applyNativeSpanPass(
+  private async applyNativeSpanPass(
     span: OtlpSpan,
     resource: OtlpResource | null,
     policy: ResolvedDataPrivacy,
-  ): void {
+  ): Promise<void> {
     if (!this.policy.nativePassActive(policy)) {
       return;
     }
 
     const compiled = this.policy.compileNativePatterns(policy);
     for (const attrs of spanAttributeSetsOf(span)) {
-      redactKeyValuesNative({ attributes: attrs, policy, compiled });
+      await redactKeyValuesNative({ attributes: attrs, policy, compiled });
     }
 
     if (
@@ -124,7 +93,7 @@ export class OtlpSpanPiiRedactionService {
       typeof span.status.message === "string" &&
       span.status.message.length > 0
     ) {
-      const { text } = redactStringNative({
+      const { text } = await redactStringInTurns({
         text: span.status.message,
         policy,
         compiledSecretPatterns: compiled.secrets,
@@ -136,7 +105,7 @@ export class OtlpSpanPiiRedactionService {
     }
 
     if (resource?.attributes) {
-      redactKeyValuesNative({ attributes: resource.attributes, policy, compiled });
+      await redactKeyValuesNative({ attributes: resource.attributes, policy, compiled });
     }
   }
 
@@ -199,7 +168,9 @@ export class OtlpSpanPiiRedactionService {
       return;
     }
 
-    for (const { span, resource } of spans) this.applyNativeSpanPass(span, resource, native.policy);
+    for (const { span, resource } of spans) {
+      await this.applyNativeSpanPass(span, resource, native.policy);
+    }
     await this.escalateAfterNative({ spans, policy: native.policy, level: native.level, tenantId });
   }
 
@@ -219,7 +190,7 @@ export class OtlpSpanPiiRedactionService {
     if (lambda) {
       const finished = new Set<OtlpSpan>();
       try {
-        const ran = await this.lambdaRedactSpans({
+        await this.lambdaRedactSpans({
           spans,
           piiRedactionLevel: "STRICT",
           lambda: {
@@ -233,11 +204,6 @@ export class OtlpSpanPiiRedactionService {
           finished,
           keepGoing: !this.deps.isProduction,
         });
-        // Strict could not run (no service in dev): the native floor stands, but names and
-        // places slip through, so the read path warns instead of implying a full scrub.
-        if (!ran && !(await this.deps.isLangevalsConfigured())) {
-          for (const { span } of spans) markPiiAnalysisIncomplete(span);
-        }
       } catch (error) {
         // Stopped on purpose: stored with the native floor, and marked so it can be found.
         if (error instanceof PiiCheckStoppedError) {
@@ -288,7 +254,7 @@ export class OtlpSpanPiiRedactionService {
       readAround?: PiiReadAround | undefined;
       scope?: PiiModelScope;
     };
-  }): Promise<boolean> {
+  }): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
       piiRedactionLevel,
       entities: lambda?.entities,
@@ -298,19 +264,32 @@ export class OtlpSpanPiiRedactionService {
       readAround: lambda?.readAround,
       levelUnresolved,
     });
-    // Skipped (disabled, or no service outside production): the caller marks a strict pass.
-    if (redaction.kind === "skip_redaction") return false;
+    if (redaction.kind === "skip_redaction") {
+      if (redaction.leavesNames) markUnfinishedIncomplete({ spans, finished });
+      return;
+    }
     const { options } = redaction;
 
     const collected = spans.map(({ span, resource }) => {
-      const entries = this.collectSpanEntries(span, resource, lambda?.scope ?? UNSCOPED_PII_MODEL);
+      const entries = spanEntriesOf({
+        span,
+        resource,
+        budget: this.deps.piiRedactionMaxAttributeLength,
+        scope: lambda?.scope ?? UNSCOPED_PII_MODEL,
+        isPolicyUnread: levelUnresolved === true,
+        readsNested: lambda !== undefined,
+      });
       const recordKey = `${span.traceId}:${span.spanId}`;
       const sent = entries.flatMap((entry) =>
         entry.budgeted.flatMap((budgeted, index) => {
           if (budgeted.sent.length === 0) return [];
           const { isNameExempt } = entry;
+          const { attributeName } = entry.scoped;
           const field = entry.scoped.fields[index];
-          const item = { ...analysisItemOf({ budgeted, isNameExempt, field }), recordKey };
+          const item = {
+            ...analysisItemOf({ budgeted, isNameExempt, field, attributeName }),
+            recordKey,
+          };
           return [{ budgeted, item }];
         }),
       );
@@ -340,8 +319,6 @@ export class OtlpSpanPiiRedactionService {
       }
     }
     if (failures.length > 0) throw failures[0];
-
-    return true;
   }
 
   /** One analysis call of spans' texts; one span's call is billed under its own record key. */
@@ -350,102 +327,18 @@ export class OtlpSpanPiiRedactionService {
     options,
     cleared,
   }: {
-    call: readonly { budgeted: BudgetedText; item: PiiAnalysisItem }[];
+    call: readonly { budgeted: BudgetedText; item: PiiAnalysisItem; span: OtlpSpan }[];
     options: PIICheckOptions;
     cleared: Map<BudgetedText, string | null>;
   }): Promise<void> {
     const recordKeys = new Set(call.map(({ item }) => item.recordKey));
-    const results = await this.policy.clearBatch(
+    const { texts, mayHoldNames } = await this.policy.clearBatch(
       call.map(({ item }) => item),
       recordKeys.size === 1 ? { ...options, recordKey: [...recordKeys][0] } : options,
     );
-    call.forEach(({ budgeted }, i) => cleared.set(budgeted, results[i] ?? null));
-  }
-
-  /**
-   * Every string this span offers the analysis, budgeted in order: attribute sets first, then
-   * the status message, then the resource. A value past the span's limit keeps its head.
-   */
-  private collectSpanEntries(
-    span: OtlpSpan,
-    resource: OtlpResource | null,
-    scope: PiiModelScope,
-  ): StringEntry[] {
-    const entries: StringEntry[] = [];
-    const used = { characters: 0 };
-
-    for (const attrs of spanAttributeSetsOf(span)) {
-      this.collectStringEntries({ attributes: attrs, entries, used, scope });
-    }
-
-    if (
-      span.status?.message != null &&
-      typeof span.status.message === "string" &&
-      span.status.message.length > 0
-    ) {
-      entries.push(
-        this.budgetedEntry({
-          owner: span.status,
-          field: "message",
-          scoped: scopedTextOf({ key: null, value: span.status.message, scope }),
-          isNameExempt: false,
-          used,
-        }),
-      );
-    }
-
-    if (resource?.attributes) {
-      this.collectStringEntries({ attributes: resource.attributes, entries, used, scope });
-    }
-
-    return entries;
-  }
-
-  /** Each part of one value within what is left of the span's budget, which a cut part uses up. */
-  private budgetedEntry({
-    owner,
-    field,
-    scoped,
-    isNameExempt,
-    used,
-  }: Omit<StringEntry, "budgeted"> & { used: { characters: number } }): StringEntry {
-    const budget = this.deps.piiRedactionMaxAttributeLength;
-    const budgeted = scoped.pieces.map((text) => {
-      const piece = budgetedTextOf({ text, used: used.characters, budget });
-      used.characters = budgetUsedAfter({ budgeted: piece, used: used.characters, budget });
-      return piece;
-    });
-    return { owner, field, scoped, budgeted, isNameExempt };
-  }
-
-  /** Collects a set's string attribute values, identifiers held out, within the span's budget. */
-  private collectStringEntries({
-    attributes,
-    entries,
-    used,
-    scope,
-  }: {
-    attributes: OtlpKeyValue[];
-    entries: StringEntry[];
-    used: { characters: number };
-    scope: PiiModelScope;
-  }): void {
-    for (const attr of attributes) {
-      const value = attr.value.stringValue;
-      if (value === undefined || value === null || value.length === 0) continue;
-      if (isHeldOutIdentifierAttribute({ key: attr.key, value })) continue;
-
-      const scoped = scopedTextOf({ key: attr.key, value, scope });
-      entries.push(
-        this.budgetedEntry({
-          owner: attr.value,
-          field: "stringValue",
-          scoped,
-          isNameExempt: scoped.whole && reservesModelOrToolName({ key: attr.key, value }),
-          used,
-        }),
-      );
-    }
+    call.forEach(({ budgeted }, i) => cleared.set(budgeted, texts[i] ?? null));
+    if (!mayHoldNames) return;
+    for (const span of new Set(call.map((each) => each.span))) markPiiAnalysisIncomplete(span);
   }
 
   /**

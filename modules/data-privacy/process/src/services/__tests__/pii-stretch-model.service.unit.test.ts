@@ -68,7 +68,7 @@ describe("given a batch whose model calls the open breaker holds back", () => {
 
     const reading = service.findPersonalData({
       ...ORGANIZATION,
-      texts: ["The file is open.\nKind regards,\nMira Oldenkamp"],
+      texts: ["The booking is open.\nKind regards,\nOrla Tillemans"],
       patterns: [{ named: "sign_off" }],
     });
     await vi.waitFor(() => expect(reserve).toHaveBeenCalledOnce());

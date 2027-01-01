@@ -106,6 +106,34 @@ describe("instantEvalLlmToolCallBodyOf", () => {
   });
 });
 
+describe("the prompt cache of an LLM call", () => {
+  const prompt = { system: "judge", user: "transcript", tools: [CONTINUE, VERDICT] };
+  const cacheOf = (model: string, wire: "openai_responses" | "anthropic_messages") =>
+    instantEvalLlmToolCallBodyOf({ wire, model, prompt }).prompt_cache_options;
+
+  /** @scenario "An LLM call pays for no cache write" */
+  it.each(["azure/gpt-6-luna", "openai/gpt-6-luna", "gpt-6-luna", "azure/gpt-5.6-luna"])(
+    "is explicit for %s, which charges for cache writes",
+    (model) => {
+      expect(cacheOf(model, "openai_responses")).toEqual({ mode: "explicit" });
+    },
+  );
+
+  /** @scenario "An LLM call pays for no cache write" */
+  it.each(["mistral/mistral-5-flash", "openai/gpt-5-mini", "gpt-5-mini", "llm-model-b"])(
+    "is not set for %s",
+    (model) => {
+      expect(cacheOf(model, "openai_responses")).toBeUndefined();
+    },
+  );
+
+  /** @scenario "An LLM call pays for no cache write" */
+  it("is never set on Anthropic Messages or for an Anthropic model", () => {
+    expect(cacheOf("azure/gpt-6-luna", "anthropic_messages")).toBeUndefined();
+    expect(cacheOf("anthropic/claude-opus-5.5", "openai_responses")).toBeUndefined();
+  });
+});
+
 describe("readInstantEvalLlmToolCall", () => {
   /** @scenario "The judge's own call is sent on the leg's wire with its tool forced" */
   it("reads the called tool, its arguments and the billed tokens on each wire", () => {

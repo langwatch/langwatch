@@ -1,13 +1,15 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
-import type { Evaluator } from "@langwatch/evaluator-contract";
+import { EXACT_CHECK_ENGINE_UNAVAILABLE, type Evaluator } from "@langwatch/evaluator-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import {
+  WorkflowEngineNotConfiguredError,
   WorkflowExecutionFailedError,
   WorkflowExecutionTimedOutError,
   type StudioClientEvent,
   type WorkflowApi,
+  type WorkflowRunAnswer,
 } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
@@ -50,6 +52,8 @@ function unusedRepository(): EvaluatorRepository {
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
     countByModel: notUsedHere,
+    findModelUses: notUsedHere,
+    findPromptConditions: notUsedHere,
     findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
@@ -57,6 +61,7 @@ function unusedRepository(): EvaluatorRepository {
     archive: notUsedHere,
     updateNameAndConfig: notUsedHere,
     findVersions: notUsedHere,
+    findIdsHoldingTypes: notUsedHere,
     findVersion: notUsedHere,
     latestVersionNumbers: notUsedHere,
     findLabels: notUsedHere,
@@ -114,6 +119,96 @@ describe("EvaluatorCodeService execute", () => {
       if (result.status !== "error") throw new Error("unreachable");
       expect(result.details).toBe("intentional kaboom");
       expect(result.traceback?.[0]).toContain("Traceback");
+    });
+  });
+
+  describe("when this server cannot run code at all", () => {
+    const failed = (message: string) => async (): Promise<WorkflowRunAnswer> => ({
+      status: "error",
+      error: { type: "code_runner_error", message },
+    });
+    const throwing = (error: Error) => (): Promise<never> => Promise.reject(error);
+    const notReached = (code: string) =>
+      new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
+    const run = (execute: EvaluatorCodeExecution["execute"]) =>
+      buildService({ execute }).execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+      });
+
+    /** @scenario "A code evaluator or a workflow this server cannot run says what is missing" */
+    it.each([
+      ["no NLP service", throwing(new WorkflowEngineNotConfiguredError("no engine"))],
+      ["no NLP service", throwing(notReached("ENOTFOUND"))],
+      ["running code is switched off", failed("code blocks are disabled: readable interpreter")],
+      ["no Python to run it", failed('exec: "python3": executable file not found in $PATH')],
+    ])("answers what is missing: %s", async (missing, execute) => {
+      expect(await run(execute)).toMatchObject({
+        status: "error",
+        error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+        details: expect.stringContaining(missing),
+      });
+    });
+
+    /** @scenario "An NLP service that is only down fails the run" */
+    it("keeps a service that is down, and code that raises, as a failed run", async () => {
+      const down = await run(throwing(notReached("ECONNREFUSED")));
+      const raised = await run(failed("ValueError: running code is switched off"));
+
+      expect(down).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
+      expect(raised).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
+    });
+  });
+
+  describe("when the caller waits a set time for the answer", () => {
+    /** @scenario "A guardrail names its own time limit to the engine" */
+    it.each([
+      [28_000, 28_000],
+      [27_998.6, 27_998],
+      [0.4, 1],
+    ])("names %s ms on the engine call as %s", async (answerWithinMs, timeoutMs) => {
+      const waits: (number | undefined)[] = [];
+      const service = buildService({
+        execute: async (call) => {
+          waits.push(call.timeoutMs);
+          return { status: "success", result: { passed: true } };
+        },
+      });
+
+      await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+        answerWithinMs,
+      });
+
+      expect(waits).toEqual([timeoutMs]);
+    });
+  });
+
+  describe("when the run comes from the queue", () => {
+    /** @scenario "A queued online evaluation says that nobody waits for it" */
+    it.each([
+      [{ waitForPendingGrant: false }, true],
+      [{}, undefined],
+    ])("starts a run asked with %j as background: %s", async (options, isBackground) => {
+      const asked: (boolean | undefined)[] = [];
+      const service = buildService({
+        execute: async (call) => {
+          asked.push(call.isBackground);
+          return { status: "success", result: { passed: true } };
+        },
+      });
+
+      await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+        ...options,
+      });
+
+      expect(asked).toEqual([isBackground]);
     });
   });
 
@@ -223,6 +318,29 @@ describe("EvaluatorCodeService execute when the engine cannot start", () => {
       upstreamStatus: 502,
       errorType: "Runtime.InvalidEntrypoint",
     });
+  });
+});
+
+describe("EvaluatorCodeService execute when the run is too large", () => {
+  /** @scenario "A code evaluator's run over the size limit says how large it is" */
+  it.each([
+    [
+      { upstreamStatus: 413, bytes: 16 * 1024 * 1024 + 1, limitBytes: 16 * 1024 * 1024 },
+      "The code and its inputs are 16.1 MB, over the limit of 16 MB. Send shorter inputs.",
+    ],
+    [{ upstreamStatus: 413 }, "The code and its inputs are too large to run. Send shorter inputs."],
+  ])("answers an error result for %j that says so", async (meta, details) => {
+    const service = buildService({
+      execute: () => Promise.reject(new WorkflowExecutionFailedError({ meta })),
+    });
+
+    const result = await service.execute({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_code_errors_test",
+      data: { output: "boom" },
+    });
+
+    expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR", details });
   });
 });
 

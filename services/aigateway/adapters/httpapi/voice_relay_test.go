@@ -7,9 +7,11 @@ package httpapi
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/modelresolver"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/providers"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/voicesession"
 	"github.com/langwatch/langwatch/services/aigateway/app"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -41,6 +44,8 @@ type socketVendor struct {
 	headers  []http.Header
 	frames   chan string
 	conns    chan *websocket.Conn
+	// refuse answers the handshake itself when set.
+	refuse func(w http.ResponseWriter)
 }
 
 func newSocketVendor(t *testing.T) *socketVendor {
@@ -53,6 +58,10 @@ func newSocketVendor(t *testing.T) *socketVendor {
 		v.urls = append(v.urls, r.URL.RequestURI())
 		v.headers = append(v.headers, r.Header.Clone())
 		v.mu.Unlock()
+		if v.refuse != nil {
+			v.refuse(w)
+			return
+		}
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"realtime"}})
 		if err != nil {
 			return
@@ -135,6 +144,7 @@ func newSocketGateway(t *testing.T, world *brokerWorld, configure func(*voiceses
 		bundle.Credentials = []domain.Credential{
 			{ID: "cred-openai", ProviderID: domain.ProviderOpenAI, APIKey: "sk-provider-openai", Extra: base},
 			{ID: "cred-11labs", ProviderID: domain.ProviderElevenLabs, APIKey: "sk-provider-11labs", Extra: base},
+			{ID: "cred-gemini", ProviderID: domain.ProviderGemini, APIKey: "sk-provider-gemini", Extra: base},
 		}
 		config := world.config
 		config.Fallback = domain.FallbackConfig{MaxAttempts: 1}
@@ -315,6 +325,10 @@ func TestLiveSocketRefusesADelegatedModelOutsideTheAllowlist(t *testing.T) {
 			`{"type":"session.start","session":{"model":"gpt-live-1","delegation":{"type":"responses","responses":{"model":"gpt-6-astra"}}}}`,
 			"model_not_allowed",
 		},
+		"model beside the session outside the allowlist": {
+			`{"type":"session.start","model":"gpt-6-astra","session":{"model":"gpt-live-1"}}`,
+			"model_not_allowed",
+		},
 		"session model outside the allowlist": {`{"type":"session.start","session":{"model":"gpt-live-9"}}`, "model_not_allowed"},
 		"first frame is not session.start":    {`{"type":"session.update","session":{"model":"gpt-live-1"}}`, "bad_request"},
 		"first frame names no model":          {`{"type":"session.start","session":{}}`, "bad_request"},
@@ -479,7 +493,7 @@ func TestSocketNeedsACredentialOfTheRoutesVendor(t *testing.T) {
 	g := newSocketGateway(t, &brokerWorld{}, nil, app.WithAuth(&mockAuth{
 		resolveFn: func(context.Context, string) (*domain.Bundle, error) {
 			bundle := testBundle()
-			bundle.Credentials = []domain.Credential{{ID: "cred-azure", ProviderID: domain.ProviderAzure, APIKey: "azure-key"}}
+			bundle.Credentials = []domain.Credential{{ID: "cred-gemini", ProviderID: domain.ProviderGemini, APIKey: "gemini-key"}}
 			return bundle, nil
 		},
 	}))
@@ -492,6 +506,228 @@ func TestSocketNeedsACredentialOfTheRoutesVendor(t *testing.T) {
 	}
 	assert.Zero(t, g.vendor.dialed())
 	assert.Empty(t, g.world.reserved)
+}
+
+// newAzureSocketGateway is a gateway whose key holds an OpenAI credential and
+// an Azure resource, both answered by the fake vendor.
+func newAzureSocketGateway(t *testing.T, world *brokerWorld, extra ...app.Option) *socketGateway {
+	t.Helper()
+	var g *socketGateway
+	g = newSocketGateway(t, world, func(opts *voicesession.Options) {
+		opts.RelayEndpoint = providers.VoiceRelayEndpoint
+	}, append(extra, app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+		bundle := testBundle()
+		bundle.Credentials = []domain.Credential{
+			{ID: "cred-openai", ProviderID: domain.ProviderOpenAI, APIKey: "sk-provider-openai", Extra: map[string]string{"base_url": g.vendor.server.URL}},
+			{
+				ID: "cred-azure", ProviderID: domain.ProviderAzure, APIKey: "azure-key",
+				Extra: map[string]string{"endpoint": g.vendor.server.URL, "extra_headers": `{"X-Region":"eu"}`},
+				DeploymentMap: map[string]string{
+					"gpt-realtime-2.1": "voice-prod", "gpt-4o-transcribe": "listen-prod",
+					"gpt-live-1.2": "live-prod", "gpt-5.5": "think-prod",
+				},
+			},
+		}
+		bundle.Config = world.config
+		bundle.Config.Fallback = domain.FallbackConfig{MaxAttempts: 1}
+		return bundle, nil
+	}}))...)
+	return g
+}
+
+// @scenario "An Azure Realtime socket is dialed on the customer's resource"
+func TestAzureSocketDialsTheResourceByDeployment(t *testing.T) {
+	t.Parallel()
+	g := newAzureSocketGateway(t, &brokerWorld{})
+
+	client, _, err := g.dial("/v1/realtime?model=azure/gpt-realtime-2.1", bearer(socketVirtualKey), "realtime")
+	require.NoError(t, err)
+	g.vendor.conn()
+	update := `{"type":"session.update","session":{"audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}}}`
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(update)))
+	assert.Equal(t, "listen-prod", gjson.Get(g.vendor.frame(), "session.audio.input.transcription.model").String())
+
+	g.vendor.mu.Lock()
+	defer g.vendor.mu.Unlock()
+	assert.Equal(t, "/openai/v1/realtime?model=voice-prod", g.vendor.urls[0])
+	assert.Equal(t, "azure-key", g.vendor.headers[0].Get("api-key"))
+	assert.Empty(t, g.vendor.headers[0].Get("Authorization"))
+	assert.NotContains(t, g.vendor.requests[0], socketVirtualKey)
+	booked := g.reservation()
+	assert.Equal(t, "azure/gpt-realtime-2.1", booked.Model)
+	assert.Equal(t, "cred-azure", booked.ModelProviderID)
+	assert.Equal(t, domain.RealtimeMeteringGateway, booked.Metering)
+}
+
+// @scenario "A model named without a provider stays on the OpenAI credential"
+func TestABareModelOnTheSocketStaysOnOpenAIByteForByte(t *testing.T) {
+	t.Parallel()
+	g := newAzureSocketGateway(t, &brokerWorld{})
+
+	client, _, err := g.dial("/v1/realtime?model=gpt-realtime-2.1", bearer(socketVirtualKey))
+	require.NoError(t, err)
+	update := `{ "type":"session.update", "session":{"audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}} }`
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(update)))
+	assert.Equal(t, update, g.vendor.frame())
+
+	g.vendor.mu.Lock()
+	defer g.vendor.mu.Unlock()
+	assert.Equal(t, "/v1/realtime?model=gpt-realtime-2.1", g.vendor.urls[0])
+	assert.Equal(t, "Bearer sk-provider-openai", g.vendor.headers[0].Get("Authorization"))
+	assert.Empty(t, g.vendor.headers[0].Get("api-key"))
+}
+
+// startLive opens a Live socket and sends its first frame.
+func (g *socketGateway) startLive(start string) *websocket.Conn {
+	g.t.Helper()
+	client, _, err := g.dial("/v1/live/sessions", bearer(socketVirtualKey))
+	require.NoError(g.t, err)
+	require.NoError(g.t, client.Write(context.Background(), websocket.MessageText, []byte(start)))
+	return client
+}
+
+// @scenario "An Azure Live socket is dialed on the customer's resource"
+// @scenario "An Azure Live session delegates to a deployment on the same resource"
+func TestAzureLiveSocketDialsTheResourceByDeployment(t *testing.T) {
+	t.Parallel()
+	g := newAzureSocketGateway(t, &brokerWorld{})
+
+	client := g.startLive(`{"type":"session.start","session":{"model":"azure/gpt-live-1.2","instructions":"Be brief.",` +
+		`"audio":{"format":{"type":"audio/pcm","rate":24000}},"delegation":{"type":"responses","responses":{"model":"azure/gpt-5.5"}}}}`)
+	assert.JSONEq(t, `{"type":"session.start","session":{"model":"live-prod","instructions":"Be brief.",`+
+		`"audio":{"format":{"type":"audio/pcm","rate":24000}},"delegation":{"type":"responses","responses":{"model":"think-prod"}}}}`, g.vendor.frame())
+	later := `{ "type":"session.input_audio.append", "audio":"QUJD" }`
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(later)))
+	assert.Equal(t, later, g.vendor.frame(), "a frame that names no model is relayed untouched")
+	update := func(model string) string {
+		return `{"type":"session.update","session":{"delegation":{"type":"responses","responses":{"model":"` + model + `"}}}}`
+	}
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(update("gpt-5.5"))))
+	assert.Equal(t, update("think-prod"), g.vendor.frame())
+	create := func(model string) string {
+		return `{"type":"response.create","response":{"model":"` + model + `"}}`
+	}
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(create("azure/gpt-5.5"))))
+	assert.Equal(t, create("think-prod"), g.vendor.frame())
+
+	g.vendor.mu.Lock()
+	defer g.vendor.mu.Unlock()
+	assert.Equal(t, "/openai/v1/live/sessions", g.vendor.urls[0])
+	assert.Equal(t, "azure-key", g.vendor.headers[0].Get("api-key"))
+	assert.Empty(t, g.vendor.headers[0].Get("Authorization"))
+	assert.Empty(t, g.vendor.headers[0].Get("Sec-WebSocket-Protocol"))
+	assert.Equal(t, "eu", g.vendor.headers[0].Get("X-Region"), "the provider row's extra headers go with it")
+	assert.NotContains(t, g.vendor.requests[0], socketVirtualKey)
+	booked := g.reservation()
+	assert.Equal(t, domain.RealtimeKindLive, booked.Kind)
+	assert.Equal(t, "azure/gpt-live-1.2", booked.Model)
+	assert.Equal(t, "cred-azure", booked.ModelProviderID)
+}
+
+// @scenario "A Live model named without a provider stays on the OpenAI credential"
+func TestABareLiveModelStaysOnOpenAIByteForByte(t *testing.T) {
+	t.Parallel()
+	g := newAzureSocketGateway(t, &brokerWorld{})
+
+	start := `{"type":"session.start","session":{"model":"gpt-live-1.2","delegation":{"type":"responses","responses":{"model":"gpt-5.5"}}}}`
+	g.startLive(start)
+	assert.Equal(t, start, g.vendor.frame())
+
+	g.vendor.mu.Lock()
+	defer g.vendor.mu.Unlock()
+	assert.Equal(t, "/v1/live/sessions", g.vendor.urls[0])
+	assert.Equal(t, "Bearer sk-provider-openai", g.vendor.headers[0].Get("Authorization"))
+	assert.Empty(t, g.vendor.headers[0].Get("api-key"))
+	assert.Equal(t, "cred-openai", g.reservation().ModelProviderID)
+}
+
+// @scenario "An Azure Live session cannot delegate to a model the key does not allow"
+func TestAzureLiveSocketRefusesADelegatedModelAllowedOnOpenAIOnly(t *testing.T) {
+	t.Parallel()
+	start := func(delegated string) string {
+		return `{"type":"session.start","session":{"model":"azure/gpt-live-1.2","delegation":{"type":"responses","responses":{"model":"` + delegated + `"}}}}`
+	}
+	world := &brokerWorld{config: domain.BundleConfig{AllowedModels: []string{"azure/gpt-live-1.2", "openai/gpt-5.5"}}}
+	g := newAzureSocketGateway(t, world)
+	for _, delegated := range []string{"gpt-5.5", "azure/gpt-5.5"} {
+		client := g.startLive(start(delegated))
+		frame, err := readSocket(t, client)
+		require.NoError(t, err, delegated)
+		assert.Equal(t, "model_not_allowed", gjson.Get(frame, "error.code").String(), delegated+": "+frame)
+		_, err = readSocket(t, client)
+		assert.Equal(t, websocket.StatusPolicyViolation, websocket.CloseStatus(err), delegated)
+	}
+	assert.Zero(t, g.vendor.dialed(), "the resource is never dialed")
+	world.mu.Lock()
+	assert.Empty(t, world.reserved, "nothing is booked")
+	world.mu.Unlock()
+
+	allowed := newAzureSocketGateway(t, &brokerWorld{config: domain.BundleConfig{AllowedModels: []string{"azure/gpt-live-1.2", "azure/gpt-5.5"}}})
+	allowed.startLive(start("gpt-5.5"))
+	assert.Equal(t, "think-prod", gjson.Get(allowed.vendor.frame(), "session.delegation.responses.model").String())
+}
+
+// @scenario "An Azure Live refusal reaches the client as an error frame and a close"
+func TestAzureLiveSocketTellsTheClientOfAzuresRefusal(t *testing.T) {
+	t.Parallel()
+	for status, code := range map[int]websocket.StatusCode{
+		http.StatusTooManyRequests: socketTryAgainLater, http.StatusServiceUnavailable: websocket.StatusInternalError,
+		http.StatusBadRequest: websocket.StatusPolicyViolation, http.StatusUnauthorized: websocket.StatusPolicyViolation,
+		http.StatusForbidden: websocket.StatusPolicyViolation, http.StatusNotFound: websocket.StatusPolicyViolation,
+		http.StatusInternalServerError: websocket.StatusInternalError,
+	} {
+		world := &brokerWorld{}
+		g := newAzureSocketGateway(t, world)
+		g.vendor.refuse = func(w http.ResponseWriter) { w.WriteHeader(status) }
+		client := g.startLive(`{"type":"session.start","session":{"model":"azure/gpt-live-1.2"}}`)
+		frame, err := readSocket(t, client)
+		require.NoError(t, err, status)
+		assert.Equal(t, "provider_error", gjson.Get(frame, "error.code").String(), frame)
+		if code != websocket.StatusInternalError && status != http.StatusUnauthorized && status != http.StatusForbidden {
+			assert.Contains(t, gjson.Get(frame, "error.message").String(), strconv.Itoa(status))
+		}
+		_, err = readSocket(t, client)
+		assert.Equal(t, code, websocket.CloseStatus(err), status)
+		world.mu.Lock()
+		assert.Len(t, world.released, 1, "the booking is given back")
+		world.mu.Unlock()
+	}
+}
+
+// @scenario "An OpenAI Live refusal closes the client's socket with 1011"
+func TestOpenAILiveSocketTellsTheClientOfOpenAIsRefusal(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{400, 401, 403, 404, 429, 500, 503} {
+		g := newAzureSocketGateway(t, &brokerWorld{})
+		g.vendor.refuse = func(w http.ResponseWriter) { w.WriteHeader(status) }
+		client := g.startLive(`{"type":"session.start","session":{"model":"gpt-live-1.2"}}`)
+		frame, err := readSocket(t, client)
+		require.NoError(t, err, status)
+		assert.Equal(t, "provider_error", gjson.Get(frame, "error.code").String(), frame)
+		_, err = readSocket(t, client)
+		assert.Equal(t, websocket.StatusInternalError, websocket.CloseStatus(err), status)
+	}
+}
+
+// @scenario "An Azure limit answers 429 with Azure's retry time"
+func TestAzureSocketAnswersAzuresOwnLimit(t *testing.T) {
+	t.Parallel()
+	g := newAzureSocketGateway(t, &brokerWorld{})
+	g.vendor.refuse = func(w http.ResponseWriter) {
+		w.Header().Set("Retry-After", "12")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":"429","message":"Rate limit reached."}}`))
+	}
+
+	_, resp, err := g.dial("/v1/realtime?model=azure/gpt-realtime-2.1", bearer(socketVirtualKey))
+	require.Error(t, err)
+	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+	assert.Equal(t, "12", resp.Header.Get("Retry-After"))
+	assert.Equal(t, "azure", resp.Header.Get("X-LangWatch-Provider"))
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"error":{"code":"429","message":"Rate limit reached."}}`, string(body))
+	assert.Len(t, g.world.released, 1)
 }
 
 func TestSocketRoutesRefuseARequestThatIsNoUpgrade(t *testing.T) {

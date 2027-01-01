@@ -8,7 +8,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { startTestClickHouseEndpoints } from "../clickhouse-test-endpoints.ts";
-import { ClickHouseQueryClient } from "../client.ts";
+import { ClickHouseQueryClient, ClickHouseUnavailableErrorFactory } from "../client.ts";
 import { ClickHouseConfigService } from "../config.ts";
 import {
   ClickHouseClientFactory,
@@ -52,6 +52,13 @@ class TimedVendorFactory extends ClickHouseClientFactory<ClickHouseClient> {
   }
 }
 
+/** Marks a read refused as a ClickHouse that did not answer. */
+class NotAnswered extends ClickHouseUnavailableErrorFactory {
+  create({ cause }: { cause: Error }): Error {
+    return new Error("clickhouse_unavailable", { cause });
+  }
+}
+
 let endpointUrl: string;
 let probe: ClickHouseClient;
 const opened: ClickHouseConnection<ClickHouseClient>[] = [];
@@ -60,10 +67,12 @@ function routed({
   url,
   requestTimeoutMs = REQUEST_TIMEOUT_MS,
   retries,
+  unavailable,
 }: {
   url: string;
   requestTimeoutMs?: number;
   retries?: RetryPolicy;
+  unavailable?: ClickHouseUnavailableErrorFactory;
 }): ClickHouseQueryClient {
   const connection = ClickHouseConnection.create({
     configuration: ClickHouseConfigService.create().resolve({ shared: { url, cluster: "test" } }),
@@ -78,6 +87,7 @@ function routed({
     driver: routingDriver(connection),
     tenantGuard: new TenantGuard(),
     retries,
+    unavailableErrorFactory: unavailable,
   });
 }
 
@@ -186,6 +196,45 @@ describe("a routed read the app abandons", () => {
       } finally {
         await plain.close();
       }
+    });
+  });
+
+  describe("when the read has a time limit under the request timeout", () => {
+    /**
+     * @see specs/self-hosting/connected-services/usage-report.feature
+     * @scenario "A slow count fails on its time limit, not as a ClickHouse that does not answer"
+     */
+    it("fails once with the server's own time limit error, never as unavailable", async () => {
+      const marker = `${RUN}-limit`;
+      const client = routed({
+        url: endpointUrl,
+        requestTimeoutMs: 10_000,
+        retries: new RetryPolicy({ transientMessageFragments: ["TIMEOUT_EXCEEDED", "Timeout"] }),
+        unavailable: new NotAnswered(),
+      });
+      const read = slowRead(marker);
+
+      const { outcome, seen } = await watched(marker, () =>
+        client.query({
+          ...read,
+          settings: { ...read.settings, max_execution_time: 1 },
+          retryOnTimeout: false,
+        }),
+      );
+
+      expect(outcome).toMatchObject({
+        failed: true,
+        error: { code: "159", type: "TIMEOUT_EXCEEDED" },
+      });
+      expect(seen.size).toBe(1);
+    });
+
+    it("is refused as unavailable when it has no limit of its own", async () => {
+      const client = routed({ url: endpointUrl, unavailable: new NotAnswered() });
+
+      await expect(client.query(slowRead(`${RUN}-unlimited`))).rejects.toThrow(
+        "clickhouse_unavailable",
+      );
     });
   });
 

@@ -304,7 +304,7 @@ export function joinMonitorConditionFilters(filters: readonly string[]): string 
  * each, field names never hold one), per parenthesis, and per AND, OR or NOT standing alone.
  */
 export function countMonitorFilterNodes(filter: string): number {
-  const unquoted = filter.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  const unquoted = filter.replace(/"(?:[^"\\]|\\.)*("?)/g, (text, close) => (close ? '""' : text));
   const tags = (unquoted.match(/:/g) ?? []).length;
   const groups = (unquoted.match(/\(/g) ?? []).length;
   const operators = (unquoted.match(/(?:^|[\s(])(?:AND|OR|NOT)(?=[\s(])/g) ?? []).length;
@@ -672,7 +672,10 @@ const COLUMN_SOURCES: ReadonlyMap<string, MonitorVariableSource> = new Map([
 const ARRIVING_DIGEST = /^llm_readable_trace\(\s*TraceId\s*(?:,\s*([1-9]\d{0,8})\s*)?\)$/i;
 
 function selectionExpression(selection: Pick<LangWatchQLSelection, "text">): string {
-  return selection.text.replace(/\s+AS\s+[`"]?\w+[`"]?\s*$/i, "").trim();
+  return selection.text
+    .trimEnd()
+    .replace(/\sAS\s+[`"]?\w+[`"]?$/i, "")
+    .trim();
 }
 
 /** Where the arriving trace already has a selection's value; undefined if only ClickHouse does. */

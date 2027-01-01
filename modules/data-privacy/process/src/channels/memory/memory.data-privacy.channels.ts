@@ -1,5 +1,8 @@
 import { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { DataPrivacyServerConfig } from "@langwatch/data-privacy-contract";
+import {
+  type DataPrivacyServerConfig,
+  presidioChannelSettingsOf,
+} from "@langwatch/data-privacy-contract";
 import type { BoundApis } from "@langwatch/process";
 
 import type { DataPrivacyChannels } from "../data-privacy.channels.ts";
@@ -19,7 +22,7 @@ export class MemoryDataPrivacyChannels {
     bound: BoundApis<typeof MemoryDataPrivacyChannels.binds>;
   }): DataPrivacyChannels {
     return {
-      presidio: MemoryPresidioChannel.create({ endpoint: config.langevalsEndpoint }),
+      presidio: MemoryPresidioChannel.create(presidioChannelSettingsOf({ config })),
       piiRedactionModel: MemoryPresidioChannel.create({
         endpoint: config.piiRedactionModelEndpoint,
       }),

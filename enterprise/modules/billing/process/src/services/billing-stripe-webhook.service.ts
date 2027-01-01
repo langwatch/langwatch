@@ -49,7 +49,7 @@ type WebhookService = {
   /**
    * Dispatches a verified Stripe event to the right handler. Transport-agnostic
    * so it's reusable from workers, replays, and tests. Unexpected throws
-   * return a 500 so Stripe retries with backoff.
+   * return a 500, so the queued command retries it.
    */
   handleEvent(event: Stripe.Event): Promise<HandleEventResult>;
 
@@ -217,7 +217,10 @@ export class EEWebhookService implements WebhookService {
       const credits = await this.credits?.route(event);
       if (credits?.outcome === "handled") return credits.result;
 
-      if (event.type === "checkout.session.completed") {
+      if (
+        event.type === "checkout.session.completed" ||
+        event.type === "checkout.session.async_payment_succeeded"
+      ) {
         const purchase = await this.license.routePurchase(event);
         if (purchase.outcome === "handled") return purchase.result;
       }
@@ -258,8 +261,7 @@ export class EEWebhookService implements WebhookService {
     } catch (error) {
       logger.error(
         {
-          error: (error as Error).message,
-          stack: (error as Error).stack,
+          error,
           eventType: event.type,
           eventId: event.id,
         },

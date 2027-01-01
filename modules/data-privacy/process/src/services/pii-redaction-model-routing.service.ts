@@ -242,6 +242,10 @@ export class PiiRedactionModelRoutingService {
       const cover = await this.deps.checkPayers.coverOf({ organizationId, use: "evaluations" });
       if (cover.kind === "langwatch") return { kind: "model", organizationId, priced: false };
       if (cover.kind === "traces_only") return await this.#tracesOnlyRefusalOf({ organizationId });
+      // Asked before the plan: a paused guardrail is skipped on any plan, never an error.
+      if (cover.kind === "unpaid" && cover.reason === "monthly_maximum_reached") {
+        return { kind: "not_paid", organizationId, reason: cover.reason };
+      }
       if (!(await this.#isPaid({ organizationId }))) {
         return await this.#planRefusalOf({ organizationId });
       }

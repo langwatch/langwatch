@@ -1,23 +1,23 @@
 import "@langwatch/time/polyfill";
+import "./logger-setup.ts";
 import process from "node:process";
 
-import { bootNodeExecutable, configureLogger, createLogger } from "@langwatch/observability";
-import { processLoggerConfiguration } from "@langwatch/process/observability-owner";
+import { bootNodeExecutable, createLogger } from "@langwatch/observability";
 import { setProcessGlobals } from "@langwatch/process/process-globals";
 import { RedisConnectionService, RedisShutdownService } from "@langwatch/redis-client";
-import { secretLogRedactPaths, SecretsChain, SecretsResolver } from "@langwatch/secrets";
+import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 
 import type { CopyDirection } from "./clickhouse-copy-organization.arguments.ts";
 import {
   processEnvironment,
   resolveTasksConfig,
   resolveTasksEnvironment,
-  tasksSecrets,
   type TaskConnections,
   type TaskInput,
   type TasksConfig,
 } from "./config.ts";
 import { openTasksDatabase } from "./database.ts";
+import { maskTaskSecretsInLogs, tasksSecrets } from "./secrets.ts";
 import type { DeclaredCodeSteps } from "./upgrade.ts";
 
 type TaskRun = (input: TaskInput) => Promise<void>;
@@ -64,15 +64,22 @@ const COPY_ORGANIZATION_TASKS = new Map<string, CopyDirection>([
   ["clickhouse-copy-organization-back", "back"],
 ]);
 
+/** Has flags of its own too, and takes the upgrade lease itself unless it only plans. */
+const MOVE_ORGANIZATION_TASK = "clickhouse-move-organization";
+
 /** A name this executable does not run itself goes to the module tasks. */
 export function isModuleTaskName(name: string): boolean {
-  return !tasks.has(name) && !COPY_ORGANIZATION_TASKS.has(name);
+  return !tasks.has(name) && !COPY_ORGANIZATION_TASKS.has(name) && name !== MOVE_ORGANIZATION_TASK;
 }
 
 /** Unknown names, or `upgrade` beside a leased task, which would wait on its own lease. */
 function refuseUnrunnable(argv: readonly string[]): void {
   if (argv.length === 0 || argv.some((name) => !tasks.has(name))) {
-    const available = [...tasks.keys(), ...COPY_ORGANIZATION_TASKS.keys()].join(", ");
+    const available = [
+      ...tasks.keys(),
+      ...COPY_ORGANIZATION_TASKS.keys(),
+      MOVE_ORGANIZATION_TASK,
+    ].join(", ");
     throw new Error(`Pass task names in order. Available tasks: ${available}`);
   }
   const leased = argv.some((name) => !LOCK_FREE_TASKS.has(name));
@@ -87,6 +94,11 @@ export async function runTasks(argv: readonly string[], input: TaskInput): Promi
   if (direction !== undefined) {
     const { clickhouseCopyOrganization } = await import("./clickhouse-copy-organization.ts");
     await clickhouseCopyOrganization({ input, args: argv.slice(1), direction });
+    return;
+  }
+  if (argv[0] === MOVE_ORGANIZATION_TASK) {
+    const { clickhouseMoveOrganization } = await import("./clickhouse-move-organization.ts");
+    await clickhouseMoveOrganization({ input, args: argv.slice(1) });
     return;
   }
   if (argv[0] === "upgrade" && argv.length > 1) {
@@ -157,18 +169,10 @@ async function openConnections({
 }
 
 async function main(): Promise<void> {
-  const { configuration, deprecations } = processLoggerConfiguration({
-    environment: processEnvironment,
-    serviceName: "langwatch-tasks",
-  });
-  configureLogger({
-    ...configuration,
-    redactPaths: secretLogRedactPaths(Object.values(tasksSecrets)),
-  });
-  for (const deprecation of deprecations) createLogger("langwatch:tasks").warn(deprecation);
+  maskTaskSecretsInLogs();
+  const argv = process.argv.slice(2);
   // Main stamped the system migrations too; every task here mints ids with the same prefix.
   setProcessGlobals({ environment: processEnvironment });
-  const argv = process.argv.slice(2);
   const [first, ...rest] = argv;
   if (first === "upgrade" && rest[0] === "steps") {
     // The image's code step list, over memory stores: no connection, no secret, no lock.

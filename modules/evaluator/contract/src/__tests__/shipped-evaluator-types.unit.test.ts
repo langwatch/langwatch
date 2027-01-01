@@ -61,14 +61,17 @@ function shippedInstructionFiles(): string[] {
  * a model id, or a docs path. Narrow on purpose: a scan that guesses would
  * either miss the real thing or fail on prose, and both make it ignorable.
  */
-const EVALUATOR_TYPE_POSITIONS: RegExp[] = [
+const EVALUATOR_TYPE_POSITIONS: { pattern: RegExp; takesSaved?: boolean }[] = [
   // `langwatch evaluator create "X" --type <slug>` / `--type=<slug>`
-  /--type[= ]+["']?([a-z0-9_-]+\/[a-z0-9_.-]+)["']?/g,
-  // `experiment.evaluate("<slug>"` / `evaluation.run("<slug>"`
-  /(?:\.evaluate|\.run)\(\s*["']([a-z0-9_-]+\/[a-z0-9_.-]+)["']/g,
+  { pattern: /--type[= ]+["']?([a-z0-9_-]+\/[a-z0-9_.-]+)["']?/g },
+  // `experiment.evaluate("<slug>"` / `evaluation.run("<slug>"`, which also take a saved evaluator
+  { pattern: /(?:\.evaluate|\.run)\(\s*["']([a-z0-9_-]+\/[a-z0-9_.-]+)["']/g, takesSaved: true },
   // `"evaluatorType": "<slug>"` and its snake-case spelling
-  /"?evaluator_?[Tt]ype"?\s*[:=]\s*["']([a-z0-9_-]+\/[a-z0-9_.-]+)["']/g,
+  { pattern: /"?evaluator_?[Tt]ype"?\s*[:=]\s*["']([a-z0-9_-]+\/[a-z0-9_.-]+)["']/g },
 ];
+
+/** Opens a reference to a saved evaluator, which a call takes in place of a type. */
+const SAVED_EVALUATOR = "evaluators/";
 
 interface TaughtType {
   slug: string;
@@ -79,12 +82,13 @@ function evaluatorTypesTaughtIn(file: string): TaughtType[] {
   const contents = fs.readFileSync(file, "utf8");
   const found: TaughtType[] = [];
 
-  for (const pattern of EVALUATOR_TYPE_POSITIONS) {
+  for (const { pattern, takesSaved } of EVALUATOR_TYPE_POSITIONS) {
     // Fresh lastIndex per file — these are module-level /g regexes.
     pattern.lastIndex = 0;
     for (let match = pattern.exec(contents); match !== null; match = pattern.exec(contents)) {
       const slug = match[1];
-      if (slug) found.push({ slug, file: path.relative(repoRoot, file) });
+      if (!slug || (takesSaved && slug.startsWith(SAVED_EVALUATOR))) continue;
+      found.push({ slug, file: path.relative(repoRoot, file) });
     }
   }
 
@@ -108,6 +112,16 @@ describe("the evaluator types our shipped instructions teach", () => {
     // examples rot — the assertion above is only worth anything if this holds.
     it("finds the examples the create-performing skills carry", () => {
       expect(taught.length).toBeGreaterThan(0);
+    });
+
+    it("lets a call name a saved evaluator, but not a create command", () => {
+      const slugsIn = (contents: string) =>
+        evaluatorTypesTaughtIn(writeTempInstruction(contents)).map(({ slug }) => slug);
+
+      expect(slugsIn('langwatch.evaluation.run("evaluators/tone")')).toEqual([]);
+      expect(slugsIn('langwatch evaluator create "x" --type evaluators/tone')).toEqual([
+        "evaluators/tone",
+      ]);
     });
 
     it("would catch the slug the original failure was built on", () => {

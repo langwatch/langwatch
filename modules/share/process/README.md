@@ -30,6 +30,8 @@ resolveForViewer(input: ResolveShareInput): Promise<ShareWithProject>;
 
 #### `createShare`
 
+Refused in a personal project unless `userId` is its owner's (ADR-272).
+
 ```typescript
 createShare(input: CreateShareInput): Promise<ShareLink>;
 ```

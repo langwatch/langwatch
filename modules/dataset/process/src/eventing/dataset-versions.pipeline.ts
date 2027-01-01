@@ -6,6 +6,7 @@ import {
   definePipeline,
   type EventingSetup,
   type Projection,
+  type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
 import { USER_ERASED_EVENT_TYPE, userErasedPayloadSchema } from "@langwatch/identity-contract";
@@ -51,6 +52,8 @@ export type DatasetVersionWork = {
   }): Promise<void>;
   sweepVersionRetention(input: { nowMs: number }): Promise<void>;
   forgetVersionAuthor(input: { userId: string }): Promise<void>;
+  /** Each project's retention, stamped on its dataset history event rows. */
+  retention: RetentionPolicyResolver;
 };
 
 export type DatasetVersionsDefinition = StaticPipelineDefinition<
@@ -85,6 +88,7 @@ export function buildDatasetVersionsPipeline(work: DatasetVersionWork): DatasetV
       datasetVersionSavedEventSchema,
       datasetVersionRestoredEventSchema,
     ])
+    .withRetention(work.retention)
     .withCommand("recordDatasetContentEdit", RecordDatasetContentEditCommand)
     .withCommand("recordDatasetVersionSaved", RecordDatasetVersionSavedCommand)
     .withCommand("recordDatasetVersionRestored", RecordDatasetVersionRestoredCommand)

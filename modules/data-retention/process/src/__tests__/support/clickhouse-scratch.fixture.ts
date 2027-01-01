@@ -3,7 +3,12 @@
  * LANGWATCH_TEST_CLICKHOUSE_URL names, with the query client the repositories take.
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { ClickHouseQueryClient, type QueryDriver, TenantGuard } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseQueryClient,
+  type QueryDriver,
+  SHARED_CLICKHOUSE_TARGET,
+  TenantGuard,
+} from "@langwatch/clickhouse-client";
 import { generate } from "@langwatch/ksuid";
 
 import { DECLARED_ID_INDEXES } from "./declared-id-indexes.fixture.ts";
@@ -47,12 +52,13 @@ export async function createScratchClickHouse({
   };
 }
 
-function queryClientOver(client: ClickHouseClient): ClickHouseQueryClient {
+export function queryClientOver(client: ClickHouseClient): ClickHouseQueryClient {
   const driver: QueryDriver = {
     async execute(request) {
       const result = await client.query({
         query: request.sql,
         format: "JSONEachRow",
+        ...(request.settings === undefined ? {} : { clickhouse_settings: request.settings }),
         ...(request.params === undefined ? {} : { query_params: request.params }),
       });
       return { rows: await result.json() };
@@ -67,7 +73,15 @@ function queryClientOver(client: ClickHouseClient): ClickHouseQueryClient {
       });
     },
   };
-  const routed = new ClickHouseQueryClient({ tenantGuard: new TenantGuard(), driver });
+  const routed = new ClickHouseQueryClient({
+    tenantGuard: new TenantGuard(),
+    driver,
+    placementOf: async () => ({
+      target: SHARED_CLICKHOUSE_TARGET,
+      recordedPrivate: false,
+      origin: null,
+    }),
+  });
   routed.declareIdIndexes({ indexes: DECLARED_ID_INDEXES });
   return routed;
 }

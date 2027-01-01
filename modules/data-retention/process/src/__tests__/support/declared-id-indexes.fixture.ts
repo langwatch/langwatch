@@ -46,3 +46,19 @@ export const EXPERIMENT_RUNS_BY_EXPERIMENT: IdIndexDeclaration = defineIdIndex({
   time: "StartedAt",
   by: true,
 });
+
+/** The other indexes the modules declare; with the two above, every one that copies a retention. */
+export const FURTHER_ID_INDEXES: readonly IdIndexDeclaration[] = [
+  EXPERIMENT_RUNS_BY_EXPERIMENT,
+  defineIdIndex({ source: "coding_agent_session_events", key: ["SessionId"], time: "TimeUnixMs" }),
+  defineIdIndex({ source: "coding_agent_trace_sessions", key: ["TraceId"], time: "OccurredAt" }),
+  defineIdIndex({
+    source: "evaluation_runs",
+    key: ["TraceId"],
+    time: "ScheduledAt",
+    retentionAnchor: "UpdatedAt",
+    by: true,
+  }),
+  defineIdIndex({ source: "simulation_runs", key: ["BatchRunId"], time: "StartedAt", by: true }),
+  defineIdIndex({ source: "simulation_runs", key: ["ScenarioSetId"], time: "StartedAt", by: true }),
+];

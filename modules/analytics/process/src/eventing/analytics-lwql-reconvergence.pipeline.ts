@@ -51,6 +51,7 @@ const LWQL_RECONVERGENCE_PIPELINE_NAME = "lwql_reconvergence";
 interface LwqlReconvergenceApp {
   probeLwqlAccessModelOwner(): Promise<LwqlAccessModelOwner>;
   refreshLwqlAccessModelAnswer(): Promise<void>;
+  keepLwqlReaderProfile(): Promise<void>;
   convergeLwqlAccessModel(): Promise<void>;
   findLwqlAppOwnedDrift(): Promise<LwqlAppOwnedDrift>;
   convergeLwqlAppOwnedObjects(drift: LwqlAppOwnedDrift): Promise<void>;
@@ -128,6 +129,7 @@ export function buildLwqlReconvergence({
           runLwqlReconvergence({
             probe: () => app.probeLwqlAccessModelOwner(),
             refreshAnswer: () => app.refreshLwqlAccessModelAnswer(),
+            keepReaderProfile: () => app.keepLwqlReaderProfile(),
             converge: () => app.convergeLwqlAccessModel(),
             findDrift: () => app.findLwqlAppOwnedDrift(),
             convergeAppOwned: (drift) => app.convergeLwqlAppOwnedObjects(drift),
@@ -154,6 +156,7 @@ function isReconvergenceApp(app: unknown): app is LwqlReconvergenceApp {
     app !== null &&
     "probeLwqlAccessModelOwner" in app &&
     "refreshLwqlAccessModelAnswer" in app &&
+    "keepLwqlReaderProfile" in app &&
     "convergeLwqlAccessModel" in app &&
     "findLwqlAppOwnedDrift" in app &&
     "convergeLwqlAppOwnedObjects" in app &&

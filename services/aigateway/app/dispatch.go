@@ -376,6 +376,11 @@ func classifyProviderError(err error) retry.Reason {
 		return retry.ReasonContextDone
 	}
 
+	// A refusal the gateway wrote before dialing says nothing about the slot.
+	if domain.IsNotDialed(err) {
+		return retry.ReasonNotDialed
+	}
+
 	// Bifrost's own refusal to fail over outranks the status, so it is read
 	// BEFORE the UpstreamError branch. AllowFallbacks is set on answered
 	// responses too, and errors.As matches through the marker's Unwrap — so

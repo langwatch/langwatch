@@ -73,7 +73,7 @@ The docs lane builds `apps/docs` with `--base-path /docs --app-origin self` (ski
 finds the last build current) and serves it natively from Go. With the lane on,
 `app.<slug>` routes to that mount, which hands every other path (websockets and streams too)
 to the app unchanged; `docs.<slug>` serves the same build and sends its root to `/docs/`.
-Production stays at the root of docs.langwatch.ai; hot reload while writing is
+Production stays at the root of langwatch.ai/docs; hot reload while writing is
 `pnpm --filter @langwatch/docs-site dev`. `--app-origin self` points the playground's
 "Use my LangWatch account" at the app on the same origin (ADR-185).
 
@@ -351,7 +351,13 @@ container (data kept), and content-addressed langy images — rebuilt only when
 the Dockerfile or a COPY source actually changed, pulled from CI when
 `HAVEN_LANGY_IMAGE_REGISTRY` is set, `--rebuild` to force. A failed migration
 stops the up and names the one recovery command (`haven db reset`); nothing is
-ever dropped silently.
+ever dropped silently. When Postgres, ClickHouse or Redis is not ready, `up`
+waits for it (15 to 60 seconds) and then refuses to start, rather than run the
+stack on the URL in `.env`, where other stacks may keep data.
+`LANGWATCH_HAVEN_PG=0`, `LANGWATCH_HAVEN_CH=0` and `LANGWATCH_HAVEN_REDIS=0` ask
+for that URL. A machine with no ClickHouse or Redis installed still uses it,
+with a warning, unless its `vm` setting is off and haven has no native ClickHouse
+for it: then `up` stops.
 
 **Project viewer.** The fixed tabs are session, logs, jobs, errors, traces,
 metrics, profiles, stores, mail and idp. Use `1`–`9` and `0`, arrows, Tab or
@@ -495,7 +501,8 @@ haven api --gateway GET /v1/models --vk budget-walk
 container and the observability stack are memory-capped (the container tier by
 cgroup, the native tier by `GOMEMLIMIT`; the colima VM is sized at creation), and the managed Redis gets a `maxmemory` ceiling
 (`HAVEN_REDIS_MAXMEMORY_MB`, default 512, `0` disables) so a leaky stack fails
-loudly instead of paging the machine. `haven status` shows each service's
+loudly instead of paging the machine. A Redis adopted on a machine without brew
+keeps its own. `haven status` shows each service's
 current memory use, and the hub + dashboard show each stack's RAM footprint.
 
 **Observability tier.** The observability stack is on by default. On macOS it

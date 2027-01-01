@@ -42,7 +42,7 @@ function restRunsCode(
 
 describe("evaluator runner marks", () => {
   /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
-  it("marks creating, changing and copying an evaluator, and saving a workflow as one, runsCode", () => {
+  it("marks creating, changing, restoring and copying an evaluator, and saving a workflow as one, runsCode", () => {
     expect(runsCode((capture, refuse) => evaluatorTrpcTransport.router(capture, refuse))).toEqual([
       "copy",
       "create",
@@ -51,6 +51,7 @@ describe("evaluator runner marks", () => {
     ]);
     expect(restRunsCode(createEvaluatorRest().router())).toEqual([
       "postApiEvaluators",
+      "postApiEvaluatorsVersionRestore",
       "putApiEvaluatorsById",
     ]);
   });

@@ -104,6 +104,8 @@ export class SystemMigrationPassService {
   readonly #cohorts: SystemMigrationPassCohortService;
   /** Declared tenant steps this process's last pass left pending; each wakes another pass. */
   #pendingDeclaredSteps: readonly string[] = [];
+  /** Declared steps this process's last pass skipped, since an older image could still write. */
+  #skippedForOldWriters: readonly string[] = [];
   /** The waiting-job count a paced migration holds its next page behind (Alex, 2026-10-12). */
   readonly #queuedJobs = (): Promise<number> => this.options.repositories.queues.countWaitingJobs();
   /** A paced pass counts its own jobs where the worker runs listed work, else the whole queue's. */
@@ -138,6 +140,7 @@ export class SystemMigrationPassService {
     let merged = NO_PASS_SUMMARY;
     const driven: TenantStepBucket[] = [];
     const runnable = await this.runnableDeclaredSteps();
+    await this.reopenForNewProjects({ steps: runnable });
     for (const axis of tenantAxisSchema.options) {
       const steps = runnable.filter((step) => step.tenants === axis);
       const migrations = this.released({ migrations: steps.map(migrationOf), isSaaS });
@@ -166,8 +169,31 @@ export class SystemMigrationPassService {
     const settling = await declared.settle.settle({ buckets: driven });
     // A step skipped for an older image has no tenant row to wake the hourly pass.
     const waiting = declared.steps().filter((step) => !runnable.includes(step));
-    this.#pendingDeclaredSteps = [...settling, ...waiting.map(({ id }) => id)];
+    this.#skippedForOldWriters = waiting.map(({ id }) => id);
+    this.#pendingDeclaredSteps = [...settling, ...this.#skippedForOldWriters];
     return merged;
+  }
+
+  /** Whether it opened any. Never fatal: the next re-drive asks again. */
+  private async reopenForNewProjects({
+    steps,
+  }: {
+    steps: readonly TenantMigrationStep[];
+  }): Promise<boolean> {
+    const reopening = steps.filter((step) => step.reopensForNewProject);
+    if (reopening.length === 0) return false;
+    const migrationNames = reopening.map(({ id }) => id);
+    try {
+      const { organizationTenants } = this.options.repositories;
+      const reopened = await organizationTenants.reopenForNewProjects({ migrationNames });
+      if (reopened > 0) {
+        logger.info({ migrationNames, reopened }, "opened steps finished before a first project");
+      }
+      return reopened > 0;
+    } catch (error) {
+      logger.warn({ error, migrationNames }, "could not open steps finished without a project");
+      return false;
+    }
   }
 
   /** Every tenant of one axis, the source a step declaring no candidates is grouped under. */
@@ -253,10 +279,19 @@ export class SystemMigrationPassService {
     }).runPass({ signal });
   }
 
+  /** Whether a step the last pass skipped for an older image can run now; asks only the roster. */
+  async hasSkippedStepReady(): Promise<boolean> {
+    const { oldWritersGoneFor } = this.options.declared;
+    for (const stepId of this.#skippedForOldWriters) {
+      if (await oldWritersGoneFor?.({ stepId })) return true;
+    }
+    return false;
+  }
+
   /**
-   * Whether a pass on this installation could still move or discover a tenant, asked only about
-   * the steps it runs: a held (a person's hold too) or parked tenant, a step this process's last
-   * pass left pending, or an automatic step no tenant has finished yet (a new declaration).
+   * Whether a pass here could still move or discover a tenant, asked only about the steps it runs:
+   * a held (a person's hold too) or parked tenant, a step this process's last pass left pending, an
+   * automatic step no tenant has finished yet, or a finished one a new project just opened again.
    */
   async hasTenantAwaitingRedrive(): Promise<boolean> {
     const isSaaS = this.options.isSaaS();
@@ -275,7 +310,7 @@ export class SystemMigrationPassService {
       });
       if (pinned.length === 0) return true;
     }
-    return false;
+    return this.reopenForNewProjects({ steps: await this.runnableDeclaredSteps() });
   }
 
   /**
@@ -372,6 +407,7 @@ export class SystemMigrationPassService {
       requestPass: (request) => passRequests.request(request),
       ...(rollbackFacts ? { recordRolledBack: (fact) => rollbackFacts.record(fact) } : {}),
       hasTenantAwaitingRedrive: () => passes.hasTenantAwaitingRedrive(),
+      hasSkippedStepReady: () => passes.hasSkippedStepReady(),
     });
   }
 }
