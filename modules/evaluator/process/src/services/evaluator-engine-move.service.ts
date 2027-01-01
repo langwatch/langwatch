@@ -34,7 +34,7 @@ type Deps = Readonly<{
     EvaluatorRepository,
     "findAll" | "findById" | "findVersion" | "findLabels" | "appendEngineMove"
   >;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
@@ -64,6 +64,8 @@ export type EngineMoveTenantOutcome =
   | { status: "finalized"; report: EngineMoveTenantReport }
   | { status: "migrated"; heldReason?: "person" | "pending"; report: EngineMoveTenantReport };
 export type EngineMoveTenantReport = EvaluatorEngineMoveReport & {
+  /** How many live projects it had; none, and its first project opens it again. */
+  projects?: number;
   held: EngineMoveHeldProject[];
   aborted?: true;
 };
@@ -122,7 +124,10 @@ export class EvaluatorEngineMoveService {
     return items;
   }
 
-  /** One organization: every project moved, or held on Cloud while its editor flag is off. */
+  /**
+   * One organization: every live project moved, or held on Cloud while its editor flag is off. An
+   * archived project has no scope to read its models in, and runs nothing.
+   */
   async migrateOrganization({
     tenantId: organizationId,
     signal,
@@ -130,8 +135,11 @@ export class EvaluatorEngineMoveService {
     tenantId: string;
     signal?: AbortSignal;
   }): Promise<EngineMoveTenantOutcome> {
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const report: EngineMoveTenantReport = { items: [], held: [] };
+    report.projects = projectIds.length;
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {
         return { status: "migrated", heldReason: "pending", report: { ...report, aborted: true } };

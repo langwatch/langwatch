@@ -17,14 +17,16 @@ import type { MonitorMoveHoldService } from "./monitor-move-hold.service.ts";
 type MonitorRetiredMoveDeps = Readonly<{
   repository: Pick<MonitorRepository, "findAll" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
 
 type RetiredMoveReport = {
+  /** How many live projects it had; none, and its first project opens it again. */
+  projects: number;
   held: MonitorMoveReport["held"][number][];
   evaluators: EvaluatorEngineMoveItem[];
-  /** Monitors switched off: the service their check needs was never set up (ADR-288). */
+  /** Online evaluations switched off: their check's service was never set up (ADR-288). */
   switchedOff: string[];
   /** Monitors saved while their check type was written; the next pass writes it. */
   changedDuringMove: string[];
@@ -33,7 +35,7 @@ type RetiredMoveReport = {
 /**
  * Moves an organization's evaluators of a retired id onto the judge it means (ADR-286), reading
  * the parameters of the monitors that run them, and names that judge on those monitors, or switches
- * off one that never judged. Their queries stay. A second pass finds nothing to move.
+ * off an online evaluation that never judged. Their queries stay. A second pass moves nothing.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 export class MonitorRetiredMoveService {
@@ -50,8 +52,12 @@ export class MonitorRetiredMoveService {
     tenantId: string;
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    // An archived project has no scope to read its models in, and runs nothing.
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const report: RetiredMoveReport = {
+      projects: projectIds.length,
       held: [],
       evaluators: [],
       switchedOff: [],
@@ -99,7 +105,10 @@ export class MonitorRetiredMoveService {
     }
   }
 
-  /** An online evaluation that never judged anything is off; false when it changed meanwhile. */
+  /**
+   * An online evaluation that never judged anything is off; false when it changed meanwhile. A
+   * guardrail stays on, as the gateway refuses every call of one whose monitor is off.
+   */
   private async switchesOff({
     monitor,
     report,
@@ -107,8 +116,8 @@ export class MonitorRetiredMoveService {
     monitor: MonitorWithEvaluator;
     report: RetiredMoveReport;
   }): Promise<boolean> {
-    const { id, projectId, checkType, enabled } = monitor;
-    if (!enabled) return true;
+    const { id, projectId, checkType, enabled, executionMode } = monitor;
+    if (!enabled || executionMode === "AS_GUARDRAIL") return true;
     const isWritten = await this.deps.repository.recordMove({
       id,
       projectId,

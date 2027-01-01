@@ -227,6 +227,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "data-retention:growth-included-storage-for-existing-plans",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "data-retention",
+    "description": "Gives organizations on a paid Growth subscription the 90 days of storage the plan includes, unless they chose their own storage time. Saves the setting and rewrites no stored data.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "dataset:move-content-to-object-storage",
     "kind": "data",
     "mode": "background",
@@ -847,7 +855,15 @@
     "kind": "tenant",
     "mode": "background",
     "owner": "topic",
-    "description": "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history.",
+    "description": "Gives each project whose traces got a topic in the last 30 days an enabled daily topic clustering online evaluation, carries its topic names over and writes those 30 days of topics as its history. Any other project keeps its daily clustering and moves once it gets topics.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "topic:remove-unused-topic-evaluations",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "topic",
+    "description": "Removes the Topics online evaluation and its evaluator that the upgrade created for a project whose topics were not in use, only when it never gave a result and no member changed it. One in a project without recent traces, or whose older traces may have been deleted, stays. A project gets a new one once its traces get topics.",
     "needsOldWritersGone": true
   },
   {

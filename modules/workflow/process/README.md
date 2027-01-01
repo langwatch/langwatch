@@ -225,7 +225,7 @@ streamStudioEvent(input: { body: string; /** The signed-in user the door admitte
 Opens one studio run and streams the engine's events back through `onEvent`.
 
 ```typescript
-postStudioEvent(input: { projectId: string; event: StudioClientEvent; onEvent: (event: StudioServerEvent) => void; /** Asked before and during every read; absent means the run cannot be stopped. */ isAborted?: () => Promise<boolean>; /** Who started the run, as the engine attributes it; `workflow` when absent. */ origin?: WorkflowRunOrigin; }): Promise<void>;
+postStudioEvent(input: { projectId: string; event: StudioClientEvent; onEvent: (event: StudioServerEvent) => void; /** Asked before and during every read; absent means the run cannot be stopped. */ isAborted?: () => Promise<boolean>; /** Who started the run, as the engine attributes it; `workflow` when absent. */ origin?: WorkflowRunOrigin; /** False fails a run at once while the engine is away, for a page that is waiting on it. */ waitForEngine?: boolean; }): Promise<void>;
 ```
 
 #### `relayExecuteSync`

@@ -20,11 +20,11 @@ export const EVALUATOR_ENGINE_MOVE_LEFT_REASONS = [
   "pii_access_unreadable",
   /** A retired check with no settings of its own: the pass that reads its monitors moves it. */
   "settings_on_monitor",
-  /** Its monitors set different questions, so no one judge is what they all run. */
+  /** Its monitors set different questions or models, so no one judge is what they all run. */
   "monitor_settings_differ",
   /** The service it sent its texts to was never set up, so it judged nothing (ADR-288). */
   "never_judged",
-  /** A retired check whose project has no model to ask; it moves once one is set up. */
+  /** A retired check whose project has no model a judge can be saved on; it moves once it has. */
   "judge_model_unavailable",
 ] as const;
 export const evaluatorEngineMoveLeftReasonSchema = z.enum(EVALUATOR_ENGINE_MOVE_LEFT_REASONS);

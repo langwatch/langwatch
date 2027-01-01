@@ -183,6 +183,7 @@ COPY modules/trace/contract/src/trace-format.schemas.ts /src/modules/trace/contr
 COPY modules/evaluator/contract/src/evaluators.catalogue.ts /src/modules/evaluator/contract/src/evaluators.catalogue.ts
 COPY modules/evaluator/contract/src/evaluators.native.ts /src/modules/evaluator/contract/src/evaluators.native.ts
 COPY modules/model-provider/contract/src/catalog/model-catalog.json /src/modules/model-provider/contract/src/catalog/model-catalog.json
+COPY modules/prompt/contract/src/prompt.liquid.ts /src/modules/prompt/contract/src/prompt.liquid.ts
 COPY modules/scenario/contract/src/suite-fields.ts /src/modules/scenario/contract/src/suite-fields.ts
 COPY modules/scenario/contract/src/evaluator-attachments.ts /src/modules/scenario/contract/src/evaluator-attachments.ts
 COPY packages/redaction/src                           /src/packages/redaction/src

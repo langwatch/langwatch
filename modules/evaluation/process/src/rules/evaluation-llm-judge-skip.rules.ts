@@ -59,11 +59,15 @@ function textsOf({ name, data }: { name: string; data: Record<string, unknown> }
 export function missingFieldsOf({
   groups,
   data,
+  isNullText,
 }: {
   groups: readonly string[][];
   data: Record<string, unknown>;
+  isNullText?: boolean | undefined;
 }): string[][] {
-  return groups.filter((names) => !names.some((name) => hasPromptValue({ name, data })));
+  return groups.filter(
+    (names) => !names.some((name) => hasPromptValue({ name, data, isNullText })),
+  );
 }
 
 /** What a run sends its judge: every field, or only those the prompt names. */

@@ -29,6 +29,7 @@ const updateProfileFake = (email = user.email) =>
 class RepositoryFake extends InstanceAdminRepository {
   execute = vi.fn();
   findUserById = vi.fn(async () => ({ data: user }));
+  findSubscriptionPlans = vi.fn(async () => []);
 }
 
 class AuditFake extends AdminAuditSink {

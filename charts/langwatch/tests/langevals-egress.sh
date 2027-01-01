@@ -118,6 +118,7 @@ says() {
 
 readonly REACHES_PRIVATE="WARNING: evaluators can reach private and loopback addresses"
 readonly LOST_HOSTS="WARNING: evaluators cannot reach these hosts on a private address:"
+readonly LOST_PROXY="WARNING: evaluators do not use your outbound proxy."
 readonly NLP_BLOCKS="--set langwatch_nlp.security.blockLocalHTTPCalls=true"
 
 # @scenario "the notes warn when only langevals or the app blocks private addresses"
@@ -140,6 +141,18 @@ test_notes_host_only_on_langevals() {
   expect "no block warning beside it" "$(says "$notes" "$REACHES_PRIVATE")" "no"
 }
 
+# @scenario "the notes warn about an outbound proxy only langevals has"
+test_notes_proxy_only_on_langevals() {
+  local notes langevals_proxy nlp_proxy
+  langevals_proxy="--set langevals.extraEnvs[0].name=HTTPS_PROXY --set langevals.extraEnvs[0].value=http://proxy.example:3128"
+  nlp_proxy="--set langwatch_nlp.extraEnvs[0].name=HTTPS_PROXY --set langwatch_nlp.extraEnvs[0].value=http://proxy.example:3128"
+  notes=$(render_notes "$langevals_proxy")
+  expect "proxy on langevals only warns" "$(says "$notes" "$LOST_PROXY HTTPS_PROXY is set in langevals.extraEnvs only")" "yes"
+  expect "the list to add it to is named" "$(says "$notes" "Set the proxy in langwatch_nlp.extraEnvs too")" "yes"
+  notes=$(render_notes "$langevals_proxy $nlp_proxy")
+  expect "proxy on both is quiet" "$(says "$notes" "$LOST_PROXY")" "no"
+}
+
 # @scenario "the notes stay quiet when the NLP service covers what langevals sets"
 test_notes_quiet() {
   local notes flags
@@ -148,6 +161,7 @@ test_notes_quiet() {
     expect "notes rendered (${flags:-defaults})" "$(says "$notes" "Self-host docs:")" "yes"
     expect "no block warning (${flags:-defaults})" "$(says "$notes" "$REACHES_PRIVATE")" "no"
     expect "no host warning (${flags:-defaults})" "$(says "$notes" "$LOST_HOSTS")" "no"
+    expect "no proxy warning (${flags:-defaults})" "$(says "$notes" "$LOST_PROXY")" "no"
   done
 }
 
@@ -158,6 +172,7 @@ test_allow_list_and_opt_out
 test_extra_envs_win
 test_notes_block_only_on_langevals
 test_notes_host_only_on_langevals
+test_notes_proxy_only_on_langevals
 test_notes_quiet
 
 if [ "$failures" -gt 0 ]; then

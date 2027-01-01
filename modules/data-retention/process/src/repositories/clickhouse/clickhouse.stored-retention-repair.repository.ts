@@ -26,6 +26,13 @@ import type {
 } from "../stored-retention-repair.repository.ts";
 import { StoredRetentionReadOverLimitError } from "../stored-retention.repository.ts";
 import {
+  everyReplicaOf,
+  findServerReplicas,
+  quoted,
+  type ServerReplicas,
+  THIS_DATABASE,
+} from "./clickhouse.server-replicas.mapper.ts";
+import {
   storedClassSql,
   storedDaysSql,
   storedSettingRowsSql,
@@ -33,11 +40,7 @@ import {
 
 /** The repair reads one partition at a time beside customer queries. */
 const READ_SETTINGS = { ...COUNT_SETTINGS, max_threads: 4 };
-/** `currentDatabase()` read on another replica names that session's own database. */
-const THIS_DATABASE = "(SELECT currentDatabase())";
 
-const clusterRowsSchema = z.array(z.object({ cluster: z.string(), hosts: z.coerce.number() }));
-const replicaRowsSchema = z.array(z.object({ replicas: z.coerce.number() }));
 const tableRowsSchema = z.array(
   z.object({ table: z.string(), hosts: z.coerce.number(), rules: z.coerce.number() }),
 );
@@ -96,7 +99,6 @@ const updateRowsSchema = z.array(
   }),
 );
 
-type Replicas = Readonly<{ cluster: string | null; count: number }>;
 type SqlParams = Record<string, string | number | readonly string[] | readonly number[]>;
 
 export class ClickHouseStoredRetentionRepairRepository implements StoredRetentionRepairRepository {
@@ -472,33 +474,8 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
     return [...RETENTION_MANAGED_TABLES, eventLogIndex, ...indexes.keys()];
   }
 
-  /** The widest cluster this server is in, which must reach every replica of its tables. */
-  async #findReplicas(): Promise<Replicas> {
-    const [held] = replicaRowsSchema.parse(
-      await this.#read({
-        table: "system.replicas",
-        sql: `
-          SELECT toUInt32(greatest(max(total_replicas), 1)) AS replicas
-          FROM system.replicas WHERE database = currentDatabase()
-        `,
-      }),
-    );
-    const replicas = held?.replicas ?? 1;
-    if (replicas === 1) return { cluster: null, count: 1 };
-    const [widest] = clusterRowsSchema.parse(
-      await this.#read({
-        table: "system.clusters",
-        sql: `
-          SELECT cluster, toUInt32(uniqExact(host_name, port)) AS hosts
-          FROM system.clusters GROUP BY cluster HAVING max(is_local) = 1
-          ORDER BY hosts DESC, cluster LIMIT 1
-        `,
-      }),
-    );
-    if (!widest || widest.hosts < replicas) {
-      throw new Error(`No cluster reaches all ${replicas} replicas of this server`);
-    }
-    return { cluster: widest.cluster, count: replicas };
+  #findReplicas(): Promise<ServerReplicas> {
+    return findServerReplicas({ read: (input) => this.#read(input) });
   }
 
   async #read({
@@ -523,15 +500,6 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
     return rows;
   }
 }
-
-/** A read of each replica's own answer; one that is away fails it. */
-function everyReplicaOf({ replicas, table }: { replicas: Replicas; table: string }): string {
-  if (replicas.cluster === null) return table;
-  return `clusterAllReplicas(${quoted(replicas.cluster)}, ${table})`;
-}
-
-const quoted = (name: string): string =>
-  `'${name.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 
 /** A part no update reached yet has no version, which is 0 here. */
 function partOfName(name: string): { blocks: PartBlocks; version: number } {

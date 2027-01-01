@@ -1,3 +1,5 @@
+import { type AddressInfo, createServer } from "node:net";
+
 import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -15,12 +17,22 @@ import { HttpWorkflowChannels } from "../../channels/http/http.workflow.channels
 import { MemoryWorkflowRepositories } from "../../repositories/memory/memory.workflow.repositories.ts";
 import { WorkflowModule } from "../workflow.app.ts";
 
+/** An address that refuses connections: a port that was free a moment ago. */
+async function closedAddress(): Promise<string> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return `http://127.0.0.1:${port}`;
+}
+
 /** The app over the memory registry; a test passes the peer whose calls it watches. */
 async function appWith({
   authz = createApiFixture<AuthzApi>({}, "AuthzApi"),
-}: { authz?: AuthzApi } = {}): Promise<WorkflowModule> {
+  nlpServiceUrl,
+}: { authz?: AuthzApi; nlpServiceUrl?: string } = {}): Promise<WorkflowModule> {
   const config = {
-    nlpServiceUrl: void 0,
+    nlpServiceUrl,
     stagingThresholdBytes: void 0,
     stagingTtlSeconds: 600,
     relayTurnCeilingMs: void 0,
@@ -84,6 +96,24 @@ describe("WorkflowModule caller refusals", () => {
 
       expect(await drain(events)).toEqual([
         { type: "error", payload: { message: expect.stringContaining("NLP engine") } },
+      ]);
+    });
+
+    /** @scenario "A run a person started from a page does not wait for an engine that is away" */
+    it("answers at once when the engine refuses connections", async () => {
+      const app = await appWith({
+        authz: authzAnswering(true),
+        nlpServiceUrl: await closedAddress(),
+      });
+      const stop = JSON.stringify({
+        projectId: "project_1",
+        event: { type: "stop_execution", payload: { trace_id: "trace_1", node_id: "node_1" } },
+      });
+
+      const seen = await drain(await app.streamStudioEvent({ body: stop, userId: "user_1" }));
+
+      expect(seen).toMatchObject([
+        { payload: { component_id: "node_1", execution_state: { status: "error" } } },
       ]);
     });
   });

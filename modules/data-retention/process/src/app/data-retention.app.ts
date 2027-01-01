@@ -1,3 +1,4 @@
+import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
   dataRetentionConfig,
@@ -30,7 +31,7 @@ import {
 } from "@langwatch/data-retention-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, PriorEventsRead } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
@@ -89,6 +90,10 @@ import { StorageMeterService } from "../services/storage-meter.service.ts";
 import { StoredPastRetentionService } from "../services/stored-past-retention.service.ts";
 import { StoredRetentionCountService } from "../services/stored-retention-count.service.ts";
 import { StoredRetentionHoldService } from "../services/stored-retention-hold.service.ts";
+import {
+  StoredRetentionPaceService,
+  StoredRetentionRewriteDeferredError,
+} from "../services/stored-retention-pace.service.ts";
 import { StoredRetentionReadService } from "../services/stored-retention-read.service.ts";
 import {
   type StoredRetentionRepairInput,
@@ -163,6 +168,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     entitlement: EntitlementApi,
     billing: BillingApi,
     featureFlags: FeatureFlagApi,
+    auditLog: AuditLogApi,
   };
   static readonly config = dataRetentionConfig;
 
@@ -276,7 +282,13 @@ export class DataRetentionModule implements DataRetentionApiContract {
 
     return new DataRetentionModule({
       retention,
-      storedRetention: StoredRetentionWriteService.create({ retention }),
+      storedRetention: StoredRetentionWriteService.create({
+        retention,
+        pace: StoredRetentionPaceService.create({
+          retroactive: repositories.retroactive,
+          lease: repositories.rewriteLease,
+        }),
+      }),
       rewriteHold,
       storedCount,
       storedRepair: StoredRetentionRepairService.create({
@@ -338,13 +350,16 @@ export class DataRetentionModule implements DataRetentionApiContract {
   retentionExtensionPipeline({
     rewriteWaitMs,
     heldWaitMs,
+    priorEvents,
     ...deps
   }: {
     applyRetryDelayMs?: (params: { attempt: number }) => number;
-    /** How long a raise refused by a running rewrite waits to re-run; jittered by default. */
+    /** How long a raise refused by a running rewrite, or without room, waits; jittered. */
     rewriteWaitMs?: () => number;
     /** How long a raise waits to ask again whether rewrites are held; jittered by default. */
     heldWaitMs?: () => number;
+    /** The project's earlier events: an apply that waited asks whether a later one already ran. */
+    priorEvents?: PriorEventsRead;
   } = {}): RetentionExtensionPipelineDefinition {
     return buildRetentionExtensionPipeline({
       applyCommand: ApplyRetentionExtensionCommand.create({
@@ -352,6 +367,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
         hold: this.#rewriteHold,
         ...(rewriteWaitMs === undefined ? {} : { waitMs: rewriteWaitMs }),
         ...(heldWaitMs === undefined ? {} : { heldWaitMs }),
+        ...(priorEvents === undefined ? {} : { priorEvents }),
       }),
       extensions: this.#extensions,
       applyStatusStore: this.#applyStatus,
@@ -468,6 +484,15 @@ export class DataRetentionModule implements DataRetentionApiContract {
     retentionDays: number;
   }): Promise<RetentionPolicy> {
     return this.#retention.setForScope(input);
+  }
+
+  applyGrowthRetention({ organizationId }: { organizationId: string }): Promise<void> {
+    const at = nowInstant().epochMilliseconds;
+    return this.#extensions.extendFromActivation({
+      organizationId,
+      extensionId: `growth:${organizationId}:${at}`,
+      at,
+    });
   }
 
   pin(input: PinTraceInput): Promise<PinnedTrace> {
@@ -737,7 +762,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
   /**
    * Resolved through the cascade, never taken from the caller: a client value would let
    * `project:update` contract data to any number. The answer names the days applied; while
-   * rewrites are held the ask is recorded instead, and the worker applies it later.
+   * rewrites are held or have no room the ask is recorded, and the worker applies it later.
    */
   async applyRetentionToExistingData(
     input: { projectId: string; category: RetentionCategory } & RetentionCallerInput,
@@ -750,13 +775,18 @@ export class DataRetentionModule implements DataRetentionApiContract {
       await this.#requestProjectApply({ ...input, retentionDays: appliedRetentionDays });
       return { tables: [], appliedRetentionDays };
     }
-    const result = await this.#storedRetention.triggerRetroactiveUpdate({
-      projectId: input.projectId,
-      category: input.category,
-      newRetentionDays: appliedRetentionDays,
-    });
-
-    return { ...result, appliedRetentionDays };
+    try {
+      const result = await this.#storedRetention.triggerRetroactiveUpdate({
+        projectId: input.projectId,
+        category: input.category,
+        newRetentionDays: appliedRetentionDays,
+      });
+      return { ...result, appliedRetentionDays };
+    } catch (error) {
+      if (!(error instanceof StoredRetentionRewriteDeferredError)) throw error;
+      await this.#requestProjectApply({ ...input, retentionDays: appliedRetentionDays });
+      return { tables: [], appliedRetentionDays };
+    }
   }
 
   async #requestProjectApply({

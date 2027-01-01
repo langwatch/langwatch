@@ -32,6 +32,14 @@ export class MemoryNullTraceClusteringSampleRepository extends TraceClusteringSa
     return [];
   }
 
+  async hasTraces(): Promise<boolean> {
+    return false;
+  }
+
+  async hasTopics(): Promise<boolean> {
+    return false;
+  }
+
   async hasConversations(): Promise<boolean> {
     return false;
   }

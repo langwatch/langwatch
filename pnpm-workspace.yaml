@@ -240,9 +240,6 @@ minimumReleaseAge: 10080
 
 minimumReleaseAgeExclude:
   - '@langwatch/scenario'
-  # hono 4.13.28 (GHSA-mw99-gmf7-9h45, GHSA-fp85-3h2p-83r3, GHSA-c3fr-c59r-vjqg), published 2026-12-22.
-  # temporary security exception, remove after 2026-12-29, once it clears the 7-day gate.
-  - hono@4.13.28
 
 allowBuilds:
   '@prisma/client': true

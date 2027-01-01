@@ -51,6 +51,7 @@ export function useOnlineEvaluationPreview({
     evaluatorType: ownInputs.evaluatorType,
     mappings: ownInputs.mappings,
     settings: ownInputs.settings,
+    ...(ownInputs.movedEvaluatorId ? { evaluatorId: ownInputs.movedEvaluatorId } : {}),
   };
   return monitorApi.evaluations.previewOnlineEvaluationTest.useQuery(
     {

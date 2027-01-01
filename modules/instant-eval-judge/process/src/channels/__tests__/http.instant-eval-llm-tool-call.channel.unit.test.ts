@@ -14,6 +14,11 @@ const FINISH = {
   parameters: { type: "object", properties: { criteria: { type: "object" } } },
 };
 
+const GOOD_OR_BAD = [
+  { name: "good", description: "" },
+  { name: "bad", description: "" },
+];
+
 let agent: MockAgent;
 
 const sentText = (body: unknown): string => (typeof body === "string" ? body : "");
@@ -115,6 +120,54 @@ describe("HttpInstantEvalLlmJudgeChannel.call", () => {
     expect(sent.system).toBe("You are an LLM as a judge delivering the final verdict");
     expect(sent.tool_choice).toEqual({ type: "tool", name: "finish_test" });
   });
+
+  /** @scenario "An LLM call pays for no cache write" */
+  it.each([undefined, "high"] as const)(
+    "asks for no cache write through the gateway, for every kind of call, at effort %s",
+    async (reasoningEffort) => {
+      const sent: Record<string, unknown>[] = [];
+      agent
+        .get(GATEWAY)
+        .intercept({ path: "/v1/responses", method: "POST" })
+        .reply(200, (options) => {
+          sent.push(JSON.parse(sentText(options.body)) as Record<string, unknown>);
+          return { output: [] };
+        })
+        .times(5);
+      const channel = HttpInstantEvalLlmJudgeChannel.create({
+        keys: { openai_responses: "lw-gateway" },
+        dispatcher: agent,
+        gatewayBaseUrl: GATEWAY,
+      });
+      const model = "azure/gpt-6-luna";
+      const effort = reasoningEffort ? { reasoningEffort } : {};
+      const asked = { id: "q", instructions: "How did it go?" };
+      const questions = [
+        { ...asked, kind: "boolean" },
+        { ...asked, kind: "score", range: { min: 1, max: 5 } },
+        { ...asked, kind: "category", options: GOOD_OR_BAD },
+      ] as const;
+
+      for (const question of questions) {
+        await channel.judge({
+          wire: "openai_responses",
+          model,
+          job: "llm_judge",
+          question,
+          text: "user: my order is late",
+          timeoutMs: 1_000,
+          ...effort,
+        });
+      }
+      const verdict = { ...request("openai_responses"), model, ...effort };
+      await channel.call(verdict);
+      await channel.call({ ...verdict, forcedTool: undefined });
+
+      expect(sent.map((body) => body.prompt_cache_options)).toEqual(
+        Array.from({ length: 5 }, () => ({ mode: "explicit" })),
+      );
+    },
+  );
 
   /** @scenario "A provider failure of the judge's own call is a failed leg, never a retry" */
   it.each([
