@@ -94,8 +94,9 @@ Presidio, then Google DLP, instead: read "goes to Presidio" below as that check 
 - **Older checks keep running.** A PII evaluator, online evaluation or guardrail from before
   `PII_CHECKS_PAYER_SINCE` is not skipped without a payer: evaluation answers it with
   `evaluatePiiLocally`, free. `ranPiiChecksBeforePayer` dates a check that names no saved evaluator
-  by the organization's usage; that is kept since December 2026, so `release_pii_checks_existing`
-  names an organization whose checks are older. It changes nothing for a saved evaluator, an online
+  by the organization's usage; that is kept since December 2026 and counts refused checks only since
+  January 2027, so `release_pii_checks_existing` names an organization whose checks are older, or
+  were refused before that. It changes nothing for a saved evaluator, an online
   evaluation or a guardrail, which have dates of their own. `/v1/pii` has no simple check
   (`specs/pii-existing-checks-keep-running.feature`).
 

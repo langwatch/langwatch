@@ -86,7 +86,8 @@ Feature: PII checks from before the price keep running on the simple check
 
     @unit
     Scenario: An operator names an organization whose checks are older than the use that is kept
-      Given an organization with no use from before the price, and release_pii_checks_existing on for it
+      Given an organization whose use from before the price is not kept, or was refused and not counted
+      And release_pii_checks_existing is on for it
       When it is asked whether it ran checks before the price
       Then the answer is yes
 

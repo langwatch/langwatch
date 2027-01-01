@@ -223,7 +223,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Counts an organization among those that ran PII evaluators or guardrails before they needed a payer (spec: modules/data-privacy/specs/pii-existing-checks-keep-running.feature). A check that names no saved evaluator then keeps the simple check inside LangWatch when the organization has no payer. Only for organizations whose calls are older than the daily usage table; any other is found from its own usage. Read once a minute per organization, and only when a check is refused. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
+      "Counts an organization among those that ran PII evaluators or guardrails before they needed a payer (spec: modules/data-privacy/specs/pii-existing-checks-keep-running.feature). A check that names no saved evaluator then keeps the simple check inside LangWatch when the organization has no payer. For organizations whose calls are older than the daily usage table, and for those whose calls were refused before refusals were counted there (January 2027); any other is found from its own usage. Read once a minute per organization, and only when a check is refused. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
   },
   {
     key: "release_pii_financing_cap_lifted",
