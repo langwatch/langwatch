@@ -3,7 +3,7 @@ import type {
   GatewayRealtimeSessionReport,
   GatewayRealtimeSessionStatus,
 } from "@langwatch/gateway-contract";
-import { nowInstant, type Instant } from "@langwatch/time";
+import type { Instant } from "@langwatch/time";
 
 import { realtimeReportSpendRecordId } from "../../rules/gateway-realtime-session-metering.rules.ts";
 import {
@@ -19,6 +19,7 @@ import {
   type ReserveResult,
   type UnreportedSessionFilter,
 } from "../gateway-realtime-session.repository.ts";
+import { nowRowInstant } from "./memory.gateway.store.ts";
 
 /** The Postgres twin's rows in a map; a key's cap is what the test names, or none. */
 export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessionRepository {
@@ -71,7 +72,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     if (limit !== undefined) {
       this.expire({
         virtualKeyId: session.virtualKeyId,
-        now: nowInstant(),
+        now: nowRowInstant(),
         staleBefore,
         closeReason,
       });
@@ -80,7 +81,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       ).length;
       if (open >= limit) return { ok: false, reason: "session_limit", open, limit };
     }
-    const now = nowInstant();
+    const now = nowRowInstant();
     this.rows.set(session.id, {
       ...session,
       vendorConversationId: null,
@@ -125,7 +126,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
   }): Promise<boolean> {
     const row = this.owned(input);
     if (row?.status !== "OPEN") return false;
-    const now = nowInstant();
+    const now = nowRowInstant();
     this.rows.set(row.id, {
       ...row,
       status: input.status,
@@ -231,7 +232,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       vendorCostRaw:
         input.vendorCostRaw === undefined ? row.vendorCostRaw : toJson(input.vendorCostRaw),
       endUserId: row.erasurePending ? null : row.endUserId,
-      updatedAt: nowInstant(),
+      updatedAt: nowRowInstant(),
     });
 
     return 1;
@@ -415,7 +416,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         closedAt: input.now,
         closeReason: input.closeReason,
         endUserId: row.erasurePending ? null : row.endUserId,
-        updatedAt: nowInstant(),
+        updatedAt: nowRowInstant(),
       });
     }
 

@@ -23,6 +23,7 @@ import {
   memoryKeysetCompare,
   MemoryGatewayRowNotFoundError,
   MemoryGatewayUniqueConflictError,
+  nowRowInstant,
   type MemoryGatewayStore,
 } from "./memory.gateway.store.ts";
 
@@ -216,7 +217,8 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       externalId: input.externalId ?? null,
       hashedSecret: input.hashedSecret,
     });
-    const now = nowInstant();
+
+    const now = nowRowInstant();
     const key: GatewayVirtualKeyRecord = {
       id: input.id,
       organizationId: input.organizationId,
@@ -381,7 +383,7 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
   }): Promise<GatewayVirtualKeyRecord> {
     return this.#replace(input, (key) => ({
       status: "REVOKED",
-      revokedAt: nowInstant(),
+      revokedAt: nowRowInstant(),
       revokedById: input.revokedById,
       previousHashedSecret: null,
       previousSecretValidUntil: null,
@@ -425,7 +427,7 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       input.disabled
         ? {
             status: "DISABLED",
-            disabledAt: nowInstant(),
+            disabledAt: nowRowInstant(),
             disabledReason: input.reason,
             revision: key.revision + 1n,
           }
@@ -499,7 +501,7 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
   async recordUsage(id: string, at: Instant): Promise<void> {
     const key = this.store.virtualKeys.get(id);
     if (!key) throw new MemoryGatewayRowNotFoundError("virtual key", id);
-    this.store.virtualKeys.set(id, { ...key, lastUsedAt: at, updatedAt: nowInstant() });
+    this.store.virtualKeys.set(id, { ...key, lastUsedAt: at, updatedAt: nowRowInstant() });
   }
 
   #oldestFirst(keep: (key: GatewayVirtualKeyRecord) => boolean): GatewayVirtualKeyRecord[] {
@@ -555,7 +557,7 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     if (key?.organizationId !== target.organizationId) {
       throw new MemoryGatewayRowNotFoundError("virtual key", target.id);
     }
-    const next = { ...key, ...changes(key), updatedAt: nowInstant() };
+    const next = { ...key, ...changes(key), updatedAt: nowRowInstant() };
     this.store.virtualKeys.set(key.id, next);
 
     return this.#joined(next);
@@ -580,7 +582,7 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     this.store.virtualKeys.set(key.id, {
       ...key,
       revision: key.revision + 1n,
-      updatedAt: nowInstant(),
+      updatedAt: nowRowInstant(),
     });
 
     return true;
