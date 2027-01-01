@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { TrackedMutation } from "../mutationStatement.ts";
+import { FAIL_REASON_SQL, type TrackedMutation } from "../mutationStatement.ts";
 import type { QueryRequest } from "../query.ts";
 import {
   ClickHouseMutationFailedError,
@@ -129,6 +129,19 @@ describe("TrackedMutations", () => {
       await mutations.run({ mutations: [DELETE] });
 
       expect(read.join()).toContain("toUInt32(uniqExact(hostName(), tcpPort())) AS replicas");
+    });
+
+    /** @scenario A delete's fail reason leaves out cancelled parts on every replica */
+    it("reads the reason over the replicas without their cancelled parts", async () => {
+      const { mutations, read } = serverOf({
+        answers: [{ isDone: 1, replicas: 2, ageSeconds: 5 }],
+        cluster: "main",
+        replicas: 2,
+      });
+
+      await mutations.run({ mutations: [DELETE] });
+
+      expect(read.join()).toContain(`max(${FAIL_REASON_SQL}) AS failReason`);
     });
   });
 

@@ -1,5 +1,6 @@
 import {
   type ClickHouseQueryClient,
+  FAIL_REASON_SQL,
   ID_INDEX_RETENTION_RAISE,
   idIndexRetentionDays,
   idIndexRetentionRaises,
@@ -446,7 +447,7 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
           mutation_id AS mutationId,
           is_done AS isDone,
           toUInt32(parts_to_do) AS partsToDo,
-          latest_fail_reason AS latestFailReason,
+          ${FAIL_REASON_SQL} AS latestFailReason,
           table AS table,
           command AS command
         FROM system.mutations

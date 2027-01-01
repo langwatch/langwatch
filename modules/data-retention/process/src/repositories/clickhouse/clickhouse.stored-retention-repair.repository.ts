@@ -1,6 +1,7 @@
 import {
   type ClickHouseQueryClient,
   COUNT_SETTINGS,
+  FAIL_REASON_SQL,
   idIndexRetentionDays,
 } from "@langwatch/clickhouse-client";
 import { retentionCategories } from "@langwatch/data-retention-contract";
@@ -342,7 +343,7 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
         sql: `
           SELECT toUInt32(uniqExact(hostName(), tcpPort())) AS hosts,
             min(is_done) AS done, max(is_killed) AS killed,
-            max(latest_fail_reason) AS failReason
+            max(${FAIL_REASON_SQL}) AS failReason
           FROM ${everyReplicaOf({ replicas, table: "system.mutations" })}
           WHERE database = ${THIS_DATABASE} AND table = {table:String}
             AND position(command, {updateId:String}) > 0

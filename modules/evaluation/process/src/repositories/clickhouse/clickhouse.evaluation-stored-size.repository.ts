@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, FAIL_REASON_SQL } from "@langwatch/clickhouse-client";
 import { z } from "zod";
 
 import {
@@ -111,7 +111,7 @@ export class ClickHouseEvaluationStoredSizeRepository implements EvaluationStore
           mutation_id AS mutationId,
           is_done AS isDone,
           toUInt32(parts_to_do) AS partsToDo,
-          latest_fail_reason AS latestFailReason
+          ${FAIL_REASON_SQL} AS latestFailReason
         FROM system.mutations
         WHERE database = currentDatabase()
           AND table = {table:String}

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   coversRowsOf,
+  FAIL_REASON_SQL,
   MARK_PREFIX,
   markOf,
   type MutationRow,
@@ -247,7 +248,7 @@ export class TrackedMutations {
           toUInt8(min(is_done)) AS isDone,
           -- A cluster can list one server twice, so servers are counted and not rows.
           toUInt32(uniqExact(hostName(), tcpPort())) AS replicas,
-          max(latest_fail_reason) AS failReason,
+          max(${FAIL_REASON_SQL}) AS failReason,
           dateDiff('second', min(create_time), now()) AS ageSeconds
         FROM ${replicated === undefined ? "system.mutations" : "clusterAllReplicas({cluster:String}, system.mutations)"}
         WHERE database = (SELECT currentDatabase())

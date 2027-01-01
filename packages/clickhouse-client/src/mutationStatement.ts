@@ -44,6 +44,13 @@ export type MutationState =
 
 export const MARK_PREFIX = "langwatch-mutation-";
 
+/**
+ * Why a listed mutation cannot finish, or "" while the server will still finish it by itself: a
+ * part it cancelled (code 236) runs again. Read inside `max` over servers, so it hides no other.
+ */
+export const FAIL_REASON_SQL =
+  "if(startsWith(latest_fail_reason, 'Code: 236.'), '', latest_fail_reason)";
+
 export const spentKey = ({ mark, id }: { mark: string; id: string }): string => `${mark}/${id}`;
 
 /** One mark per table, change, rows' kind and tenant; the lists it names are compared apart. */

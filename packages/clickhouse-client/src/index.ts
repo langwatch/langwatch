@@ -103,6 +103,7 @@ export {
   ClickHouseWritesHeldError,
   OrganizationMoveUnknownError,
 } from "./organizationMoveErrors.ts";
+export { FAIL_REASON_SQL } from "./mutationStatement.ts";
 export type { RequestedMutation, TrackedMutation } from "./mutationStatement.ts";
 export {
   ClickHouseMutationFailedError,
