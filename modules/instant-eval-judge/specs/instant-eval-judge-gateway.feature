@@ -91,8 +91,15 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
   @unit
   Scenario: A refused gateway key is logged at error
     Given the gateway is configured
-    When the gateway answers a leg with 401, 402 or 403
-    Then an error naming the gateway key is logged, not only the leg's warning
+    When the gateway answers a leg with 401 or 403
+    Then an error saying the gateway refused the gateway key is logged, not only the leg's warning
+
+  @unit
+  Scenario: A provider's payment refusal is not logged as a refused gateway key
+    Given the gateway is configured
+    When the gateway relays a model provider's 402, whatever its body says short of "budget_exceeded"
+    Then an error saying the provider refused LangWatch's account is logged with the status
+    And it says neither that the gateway refused its key nor that its budget is spent
 
   @unit
   Scenario: LangWatch's own spent gateway budget is told apart from a busy model

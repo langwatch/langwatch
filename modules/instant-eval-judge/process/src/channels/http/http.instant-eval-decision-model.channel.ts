@@ -237,7 +237,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
         this.settings.logger.error(
           { status: response.status },
-          operatorKeyRefusalLogOf({ isBudgetExceeded }),
+          operatorKeyRefusalLogOf({ status: response.status, isBudgetExceeded }),
         );
       }
       return {

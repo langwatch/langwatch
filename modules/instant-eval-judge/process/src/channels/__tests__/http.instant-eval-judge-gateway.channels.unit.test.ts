@@ -9,6 +9,7 @@ import {
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
+import { createTestLogger } from "@langwatch/test-harness";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -753,7 +754,7 @@ describe("a gateway refusal", () => {
   );
 
   /** @scenario "A refused gateway key is logged at error" */
-  it.each([401, 402, 403])("logs a gateway %i at error, naming the gateway key", async (status) => {
+  it.each([401, 403])("logs a gateway %i at error, naming the gateway key", async (status) => {
     const logger = { warn: vi.fn(), error: vi.fn() };
     agent.get(GATEWAY).intercept({ path: "/v1/messages", method: "POST" }).reply(status, {});
     const channel = HttpInstantEvalLlmJudgeChannel.create({
@@ -767,31 +768,57 @@ describe("a gateway refusal", () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ status }),
-      expect.stringContaining("gateway key"),
+      expect.stringContaining("gateway key was refused by the gateway"),
     );
   });
 
   /** @scenario "A refused gateway key is logged at error" */
-  it.each([401, 402, 403])(
-    "logs a gateway %i on the decisions leg at error too",
-    async (status) => {
-      const logger = { warn: vi.fn(), error: vi.fn() };
-      agent.get(GATEWAY).intercept({ path: "/v1/decisions", method: "POST" }).reply(status, {});
-      const channel = HttpInstantEvalHostedDecisionsChannel.create({
-        apiKey: "vk",
-        gatewayBaseUrl: GATEWAY,
-        dispatcher: agent,
-        logger,
+  it.each([401, 403])("logs a gateway %i on the decisions leg at error too", async (status) => {
+    const logger = { warn: vi.fn(), error: vi.fn() };
+    agent.get(GATEWAY).intercept({ path: "/v1/decisions", method: "POST" }).reply(status, {});
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "vk",
+      gatewayBaseUrl: GATEWAY,
+      dispatcher: agent,
+      logger,
+    });
+
+    await channel.classify(classifyRequest);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ status }),
+      expect.stringContaining("gateway key was refused by the gateway"),
+    );
+  });
+
+  /** @scenario "A provider's payment refusal is not logged as a refused gateway key" */
+  it.each([
+    ["/v1/messages", {}],
+    ["/v1/messages", { error: { type: "insufficient_credit", code: "2308" } }],
+    ["/v1/decisions", {}],
+    ["/v1/decisions", { error: { type: "insufficient_credit", code: "2308" } }],
+  ])("logs a provider's 402 on %s (%j) as the provider's account", async (path, body) => {
+    const { logger, lines } = createTestLogger();
+    agent.get(GATEWAY).intercept({ path, method: "POST" }).reply(402, body);
+    const settings = { gatewayBaseUrl: GATEWAY, dispatcher: agent, logger };
+
+    if (path === "/v1/messages") {
+      const channel = HttpInstantEvalLlmJudgeChannel.create({
+        keys: { anthropic_messages: "vk" },
+        ...settings,
       });
-
+      await channel.judge(request("anthropic_messages"));
+    } else {
+      const channel = HttpInstantEvalHostedDecisionsChannel.create({ apiKey: "vk", ...settings });
       await channel.classify(classifyRequest);
+    }
 
-      expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ status }),
-        expect.stringContaining("gateway key"),
-      );
-    },
-  );
+    expect(lines.findLine("error", "model provider refused LangWatch's account")).toMatchObject({
+      status: 402,
+    });
+    expect(lines.findLine("error", "key was refused")).toBeUndefined();
+    expect(lines.findLine("error", "own budget")).toBeUndefined();
+  });
 
   /** @scenario "LangWatch's own spent gateway budget is told apart from a busy model" */
   it.each(["/v1/messages", "/v1/decisions"])("logs a spent budget on %s at error", async (path) => {
