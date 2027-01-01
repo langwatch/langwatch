@@ -289,7 +289,7 @@ function verdictArgumentsOf({
 const VALUE_CUT_NOTE =
   "The trace of this run is long: its longest values, such as large tool results, were judged without their middle.";
 
-/** Said in the run itself: a judge that read only part of a long run must not look like it read all. */
+/** Said in the run itself: a judge that read only part of a run must not look like it read all. */
 function shortenedNotesOf({
   answer: { textFitting },
   call,

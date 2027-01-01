@@ -12,7 +12,7 @@ type JudgedSpan = ReturnType<ScenarioRunner.JudgeSpanCollector["getSpansForThrea
 type Attributes = JudgedSpan["attributes"];
 type AttributeValue = Attributes[string];
 
-/** Under the judge's own budget (128,000 tokens, 256 KB at its densest), with the chat beside it. */
+/** Under the judge's own budget (128,000 tokens, 256 KB at its densest), beside the chat. */
 export const JUDGE_TRACE_MAX_CHARACTERS = 200_000;
 /** What a value keeps however many there are; past it the judge shortens the whole text itself. */
 const MIN_VALUE_CHARACTERS = 400;
@@ -41,7 +41,7 @@ function limitOf({
   texts: ReadonlySet<string>;
   maxCharacters: number;
 }): number | undefined {
-  const lengths = [...texts].map((text) => text.length).sort((a, b) => a - b);
+  const lengths = [...texts].map((text) => text.length).toSorted((a, b) => a - b);
   let left = maxCharacters;
   for (const [at, length] of lengths.entries()) {
     const share = Math.floor(left / (lengths.length - at));
