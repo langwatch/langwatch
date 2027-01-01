@@ -739,13 +739,15 @@ export type GatewayAttachedGuardrail = Readonly<{
 }>;
 
 /**
- * One organization's working keys by the direction each stores beside a guardrail, for staff reads
- * (ADR-202). A key differs when one of its guardrails is stored only under other directions.
+ * One organization's keys by the direction each stores beside a guardrail, for staff reads
+ * (ADR-202). A key differs when one of its guardrails is stored only under other directions;
+ * `inactive` ones are disabled or expired, so off now, and can be enabled again or extended.
  */
 export type GatewayGuardrailDirectionCount = Readonly<{
   organizationId: string;
   keysWithGuardrail: number;
   keysThatDiffer: number;
+  inactiveKeysThatDiffer: number;
 }>;
 
 /** A guardrail an evaluator's save would leave without a verdict, as its refusal names it. */
@@ -920,7 +922,7 @@ export interface GatewayApi extends GatewayInternalProtocol {
   findAttachedGuardrails(input: {
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]>;
-  /** Each organization with a working key that attaches a live guardrail (staff reads). */
+  /** Each organization with an unrevoked key that attaches a live guardrail (staff reads). */
   findGuardrailDirectionCounts(): Promise<GatewayGuardrailDirectionCount[]>;
   /**
    * The guardrails on this evaluator that check calls today and could not once it is as given:

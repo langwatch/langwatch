@@ -123,6 +123,8 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return this.database.$queryRaw<GatewayGuardrailDirectionCount[]>`
       WITH attached AS (
         SELECT k."id" AS key_id,
+               k."status" = 'ACTIVE'
+                 AND (k."expiresAt" IS NULL OR k."expiresAt" > ${toDate(now)}) AS active,
                k."organizationId" AS organization_id,
                bool_or(stored.item ->> 'direction' = lower(g."direction"::text)) AS in_own_direction
         FROM "VirtualKey" k
@@ -134,13 +136,15 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
           ON g."id" = listed."id" #>> '{}'
          AND g."projectId" = k."traceProjectId"
          AND g."archivedAt" IS NULL
-        WHERE k."status" = 'ACTIVE'
-          AND (k."expiresAt" IS NULL OR k."expiresAt" > ${toDate(now)})
-        GROUP BY k."id", k."organizationId", g."id"
+        WHERE k."status" <> 'REVOKED'
+        GROUP BY k."id", k."status", k."expiresAt", k."organizationId", g."id"
       )
       SELECT organization_id AS "organizationId",
-             count(DISTINCT key_id)::int AS "keysWithGuardrail",
-             (count(DISTINCT key_id) FILTER (WHERE NOT in_own_direction))::int AS "keysThatDiffer"
+             (count(DISTINCT key_id) FILTER (WHERE active))::int AS "keysWithGuardrail",
+             (count(DISTINCT key_id) FILTER (WHERE active AND NOT in_own_direction))::int
+               AS "keysThatDiffer",
+             (count(DISTINCT key_id) FILTER (WHERE NOT active AND NOT in_own_direction))::int
+               AS "inactiveKeysThatDiffer"
       FROM attached
       GROUP BY organization_id
       ORDER BY organization_id

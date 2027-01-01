@@ -141,21 +141,22 @@ Feature: Model provider and gateway key chain ops functions
 
   @integration
   Scenario: gateway.guardrail_direction_differences counts the keys whose saved direction differs
-    Given ACME has keys with a guardrail and two of them save one only under another direction
-    And Globex has one such key, and an organization deleted since has one
+    Given ACME and Globex each have an active key that saves a guardrail only under another direction
+    And ACME has two such inactive keys, and an organization deleted since has only inactive ones
     And a third organization's keys all save the guardrail's own direction
     And a redeemed "ops:read" session naming "gateway.guardrail_direction_differences"
     When the agent calls "gateway.guardrail_direction_differences"
-    Then it answers the keys with a guardrail and the keys that differ over all organizations
-    And each organization with such a key, most keys first, with its id, name, whether its plan is paid and the count
-    And the deleted organization answers no name and no plan
-    And no key, guardrail or name of either
+    Then it answers the active keys with a guardrail, the active keys that differ and the inactive keys that differ
+    And each organization with a key that differs, with its id, whether its plan is paid and both counts
+    And the organizations with the most active ones come first, then those with the most inactive ones
+    And the deleted organization answers no plan
+    And no key, no guardrail and no name
 
   @integration
   Scenario: gateway.guardrail_direction_differences keeps its counts on every page
     Given two organizations have keys whose saved direction differs
     When the agent pages "gateway.guardrail_direction_differences" one organization at a time
-    Then each page answers the same two counts and the next organization
+    Then each page answers the same counts and the next organization
 
   @integration
   Scenario: gateway.guardrail_direction_differences is not reachable from an organization session
@@ -165,8 +166,11 @@ Feature: Model provider and gateway key chain ops functions
   @integration
   Scenario: The gateway counts keys by their saved guardrail direction across organizations
     Given active keys that save a guardrail under its own direction, only under another, and under both
-    And keys that are revoked, expired, without a guardrail, or whose guardrail is archived or of another project
+    And keys that are disabled, expired or both, which are off now but can be switched on again or extended
+    And keys that are revoked, without a guardrail, or whose guardrail is archived or of another project
     When the gateway counts them per organization
     Then a key counts once however many guardrails it has
     And a key differs only when one of its guardrails is not saved under that guardrail's own direction
-    And the revoked, expired and other keys count nowhere
+    And a disabled or expired key that differs counts once, apart from the active ones
+    And an organization with no active key is counted too
+    And the revoked and other keys count nowhere

@@ -190,7 +190,7 @@ export class StaffAccessProviderFunctionReadsService {
     });
   }
 
-  /** Both counts over every organization; only the page's organizations are looked up. */
+  /** The counts over every organization; only the page's organizations are looked up. */
   private async directionDifferences({
     input,
   }: {
@@ -198,32 +198,37 @@ export class StaffAccessProviderFunctionReadsService {
   }): Promise<StaffAccessFunctionOutput<"gateway.guardrail_direction_differences">> {
     const counts = await this.deps.gateway.findGuardrailDirectionCounts();
     const page = pageOf({
-      rows: counts.filter(({ keysThatDiffer }) => keysThatDiffer > 0),
-      keyOf: ({ organizationId, keysThatDiffer }) =>
-        mostFirstKey({ count: keysThatDiffer, id: organizationId }),
+      rows: counts.filter((count) => count.keysThatDiffer + count.inactiveKeysThatDiffer > 0),
+      keyOf: (count) =>
+        mostFirstKey({
+          count: count.keysThatDiffer,
+          id: mostFirstKey({ count: count.inactiveKeysThatDiffer, id: count.organizationId }),
+        }),
       name: "gateway.guardrail_direction_differences",
       ...pageInputOf(input),
     });
-    const facts = await this.organizationFactsOf(page.items);
+    const paid = await this.paidPlansOf(page.items);
     return {
       keysWithGuardrail: counts.reduce((sum, count) => sum + count.keysWithGuardrail, 0),
       keysThatDiffer: counts.reduce((sum, count) => sum + count.keysThatDiffer, 0),
+      inactiveKeysThatDiffer: counts.reduce((sum, count) => sum + count.inactiveKeysThatDiffer, 0),
       organizations: {
         ...page,
-        items: page.items.map(({ organizationId, keysThatDiffer }) => ({
+        items: page.items.map(({ organizationId, keysThatDiffer, inactiveKeysThatDiffer }) => ({
           organizationId,
-          ...(facts.get(organizationId) ?? { name: null, paid: null }),
+          paid: paid.get(organizationId) ?? null,
           keysThatDiffer,
+          inactiveKeysThatDiffer,
         })),
       },
     };
   }
 
-  /** Each organization's name and whether its plan is paid; a deleted one is left out. */
-  private async organizationFactsOf(
+  /** Whether each organization's plan is paid; a deleted one is left out. */
+  private async paidPlansOf(
     counts: readonly GatewayGuardrailDirectionCount[],
-  ): Promise<Map<string, { name: string; paid: boolean }>> {
-    const facts = new Map<string, { name: string; paid: boolean }>();
+  ): Promise<Map<string, boolean>> {
+    const paid = new Map<string, boolean>();
     await pMapLimited({
       items: [...counts],
       concurrency: PROJECT_READS_IN_FLIGHT,
@@ -231,10 +236,10 @@ export class StaffAccessProviderFunctionReadsService {
         const summary = await this.deps.organizations.findProvisioningSummary(organizationId);
         if (!summary) return;
         const plan = await this.deps.entitlements.getActivePlan({ organizationId });
-        facts.set(organizationId, { name: summary.name, paid: !plan.free });
+        paid.set(organizationId, !plan.free);
       },
     });
-    return facts;
+    return paid;
   }
 
   /** The keys the input names, refusing a project of another organization. */

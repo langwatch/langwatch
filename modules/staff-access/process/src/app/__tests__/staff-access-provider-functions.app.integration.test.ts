@@ -402,13 +402,21 @@ describe("given keys that save a guardrail under another direction than its own"
   const NAME = "gateway.guardrail_direction_differences";
   const DELETED = "org_deleted";
 
+  const counts = (organizationId: string, withGuardrail: number, differ: number, off: number) => ({
+    organizationId,
+    keysWithGuardrail: withGuardrail,
+    keysThatDiffer: differ,
+    inactiveKeysThatDiffer: off,
+  });
+
   async function opsReadSession() {
     const w = staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
     w.state.providers.directionCounts = [
-      { organizationId: ACME.id, keysWithGuardrail: 3, keysThatDiffer: 2 },
-      { organizationId: DELETED, keysWithGuardrail: 1, keysThatDiffer: 1 },
-      { organizationId: GLOBEX.id, keysWithGuardrail: 1, keysThatDiffer: 1 },
-      { organizationId: "org_matching", keysWithGuardrail: 4, keysThatDiffer: 0 },
+      counts(DELETED, 0, 0, 5),
+      counts(GLOBEX.id, 1, 1, 0),
+      counts(ACME.id, 3, 1, 2),
+      counts("org_most", 2, 2, 0),
+      counts("org_matching", 4, 0, 0),
     ];
     const session = await redeemedSession({ world: w, scopes: ["ops:read"], functions: [NAME] });
     return { w, call: (input: unknown) => w.app.callFunction({ session, name: NAME, input }) };
@@ -416,21 +424,23 @@ describe("given keys that save a guardrail under another direction than its own"
 
   describe("when an ops session counts them", () => {
     /** @scenario "gateway.guardrail_direction_differences counts the keys whose saved direction differs" */
-    it("answers both counts and each organization that has one, most keys first", async () => {
+    it("answers the counts and each organization, most active keys first, then inactive", async () => {
       const { call } = await opsReadSession();
 
       const { output } = await call({});
 
       expect(output).toEqual({
-        keysWithGuardrail: 9,
+        keysWithGuardrail: 10,
         keysThatDiffer: 4,
+        inactiveKeysThatDiffer: 7,
         organizations: {
           items: [
-            { organizationId: ACME.id, name: ACME.name, paid: true, keysThatDiffer: 2 },
-            { organizationId: DELETED, name: null, paid: null, keysThatDiffer: 1 },
-            { organizationId: GLOBEX.id, name: GLOBEX.name, paid: false, keysThatDiffer: 1 },
+            differing("org_most", null, 2, 0),
+            differing(ACME.id, true, 1, 2),
+            differing(GLOBEX.id, false, 1, 0),
+            differing(DELETED, null, 0, 5),
           ],
-          total: 3,
+          total: 4,
           truncated: false,
           nextCursor: null,
         },
@@ -446,10 +456,14 @@ describe("given keys that save a guardrail under another direction than its own"
         .output as DifferencesPage;
 
       for (const page of [first, second]) {
-        expect(page).toMatchObject({ keysWithGuardrail: 9, keysThatDiffer: 4 });
+        expect(page).toMatchObject({
+          keysWithGuardrail: 10,
+          keysThatDiffer: 4,
+          inactiveKeysThatDiffer: 7,
+        });
       }
-      expect(first.organizations.items).toMatchObject([{ organizationId: ACME.id }]);
-      expect(second.organizations.items).toMatchObject([{ organizationId: DELETED }]);
+      expect(first.organizations.items).toMatchObject([{ organizationId: "org_most" }]);
+      expect(second.organizations.items).toMatchObject([{ organizationId: ACME.id }]);
     });
   });
 
@@ -470,5 +484,14 @@ describe("given keys that save a guardrail under another direction than its own"
     });
   });
 });
+
+function differing(
+  organizationId: string,
+  paid: boolean | null,
+  keysThatDiffer: number,
+  inactiveKeysThatDiffer: number,
+) {
+  return { organizationId, paid, keysThatDiffer, inactiveKeysThatDiffer };
+}
 
 type DifferencesPage = StaffAccessFunctionOutput<"gateway.guardrail_direction_differences">;

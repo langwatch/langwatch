@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:754`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:756`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -429,7 +429,7 @@ findAttachedGuardrails(input: { evaluatorIds: readonly string[]; }): Promise<Gat
 
 #### `findGuardrailDirectionCounts`
 
-Each organization with a working key that attaches a live guardrail (staff reads).
+Each organization with an unrevoked key that attaches a live guardrail (staff reads).
 
 ```typescript
 findGuardrailDirectionCounts(): Promise<GatewayGuardrailDirectionCount[]>;

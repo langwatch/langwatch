@@ -130,22 +130,26 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
     scope: "platform",
     answers:
       "How many active keys have a guardrail of their trace project, and how many of them save " +
-      "one only under a direction that is not the guardrail's own. The two counts cover every " +
-      "organization on each page; the list names the organizations of the second, most keys " +
-      "first. Counts settings: never a key, a guardrail or a name of either.",
+      "one only under a direction that is not the guardrail's own. Counted apart: the same for " +
+      "inactive keys, disabled or expired, which are off now but can be switched on again or " +
+      "extended. Revoked keys never count. " +
+      "The counts cover every organization on each page; the list names those with a key that " +
+      "differs, most active ones first, then most inactive ones. Counts settings: never a key, " +
+      "a guardrail or a name; orgs.find answers an id's organization.",
     input: z.object({ ...pageInput }).strict(),
     output: z
       .object({
         keysWithGuardrail: z.number().int(),
         keysThatDiffer: z.number().int(),
+        inactiveKeysThatDiffer: z.number().int(),
         organizations: staffAccessPageSchema(
           z
             .object({
               organizationId: z.string(),
-              /** Null when the organization no longer exists, as is `paid`. */
-              name: z.string().nullable(),
+              /** Null when the organization no longer exists. */
               paid: z.boolean().nullable(),
               keysThatDiffer: z.number().int(),
+              inactiveKeysThatDiffer: z.number().int(),
             })
             .strict(),
         ),

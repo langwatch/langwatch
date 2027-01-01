@@ -35,7 +35,7 @@ const PROJECT = `project-direction-${ns}`;
 const org = (name: string) => `org-direction-${name}-${ns}`;
 const guardrail = (name: string) => `guardrail-direction-${name}-${ns}`;
 const NOW = Temporal.Instant.from("2027-03-10T10:00:00Z");
-const ORGANIZATIONS = ["same", "other", "both", "none"];
+const ORGANIZATIONS = ["same", "other", "both", "inactive", "none"];
 
 const GUARDRAILS = [
   { name: "pre", direction: "PRE" as const },
@@ -55,18 +55,49 @@ const KEYS = [
   { name: "chunk", organization: "other", stored: [onPost("chunk")] },
   { name: "matching", organization: "other", stored: [onPost("post")] },
   { name: "both", organization: "both", stored: [onPre("post"), onPost("post")] },
+  { name: "off", organization: "other", stored: [onPre("post")], status: "DISABLED" as const },
+  { name: "off-same", organization: "other", stored: [onPre("pre")], status: "DISABLED" as const },
+  {
+    name: "off-only",
+    organization: "inactive",
+    stored: [onPre("post", "chunk")],
+    status: "DISABLED" as const,
+  },
+  {
+    name: "off-expired",
+    organization: "inactive",
+    stored: [onPre("post")],
+    status: "DISABLED" as const,
+    expiresAt: NOW.subtract({ hours: 1 }),
+  },
   { name: "archived", organization: "none", stored: [onPre("archived")] },
   { name: "elsewhere", organization: "none", stored: [onPre("elsewhere")] },
   { name: "revoked", organization: "none", stored: [onPre("post")], status: "REVOKED" as const },
   {
     name: "expired",
+    organization: "inactive",
+    stored: [onPre("post")],
+    expiresAt: NOW.subtract({ hours: 1 }),
+  },
+  {
+    name: "revoked-expired",
     organization: "none",
     stored: [onPre("post")],
+    status: "REVOKED" as const,
     expiresAt: NOW.subtract({ hours: 1 }),
   },
   { name: "no-project", organization: "none", stored: [onPre("post")], traceProjectId: null },
   { name: "empty", organization: "none", stored: [] },
 ];
+
+function counted(name: string, withGuardrail: number, differ: number, inactiveDiffer: number) {
+  return {
+    organizationId: org(name),
+    keysWithGuardrail: withGuardrail,
+    keysThatDiffer: differ,
+    inactiveKeysThatDiffer: inactiveDiffer,
+  };
+}
 
 describe.skipIf(!databaseUrl)("the staff count of keys by saved guardrail direction", () => {
   beforeAll(async () => {
@@ -122,7 +153,7 @@ describe.skipIf(!databaseUrl)("the staff count of keys by saved guardrail direct
   });
 
   /** @scenario "The gateway counts keys by their saved guardrail direction across organizations" */
-  it("counts a key once, and as differing only where a guardrail misses its own direction", async () => {
+  it("counts a key once, as differing only by a missed own direction, and inactive ones apart", async () => {
     const repository = PrismaGatewayGuardrailRepository.create(guarded?.client as PrismaClient);
 
     const counts = await repository.findDirectionCounts({ now: NOW });
@@ -130,9 +161,10 @@ describe.skipIf(!databaseUrl)("the staff count of keys by saved guardrail direct
     // The database is shared, so only this run's organizations are read back.
     const own = new Map(counts.map((count) => [count.organizationId, count]));
     expect(ORGANIZATIONS.map((name) => own.get(org(name)))).toEqual([
-      { organizationId: org("same"), keysWithGuardrail: 1, keysThatDiffer: 0 },
-      { organizationId: org("other"), keysWithGuardrail: 3, keysThatDiffer: 2 },
-      { organizationId: org("both"), keysWithGuardrail: 1, keysThatDiffer: 0 },
+      counted("same", 1, 0, 0),
+      counted("other", 3, 2, 1),
+      counted("both", 1, 0, 0),
+      counted("inactive", 0, 0, 3),
       undefined,
     ]);
   });

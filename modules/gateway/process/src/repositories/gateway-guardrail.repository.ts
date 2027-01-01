@@ -21,7 +21,7 @@ export abstract class GatewayGuardrailRepository {
     evaluatorIds: readonly string[];
     now: Instant;
   }): Promise<GatewayAttachedGuardrail[]>;
-  /** Per organization, its working keys with a live guardrail of their trace project. */
+  /** Per organization, its unrevoked keys with a live guardrail of their trace project. */
   abstract findDirectionCounts(input: { now: Instant }): Promise<GatewayGuardrailDirectionCount[]>;
   abstract findById(input: {
     id: string;
