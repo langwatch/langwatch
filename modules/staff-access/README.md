@@ -50,6 +50,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `experiments`        | `ExperimentApi`        | [experiment](../experiment/README.md)                 |
 | `featureFlags`       | `FeatureFlagApi`       | [feature-flag](../feature-flag/README.md)             |
 | `gateway`            | `GatewayApi`           | [gateway](../gateway/README.md)                       |
+| `instantEvalJudge`   | `InstantEvalJudgeApi`  | [instant-eval-judge](../instant-eval-judge/README.md) |
 | `instantEvals`       | `InstantEvalApi`       | [instant-eval](../instant-eval/README.md)             |
 | `langy`              | `LangyApi`             | [langy](../langy/README.md)                           |
 | `logs`               | `LogApi`               | [log](../log/README.md)                               |

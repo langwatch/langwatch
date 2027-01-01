@@ -1,6 +1,6 @@
 /**
- * One dollar across every project of an organization without a paid plan,
- * compared in the ledger's own integer nano-USD so no float decides it.
+ * One dollar across every project of an organization without a paid plan, or the monthly maximum
+ * staff set for it, compared in the ledger's own integer nano-USD so no float decides it.
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
 
@@ -37,23 +37,31 @@ export function paidInstantEvalStanding(): InstantEvalFreeBudgetStanding {
   };
 }
 
-/** The standing of a free organization that has spent this much. */
+/** The standing of a bounded organization that has spent this much of its budget. */
 export function freeInstantEvalStanding({
   spentNanoUsd,
+  budgetUsd = INSTANT_EVAL_FREE_BUDGET_USD,
 }: {
   spentNanoUsd: number;
+  budgetUsd?: number;
 }): InstantEvalFreeBudgetStanding {
   return {
     isFree: true,
     spentUsd: spentNanoUsd / NANO_USD_PER_USD,
-    budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
-    remainingUsd: instantEvalBudgetRoomNanoUsd({ spentNanoUsd }) / NANO_USD_PER_USD,
+    budgetUsd,
+    remainingUsd: instantEvalBudgetRoomNanoUsd({ spentNanoUsd, budgetUsd }) / NANO_USD_PER_USD,
   };
 }
 
 /** What a new hold may take, in nano-USD, once the ledger is counted. */
-export function instantEvalBudgetRoomNanoUsd({ spentNanoUsd }: { spentNanoUsd: number }): number {
-  return Math.max(0, INSTANT_EVAL_FREE_BUDGET_NANO_USD - spentNanoUsd);
+export function instantEvalBudgetRoomNanoUsd({
+  spentNanoUsd,
+  budgetUsd = INSTANT_EVAL_FREE_BUDGET_USD,
+}: {
+  spentNanoUsd: number;
+  budgetUsd?: number;
+}): number {
+  return Math.max(0, Math.round(budgetUsd * NANO_USD_PER_USD) - spentNanoUsd);
 }
 
 /**
@@ -74,6 +82,12 @@ export function instantEvalCommittedUsd({
 }
 
 /** Whether that commitment is still under the budget, strictly. */
-export function isWithinInstantEvalBudget({ committedUsd }: { committedUsd: number }): boolean {
-  return INSTANT_EVAL_FREE_BUDGET_USD > committedUsd;
+export function isWithinInstantEvalBudget({
+  committedUsd,
+  budgetUsd = INSTANT_EVAL_FREE_BUDGET_USD,
+}: {
+  committedUsd: number;
+  budgetUsd?: number;
+}): boolean {
+  return budgetUsd > committedUsd;
 }

@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import {
   incompleteAnswer,
-  JUDGE_REFUSALS,
+  judgeRefusalOf,
   type LangwatchModelsDoorAnswer,
   publicRefusal,
   refusal,
@@ -297,7 +297,7 @@ export function completionDoorAnswerOf({
           if (answer.mayStillBeCharged) return publicRefusal(NOT_ANSWERED_IN_TIME);
           return refusal(503, answer.code, answer.message);
         default:
-          return publicRefusal(JUDGE_REFUSALS[answer.code]);
+          return publicRefusal(judgeRefusalOf({ ...answer, code: answer.code }));
       }
   }
 }

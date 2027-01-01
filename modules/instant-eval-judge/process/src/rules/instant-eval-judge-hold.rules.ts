@@ -4,10 +4,7 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import { INSTANT_EVAL_FREE_BUDGET_USD } from "@langwatch/instant-eval-judge-contract";
-
-const INSTANT_EVAL_JUDGE_FREE_BUDGET_NANO_USD =
-  BigInt(INSTANT_EVAL_FREE_BUDGET_USD) * 1_000_000_000n;
+import { instantEvalJudgeLimitNanoUsdOf } from "./instant-eval-judge-budget.rules.ts";
 
 /**
  * A hold outlives its send: the classifier may retry one send for up to 10 minutes, every send
@@ -48,12 +45,14 @@ export function instantEvalJudgeHeldPriceNanoUsdOf({
   return Math.ceil(Math.round(costNanoUsd * markup * 1_000) / 1_000);
 }
 
-/** What the holds of one organization may add up to: the dollar less what is already spent. */
+/** What the holds of one organization may add up to: its limit less what is already spent. */
 export function instantEvalJudgeHoldLimitNanoUsd({
   spentNanoUsd,
+  monthlyMaximumNanoUsd,
 }: {
   spentNanoUsd: bigint;
+  monthlyMaximumNanoUsd?: bigint | undefined;
 }): number {
-  const room = INSTANT_EVAL_JUDGE_FREE_BUDGET_NANO_USD - spentNanoUsd;
+  const room = instantEvalJudgeLimitNanoUsdOf({ monthlyMaximumNanoUsd }) - spentNanoUsd;
   return room > 0n ? Number(room) : 0;
 }

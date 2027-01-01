@@ -18,11 +18,14 @@ export type InstantEvalJudgeRefusal = Extract<InstantEvalJudgeAnswer, { outcome:
 export function instantEvalJudgeRefusalOf({
   code,
   message,
+  monthlyMaximumUsd,
 }: {
   code: InstantEvalJudgeRefusalCode;
   message: string;
+  monthlyMaximumUsd?: number | undefined;
 }): InstantEvalJudgeRefusal {
-  return { outcome: "refused", code, message };
+  const maximum = monthlyMaximumUsd === undefined ? {} : { monthlyMaximumUsd };
+  return { outcome: "refused", code, message, ...maximum };
 }
 
 /** The skip an unmetered classify answers with, marked where asking again can cure the refusal. */
@@ -45,6 +48,8 @@ export type InstantEvalJudgeAdmission =
       spentNanoUsd?: bigint;
       /** The posted total read before the spend, which a capped call's holds count from. */
       posted?: InstantEvalJudgePosted | undefined;
+      /** The monthly maximum staff set, which the spend is this month's under. */
+      monthlyMaximumNanoUsd?: bigint | undefined;
       /** The organization is kept on the hosted classifier, so the call may not be routed. */
       isClassifierOnly?: true;
     }>

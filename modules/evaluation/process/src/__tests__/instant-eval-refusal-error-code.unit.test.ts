@@ -3,12 +3,17 @@
  * when the taxonomy names it (ADR-174 decision 7).
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
-import { type EvaluationProcessingEvent, evaluatorFailureOf } from "@langwatch/evaluation-contract";
+import {
+  type EvaluationProcessingEvent,
+  evaluatorFailureOf,
+  INSTANT_EVAL_LIMIT_REACHED_CODE,
+} from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { executionResultOf } from "../rules/evaluation-execution-result.rules.ts";
+import { instantEvalRefusalResultOf } from "../rules/instant-eval-judge-result.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -51,6 +56,23 @@ describe("Instant Evals refusal error code", () => {
         expect(reported.error).toContain(code);
       },
     );
+
+    /** @scenario "A judge refused at its monthly maximum is not told to upgrade" */
+    it("stores a monthly maximum refusal under the limit reached code, in the judge's words", () => {
+      const message = "used its maximum of $50 this month. It resets on the 1st of next month";
+
+      expect(
+        instantEvalRefusalResultOf({
+          code: "instant_eval_free_budget_exhausted",
+          message,
+          monthlyMaximumUsd: 50,
+        }),
+      ).toMatchObject({
+        status: "error",
+        error_type: INSTANT_EVAL_LIMIT_REACHED_CODE,
+        details: expect.stringContaining(message),
+      });
+    });
 
     /** @scenario "A free budget refusal is reported as its own cause with the way to upgrade" */
     it("reports a free budget refusal as the free evals used up cause", async () => {

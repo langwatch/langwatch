@@ -39,11 +39,15 @@ export class PrismaInstantEvalJudgeSpendRepository
 
   async getTotal({
     organizationId,
+    sinceMs,
   }: {
     organizationId: string;
+    sinceMs?: number | undefined;
   }): Promise<{ spendNanoUsd: bigint }> {
+    const since =
+      sinceMs === undefined ? undefined : Temporal.Instant.fromEpochMilliseconds(sinceMs);
     const total = await this.prisma.instantEvalJudgeSpend.aggregate({
-      where: { organizationId },
+      where: { organizationId, ...(since ? { occurredAt: { gte: toDate(since) } } : {}) },
       _sum: { spendNanoUsd: true },
     });
     return { spendNanoUsd: total._sum.spendNanoUsd ?? 0n };

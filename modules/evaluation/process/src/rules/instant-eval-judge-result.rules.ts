@@ -280,17 +280,23 @@ const LIMIT_REACHED_MESSAGE =
 
 /**
  * A refused judge call, returned as an error naming its code so it is never read as a skip. A
- * paying organization's $1 refusal is stored under its own code, so no surface offers an upgrade.
+ * paying organization's $1 refusal and a monthly maximum's are stored under their own code, so no
+ * surface offers an upgrade; the maximum's keeps its words, which name the amount and the reset.
  */
 export function instantEvalRefusalResultOf({
   code,
   message,
   isPaying = false,
+  monthlyMaximumUsd,
 }: {
   code: InstantEvalJudgeRefusalCode;
   message: string;
   isPaying?: boolean;
+  monthlyMaximumUsd?: number | undefined;
 }): SingleEvaluationResult {
+  if (monthlyMaximumUsd !== undefined) {
+    return errorResultOf({ code: INSTANT_EVAL_LIMIT_REACHED_CODE, message });
+  }
   if (code === "instant_eval_free_budget_exhausted" && isPaying) {
     return errorResultOf({ code: INSTANT_EVAL_LIMIT_REACHED_CODE, message: LIMIT_REACHED_MESSAGE });
   }

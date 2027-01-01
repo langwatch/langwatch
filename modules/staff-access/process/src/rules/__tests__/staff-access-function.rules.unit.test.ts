@@ -39,6 +39,7 @@ describe("functionFitsScopes", () => {
       "privacy.set_pii_model_scope",
       "privacy.set_pii_model_kept_free",
       "privacy.set_pii_check_terms",
+      "instant_eval.set_monthly_maximum",
     ] as const) {
       expect(functionFitsScopes({ name, scopes: ["org:support"] }), name).toBe(true);
       for (const scopes of [

@@ -113,6 +113,7 @@ export class InstantEvalJudgeService {
       isCloud,
       hostedSwitch: InstantEvalJudgeHostedSwitchService.create({ flags, logger: this.logger }),
       logger: this.logger,
+      now: deps.now,
     });
     this.classify = InstantEvalJudgeClassifyService.create({ ...deps, logger: this.logger });
     this.unmetered = InstantEvalJudgeUnmeteredService.create({
@@ -172,7 +173,7 @@ export class InstantEvalJudgeService {
 
   /** An admitted call, on the route it was admitted with. */
   private async judgeUnder({
-    admission: { organizationId, spentNanoUsd, posted },
+    admission: { organizationId, spentNanoUsd, posted, monthlyMaximumNanoUsd },
     billedAs,
     named,
     call,
@@ -187,7 +188,7 @@ export class InstantEvalJudgeService {
     if (spentNanoUsd === undefined) {
       return this.judgeAdmitted({ spend: { organizationId, projectId, billedAs, ...named }, call });
     }
-    const capped = { organizationId, spentNanoUsd, posted };
+    const capped = { organizationId, spentNanoUsd, posted, monthlyMaximumNanoUsd };
     // Only a routed search call has a whole plan to hold; any other call holds as it sends.
     const isSearch = call.route?.job === "search";
     const planNanoUsd = isSearch ? this.deps.routedSearchCeilingNanoUsd?.(call) : undefined;
@@ -261,16 +262,19 @@ export class InstantEvalJudgeService {
     organizationId,
     spentNanoUsd,
     posted,
+    monthlyMaximumNanoUsd,
   }: {
     organizationId: string;
     spentNanoUsd: bigint;
     posted: InstantEvalJudgePosted | undefined;
+    monthlyMaximumNanoUsd: bigint | undefined;
   }): InstantEvalJudgeCallHoldService {
     return InstantEvalJudgeCallHoldService.create({
       holds: this.deps.repositories.holds,
       organizationId,
       spentNanoUsd,
       posted,
+      monthlyMaximumNanoUsd,
       ...(this.deps.mintHoldId ? { mintHoldId: this.deps.mintHoldId } : {}),
       ...this.pricing(),
       logger: this.logger,

@@ -76,6 +76,18 @@ describe("given the organization has spent its free Instant Evals budget", () =>
   });
 });
 
+describe("given the organization has used its monthly maximum", () => {
+  /** @scenario "The search refusal names the monthly maximum" */
+  it("names the amount and the reset, and offers a word with us instead of a plan", () => {
+    const copy = instantEvalRefusalCopy({ kind: "budget", monthlyMaximumUsd: 50 });
+    if ("lock" in copy) throw new Error("a monthly maximum is not the license lock");
+
+    expect(copy.title).toBe("Your Instant Evals maximum for this month is used up");
+    expect(copy.body).toContain("up to $50.00 a month, and starts again on the 1st (UTC)");
+    expect(copy.action).toEqual({ label: "Contact us", href: CONTACT_US_HREF });
+  });
+});
+
 describe("given the deployment has no classifier", () => {
   /** @scenario "A missing classifier opens the model popover and keeps the eval chip" */
   it("says Instant Evals can't run right now and offers a word with us, not the model settings", () => {

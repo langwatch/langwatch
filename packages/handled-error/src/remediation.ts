@@ -1662,6 +1662,7 @@ const registry = {
     tips: [
       "Read `meta.spentUsd` against `meta.budgetUsd`; the organization has spent its free Instant Evals allowance across every project",
       "Upgrade the organization to a paid plan under Settings, Plan & billing; judged queries and runs are then billed per input token",
+      "With `meta.isMonthly`, the budget is a monthly maximum instead: wait for the 1st of next month (UTC), or ask LangWatch to raise it",
     ],
   },
   instant_eval_gateway_budget_exceeded: {

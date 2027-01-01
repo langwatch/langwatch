@@ -174,13 +174,18 @@ export class InstantEvalJudgeCompletionService {
       checksFreeBudget: billedAs === undefined,
     });
     if (admission.outcome === "refused") return admission;
-    const { organizationId, spentNanoUsd, posted } = admission;
+    const { organizationId, spentNanoUsd, posted, monthlyMaximumNanoUsd } = admission;
     const capped =
       spentNanoUsd === undefined
         ? undefined
         : {
             spentNanoUsd,
-            hold: this.deps.judge.callHoldOf({ organizationId, spentNanoUsd, posted }),
+            hold: this.deps.judge.callHoldOf({
+              organizationId,
+              spentNanoUsd,
+              posted,
+              monthlyMaximumNanoUsd,
+            }),
           };
     const hold = capped?.hold;
     let priceUsd: number | undefined;

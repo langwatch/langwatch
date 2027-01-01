@@ -4692,6 +4692,8 @@ model InstantEvalJudgeUsageBilling {
   usageBilled    Boolean
   occurredAt     DateTime
   fromCatchUp    Boolean
+  /// Staff's fixed maximum per UTC month in nano-USD, in place of the free budget; null is none.
+  monthlyMaximumNanoUsd BigInt?
 }
 
 // The judge's own spend, one row per request, never rewritten. The organization's total is

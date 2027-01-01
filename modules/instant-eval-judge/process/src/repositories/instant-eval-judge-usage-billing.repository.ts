@@ -19,4 +19,15 @@ export abstract class InstantEvalJudgeUsageBillingRepository {
   abstract upsert(
     input: { organizationId: string } & InstantEvalJudgeUsageBillingFact,
   ): Promise<void>;
+
+  /** The monthly maximum staff set for the organization; undefined when none is set. */
+  abstract getMonthlyMaximum(input: {
+    organizationId: string;
+  }): Promise<{ monthlyMaximumNanoUsd: bigint | undefined }>;
+
+  /** Sets or clears it, leaving the usage-billing fact as it is. */
+  abstract setMonthlyMaximum(input: {
+    organizationId: string;
+    monthlyMaximumNanoUsd: bigint | null;
+  }): Promise<void>;
 }

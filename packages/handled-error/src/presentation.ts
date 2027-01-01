@@ -5081,6 +5081,9 @@ const presentations = {
     describe: (error) => {
       const budget = error.meta.budgetUsd;
       const allowance = typeof budget === "number" ? `$${budget.toFixed(2)}` : "the free";
+      if (error.meta.isMonthly === true) {
+        return `Your organization can use up to ${allowance} of Instant Evals a month. It starts again on the 1st of next month (UTC).`;
+      }
       return `Organizations without a paid plan can judge up to ${allowance} of text in total. Upgrade your plan under Settings, Plan & billing to keep running Instant Evals.`;
     },
   },

@@ -13,6 +13,8 @@ import {
   type InstantEvalJudgeCall,
   type InstantEvalJudgeLedgerSpend,
   type InstantEvalJudgeLedgerSpendCopy,
+  type InstantEvalJudgeMonthlyMaximum,
+  type InstantEvalJudgeMonthlyMaximumWrite,
   type InstantEvalJudgeServerConfig,
   instantEvalJudgeRoutingSettingsOf,
   type InstantEvalJudgeSpendRecord,
@@ -453,6 +455,18 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   getSpendTotal(input: { organizationId: string }): Promise<InstantEvalJudgeSpendTotal> {
     return this.#facts.getSpendTotalNanoUsd(input);
+  }
+
+  getMonthlyMaximum(input: {
+    organizationId: string;
+  }): Promise<{ monthlyMaximumUsd: number | null }> {
+    return this.#facts.getMonthlyMaximum(input);
+  }
+
+  setMonthlyMaximum(
+    input: InstantEvalJudgeMonthlyMaximumWrite,
+  ): Promise<InstantEvalJudgeMonthlyMaximum> {
+    return this.#facts.setMonthlyMaximum(input);
   }
 
   factsPipeline(): InstantEvalJudgeFactsPipeline {

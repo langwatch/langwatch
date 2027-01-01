@@ -17,6 +17,9 @@ export abstract class InstantEvalJudgeSpendRepository {
   /** A request that already has a row keeps it, whoever wrote it first. */
   abstract create(input: InstantEvalJudgeSpendRow): Promise<InstantEvalJudgeSpendWrite>;
 
-  /** The sum of the organization's rows; zero when it has none. */
-  abstract getTotal(input: { organizationId: string }): Promise<{ spendNanoUsd: bigint }>;
+  /** The sum of the organization's rows, from `sinceMs` on when given; zero when it has none. */
+  abstract getTotal(input: {
+    organizationId: string;
+    sinceMs?: number | undefined;
+  }): Promise<{ spendNanoUsd: bigint }>;
 }

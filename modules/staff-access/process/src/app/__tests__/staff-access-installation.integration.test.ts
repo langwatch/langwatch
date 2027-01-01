@@ -20,6 +20,7 @@ import { ExperimentApi } from "@langwatch/experiment-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
+import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { LangyApi } from "@langwatch/langy-contract";
 import { LogApi } from "@langwatch/log-contract";
 import { MetricApi } from "@langwatch/metric-contract";
@@ -87,6 +88,7 @@ async function boot(role: "api" | "worker") {
       testPeer({ token: BillingApi, instance: createApiFixture<BillingApi>() }),
       testPeer({ token: LangyApi, instance: createApiFixture<LangyApi>() }),
       testPeer({ token: InstantEvalApi, instance: createApiFixture<InstantEvalApi>() }),
+      testPeer({ token: InstantEvalJudgeApi, instance: createApiFixture<InstantEvalJudgeApi>() }),
       testPeer({ token: ScenarioApi, instance: createApiFixture<ScenarioApi>() }),
       testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),

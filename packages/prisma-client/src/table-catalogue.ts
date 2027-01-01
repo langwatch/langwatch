@@ -2308,7 +2308,8 @@ export const prismaModelFieldCatalogue = {
     "organizationId",
     "usageBilled",
     "occurredAt",
-    "fromCatchUp"
+    "fromCatchUp",
+    "monthlyMaximumNanoUsd"
   ],
   "InstantEvalJudgeSpend": [
     "organizationId",

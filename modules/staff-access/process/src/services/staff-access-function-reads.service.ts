@@ -43,6 +43,7 @@ import type { StaffAccessDigestFunctionService } from "./staff-access-digest-fun
 import type { StaffAccessErasureFunctionService } from "./staff-access-erasure-function.service.ts";
 import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
 import type { StaffAccessExperimentReplayFunctionService } from "./staff-access-experiment-replay-function.service.ts";
+import type { StaffAccessInstantEvalFunctionService } from "./staff-access-instant-eval-function.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
 import type { StaffAccessObservabilityFunctionReadsService } from "./staff-access-observability-function-reads.service.ts";
 import type { StaffAccessOnlineEvaluationConfigReadsService } from "./staff-access-online-evaluation-config-reads.service.ts";
@@ -85,6 +86,7 @@ type ReadsDeps = Readonly<{
   onlineEvaluations: Pick<StaffAccessOnlineEvaluationConfigReadsService, "reads">;
   digest: Pick<StaffAccessDigestFunctionService, "reads">;
   privacy: Pick<StaffAccessPrivacyFunctionService, "reads">;
+  instantEval: Pick<StaffAccessInstantEvalFunctionService, "reads">;
   storedErrors: Pick<StaffAccessStoredErrorFunctionService, "reads">;
   storedRetention: Pick<StaffAccessStoredRetentionFunctionService, "reads">;
 }>;
@@ -125,6 +127,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.onlineEvaluations.reads,
       ...deps.digest.reads,
       ...deps.privacy.reads,
+      ...deps.instantEval.reads,
       ...deps.storedErrors.reads,
       ...deps.storedRetention.reads,
     };

@@ -25,6 +25,7 @@ import { ExperimentApi } from "@langwatch/experiment-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
+import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { LangyApi } from "@langwatch/langy-contract";
 import { LogApi } from "@langwatch/log-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
@@ -97,6 +98,7 @@ import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feat
 import { StaffAccessFunctionReadsService } from "../services/staff-access-function-reads.service.ts";
 import { StaffAccessFunctionService } from "../services/staff-access-function.service.ts";
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
+import { StaffAccessInstantEvalFunctionService } from "../services/staff-access-instant-eval-function.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
 import { StaffAccessModelShutdownProjectsService } from "../services/staff-access-model-shutdown-projects.service.ts";
@@ -194,6 +196,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     langy: LangyApi,
     /** Instant Eval runs per day, for the activity functions. */
     instantEvals: InstantEvalApi,
+    /** The Instant Evals monthly maximum, which an approved support session may set. */
+    instantEvalJudge: InstantEvalJudgeApi,
     /** Scenario runs per project, for the activity functions. */
     scenarios: ScenarioApi,
     /** How big each experiment's runs are, as counts, bytes and times. */
@@ -425,6 +429,9 @@ export class StaffAccessModule implements StaffAccessApiContract {
           modelProviders: dependencies.modelProviders,
         }),
         digest: StaffAccessDigestFunctionService.create({ digest: dependencies.digest }),
+        instantEval: StaffAccessInstantEvalFunctionService.create({
+          judge: dependencies.instantEvalJudge,
+        }),
         privacy: StaffAccessPrivacyFunctionService.create({
           projects: dependencies.projects,
           dataPrivacy: dependencies.dataPrivacy,

@@ -85,6 +85,21 @@ export const JUDGE_REFUSALS: Record<InstantEvalJudgeRefusalCode, PublicRefusal> 
   },
 };
 
+/** The judge's refusal as the door answers it; a monthly maximum's names its amount and reset. */
+export function judgeRefusalOf({
+  code,
+  monthlyMaximumUsd,
+}: {
+  code: InstantEvalJudgeRefusalCode;
+  monthlyMaximumUsd?: number;
+}): PublicRefusal {
+  if (monthlyMaximumUsd === undefined) return JUDGE_REFUSALS[code];
+  return {
+    ...JUDGE_REFUSALS[code],
+    message: `this organization has used its maximum of $${monthlyMaximumUsd} of LangWatch models this month; it resets on the 1st of next month (UTC)`,
+  };
+}
+
 /** Nobody pays for the call (ADR-252 decision 3): refused before the judge, nothing charged. */
 export const CREDITS_REFUSALS: Record<"credits_required" | "credits_exhausted", PublicRefusal> = {
   credits_required: {
