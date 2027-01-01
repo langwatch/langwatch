@@ -51,7 +51,9 @@ export function monitorsOverMemory({
       workflows: createApiFixture<WorkflowApi>(),
       projects: createApiFixture<ProjectApi>({
         findOrganizationId: async () => "organization-1",
-        listIdsByOrganization: async () => [...new Set(seed.map(({ projectId }) => projectId))],
+        findLiveNonGovernanceIdsByOrganization: async () => [
+          ...new Set(seed.map(({ projectId }) => projectId)),
+        ],
       }),
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: createApiFixture<NotificationService>(),

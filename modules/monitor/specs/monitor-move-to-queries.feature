@@ -228,6 +228,14 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the organization is tried again on a later pass, which moves it once the statement is accepted
 
   @unit
+  Scenario: An archived project does not stop the move of its organization's evaluations
+    Given an organization with an online evaluation in a live project and one in an archived project
+    When either monitor step runs for the organization
+    Then the online evaluation of the live project is moved
+    And the one of the archived project stays as it was
+    And the organization is finalized
+
+  @unit
   Scenario: The report names ids, types and reasons only
     When the move runs for the organization
     Then each report item carries the project, monitor and evaluator ids, the level, the execution mode, enabled, the check type before and after, the evaluator move item, and the query outcome with its reason, statement and notes

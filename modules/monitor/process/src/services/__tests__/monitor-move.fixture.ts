@@ -98,7 +98,7 @@ export async function harness(
     analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
     projects: createApiFixture<ProjectApi>({
       findOrganizationId: async () => ORGANIZATION,
-      listIdsByOrganization: async () => [PROJECT],
+      findLiveNonGovernanceIdsByOrganization: async () => [PROJECT],
     }),
   });
   const stored = async (id: string) => memory.findById({ id, projectId: PROJECT });

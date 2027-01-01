@@ -17,7 +17,7 @@ import type { MonitorMoveHoldService } from "./monitor-move-hold.service.ts";
 type MonitorRetiredMoveDeps = Readonly<{
   repository: Pick<MonitorRepository, "findAll" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
 
@@ -50,7 +50,10 @@ export class MonitorRetiredMoveService {
     tenantId: string;
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    // An archived project has no scope to read its models in, and runs nothing.
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const report: RetiredMoveReport = {
       held: [],
       evaluators: [],

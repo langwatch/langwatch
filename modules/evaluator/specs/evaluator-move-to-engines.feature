@@ -206,6 +206,14 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the step runs for an organization
     Then every project's evaluators are moved and the organization is finalized
 
+  @unit
+  Scenario: An archived project does not stop the move of its organization
+    Given an organization with a live project and an archived one, each with an evaluator to move
+    When the step runs for the organization
+    Then the evaluator of the live project is moved
+    And the archived project is neither read nor written, nor named in the report
+    And the organization is finalized
+
   # Automatic waits settle the organization; only a Cloud flag left off waits on a person (ADR-274).
   @unit
   Scenario: An evaluator waiting on the install never holds the organization for a person
