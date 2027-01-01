@@ -257,7 +257,7 @@ describe("given an older PII guardrail without a payer, over the evaluation itse
       expect(body).toMatchObject({
         status: "error",
         kind: "evaluator_error",
-        details: expect.stringContaining("PERSON"),
+        details: expect.stringContaining("person names"),
         passed: false,
       });
     },
