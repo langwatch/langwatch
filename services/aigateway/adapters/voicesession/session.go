@@ -41,6 +41,7 @@ type session struct {
 	end chan string
 
 	meter LiveMeter
+	clock liveClock
 	// interaction is set on a Google Live Interactions socket.
 	interaction *interactionMeter
 	// queue holds keyed reports not yet recorded, oldest first.
@@ -254,7 +255,7 @@ func (s *session) skips(head []byte) bool {
 		return !wanted
 	}
 	switch eventType {
-	case liveEventUsage, liveEventClosed:
+	case liveEventStarted, liveEventUsage, liveEventClosed:
 		return false
 	case liveEventEnvelope:
 		nested := gjson.GetBytes(head, "event.type").String()
@@ -344,6 +345,12 @@ func (s *session) drainEvents(l *link) bool {
 func (s *session) record(event Event) bool {
 	if event.HasSeconds {
 		s.meter.Observe(event.Seconds)
+	}
+	if s.Kind == domain.RealtimeKindLive && s.interaction == nil {
+		s.clock.note(event, event.readAt())
+		if event.Usage != nil {
+			event.Usage.Model = domain.RealtimeCatalogModel(s.Credential, event.Usage.Model)
+		}
 	}
 	if event.Transcriber != "" {
 		s.transcriber = domain.RealtimeCatalogModel(s.Credential, event.Transcriber)
@@ -465,6 +472,7 @@ func (s *session) send(report domain.RealtimeUsageReport) (domain.RealtimeUsageR
 // session from being taken for a lost one, and checks the key and its budget.
 func (s *session) housekeeping() string {
 	s.checkInteractionClock(time.Now())
+	s.checkLiveClock(time.Now())
 	if reason := s.flush(); reason != "" {
 		return reason
 	}
@@ -591,6 +599,7 @@ func (s *session) finalize(reason string) {
 	if s.Kind == domain.RealtimeKindLive && !s.attached && s.meter.Seconds() == 0 {
 		s.meter.Observe(liveCreationSeconds)
 	}
+	s.settleLiveClock(time.Now())
 	s.settleInteraction(time.Now())
 	timing := s.manager.timing
 	for attempt := 0; attempt < timing.FinalAttempts; attempt++ {

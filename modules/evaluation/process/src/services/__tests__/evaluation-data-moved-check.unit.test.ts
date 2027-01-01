@@ -73,15 +73,17 @@ describe("given a check of the expected output the upgrade moved to an LLM judge
     },
   );
 
-  /** @scenario "A moved online check still reads the fields it was given" */
-  it("skips a trace that has no expected output, naming it", async () => {
-    const trace = { ...TRACE, metadata: {} };
+  /** @scenario "A judge's own prompt reads a mapped field that is empty on the trace" */
+  it.each([[{}], [{ expected_output: "" }], [{ expected_output: null }]])(
+    "hands over an empty expected output for the metadata %j",
+    async (metadata) => {
+      const trace = { ...TRACE, metadata };
 
-    await expect(dataFor({ mapping, prompt: SAME_MEANING_PROMPT, trace })).rejects.toMatchObject({
-      code: "evaluator_missing_field",
-      meta: { field: "expected_output", onTrace: true },
-    });
-  });
+      const built = await dataFor({ mapping, prompt: SAME_MEANING_PROMPT, trace });
+
+      expect(built.data).toMatchObject({ output: "It leaves in a day.", expected_output: "" });
+    },
+  );
 
   it("leaves out a mapped field the question does not name, which skips no trace", async () => {
     const trace = { ...TRACE, metadata: {} };
@@ -100,8 +102,8 @@ describe("given a check of the expected output the upgrade moved to an LLM judge
     expect(built.data).toMatchObject({ output: "It leaves in a day.", expected_output: "" });
   });
 
-  /** @scenario "A trace is skipped only for a field the side it takes reads" */
-  it("judges a trace whose fallback is empty when its condition has a value", async () => {
+  /** @scenario "A trace is judged whichever side of a condition it takes" */
+  it("hands over an empty fallback, whether its condition has a value or not", async () => {
     const prompt =
       "{% if expected_output %}{{expected_output}}{% else %}{{fallback}}{% endif %} {{output}}";
     const withFallback = { ...mapping, fallback: { source: "metadata", key: "fallback" } };
@@ -110,10 +112,8 @@ describe("given a check of the expected output the upgrade moved to an LLM judge
     const built = await dataFor({ mapping: withFallback, prompt });
     expect(built.data).toMatchObject({ expected_output: "It ships tomorrow.", fallback: "" });
 
-    await expect(dataFor({ mapping: withFallback, prompt, trace })).rejects.toMatchObject({
-      code: "evaluator_missing_field",
-      meta: { field: "fallback", onTrace: true },
-    });
+    const neither = await dataFor({ mapping: withFallback, prompt, trace });
+    expect(neither.data).toMatchObject({ expected_output: "", fallback: "" });
   });
 });
 

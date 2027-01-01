@@ -1,6 +1,6 @@
 /** One trace of an online evaluation test, judged by the draft (ADR-244). */
 import type { OnlineEvaluationTestInput } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 import { callFreeDraftResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
@@ -54,6 +54,9 @@ export async function judgeDraftTrace({
         ...(draft.evaluatorVersion === undefined
           ? {}
           : { evaluatorVersion: draft.evaluatorVersion }),
+        ...(draft.evaluatorId !== undefined && isLlmJudgeEvaluator(evaluatorType)
+          ? { evaluatorId: draft.evaluatorId }
+          : {}),
         ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
         signal,
       }),
