@@ -729,11 +729,29 @@ describe("given an LLM judge on LangWatch Evals", () => {
     ];
     const written = withPromptMode({ judge: withMessages({ judge, messages }), mode: "messages" });
     const { settings } = judgeWriteOf({ judge: written, variables: VARIABLES });
-    expect(settings).toMatchObject({ prompt: "Is {{output}} polite?" });
+    expect(settings).toMatchObject({ prompt: "Is {{output}} polite?\n\nReply: {{output}}" });
     expect(settings).not.toHaveProperty("messages");
 
     const other = judgeWriteOf({ judge: { ...written, llmModel: LLM.llmModel }, variables: [] });
     expect(other.settings.messages).toEqual(messages);
+
+    const edited = withPrompt({ judge: written, prompt: "Is {{output}} kind?" });
+    const back = judgeWriteOf({ judge: { ...edited, llmModel: LLM.llmModel }, variables: [] });
+    expect(back.settings.messages).toEqual([{ role: "system", content: "Is {{output}} kind?" }]);
+  });
+
+  /** @scenario "LangWatch Evals reads one prompt, so it offers no messages" */
+  it("moves only the default system message when the result type changes", () => {
+    const messages = [
+      { role: "system" as const, content: DEFAULT_PROMPTS.pass_fail },
+      { role: "user" as const, content: "Reply: {{output}}" },
+    ];
+    const written = withPromptMode({ judge: withMessages({ judge, messages }), mode: "messages" });
+
+    expect(withResultType(written, "score").messages).toEqual([
+      { role: "system", content: DEFAULT_PROMPTS.score },
+      messages[1],
+    ]);
   });
 });
 

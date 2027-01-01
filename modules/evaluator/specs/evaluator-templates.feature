@@ -157,7 +157,8 @@ Feature: Evaluator templates
   Scenario: The token template fails a trace far above the project's average
     When "Token spike" is read
     Then its query sets matched when the trace used more than 3 times the average tokens
-    And the average is over the project's application traces of the last 7 days that called a model
+    And the average is over the project's application traces of the last 3 days that called a model
+    And those 3 days are all inside what a live check reads, which starts 3 days before the earliest trace it judges
     And it is written as a query engine evaluator that fails on Matched
 
   @unit

@@ -309,6 +309,13 @@ Feature: What to evaluate in the online evaluation editor
     And with neither way on, Done says to pick at least one
 
   @integration
+  Scenario: A condition changed into a conversation that goes quiet leaves the statement
+    Given an evaluation that judges each trace where the tool issue_refund was called
+    When the member changes that condition to "Conversation ended", going quiet after 10 minutes
+    Then the evaluation judges each ended conversation
+    And the statement no longer holds the tool condition
+
+  @integration
   Scenario: A condition left half written is there when the form opens again
     When the member picks a field and types a value, then closes the condition form without Done
     Then opening it again shows the same field and value

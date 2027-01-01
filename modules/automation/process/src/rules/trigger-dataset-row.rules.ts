@@ -113,11 +113,20 @@ export function withEvaluationVariables(input: {
 /** How a trace read shows a whole value its reader may not see. */
 const HIDDEN_VALUE = /^\[REDACTED\](?: \(visible to .+\))?$/s;
 
-/** The same text as one value inside a cell that holds JSON, such as the spans of a trace. */
-const HIDDEN_VALUE_IN_JSON = /^\s*[[{].*"\[REDACTED\](?: \(visible to [^"]+\))?\\*"/s;
+/** The same text as one value, however deeply quoted, of a cell that holds JSON. */
+const HIDDEN_VALUE_IN_JSON = /(\\*")\[REDACTED\](?: \(visible to [^"]+?\))?\1/g;
 
-const isHiddenCell = (cell: string): boolean =>
-  HIDDEN_VALUE.test(cell) || HIDDEN_VALUE_IN_JSON.test(cell);
+/** A span's typed values once every one of them is hidden. */
+const ONLY_EMPTY_VALUES = /^\[?(?:\{"type":"\w+","value":""\},?)+\]?$/;
+
+/** The cell with its hidden values empty; the rest of a JSON cell stays. */
+function withoutHiddenValues(cell: string): string {
+  if (HIDDEN_VALUE.test(cell)) return "";
+  if (!/^\s*[[{]/.test(cell)) return cell;
+  const kept = cell.replaceAll(HIDDEN_VALUE_IN_JSON, "$1$1");
+
+  return kept !== cell && ONLY_EMPTY_VALUES.test(kept) ? "" : kept;
+}
 
 /** A row whose hidden values are empty, in place of the text that stands for them. */
 export function withHiddenCellsEmpty(
@@ -126,7 +135,7 @@ export function withHiddenCellsEmpty(
   return Object.fromEntries(
     Object.entries(cells).map(([column, cell]) => [
       column,
-      typeof cell === "string" && isHiddenCell(cell) ? "" : cell,
+      typeof cell === "string" ? withoutHiddenValues(cell) : cell,
     ]),
   );
 }
@@ -145,6 +154,20 @@ export function splitMatchedResultColumns<
   }
 
   return { fromTrace, fromResult };
+}
+
+/** Whether the columns read anything of the trace but its id, and the cells the id fills. */
+export function traceReadOf(input: {
+  fromTrace: Readonly<Record<string, Readonly<{ source: string }>>>;
+  traceId: string;
+}): { needsTrace: boolean; idCells: Record<string, TriggerDatasetCell> } {
+  const columns = Object.entries(input.fromTrace);
+  const ids = columns.filter(([, { source }]) => source === "trace_id");
+
+  return {
+    needsTrace: columns.some(([, { source }]) => source !== "" && source !== "trace_id"),
+    idCells: Object.fromEntries(ids.map(([column]) => [column, input.traceId])),
+  };
 }
 
 /** One row per matched result and trace entry; a value the result does not hold stays empty. */

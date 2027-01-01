@@ -104,7 +104,7 @@ export type WhatToEvaluate = Readonly<{
   /** The level a save writes and the server reads. */
   savedLevel: MonitorQueryLevel;
   /** Picks a trace, a conversation or a batch; a batch keeps the item it had. */
-  setLevel: (choice: LevelChoice) => void;
+  setLevel: (choice: LevelChoice, parts?: QueryParts) => void;
   /** At batch level, what one judged item is. */
   setBatchItem: (item: EditorLevel) => void;
   /** When a batch runs; read only at batch level. */
@@ -282,7 +282,12 @@ export function useWhatToEvaluate({
     isRead: !parsed.isUnread,
     isBatch,
     savedLevel,
-    setLevel: (choice) => edit((draft) => setLevel({ draft, choice, shown })),
+    setLevel: (choice, parts) =>
+      edit((draft) =>
+        parts
+          ? setLevel({ draft: editParts({ draft, parts }), choice, shown: { ...shown, parts } })
+          : setLevel({ draft, choice, shown }),
+      ),
     setBatchItem: (item) => edit((draft) => setBatchItem({ draft, item, shown })),
     schedule,
     setBatchPeriod: (period) => setSlot({ period }),

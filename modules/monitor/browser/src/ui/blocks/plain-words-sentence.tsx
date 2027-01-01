@@ -28,7 +28,6 @@ import { Plus } from "lucide-react";
 import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
-import type { EndsConversation } from "../../model/condition-draft.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
 import {
@@ -181,16 +180,14 @@ function ConditionToken({
   index,
   disabled,
   onChange,
-  level,
-  onEnds,
+  levelSettings,
   lit,
 }: {
   parts: QueryParts;
   index: number;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
-  level: EditorLevel;
-  onEnds: EndsConversation | undefined;
+  levelSettings: LevelSettingsValue;
   lit: LitParts;
 }) {
   const { nameOf } = useUpstreamEvaluations();
@@ -199,9 +196,12 @@ function ConditionToken({
   return (
     <ConditionPopover
       condition={condition}
-      scope={level}
+      scope={levelSettings.level}
       disabled={disabled}
-      onEnds={onEnds}
+      onEnds={endsConversationOf({
+        settings: levelSettings,
+        without: withoutCondition({ parts, index }),
+      })}
       onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
       onRemove={() => onChange(withoutCondition({ parts, index }))}
       trigger={
@@ -261,8 +261,7 @@ export function PlainWordsSentence({
         index={index}
         disabled={disabled}
         onChange={onChange}
-        level={level}
-        onEnds={endsConversationOf(levelSettings)}
+        levelSettings={levelSettings}
         lit={lit}
       />
     ),
@@ -336,7 +335,7 @@ export function PlainWordsSentence({
       <ConditionPopover
         disabled={disabled}
         scope={level}
-        onEnds={endsConversationOf(levelSettings)}
+        onEnds={endsConversationOf({ settings: levelSettings })}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={
           <SentenceAddLink

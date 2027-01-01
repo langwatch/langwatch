@@ -362,12 +362,15 @@ WHERE ${TRACE_SCOPE}
   judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: false },
 };
 
-/** Compares with the average of the traces that called a model, so the others do not lower it. */
+/**
+ * Compares with the average of the traces that called a model, so the others do not lower it. Its
+ * 3 days are what a live check reads behind the trace it judges, LATE_TRACE_LIMIT_MS.
+ */
 export const tokenSpikeTemplate: EvaluatorTemplate = {
   id: "token-spike",
   version: 1,
   name: "Token spike",
-  question: "Did the trace use more than 3 times the average tokens of the last 7 days?",
+  question: "Did the trace use more than 3 times the average tokens of the last 3 days?",
   level: "trace",
   useCases: ["copilot", "knowledge", "workflow", "coding"],
   security: false,
@@ -376,7 +379,7 @@ export const tokenSpikeTemplate: EvaluatorTemplate = {
   ifNull(TotalPromptTokenCount, 0) + ifNull(TotalCompletionTokenCount, 0) > 3 * (
     SELECT avg(ifNull(PromptTokens, 0) + ifNull(CompletionTokens, 0))
     FROM trace_metrics
-    WHERE OccurredAt >= now() - INTERVAL 7 DAY
+    WHERE OccurredAt >= now() - INTERVAL 3 DAY
       AND Source = 'application'
       AND PromptTokens > 0
   ) AS matched

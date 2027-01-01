@@ -17,6 +17,12 @@ Feature: Sample data for an unsaved online evaluation
     And it asks for rows that should pass and rows that should fail
 
   @unit
+  Scenario: The model is told the shape of its answer
+    When the member asks for sample data
+    Then the request asks for only a JSON object with the field rows
+    And each row's values are named by the key of their variable
+
+  @unit
   Scenario: A variable that holds a list comes back as the list
     Given the model writes one variable as JSON and another as text that only starts like it
     When the rows are answered

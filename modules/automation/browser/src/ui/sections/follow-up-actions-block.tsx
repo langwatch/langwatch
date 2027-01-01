@@ -26,13 +26,13 @@ import {
   useFollowUpActions,
   useFollowUpDestinations,
   useFollowUpParticipants,
-  useHidesFollowUpVariables,
+  useFollowUpPrivacy,
   useSaveFollowUpActions,
 } from "../../behavior/use-follow-up-actions.ts";
 import {
   matchedResultFieldsOf,
   startingResultMapping,
-  variableColumnsOf,
+  restrictedColumnsOf,
 } from "../../features/authoring/model/dataset-mapping.ts";
 import { AddParticipants } from "../../features/authoring/ui/sections/add-participants.tsx";
 import { DatasetMappingEditor } from "../../features/authoring/ui/sections/dataset-mapping-editor.tsx";
@@ -199,6 +199,19 @@ function AlertSettings({
   );
 }
 
+/** Names the columns a privacy rule leaves empty or takes a part out of, when there are any. */
+function restrictedColumnsLineOf({
+  stays_empty: empty,
+  loses_parts: partial,
+}: ReturnType<typeof restrictedColumnsOf>): string | undefined {
+  if (empty.length + partial.length === 0) return undefined;
+  return [
+    "Some data is restricted in this project.",
+    ...(empty.length > 0 ? [`These columns stay empty: ${empty.join(", ")}.`] : []),
+    ...(partial.length > 0 ? [`These can miss a part: ${partial.join(", ")}.`] : []),
+  ].join(" ");
+}
+
 function DatasetSettings({
   projectId,
   state,
@@ -218,10 +231,13 @@ function DatasetSettings({
   const { datasetId, kept } = state.dataset;
   const fields = matchedResultFieldsOf(variables);
   const mapping = keptMappingOf(kept);
-  const hidesVariables = useHidesFollowUpVariables({ projectId });
-  const emptyColumns = hidesVariables && mapping ? variableColumnsOf(mapping) : [];
+  const privacy = useFollowUpPrivacy({ projectId });
   const columnsOfDataset = (id: string) => datasets.find((d) => d.id === id)?.columns ?? [];
   const columns = columnsOfDataset(datasetId);
+  const shownMapping = mapping ?? startingResultMapping({ columns, fields, readsTrace: false });
+  const restrictedLine = restrictedColumnsLineOf(
+    restrictedColumnsOf({ mapping: shownMapping, privacy }),
+  );
   const setDataset = (dataset: Partial<FollowUpBlockState["dataset"]>) =>
     onChange({ ...state, dataset: { ...state.dataset, ...dataset } });
   const pickDataset = (picked: Extract<DeliveryDraft, { action: "ADD_TO_DATASET" }>) => {
@@ -249,14 +265,13 @@ function DatasetSettings({
           <DatasetMappingEditor
             key={datasetId}
             columns={[...columns]}
-            mapping={mapping ?? startingResultMapping({ columns, fields, readsTrace: false })}
+            mapping={shownMapping}
             matchedResultFields={fields}
             onMappingChange={(datasetMapping) => setDataset({ kept: { ...kept, datasetMapping } })}
           />
-          {emptyColumns.length > 0 && (
+          {restrictedLine && (
             <Text textStyle="xs" color="fg.muted" data-testid="follow-up-restricted-columns">
-              Some data is restricted in this project, so these columns stay empty:{" "}
-              {emptyColumns.join(", ")}.
+              {restrictedLine}
             </Text>
           )}
         </Box>

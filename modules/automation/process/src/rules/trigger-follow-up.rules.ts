@@ -1,3 +1,4 @@
+import { FOLLOW_UP_DATASET_COLUMNS } from "@langwatch/automation-contract";
 import type { Monitor } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -27,4 +28,17 @@ export function deriveFollowUpMonitorState({
   const cappedUntil = monitor.cappedUntil?.getTime();
   if (cappedUntil !== undefined && cappedUntil > now.epochMilliseconds) return "paused";
   return "live";
+}
+
+const selecting = (columns: readonly string[]) => `SELECT ${columns.join(", ")} FROM evaluations `;
+
+/**
+ * The statement an "Add to dataset" follow-up writes, less the reason: what it still reads where
+ * the project hides trace output. Any other statement keeps its own columns.
+ */
+export function withoutReason(query: string): string {
+  const written = selecting(FOLLOW_UP_DATASET_COLUMNS);
+  if (!query.startsWith(written)) return query;
+  const kept = FOLLOW_UP_DATASET_COLUMNS.filter((column) => column !== "Reason");
+  return `${selecting(kept)}${query.slice(written.length)}`;
 }

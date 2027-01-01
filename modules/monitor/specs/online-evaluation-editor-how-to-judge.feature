@@ -191,6 +191,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And Save writes "langwatch/evals-preview", which opens again as an LLM judge on LangWatch Evals
 
   @integration
+  Scenario: LangWatch Evals is listed under LangWatch in the LLM judge
+    Given the LLM judge offers LangWatch Evals beside the project's own models
+    When the member opens the LLM judge's models
+    Then LangWatch Evals stands under the heading "LangWatch", not "Decision models"
+
+  @integration
   Scenario: LangWatch Evals is offered only where it can answer
     Given the judge router is off for the organization, or LangWatch's models are not released
     When the member picks LLM judge
@@ -207,8 +213,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: LangWatch Evals reads one prompt, so it offers no messages
     Given an LLM judge in messages mode
     When LangWatch Evals is picked
-    Then the judge is saved with its prompt and no messages
-    And another model brings the messages back
+    Then its prompt shows the text of every message, and is saved with no messages
+    And another model brings the messages back, as one message where that prompt was edited
 
   @integration
   Scenario: The project's models that fail to load can be retried

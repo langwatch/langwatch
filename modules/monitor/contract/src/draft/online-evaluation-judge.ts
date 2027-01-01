@@ -380,9 +380,14 @@ export function isMessagesJudge(judge: JudgeDraft): boolean {
   return judge.promptMode === "messages" && judge.engine === "llm_judge" && !isOwnModelJudge(judge);
 }
 
+/** Whether the judge's messages are read as one prompt: LangWatch's own model takes no messages. */
+function readsMessagesAsPrompt(judge: JudgeDraft): boolean {
+  return judge.promptMode === "messages" && judge.messages.length > 0 && isOwnModelJudge(judge);
+}
+
 /** Every text the judge reads: its messages' text, or its prompt. */
 export function judgePromptText(judge: JudgeDraft): string {
-  if (!isMessagesJudge(judge)) return judge.prompt;
+  if (!isMessagesJudge(judge) && !readsMessagesAsPrompt(judge)) return judge.prompt;
   return judge.messages.map((message) => message.content).join("\n\n");
 }
 
@@ -404,11 +409,17 @@ export function withPromptMode({
   return { ...judge, promptMode: mode, messages: [{ role: "system", content: judge.prompt }] };
 }
 
+/** The judge with its prompt changed; messages read as one prompt become one message. */
+export function withPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
+  if (!readsMessagesAsPrompt(judge)) return withSystemPrompt({ judge, prompt });
+  return { ...judge, prompt, messages: [{ role: "system", content: prompt }] };
+}
+
 /**
  * The judge with its prompt changed, and its messages with it: the system message, or one user
  * message in place of messages that have no system message.
  */
-export function withPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
+function withSystemPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
   const { messages } = judge;
   const system = messages.find((message) => message.role === "system");
   if (messages.length === 0) return { ...judge, prompt };
@@ -500,7 +511,7 @@ function labelledVariableOf(name: string): string {
 export function withVariableRead({ judge, name }: { judge: JudgeDraft; name: string }): JudgeDraft {
   const added = (text: string) => [text.trimEnd(), labelledVariableOf(name)].filter(Boolean);
   if (!isMessagesJudge(judge)) {
-    return withPrompt({ judge, prompt: added(judge.prompt).join("\n\n") });
+    return withPrompt({ judge, prompt: added(judgePromptText(judge)).join("\n\n") });
   }
   const { messages } = judge;
   const at = Math.max(
@@ -537,7 +548,7 @@ export function withResultType(
   const marks = { ...judge.setAside?.failOn, [judge.resultType]: judge.failOn };
   const reasons = judge.resultType === "score" ? judge.setAside?.reasons : judge.reasons;
   return {
-    ...(prompt === judge.prompt ? judge : withPrompt({ judge, prompt })),
+    ...(prompt === judge.prompt ? judge : withSystemPrompt({ judge, prompt })),
     resultType,
     failOn: marks[resultType] ?? (resultType === "pass_fail" ? ["false"] : []),
     reasons: resultType === "score" ? [] : (reasons ?? judge.reasons),
@@ -1375,7 +1386,7 @@ export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undef
     ? {
         kind: "decision",
         ...(model ? { model } : {}),
-        prompt: judge.prompt,
+        prompt: judgePromptText(judge),
         ...onlineEvaluationEstimateAsksOf({
           engine: { resultType: judge.resultType, ...asks },
           settings: { min: judge.scoreMin, max: judge.scoreMax, categories: judge.categories },

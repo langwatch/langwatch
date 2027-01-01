@@ -62,6 +62,18 @@ describe("EvaluationSampleRowsService.generate()", () => {
     expect(asked.system).toContain("half should do badly");
   });
 
+  /** @scenario "The model is told the shape of its answer" */
+  it("names the rows field and the key of each value", async () => {
+    const { service, generateStructured } = serviceWith({ answer: async () => answered(5) });
+
+    await service.generate(INPUT);
+
+    expect(generateStructured.mock.calls[0]![0].system).toContain(
+      "Answer with only a JSON object with one field, rows: a list of objects, " +
+        "each with a text field for every variable listed, named by its key such as variable_1.",
+    );
+  });
+
   /** @scenario "A variable that holds a list comes back as the list" */
   it("reads a list written as JSON, and leaves other text as it is", async () => {
     const messages = [{ role: "user", content: "Where is my order?" }];

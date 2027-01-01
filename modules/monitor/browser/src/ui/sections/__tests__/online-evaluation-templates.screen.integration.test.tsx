@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MonitorHostProvider } from "../../../model/monitor-host.ts";
+import { START_QUESTION } from "../../../model/online-evaluation-templates.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { TemplateCard } from "../../blocks/template-card.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
@@ -640,11 +641,11 @@ describe("given a project with the online evaluation editor on", () => {
       expect(screen.getByTestId("template-card-tool-loop")).not.toHaveTextContent("Matched");
     });
 
-    /** @scenario "The start page asks what to build over the templates" */
+    /** @scenario "The start page asks what to evaluate over the templates" */
     it("shows the question over the templates, and only the list while a category or a search is on", async () => {
       renderGallery();
       const question = screen.getByRole("heading", {
-        name: "What evaluator do you want to build?",
+        name: START_QUESTION,
       });
       expect(
         question.compareDocumentPosition(screen.getByText("Or choose a template")) &
@@ -1020,6 +1021,29 @@ describe("given a member who described an evaluation", () => {
     renderGallery();
 
     expect(screen.getByTestId("describe-text")).toHaveValue("");
+  });
+});
+
+describe("given a member who looks at the templates while Langy proposes", () => {
+  /** @scenario "A proposal still opens after a category or a search is picked" */
+  it.each([
+    {
+      name: "a category",
+      look: () => user().click(screen.getByTestId("template-section-support")),
+    },
+    { name: "a search", look: () => search("tool") },
+  ])("opens the proposal answered after picking $name", async ({ look }) => {
+    store.proposal = PROPOSAL;
+    store.heldProposals = [];
+    const { host } = renderGallery();
+    await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
+    await user().click(screen.getByTestId("describe-propose"));
+
+    await look();
+    expect(screen.queryByTestId("describe-it")).toBeNull();
+    for (const answer of store.heldProposals) answer();
+
+    expect(host.editorsOpened()).toHaveLength(1);
   });
 });
 

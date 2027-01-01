@@ -12,7 +12,7 @@ import {
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { EVALUATOR_PROPOSAL_DESCRIPTION_MAX } from "@langwatch/evaluator-contract";
 /**
- * What evaluator do you want to build: the member says what to look for, Langy proposes the
+ * The start page's question: the member says what to look for, Langy proposes the
  * evaluation and the editor opens on it, unsaved, for the member to check and try.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
@@ -21,7 +21,7 @@ import { useState } from "react";
 
 import {
   useEvaluatorSuggestions,
-  useProposeEvaluation,
+  type useProposeEvaluation,
 } from "../../behavior/use-evaluator-templates.ts";
 import {
   holdDescription,
@@ -30,7 +30,11 @@ import {
 } from "../../model/evaluation-proposal-handoff.ts";
 import { canAskAgain } from "../../model/langy-retry.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { describedHrefOf, proposalEditorHrefOf } from "../../model/online-evaluation-templates.ts";
+import {
+  describedHrefOf,
+  proposalEditorHrefOf,
+  START_QUESTION,
+} from "../../model/online-evaluation-templates.ts";
 
 /** What the box offers until the project's own traces have suggested something. */
 const EXAMPLES = [
@@ -57,15 +61,17 @@ export function DescribeEvaluation({
   listHref,
   text,
   onText,
+  propose,
 }: {
   projectId: string;
   listHref: string;
   /** What the member wrote, kept by the page while a category or a search hides the box. */
   text: string;
   onText: (text: string) => void;
+  /** The request to Langy, kept by the page too, so its answer still opens the editor. */
+  propose: ReturnType<typeof useProposeEvaluation>;
 }) {
   const host = useMonitorHost();
-  const propose = useProposeEvaluation();
   const [hasAttempted, setHasAttempted] = useState(false);
   const [hasFocused, setHasFocused] = useState(false);
   const suggestions = useEvaluatorSuggestions({
@@ -113,7 +119,7 @@ export function DescribeEvaluation({
       data-testid="describe-it"
     >
       <Text as="h2" textStyle="xl" fontWeight="medium" letterSpacing="-0.015em" textAlign="center">
-        What evaluator do you want to build?
+        {START_QUESTION}
       </Text>
       <Field.Root invalid={!!shownIssue}>
         <Textarea
@@ -132,7 +138,7 @@ export function DescribeEvaluation({
           borderRadius="lg"
           boxShadow="xs"
           maxLength={EVALUATOR_PROPOSAL_DESCRIPTION_MAX}
-          aria-label="What evaluator do you want to build?"
+          aria-label={START_QUESTION}
           data-testid="describe-text"
         />
         {shownIssue && <Field.ErrorText>{shownIssue}</Field.ErrorText>}

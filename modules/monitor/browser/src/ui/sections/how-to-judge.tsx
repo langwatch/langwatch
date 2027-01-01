@@ -29,6 +29,7 @@ import {
   type JudgeIssue,
   type JudgeMessage,
   type JudgePromptMode,
+  judgePromptText,
   type SavedEvaluator,
   TOPICS_NEED_BATCH,
   withMessages,
@@ -209,6 +210,7 @@ function LlmModelField({
                 model: judge.llmModel,
                 options: allModelOptions,
                 builtInModels,
+                builtInModelsHeading: "LangWatch",
                 onChange: (model: string) => onChange({ ...judge, llmModel: model }),
                 size: "sm",
                 showConfigureAction: true,
@@ -317,7 +319,7 @@ function JudgeBody({
         <Lent
           of={PromptTextareaToken}
           props={{
-            value: judge.prompt,
+            value: judgePromptText(judge),
             onChange: (prompt: string) => onChange(withPrompt({ judge, prompt })),
             variables,
             hasError: !!promptError,

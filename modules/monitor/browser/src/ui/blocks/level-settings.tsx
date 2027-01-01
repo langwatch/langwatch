@@ -14,6 +14,7 @@ import {
   type EndRuleDraft,
   type EndRuleIssues,
   type LevelChoice,
+  type QueryParts,
   scheduleOf,
 } from "@langwatch/monitor-contract/draft";
 
@@ -28,7 +29,8 @@ export type LevelSettingsValue = Readonly<{
   /** What one judged item is: a trace or a conversation, at batch level too. */
   level: EditorLevel;
   isBatch: boolean;
-  onLevelChange: (choice: LevelChoice) => void;
+  /** Moves the statement to the level picked, as it stands or with the parts given. */
+  onLevelChange: (choice: LevelChoice, parts?: QueryParts) => void;
   endRule: EndRuleDraft;
   onEndRuleChange: (endRule: EndRuleDraft) => void;
   endRuleIssues?: EndRuleIssues | undefined;
@@ -63,11 +65,20 @@ export function isConversationLevel(settings: LevelSettingsValue): boolean {
   return !settings.isBatch && settings.level === "conversation";
 }
 
-/** How a trace evaluation starts judging ended conversations; absent at any other level. */
-export function endsConversationOf(settings: LevelSettingsValue): EndsConversation | undefined {
+/**
+ * How a trace evaluation starts judging ended conversations; absent at any other level. `without`
+ * is what the statement keeps when the end rule takes the place of a condition.
+ */
+export function endsConversationOf({
+  settings,
+  without,
+}: {
+  settings: LevelSettingsValue;
+  without?: QueryParts;
+}): EndsConversation | undefined {
   if (settings.isBatch || settings.level === "conversation") return undefined;
   return (endRule) => {
-    settings.onLevelChange("conversation");
+    settings.onLevelChange("conversation", without);
     settings.onEndRuleChange(endRule);
   };
 }
@@ -77,7 +88,11 @@ export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
   return (
     <VStack align="stretch" gap={2.5} width="400px" data-testid="level-settings">
       <SettingRow label="Every">
-        <LevelPicker size="xs" level={levelChoiceOf(settings)} onChange={settings.onLevelChange} />
+        <LevelPicker
+          size="xs"
+          level={levelChoiceOf(settings)}
+          onChange={(choice) => settings.onLevelChange(choice)}
+        />
       </SettingRow>
       {(isConversationLevel(settings) || settings.isBatch) && <Separator />}
       {isConversationLevel(settings) && (

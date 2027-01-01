@@ -89,9 +89,9 @@ Feature: Start an online evaluation from templates
     And picking a use case shows its templates without saying whom they are for
 
   @integration
-  Scenario: The start page asks what to build over the templates
+  Scenario: The start page asks what to evaluate over the templates
     When a member opens New online evaluation
-    Then "What evaluator do you want to build?" sits over "Or choose a template"
+    Then the page's question sits over "Or choose a template"
     And picking a category or searching shows only the list
     And going back to All templates shows the question again, with what the member had written
 
@@ -165,7 +165,7 @@ Feature: Start an online evaluation from templates
 
   @unit
   Scenario: A project that hides a text from anyone gets no suggestions
-    Given a privacy rule hides the input, the output or an attribute from some members
+    Given a privacy rule hides the input, the output, tool calls or an attribute from some members
     When suggestions are asked for
     Then none are answered, no trace is read and no model is called
     And the same goes while the privacy rules cannot be read
@@ -173,7 +173,7 @@ Feature: Start an online evaluation from templates
   @unit
   Scenario: A privacy rule switched on hides the suggestions kept before it
     Given suggestions kept earlier the same day
-    When a privacy rule then hides the input or the output from some members
+    When a privacy rule then hides the input, the output or tool calls from some members
     Then none are answered
 
   @unit
@@ -307,6 +307,12 @@ Feature: Start an online evaluation from templates
     Given the provider retired openai/gpt-5-mini and openai/gpt-5-nano
     When a project with only OpenAI starts an LLM judge, or a built-in evaluator picks its default
     Then the model is a current one
+
+  @integration
+  Scenario: A proposal still opens after a category or a search is picked
+    Given a member described an evaluation and Langy has not answered yet
+    When they pick a category or search the templates, and Langy answers
+    Then the editor opens on what Langy proposed
 
   @integration
   Scenario: Switching project starts the description afresh

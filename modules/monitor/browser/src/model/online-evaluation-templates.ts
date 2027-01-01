@@ -54,6 +54,9 @@ export const USE_CASE_LABELS: Readonly<Record<EvaluatorTemplateUseCase, string>>
   sales: "Sales and lead qualification agents",
 };
 
+/** The question over the start page's box. */
+export const START_QUESTION = "What do you want to evaluate?";
+
 /** A group of templates in the left rail: every one, one use case or Security. */
 export type TemplateSection = "all" | "security" | EvaluatorTemplateUseCase;
 

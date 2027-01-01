@@ -82,9 +82,10 @@ function serviceOver(input: {
       assertLangWatchQLWithinBounds: async () => {
         if (input.limited) throw new Error("past the per-minute limit");
       },
-      validateLangWatchQL: ({ protections }) => {
+      validateLangWatchQL: ({ protections, sql }) => {
         refuseHiddenTools(protections);
-        if (!protections.canSeeCapturedOutput) throw outputHidden();
+        const readsOutput = /CapturedOutput|Reason/.test(sql);
+        if (readsOutput && !protections.canSeeCapturedOutput) throw outputHidden();
         return { parameters: [], appFunctions: [] };
       },
       hydrateLangWatchQLTextPage: async (hydration) => {
@@ -356,6 +357,51 @@ describe("TriggerQueryRowsService", () => {
 
     expect(isDispatchError(failure)).toBe(true);
     expect(failure).toMatchObject({ retryable: false });
+  });
+
+  describe("given the statement an Add to dataset follow-up writes", () => {
+    const WHERE = "EvaluatorId = 'monitor_1' AND Passed = 0";
+    const readFollowUp = ({
+      output,
+      monitorId = "monitor_1",
+    }: {
+      output: "hidden" | "unreadable";
+      monitorId?: string | null;
+    }) => {
+      const over = serviceOver({
+        rows: [{ TraceId: "trace-1", EvaluationId: "eval-1", Passed: false }],
+        output,
+      });
+      const rows = over.service.findSelectedRows({
+        trigger: {
+          id: "trigger-1",
+          query: `SELECT TraceId, Passed, Score, Label, Reason FROM evaluations WHERE ${WHERE}`,
+          matchPlan: failingResultsPlan("monitor_1"),
+          monitorId,
+        },
+        tenantId: "project-1",
+        traceId: "trace-1",
+        occurredAtMs: 100_000_000,
+      });
+      return { rows, reads: over.reads };
+    };
+
+    /** @scenario "A follow-up's row is added without the reason while trace output is hidden" */
+    it("reads the row without its reason where output is hidden", async () => {
+      const { rows, reads } = readFollowUp({ output: "hidden" });
+
+      expect(await rows).toEqual([{ TraceId: "trace-1", EvaluationId: "eval-1", Passed: 0 }]);
+      expect(reads.map(({ sql }) => sql)).toEqual([
+        expect.stringMatching(/^SELECT TraceId, Passed, Score, Label FROM evaluations WHERE /),
+      ]);
+    });
+
+    it("waits while the privacy policy cannot be read, and holds an automation back", async () => {
+      await expect(readFollowUp({ output: "unreadable" }).rows).rejects.toMatchObject({
+        retryable: true,
+      });
+      await expect(readFollowUp({ output: "hidden", monitorId: null }).rows).rejects.toBeDefined();
+    });
   });
 
   describe("given a rows query that selects trace output", () => {

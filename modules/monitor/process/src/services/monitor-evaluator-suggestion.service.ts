@@ -49,10 +49,16 @@ const KEPT_SECONDS = 24 * 60 * 60;
 function isReadByEveryMember({
   canSeeCapturedInput,
   canSeeCapturedOutput,
+  contentCategories,
   hiddenAttributes = [],
 }: LangWatchQLProtections): boolean {
+  // An absent tools entry reads as visible, as on every span read.
+  const readsTools = contentCategories?.tools?.canSee !== false;
   return (
-    canSeeCapturedInput === true && canSeeCapturedOutput === true && hiddenAttributes.length === 0
+    canSeeCapturedInput === true &&
+    canSeeCapturedOutput === true &&
+    readsTools &&
+    hiddenAttributes.length === 0
   );
 }
 

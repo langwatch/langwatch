@@ -19,7 +19,6 @@ import { MessagesSquare, Plus, ScrollText, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
-import type { EndsConversation } from "../../model/condition-draft.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   expressionOfMapping,
@@ -69,15 +68,13 @@ function FilterChip({
   index,
   disabled,
   onChange,
-  level,
-  onEnds,
+  levelSettings,
 }: {
   parts: QueryParts;
   index: number;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
-  level: EditorLevel;
-  onEnds: EndsConversation | undefined;
+  levelSettings: LevelSettingsValue;
 }) {
   const { nameOf } = useUpstreamEvaluations();
   const condition = parts.conditions[index];
@@ -95,8 +92,11 @@ function FilterChip({
       <ConditionPopover
         condition={condition}
         disabled={disabled}
-        scope={level}
-        onEnds={onEnds}
+        scope={levelSettings.level}
+        onEnds={endsConversationOf({
+          settings: levelSettings,
+          without: withoutCondition({ parts, index }),
+        })}
         onSave={(next) => onChange(withCondition({ parts, condition: next, index }))}
         onRemove={() => onChange(withoutCondition({ parts, index }))}
         trigger={
@@ -268,17 +268,14 @@ function FilterChips({
   parts,
   disabled,
   onChange,
-  level,
-  isBatch,
-  onEnds,
+  levelSettings,
 }: {
   parts: QueryParts;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
-  level: EditorLevel;
-  isBatch: boolean;
-  onEnds: EndsConversation | undefined;
+  levelSettings: LevelSettingsValue;
 }) {
+  const { level, isBatch } = levelSettings;
   return (
     <HStack gap={2} flexWrap="wrap" data-testid="variables-filters">
       {parts.conditions.length === 0 && (
@@ -293,14 +290,13 @@ function FilterChips({
           index={index}
           disabled={disabled}
           onChange={onChange}
-          level={level}
-          onEnds={onEnds}
+          levelSettings={levelSettings}
         />
       ))}
       <ConditionPopover
         disabled={disabled}
         scope={level}
-        onEnds={onEnds}
+        onEnds={endsConversationOf({ settings: levelSettings })}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={addButton({ label: "Add filter", disabled, testId: "variables-add-filter" })}
       />
@@ -347,7 +343,10 @@ export function QueryVariablesRows({
   return (
     <VStack align="stretch" gap={2.5}>
       <Row label="Level">
-        <LevelPicker level={levelChoiceOf(levelSettings)} onChange={levelSettings.onLevelChange} />
+        <LevelPicker
+          level={levelChoiceOf(levelSettings)}
+          onChange={(choice) => levelSettings.onLevelChange(choice)}
+        />
       </Row>
       {levelSettings.isBatch && (
         <>
@@ -386,9 +385,7 @@ export function QueryVariablesRows({
               parts={parts}
               disabled={disabled}
               onChange={onChange}
-              level={level}
-              isBatch={levelSettings.isBatch}
-              onEnds={endsConversationOf(levelSettings)}
+              levelSettings={levelSettings}
             />
           </Row>
           <Row label="Variables">

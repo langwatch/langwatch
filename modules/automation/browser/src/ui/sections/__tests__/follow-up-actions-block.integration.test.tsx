@@ -21,7 +21,7 @@ const reads = vi.hoisted(() => ({
   save: vi.fn(),
   testFire: vi.fn(),
   count: 0,
-  hidesVariables: false,
+  privacy: { hidesVariables: false, hidesInput: false, hidesOutput: false },
   setTriggerById: vi.fn(),
   invalidateTriggerById: vi.fn(),
 }));
@@ -48,7 +48,7 @@ vi.mock("../../../behavior/automation-api.ts", () => {
         }),
       },
       getFollowUpPrivacy: {
-        useQuery: () => settled({ hidesVariables: reads.hidesVariables }),
+        useQuery: () => settled(reads.privacy),
       },
       countFollowUpActions: { useQuery: () => settled({ count: reads.count }) },
       saveFollowUpActions: { useMutation: () => ({ mutateAsync: reads.save, isPending: false }) },
@@ -211,7 +211,7 @@ function renderBlock(
 describe("FollowUpActionsBlock", () => {
   beforeEach(() => {
     reads.followUps = [];
-    reads.hidesVariables = false;
+    reads.privacy = { hidesVariables: false, hidesInput: false, hidesOutput: false };
     reads.refetchFails = false;
     reads.refetchGate = undefined;
     reads.slack = [{ id: "slack-1", name: "#refunds", kind: "INCOMING_WEBHOOK" }];
@@ -1053,19 +1053,39 @@ describe("FollowUpActionsBlock", () => {
         });
       });
 
-      /** @scenario "A mapped variable says why its column stays empty in a project with restricted data" */
+      /** @scenario "A column says why it stays empty in a project with restricted data" */
       it.each([
         {
-          hidesVariables: true,
-          lines: ["Some data is restricted in this project, so these columns stay empty: input."],
+          name: "hidden output",
+          privacy: { hidesVariables: true, hidesInput: false, hidesOutput: true },
+          lines: [
+            "Some data is restricted in this project. " +
+              "These columns stay empty: input, reason, answer. These can miss a part: steps.",
+          ],
         },
-        { hidesVariables: false, lines: [] },
-      ])("names the empty columns when hidden is $hidesVariables", async (given) => {
-        reads.hidesVariables = given.hidesVariables;
-        reads.datasets = [{ id: "ds-1", name: "Fails", columnTypes: columnsOf("input", "reason") }];
+        {
+          name: "a restricted attribute",
+          privacy: { hidesVariables: true, hidesInput: false, hidesOutput: false },
+          lines: [
+            "Some data is restricted in this project. " +
+              "These columns stay empty: input. These can miss a part: steps.",
+          ],
+        },
+        {
+          name: "no rule",
+          privacy: { hidesVariables: false, hidesInput: false, hidesOutput: false },
+          lines: [],
+        },
+      ])("names the columns in a project with $name", async (given) => {
+        reads.privacy = given.privacy;
+        const names = ["input", "reason", "answer", "steps", "trace_id"];
+        reads.datasets = [{ id: "ds-1", name: "Fails", columnTypes: columnsOf(...names) }];
         const mapping = {
           input: { source: "matched_result", key: "input" },
           reason: { source: "matched_result", key: "Reason" },
+          answer: { source: "output" },
+          steps: { source: "spans" },
+          trace_id: { source: "trace_id" },
         };
         reads.followUps = [toDataset({ datasetMapping: { mapping, expansions: [] } })];
         renderBlock();
@@ -1075,8 +1095,25 @@ describe("FollowUpActionsBlock", () => {
         const lines = screen.queryAllByTestId("follow-up-restricted-columns");
         expect(lines.map((line) => line.textContent)).toEqual(given.lines);
 
-        await userEvent.selectOptions(valueOf("input"), "Score");
+        for (const column of ["input", "reason", "answer", "steps"]) {
+          await userEvent.selectOptions(valueOf(column), "Score");
+        }
         expect(screen.queryByTestId("follow-up-restricted-columns")).toBeNull();
+      });
+
+      /** @scenario "A saved dataset action with no mapping names its empty columns too" */
+      it("names the empty columns of an action saved with no mapping", async () => {
+        reads.privacy = { hidesVariables: true, hidesInput: false, hidesOutput: true };
+        reads.datasets = [
+          { id: "ds-1", name: "Fails", columnTypes: columnsOf("TraceId", "passed", "output") },
+        ];
+        reads.followUps = [toDataset({})];
+        renderBlock();
+        await userEvent.click(screen.getByRole("button", { name: "Change Add to dataset" }));
+
+        expect(await screen.findByTestId("follow-up-restricted-columns")).toHaveTextContent(
+          "Some data is restricted in this project. These columns stay empty: output.",
+        );
       });
 
       /** @scenario "A saved dataset action with no mapping shows what it fills today" */

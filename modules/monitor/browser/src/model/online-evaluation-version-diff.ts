@@ -12,6 +12,7 @@ import {
   isMessagesJudge,
   type JudgeDraft,
   judgeOfEvaluator,
+  judgePromptText,
   PII_ENTITY_CHOICES,
 } from "@langwatch/monitor-contract/draft";
 
@@ -104,7 +105,7 @@ function withExactFields(
 
 /** The prompt as compared: a messages judge's messages each under its role. */
 function promptFieldText(judge: JudgeDraft): string {
-  if (!isMessagesJudge(judge)) return judge.prompt;
+  if (!isMessagesJudge(judge)) return judgePromptText(judge);
   return judge.messages
     .map(({ role, content }) => `${ROLE_LABELS[role]}:\n${content}`)
     .join("\n\n");

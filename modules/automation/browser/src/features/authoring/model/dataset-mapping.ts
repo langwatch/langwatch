@@ -1,4 +1,5 @@
 /** The column mapping of an "Add to dataset" action: what fills each column before a change. */
+import type { AutomationFollowUpPrivacy } from "@langwatch/automation-contract";
 import {
   type DatasetColumns,
   datasetColumnsSchema,
@@ -90,12 +91,43 @@ export function matchedResultFieldsOf(variables: readonly string[]): readonly Ma
   ];
 }
 
-/** The columns filled from one of the evaluation's variables, not from the result's own values. */
-export function variableColumnsOf(mapping: DatasetMapping): string[] {
-  const own = new Set(RESULT_FIELDS.map(({ key }) => key));
-  return Object.entries(mapping.mapping)
-    .filter(([, { source, key }]) => source === MATCHED_RESULT_SOURCE && !own.has(key ?? ""))
-    .map(([column]) => column);
+/** Trace fields no privacy rule touches: ids, times, metrics and what members annotated. */
+const UNRESTRICTED_SOURCE = /^$|^timestamp$|_id$|^metrics\.|^annotations/;
+
+type ColumnRestriction = "stays_empty" | "loses_parts" | "none";
+
+function restrictionOf({
+  entry: { source, key },
+  privacy,
+}: {
+  entry: TraceMappingEntry;
+  privacy: AutomationFollowUpPrivacy;
+}): ColumnRestriction {
+  const emptyWhen = (isHidden: boolean) => (isHidden ? "stays_empty" : "none");
+  if (source === MATCHED_RESULT_SOURCE) {
+    if (key === "Reason") return emptyWhen(privacy.hidesOutput);
+    const isOwn = RESULT_FIELDS.some((field) => field.key === key);
+    return emptyWhen(!isOwn && privacy.hidesVariables);
+  }
+  if (source === "input") return emptyWhen(privacy.hidesInput);
+  if (source === "output") return emptyWhen(privacy.hidesOutput);
+  return privacy.hidesVariables && !UNRESTRICTED_SOURCE.test(source) ? "loses_parts" : "none";
+}
+
+/** The columns a privacy rule empties, and those it can only take a part out of. */
+export function restrictedColumnsOf({
+  mapping,
+  privacy,
+}: {
+  mapping: DatasetMapping;
+  privacy: AutomationFollowUpPrivacy;
+}): Record<Exclude<ColumnRestriction, "none">, string[]> {
+  const columns = Object.entries(mapping.mapping);
+  const columnsWith = (restriction: ColumnRestriction) =>
+    columns
+      .filter(([, entry]) => restrictionOf({ entry, privacy }) === restriction)
+      .map(([column]) => column);
+  return { stays_empty: columnsWith("stays_empty"), loses_parts: columnsWith("loses_parts") };
 }
 
 /** "TraceId", "trace_id" and "trace id" read as one name, as the dataset writer matches them. */

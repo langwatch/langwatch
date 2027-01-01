@@ -16,6 +16,7 @@ import {
   templateVariablesOf,
   type EvaluatorTemplate,
 } from "@langwatch/evaluator-contract";
+import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { evaluatorProposalDraftSchema, proposalOfDraft } from "../evaluator-proposal.rules.ts";
@@ -337,10 +338,13 @@ describe("the no-code tool templates", () => {
   });
 
   /** @scenario "The token template fails a trace far above the project's average" */
-  it("compares a trace's tokens with 3 times the average of the last 7 days", () => {
-    const { query, judge } = templateOf("token-spike");
+  it("compares a trace's tokens with 3 times the average of the days a live check reads", () => {
+    const { query, question, judge } = templateOf("token-spike");
     expect(query).toMatch(/> 3 \* \(\s*SELECT avg\(/);
-    expect(query).toContain("OccurredAt >= now() - INTERVAL 7 DAY");
+    const days = Number(/OccurredAt >= now\(\) - INTERVAL (\d+) DAY/.exec(query)?.[1]);
+    expect(question).toContain(`the last ${days} days`);
+    // A live check's window opens this long before the earliest trace it judges, on every view.
+    expect(days * 24 * 60 * 60 * 1000).toBeLessThanOrEqual(LATE_TRACE_LIMIT_MS);
     expect(judge).toMatchObject({ engine: "query", failOnMatch: true });
   });
 

@@ -2,7 +2,7 @@ import { Search } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
 
-import { Box, createListCollection, Field, HStack, Input, Text } from "../../primitives.ts";
+import { Box, createListCollection, Field, Flex, HStack, Input, Text } from "../../primitives.ts";
 import { InputGroup } from "../forms/input-group.tsx";
 import { scrollToListItem, Select } from "../forms/select.tsx";
 import { inferProvider, ProviderIconGlyph } from "./provider-icons.tsx";
@@ -132,27 +132,40 @@ function SelectedValueText({
   return (
     <HStack overflow="hidden" gap={2} align="center">
       {selectedIcon && <Box minWidth={iconSlotFor(size)}>{selectedIcon}</Box>}
-      <Box
-        fontSize={labelFontSize(size)}
-        fontFamily={isModelId ? "mono" : undefined}
-        lineClamp={1}
-        wordBreak="break-all"
-        color={isUnknown ? "gray.500" : undefined}
+      {/* A detail the name leaves no room for drops to a second line, which is not shown. */}
+      <Flex
+        height="1lh"
+        minWidth={0}
+        wrap="wrap"
+        align="center"
+        alignContent="flex-start"
+        columnGap={2}
+        rowGap={4}
+        overflow="hidden"
       >
-        {selectedLabel ?? labelFor(model)}
-      </Box>
-      {detail && (
         <Box
-          as="span"
-          textStyle="xs"
-          color="fg.subtle"
-          flexShrink={0}
-          whiteSpace="nowrap"
-          data-testid="provider-model-selector-detail"
+          fontSize={labelFontSize(size)}
+          fontFamily={isModelId ? "mono" : undefined}
+          lineHeight="inherit"
+          lineClamp={1}
+          wordBreak="break-all"
+          color={isUnknown ? "gray.500" : undefined}
         >
-          {detail}
+          {selectedLabel ?? labelFor(model)}
         </Box>
-      )}
+        {detail && (
+          <Box
+            as="span"
+            textStyle="xs"
+            color="fg.subtle"
+            lineHeight="inherit"
+            whiteSpace="nowrap"
+            data-testid="provider-model-selector-detail"
+          >
+            {detail}
+          </Box>
+        )}
+      </Flex>
     </HStack>
   );
 }

@@ -21,6 +21,7 @@ import type {
 import { datasetRowIdOf } from "../../../rules/trace-fire-reuse.rules.ts";
 import {
   splitMatchedResultColumns,
+  traceReadOf,
   type TriggerDatasetCell,
   withHiddenCellsEmpty,
   withMatchedResultCells,
@@ -301,6 +302,7 @@ export class AutomationPersistActionService {
       tenantId: input.tenantId,
       traceId: input.traceId,
       occurredAtMs: input.occurredAtMs ?? nowEpochMs(),
+      hidesRestrictedVariables: Boolean(input.trigger.monitorId),
     });
     await this.writer.addToDataset({
       datasetId: input.datasetId,
@@ -333,14 +335,14 @@ export class AutomationPersistActionService {
     redelivered?: boolean;
   }): Promise<boolean> {
     const { fromTrace, fromResult } = splitMatchedResultColumns(input.datasetMapping.mapping);
-    const readsTrace =
-      fromResult.size === 0 || Object.values(fromTrace).some(({ source }) => source !== "");
-    const entries = readsTrace
-      ? await this.findTraceEntries({
-          ...input,
-          datasetMapping: { ...input.datasetMapping, mapping: fromTrace },
-        })
-      : [{}];
+    const { needsTrace, idCells } = traceReadOf({ fromTrace, traceId: input.traceId });
+    const entries =
+      fromResult.size === 0 || needsTrace
+        ? await this.findTraceEntries({
+            ...input,
+            datasetMapping: { ...input.datasetMapping, mapping: fromTrace },
+          })
+        : [idCells];
     if (entries.length === 0) return false;
 
     const followsEvaluation = Boolean(input.trigger.monitorId) || fromResult.size > 0;

@@ -8,11 +8,13 @@ import type {
   LangWatchQLStatementDescription,
   LangWatchQLStatementSaver,
 } from "@langwatch/analytics-contract";
+import { realStatementDescriber } from "@langwatch/analytics-process/testing";
 import type { Trigger } from "@langwatch/automation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { followUpMonitor } from "../../__tests__/testing.ts";
 import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { TriggerQueryService } from "../trigger-query.service.ts";
 
@@ -69,7 +71,9 @@ function queriesOver({
 }: Pick<AnalyticsApi, "describeLangWatchQLStatement"> & { stored: Partial<Trigger> }) {
   return TriggerQueryService.create({
     analytics: createApiFixture<AnalyticsApi>({ describeLangWatchQLStatement }),
-    monitors: createApiFixture<MonitorApi>({}),
+    monitors: createApiFixture<MonitorApi>({
+      findById: async ({ id }) => followUpMonitor({ id }),
+    }),
     triggers: {
       findAllByProjectId: async () => [],
       findById: async ({ triggerId: id }) =>
@@ -133,6 +137,46 @@ describe("given a stored query that reads tool calls, in a project that restrict
     ).resolves.toEqual({ checked: { query: TOOLS_QUERY } });
     await expect(
       queries.planFor({ projectId: PROJECT, query: TOOLS_QUERY, monitorId: null, saver }),
+    ).rejects.toMatchObject({ code: "trigger_query_invalid" });
+  });
+});
+
+describe("given an Add to dataset follow-up in a project that hides trace output", () => {
+  const written =
+    "SELECT TraceId, Passed, Score, Label, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
+  const saver = { userId: "user-1" };
+  const queries = queriesOver({
+    ...realStatementDescriber({ projectView: { canSeeCapturedOutput: false } }),
+    stored: { query: written, monitorId: "monitor_1" },
+  });
+
+  /** @scenario "An Add to dataset follow-up is saved and switched on while trace output is hidden" */
+  it("saves, describes and switches on the statement the editor writes, unchanged", async () => {
+    const follow = { projectId: PROJECT, query: written, monitorId: "monitor_1", saver };
+
+    await expect(queries.planFor(follow)).resolves.toMatchObject({ query: written });
+    await expect(queries.describe(follow)).resolves.toMatchObject({ valid: true });
+    await expect(
+      queries.assertMaySwitchOn({ projectId: PROJECT, triggerId: "trigger-1", saver }),
+    ).resolves.toEqual({ checked: { query: written } });
+  });
+
+  /** @scenario "A query of the member's own that reads hidden output is still refused" */
+  it.each([
+    { name: "an automation", query: written, monitorId: null },
+    {
+      name: "a follow-up that filters on the reason",
+      query: written.replace("Passed = 0", "Reason = 'rude'"),
+      monitorId: "monitor_1",
+    },
+    {
+      name: "a follow-up that selects columns of its own",
+      query: written.replace("Passed, Score, ", ""),
+      monitorId: "monitor_1",
+    },
+  ])("refuses $name", async ({ query, monitorId }) => {
+    await expect(
+      queries.planFor({ projectId: PROJECT, query, monitorId, saver }),
     ).rejects.toMatchObject({ code: "trigger_query_invalid" });
   });
 });

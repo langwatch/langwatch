@@ -89,6 +89,26 @@ describe("a dataset trigger on a rows query", () => {
     expect(fixture.writer.datasetWrites.map((write) => write.matchesLooseNames)).toEqual([true]);
   });
 
+  /** @scenario "A follow-up saved with no mapping leaves restricted variables empty too" */
+  it.each([
+    { name: "a follow-up", monitorId: "monitor_1", hides: true },
+    { name: "an automation", monitorId: null, hides: false },
+  ])("asks for $name's row with the variables hidden: $hides", async ({ monitorId, hides }) => {
+    const fixture = createSettlementFixture(
+      settlementTrigger("ADD_TO_DATASET", {
+        query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+        matchPlan: failingResultsPlan("monitor_1"),
+        monitorId,
+        actionParams: { datasetId: "dataset-1" },
+      }),
+    );
+    fixture.monitors.push(followUpMonitor({ id: "monitor_1" }));
+
+    await persist(fixture);
+
+    expect(fixture.queryRows.hidesVariables).toEqual([hides]);
+  });
+
   /** @scenario "A selected id column does not replace the row's identity" */
   it("keeps the generated record id over a selected id column", async () => {
     const fixture = createSettlementFixture(
@@ -169,8 +189,8 @@ describe("a dataset trigger on evaluations with a column mapping", () => {
     await persist(fixture);
 
     expect(appendedRecords(fixture)).toEqual([
-      { id: "trigger-1-trace-1-0", traceId: "trace-1", notes: "too rude", question: "hi" },
-      { id: "trigger-1-trace-1-1", traceId: "trace-1", notes: "too long", question: "hello" },
+      { id: "trigger-1-trace-1-0", trace: "trace-1", notes: "too rude", question: "hi" },
+      { id: "trigger-1-trace-1-1", trace: "trace-1", notes: "too long", question: "hello" },
     ]);
   });
 
@@ -178,6 +198,7 @@ describe("a dataset trigger on evaluations with a column mapping", () => {
   it("adds the result's values without reading the trace", async () => {
     const fixture = mappedFixture({
       notes: { source: "matched_result", key: "Reason" },
+      trace: { source: "trace_id" },
       plan: { source: "" },
     });
     fixture.traces.records.clear();
@@ -185,7 +206,9 @@ describe("a dataset trigger on evaluations with a column mapping", () => {
 
     await persist(fixture);
 
-    expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", notes: "too rude" }]);
+    expect(appendedRecords(fixture)).toEqual([
+      { id: "trigger-1-trace-1-0", trace: "trace-1", notes: "too rude" },
+    ]);
   });
 
   /** @scenario "A mapped value the matched result does not hold leaves its column empty" */
@@ -206,6 +229,7 @@ describe("a dataset trigger on evaluations with a column mapping", () => {
       step: { source: "spans", key: "answer", subkey: "output" },
       email: { source: "metadata", key: "email" },
       plan: { source: "metadata", key: "plan" },
+      details: { source: "metadata" },
     };
     const fixture = createSettlementFixture(
       settlementTrigger("ADD_TO_DATASET", {
@@ -238,6 +262,7 @@ describe("a dataset trigger on evaluations with a column mapping", () => {
         step: "",
         email: "",
         plan: "pro",
+        details: '{"email":"","plan":"pro"}',
       },
     ]);
   });

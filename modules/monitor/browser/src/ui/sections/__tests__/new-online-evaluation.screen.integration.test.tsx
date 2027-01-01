@@ -1158,6 +1158,28 @@ describe("given a project with the editor on", () => {
       expect(screen.getByLabelText("Ends when a trace marks it ended")).toBeChecked();
     });
 
+    /** @scenario "A condition changed into a conversation that goes quiet leaves the statement" */
+    it("takes the edited condition out as the evaluation moves to conversations", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await user.click(screen.getByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(form).getByLabelText("Field"), "tool");
+      await user.type(within(form).getByLabelText("Value"), "issue_refund");
+      await user.click(within(form).getByRole("button", { name: "Done" }));
+
+      await user.click(await within(sentence()).findByTestId("plain-condition-1"));
+      const edited = await screen.findByTestId("condition-form");
+      await user.selectOptions(within(edited).getByLabelText("Field"), "conversation_ended");
+      await user.click(within(edited).getByLabelText("Ends after quiet minutes"));
+      await user.click(within(edited).getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(sentence()).toHaveTextContent("Every ended conversation"));
+      expect(within(sentence()).queryByTestId("plain-condition-1")).toBeNull();
+      await openTab("Query");
+      expect(statementBox().value).not.toContain("issue_refund");
+    });
+
     /** @scenario "A condition left half written is there when the form opens again" */
     it("opens again on what was filled in, and empty after Done", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });

@@ -43,6 +43,8 @@ export type ModelSelectorProps = {
   forFeatureLabel?: string;
   /** Models listed first, even for a project with no provider configured. */
   builtInModels?: readonly LentBuiltInModel[];
+  /** The heading above the built-in models, where "Decision models" does not describe them. */
+  builtInModelsHeading?: string;
   /** Quiet text after the chosen model's name, such as what it costs on this surface. */
   detail?: string;
   /** The chosen model's name in the body font rather than the code font. */

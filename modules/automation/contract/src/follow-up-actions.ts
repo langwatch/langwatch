@@ -22,6 +22,9 @@ export const PORTABLE_FOLLOW_UP_ACTIONS: ReadonlySet<TriggerAction> = new Set<Tr
   "ADD_LABEL",
 ]);
 
+/** What an "Add to dataset" follow-up's own statement selects; a reason needs trace output. */
+export const FOLLOW_UP_DATASET_COLUMNS = ["TraceId", "Passed", "Score", "Label", "Reason"] as const;
+
 /** One evaluation's follow-up actions in one project. */
 const automationApiFollowUpScopeSchemaDefinition = z.object({
   projectId: z.string(),
@@ -46,6 +49,10 @@ export const automationFollowUpCountSchema: AutomationFollowUpCountSchema =
 const automationFollowUpPrivacySchemaDefinition = z.object({
   /** Any restricted trace content or attribute leaves the evaluation's variables empty. */
   hidesVariables: z.boolean(),
+  /** A hidden trace input leaves its column empty. */
+  hidesInput: z.boolean(),
+  /** A hidden trace output leaves its column and the result's reason empty. */
+  hidesOutput: z.boolean(),
 });
 export interface AutomationFollowUpPrivacySchema extends Named<
   typeof automationFollowUpPrivacySchemaDefinition

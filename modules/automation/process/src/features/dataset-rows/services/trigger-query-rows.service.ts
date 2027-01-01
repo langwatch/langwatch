@@ -25,6 +25,7 @@ import {
   withEvaluationVariables,
 } from "../../../rules/trigger-dataset-row.rules.ts";
 import { triggerEvaluationRowOfRun } from "../../../rules/trigger-evaluation-row.rules.ts";
+import { withoutReason } from "../../../rules/trigger-follow-up.rules.ts";
 import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
 import type { AutomationQueryRefusals } from "../../query-refusal/services/automation-query-refusal-late.service.ts";
 
@@ -64,7 +65,7 @@ export class TriggerQueryRowsService {
   }
 
   async findSelectedRows(input: {
-    trigger: Pick<TriggerSummary, "id" | "query" | "matchPlan">;
+    trigger: Pick<TriggerSummary, "id" | "query" | "matchPlan" | "monitorId">;
     tenantId: string;
     traceId: string;
     occurredAtMs: number;
@@ -145,7 +146,7 @@ export class TriggerQueryRowsService {
   }
 
   private async readPage(input: {
-    trigger: Pick<TriggerSummary, "id" | "query">;
+    trigger: Pick<TriggerSummary, "id" | "query" | "monitorId">;
     sql: string;
     tenantId: string;
     traceId: string;
@@ -167,18 +168,24 @@ export class TriggerQueryRowsService {
       });
     }
     const trigger = { id: input.trigger.id, query: input.trigger.query ?? "" };
+    // A follow-up's row goes on without its reason where output is hidden; an unread policy waits.
+    const hidesReason =
+      Boolean(input.trigger.monitorId) &&
+      protections.canSeeCapturedOutput !== true &&
+      !protections.isContentPolicyUnreadable;
+    const sql = hidesReason ? withoutReason(input.sql) : input.sql;
     let page: LangWatchQLTextPage;
     try {
       const calls = analytics.validateLangWatchQL({
         projectId: project.id,
         protections,
-        sql: input.sql,
+        sql,
         isInstantEvalsEnabled: false,
       }).appFunctions;
       page = await analytics.hydrateLangWatchQLTextPage({
         project,
         protections,
-        sql: input.sql,
+        sql,
         calls,
         traceIds: [input.traceId],
         window: { fromMs: input.occurredAtMs - TRIGGER_MICROBATCH_WINDOW_LEAD_MS },

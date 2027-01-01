@@ -23,6 +23,7 @@ import { useState } from "react";
 
 import {
   useEvaluatorTemplates,
+  useProposeEvaluation,
   useSavedEvaluators,
 } from "../../behavior/use-evaluator-templates.ts";
 import { heldDescriptionOf } from "../../model/evaluation-proposal-handoff.ts";
@@ -274,6 +275,7 @@ function Gallery({ projectId, listHref }: { projectId: string; listHref: string 
   const host = useMonitorHost();
   const templates = useEvaluatorTemplates({ projectId });
   const saved = useSavedEvaluators({ projectId });
+  const propose = useProposeEvaluation();
   const { use, draft } = host.route().query;
   const [picked, setPicked] = useState<GallerySection>(() => gallerySectionOf(use));
   const [search, setSearch] = useState("");
@@ -330,6 +332,7 @@ function Gallery({ projectId, listHref }: { projectId: string; listHref: string 
             listHref={listHref}
             text={text}
             onText={setText}
+            propose={propose}
           />
         )}
         {isStart && own.length > 0 && (

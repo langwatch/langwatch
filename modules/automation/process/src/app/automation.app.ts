@@ -1098,7 +1098,7 @@ export class AutomationModule implements AutomationApi {
         evaluationFilters: AutomationEvaluationTriggerFilterService.create(dependencies.traces),
         now: () => infrastructure.clock.now(),
       }),
-      followUpPrivacy: FollowUpVariablePrivacyService.create(dependencies.traces),
+      followUpPrivacy: FollowUpVariablePrivacyService.create(dependencies),
       followUps: TriggerFollowUpLifecycleService.create({
         triggers: repositories.triggers,
         automation,

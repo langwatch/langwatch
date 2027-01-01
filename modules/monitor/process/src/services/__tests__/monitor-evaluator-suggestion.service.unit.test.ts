@@ -147,6 +147,7 @@ describe("MonitorEvaluatorSuggestionService.findSuggestions()", () => {
     { hidden: "the input", rule: { canSeeCapturedInput: false } },
     { hidden: "the output", rule: { canSeeCapturedOutput: false } },
     { hidden: "an attribute", rule: { hiddenAttributes: ["customer.*"] } },
+    { hidden: "tool calls", rule: { contentCategories: { tools: { canSee: false } } } },
     {
       hidden: "everything, as its rules cannot be read,",
       rule: { canSeeCapturedInput: false, canSeeCapturedOutput: false, hiddenAttributes: ["*"] },
@@ -166,6 +167,7 @@ describe("MonitorEvaluatorSuggestionService.findSuggestions()", () => {
   it.each([
     { hidden: "input", rule: { canSeeCapturedInput: false } },
     { hidden: "output", rule: { canSeeCapturedOutput: false } },
+    { hidden: "tool calls", rule: { contentCategories: { tools: { canSee: false } } } },
   ])("stops showing the kept suggestions once a rule hides the $hidden", async ({ rule }) => {
     const { service, policy } = serviceWith();
     await expect(service.findSuggestions(PROJECT)).resolves.toEqual({ suggestions: SUGGESTIONS });
