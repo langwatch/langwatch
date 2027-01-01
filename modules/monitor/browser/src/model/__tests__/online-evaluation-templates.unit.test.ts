@@ -6,14 +6,14 @@ import { savedEvaluatorEntriesOf } from "../online-evaluation-templates.ts";
 
 function row({
   name,
-  evaluatorType,
+  evaluatorType = "",
   type = "evaluator",
   config = { evaluatorType, settings: {} },
 }: {
   name: string;
   evaluatorType?: string;
   type?: string;
-  config?: Record<string, unknown>;
+  config?: SavedEvaluatorRow["config"];
 }): SavedEvaluatorRow {
   return { id: name, name, type, config, workflowId: null, fields: [] };
 }
