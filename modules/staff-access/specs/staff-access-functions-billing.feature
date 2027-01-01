@@ -32,7 +32,7 @@ Feature: Billing ops functions
   @integration
   Scenario: A billing function refuses by name off LangWatch Cloud
     Given a self-hosted deployment, where billing runs no subscriptions
-    When a session calls "org.billing", "billing.subscriptions" or "billing.stripe_prices"
+    When a session calls "org.billing", "billing.subscriptions", "billing.stripe_prices" or "billing.growth_storage"
     Then each is refused 403 with "billing_facts_unavailable"
     And the trail row records the code
 
@@ -47,6 +47,37 @@ Feature: Billing ops functions
   Scenario: billing.subscriptions takes at most 31 days
     When an "ops:read" session calls "billing.subscriptions" over 40 days
     Then it is refused with "staff_function_bad_input"
+
+  @integration
+  Scenario: billing.growth_storage lists the Growth organizations at the default days
+    Given Globex on the retired tiered Growth plan with no retention rule and no start on its subscription
+    And ACME on a Growth seat plan with traces at 63 days by its own rule and a project rule of 49 days
+    And Initech on a Growth seat plan with every category at 91 days
+    When an "ops:read" session calls "billing.growth_storage" with a limit of 1
+    Then it answers Globex, then ACME on the next page, each with its plan, start, days per category and number of projects
+    And each category says whether its days come from a rule or the platform default
+    And Globex's start says it is when the subscription was created
+    And the totals count all three, and neither the answer nor its cursor holds a name or a full organization id
+
+  @unit
+  Scenario: billing.growth_storage counts every Growth organization in one group
+    Given Growth organizations at the default days, at the included days and at days of their own
+    When the function is read
+    Then only those with a category at the default days are listed
+    And the totals count each organization as at the default, at the included days or at its own
+    And team and project rules shorter than the included days are answered beside it, keep-forever ones left out
+
+  @unit
+  Scenario: billing.growth_storage lists every Growth organization when asked
+    Given Growth organizations at the default days and at other days
+    When the function is read with includeAll
+    Then all of them are listed with the same totals
+
+  @unit
+  Scenario: billing.growth_storage counts an organization with two active Growth subscriptions once
+    Given an organization with an active tiered Growth subscription and two active seat ones
+    When billing answers the active Growth plans
+    Then the organization is answered once, on the seat plan with the earliest start
 
   @integration
   Scenario: billing.stripe_prices answers the catalogue with its tax behaviour

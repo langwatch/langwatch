@@ -7,14 +7,18 @@
  */
 
 import {
+  isGrowthSeatEventPlan,
   PlanTypes,
   STRIPE_PRICE_NAMES,
   type BillingFactPlan,
   type BillingFactState,
+  type BillingGrowthPlanFact,
   type BillingPriceTaxBehavior,
   type OrganizationBillingFacts,
   type StripePriceName,
 } from "@langwatch/enterprise-billing-contract";
+
+import type { BillingSubscriptionRecord } from "../repositories/subscription.repository.ts";
 
 const PLANS: readonly string[] = Object.values(PlanTypes);
 const STATES: Readonly<Record<string, BillingFactState>> = {
@@ -60,4 +64,28 @@ export function billingOrderOf<Row extends { status: string }>(newestFirst: read
   const rank = (row: Row) =>
     Object.hasOwn(BILLING_RANK, row.status) ? (BILLING_RANK[row.status] ?? 1) : 1;
   return newestFirst.toSorted((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * One Growth plan per organization from its active Growth rows: a seat plan before the tiered one
+ * it replaces, then the earliest start, so a second row never counts the organization twice.
+ */
+export function growthPlansOf(rows: readonly BillingSubscriptionRecord[]): BillingGrowthPlanFact[] {
+  const plans = new Map<string, BillingGrowthPlanFact>();
+  for (const row of rows) {
+    const plan: BillingGrowthPlanFact = {
+      organizationId: row.organizationId,
+      plan: isGrowthSeatEventPlan(row.plan) ? "seat" : "tiered",
+      startedAt: row.startDate?.epochMilliseconds ?? null,
+      createdAt: row.createdAt.epochMilliseconds,
+    };
+    const held = plans.get(plan.organizationId);
+    if (held === undefined || precedes(plan, held)) plans.set(plan.organizationId, plan);
+  }
+  return [...plans.values()];
+}
+
+function precedes(plan: BillingGrowthPlanFact, held: BillingGrowthPlanFact): boolean {
+  if (plan.plan !== held.plan) return plan.plan === "seat";
+  return (plan.startedAt ?? plan.createdAt) < (held.startedAt ?? held.createdAt);
 }

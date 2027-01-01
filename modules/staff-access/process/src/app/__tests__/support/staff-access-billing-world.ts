@@ -81,6 +81,26 @@ export function cloudBilling(asked: { organizations: string[]; ranges: [number, 
         },
       ];
     },
+    findActiveGrowthPlans: async () => [
+      {
+        organizationId: "org_globex",
+        plan: "tiered",
+        startedAt: null,
+        createdAt: ms("2026-02-01T00:00:00Z"),
+      },
+      {
+        organizationId: ACME,
+        plan: "seat",
+        startedAt: ms("2026-11-01T00:05:00Z"),
+        createdAt: ms("2026-11-01T00:00:00Z"),
+      },
+      {
+        organizationId: "org_initech",
+        plan: "seat",
+        startedAt: ms("2026-11-10T00:00:00Z"),
+        createdAt: ms("2026-11-10T00:00:00Z"),
+      },
+    ],
     findStripePriceFacts: async () => [
       {
         priceId: "price_seat",
@@ -116,6 +136,7 @@ export function selfHostedBilling() {
     getOrganizationBillingFacts: refuse,
     findSubscriptionCounts: refuse,
     findStripePriceFacts: refuse,
+    findActiveGrowthPlans: refuse,
   });
 }
 
@@ -141,6 +162,7 @@ export async function caller({
     ...(organization === undefined ? {} : { organization }),
   });
   return {
+    state: world.state,
     repositories: world.repositories,
     session,
     call: (name: string, input: unknown = {}) => world.app.callFunction({ session, name, input }),

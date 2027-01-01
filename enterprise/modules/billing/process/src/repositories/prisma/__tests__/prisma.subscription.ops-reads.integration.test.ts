@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 
 /**
  * @vitest-environment node
- * The two subscription reads the ops functions stand on, against Postgres: an organization's
- * rows newest first, and every row created in a range across organizations.
+ * The subscription reads the ops functions stand on, against Postgres: an organization's rows
+ * newest first, every row created in a range, and every active row on a set of plans.
  * @see enterprise/modules/billing/specs/billing.feature
  */
 import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
@@ -66,6 +66,25 @@ describe.skipIf(!DB_URL)("given two organizations with subscriptions across two 
       const rows = await repository.findForOrganization(organizationIds[0] ?? "");
 
       expect(rows.map((row) => row.id)).toEqual([ids.acmeNew, ids.acmeOld]);
+    });
+  });
+
+  describe("when the active rows on the Growth plans are read", () => {
+    /** @scenario "Active Growth subscriptions are read across organizations" */
+    it("answers active seat and tiered Growth rows, no other plan or state", async () => {
+      const [acme, globex] = organizationIds as [string, string];
+      const create = (organizationId: string, plan: "GROWTH" | "LAUNCH") =>
+        prisma.subscription.create({ data: { organizationId, plan, status: "ACTIVE" } });
+      const tiered = await create(globex, "GROWTH");
+      const launch = await create(acme, "LAUNCH");
+
+      const rows = await repository.findActiveOnPlans({
+        plans: ["GROWTH", "GROWTH_SEAT_EUR_MONTHLY"],
+      });
+      await prisma.subscription.deleteMany({ where: { id: { in: [tiered.id, launch.id] } } });
+
+      const ours = rows.filter((row) => organizationIds.includes(row.organizationId));
+      expect(ours.map((row) => row.id)).toEqual([ids.acmeNew, tiered.id]);
     });
   });
 

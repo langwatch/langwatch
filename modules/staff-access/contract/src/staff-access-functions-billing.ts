@@ -17,6 +17,15 @@ import {
 
 const subscriptionState = z.enum(["pending", "failed", "active", "cancelled", "other"]);
 
+/** One category's days at the organization: its own rule, or the platform default without one. */
+const storedDays = z
+  .object({
+    /** 0 keeps data forever. */
+    days: z.number().int(),
+    from: z.enum(["rule", "default"]),
+  })
+  .strict();
+
 export const STAFF_ACCESS_BILLING_FUNCTIONS = {
   "org.billing": entry({
     title: "Plan, subscription state, seats, failed payments and over-plan state",
@@ -69,6 +78,66 @@ export const STAFF_ACCESS_BILLING_FUNCTIONS = {
         })
         .strict(),
     ),
+  }),
+  "billing.growth_storage": entry({
+    title: "How many days active Growth organizations store data, per category",
+    scope: "platform",
+    answers:
+      "Which active Growth organizations store a category for the platform default only, and how " +
+      "many store it for the days Growth includes or for days of their own. Reads active Growth " +
+      "subscriptions, the retention rules of the organization, its teams and its projects, and " +
+      "how many projects it has. Lists the organizations with a category at the default days, by " +
+      "rule or for want of one; includeAll lists every one. Each is named by the last 6 " +
+      "characters of its id only. Reads settings, not the dates stamped on stored rows.",
+    input: z.object({ includeAll: z.boolean().optional(), ...pageInput }).strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          /** The last 6 characters of the organization's id. */
+          organizationIdEnding: z.string(),
+          /** The current seat plan, or the retired tiered Growth plan. */
+          plan: z.enum(["seat", "tiered"]),
+          startedAt: isoTime,
+          /** "created" when the subscription holds no start: when its row was created. */
+          startedAtFrom: z.enum(["start", "created"]),
+          storedDays: z
+            .object({ traces: storedDays, scenarios: storedDays, experiments: storedDays })
+            .strict(),
+          /** Not archived; the hidden governance project is left out. */
+          activeProjects: z.number().int(),
+          /** Team and project rules of fewer days than Growth includes, alike ones counted. */
+          shorterRules: z.array(
+            z
+              .object({
+                level: z.enum(["team", "project"]),
+                category: z.enum(["traces", "scenarios", "experiments"]),
+                days: z.number().int(),
+                rules: z.number().int(),
+              })
+              .strict(),
+          ),
+        })
+        .strict(),
+    ).extend({
+      platformDefaultDays: z.number().int(),
+      growthIncludedDays: z.number().int(),
+      /** Over every active Growth organization, on every page. */
+      totals: z
+        .object({
+          organizations: z.number().int(),
+          /** A category at the default days: the ones listed. The next two are of these. */
+          atDefaultDays: z.number().int(),
+          atDefaultDaysWithoutRules: z.number().int(),
+          atDefaultDaysWithoutProjects: z.number().int(),
+          /** Every category at the days Growth includes. */
+          atIncludedDays: z.number().int(),
+          /** Days of their own, no category at the default. */
+          atOwnDays: z.number().int(),
+          /** Not at the default themselves, but a team or project rule is. */
+          narrowerAtDefaultDays: z.number().int(),
+        })
+        .strict(),
+    }),
   }),
   "billing.stripe_prices": entry({
     title: "The Stripe price catalogue with tax behaviour",

@@ -52,6 +52,9 @@ function repositoryDouble(
     findCreatedBetween: vi.fn(() =>
       Promise.reject(new Error("findCreatedBetween is not configured")),
     ),
+    findActiveOnPlans: vi.fn(() =>
+      Promise.reject(new Error("findActiveOnPlans is not configured")),
+    ),
     hasAnyForOrganization: vi.fn(() => Promise.resolve(true)),
     createPending: vi.fn(() => Promise.resolve(SUBSCRIPTION)),
     updateStatus: vi.fn(() => Promise.resolve(SUBSCRIPTION)),

@@ -554,3 +554,9 @@ Feature: Enterprise billing compatibility
     Given two organizations with subscriptions created in October and in November
     When the subscriptions created in November are read
     Then both organizations' November subscriptions are answered and no October one
+
+  @integration
+  Scenario: Active Growth subscriptions are read across organizations
+    Given organizations with active, pending and cancelled subscriptions on Growth and other plans
+    When the active rows on the Growth plans are read
+    Then only the active Growth ones are answered, the retired tiered plan included

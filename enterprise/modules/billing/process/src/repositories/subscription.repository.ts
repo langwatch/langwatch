@@ -1,4 +1,4 @@
-import type { PlanSlotRow } from "@langwatch/enterprise-billing-contract";
+import type { PlanSlotRow, PlanTypes } from "@langwatch/enterprise-billing-contract";
 import type { Instant } from "@langwatch/time";
 export type BillingSubscriptionRecord = {
   id: string;
@@ -60,6 +60,10 @@ export abstract class BillingSubscriptionRepository {
   abstract findCreatedBetween(input: {
     since: Instant;
     until: Instant;
+  }): Promise<BillingSubscriptionRecord[]>;
+  /** Every ACTIVE subscription row on one of these plans, across organizations, oldest first. */
+  abstract findActiveOnPlans(input: {
+    plans: readonly PlanTypes[];
   }): Promise<BillingSubscriptionRecord[]>;
   /** Whether the organization holds any subscription row, cancelled ones included. */
   abstract hasAnyForOrganization(organizationId: string): Promise<boolean>;
