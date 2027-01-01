@@ -45,16 +45,21 @@ export class EvaluatorRestoreService {
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorVersionRestore> {
     const { projectId, evaluatorId, version } = input;
-    const old = await this.#restorableVersion(input);
-    const written = await this.#deps.repository.update({
-      id: evaluatorId,
-      projectId,
-      data: restoredDataOf(old),
-      engine: old.engine,
-      workflowVersionId: old.workflowVersionId,
-      commitMessage: input.commitMessage ?? `Restored version ${version}`,
-      author: evaluatorWriteAuthorOf(input.caller),
-      isRestore: true,
+    const written = await this.#deps.repository.holdGuardrails({
+      evaluators: [{ id: evaluatorId, projectId }],
+      write: async () => {
+        const old = await this.#restorableVersion(input);
+        return this.#deps.repository.update({
+          id: evaluatorId,
+          projectId,
+          data: restoredDataOf(old),
+          engine: old.engine,
+          workflowVersionId: old.workflowVersionId,
+          commitMessage: input.commitMessage ?? `Restored version ${version}`,
+          author: evaluatorWriteAuthorOf(input.caller),
+          isRestore: true,
+        });
+      },
     });
     if (typeof written.version === "number") return { saved: true, version: written.version };
 

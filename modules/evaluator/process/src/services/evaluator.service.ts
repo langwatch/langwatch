@@ -262,7 +262,10 @@ export class EvaluatorService {
   }
 
   update(input: EvaluatorUpdateInput): Promise<Evaluator> {
-    return this.freshly.run(() => this.#updateOnce(input));
+    return this.options.repository.holdGuardrails({
+      evaluators: [input],
+      write: () => this.freshly.run(() => this.#updateOnce(input)),
+    });
   }
 
   /** Refuses what {@link update} would refuse, and writes nothing. */

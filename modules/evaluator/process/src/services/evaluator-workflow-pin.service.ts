@@ -16,8 +16,15 @@ import {
 } from "../rules/evaluator-workflow-pin.rules.ts";
 import type { EvaluatorGuardrailCheckService } from "./evaluator-guardrail-check.service.ts";
 
+type WorkflowPinInput = {
+  id: string;
+  projectId: string;
+  workflowVersionId?: string;
+  caller?: EvaluatorCaller;
+};
+
 type Dependencies = {
-  repository: Pick<EvaluatorRepository, "findById" | "update">;
+  repository: Pick<EvaluatorRepository, "findById" | "update" | "holdGuardrails">;
   workflows: Pick<WorkflowApi, "getFields">;
   /** Refuses a change of version that would stop a gateway guardrail on the evaluator. */
   guardrails: Pick<EvaluatorGuardrailCheckService, "assertKeepsRunning">;
@@ -43,12 +50,24 @@ export class EvaluatorWorkflowPinService {
    * named version (the one the editor offered) must be that published version, so a stale
    * editor never pins a draft or an older publish.
    */
-  async useWorkflowVersion(input: {
-    id: string;
-    projectId: string;
-    workflowVersionId?: string;
-    caller?: EvaluatorCaller;
-  }): Promise<Evaluator> {
+  useWorkflowVersion(input: WorkflowPinInput): Promise<Evaluator> {
+    return this.#deps.repository.holdGuardrails({
+      evaluators: [input],
+      write: () => this.#pinToPublished(input),
+    });
+  }
+
+  /** Unpins the evaluator, as a new evaluator version; unchanged when it follows already. */
+  followLatestWorkflowVersion(
+    input: Omit<WorkflowPinInput, "workflowVersionId">,
+  ): Promise<Evaluator> {
+    return this.#deps.repository.holdGuardrails({
+      evaluators: [input],
+      write: () => this.#unpin(input),
+    });
+  }
+
+  async #pinToPublished(input: WorkflowPinInput): Promise<Evaluator> {
     const evaluator = await this.#workflowEvaluator(input);
     const { published } = await this.#deps.workflows.getFields({
       workflowId: evaluator.workflowId!,
@@ -80,12 +99,7 @@ export class EvaluatorWorkflowPinService {
     });
   }
 
-  /** Unpins the evaluator, as a new evaluator version; unchanged when it follows already. */
-  async followLatestWorkflowVersion(input: {
-    id: string;
-    projectId: string;
-    caller?: EvaluatorCaller;
-  }): Promise<Evaluator> {
+  async #unpin(input: WorkflowPinInput): Promise<Evaluator> {
     const evaluator = await this.#workflowEvaluator(input);
     if ((evaluator.workflowVersionId ?? null) === null) return evaluator;
     await this.#assertKeepsRunning({ evaluator, workflowVersionId: null });

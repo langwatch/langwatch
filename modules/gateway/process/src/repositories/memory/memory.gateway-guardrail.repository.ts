@@ -25,8 +25,17 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     return new MemoryGatewayGuardrailRepository(store);
   }
 
+  #held: Promise<unknown> = Promise.resolve();
+
   private constructor(private readonly store: MemoryGatewayStore) {
     super();
+  }
+
+  /** One hold at a time, whichever evaluator it names. */
+  holdEvaluator<Result>({ save }: { save: () => Promise<Result> }): Promise<Result> {
+    const held = this.#held.then(save);
+    this.#held = held.catch(() => undefined);
+    return held;
   }
 
   async findAll(projectId: string): Promise<GatewayGuardrailResource[]> {

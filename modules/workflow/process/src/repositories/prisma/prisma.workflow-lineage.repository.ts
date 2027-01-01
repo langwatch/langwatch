@@ -1,3 +1,6 @@
+import { projectGuardrailsLockKey } from "@langwatch/evaluator-contract";
+import { ConcurrencyLimiter } from "@langwatch/limiter";
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import {
   workflowProjectPathSchema,
   workflowSchema,
@@ -22,7 +25,18 @@ export type WorkflowLineageDatabase = {
   workflowVersion: {
     findFirst(args: unknown): Promise<unknown>;
   };
+  $transaction<Result>(
+    work: (transaction: {
+      $executeRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+    }) => Promise<Result>,
+    options: { timeout: number; maxWait: number },
+  ): Promise<Result>;
 };
+
+/** Holds the lock across evaluator's check and the publish; Prisma's 5s default is too short. */
+const GUARDRAILS_LOCK = { timeout: 60_000, maxWait: 10_000 } as const;
+/** Per process: a held publish uses other pooled connections, so only one hold pins one. */
+const guardrailHolds = new ConcurrencyLimiter({ maxConcurrent: 1 });
 
 type WorkflowScope = Readonly<{ workflowId: string; projectId: string }>;
 
@@ -164,6 +178,28 @@ export class PrismaWorkflowLineageRepository extends WorkflowLineageRepository {
     });
 
     return flagsSchema.parse(row);
+  }
+
+  holdGuardrails<Result>({
+    projectId,
+    change,
+  }: {
+    projectId: string;
+    change: () => Promise<Result>;
+  }): Promise<Result> {
+    const key = projectGuardrailsLockKey({ projectId });
+    return guardrailHolds.run({
+      task: () =>
+        this.database.$transaction(async (transaction) => {
+          await transaction.$executeRaw`
+            ${skipTenantCheck({
+              // An advisory lock on one project's evaluators reads no table.
+              SKIP_TENANT_CHECK: true,
+            })}
+            SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+          return change();
+        }, GUARDRAILS_LOCK),
+    });
   }
 
   async findVersion(input: {

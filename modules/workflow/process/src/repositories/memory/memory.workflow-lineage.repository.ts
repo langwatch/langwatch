@@ -20,8 +20,17 @@ export class WorkflowLineageMemoryRepository extends WorkflowLineageRepository {
     return new WorkflowLineageMemoryRepository(store);
   }
 
+  #held: Promise<unknown> = Promise.resolve();
+
   private constructor(private readonly store: WorkflowMemoryStore) {
     super();
+  }
+
+  /** One hold at a time, whichever project it names. */
+  holdGuardrails<Result>({ change }: { change: () => Promise<Result> }): Promise<Result> {
+    const held = this.#held.then(change);
+    this.#held = held.catch(() => undefined);
+    return held;
   }
 
   async findWithCopyLineage(input: { projectId: string }): Promise<readonly WorkflowLineageRow[]> {

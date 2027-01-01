@@ -218,6 +218,11 @@ export interface WorkflowLineageReads {
 
 /** The publication flags the Optimization Studio reads and writes. */
 export interface WorkflowPublicationReads {
+  /** Runs `change` while nothing else changes what the project's guardrails run. */
+  holdGuardrails<Result>(input: {
+    projectId: string;
+    change: () => Promise<Result>;
+  }): Promise<Result>;
   findFlags(input: {
     workflowId: string;
     projectId: string;
@@ -445,6 +450,7 @@ function lineageOf({
 /** The Optimization Studio's publication flags, off the workflow's own rows. */
 function publicationsOf(rows: WorkflowLineageRepository): WorkflowPublicationReads {
   return {
+    holdGuardrails: (input) => rows.holdGuardrails(input),
     findFlags: (input) => rows.findFlags(input),
     findVersion: (input) => rows.findVersion(input),
     setFlags: (input) => rows.setFlags(input),

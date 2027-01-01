@@ -33,12 +33,17 @@ export class WorkflowPublicationService {
    */
   async publish(command: PublishWorkflowCommand): Promise<Workflow> {
     const { id: workflowId, projectId, versionId: workflowVersionId } = command;
-    const flags = await this.#options.publications.findFlags({ workflowId, projectId });
-    if (flags?.publishedId) {
-      const publish = { projectId, workflowId, workflowVersionId };
-      await this.#options.evaluators.assertWorkflowPublishable(publish);
-    }
-    return this.#options.workflows.publish(command);
+    return this.#options.publications.holdGuardrails({
+      projectId,
+      change: async () => {
+        const flags = await this.#options.publications.findFlags({ workflowId, projectId });
+        if (flags?.publishedId) {
+          const publish = { projectId, workflowId, workflowVersionId };
+          await this.#options.evaluators.assertWorkflowPublishable(publish);
+        }
+        return this.#options.workflows.publish(command);
+      },
+    });
   }
 
   /**
@@ -48,10 +53,15 @@ export class WorkflowPublicationService {
    */
   async unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
     const workflow = { workflowId: input.id, projectId: input.projectId };
-    const flags = await this.#options.publications.findFlags(workflow);
-    if (!flags?.publishedId) return this.#options.workflows.getById(input);
-    await this.#options.evaluators.assertWorkflowUnpublishable(workflow);
-    return this.#options.workflows.unpublish(input);
+    return this.#options.publications.holdGuardrails({
+      projectId: input.projectId,
+      change: async () => {
+        const flags = await this.#options.publications.findFlags(workflow);
+        if (!flags?.publishedId) return this.#options.workflows.getById(input);
+        await this.#options.evaluators.assertWorkflowUnpublishable(workflow);
+        return this.#options.workflows.unpublish(input);
+      },
+    });
   }
 
   async getPublished(input: {

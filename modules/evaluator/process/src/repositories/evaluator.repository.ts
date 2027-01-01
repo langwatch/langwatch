@@ -199,6 +199,14 @@ export interface EvaluatorRepository {
   }): Promise<EvaluatorLabelRecord>;
   removeLabel(input: { projectId: string; evaluatorId: string; label: string }): Promise<boolean>;
   /**
+   * Runs `write`, its guardrail check included, while the gateway can save no guardrail on these
+   * evaluators. Never nested: the same evaluator held twice waits for itself.
+   */
+  holdGuardrails<Result>(input: {
+    evaluators: readonly Pick<Evaluator, "id" | "projectId">[];
+    write: () => Promise<Result>;
+  }): Promise<Result>;
+  /**
    * Writes the move in one transaction: the row's config and engine (updatedAt kept), one version
    * authored by the system, and every label on the version that was the latest moved onto it.
    */

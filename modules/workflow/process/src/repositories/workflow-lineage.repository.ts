@@ -36,6 +36,15 @@ export abstract class WorkflowLineageRepository {
 
   abstract findFlags(input: WorkflowScope): Promise<WorkflowPublicationFlags | null>;
 
+  /**
+   * Runs `change`, its check of the guardrails included, while none is saved in the project and no
+   * evaluator a guardrail runs changes. Never nested: a project held twice waits for itself.
+   */
+  abstract holdGuardrails<Result>(input: {
+    projectId: string;
+    change: () => Promise<Result>;
+  }): Promise<Result>;
+
   abstract findVersion(input: {
     versionId: string;
     projectId: string;

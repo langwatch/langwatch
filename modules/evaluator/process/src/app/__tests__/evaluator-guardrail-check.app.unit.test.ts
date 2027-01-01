@@ -402,6 +402,77 @@ describe("Feature: A write of an evaluator keeps the gateway guardrails that run
     });
   });
 
+  describe("given a gateway that may save a guardrail at any moment", () => {
+    /** @scenario "No guardrail is saved on an evaluator between the check of a write and the write" */
+    it("holds the evaluator's guardrails across the check and the write, whatever writes", async () => {
+      const asked = vi.fn<GatewayApi["findGuardrailsStoppedBy"]>();
+      const { app, repository, createPinned } = setup({
+        guardrails: { findGuardrailsStoppedBy: asked },
+      });
+      const held = new Set<string>();
+      const seen: { step: "check" | "write"; id: string; isHeld: boolean }[] = [];
+      const see = (step: "check" | "write", id: string) =>
+        void seen.push({ step, id, isHeld: held.has(id) });
+      asked.mockImplementation(async ({ evaluator }) => {
+        see("check", evaluator.id);
+        return [];
+      });
+      const original = {
+        hold: repository.holdGuardrails.bind(repository),
+        update: repository.update.bind(repository),
+        updateNameAndConfig: repository.updateNameAndConfig.bind(repository),
+        assignLabel: repository.assignLabel.bind(repository),
+        removeLabel: repository.removeLabel.bind(repository),
+      };
+      repository.holdGuardrails = ({ evaluators, write }) =>
+        original.hold({
+          evaluators,
+          write: async () => {
+            for (const { id } of evaluators) held.add(id);
+            return write().finally(() => held.clear());
+          },
+        });
+      repository.update = (input) => (see("write", input.id), original.update(input));
+      repository.updateNameAndConfig = (input) => (
+        see("write", input.id),
+        original.updateNameAndConfig(input)
+      );
+      repository.assignLabel = (input) => (
+        see("write", input.evaluatorId),
+        original.assignLabel(input)
+      );
+      repository.removeLabel = (input) => (
+        see("write", input.evaluatorId),
+        original.removeLabel(input)
+      );
+      const of = { projectId, evaluatorId: SOURCE };
+      const inCopy = { projectId: copyProjectId, evaluatorId: "copy_1", actorId: ada.id };
+      const heldOnce = (id: string) => [
+        { step: "check", id, isHeld: true },
+        { step: "write", id, isHeld: true },
+      ];
+
+      await create(app, TEXT_RULES);
+      await copyAs(app, "copy_1");
+      await save(app, codeTaking("output"));
+      expect(seen.splice(0)).toEqual(heldOnce(SOURCE));
+      await app.pushToCopies({ ...of, actorId: ada.id });
+      expect(seen.splice(0)).toEqual(heldOnce("copy_1"));
+      await app.restoreVersion({ ...of, version: 1, caller: ada });
+      expect(seen.splice(0)).toEqual(heldOnce(SOURCE));
+      await app.syncFromSource(inCopy);
+      expect(seen.splice(0)).toEqual(heldOnce("copy_1"));
+      await app.assignLabel({ ...of, label: "production", version: 2, caller: ada });
+      expect(seen.splice(0)).toEqual(heldOnce(SOURCE));
+      await app.removeLabel({ ...of, label: "production" });
+      expect(seen.splice(0)).toEqual(heldOnce(SOURCE));
+      const { id } = await createPinned();
+      expect(seen.splice(0)).toEqual(heldOnce(id));
+      await app.followLatestWorkflowVersion({ id, projectId, caller: ada });
+      expect(seen.splice(0)).toEqual(heldOnce(id));
+    });
+  });
+
   describe("given a label on the first version", () => {
     const label = "production";
     const moveTo = (app: App, version: number) =>

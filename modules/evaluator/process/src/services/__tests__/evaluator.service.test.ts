@@ -47,6 +47,7 @@ function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepo
     create: vi.fn().mockResolvedValue(baseEvaluator),
     update: vi.fn().mockResolvedValue(baseEvaluator),
     archive: vi.fn().mockResolvedValue(baseEvaluator),
+    holdGuardrails: ({ write }) => write(),
     findCopies: vi.fn().mockResolvedValue([]),
     updateNameAndConfig: vi.fn().mockResolvedValue(undefined),
     latestVersionNumbers: vi.fn().mockResolvedValue(new Map()),

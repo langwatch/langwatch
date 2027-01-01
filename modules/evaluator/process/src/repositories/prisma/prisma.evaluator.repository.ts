@@ -5,9 +5,11 @@ import {
   EvaluatorWorkflowAlreadyAssignedError,
   EvaluatorWorkflowChangedError,
   evaluatorConfigSchema,
+  evaluatorGuardrailsLockKey,
   evaluatorSchema,
   evaluatorTypeSchema,
   evaluatorVersionAuthorKindSchema,
+  projectGuardrailsLockKey,
   parseStoredEvaluatorEngine,
   type Evaluator,
   type EvaluatorConfig,
@@ -20,6 +22,7 @@ import {
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
+import { ConcurrencyLimiter } from "@langwatch/limiter";
 import {
   PrismaRepository,
   type PrismaRepositoryTransactionClient,
@@ -137,6 +140,11 @@ function engineInput(engine: EvaluatorEngine): Prisma.InputJsonValue {
   return prismaJsonInputSchema.parse(engine);
 }
 
+/** Holds the lock across the gateway's check and the write; Prisma's 5s default is too short. */
+const GUARDRAILS_LOCK = { timeout: 60_000, maxWait: 10_000 } as const;
+/** Per process: a held write uses other pooled connections, so cap how many holds pin one. */
+const guardrailHolds = new ConcurrencyLimiter({ maxConcurrent: 2 });
+
 const VERSION_MODELS = ["Evaluator", "EvaluatorVersion", "EvaluatorVersionLabel"] as const;
 /** Evaluators whose versions one staff read of prompts loads at once. */
 const EVALUATORS_PER_PROMPT_READ = 100;
@@ -236,6 +244,43 @@ export class PrismaEvaluatorRepository
 
   private constructor(private readonly database: PrismaEvaluatorDatabase) {
     super(database);
+  }
+
+  async holdGuardrails<Result>({
+    evaluators,
+    write,
+  }: {
+    evaluators: readonly Pick<Evaluator, "id" | "projectId">[];
+    write: () => Promise<Result>;
+  }): Promise<Result> {
+    // In one order, so two holds of the same evaluators never wait for each other.
+    const projects = [...new Set(evaluators.map(projectGuardrailsLockKey))].toSorted();
+    const keys = evaluators.map(({ id, projectId }) =>
+      evaluatorGuardrailsLockKey({ projectId, evaluatorId: id }),
+    );
+    const own = [...new Set(keys)].toSorted();
+    return guardrailHolds.run({
+      task: () =>
+        this.database.$transaction(async (transaction) => {
+          for (const key of projects) {
+            await transaction.$executeRaw`
+              ${skipTenantCheck({
+                // An advisory lock on one project's evaluators reads no table.
+                SKIP_TENANT_CHECK: true,
+              })}
+              SELECT pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))`;
+          }
+          for (const key of own) {
+            await transaction.$executeRaw`
+              ${skipTenantCheck({
+                // An advisory lock on one project's evaluator reads no table.
+                SKIP_TENANT_CHECK: true,
+              })}
+              SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+          }
+          return write();
+        }, GUARDRAILS_LOCK),
+    });
   }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {

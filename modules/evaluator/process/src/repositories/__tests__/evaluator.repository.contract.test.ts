@@ -45,6 +45,31 @@ function contractCases(backend: Backend): void {
       ...overrides,
     });
 
+  describe("when two writes hold the guardrails of the same evaluators", () => {
+    /** @scenario "Writes that hold the same evaluator's guardrails run one after the other" */
+    it("runs the second after the first has ended, whatever order they name them in", async () => {
+      const repository = backend.repository();
+      const first = { id: backend.id("held-a"), projectId: backend.projectId() };
+      const second = { id: backend.id("held-b"), projectId: backend.projectId() };
+      const steps: string[] = [];
+      const write = (name: string) => async () => {
+        steps.push(`${name} starts`);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        steps.push(`${name} ends`);
+      };
+
+      const both = await Promise.allSettled([
+        repository.holdGuardrails({ evaluators: [first, second], write: write("push") }),
+        repository.holdGuardrails({ evaluators: [second, first], write: write("sync") }),
+      ]);
+
+      expect(both.map(({ status }) => status)).toEqual(["fulfilled", "fulfilled"]);
+      const [started] = steps;
+      const order = started === "push starts" ? ["push", "sync"] : ["sync", "push"];
+      expect(steps).toEqual(order.flatMap((name) => [`${name} starts`, `${name} ends`]));
+    });
+  });
+
   describe("when a list asks which evaluators ever held a type", () => {
     /** @scenario "The check an evaluator was moved from is read from its versions" */
     it("names those with an older version of it, in the project and among the ids asked", async () => {

@@ -226,7 +226,12 @@ export class GatewayGuardrailService {
   }
 
   async create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
-    const row = await this.repository.create(await this.writeOf(input));
+    const { projectId, evaluatorId } = input;
+    const row = await this.repository.holdEvaluator({
+      projectId,
+      evaluatorId,
+      save: async () => this.repository.create(await this.writeOf(input)),
+    });
     await this.audit.append({
       organizationId: await this.organizationIdFor(input.projectId),
       projectId: input.projectId,
@@ -252,6 +257,24 @@ export class GatewayGuardrailService {
       throw new GatewayGuardrailChangedError();
     }
 
+    const { projectId, evaluatorId, evaluatorLabel, variables, direction } = input;
+    const save = () => this.saveEdit({ input, existing });
+    const choice = [evaluatorId, evaluatorLabel, variables, direction];
+    if (choice.every((part) => part === undefined)) return save();
+    return this.repository.holdEvaluator({
+      projectId,
+      evaluatorId: evaluatorId ?? existing.evaluatorId,
+      save,
+    });
+  }
+
+  private async saveEdit({
+    input,
+    existing,
+  }: {
+    input: UpdateGatewayGuardrailInput;
+    existing: GatewayGuardrailResource;
+  }): Promise<GatewayGuardrailResource> {
     const change = await this.changeOf({ input, existing });
     const organizationId = await this.organizationIdFor(input.projectId);
     const { id, projectId, actorUserId } = input;

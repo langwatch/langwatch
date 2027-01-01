@@ -57,6 +57,8 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   #versions: EvaluatorVersionRecord[] = [];
   #labels: (Omit<EvaluatorLabelRecord, "version"> & { projectId: string })[] = [];
 
+  #held: Promise<unknown> = Promise.resolve();
+
   private constructor() {}
 
   /** `unversioned` seeds rows as an older release wrote them, with no versions and no creator. */
@@ -64,6 +66,18 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     const repository = new MemoryEvaluatorRepository();
     for (const row of input.unversioned ?? []) repository.seedUnversioned(row);
     return repository;
+  }
+
+  /** One hold at a time, whichever evaluators it names. */
+  holdGuardrails<Result>({
+    write,
+  }: {
+    evaluators: readonly Pick<Evaluator, "id" | "projectId">[];
+    write: () => Promise<Result>;
+  }): Promise<Result> {
+    const held = this.#held.then(write);
+    this.#held = held.catch(() => undefined);
+    return held;
   }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {

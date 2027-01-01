@@ -76,17 +76,11 @@ export class EvaluatorCopyService {
 
     const allowed = input.allowedProjectIds ? new Set(input.allowedProjectIds) : undefined;
     const writable = allowed ? selected.filter((copy) => allowed.has(copy.projectId)) : selected;
-    // Asked of every copy before one is written, so a refusal leaves them all as they were.
-    await Promise.all(writable.map((copy) => this.#assertCopyTakes({ copy, source })));
-    await Promise.all(
-      writable.map((copy) =>
-        this.#writeFromSource({
-          copy,
-          source,
-          commitMessage: "Pushed from the source evaluator",
-        }),
-      ),
-    );
+    await this.#writeCopies({
+      copies: writable,
+      source,
+      commitMessage: "Pushed from the source evaluator",
+    });
 
     return { pushedTo: writable.length, selectedCopies: selected.length };
   }
@@ -97,14 +91,27 @@ export class EvaluatorCopyService {
       projectId: input.projectId,
     });
     const source = input.source ?? (await this.getCopySource(input)).source;
-    await this.#assertCopyTakes({ copy, source });
-    await this.#writeFromSource({
-      copy,
+    await this.#writeCopies({
+      copies: [copy],
       source,
       commitMessage: "Synced from the source evaluator",
     });
 
     return { ok: true };
+  }
+
+  /** Asks about every copy before it writes one, so a refusal leaves them all as they were. */
+  #writeCopies({
+    copies,
+    ...change
+  }: Omit<CopyWrite, "copy"> & { copies: readonly CopyWrite["copy"][] }): Promise<void> {
+    return this.#deps.repository.holdGuardrails({
+      evaluators: copies,
+      write: async () => {
+        await Promise.all(copies.map((copy) => this.#assertCopyTakes({ copy, ...change })));
+        await Promise.all(copies.map((copy) => this.#writeFromSource({ copy, ...change })));
+      },
+    });
   }
 
   /** Refuses a type the copy has no workflow for, and a write that would stop a guardrail. */
