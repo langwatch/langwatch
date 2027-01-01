@@ -159,6 +159,8 @@ export type TraceBacktestListing = Readonly<{
   hasMore: boolean;
   /** The project's retention in days when it cut the range short. */
   cutToDays: number | null;
+  /** The matches the conditions were checked on, when others went unchecked. */
+  checkedMatches?: number | undefined;
 }>;
 
 /** A backtest on past traces as far as it got: its requests answer a few traces each. */

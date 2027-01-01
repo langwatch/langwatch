@@ -41,6 +41,8 @@ type GuardrailWire = {
   evaluator_slug: string | null;
   direction: "pre" | "post" | "stream_chunk";
   failure_mode: "fail_open" | "fail_closed";
+  /** After the model call: whether the gateway sends the request with the reply. */
+  reads_request: boolean;
 };
 
 type GuardrailAttachmentWire = {
@@ -556,6 +558,7 @@ export function guardrailToWire(entry: GatewayGuardrailBundleEntry): GuardrailWi
     evaluator_slug: entry.evaluatorSlug,
     direction: entry.direction,
     failure_mode: entry.failureMode,
+    reads_request: entry.readsRequest,
   };
 }
 

@@ -64,8 +64,8 @@ Feature: Correct checkType for workflow evaluators in monitors
     Given I create monitors with different evaluators:
       | evaluator          | expected_checkType        |
       | LLM Boolean        | langevals/llm_boolean     |
-      | Semantic Similarity| langevals/semantic_similarity |
-      | Azure Content Safety| azure/content_safety     |
+      | LLM Factual Match  | ragas/factual_correctness |
+      | PII Detection      | presidio/pii_detection    |
     Then each monitor should have the correct checkType
 
   # ============================================================================

@@ -49,6 +49,8 @@ export type ScopedText = Readonly<{
   whole: boolean;
   /** Per piece, the listed field's key the piece is the value of; none for other pieces. */
   fields: readonly (string | undefined)[];
+  /** The attribute the value stands in, when it is sent whole. */
+  attributeName?: string | undefined;
   /** The value with each piece replaced by its stored text, given in piece order. */
   rebuild: (stored: readonly (string | undefined)[]) => string;
 }>;
@@ -117,16 +119,31 @@ export function scopedTextOf({
   const named = key === null ? [] : listedNamesOf(key, scope.fields).slice(0, 1);
   const readsAll = scope.fields.size === 0 || named.length > 0;
   if (!readsAll) return fromTemplate({ template: fieldTemplate(value, walk), pieces: walk.pieces });
-  if (scope.skippedRoles.size === 0) return wholeText(value, named);
+  if (scope.skippedRoles.size === 0) return wholeText({ value, fields: named, key });
   const collected = collectTemplate(value, walk);
   if (collected.deep) return noText(value);
-  if (!collected.withheld) return wholeText(value, named);
+  if (!collected.withheld) return wholeText({ value, fields: named, key });
   return fromTemplate({ template: collected.template, pieces: walk.pieces });
 }
 
 /** `fields`: the listed name the attribute is named for, when it is, which labels its value. */
-function wholeText(value: string, fields: readonly string[]): ScopedText {
-  return { pieces: [value], whole: true, fields, rebuild: (stored) => stored[0] ?? value };
+function wholeText({
+  value,
+  fields,
+  key,
+}: {
+  value: string;
+  fields: readonly string[];
+  key: string | null;
+}): ScopedText {
+  const attributeName = key ?? undefined;
+  return {
+    pieces: [value],
+    whole: true,
+    fields,
+    attributeName,
+    rebuild: (stored) => stored[0] ?? value,
+  };
 }
 
 function noText(value: string): ScopedText {

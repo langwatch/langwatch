@@ -156,16 +156,16 @@ Feature: GroupQueue decode-drop durability and attribution
     Then the drop counter increments with the transient-exhausted reason
     And the operator is not told the event will be recovered by replay
 
-  # --- AC7: all four discarding sites; the false replay premise removed
+  # --- AC7: every discarding site; the false replay premise removed
 
   @integration @unimplemented
-  # UNBOUND as an outline: no single test drives all five sites. Honest count is
-  # 3 of 5 covered individually — dispatch decode, transient exhaustion, and (added
-  # after a test review caught it uncovered AND undisclosed) retry re-encode. AC8's
-  # pair exercises the SAME dispatch-decode site under a different AC — not a
-  # fourth. Still uncovered: sibling-drain decode and sibling re-stage, which need
-  # fault injection layered on the coalesced-batch harness that already exists in
-  # groupQueue.integration.test.ts. The "no path claims replay recovery" half is
+  # UNBOUND as an outline: no single test drives all three sites. Two are covered
+  # individually: dispatch decode and transient exhaustion. AC8's pair exercises
+  # the SAME dispatch-decode site under a different AC. Still uncovered:
+  # sibling-drain decode, which needs fault injection layered on the
+  # coalesced-batch harness that already exists in
+  # groupQueue.integration.test.ts. A refused re-stage discards nothing
+  # (redis-out-of-memory.feature). The "no path claims replay recovery" half is
   # proven by AC7's grep rather than by an executing test. Tracked by #5817.
   Scenario Outline: every path that discards a job counts the loss
     Given a job that is discarded by the <site> path
@@ -178,8 +178,6 @@ Feature: GroupQueue decode-drop durability and attribution
       | dispatch decode         | yes                           |
       | transient exhaustion    | yes                           |
       | sibling-drain decode    | no — needs fault injection on the coalesced-batch harness |
-      | sibling re-stage        | no — same                     |
-      | retry re-encode         | yes — releases unconditionally, correctly: the body was already read |
 
   # --- AC8: a drop is not counted as a success
 

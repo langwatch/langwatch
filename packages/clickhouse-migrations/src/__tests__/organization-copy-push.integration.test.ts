@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+import { nativeAddressOf } from "./support/native-address.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -20,18 +21,35 @@ const AFTER_EVERY_ROW: CopyWindow = { since: new Date(Date.now() + 3_600_000).to
 
 /**
  * The target as a service of three replicas shows it: the database is Replicated, and the replica
- * that answers holds a table's new rows only once every replica was told to catch up. The server
- * underneath is one node, so its helper tables stay plain and the sync itself is only recorded.
+ * that answers holds a table's new rows only once the copy asked how far every replica read. The
+ * server underneath is one node, so its helper tables stay plain and that is answered here.
  */
-function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
+function laggingReplicasOf({
+  source,
+  target,
+}: {
+  source: ClickHouseClient;
+  target: ClickHouseClient;
+}) {
   const synced = new Set<string>();
   const readEarly: string[] = [];
+  const queued: string[] = [];
+  const served = new Set<string>();
+  const pushedInto: string[] = [];
+  const writtenEarly: string[] = [];
   const nameIn = (query: string) => /`(_org_copy_\w+|trace_summaries)`/g.exec(query)?.[1] ?? "";
+  // A push fills a helper table from the source, which names it inside remote().
+  const push = source.command.bind(source);
+  const pushes = vi.spyOn(source, "command").mockImplementation((params) => {
+    const into = /^INSERT INTO FUNCTION [^)]*\b(_org_copy_\w+)/.exec(params.query)?.[1];
+    if (into !== undefined) pushedInto.push(into);
+    if (into !== undefined && !served.has(into)) writtenEarly.push(into);
+    return push(params);
+  });
   const command: ClickHouseClient["command"] = (params) => {
-    if (params.query.startsWith("SYSTEM SYNC REPLICA ON CLUSTER `default` ")) {
-      synced.add(nameIn(params.query));
-      return target.command({ query: "SELECT 1 FORMAT Null" });
-    }
+    if (params.query.includes("ON CLUSTER")) queued.push(params.query);
+    const into = nameIn(/^INSERT INTO (\S+)/.exec(params.query)?.[1] ?? "");
+    if (into.startsWith("_org_copy_") && !served.has(into)) writtenEarly.push(into);
     const source = nameIn(/^INSERT INTO .* FROM (\S+) WHERE/.exec(params.query)?.[1] ?? "");
     const isEarly = source !== "" && !synced.has(source);
     if (isEarly) readEarly.push(source);
@@ -39,6 +57,19 @@ function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
     return target.command({ ...params, query });
   };
   const query: ClickHouseClient["query"] = (params) => {
+    if (params.query.includes("AS serving")) {
+      served.add(String(params.query_params?.table));
+      return target.query({ ...params, query: "SELECT 3 AS serving" });
+    }
+    if (params.query.includes("clusterAllReplicas('default', system.replicas)")) {
+      const asked: unknown = params.query_params?.tables;
+      for (const table of Array.isArray(asked) ? asked : []) synced.add(String(table));
+      const all = "SELECT arrayJoin({tables:Array(String)}) AS table";
+      return target.query({ ...params, query: `${all}, 1 AS written, 2 AS read, 3 AS answered` });
+    }
+    if (params.query.includes("clusterAllReplicas('default', system.replication_queue)")) {
+      return target.query({ ...params, query: "SELECT '' AS id, '' AS table WHERE 0" });
+    }
     const isCount = /^SELECT count\(\) AS rows FROM .*`trace_summaries` FINAL /.test(params.query);
     const isLate = isCount && !synced.has("trace_summaries");
     if (isLate) return target.query({ ...params, query: "SELECT 0 AS rows" });
@@ -54,7 +85,7 @@ function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
       return typeof value === "function" ? value.bind(client) : value;
     },
   });
-  return { client, synced, readEarly };
+  return { client, synced, readEarly, queued, pushedInto, writtenEarly, pushes };
 }
 
 function verdictFor({ report, table }: { report: OrganizationCopyReport; table: string }) {
@@ -68,11 +99,14 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
   let sourceDatabase = "";
   let targetDatabase = "";
   let login = { user: "", password: "" };
+  let serverUrl = "";
+  let nativeAddress = "";
 
   const pushWith = ({
     window = {},
     live = false,
-    address = "localhost:9000",
+    address = nativeAddress,
+    from = source,
     into = target,
     targetReplicas = 1,
     replaceExisting = false,
@@ -80,12 +114,13 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
     window?: CopyWindow;
     live?: boolean;
     address?: string;
+    from?: ClickHouseClient;
     into?: ClickHouseClient;
     targetReplicas?: number;
     replaceExisting?: boolean;
   } = {}) =>
     ClickHouseOrganizationCopy.create({
-      source,
+      source: from,
       target: into,
       sourceDatabase,
       targetDatabase,
@@ -117,6 +152,17 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
       query: `INSERT INTO trace_analytics_rollup (TenantId, BucketStart, Model, SpanType, SpanCount) SELECT '${tenant}', toStartOfHour(now64(3)), 'gpt', 'llm', ${spans}`,
     });
 
+  const partitionOf = async (trace: string) => {
+    const result = await source.query({
+      query:
+        "SELECT DISTINCT _partition_id AS id FROM trace_summaries WHERE TraceId = {trace:String}",
+      query_params: { trace },
+      format: "JSONEachRow",
+    });
+    const [row] = await result.json<{ id: string }>();
+    return row?.id ?? "";
+  };
+
   /** What the target holds, every tenant included. */
   const targetHolds = async () => {
     const result = await target.query({
@@ -143,7 +189,9 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
       user: decodeURIComponent(server.username) || "default",
       password: decodeURIComponent(server.password),
     };
-    admin = createClient({ url: server.toString() });
+    serverUrl = server.toString();
+    admin = createClient({ url: serverUrl });
+    nativeAddress = await nativeAddressOf(admin);
     source = createClient({ url: sourceEndpoint.url });
     target = createClient({ url: targetEndpoint.url });
 
@@ -236,20 +284,105 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
     });
   });
 
+  describe("when one table holds more than 150 MiB of the organization's rows", () => {
+    /** @scenario "A large insert of the copy takes a small part of the server's memory" */
+    it("copies every row with 384 MiB of memory for each statement", async () => {
+      const id = "toString(number)";
+      // Merges of these rows would take memory of their own beside the copy.
+      await source.command({ query: "SYSTEM STOP MERGES event_log" });
+      await source.command({
+        query:
+          "INSERT INTO event_log (TenantId, AggregateType, AggregateId, EventId, EventType, IdempotencyKey, EventPayload, EventOccurredAt, EventTimestamp) " +
+          `SELECT 'project_a', 'trace', ${id}, ${id}, 'big', ${id}, randomPrintableASCII(10000), at, at ` +
+          "FROM (SELECT number, toUnixTimestamp64Milli(now64(3)) AS at FROM numbers(20000))",
+        // Written in small parts: the copy is what may need the memory here.
+        clickhouse_settings: {
+          max_threads: 1,
+          max_block_size: "500",
+          min_insert_block_size_rows: "0",
+          min_insert_block_size_bytes: String(4 * 1024 * 1024),
+        },
+      });
+      const limited = createClient({
+        url: serverUrl,
+        // A server that finds itself behind remote() writes in process, as two servers never do.
+        clickhouse_settings: {
+          prefer_localhost_replica: 0,
+          max_threads: 2,
+          max_memory_usage: String(384 * 1024 * 1024),
+        },
+      });
+
+      // A server counts what its allocator still keeps of earlier statements as used.
+      await source.command({ query: "SYSTEM JEMALLOC PURGE" });
+
+      const report = await pushWith({ from: limited, into: limited, replaceExisting: true })
+        .copy()
+        .finally(async () => {
+          await limited.close();
+          // The copies of the next tests need not carry these rows as well.
+          for (const client of [source, target]) {
+            await client.command({ query: "TRUNCATE TABLE event_log SYNC" });
+          }
+          await source.command({ query: "SYSTEM START MERGES event_log" });
+        });
+
+      expect(verdictFor({ report, table: "event_log" })).toBe("match");
+    });
+  });
+
   describe("when the target has three replicas and the one that answers lags", () => {
     /** @scenario "Every replica of a managed server catches up before the copy reads it" */
+    /** @scenario "A new helper table is written only once every replica serves it" */
     it("counts a short table again, and reads no helper table, before every replica caught up", async () => {
-      const { client, synced, readEarly } = laggingReplicasOf({ target });
+      const lagging = laggingReplicasOf({ source, target });
+      const { client, synced, readEarly, queued, pushedInto, writtenEarly } = lagging;
       const to = { into: client, targetReplicas: 3 };
 
       const full = await pushWith({ ...to, replaceExisting: true }).copy();
       await pushWith({ ...to, window: AFTER_EVERY_ROW }).copy();
+      lagging.pushes.mockRestore();
 
       expect(verdictFor({ report: full, table: "trace_summaries" })).toBe("match");
       expect(full.shortfalls).toEqual([]);
       expect([...synced].some((name) => name.endsWith("trace_analytics_rollup"))).toBe(true);
       expect(readEarly).toEqual([]);
+      expect(queued).toEqual([]);
+      expect(writtenEarly).toEqual([]);
+      expect(pushedInto.some((name) => name.endsWith("trace_analytics_rollup"))).toBe(true);
       expect(await targetHolds()).toEqual({ traces: ["t1", "t2"], indexed: 2, spans: 12 });
+    });
+
+    /** @scenario "Every replica has the late rows before the move looks what is left" */
+    it("finds no late row left once it added them", async () => {
+      await insertSummary({ tenant: "project_a", trace: "late" });
+      const { client, synced, pushes } = laggingReplicasOf({ source, target });
+      const read = source.query.bind(source);
+      let counted = 0;
+      const reads = vi.spyOn(source, "query").mockImplementation((params) => {
+        if (!params.query.includes("uniqExact(late_key)")) return read(params);
+        if (counted++ === 0 || synced.has("trace_summaries")) return read(params);
+        return read({ ...params, query: "SELECT 1 AS rows" });
+      });
+
+      const added = await pushWith({ into: client, live: true, targetReplicas: 3 }).addLacking({
+        wanted: [
+          {
+            table: "trace_summaries",
+            partitions: [await partitionOf("late")],
+            key: ["TenantId", "TraceId"],
+            version: "UpdatedAt",
+            deleted: [],
+            expiresAt: null,
+            among: null,
+          },
+        ],
+      });
+      reads.mockRestore();
+      pushes.mockRestore();
+
+      expect(added).toEqual([{ table: "trace_summaries", added: 1, left: 0 }]);
+      expect(await targetHolds()).toMatchObject({ traces: ["late", "t1", "t2"] });
     });
   });
 });

@@ -2,28 +2,40 @@ function isChatMessage(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function stripMessages({
+/** How one form of a conversation (JSON text, OTLP list) reads and edits a message. */
+export type ChatMessageForm<M> = Readonly<{
+  /** Every role the message states; a sender may repeat the entry. */
+  rolesOf: (message: M) => readonly unknown[];
+  hasToolCalls: (message: M) => boolean;
+  withoutToolCalls: (message: M) => M;
+}>;
+
+/** The one drop rule over a conversation's messages, whichever form carries them. */
+export function stripChatMessages<M>({
   messages,
   roles,
   stripToolCalls,
+  form,
 }: {
-  messages: unknown[];
+  messages: readonly M[];
   roles: ReadonlySet<string>;
   stripToolCalls: boolean;
-}): { next: unknown[]; removed: number } {
+  form: ChatMessageForm<M>;
+}): { next: M[]; removed: number } {
   let removed = 0;
-  const next: unknown[] = [];
+  const next: M[] = [];
   for (const message of messages) {
-    const role = isChatMessage(message) ? message.role : undefined;
-    if (typeof role === "string" && roles.has(role)) {
+    const isDroppedRole = form
+      .rolesOf(message)
+      .some((role) => typeof role === "string" && roles.has(role));
+    if (isDroppedRole) {
       removed++;
       continue;
     }
 
-    if (stripToolCalls && isChatMessage(message) && message.tool_calls != null) {
-      const { tool_calls: _dropped, ...rest } = message;
+    if (stripToolCalls && form.hasToolCalls(message)) {
       removed++;
-      next.push(rest);
+      next.push(form.withoutToolCalls(message));
       continue;
     }
 
@@ -31,6 +43,16 @@ function stripMessages({
   }
   return { next, removed };
 }
+
+const JSON_MESSAGE_FORM: ChatMessageForm<unknown> = {
+  rolesOf: (message) => (isChatMessage(message) ? [message.role] : []),
+  hasToolCalls: (message) => isChatMessage(message) && message.tool_calls != null,
+  withoutToolCalls: (message) => {
+    if (!isChatMessage(message)) return message;
+    const { tool_calls: _dropped, ...rest } = message;
+    return rest;
+  },
+};
 
 /**
  * Remove message roles (and optionally assistant tool_calls) from JSON chat
@@ -69,7 +91,12 @@ export function stripRolesFromChatArrayJson(
     return { kind: "unchanged" };
   }
 
-  const { next, removed } = stripMessages({ messages, roles, stripToolCalls });
+  const { next, removed } = stripChatMessages({
+    messages,
+    roles,
+    stripToolCalls,
+    form: JSON_MESSAGE_FORM,
+  });
   if (removed === 0) {
     return { kind: "unchanged" };
   }

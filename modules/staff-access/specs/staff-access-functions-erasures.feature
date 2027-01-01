@@ -1,7 +1,8 @@
 Feature: Erasure ops functions
-  Staff find rows that finished GDPR erasure requests left behind, and file the same erasure again
-  for one organization. Outputs carry ids and counts only. The counting and the repeat are the
-  trace module's (modules/trace/specs/trace-removal.feature). ADR-202, ADR-217.
+  Staff find rows that finished GDPR erasure requests left behind and file the same erasure again
+  for one organization. They also find the requests that failed, and retry one. Outputs carry ids,
+  counts, module names and times only. The counting, the repeat and the retry are the trace
+  module's (modules/trace/specs/trace-removal.feature). ADR-202, ADR-217.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -54,4 +55,38 @@ Feature: Erasure ops functions
   @integration
   Scenario: traces.repeat_erasures is reached only by an org:support approval
     When an agent asks for "org:metadata", "org:content" or "ops:read" naming "traces.repeat_erasures"
+    Then each request is refused with "staff_function_scope_mismatch"
+
+  @integration
+  Scenario: platform.failed_erasures lists only the organizations with a failed request
+    Given an erasure request of ACME reads failed because evaluation gave up on two parts
+    And Globex has no failed request
+    And a redeemed "ops:read" session naming "platform.failed_erasures"
+    When the agent calls it
+    Then it answers ACME only, with the request, its times, its retries, the project and "evaluation"
+    And no request is retried
+
+  @integration
+  Scenario: platform.failed_erasures names every failed request
+    Given 21 erasure requests of ACME read failed
+    When the agent calls "platform.failed_erasures"
+    Then it names all 21, so each can be retried
+
+  @integration
+  Scenario: traces.retry_erasure retries the failed request after its audit row
+    Given a redeemed "org:support" session on ACME naming "traces.retry_erasure"
+    When the agent calls it with ACME's failed request
+    Then ACME's audit row is written before trace is asked to retry
+    And trace is given the operator who approved the session as the person who retries
+    And it answers how many parts are retried
+
+  @integration
+  Scenario: traces.retry_erasure refuses a request of another organization
+    Given a redeemed "org:support" session on ACME naming "traces.retry_erasure"
+    When the agent calls it with a request of Globex
+    Then it is refused with "staff_function_not_found"
+
+  @integration
+  Scenario: traces.retry_erasure is reached only by an org:support approval
+    When an agent asks for "org:metadata", "org:content" or "ops:read" naming "traces.retry_erasure"
     Then each request is refused with "staff_function_scope_mismatch"

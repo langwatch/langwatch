@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  evaluatorErrorTextOf,
+  parseEvaluatorFailureHint,
   evaluatorFailureOf,
-  redactedErrorOf,
+  holdsKeyText,
   redactSecretFragments,
   safeEvaluatorResult,
 } from "../evaluator-failure.ts";
@@ -88,6 +90,40 @@ describe("evaluatorFailureOf", () => {
 
 const LEAKED_KEY_TEXT = `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
 
+describe("a run without a field its evaluator requires", () => {
+  const LEFT_OUT = "or leave it out of the evaluator.";
+  const EMPTY = 'The evaluator needs "expected_output", which is empty or not mapped.';
+
+  /** @scenario "A run without a field its evaluator requires says which field" */
+  it.each([
+    ["expected_output is required for LLM Answer Match evaluator", `${EMPTY} Map it, ${LEFT_OUT}`],
+    [
+      "expected_output is required for LLM Answer Match evaluator, map it in the online evaluation",
+      `${EMPTY} Map it in the online evaluation, ${LEFT_OUT}`,
+    ],
+    [
+      "No content to evaluate",
+      `A field the evaluator reads is empty or not mapped. Map it, ${LEFT_OUT}`,
+    ],
+  ])("is stored from %j as the text that names it", (raw, text) => {
+    const cause = "evaluator_missing_field";
+
+    expect(evaluatorErrorTextOf(raw)).toBe(text);
+    expect(evaluatorErrorTextOf(raw, { cause })).toBe(text);
+    expect(evaluatorErrorTextOf(text)).toBe(text);
+    expect(evaluatorFailureOf(text)).toMatchObject({ cause, hint: text });
+    expect(parseEvaluatorFailureHint(text)).toBe(cause);
+  });
+
+  /** @scenario "A run without a field its evaluator requires says which field" */
+  it("still reads the text an earlier release stored as the same cause", () => {
+    const stored =
+      "A field the evaluator reads is empty or not mapped on this trace. Map it in the online evaluation, or leave it out of the evaluator.";
+
+    expect(evaluatorFailureOf(stored).cause).toBe("evaluator_missing_field");
+  });
+});
+
 describe("safeEvaluatorResult", () => {
   /** @scenario "An evaluator failure message never carries key text" */
   it("gives an error its hint and no key text in its details or traceback", () => {
@@ -125,19 +161,10 @@ describe("safeEvaluatorResult", () => {
   });
 });
 
-describe("redactedErrorOf", () => {
+describe("holdsKeyText", () => {
   /** @scenario "An evaluator failure message never carries key text" */
-  it("keeps no key text in a thrown error's message or stack", () => {
-    const logged = redactedErrorOf(new Error(LEAKED_KEY_TEXT));
-
-    expect(JSON.stringify(logged)).not.toMatch(/sk-proj|abcd1234/);
-    expect(logged.message).toContain("[redacted]");
-  });
-
-  it("keeps a thrown plain object's message, without key text", () => {
-    expect(redactedErrorOf({ message: "division by zero" })).toEqual({
-      message: "division by zero",
-    });
-    expect(redactedErrorOf({ message: LEAKED_KEY_TEXT }).message).toContain("[redacted]");
+  it("finds the key in a sentence, and none in one without", () => {
+    expect(holdsKeyText(LEAKED_KEY_TEXT)).toBe(true);
+    expect(holdsKeyText("division by zero")).toBe(false);
   });
 });

@@ -7,11 +7,12 @@ Feature: An online evaluation runs inline code as its code engine, with named va
 
   A code evaluator's program is stored inline on its evaluator version, with the variables it
   reads named as its inputs. While a project has release_online_evaluations_editor on, an online
-  evaluation whose resolved evaluator version is inline code (the code engine, ADR-234) runs it
+  evaluation whose resolved evaluator version stores the inline code engine (ADR-234) runs it
   with the code engine's checks (ADR-242): every variable the code names must have a value on the
   run (empty text, 0 and None are values), the code runs in the code sandbox of the NLP engine and is stopped after 30
-  seconds, and each field it returns must have its type. Off, unreadable, a guardrail, the
-  evaluate API or a workflow evaluator run as before: a missing variable reads as empty text and
+  seconds, and each field it returns must have its type. A version saved before
+  engines were stored, the flag off or unreadable, a guardrail, the evaluate API or a workflow
+  evaluator run as before: a missing variable reads as empty text and
   the returned fields are coerced. A template's code is always inline: a workflow evaluator runs
   its workflow's latest version, which a template cannot pin.
 
@@ -42,6 +43,14 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     Given a project with release_online_evaluations_editor on
     When a guardrail, a run with no monitor, or a monitor whose version is workflow code runs a code evaluator
     Then it runs without the code engine's checks
+
+  @unit
+  Scenario: Code saved before engines were stored keeps running as before
+    Given a project with release_online_evaluations_editor on
+    And a monitor whose code evaluator version stores no engine
+    When an evaluation runs for a trace
+    Then the code evaluator runs without the code engine's checks
+    And a version that stores its engine runs with them
 
   # --- Variables ---
 
@@ -112,8 +121,44 @@ Feature: An online evaluation runs inline code as its code engine, with named va
   @unit
   Scenario: A failure of the engine itself is not blamed on the code
     Given a code engine run
-    When the sandbox reports a failure with no Python exception, or the code runner is unavailable
+    When the sandbox reports a failure with no Python exception
     Then the run records an error of type CodeEngineFailed with the sandbox's message
+    And a server that cannot run code at all is named instead: see exact-checks-on-code-engine.feature
+
+  @unit
+  Scenario: Code that got no turn in the sandbox answers that it was busy
+    Given a code evaluator run, with or without the code engine's checks
+    When the sandbox answers that too many code runs are in progress
+    Then the evaluator's result is an error of type CodeRunnerBusy that says to try again
+    And a run in the queue handles that result before anything is recorded
+
+  @unit
+  Scenario: A queued online run whose code got no turn is tried again
+    Given a queued online evaluation on code whose next attempt is inside its retry window
+    When the sandbox answers that too many code runs are in progress
+    Then the run is tried again after 5 seconds instead of recording an error
+    And a run outside the queue answers the error to its caller
+
+  @unit
+  Scenario: A workflow evaluator whose code got no turn is busy like a code evaluator
+    Given a workflow evaluator with a code block
+    When the sandbox answers that too many code runs are in progress
+    Then the evaluator's result is an error with the cause evaluator_busy that says to try again
+    And a queued online run is tried again after 5 seconds instead of recording it
+
+  @unit
+  Scenario: A run that stays busy is tried again every 5 seconds
+    Given a queued online evaluation whose code got no turn on attempt 2 or attempt 8
+    When its next attempt is planned
+    Then it starts 5 seconds later
+    And an evaluator service that is not up keeps its doubling wait
+
+  @unit
+  Scenario: A queued online run that stays busy past the retry window records the error
+    Given a queued online evaluation on code whose next attempt is after its retry window
+    When the sandbox answers that too many code runs are in progress
+    Then the run records an error that says to try again
+    And no further attempt is sent
 
   # --- Results ---
 

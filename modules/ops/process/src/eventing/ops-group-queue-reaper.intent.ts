@@ -22,10 +22,7 @@ export function runGroupQueueReap(deps: GroupQueueReapDeps): () => Promise<void>
     try {
       await deps.reap();
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "stranded queue group reap failed (will retry on next interval)",
-      );
+      logger.warn({ error }, "stranded queue group reap failed (will retry on next interval)");
     }
 
     try {
@@ -34,10 +31,7 @@ export function runGroupQueueReap(deps: GroupQueueReapDeps): () => Promise<void>
         before: startedAt - REAP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "group queue reaper outbox retention failed",
-      );
+      logger.warn({ error }, "group queue reaper outbox retention failed");
     }
   };
 }

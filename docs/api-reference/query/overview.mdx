@@ -66,6 +66,11 @@ Two column families are gated rather than freely selectable: free-text carriers 
 
 A gate's state comes from the project's privacy settings, never from the query. Selecting a gated column your key's project has not opened is refused outright with `GATED_COLUMN`, never silently dropped from the result.
 
+[Custom attributes](/platform/data-privacy#custom-attributes) restricted from the caller are withheld in two ways:
+
+- **Attribute maps** such as `traces.Attributes` leave out the restricted keys. An attribute whose value is a JSON object is left out whole when the object holds a restricted key at any depth. A key written with an escape sequence counts as restricted, since it is not decoded.
+- **Other columns** that hold a whole attribute record, or a copy of a restricted attribute such as `UserId` or `ServiceName`, are refused with `GATED_COLUMN`, and `missingGates` names `attributes`. A column is refused by name, in every view that has one of that name. `SELECT *` is refused too.
+
 {/* lwql-views-start */}
 
 #### Observability: traces, spans, logs

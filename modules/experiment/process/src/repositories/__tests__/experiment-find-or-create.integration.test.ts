@@ -69,6 +69,7 @@ const unusedRunRepository: ExperimentRunRepository = {
   findCellsOfTraces: notReached,
   eraseVerdicts: notReached,
   eraseTraces: notReached,
+  settleStateDeletes: notReached,
   findStoredCells: notReached,
   findCellOfTrace: notReached,
 };

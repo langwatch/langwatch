@@ -45,13 +45,15 @@ export class LangwatchModelsInstantRoutingService {
 
   /**
    * Instant's calls send the search route behind the routed flags. The judge leaf says whether the
-   * call is one the flag that is on covers, and the table reaches an LLM. A read that fails, or
-   * does not answer in time, leaves the call as it was: unrouted.
+   * call is one the flag that is on covers, and the table reaches an LLM. Each read has its own
+   * wait: one that fails or is late is off, and never takes the other flag's answer with it.
    */
   async routeOf(call: InstantCall): Promise<{ route?: typeof SEARCH_ROUTE }> {
-    return (await this.withinWait({ projectId: call.projectId, read: this.isRouted(call) }))
-      ? { route: SEARCH_ROUTE }
-      : {};
+    const { isInstantRouted, isEveryCallRouted } = await this.flagsOf(call);
+    if (!isInstantRouted && !isEveryCallRouted) return {};
+    const read = this.isRouted({ ...call, isEveryCall: isEveryCallRouted });
+    const isRouted = await this.withinWait({ projectId: call.projectId, read });
+    return isRouted ? { route: SEARCH_ROUTE } : {};
   }
 
   /** The two flags alone, for a completion whose judge fits the question first; late is off. */
@@ -96,19 +98,11 @@ export class LangwatchModelsInstantRoutingService {
   }
 
   private async isRouted({
-    organizationId,
-    projectId,
     text,
     questions,
-  }: InstantCall): Promise<boolean> {
-    const { isInstantRouted, judge } = this.collaborators;
-    const scope = { organizationId, projectId };
-    const [isYesNo, isEveryCall] = await Promise.all([
-      isInstantRouted(scope),
-      isInstantRouted({ ...scope, isEveryCall: true }),
-    ]);
-    if (!isYesNo && !isEveryCall) return false;
-    const routed = await judge.routedSearchCall({
+    isEveryCall,
+  }: InstantCall & { isEveryCall: boolean }): Promise<boolean> {
+    const routed = await this.collaborators.judge.routedSearchCall({
       text,
       questions,
       ...(isEveryCall ? { coverage: "every_call" } : {}),

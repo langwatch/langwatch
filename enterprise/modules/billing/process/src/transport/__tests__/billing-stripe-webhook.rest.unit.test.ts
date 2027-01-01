@@ -4,7 +4,6 @@
  * @see enterprise/modules/billing/specs/stripe-webhook.feature
  */
 import { createRestRuntime, canonicalErrorResponse } from "@langwatch/api/rest";
-import type { HandleEventResult } from "@langwatch/enterprise-billing-contract";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import type Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +31,8 @@ const EVENT: Stripe.Event = {
 const dispatchesEvents = vi.fn<() => boolean>();
 const hasSigningSecret = vi.fn<() => boolean>();
 const constructEvent = vi.fn<StripeWebhookEvents["constructEvent"]>();
+const isLiveMode = vi.fn<StripeWebhookEvents["isLiveMode"]>();
+const handOff = vi.fn<StripeWebhookEvents["handOff"]>();
 const handleEvent = vi.fn<StripeWebhookEvents["handleEvent"]>();
 
 function mounted() {
@@ -50,7 +51,9 @@ function mounted() {
       StripeWebhookReceiptService.create({
         dispatchesEvents,
         hasSigningSecret,
+        isLiveMode,
         constructEvent,
+        handOff,
         handleEvent,
       }),
     credential: "public",
@@ -58,8 +61,11 @@ function mounted() {
   });
 }
 
-function deliver(headers: Record<string, string> = { "stripe-signature": "t=1,v1=abc" }) {
-  return mounted().request("/api/webhooks/stripe", {
+function deliver(
+  headers: Record<string, string> = { "stripe-signature": "t=1,v1=abc" },
+  path = "/api/webhooks/stripe",
+) {
+  return mounted().request(path, {
     method: "POST",
     headers,
     body: '{"id":"evt_1"}',
@@ -70,15 +76,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   dispatchesEvents.mockReturnValue(true);
   hasSigningSecret.mockReturnValue(true);
+  isLiveMode.mockReturnValue(false);
   constructEvent.mockReturnValue(EVENT);
-  handleEvent.mockResolvedValue({ status: "ok" } satisfies HandleEventResult);
+  handOff.mockResolvedValue(undefined);
 });
 
 describe("given the provider callback declaration", () => {
   describe("when its addresses are read", () => {
-    it("publishes the one path the provider's dashboard holds, and its twin", () => {
+    /** @scenario "The callback answers only at the address the provider's dashboard holds" */
+    it("publishes the one path the provider's dashboard holds, and no /api/v1 twin", async () => {
       expect(declaration.addressing).toBe("literal");
-      expect(declaration.v1Twin).toBe(true);
+      expect(declaration.v1Twin).toBe(false);
+      expect((await deliver(void 0, "/api/v1/webhooks/stripe")).status).toBe(404);
+      expect(constructEvent).not.toHaveBeenCalled();
       expect(declaration.routes.map((route) => `${route.method} ${route.path}`)).toEqual([
         "post /api/webhooks/stripe",
       ]);
@@ -125,7 +135,7 @@ describe("given a deployment that bills through the provider", () => {
       expect(response.status).toBe(400);
       expect(response.headers.get("content-type")).toContain("application/json");
       expect(await response.json()).toMatchObject({ code: "bad_request" });
-      expect(handleEvent).not.toHaveBeenCalled();
+      expect(handOff).not.toHaveBeenCalled();
     });
   });
 
@@ -151,37 +161,49 @@ describe("given a deployment that bills through the provider", () => {
 
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ code: "bad_request" });
-      expect(handleEvent).not.toHaveBeenCalled();
+      expect(handOff).not.toHaveBeenCalled();
     });
   });
 
   describe("when a signed delivery arrives", () => {
-    it("verifies over the exact bytes it was sent, then dispatches the event", async () => {
+    /** @scenario "A signed delivery is answered once it is queued, and handled by the worker afterwards" */
+    it("verifies over the exact bytes it was sent, queues the event and answers", async () => {
       const response = await deliver();
 
+      expect(handleEvent).not.toHaveBeenCalled();
       expect(constructEvent).toHaveBeenCalledTimes(1);
       const verified = constructEvent.mock.calls[0]?.[0];
       expect(new TextDecoder().decode(verified?.rawBody)).toBe('{"id":"evt_1"}');
       expect(verified?.signature).toBe("t=1,v1=abc");
-      expect(handleEvent).toHaveBeenCalledWith(EVENT);
+      expect(handOff).toHaveBeenCalledWith(EVENT);
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("application/json");
       expect(await response.json()).toEqual({ received: true });
     });
   });
 
-  describe("when the dispatcher reports the delivery as failed", () => {
-    it("answers the dispatcher's own status and sentence, so the provider retries", async () => {
-      handleEvent.mockResolvedValue({
-        status: "error",
-        httpStatus: 500,
-        message: "Subscription write failed",
-      } satisfies HandleEventResult);
+  describe("when a signed event comes from the other Stripe mode", () => {
+    /** @scenario "An event from the other Stripe mode is refused" */
+    it("refuses it as a bad request and queues nothing", async () => {
+      isLiveMode.mockReturnValue(true);
 
       const response = await deliver();
 
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "bad_request" });
+      expect(handOff).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the event cannot be queued", () => {
+    /** @scenario "A delivery that cannot be queued makes Stripe send it again" */
+    it("answers a server error, so the provider retries", async () => {
+      handOff.mockRejectedValue(new Error("queue unavailable"));
+
+      const response = await deliver();
+
+      expect(handOff).toHaveBeenCalledWith(EVENT);
       expect(response.status).toBe(500);
-      expect(response.headers.get("content-type")).toContain("application/json");
       expect(await response.json()).toMatchObject({ code: "internal_error" });
     });
   });

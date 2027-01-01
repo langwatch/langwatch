@@ -36,6 +36,7 @@ export const reads = {
   ],
   "@langwatch/analytics-process": [
     "apps/tasks/src/storage-seed/dashboards-demo-langy.ts",
+    "charts/langwatch/README.md",
     "dev/docs/**/*",
     "docs/api-reference/query/**/*",
     "docs/features/langwatchql/**/*",
@@ -49,7 +50,11 @@ export const reads = {
     "modules/instant-eval-judge/process/src/__tests__/support/scenario-sdk-finish-test.json",
     "modules/scenario/process/src/__tests__/support/scenario-sdk-verdict-request.json",
   ],
-  "@langwatch/scenario-process": ["infra/docker/Dockerfile", "infra/docker/prune-runtime-tree.sh"],
+  "@langwatch/scenario-process": [
+    "apps/scenario-child/src/**/*",
+    "infra/docker/Dockerfile",
+    "infra/docker/prune-runtime-tree.sh",
+  ],
   "@langwatch/stored-object-process": [
     "modules/stored-object/**/*",
     "modules/scenario/process/src/transport/scenario-event.rest.ts",
@@ -92,6 +97,9 @@ export const reads = {
   "@langwatch/identity-process": ["modules/auth/**/*"],
   "@langwatch/clickhouse-client": ["packages/clickhouse-migrations/**/*"],
   "@langwatch/upgrade": ["packages/clickhouse-migrations/**/*", "apps/tasks/**/*"],
+  "@langwatch/evaluator-process": [
+    "modules/evaluator/contract/src/__tests__/fixtures/context-check-verdicts.json",
+  ],
   "@langwatch/evaluator-contract": [
     "skills/**/*",
     "feature-map.json",
@@ -294,6 +302,7 @@ export const reads = {
   "@langwatch/gateway-contract": [".env.example"],
   "@langwatch/gateway-process": [
     "services/aigateway/adapters/controlplane/testdata/sealed_config_answer.json",
+    "services/aigateway/domain/provider.go",
   ],
   "@langwatch/analytics-contract": [
     "dev/scripts/build-charts-lib.mjs",

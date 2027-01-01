@@ -110,6 +110,7 @@ Feature: A nightly run catches codebase health regressions the next morning
   Scenario: Bundle sizes are measured from the built output
     Given a build directory with an entry script, a lazy chunk and a stylesheet
     Then the totals, the gzipped entry size and the largest chunks are reported
+    And the folder of the code editor's published files is left out, but no chunk with a like name
 
   @unit
   Scenario: A missing build output is not a bundle of zero bytes

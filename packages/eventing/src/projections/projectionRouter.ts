@@ -28,8 +28,10 @@ import {
   observeEsSubscriberDuration,
   withMetrics,
 } from "../metrics.ts";
+import type { OwnAggregatesRebuild } from "../pipeline/feature-eventing.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationStrategy } from "../queues/index.ts";
+import type { LimitedSlots } from "../queues/queue.types.ts";
 import {
   executionTargetMatches,
   type ExecutionTarget,
@@ -49,14 +51,14 @@ import type {
 } from "../subscribers/subscriber.types.ts";
 import { toError } from "../utils/errors.ts";
 import { EventUtils } from "../utils/event.utils.ts";
-import type { AggregateRefoldJob } from "./aggregateRefold.ts";
+import type { AggregateRefold } from "./aggregateRefold.ts";
 import { appliedTokenOf } from "./appliedToken.ts";
 import { MAX_APPLIED_EVENT_IDS } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition, FoldStateRead } from "./foldProjection.types.ts";
 import { FoldProjectionExecutor } from "./foldProjectionExecutor.ts";
 import type { MapProjectionDefinition } from "./mapProjection.types.ts";
 import { MapProjectionExecutor } from "./mapProjectionExecutor.ts";
-import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type { ErasedStateContext, ProjectionStoreContext } from "./projectionStoreContext.ts";
 import type { ReplayMarkerChecker } from "./replayMarkerCheck.ts";
 import {
   type FoldProjectionView,
@@ -402,10 +404,12 @@ export class ProjectionRouter<
         options: {
           eventTypes: readonly string[];
           delay?: number;
+          scoreFn?: (event: EventType) => number;
           deduplication?: DeduplicationStrategy<EventType>;
           groupKeyFn?: (event: EventType) => string;
           coalesceMaxBatch?: number;
           onExhausted?: ExhaustedOutcome;
+          limitedSlots?: LimitedSlots;
           spanAttributes: (event: EventType) => Record<string, string | number | boolean>;
         };
       }
@@ -420,10 +424,12 @@ export class ProjectionRouter<
         options: {
           eventTypes: subscriber.eventTypes,
           delay: subscriber.options?.delay,
+          scoreFn: subscriber.options?.scoreFn,
           deduplication: subscriber.options?.deduplication,
           groupKeyFn: subscriber.options?.groupKeyFn,
           coalesceMaxBatch: subscriber.options?.coalesceMaxBatch,
           onExhausted: subscriber.options?.onExhausted,
+          limitedSlots: subscriber.options?.limitedSlots,
           spanAttributes: (event) => ({
             "subscriber.name": name,
             "event.type": event.type,
@@ -694,6 +700,7 @@ export class ProjectionRouter<
         scoreFn?: (event: EventType) => number;
         coalesceMaxBatch?: number;
         onExhausted?: ExhaustedOutcome;
+        limitedSlots?: LimitedSlots;
         options?: { disabled?: boolean };
       }
     > = {};
@@ -709,6 +716,7 @@ export class ProjectionRouter<
         // state. Opt out via options.coalesceMaxBatch = 1.
         coalesceMaxBatch: fold.options?.coalesceMaxBatch ?? DEFAULT_FOLD_COALESCE_MAX_BATCH,
         onExhausted: fold.options?.onExhausted,
+        limitedSlots: fold.options?.limitedSlots,
         options: fold.options,
       };
     }
@@ -768,15 +776,16 @@ export class ProjectionRouter<
   async refoldAggregates({
     tenantId,
     aggregateIds,
-  }: {
-    tenantId: string;
-    aggregateIds: readonly string[];
-  }): Promise<void> {
+    erasureId,
+    erasedFrom,
+  }: OwnAggregatesRebuild): Promise<void> {
     if (aggregateIds.length === 0) return;
     const jobs = aggregateIds.map((aggregateId) => ({
       tenantId,
       aggregateType: this.aggregateType,
       aggregateId,
+      erasureId,
+      ...(erasedFrom && { erased: erasedFrom(aggregateId) }),
     }));
     for (const [projectionName, { definition: fold }] of this.foldProjections) {
       if (fold.key || fold.options?.disabled) continue;
@@ -801,16 +810,18 @@ export class ProjectionRouter<
     job,
   }: {
     projectionName: string;
-    job: AggregateRefoldJob;
+    job: AggregateRefold;
   }): Promise<void> {
     const retentionPolicy = await this.resolveRetention({
       projectionName,
       tenantId: job.tenantId,
     });
-    const context: ProjectionStoreContext = {
+    const context: ErasedStateContext = {
       aggregateId: job.aggregateId,
       tenantId: createTenantId(job.tenantId),
       retentionPolicy,
+      erasureId: job.erasureId,
+      erased: job.erased,
     };
     await this.getFoldProjection(projectionName).open(async (fold) => {
       const { refolded } = await this.foldExecutor.refoldRemaining(fold, context);
@@ -869,6 +880,7 @@ export class ProjectionRouter<
           groupKeyFn: ownMapGroupKey(openMap),
           coalesceMaxBatch: mapProj.options?.coalesceMaxBatch,
           onExhausted: mapProj.options?.onExhausted,
+          limitedSlots: mapProj.options?.limitedSlots,
         },
       };
     }
@@ -1582,7 +1594,7 @@ export class ProjectionRouter<
           eventId: event.id,
           eventType: event.type,
           tenantId: String(event.tenantId),
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Fold projection enqueue filter threw; admitting the event so no count is lost",
       );
@@ -1616,7 +1628,7 @@ export class ProjectionRouter<
           eventId: event.id,
           eventType: event.type,
           tenantId: String(event.tenantId),
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Map projection enqueue filter threw; admitting the event so no record is lost",
       );
@@ -2165,7 +2177,7 @@ export class ProjectionRouter<
         aggregateId: first ? String(first.aggregateId) : undefined,
         eventCount: events.length,
         eventIds: events.slice(0, MAX_LOGGED_EVENT_IDS).map((e) => e.id),
-        error: error instanceof Error ? error.message : String(error),
+        error,
       },
       "Fold failed after its state was stored — the retry will re-apply events the store already holds",
     );
@@ -2308,7 +2320,7 @@ export class ProjectionRouter<
           eventId: event.id,
           eventType: event.type,
           tenantId: event.tenantId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Subscriber shouldDispatch predicate threw — failing open and dispatching",
       );
@@ -2354,7 +2366,7 @@ export class ProjectionRouter<
         {
           subscriberName: subscriber.name,
           eventCount: deliveries.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Subscriber makeJobId threw while collapsing a batch — dispatching every event",
       );
@@ -2529,7 +2541,7 @@ export class ProjectionRouter<
           eventType: event.type,
           aggregateId: String(event.aggregateId),
           tenantId: event.tenantId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         failureMessage,
       );

@@ -412,6 +412,30 @@ describe("given the staff access REST family", () => {
       });
 
       /** @scenario "A function read, a copy or a suspension refused after its trail row leaves that one row" */
+      it("names the store a log read is missing, and leaves one row", async () => {
+        const { w, send } = mount();
+        const agent = await w.enrol();
+        const { requestId, token } = await redeemedToken({
+          w,
+          send,
+          agent,
+          scopes: ["ops:read"],
+          functions: ["platform.logs"],
+        });
+
+        const answer = await send({
+          method: "POST",
+          path: "/api/staff-access/functions/platform.logs",
+          bearer: token,
+          body: { input: { log: "handoff_kept_for_redrive", since: "2026-11-02T07:30:00Z" } },
+        });
+
+        const code = "staff_observability_not_configured";
+        expect(answer).toMatchObject({ status: 503, body: { code, meta: { store: "logs" } } });
+        await expect(rowsOf({ w, requestId })).resolves.toEqual([[503, code]]);
+      });
+
+      /** @scenario "A function read, a copy or a suspension refused after its trail row leaves that one row" */
       it("leaves one row on each side for a copy whose audit row failed", async () => {
         const { w, send } = mount();
         const agent = await w.enrol();

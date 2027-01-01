@@ -73,13 +73,12 @@ export class ClickHouseAnomalySpendRepository
         clickhouse_settings: { async_insert: 1, wait_for_async_insert: 0 },
       });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
       logger.error(
         {
           tenantId: row.tenantId,
           sourceId: row.sourceId,
           traceId: row.traceId,
-          error: errorMessage,
+          error,
         },
         "Failed to insert governance_kpis contribution",
       );

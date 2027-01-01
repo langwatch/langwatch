@@ -23,13 +23,16 @@ type Observation struct {
 	ReportKey string
 	// PricedAs is domain.RealtimePricedAsTranscription for input transcription.
 	PricedAs string
-	// Model rates the report under another catalog id. Empty for the session's own.
+	// Model rates the report under another model, by the vendor's name or its
+	// catalog id. Empty for the session's own.
 	Model string
 	Usage domain.Usage
 }
 
 // Event is what one vendor server event means for a supervised call.
 type Event struct {
+	// At is when the event was read off the vendor's socket. Zero means now.
+	At time.Time
 	// Usage is the report the event carries, when it carries one.
 	Usage *Observation
 	// Seconds is OpenAI Live's cumulative session duration. Read it only
@@ -39,10 +42,35 @@ type Event struct {
 	// Closed is set when the vendor says the session is over.
 	Closed      bool
 	CloseReason string
+	// Transcriber is the transcription model a Realtime session now runs, by
+	// the vendor's own name. Empty when the event states none.
+	Transcriber string
+
+	// Totals is Google Live Interactions' running usage of the interaction.
+	Totals *InteractionTotals
+	// Started and Failed are the vendor taking the session and stating an
+	// error. Reconnect is the vendor asking the client for a new socket.
+	Started   bool
+	Failed    bool
+	Reconnect bool
+}
+
+func (e Event) readAt() time.Time {
+	if e.At.IsZero() {
+		return time.Now()
+	}
+	return e.At
+}
+
+// empty reports an event the supervisor has nothing to do with.
+func (e Event) empty() bool {
+	return e.Usage == nil && e.Totals == nil && !e.HasSeconds && e.Transcriber == "" &&
+		!e.Closed && !e.Started && !e.Failed && !e.Reconnect
 }
 
 // OpenAI Live server events the supervisor reads. Everything else is dropped.
 const (
+	liveEventStarted  = "session.started"
 	liveEventUsage    = "session.usage.updated"
 	liveEventClosed   = "session.closed"
 	liveEventEnvelope = "response.event"
@@ -66,9 +94,20 @@ func IsReflectedAudio(eventType string) bool {
 	return eventType == liveEventInputAudio || eventType == liveEventOutputAudio
 }
 
-// ObserveRealtimeEvent reads one OpenAI Realtime server event: response.done
-// keyed by the response id, or an input transcription keyed by its item id.
+// The Realtime events that state the session's configuration as it stands.
+const (
+	realtimeEventCreated = "session.created"
+	realtimeEventUpdated = "session.updated"
+)
+
+// ObserveRealtimeEvent reads one Realtime server event: response.done keyed by
+// the response id, an input transcription keyed by its item id, or the
+// transcription model of a session that was created or updated.
 func ObserveRealtimeEvent(frame []byte) Event {
+	switch PeekEventType(frame) {
+	case realtimeEventCreated, realtimeEventUpdated:
+		return Event{Transcriber: gjson.GetBytes(frame, "session.audio.input.transcription.model").String()}
+	}
 	entry, ok := domain.ParseRealtimeSocketEvent(frame)
 	if !ok {
 		return Event{}
@@ -80,21 +119,23 @@ func ObserveRealtimeEvent(frame []byte) Event {
 	}}
 }
 
-// ObserveLiveEvent reads one OpenAI Live server event: a cumulative duration
-// snapshot, the close, or a delegated Responses completion.
+// ObserveLiveEvent reads one OpenAI Live server event: the start, a cumulative
+// duration snapshot, the close, or a delegated Responses completion.
 func ObserveLiveEvent(frame []byte) Event {
 	root := gjson.ParseBytes(frame)
 	switch root.Get("type").String() {
+	case liveEventStarted:
+		return Event{Started: true}
 	case liveEventUsage:
 		seconds := root.Get("usage.seconds")
-		return Event{Seconds: max(seconds.Float(), 0), HasSeconds: seconds.Exists()}
+		return Event{Seconds: max(seconds.Float(), 0), HasSeconds: seconds.Type == gjson.Number}
 	case liveEventClosed:
 		seconds := root.Get("usage.seconds")
 		return Event{
 			Closed:      true,
 			CloseReason: root.Get("reason").String(),
 			Seconds:     max(seconds.Float(), 0),
-			HasSeconds:  seconds.Exists(),
+			HasSeconds:  seconds.Type == gjson.Number,
 		}
 	case liveEventEnvelope:
 		if usage, ok := observeDelegatedResponse(root.Get("event")); ok {
@@ -115,11 +156,7 @@ func observeDelegatedResponse(event gjson.Result) (Observation, bool) {
 	if id == "" || !usage.IsObject() {
 		return Observation{}, false
 	}
-	observation := Observation{ReportKey: id, Usage: ResponsesUsage(usage)}
-	if model := response.Get("model").String(); model != "" {
-		observation.Model = string(domain.ProviderOpenAI) + "/" + model
-	}
-	return observation, true
+	return Observation{ReportKey: id, Model: response.Get("model").String(), Usage: ResponsesUsage(usage)}, true
 }
 
 // ResponsesUsage maps a Responses API usage object the way the Responses
@@ -142,11 +179,13 @@ func ResponsesUsage(usage gjson.Result) domain.Usage {
 // A delta that was sent and not acknowledged is offered again unchanged, so
 // a failed report is retried under the same key and counted once.
 type LiveMeter struct {
-	cumulative float64
-	reported   float64
-	lastKey    string
-	lastSent   time.Time
-	inflight   *liveDelta
+	stated float64
+	// estimated is the gateway's own measure since the vendor's last statement.
+	estimated float64
+	reported  float64
+	lastKey   string
+	lastSent  time.Time
+	inflight  *liveDelta
 }
 
 type liveDelta struct {
@@ -154,15 +193,19 @@ type liveDelta struct {
 	observation Observation
 }
 
-// Observe records the latest cumulative snapshot. A lower one is ignored.
+// Observe records the vendor's cumulative snapshot, which replaces an estimate.
+// A snapshot below an earlier one is ignored, and what was reported stays billed.
 func (m *LiveMeter) Observe(seconds float64) {
-	if seconds > m.cumulative {
-		m.cumulative = seconds
-	}
+	m.stated, m.estimated = max(m.stated, seconds), 0
 }
 
-// Seconds is the latest cumulative snapshot.
-func (m *LiveMeter) Seconds() float64 { return m.cumulative }
+// Estimate records the gateway's own cumulative measure until the vendor states one.
+func (m *LiveMeter) Estimate(seconds float64) {
+	m.estimated = max(m.estimated, seconds)
+}
+
+// Seconds is the latest cumulative duration.
+func (m *LiveMeter) Seconds() float64 { return max(m.stated, m.estimated) }
 
 // Pending answers the delta to report now, if any. A new delta is offered
 // at most once per minInterval unless force is set.
@@ -170,7 +213,8 @@ func (m *LiveMeter) Pending(now time.Time, minInterval time.Duration, force bool
 	if m.inflight != nil {
 		return m.inflight.observation, true
 	}
-	delta := math.Round((m.cumulative-m.reported)*1000) / 1000
+	cumulative := m.Seconds()
+	delta := math.Round((cumulative-m.reported)*1000) / 1000
 	if delta <= 0 {
 		return Observation{}, false
 	}
@@ -178,8 +222,8 @@ func (m *LiveMeter) Pending(now time.Time, minInterval time.Duration, force bool
 		return Observation{}, false
 	}
 	m.lastSent = now
-	m.inflight = &liveDelta{upTo: m.cumulative, observation: Observation{
-		ReportKey: liveReportKey(m.cumulative, m.lastKey),
+	m.inflight = &liveDelta{upTo: cumulative, observation: Observation{
+		ReportKey: liveReportKey(cumulative, m.lastKey),
 		Usage:     domain.Usage{AudioSeconds: delta},
 	}}
 	return m.inflight.observation, true
@@ -188,7 +232,7 @@ func (m *LiveMeter) Pending(now time.Time, minInterval time.Duration, force bool
 // Behind reports whether an offered delta predates the latest snapshot, in
 // which case more is left to report once it is recorded.
 func (m *LiveMeter) Behind() bool {
-	return m.inflight != nil && m.inflight.upTo < m.cumulative
+	return m.inflight != nil && m.inflight.upTo < m.Seconds()
 }
 
 // Ack marks the offered delta as recorded.

@@ -58,6 +58,10 @@
       "types": "./dist/live-upgrade/index.d.ts",
       "default": "./src/live-upgrade/index.ts"
     },
+    "./test-clock": {
+      "types": "./dist/test-clock.d.ts",
+      "default": "./src/test-clock.ts"
+    },
     "./oidc-provider": {
       "types": "./dist/oidc-provider/index.d.ts",
       "default": "./src/oidc-provider/index.ts"

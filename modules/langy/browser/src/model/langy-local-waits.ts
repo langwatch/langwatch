@@ -484,19 +484,17 @@ export function routeLangyChoiceAnswer({
 
 /**
  * Whether answering a card in place also has to start the next turn. A card no tool call raised
- * is one the platform asked itself (a confirmation card), and it outlives its turn: answered
- * while no turn runs, nobody is waiting on it, so the answer rides the send path as well.
+ * is one the platform asked itself (a confirmation card): no tool waits on it, running turn or
+ * not, so the answer also goes as the next message, queued until the running turn ends.
  */
 export function langyAnswerStartsNextTurn({
-  turnRunning,
   blockId,
   waitId,
 }: {
-  turnRunning: boolean;
   blockId: string;
   waitId: string;
 }): boolean {
-  return !turnRunning && toolCallIdOfQuestionBlock(blockId) === waitId;
+  return toolCallIdOfQuestionBlock(blockId) === waitId;
 }
 
 /**

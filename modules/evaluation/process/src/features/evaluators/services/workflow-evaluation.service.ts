@@ -3,15 +3,22 @@ import {
   evaluatorErrorTextOf,
   evaluatorFailureOf,
   type EvaluatorFailureCause,
+  WORKFLOW_CANNOT_RUN_TEXT,
 } from "@langwatch/evaluation-contract";
 import {
+  codeUnavailabilityOf,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
   singleEvaluationResultSchema,
   WORKFLOW_ERROR_TYPE,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { HandledError } from "@langwatch/handled-error";
-import type { ExecutionStatus, WorkflowApi } from "@langwatch/workflow-contract";
+import {
+  type ExecutionStatus,
+  isWorkflowEngineMissing,
+  type WorkflowApi,
+} from "@langwatch/workflow-contract";
 import { z } from "zod";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
@@ -34,16 +41,20 @@ function workflowErrorMessageOf(error: unknown): string {
 /** The engine's code for a model node whose provider refused or failed the call. */
 const MODEL_CALL_FAILED = "llm_error";
 
+/** The engine's code for a node whose code got no turn, as too many code runs were in progress. */
+const CODE_RUNNER_BUSY = "code_runner_busy";
+
 /**
- * Why a node failed: a model call's error is the provider's, so its text names the cause. Any
- * other node is the customer's own, whose message never decides one.
+ * Why a node failed: a model call's error is the provider's, so its text names the cause. Code
+ * that got no turn was busy. Any other node is the customer's own, whose message never decides one.
  */
 function nodeFailureCauseOf(error: unknown): EvaluatorFailureCause {
-  const isModelCall =
-    typeof error === "object" && error !== null && "type" in error
-      ? error.type === MODEL_CALL_FAILED
-      : false;
-  return isModelCall ? evaluatorFailureOf(workflowErrorMessageOf(error)).cause : "evaluator_error";
+  const type =
+    typeof error === "object" && error !== null && "type" in error ? error.type : undefined;
+  if (type === CODE_RUNNER_BUSY) return "evaluator_busy";
+  return type === MODEL_CALL_FAILED
+    ? evaluatorFailureOf(workflowErrorMessageOf(error)).cause
+    : "evaluator_error";
 }
 
 /**
@@ -65,11 +76,38 @@ function deriveThrownCause({
 /** What a run that gives no message of its own reads as. */
 const WORKFLOW_FAILED = "Workflow execution failed";
 
+/** A run this server cannot do: it names what is missing, and a guardrail blocks (ADR-292). */
+function cannotRunResultOf(details: string): {
+  result: CausedEvaluationResult;
+  status: ExecutionStatus;
+} {
+  const result: CausedEvaluationResult = {
+    status: "error",
+    details,
+    error_type: WORKFLOW_ERROR_TYPE,
+    traceback: [],
+    reason: "evaluator_cannot_run",
+  };
+  return { status: "error", result };
+}
+
+/** Why the code of a node could not start on this server, or "started" for any other failure. */
+function nodeUnavailabilityOf(error: unknown): ReturnType<typeof codeUnavailabilityOf> {
+  const type =
+    typeof error === "object" && error !== null && "type" in error ? error.type : undefined;
+  if (typeof type !== "string") return "started";
+  return codeUnavailabilityOf({ type, message: workflowErrorMessageOf(error) });
+}
+
 /** A workflow's answer that did not succeed, as an error result with its cause. */
 function workflowErrorAnswerOf(response: z.infer<typeof workflowExecutionResponseSchema>): {
   result: CausedEvaluationResult;
   status: ExecutionStatus;
 } {
+  const unavailability = nodeUnavailabilityOf(response.error);
+  if (unavailability !== "started") {
+    return cannotRunResultOf(EXACT_CHECK_UNAVAILABLE_TEXTS[unavailability]);
+  }
   const result = response.result ?? {};
   const own = typeof result.details === "string" ? result.details : undefined;
   const message = own ?? workflowErrorMessageOf(response.error);
@@ -111,6 +149,8 @@ export class WorkflowEvaluationService {
     parentTrace?: { traceId: string; parentSpanId: string };
     /** Aborted before the run starts, the engine is never called; later, the engine call is. */
     signal?: AbortSignal | undefined;
+    /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+    answerWithinMs?: number | undefined;
     /** False where the caller retries a pending run key itself: it is thrown, not waited for. */
     waitForPendingGrant?: boolean | undefined;
     /** The online evaluation the run's spend rows name (ADR-275). */
@@ -136,6 +176,7 @@ export class WorkflowEvaluationService {
         },
         {
           ...(input.signal === undefined ? {} : { signal: input.signal }),
+          ...(input.answerWithinMs === undefined ? {} : { timeoutMs: input.answerWithinMs }),
           ...(input.waitForPendingGrant === false ? { waitForPendingGrant: false } : {}),
           ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
         },
@@ -146,6 +187,7 @@ export class WorkflowEvaluationService {
       // A pending run key is a wait, not a verdict, where the caller retries it itself.
       const pending = AuthzGrantNotConfirmedError.is(error) && error.retryable;
       if (pending && input.waitForPendingGrant === false) throw error;
+      if (isWorkflowEngineMissing(error)) return cannotRunResultOf(WORKFLOW_CANNOT_RUN_TEXT);
       // Nothing of the caught error leaves: this result is served back to the browser, and its
       // message or stack can carry absolute server paths.
       const cause = deriveThrownCause({ error, signal: input.signal });

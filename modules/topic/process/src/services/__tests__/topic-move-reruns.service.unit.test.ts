@@ -130,6 +130,19 @@ describe("TopicMoveService re-runs and holds", () => {
       expect(h.monitors).toHaveLength(1);
     });
 
+    /** @scenario "Without the NLP service a project keeps the daily clustering" */
+    it("holds the project and creates nothing when no NLP service is configured", async () => {
+      const h = harness({ nlpServiceUrl: null });
+
+      await expect(h.move()).resolves.toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { reason: "nlp_service_not_configured" },
+      });
+      expect(h.evaluators).toHaveLength(0);
+      expect(h.monitors).toHaveLength(0);
+    });
+
     it("waits without a person when the flag cannot be read", async () => {
       const h = harness({ flag: "unreadable" });
 
@@ -140,21 +153,28 @@ describe("TopicMoveService re-runs and holds", () => {
       });
     });
 
-    /** @scenario "The editor flag alone moves the project and writes its history" */
-    it("creates, seeds and writes the history in one pass with only the editor flag on", async () => {
+    /** @scenario "Every project gets its evaluation before any history is sent" */
+    it("creates and seeds in one pass, and writes the history in the next", async () => {
       const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
 
-      const moved = await h.move();
+      const created = await h.pass();
 
-      expect(moved).toMatchObject({
-        status: "finalized",
-        report: { monitorId: MOVE_MONITOR, seeded: 2, sent: 1 },
+      expect(created).toMatchObject({
+        status: "migrated",
+        heldReason: "pending",
+        report: { reason: "history_waits", monitorId: MOVE_MONITOR, seeded: 2 },
       });
       expect(h.monitors).toHaveLength(1);
+      expect(h.pageReads).toEqual([]);
+      await expect(
+        h.service.findActiveDefaultEvaluations({ projectId: PROJECT }),
+      ).resolves.toHaveLength(1);
+
+      const moved = await h.pass();
+
+      expect(moved).toMatchObject({ status: "finalized", report: { sent: 1 } });
+      expect(h.monitors).toHaveLength(1);
       expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
-      await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toHaveLength(
-        1,
-      );
     });
 
     /** @scenario "A project held before its history gets it on the next pass, once" */

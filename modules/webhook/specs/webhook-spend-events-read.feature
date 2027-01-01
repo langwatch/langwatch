@@ -23,6 +23,13 @@ Feature: Webhook reads emitted spend events through gateway's Api
     When webhook looks it up by request id and its event's statuses
     Then gateway answers that row, and nothing for an id it does not hold
 
+  @unit
+  Scenario: Spend events of many projects are read a few projects at a time
+    Given an organization with more projects than ClickHouse runs statements at once
+    When its spend events are listed, or one is looked up
+    Then at most 4 projects are read at the same time
+    And the answer covers every project
+
   @integration
   Scenario: The webhook events listing answers the same envelopes through gateway
     Given an organization with emitted spend events

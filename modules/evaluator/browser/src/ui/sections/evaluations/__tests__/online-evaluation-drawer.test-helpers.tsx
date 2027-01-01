@@ -132,10 +132,12 @@ export const state = {
   mockQuery: {} as Record<string, string>,
   /** What `evaluators.listVersions` answers for the selected evaluator. */
   mockVersions: {
-    versions: [] as { version: number }[],
+    versions: [] as { version: number; type: string; config: unknown }[],
     labels: [] as { label: string; version: number }[],
     availableLabels: [] as string[],
   },
+  /** Whether that read answered, is under way or failed. */
+  versionsRead: "read" as "read" | "reading" | "failed",
   mockLicenseIsAllowed: true,
   mockMonitor: {
     id: "monitor-1",
@@ -170,6 +172,7 @@ export const mockPush = vi.fn((url: string) => {
 
 export const mockCreateMutate = vi.fn();
 export const mockUpdateMutate = vi.fn();
+export const readVersionsAgain = vi.fn();
 export const mockInvalidate = vi.fn();
 export const mockEvaluatorCreateMutate = vi.fn();
 export const mockEvaluatorUpdateMutate = vi.fn();
@@ -225,7 +228,12 @@ export function createEvaluatorClientMock() {
           })),
         },
         listVersions: {
-          useQuery: vi.fn(() => ({ data: state.mockVersions, isLoading: false })),
+          useQuery: vi.fn(() => ({
+            data: state.versionsRead === "read" ? state.mockVersions : undefined,
+            isLoading: false,
+            isFetching: state.versionsRead === "reading",
+            refetch: readVersionsAgain,
+          })),
         },
       },
     },
@@ -444,6 +452,8 @@ export const Wrapper = ({ children }: { children: React.ReactNode }) => (
 export function resetState() {
   state.mockQuery = {};
   state.mockVersions = { versions: [], labels: [], availableLabels: [] };
+  state.versionsRead = "read";
+  readVersionsAgain.mockClear();
   state.mockLicenseIsAllowed = true;
   state.mockMonitor = {
     id: "monitor-1",
