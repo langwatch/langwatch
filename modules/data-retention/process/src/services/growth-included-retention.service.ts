@@ -6,9 +6,9 @@ import {
   type RetentionPolicy,
 } from "@langwatch/data-retention-contract";
 import {
-  GROWTH_SEAT_PLAN_TYPES,
-  PlanTypes,
   type BillingApi,
+  growthStorageByPlan,
+  type GrowthStorageExclusion,
 } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
@@ -22,9 +22,7 @@ import type { StoredRetentionHoldService } from "./stored-retention-hold.service
 const SAME_SAVE_MS = 1_000;
 
 type SkipReason =
-  | "no_live_growth_subscription"
-  | "growth_subscription_unpaid"
-  | "other_paid_subscription"
+  | GrowthStorageExclusion
   | "plan_from_licence"
   | "own_clickhouse_server"
   | "nothing_to_change"
@@ -100,20 +98,15 @@ export class GrowthIncludedRetentionService {
     return { status: "finalized", report: { kind: "growth_included_retention", saved } };
   }
 
-  /** At least one paid Growth subscription, no other paid plan beside it, and no licence. */
+  /** The plan gives the time, by the rule ops reads too, and no licence decides it instead. */
   async #planReasonToLeaveAlone({
     organizationId,
   }: {
     organizationId: string;
   }): Promise<SkipReason | undefined> {
     const active = await this.options.billing.findActiveSubscriptions({ organizationId });
-    const paid = active.filter(({ plan }) => plan !== PlanTypes.FREE);
-    const growth = paid.filter(({ plan }) => includesGrowthStorage(plan));
-    if (growth.length === 0) return "no_live_growth_subscription";
-    if (growth.length < paid.length) return "other_paid_subscription";
-    if (growth.every(({ pausedForPayment }) => pausedForPayment)) {
-      return "growth_subscription_unpaid";
-    }
+    const byPlan = growthStorageByPlan(active);
+    if (byPlan !== "included") return byPlan;
     const { planSource } = await this.options.entitlement.getActivePlan({ organizationId });
     return planSource === "license" ? "plan_from_licence" : undefined;
   }
@@ -219,16 +212,6 @@ export class GrowthIncludedRetentionService {
       report: { kind: "growth_included_retention", waiting },
     };
   }
-}
-
-const PLANS_WITH_GROWTH_STORAGE: ReadonlySet<string> = new Set([
-  PlanTypes.GROWTH,
-  ...GROWTH_SEAT_PLAN_TYPES,
-]);
-
-/** For this step only: billing's own `isGrowthSeatEventPlan` knows the seat plans alone. */
-function includesGrowthStorage(plan: string): boolean {
-  return PLANS_WITH_GROWTH_STORAGE.has(plan);
 }
 
 type RaisableSetting = Readonly<{ category: RetentionCategory; seen?: RetentionPolicy }>;

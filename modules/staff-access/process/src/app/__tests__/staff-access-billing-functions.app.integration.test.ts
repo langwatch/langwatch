@@ -187,6 +187,7 @@ describe("the billing ops functions", () => {
               organizationIdEnding: "globex",
               startedAt: "2026-02-01T00:00:00.000Z",
               startedAtFrom: "created",
+              leftOutBecause: null,
               storedDays: { traces: byDefault, scenarios: byDefault, experiments: byDefault },
             },
           ],
@@ -201,6 +202,7 @@ describe("the billing ops functions", () => {
             organizationIdEnding: "g_acme",
             startedAt: "2026-11-01T00:05:00.000Z",
             startedAtFrom: "start",
+            leftOutBecause: null,
             storedDays: {
               traces: { days: 63, from: "rule" },
               scenarios: byDefault,

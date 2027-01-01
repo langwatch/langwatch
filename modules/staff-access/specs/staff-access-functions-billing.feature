@@ -71,6 +71,16 @@ Feature: Billing ops functions
     Given Growth organizations at the default days and at other days
     When the function is read with includeAll
     Then all of them are listed
+    And each one Growth storage is not for says why
+
+  @unit
+  Scenario: billing.growth_storage leaves out organizations Growth storage is not for
+    Given Growth organizations without a retention rule
+    And one has another paid plan, one a licence, one a Growth subscription unpaid for 21 days
+    And one is on Growth with a newer active Free subscription
+    When the function is read
+    Then the first three are left out, as the one-time Growth storage step leaves them alone
+    And the one with the Free subscription is listed
 
   @unit
   Scenario: billing.growth_storage counts an organization with two active Growth subscriptions once

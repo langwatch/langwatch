@@ -15,6 +15,7 @@ export * from "./credits.errors.ts";
 export * from "./credits.trpc.ts";
 export * from "./currency.trpc.ts";
 export * from "./growth-seat-event.ts";
+export * from "./growth-storage.ts";
 export * from "./one-live-plan.ts";
 export * from "./payment-recovery.ts";
 export * from "./plan-limits.ts";

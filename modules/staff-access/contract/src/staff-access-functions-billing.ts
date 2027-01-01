@@ -85,9 +85,10 @@ export const STAFF_ACCESS_BILLING_FUNCTIONS = {
     answers:
       "Which active Growth organizations store a category for the platform default days, since " +
       "when they are on Growth and how many days each category is stored. Reads active Growth " +
-      "subscriptions and the organizations' own retention rules. includeAll lists every active " +
-      "Growth organization. Each is named by the last 6 characters of its id only. Reads " +
-      "settings, not the dates stamped on stored rows.",
+      "subscriptions and the organizations' own retention rules. Leaves out an organization with " +
+      "another paid plan, a licence or a Growth subscription unpaid for 21 days. includeAll " +
+      "lists every active Growth organization and says why one is left out. Each is named by " +
+      "the last 6 characters of its id only. Reads settings, not the dates stamped on stored rows.",
     input: z.object({ includeAll: z.boolean().optional(), ...pageInput }).strict(),
     output: staffAccessPageSchema(
       z
@@ -97,6 +98,15 @@ export const STAFF_ACCESS_BILLING_FUNCTIONS = {
           startedAt: isoTime,
           /** "created" when the subscription holds no start: when its row was created. */
           startedAtFrom: z.enum(["start", "created"]),
+          /** Why the storage time Growth includes is not for it; null when it is. */
+          leftOutBecause: z
+            .enum([
+              "no_live_growth_subscription",
+              "other_paid_subscription",
+              "growth_subscription_unpaid",
+              "plan_from_licence",
+            ])
+            .nullable(),
           storedDays: z
             .object({ traces: storedDays, scenarios: storedDays, experiments: storedDays })
             .strict(),

@@ -81,6 +81,9 @@ export function cloudBilling(asked: { organizations: string[]; ranges: [number, 
         },
       ];
     },
+    findActiveSubscriptions: async () => [
+      { plan: "GROWTH_SEAT_EUR_MONTHLY", pausedForPayment: false },
+    ],
     findActiveGrowthPlans: async () => [
       {
         organizationId: "org_globex",
@@ -134,6 +137,7 @@ export function selfHostedBilling() {
     findSubscriptionCounts: refuse,
     findStripePriceFacts: refuse,
     findActiveGrowthPlans: refuse,
+    findActiveSubscriptions: refuse,
   });
 }
 
