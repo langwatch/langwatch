@@ -373,11 +373,11 @@ describe("redactAttributeNative", () => {
       const p = policy({ exceptPatterns: ["00\\d{12}"] });
       const { text } = redactAttributeNative({
         key: "gen_ai.prompt",
-        value: "reservation 00528000043000 for test@example.com",
+        value: "reservation 00123456789015 for test@example.com",
         policy: p,
         compiledPiiExceptions: compilePolicyPiiExceptions(p),
       });
-      expect(text).toBe("reservation 00528000043000 for [EMAIL_ADDRESS]");
+      expect(text).toBe("reservation 00123456789015 for [EMAIL_ADDRESS]");
     });
   });
 });
@@ -549,10 +549,10 @@ describe("redactStringNative with policy PII exceptions", () => {
   it("keeps a fully matched value and redacts everything else", () => {
     const p = policy({ exceptPatterns: ["00\\d{12}"] });
     const { text } = redactStringNative({
-      text: "res 00528000043000 card 4111111111111111",
+      text: "res 00123456789015 card 4111111111111111",
       policy: p,
       compiledPiiExceptions: compilePolicyPiiExceptions(p),
     });
-    expect(text).toBe("res 00528000043000 card [CREDIT_CARD]");
+    expect(text).toBe("res 00123456789015 card [CREDIT_CARD]");
   });
 });
