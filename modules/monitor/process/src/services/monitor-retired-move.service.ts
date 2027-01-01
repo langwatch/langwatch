@@ -22,6 +22,8 @@ type MonitorRetiredMoveDeps = Readonly<{
 }>;
 
 type RetiredMoveReport = {
+  /** How many live projects it had; none, and its first project opens it again. */
+  projects: number;
   held: MonitorMoveReport["held"][number][];
   evaluators: EvaluatorEngineMoveItem[];
   /** Online evaluations switched off: their check's service was never set up (ADR-288). */
@@ -55,6 +57,7 @@ export class MonitorRetiredMoveService {
       organizationId,
     });
     const report: RetiredMoveReport = {
+      projects: projectIds.length,
       held: [],
       evaluators: [],
       switchedOff: [],

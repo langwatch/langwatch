@@ -68,15 +68,16 @@ export class MonitorMoveService {
     });
     const held: MonitorMoveReport["held"][number][] = [];
     const items: MonitorMoveItem[] = [];
+    const projects = projectIds.length;
     for (const projectId of projectIds.toSorted()) {
-      if (signal?.aborted) return { held, items, dryRun, aborted: true };
+      if (signal?.aborted) return { projects, held, items, dryRun, aborted: true };
       const holds = await this.deps.holds.holdsOf({ projectId, organizationId });
       held.push(...holds);
       const hold = holds[0]?.reason ?? null;
       const pass = { projectId, hold, dryRun: dryRun || hold !== null, reportOnly: dryRun };
       items.push(...(await this.moveProject(pass)));
     }
-    return { held, items, dryRun, aborted: false };
+    return { projects, held, items, dryRun, aborted: false };
   }
 
   /** The tenant step's pass: finalized once nothing waits, else held with the report. */

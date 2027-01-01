@@ -57,6 +57,8 @@ export async function harness(
     evaluators?: Readonly<Record<string, Record<string, unknown>>>;
     isSaas?: boolean;
     editor?: boolean;
+    /** The organization's projects; one unless said. */
+    projects?: ProjectApi;
     evaluatorApi?: (real: EvaluatorApi) => EvaluatorApi;
     repository?: (memory: MemoryMonitorRepository) => MonitorRepository;
     /** Whether a project may run the PII model, or a read that fails; available unless said. */
@@ -100,6 +102,7 @@ export async function harness(
       findOrganizationId: async () => ORGANIZATION,
       findLiveNonGovernanceIdsByOrganization: async () => [PROJECT],
     }),
+    ...(input.projects ? { projects: input.projects } : {}),
   });
   const stored = async (id: string) => memory.findById({ id, projectId: PROJECT });
   const move = (dryRun = false) => app.moveToQueries({ organizationId: ORGANIZATION, dryRun });
