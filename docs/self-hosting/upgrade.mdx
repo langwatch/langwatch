@@ -619,6 +619,27 @@ To keep your earlier values, upgrade with your values file or with `--reset-then
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
+### Evaluators behind an outbound proxy
+
+If LangWatch reaches your model provider only through a proxy, set the proxy on the NLP service before you upgrade. Evaluators call their models from there now, and it does not read what you set on LangEvals:
+
+```yaml
+langwatch_nlp:
+  extraEnvs:
+    - name: HTTPS_PROXY
+      value: http://proxy.internal.example.com:3128
+    - name: NO_PROXY
+      value: langwatch-app
+```
+
+In `NO_PROXY`, put the host the NLP service calls the app on. In the chart that is `<release>-app`, or the name in `langwatch_nlp.upstreams.langwatch.name`, or the host of `NLPGO_ENGINE_LANGWATCH_BASE_URL` when you set that variable. The proxy resolves host names again, so it must refuse private and cloud metadata addresses itself. See [Outbound proxy and the address policy](/self-hosting/configuration/environment-variables#outbound-proxy-and-the-address-policy).
+
+Model servers on private addresses are called directly and need no entry, and neither does a Bedrock VPC endpoint set on the provider. A Bedrock VPC endpoint with private DNS answers on `bedrock-runtime.<region>.amazonaws.com`: add that host to `NO_PROXY`, or set the endpoint on the provider.
+
+If applications call models through the AI Gateway, set the same variables in `gateway.extraEnvs`. With `gateway.networkPolicy.enabled`, also allow the address of the proxy, and of each private model server or Bedrock VPC endpoint, in `gateway.networkPolicy.egressToProviders` and their ports in `gateway.networkPolicy.providerPorts`. The default allows only public addresses on port 443.
+
+`helm install` and `helm upgrade` print a warning when only LangEvals has a proxy. On Docker Compose, set the variables on the `langwatch_nlp` service.
+
 ### Online evaluations with unmapped inputs
 
 An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. With some inputs mapped, it runs, and the others reach the evaluator without a value. Older versions also ran it with no mapping at all and stored a score without meaning.

@@ -371,6 +371,39 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       When the NLP service's HTTP block runs it
       Then it fails with an SSRF block error and the loopback listener never sees it
 
+  Rule: Provider calls follow the operator's outbound proxy
+    HTTPS_PROXY, HTTP_PROXY and NO_PROXY choose the way out, never what may be
+    reached (dev/docs/adr/195-outbound-proxy-in-the-egress-fence.md). A name
+    only the proxy can resolve is the proxy's to judge.
+
+    @unit
+    Scenario: A provider call goes through the operator's outbound proxy
+      Given HTTPS_PROXY names a proxy, and the local resolver knows no public name
+      When the AI gateway or the NLP service calls a model provider on the internet
+      Then the proxy is asked for a tunnel to the provider's host name
+      And a call on a person's Codex account goes the same way
+      But a host in NO_PROXY, on loopback or on an allowed private address is called directly
+
+    @unit
+    Scenario: An outbound proxy opens no refused address
+      Given HTTPS_PROXY names a proxy
+      When a model call names cloud metadata, or a private address while local calls are blocked
+      Then it is refused and the proxy is never asked
+      And so is an address written as one number, in hex, in octal or in a short form, whichever address it is
+
+    @unit
+    Scenario: A failed lookup sends the call to the proxy and is logged
+      Given HTTPS_PROXY names a proxy, and the local resolver times out or fails
+      When a model call names a host
+      Then the call goes to the proxy, as for a name the resolver does not know
+      And a warning names the host and the lookup's error
+
+    @unit
+    Scenario: A Bedrock VPC endpoint is called directly behind an outbound proxy
+      Given HTTPS_PROXY names a proxy
+      When a Bedrock credential names a VPC endpoint that resolves to a private address
+      Then the call goes to that address directly, without a NO_PROXY entry
+
   Rule: Evaluator model calls follow the same egress policy
     The evaluations service reads BLOCK_LOCAL_HTTP_CALLS and ALLOWED_PROXY_HOSTS
     from its own environment, never from a request's env, and judges every

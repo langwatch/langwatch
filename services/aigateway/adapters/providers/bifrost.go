@@ -29,6 +29,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/bytedance/sonic"
 	bifrost "github.com/maximhq/bifrost/core"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
@@ -77,6 +78,9 @@ type BifrostRouter struct {
 	// codexClient streams against OpenAI's codex backend (no overall
 	// timeout — turns run for minutes; cancellation rides the context).
 	codexClient *http.Client
+	// bedrockHTTP carries the calls to a Bedrock VPC endpoint; nil takes the
+	// AWS SDK's own client.
+	bedrockHTTP aws.HTTPClient
 	// codexRefresher is the control-plane road for refreshing a 401'd
 	// codex access token. Nil (e.g. in bare tests) degrades to reporting
 	// the session as expired instead of retrying.
@@ -183,6 +187,12 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	if opts.lookup != nil {
 		endpointPolicy = endpointPolicy.withLookup(opts.lookup)
 	}
+	outboundProxy, ignored := egress.OutboundProxyFromEnvironment(opts.Logger)
+	if len(ignored) > 0 {
+		opts.Logger.Warn("outbound_proxy_ignored", zap.Strings("settings", ignored),
+			zap.String("reason", "not an http or https proxy URL"))
+	}
+	endpointPolicy.egress = endpointPolicy.egress.WithOutboundProxy(outboundProxy)
 	egressProxy, err := egress.StartConnectProxy(endpointPolicy.egress.Dialer(egressProxyDialTimeout), opts.Logger)
 	if err != nil {
 		return nil, fmt.Errorf("egress proxy: %w", err)
@@ -232,10 +242,11 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		bf:              bf,
 		egressProxy:     egressProxy,
 		logger:          opts.Logger,
-		voyageClient:    newVoyageClient(),
+		voyageClient:    newVoyageClient(endpointPolicy),
 		endpointPolicy:  endpointPolicy,
 		anthropicCompat: compatEndpoints,
-		codexClient:     newCodexClient(),
+		codexClient:     newCodexClient(endpointPolicy),
+		bedrockHTTP:     newBedrockHTTPClient(endpointPolicy),
 		codexRefresher:  opts.CodexRefresher,
 		codexBackendURL: codexURL,
 		langWatchClient: newLangWatchClient(endpointPolicy),
@@ -260,8 +271,16 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 // newVoyageClient builds the direct Voyage HTTP client. Shares the
 // gateway-wide request-timeout ceiling so no dispatch path keeps a shorter
 // hidden limit.
-func newVoyageClient() *http.Client {
-	return &http.Client{Timeout: ProviderRequestTimeoutSeconds * time.Second}
+func newVoyageClient(policy customerEndpointPolicy) *http.Client {
+	return &http.Client{
+		Timeout: ProviderRequestTimeoutSeconds * time.Second,
+		Transport: &http.Transport{
+			DialContext:         policy.operatorEgress().Dialer(30 * time.Second).DialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			IdleConnTimeout:     90 * time.Second,
+			ForceAttemptHTTP2:   true,
+		},
+	}
 }
 
 // Close releases the underlying Bifrost connection pool. Safe to call
