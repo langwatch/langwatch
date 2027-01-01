@@ -234,6 +234,8 @@ prompt, _ := lw.Prompts.Get(ctx, "my-agent", nil)
 ```
 </CodeGroup>
 
+The CLI reads `.env`, but the SDKs do not. If your key is there, load the file in your application: in TypeScript, start Node with `--env-file=.env` (for example `npx tsx --env-file=.env app.ts`); in Python, call `load_dotenv()` from `python-dotenv` first.
+
 ### Tag versions for deployment
 
 Three built-in tags are available: `latest` (auto-assigned), `production`, and `staging`. Assign a tag to the current version:

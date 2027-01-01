@@ -70,6 +70,8 @@ export LANGWATCH_PROJECT_ID=your_project_id_here  # Required for service API key
 export OPENAI_API_KEY=your_openai_api_key_here
 ```
 
+You can also put these in a `.env` file, without `export`. `npx langwatch login --project` writes `LANGWATCH_API_KEY` there for you. The SDK does not read `.env` on its own, so the run command in Step 4 passes the file to Node.
+
 <Note>
   `LANGWATCH_PROJECT_ID` is required when using a **service API key** (e.g. for CI/CD or
   multi-project setups). Project API keys obtained via `npx langwatch login` or from the project
@@ -120,7 +122,7 @@ console.log("Check your LangWatch dashboard!");
 ### Step 4: Run and See Results
 
 ```bash
-npx tsx app.ts
+npx tsx --env-file-if-exists=.env app.ts
 ```
 
 Now visit your LangWatch dashboard - you should see your first trace! 🎉

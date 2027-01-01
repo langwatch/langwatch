@@ -25,7 +25,7 @@ import { setupObservability } from "langwatch/observability/node";
 setupObservability({
   langwatch: {
     apiKey: process.env.LANGWATCH_API_KEY,
-    endpoint: process.env.LANGWATCH_ENDPOINT_URL
+    endpoint: process.env.LANGWATCH_ENDPOINT
   },
   serviceName: "my-service"
 });
@@ -37,7 +37,7 @@ import { setupObservability } from "langwatch/observability/node";
 setupObservability({
   langwatch: {
     apiKey: process.env.LANGWATCH_API_KEY,
-    endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+    endpoint: process.env.LANGWATCH_ENDPOINT,
     processorType: "batch" // or "simple"
   },
   serviceName: "my-service",
@@ -355,7 +355,7 @@ import { LangWatch } from "langwatch";
 
 const langwatch = new LangWatch({
   apiKey: process.env.LANGWATCH_API_KEY,
-  endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+  endpoint: process.env.LANGWATCH_ENDPOINT,
 });
 ```
 
@@ -660,7 +660,7 @@ const exporter = new LangWatchExporter();
 // Using custom API key and endpoint
 const exporter = new LangWatchExporter({
   apiKey: process.env.LANGWATCH_API_KEY,
-  endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+  endpoint: process.env.LANGWATCH_ENDPOINT,
 });
 ```
 
@@ -670,12 +670,11 @@ const exporter = new LangWatchExporter({
 </ParamField>
 
 <ParamField
-  path="endpointURL"
+  path="endpoint"
   type="Optional<string>"
-  default="process.env.LANGWATCH_ENDPOINT_URL or https://app.langwatch.com"
+  default="process.env.LANGWATCH_ENDPOINT or https://app.langwatch.ai"
 >
-  Optional custom endpoint URL for LangWatch ingestion. If not provided, will use environment
-  variables or fallback configuration.
+  Optional base URL of the LangWatch instance to send to. Set it when you self-host.
 </ParamField>
 
 ### `LangWatchTraceExporter`
@@ -687,7 +686,7 @@ import { LangWatchTraceExporter } from "langwatch/observability";
 
 const exporter = new LangWatchTraceExporter({
   apiKey: process.env.LANGWATCH_API_KEY,
-  endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+  endpoint: process.env.LANGWATCH_ENDPOINT,
 });
 ```
 
@@ -700,7 +699,7 @@ import { LangWatchLogsExporter } from "langwatch/observability";
 
 const exporter = new LangWatchLogsExporter({
   apiKey: process.env.LANGWATCH_API_KEY,
-  endpoint: process.env.LANGWATCH_ENDPOINT_URL,
+  endpoint: process.env.LANGWATCH_ENDPOINT,
 });
 ```
 
