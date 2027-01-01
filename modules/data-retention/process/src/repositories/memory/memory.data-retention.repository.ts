@@ -96,6 +96,16 @@ export class MemoryDataRetentionRepository implements DataRetentionRepository {
     return structuredClone(row);
   }
 
+  async createIfAbsentForScope(input: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    category: RetentionCategory;
+    retentionDays: number;
+  }): Promise<RetentionPolicy> {
+    const standing = this.#rows.find((row) => sameRule(row, input.scope, input.category));
+    return standing ? structuredClone(standing) : this.upsertForScope(input);
+  }
+
   async deleteForScope(input: {
     scope: ScopeAssignment;
     category: RetentionCategory;

@@ -44,6 +44,7 @@ function createRepository(
             .map((name) => ({ name })),
         };
       }
+      if (request.sql.includes("SELECT 1 AS held")) return { rows: [{ held: 1 }] };
       if (request.sql.includes("SELECT DISTINCT TenantId")) {
         return { rows: indexTenants.map((TenantId) => ({ TenantId })) };
       }

@@ -10,7 +10,10 @@ import type {
 } from "@langwatch/analytics-contract";
 import {
   EvaluatorNotFoundError,
+  evaluatorOwnSettingsOf,
   evaluatorRunsQueryEngine,
+  judgeTextOf,
+  mayBeRetiredQuestion,
   QUERY_EVALUATOR_TYPE,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
@@ -32,6 +35,7 @@ import {
   type MonitorQueryDescription,
   type MonitorQueryIssue,
   type MonitorStoredQuerySetting,
+  type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -72,7 +76,10 @@ type MonitorQueryServiceOptions = {
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
-  evaluators: Pick<EvaluatorApi, "findById" | "findByIdWithFields" | "atLabelOrLatest">;
+  evaluators: Pick<
+    EvaluatorApi,
+    "findById" | "findByIdWithFields" | "atLabelOrLatest" | "findRetiredTypes"
+  >;
 };
 
 export class MonitorQueryService {
@@ -283,6 +290,28 @@ export class MonitorQueryService {
       for (const field of MONITOR_QUERY_FIELDS) delete shown[field];
       return shown;
     });
+  }
+
+  /**
+   * One monitor as a reader sees it, saying whether its judge asks the question the upgrade wrote:
+   * without saved mappings such a judge reads the plain input, not the whole trace (ADR-286).
+   */
+  async forReader({
+    projectId,
+    monitor,
+  }: {
+    projectId: string;
+    monitor: MonitorWithEvaluator;
+  }): Promise<MonitorWithEvaluator> {
+    const [shown = monitor] = await this.forReaders({ projectId, monitors: [monitor] });
+    const { evaluator } = monitor;
+    const own = evaluatorOwnSettingsOf(evaluator?.config);
+    const question = judgeTextOf(own.kind === "none" ? undefined : own.settings);
+    if (!evaluator || !mayBeRetiredQuestion(question)) return shown;
+    const { id: evaluatorId, version } = evaluator;
+    const lineage = { projectId, evaluatorId, version, question };
+    const written = await this.options.evaluators.findRetiredTypes(lineage);
+    return written.length > 0 ? { ...shown, asksMovedQuestion: true } : shown;
   }
 
   /**

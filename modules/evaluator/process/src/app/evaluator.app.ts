@@ -466,7 +466,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   findRetiredTypes(
-    input: EvaluatorLineageScope & { version?: number | null | undefined },
+    input: EvaluatorLineageScope & {
+      version?: number | null | undefined;
+      question?: string | undefined;
+    },
   ): Promise<string[]> {
     return this.#dependencies.versions.findRetiredTypes(input);
   }

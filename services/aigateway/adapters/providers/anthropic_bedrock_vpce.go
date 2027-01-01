@@ -44,7 +44,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCE(
 		return nil, refusedBeforeDial(refusalText(err))
 	}
 
-	client, err := newBedrockRuntimeClient(ctx, cred, endpoint)
+	client, err := newBedrockRuntimeClient(ctx, cred, bedrockEndpoint{url: endpoint, http: r.bedrockHTTP})
 	if err != nil {
 		return nil, anthropicBedrockError(err)
 	}
@@ -86,7 +86,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCEStream(
 
 	streamInput := converseStreamInput(input)
 
-	client, err := newBedrockRuntimeClient(ctx, cred, endpoint)
+	client, err := newBedrockRuntimeClient(ctx, cred, bedrockEndpoint{url: endpoint, http: r.bedrockHTTP})
 	if err != nil {
 		return nil, anthropicBedrockError(err)
 	}

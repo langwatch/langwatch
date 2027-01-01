@@ -39,7 +39,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
   Scenario: A moved language check names a model the install can run
     When the move runs on a language detection evaluator
     Then with an own decision model set for Instant Evals it names that model
-    And otherwise on the hosted product it names LangWatch Instant
+    And otherwise on the hosted product it is an LLM judge on the project's own models, never LangWatch Instant
     And on a self-hosted install it names the project's first own decision model
     And with no decision model of its own it is an LLM judge on the project's normal model, asking the same question and failing on true
 
@@ -52,6 +52,15 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And a saved model the project cannot call gives way to the project's normal model
     And so does one its vendor ends within 30 days, unless the normal model that runs ends no later
     And a check whose online evaluations are saved with different models moves to the normal model
+
+  @unit
+  Scenario: On the hosted product a moved check keeps the model that answers it
+    Given a Cloud project without a ready decision model of its own
+    When the move runs on an evaluator of any retired id
+    Then one saved with a model the project can call names that model, also when its vendor ends it soon
+    And one that runs on the project's normal model is saved without a model, so it follows that setting
+    And one whose online evaluations are saved with different models is left with reason "monitor_settings_differ"
+    And one with no model of either kind is left with reason "judge_model_unavailable"
 
   @unit
   Scenario: A language check waits for a model where the project has none
@@ -107,6 +116,13 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And its online evaluations are switched off
     And one pinned to an older version that judges stays on
     And with the keys there it moves like the others, and its online evaluations stay as they were
+    And the organization is finalized
+
+  @unit
+  Scenario: A guardrail on a check that never judged stays on after the move
+    Given a guardrail and an online evaluation on one check that never judged
+    When the move runs, once or again
+    Then the guardrail is as it was, and only the online evaluation is switched off
     And the organization is finalized
 
   @unit

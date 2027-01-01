@@ -39,6 +39,7 @@ import {
   shortensRetention,
   unknownProjectRetention,
 } from "../rules/retention-period.rules.ts";
+import { ProjectRetentionBatchService } from "./project-retention-batch.service.ts";
 import type { StorageMeterService } from "./storage-meter.service.ts";
 
 type DataRetentionServiceOptions = Readonly<{
@@ -58,11 +59,17 @@ type DataRetentionServiceOptions = Readonly<{
   logger?: Pick<Logger, "warn">;
 }>;
 
-/** Projects whose placements one retention lookup reads at once. */
-const RETENTION_LOOKUP_CHUNK = 1_000;
+/** One category's retention as set at one scope of the organization. */
+type ScopeRule = Readonly<{
+  organizationId: string;
+  scope: ScopeAssignment;
+  category: RetentionCategory;
+  retentionDays: number;
+}>;
 
 export class DataRetentionService {
   readonly #logger: Pick<Logger, "warn">;
+  readonly #batch: ProjectRetentionBatchService;
 
   static create(options: DataRetentionServiceOptions): DataRetentionService {
     return new DataRetentionService({
@@ -73,6 +80,7 @@ export class DataRetentionService {
 
   private constructor(private readonly options: DataRetentionServiceOptions) {
     this.#logger = options.logger ?? createLogger("langwatch:data-retention");
+    this.#batch = ProjectRetentionBatchService.create(options);
   }
 
   /** The days a row with no override in its cascade is kept for. */
@@ -168,12 +176,7 @@ export class DataRetentionService {
     return this.options.policies.findAllInOrganization(input);
   }
 
-  async setForScope(input: {
-    organizationId: string;
-    scope: ScopeAssignment;
-    category: RetentionCategory;
-    retentionDays: number;
-  }): Promise<RetentionPolicy> {
+  async setForScope(input: ScopeRule): Promise<RetentionPolicy> {
     return (await this.saveForScope(input)).policy;
   }
 
@@ -182,12 +185,9 @@ export class DataRetentionService {
    * before, or one keeping fewer days. A raise where it did not is a no-op, so this errs to true.
    * `shortens` compares with what the scope resolved to before, its own rule or inherited.
    */
-  async saveForScope(input: {
-    organizationId: string;
-    scope: ScopeAssignment;
-    category: RetentionCategory;
-    retentionDays: number;
-  }): Promise<{ policy: RetentionPolicy; lengthens: boolean; shortens: boolean }> {
+  async saveForScope(
+    input: ScopeRule,
+  ): Promise<{ policy: RetentionPolicy; lengthens: boolean; shortens: boolean }> {
     const retentionDays = retentionDaysInputSchema.parse(input.retentionDays);
     await this.assertScopeInOrganization(input);
     const previous = (
@@ -201,12 +201,7 @@ export class DataRetentionService {
     const before =
       previous?.retentionDays ?? (await this.previewScopeRemoval(input))[input.category];
 
-    const policy = await this.options.policies.upsertForScope({
-      organizationId: input.organizationId,
-      scope: input.scope,
-      category: input.category,
-      retentionDays,
-    });
+    const policy = await this.options.policies.upsertForScope({ ...input, retentionDays });
     await this.invalidateForScope(input);
 
     return {
@@ -214,6 +209,15 @@ export class DataRetentionService {
       lengthens: lengthensRetention({ from: previous?.retentionDays, to: retentionDays }),
       shortens: shortensRetention({ from: before, to: retentionDays }),
     };
+  }
+
+  /** Saves the rule only where the scope has none, so one saved at the same moment stays. */
+  async fillForScope(input: ScopeRule): Promise<RetentionPolicy> {
+    const retentionDays = retentionDaysInputSchema.parse(input.retentionDays);
+    await this.assertScopeInOrganization(input);
+    const policy = await this.options.policies.createIfAbsentForScope({ ...input, retentionDays });
+    await this.invalidateForScope(input);
+    return policy;
   }
 
   async removeForScope(input: {
@@ -310,21 +314,29 @@ export class DataRetentionService {
   }
 
   /**
-   * Rewrites one project's stored rows in `category` to exactly the retention its cascade resolves
-   * to now, shortening included, but never shorter than `askedRetentionDays`, the period the apply
-   * was asked with; answers the tables rewritten and the days applied.
+   * Rewrites one project's stored rows in `category` to the retention its cascade resolves to now,
+   * shorter included, but never under `askedRetentionDays`. An apply asked later that already ran
+   * decides instead: its rows stay, unless the period in force is longer.
    */
   async applyStoredRetention({
     projectId,
     category,
     askedRetentionDays,
+    findLaterAppliedDays,
   }: {
     projectId: string;
     category: RetentionCategory;
     askedRetentionDays?: number;
-  }): Promise<{ tables: string[]; retentionDays: number }> {
+    /** The days of the last apply asked after this one that already ran. */
+    findLaterAppliedDays?: () => Promise<number | undefined>;
+  }): Promise<{ tables: string[]; retentionDays: number; isSuperseded?: true }> {
+    const laterDays = await findLaterAppliedDays?.();
     const inForce = await this.getRetentionDays({ projectId, category });
-    const retentionDays = longerRetentionDays(inForce, askedRetentionDays);
+    if (laterDays !== undefined && longerRetentionDays(inForce, laterDays) === laterDays) {
+      return { tables: [], retentionDays: laterDays, isSuperseded: true };
+    }
+    const retentionDays =
+      laterDays === undefined ? longerRetentionDays(inForce, askedRetentionDays) : inForce;
     const rewrite = { projectId, category, newRetentionDays: retentionDays };
     const { tables } = await this.options.retroactive.triggerUpdate(rewrite);
     return { tables, retentionDays };
@@ -386,44 +398,13 @@ export class DataRetentionService {
     return this.options.storageMeter.getTotalStorageBytesForTenants(input);
   }
 
-  /**
-   * Many projects' retention from batched reads, a chunk of projects at a time: their placements,
-   * then their organisations' rules. A project with no row is left out, as `getResolvedForProject`
-   * refuses it.
-   */
-  async getResolvedForProjects({
+  /** Many projects' retention from batched reads; a project with no row is left out. */
+  getResolvedForProjects({
     projectIds,
   }: {
     projectIds: readonly string[];
   }): Promise<Map<string, ResolvedRetention>> {
-    const resolved = new Map<string, ResolvedRetention>();
-    for (let start = 0; start < projectIds.length; start += RETENTION_LOOKUP_CHUNK) {
-      const placements = await this.options.projectScopes.findProjectPlacements({
-        projectIds: projectIds.slice(start, start + RETENTION_LOOKUP_CHUNK),
-      });
-      const policies = await this.options.policies.findAllInOrganizations({
-        organizationIds: [...new Set(placements.map((each) => each.organizationId))],
-      });
-      for (const placement of placements) {
-        const chain = resolveScopeChain(placement);
-        const rows = policies.filter(
-          (policy) =>
-            policy.organizationId === placement.organizationId &&
-            chain.some(
-              (scope) => scope.scopeType === policy.scopeType && scope.scopeId === policy.scopeId,
-            ),
-        );
-        resolved.set(
-          placement.projectId,
-          resolveRetention({
-            rows,
-            chain,
-            defaultRetentionDays: this.options.defaultRetentionDays,
-          }),
-        );
-      }
-    }
-    return resolved;
+    return this.#batch.getResolvedForProjects({ projectIds });
   }
 
   private async invalidateForScope(input: {

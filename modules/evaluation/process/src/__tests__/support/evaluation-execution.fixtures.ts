@@ -271,6 +271,8 @@ export interface EvaluationExecutionFixtureOptions {
   retryWindowMs?: number;
   /** The evaluator versions a micro-batch match may read back; none by default. */
   evaluatorVersions?: readonly Evaluator[];
+  /** The decision model the project's Instant Evals run on; LangWatch's unless a test names one. */
+  ownDecisionModel?: string;
   /** A self-hosted project's normal evaluator model; the hosted product unless a test names one. */
   selfHostedModel?: string;
 }
@@ -328,13 +330,29 @@ export function buildExecutionDeps(
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
     }),
     retiredJudges: EvaluationRetiredEvaluatorService.create({
+      evaluators: { findRetiredTypes: async () => [] },
       projectModels: { findModelToCall: async () => options.selfHostedModel ?? null },
       decisionModels: {
-        resolveDecisionModel: async () => ({ kind: "langwatch" }),
+        resolveDecisionModel: async () => {
+          const model = options.ownDecisionModel;
+          if (model === undefined) return { kind: "langwatch" };
+          const providerModel = "gpt-6-luna";
+          const at = {
+            endpoint: "https://api.openai.com/v1/decisions",
+            authHeader: "bearer",
+          } as const;
+          return {
+            kind: "own",
+            model,
+            wire: "openai_decisions",
+            providerModel,
+            ...at,
+            apiKey: "k",
+          };
+        },
         listDecisionModelsForProject: async () => [],
       },
       llmJudge: {
-        isOn: async () => true,
         isLangevalsAzure: async () => false,
         chatModelsOf: () => ({ canCall: async () => true, findOwn: async () => [] }),
       },

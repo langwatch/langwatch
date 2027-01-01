@@ -511,6 +511,11 @@
       "seed": "unplanned",
       "note": "no seed door written yet"
     },
+    "topic:remove-unused-topic-evaluations": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "no seed door written yet"
+    },
     "topic:seed-clustering-schedules": {
       "status": "pending",
       "seed": "unplanned",
