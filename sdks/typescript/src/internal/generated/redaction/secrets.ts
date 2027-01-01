@@ -310,6 +310,60 @@ const RECORD_ID_PREFIXES = new Set([
 ]);
 
 /**
+ * Stored-object ids, matched in FULL (#8077): the `storedobject` KSUID minted
+ * today (env prefix outside prod) and the zero-timestamp `so_` id that legacy
+ * rows imported from the ClickHouse index still carry in span content.
+ */
+const STORED_OBJECT_ID_RE =
+  /^(?:(?:[a-z\d]{1,16}_)?storedobject_[0-9A-Za-z]{29}|so_0{11}[0-9A-Za-z]{18})$/;
+
+/**
+ * A record id's own shape — `<prefix>_<id>`, the id a bounded base62 run —
+ * validated in FULL, never by the prefix alone, so a key-shaped value wearing
+ * a `project_` prefix is not mistaken for a reference (#8077).
+ */
+const RECORD_ID_RE = /^[A-Za-z][A-Za-z0-9]{1,11}[_-][0-9A-Za-z]{1,40}$/;
+
+/**
+ * Does the LAST path segment NAME a record the span points at (see
+ * `shaped_api_key`)? Either a `RECORD_ID_PREFIXES` reference whose id is a
+ * validated record-id shape and not itself key-shaped, or a stored-object id.
+ */
+function isRecordReferenceTail(segment: string): boolean {
+  if (STORED_OBJECT_ID_RE.test(segment)) return true;
+  const match = /^([A-Za-z][A-Za-z0-9]{1,11})[_-](.+)$/.exec(segment);
+  if (!match) return false;
+  const [, prefix = "", id = ""] = match;
+  if (!RECORD_ID_PREFIXES.has(prefix.toLowerCase())) return false;
+  return RECORD_ID_RE.test(segment) && !isKeyShapedBody(id);
+}
+
+/**
+ * Which path segment is the record reference a `shaped_api_key` span ends in, or
+ * -1: the last segment, or a stored-object id followed by a filename
+ * (`/api/files/:project/:id/:name`). A bare token counts only as a stored-object id.
+ */
+function recordReferenceIndex(segments: readonly string[]): number {
+  const last = segments.length - 1;
+  const tail = segments[last] ?? "";
+  if (last === 0) return STORED_OBJECT_ID_RE.test(tail) ? 0 : -1;
+  if (isRecordReferenceTail(tail)) return last;
+  if (!STORED_OBJECT_ID_RE.test(segments[last - 1] ?? "")) return -1;
+  // A file name is letters-only or digits-only runs, as the stored media tail
+  // reads it, and is not itself a prefixed key (`zyq_<body>`).
+  const prefixedBody = FILE_NAME_AFTER_PREFIX_REGEX.exec(tail)?.[1] ?? "";
+  if (!FILE_NAME_RUNS_REGEX.test(tail)) return -1;
+  return isKeyShapedBody(tail) || isKeyShapedBody(prefixedBody) ? -1 : last - 1;
+}
+
+/** The body ahead of the span's record reference, or `null` when it ends in none. */
+function recordReferenceHead(token: string, body: string): string | null {
+  const at = recordReferenceIndex(token.split("/"));
+  if (at === -1) return null;
+  return body.split("/").slice(0, at).join("/");
+}
+
+/**
  * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`): lower case word, `_`, then
  * a 29-character body with a zero-padded head. A token is kept only when what is left once its ids
  * are cut out is short lower case words (a path, `channel_<id>_reply`), so a glued key is redacted.
@@ -337,24 +391,10 @@ function isChatRecordIdToken({ token }: { token: string }): boolean {
  */
 const PUBLIC_KEY_PREFIXES = new Set(["phc"]);
 
-/**
- * The tail of a stored media reference (`<projectId>/storedobject_<id>`, then at most one
- * `/<file name>`, ending the token) is an address, not key material, even when the project id has
- * a key's shape. Each run of the file name is letters only or digits only.
- */
-const STORED_OBJECT_PATH_TAIL_REGEX =
-  /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}(?:\/((?:[A-Za-z]+|[0-9]+)(?:[_-](?:[A-Za-z]+|[0-9]+))*))?$/;
+/** A stored media file name: letters-only or digits-only runs joined by `_` or `-`. */
+const FILE_NAME_RUNS_REGEX = /^(?:[A-Za-z]+|[0-9]+)(?:[_-](?:[A-Za-z]+|[0-9]+))*$/;
 /** The body after a `shaped_api_key` prefix. */
 const FILE_NAME_AFTER_PREFIX_REGEX = /^[A-Za-z][A-Za-z0-9]{1,11}[_-](.+)$/;
-
-/** A stored media tail whose file name, if any, is not itself a prefixed key (`zyq_<body>`). */
-function isStoredObjectPathTail(body: string): boolean {
-  const tail = STORED_OBJECT_PATH_TAIL_REGEX.exec(body);
-  if (!tail) return false;
-  const fileName = tail[1];
-  if (fileName === undefined) return true;
-  return !isKeyShapedBody(FILE_NAME_AFTER_PREFIX_REGEX.exec(fileName)?.[1] ?? "");
-}
 
 /** Every prefix that announces something other than a credential. */
 function isNonCredentialPrefix(prefix: string): boolean {
@@ -659,11 +699,20 @@ const VALUE_RULES: ValueRule[] = [
       `${TOKEN_START}([A-Za-z][A-Za-z0-9]{1,11})[_-]([A-Za-z0-9_+/-]{${SHAPED_TOKEN_MIN_BODY},})${TOKEN_END}`,
       "g",
     ),
-    accept: (groups) =>
-      !isNonCredentialPrefix(groups[1] ?? "") &&
-      !isStoredObjectPathTail(groups[2] ?? "") &&
-      isKeyShapedBody(groups[2] ?? "") &&
-      !isChatRecordIdToken({ token: groups[0] ?? "" }),
+    accept: (groups) => {
+      // Cheap shape checks first; the chat record-id scan runs only on a would-be redaction.
+      const keep = () => isChatRecordIdToken({ token: groups[0] ?? "" });
+      if (isNonCredentialPrefix(groups[1] ?? "")) return false;
+      const body = groups[2] ?? "";
+      // The body crosses `/`, so an `/api/files/…` path is swallowed whole and
+      // eating it 404s the reference (#8077). Only the path AHEAD of a record
+      // reference is judged; key material there, whole or split, still redacts.
+      const head = recordReferenceHead(groups[0] ?? "", body);
+      if (head !== null) {
+        return (isKeyShapedBody(head) || head.split("/").some(isKeyShapedBody)) && !keep();
+      }
+      return isKeyShapedBody(body) && !keep();
+    },
     precondition: (text) => text.includes("_") || text.includes("-"),
   },
   {
