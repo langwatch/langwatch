@@ -197,6 +197,29 @@ describe("given the identifier hold-out rules", () => {
       expect(reservesModelOrToolName({ key, value })).toBe(true);
     });
 
+    /** Keys the platform writes or reads a model, provider or agent name under (tasks#1048). */
+    it.each([
+      ["gen_ai.agent.name", "TravelPlanner"],
+      ["agent.name", "Claude"],
+      ["system.name", "anthropic"],
+      ["ai.model", "claude-sonnet-4-6"],
+      ["langwatch.model", "grok-4.7"],
+      ["llm.model", "gpt-4"],
+    ])("spares %s = %s from name detection", (key, value) => {
+      expect(reservesModelOrToolName({ key, value })).toBe(true);
+    });
+
+    it.each([
+      "gen_ai.agent.name",
+      "agent.name",
+      "system.name",
+      "ai.model",
+      "langwatch.model",
+      "llm.model",
+    ])("does not spare a person name with a space under %s", (key) => {
+      expect(reservesModelOrToolName({ key, value: "Jane Doe" })).toBe(false);
+    });
+
     /**
      * Sparing a value name detection is not holding it back. It is still
      * analysed for everything else, so a phone or national id written under a
