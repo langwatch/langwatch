@@ -12,9 +12,13 @@ import {
   type PrismaRepositoryClient,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
-import type { DataRetentionRepository } from "../data-retention.repository.ts";
+import type {
+  DataRetentionRepository,
+  SeenRetentionSetting,
+} from "../data-retention.repository.ts";
 
 const retentionRowSelect = {
   scopeType: true,
@@ -26,7 +30,7 @@ const retentionRowSelect = {
 const organizationIdRowsSchema = z.array(z.object({ organizationId: z.string() }));
 
 type DataRetentionDatabase = PrismaRepositoryClient<readonly ["RetentionPolicy"]> &
-  Pick<PrismaClient, "$queryRaw">;
+  Pick<PrismaClient, "$queryRaw" | "$transaction">;
 
 export class PrismaDataRetentionRepository
   extends PrismaRepository.for("RetentionPolicy")
@@ -36,7 +40,7 @@ export class PrismaDataRetentionRepository
     return new PrismaDataRetentionRepository(prisma);
   }
 
-  private readonly raw: Pick<PrismaClient, "$queryRaw">;
+  private readonly raw: Pick<PrismaClient, "$queryRaw" | "$transaction">;
 
   private constructor(prisma: DataRetentionDatabase) {
     super(prisma);
@@ -139,6 +143,45 @@ export class PrismaDataRetentionRepository
     return retentionPolicySchema.parse(
       await this.prisma.retentionPolicy.findFirstOrThrow({ where: rule }),
     );
+  }
+
+  /** Raw: `updateMany` reads the ids first and then writes by id, without the other conditions. */
+  async saveWhereUnchanged({
+    organizationId,
+    scope,
+    retentionDays,
+    settings,
+  }: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    retentionDays: number;
+    settings: readonly SeenRetentionSetting[];
+  }): Promise<RetentionCategory[]> {
+    return this.raw.$transaction(async (transaction) => {
+      const saved: RetentionCategory[] = [];
+      for (const { category, seen } of settings) {
+        const count = seen
+          ? await transaction.$executeRaw`
+              UPDATE "RetentionPolicy"
+              SET "retentionDays" = ${retentionDays},
+                  "updatedAt" = ${nowInstant().toString()}::timestamptz AT TIME ZONE 'UTC'
+              WHERE "organizationId" = ${organizationId}
+                AND "scopeType" = ${scope.scopeType}::"RetentionPolicyScopeType"
+                AND "scopeId" = ${scope.scopeId}
+                AND "category" = ${category}
+                AND "retentionDays" = ${seen.retentionDays}
+                AND "updatedAt" = ${seen.updatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC'
+            `
+          : (
+              await transaction.retentionPolicy.createMany({
+                data: [{ organizationId, ...scope, category, retentionDays }],
+                skipDuplicates: true,
+              })
+            ).count;
+        if (count === 1) saved.push(category);
+      }
+      return saved;
+    });
   }
 
   async deleteForScope(input: {
