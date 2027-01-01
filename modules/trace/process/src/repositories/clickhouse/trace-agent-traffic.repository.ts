@@ -61,6 +61,8 @@ export class TraceAgentTrafficClickHouseRepository extends TraceAgentTrafficRepo
           WHERE TenantId = {tenantId:String}
             AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             AND StartTime >= fromUnixTimestamp64Milli({since:Int64})
+            -- The key check lets idx_span_attr_key skip granules without agents; != '' cannot.
+            AND mapContains(SpanAttributes, 'gen_ai.agent.name')
             AND SpanAttributes['gen_ai.agent.name'] != ''
           GROUP BY agentName, seenId, seenModel
         )

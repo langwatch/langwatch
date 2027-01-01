@@ -5,6 +5,8 @@
  * @see modules/trace/specs/trace-agent-traffic.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import type { QueryRequest } from "@langwatch/clickhouse-client";
+import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -18,21 +20,24 @@ import {
 const clickHouseConfigured = testClickHouseConfigured();
 
 const tenantId = `test-agent-traffic-${nanoid()}`;
+const noAgentTenantId = `test-agent-traffic-none-${nanoid()}`;
 const base = Date.now() - 60 * 60 * 1000;
 
 let ch: ClickHouseClient;
 let repo: TraceAgentTrafficClickHouseRepository;
 
 function spanRow({
+  tenant = tenantId,
   offsetMs,
   attributes,
 }: {
+  tenant?: string;
   offsetMs: number;
   attributes: Record<string, string>;
 }) {
   return {
     ProjectionId: `proj-${nanoid()}`,
-    TenantId: tenantId,
+    TenantId: tenant,
     TraceId: `trace-${nanoid()}`,
     SpanId: `span-${nanoid()}`,
     ParentSpanId: null,
@@ -97,6 +102,11 @@ beforeAll(async () => {
       },
     }),
     spanRow({ offsetMs: 5_000, attributes: { "gen_ai.agent.name": "planner" } }),
+    spanRow({
+      tenant: noAgentTenantId,
+      offsetMs: 0,
+      attributes: { "gen_ai.request.model": "gpt-5" },
+    }),
   ]) {
     await ch.insert({
       table: "stored_spans",
@@ -110,8 +120,8 @@ beforeAll(async () => {
 afterAll(async () => {
   if (ch) {
     await ch.exec({
-      query: "ALTER TABLE stored_spans DELETE WHERE TenantId = {tenantId:String}",
-      query_params: { tenantId },
+      query: "ALTER TABLE stored_spans DELETE WHERE TenantId IN ({tenantIds:Array(String)})",
+      query_params: { tenantIds: [tenantId, noAgentTenantId] },
     });
   }
 });
@@ -136,6 +146,40 @@ describe.skipIf(!clickHouseConfigured)("TraceAgentTrafficClickHouseRepository", 
         },
       ]);
       expect(second).toEqual(first);
+    });
+  });
+
+  describe("given a project whose spans name no agent", () => {
+    /** @scenario A project whose spans name no agent is answered from the attribute key index */
+    it("reads through the attribute key index and answers no agent", async () => {
+      const requests: QueryRequest[] = [];
+      const recording = TraceAgentTrafficClickHouseRepository.create(
+        clickHouseQueryClientDouble({
+          async query(request: QueryRequest): Promise<{ rows: unknown[] }> {
+            requests.push(request);
+            return { rows: [] };
+          },
+        }),
+      );
+      await recording.findAgentsSeen({
+        tenantId: noAgentTenantId,
+        sinceMs: base - 1_000,
+        limit: 10,
+      });
+
+      const plan = await ch.query({
+        query: `EXPLAIN indexes = 1 ${requests[0]?.sql ?? ""}`,
+        query_params: requests[0]?.params ?? {},
+        format: "TabSeparatedRaw",
+      });
+      const agents = await repo.findAgentsSeen({
+        tenantId: noAgentTenantId,
+        sinceMs: base - 1_000,
+        limit: 10,
+      });
+
+      expect(await plan.text()).toContain("Name: idx_span_attr_key");
+      expect(agents).toEqual([]);
     });
   });
 });

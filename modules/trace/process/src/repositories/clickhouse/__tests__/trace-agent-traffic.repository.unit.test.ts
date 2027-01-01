@@ -71,6 +71,7 @@ describe("TraceAgentTrafficClickHouseRepository", () => {
       expect(queries[0]?.sql.replace(fence, "")).toMatch(
         /WHERE TenantId = \{tenantId:String\}\s+AND StartTime >= fromUnixTimestamp64Milli/,
       );
+      expect(queries[0]?.sql).toContain("mapContains(SpanAttributes, 'gen_ai.agent.name')");
       expect(queries[0]?.params).toEqual({ tenantId: "project-1", since: 1_000, limit: 50 });
     });
   });
