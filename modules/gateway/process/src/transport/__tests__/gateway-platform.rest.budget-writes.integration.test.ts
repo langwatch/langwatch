@@ -161,6 +161,7 @@ async function mountedBudgets() {
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
       billing: createApiFixture({}),
+      retention: createApiFixture({}),
     },
     repositories,
     config: {

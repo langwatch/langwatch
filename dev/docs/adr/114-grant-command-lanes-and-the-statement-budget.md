@@ -162,6 +162,14 @@ Three rules now hold:
   organisation gets a bound of its own, the same size, reported under its organisation id. The
   client picks the bound by the same precedence the routing driver uses (tenant set,
   organisation, tenant). A private ClickHouse that hangs fills only its own slots.
+- **A managed server gets one bound per host** (amended 2026-12-28). Its limit is on the server,
+  so every route that names its host shares one bound, reported under the first organisation that
+  used it. The bound is this process's share: 70% of the limit, times the addresses the name
+  resolves to when the limit is read, divided by `CLICKHOUSE_CLIENT_REPLICAS`. It is at least two,
+  one read and one insert, so a fleet too large for the limit can still pass it, and at most what
+  the deployment configured. A limit on reads or on inserts holds only its own lane. The service picks the node of each connection, so this bounds
+  the average node. A node that is full by chance refuses with Code 202 before it runs the
+  statement, so reads and inserts are both retried in place.
 - **A socket timeout is the answer, not a transient to retry in place**, on every endpoint, the
   shared one included. The attempt already waited the whole request timeout. A read that hits it
   fails once as the handled 503 `clickhouse_unavailable` (retryable) and releases its slot. A

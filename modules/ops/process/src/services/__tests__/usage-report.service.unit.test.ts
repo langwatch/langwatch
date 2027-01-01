@@ -299,6 +299,23 @@ describe("given an install that reports", () => {
     });
   });
 
+  describe("when the report went without some of its counts", () => {
+    /** @scenario "A report sent without some counts is kept with their names" */
+    it("dates the report first, then keeps the names of the counts it lacked", async () => {
+      const peers = state.peers();
+      const timedOut = () => Promise.reject(new Error("timeout"));
+      state.peers = () => ({
+        ...peers,
+        traces: { countUsage: timedOut },
+        gateway: { countUsage: timedOut },
+      });
+
+      expect(await service().send()).toBe("sent");
+
+      expect(install.outcomes).toEqual([undefined, "usage_report_missing_counts:gateway,traces"]);
+    });
+  });
+
   describe("when the install verifies licenses against an override key", () => {
     /** @scenario "The report says whether licenses verify against the embedded key or an override" */
     it("says the key is an override", async () => {

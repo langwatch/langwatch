@@ -2,6 +2,7 @@
  * The signup form's door (D-A1U-2): auth decides whether an account may be minted and spends
  * the address proof; user writes the account. Spec: specs/licensing/sso-license-gating.feature.
  */
+import { callerAddressBucket } from "@langwatch/api/rest";
 import {
   type AuthApi,
   DirectRegistrationUnavailableError,
@@ -28,7 +29,6 @@ import type {
 } from "@langwatch/user-contract";
 
 import { decideLocalSignUp, isSettledByRouting } from "../rules/local-sign-up.rules.ts";
-import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
 
 type AccountWrites = Pick<UserApi, "registerCredentialAccount">;
 type SignUpPolicy = Readonly<{
@@ -101,7 +101,7 @@ export class CredentialRegistrationService {
     }
 
     const allowance = await this.peers.auth.isWithinBudget({
-      key: `user.register:${throttleAddressOf(input.callerAddress)}`,
+      key: `user.register:${callerAddressBucket(input.callerAddress)}`,
       ...SIGNUP_BUDGET,
     });
 

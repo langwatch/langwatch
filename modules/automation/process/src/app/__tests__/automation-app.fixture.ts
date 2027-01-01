@@ -171,7 +171,6 @@ export function createCanonicalAutomationApp({
     deleteForExperiment: vi.fn(),
     upsertForExperiment: vi.fn(),
     isNameAvailable: vi.fn(),
-    assertCheckRunnable: vi.fn(),
     copy: vi.fn(),
     replicate: vi.fn(),
   });
@@ -231,6 +230,7 @@ export function createCanonicalAutomationApp({
           resolvePlanNextStep: vi.fn<EntitlementApiContract["resolvePlanNextStep"]>(),
           assertWithinUsageLimit: vi.fn<EntitlementApiContract["assertWithinUsageLimit"]>(),
           getUsageMonthBreakdown: vi.fn<EntitlementApiContract["getUsageMonthBreakdown"]>(),
+          countBillableDays: vi.fn<EntitlementApiContract["countBillableDays"]>(),
           getUsageLimits: vi.fn<EntitlementApiContract["getUsageLimits"]>(),
           assertScenarioRunAllowed: vi.fn<EntitlementApiContract["assertScenarioRunAllowed"]>(),
         },

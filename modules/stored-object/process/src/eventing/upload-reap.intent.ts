@@ -27,10 +27,7 @@ export function runUploadReap(deps: UploadReapDeps): () => Promise<void> {
         before: startedAt - REAP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "stored-object upload reap outbox retention failed",
-      );
+      logger.warn({ error }, "stored-object upload reap outbox retention failed");
     }
   };
 }

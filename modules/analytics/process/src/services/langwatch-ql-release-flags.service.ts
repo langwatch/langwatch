@@ -140,7 +140,7 @@ export class LangWatchQLReleaseFlagsService {
       return answers.every((isOn) => isOn);
     } catch (error) {
       this.logger.warn(
-        { flag, projectCount: projectIds.length, error: String(error) },
+        { flag, projectCount: projectIds.length, error },
         "LangWatchQL release flag lookup failed; read as off",
       );
       return false;

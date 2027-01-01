@@ -22,6 +22,7 @@ export const annotationTrpcTransport: TrpcRouterDeclaration<AnnotationApi, typeo
         anchorKind: input.anchorKind,
         anchorId: input.anchorId,
         anchorPath: input.anchorPath,
+        correction: input.correction,
       }),
     )
 
@@ -37,6 +38,7 @@ export const annotationTrpcTransport: TrpcRouterDeclaration<AnnotationApi, typeo
         isThumbsUp: input.isThumbsUp,
         scoreOptions: input.scoreOptions ?? {},
         expectedOutput: input.expectedOutput,
+        correction: input.correction,
       }),
     )
 

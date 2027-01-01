@@ -77,6 +77,18 @@ Feature: Follow-up actions are saved from the online evaluation editor
       And the trace automation's query columns are cleared, as a save with query null clears them
 
     @unit
+    Scenario: Saving a query automation without a query or a filter keeps its query
+      Given a label automation and an annotation queue automation, each on a rows query and no filter
+      When each is saved with a new name, no filter and no query field
+      Then its name changes and its query, plan and monitorId stay
+
+    @unit
+    Scenario: Emptying the filter of an automation is refused, whatever query it derived
+      Given an automation on a filter and the query derived from it
+      When it is saved with no filter and no query field
+      Then the save is refused with trigger_filters_required
+
+    @unit
     Scenario: The drawer refuses a query whose shape would change the automation's kind
       Given a trace automation with a rows query and a value alert
       When the automation is saved with a value query, or the value alert with a rows query

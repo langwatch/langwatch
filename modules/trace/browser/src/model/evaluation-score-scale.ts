@@ -12,11 +12,19 @@ const SCALES: Readonly<Record<string, EvaluationScoreScale>> = {
   "azure/content_safety": { kind: "range", max: 7 },
 };
 
-/** The evaluator's own scale, or undefined when the score is read by its size alone. */
-export function evaluationScoreScaleOf(
-  evaluatorType: string | null | undefined,
-): EvaluationScoreScale | undefined {
-  return evaluatorType ? SCALES[evaluatorType] : undefined;
+/**
+ * The evaluator's own scale, or undefined when the score is read by its size alone. A severity
+ * comes with no label; a judge's answer under the same type has one, and its score is 0 or 1.
+ */
+export function evaluationScoreScaleOf({
+  evaluatorType,
+  label,
+}: {
+  evaluatorType: string | null | undefined;
+  label?: string | null | undefined;
+}): EvaluationScoreScale | undefined {
+  const scale = evaluatorType ? SCALES[evaluatorType] : undefined;
+  return scale?.kind === "range" && label ? undefined : scale;
 }
 
 /** A count score as words: "2 found", "nothing found". */

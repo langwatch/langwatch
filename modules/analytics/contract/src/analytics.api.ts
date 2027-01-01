@@ -185,9 +185,9 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
-   * Judges a stored statement under the project's own view, or as its own runs are judged
-   * (`isBackgroundRun`), less the cost a `saver` may not see. Describes its view, WHERE and
-   * projection without ClickHouse; a refusal is `valid: false`, never a throw (ADR-235).
+   * Judges a stored statement as the project, as its background run or as LangWatch's own, less
+   * the cost a `saver` may not see. Describes its view, WHERE and projection without ClickHouse; a
+   * refusal is `valid: false`, never a throw (ADR-235).
    */
   describeLangWatchQLStatement(
     input: Readonly<{
@@ -195,6 +195,7 @@ export interface AnalyticsApi {
       sql: string;
       saver?: LangWatchQLStatementSaver;
       isBackgroundRun?: boolean;
+      isSystemStatement?: boolean;
     }>,
   ): Promise<LangWatchQLStatementDescription>;
   /**
@@ -303,6 +304,14 @@ export interface AnalyticsApi {
    * Temporary: remove once background runs apply the tools gate.
    */
   resolveSavedBackgroundQueryProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections>;
+  /**
+   * What a statement whose text is LangWatch's own reads as, whatever the project's rules restrict
+   * from people. Never for a statement a person can write, and never to answer one: only a worker
+   * reads the rows, and what it stores follows each reader's own access (ADR-266).
+   */
+  resolveSystemStatementProtections(
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections>;
   /** The deep link back to the Workbench editor for a saved chart in this project. */

@@ -30,7 +30,8 @@
     "@clickhouse/client": "catalog:",
     "@langwatch/clickhouse-client": "workspace:*",
     "@langwatch/observability": "workspace:*",
-    "@langwatch/task": "workspace:*"
+    "@langwatch/task": "workspace:*",
+    "@langwatch/time": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

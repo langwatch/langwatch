@@ -67,11 +67,16 @@ type Query = {
 /** The slice of the monitor client the details page calls for a trace-level evaluation. */
 type BackfillClient = {
   useUtils: () => unknown;
-  monitors: { getById: { useQuery: () => unknown }; toggle: Mutation };
+  monitors: {
+    getById: { useQuery: () => unknown };
+    getPiiCheckTerms: { useQuery: () => unknown };
+    toggle: Mutation;
+  };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    availableEvaluators: Query;
     listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationLatestResults: Query;
     listOnlineEvaluationBatches: Query;
@@ -145,6 +150,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         }),
         monitors: {
           getById: { useQuery: () => answered(monitor()) },
+          getPiiCheckTerms: { useQuery: () => answered(undefined) },
           toggle: {
             useMutation: (options) => ({
               isPending: false,
@@ -168,6 +174,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
           },
           listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },
+          availableEvaluators: { useQuery: () => answered(undefined) },
           listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
           listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
           getOnlineEvaluationBackfill: {

@@ -48,6 +48,20 @@ describe("Feature: Code typed into a form reads like code", () => {
     ]);
   });
 
+  /** @scenario "A condition is coloured in the prompt box" */
+  it("colours a condition's tags in a prompt, and no other tag", () => {
+    const prompt = "{% if topic %}{{topic}}{% else %}any{% endif %} {% for a in b %}{% if a > 1 %}";
+    const tokens = tokeniseCode({ code: prompt, language: "template" });
+
+    expect(joined(tokens)).toBe(prompt);
+    expect(marked(tokens)).toEqual([
+      ["keyword", "{% if topic %}"],
+      ["variable", "{{topic}}"],
+      ["keyword", "{% else %}"],
+      ["keyword", "{% endif %}"],
+    ]);
+  });
+
   it("draws plain code as one plain token and empty code as none", () => {
     expect(tokeniseCode({ code: "SELECT 1", language: "plain" })).toEqual([
       { kind: "plain", text: "SELECT 1" },

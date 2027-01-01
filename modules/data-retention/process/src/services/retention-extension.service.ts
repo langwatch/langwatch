@@ -7,11 +7,13 @@ import type { RetentionCategory, ScopeAssignment } from "@langwatch/data-retenti
 
 import type {
   ApplyRetentionExtensionCommandData,
+  AskedRetentionPeriods,
   RecordRetentionExtensionCommandData,
   RecordRetentionPolicyChangeCommandData,
   RequestStoredRetentionApplyCommandData,
   StoredRetentionMode,
 } from "../eventing/retention-extension.events.ts";
+import { groupedByPeriods } from "../rules/retention-period.rules.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
 import type { SeatRetentionPolicyService } from "./seat-retention-policy.service.ts";
 
@@ -24,7 +26,7 @@ type Senders = Readonly<{
 
 type Options = Readonly<{
   seatPolicies: Pick<SeatRetentionPolicyService, "applyActivationRetention">;
-  projects: Pick<DataRetentionService, "findScopeProjectIds">;
+  projects: Pick<DataRetentionService, "findScopeProjectIds" | "getResolvedForProjects">;
 }>;
 
 export class RetentionExtensionService {
@@ -125,17 +127,23 @@ export class RetentionExtensionService {
     });
   }
 
-  /** Records an admin's ask to rewrite the scope's stored rows to the periods they resolve to. */
+  /**
+   * Records an admin's ask to rewrite the scope's stored rows to the periods they resolve to now.
+   * The apply may wait for days, so the ask names each project's periods.
+   */
   async requestApply({
     organizationId,
     scope,
     categories,
+    askedPeriods,
     requestId,
     at,
   }: {
     organizationId: string;
     scope: ScopeAssignment;
     categories: readonly RetentionCategory[];
+    /** The periods the caller already answered with; resolved here when it names none. */
+    askedPeriods?: readonly AskedRetentionPeriods[];
     requestId: string;
     at: number;
   }): Promise<void> {
@@ -145,17 +153,39 @@ export class RetentionExtensionService {
       requestId,
       scope,
       categories: [...categories],
+      askedPeriods: [
+        ...(askedPeriods ?? (await this.#periodsInForce({ organizationId, scope, categories }))),
+      ],
       requestedAt: at,
     });
   }
 
-  /** One command per project and category; a failed send throws, so the outbox retries. */
+  async #periodsInForce({
+    organizationId,
+    scope,
+    categories,
+  }: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    categories: readonly RetentionCategory[];
+  }): Promise<AskedRetentionPeriods[]> {
+    const projectIds = await this.options.projects.findScopeProjectIds({ organizationId, scope });
+    const resolved = await this.options.projects.getResolvedForProjects({ projectIds });
+    return groupedByPeriods({ resolved, categories });
+  }
+
+  /**
+   * One command per project and category; a failed send throws, so the outbox retries. A command
+   * of an apply names the period it was asked with; one the ask did not name runs on the one in
+   * force when the command runs.
+   */
   async applyToProjects({
     organizationId,
     extensionId,
     scope,
     mode,
     categories,
+    askedPeriods = [],
     at,
   }: {
     organizationId: string;
@@ -163,14 +193,20 @@ export class RetentionExtensionService {
     scope?: ScopeAssignment;
     mode?: StoredRetentionMode;
     categories: readonly RetentionCategory[];
+    askedPeriods?: readonly AskedRetentionPeriods[];
     at: number;
   }): Promise<void> {
     const projectIds = await this.options.projects.findScopeProjectIds({
       organizationId,
       scope: scope ?? { scopeType: "ORGANIZATION", scopeId: organizationId },
     });
+    const asked = new Map(
+      askedPeriods.flatMap(({ projectIds: ids, retention }) => ids.map((id) => [id, retention])),
+    );
     for (const projectId of projectIds) {
+      const periods = asked.get(projectId);
       for (const category of categories) {
+        const period = periods?.find((each) => each.category === category);
         await this.senders().apply({
           tenantId: projectId,
           organizationId,
@@ -180,6 +216,7 @@ export class RetentionExtensionService {
           mode: mode ?? "raise",
           occurredAt: at,
           ...(scope ? { scope } : {}),
+          ...(period ? { askedRetentionDays: period.retentionDays } : {}),
         });
       }
     }

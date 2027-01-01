@@ -9,21 +9,22 @@ import {
   getEvaluatorDataForParams,
   GUARDRAIL_CONVERSATION_VARIABLE,
   type GuardrailConversation,
+  type GuardrailConversationInput,
   passesEvaluatorDataThrough,
   type StoredResultsEngine,
 } from "@langwatch/evaluation-contract";
 import {
-  AVAILABLE_EVALUATORS,
-  type EvaluatorTypes,
+  findEvaluatorDefinitions,
   judgeTextOf,
-  PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
+  settledPromptOf,
   type SingleEvaluationResult,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 
 import { instantEvalJudgeOf } from "./instant-eval-judge-dispatch.rules.ts";
+import { hasPromptValue } from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The longest a guardrail call waits before it answers, whatever its evaluator is doing. */
@@ -101,7 +102,7 @@ export function deriveStoredResultsEngine({
 
 /** Whether a built-in evaluator takes the conversation as a list of turns, not as text. */
 function takesTurns(checkType: string): boolean {
-  const definition = AVAILABLE_EVALUATORS[checkType as EvaluatorTypes];
+  const [definition] = findEvaluatorDefinitions(checkType);
   const fields: readonly string[] = [
     ...(definition?.requiredFields ?? []),
     ...(definition?.optionalFields ?? []),
@@ -110,7 +111,12 @@ function takesTurns(checkType: string): boolean {
   return fields.includes(GUARDRAIL_CONVERSATION_VARIABLE);
 }
 
-/** Whether a call that names a thread needs it read: a value the caller sends always wins. */
+/** Which form of a stored conversation the evaluator reads. */
+export function conversationFormOf(checkType: string): GuardrailConversationInput["reads"] {
+  return takesTurns(checkType) ? "turns" : "transcript";
+}
+
+/** Whether the evaluator reads the thread the call names: a value the caller sends always wins. */
 export function readsStoredConversation({
   checkType,
   sent,
@@ -123,7 +129,8 @@ export function readsStoredConversation({
   if (sent[GUARDRAIL_CONVERSATION_VARIABLE] != null) return false;
 
   return (
-    !passesEvaluatorDataThrough(checkType) ||
+    LLM_JUDGES.has(checkType) ||
+    takesTurns(checkType) ||
     requiredFields.includes(GUARDRAIL_CONVERSATION_VARIABLE)
   );
 }
@@ -138,15 +145,45 @@ export function withStoredConversation({
   sent: Fields;
   conversation: GuardrailConversation;
 }): Fields {
-  const value = takesTurns(checkType) ? conversation.turns : conversation.transcript;
+  const value = conversation[conversationFormOf(checkType)];
 
   return { ...sent, [GUARDRAIL_CONVERSATION_VARIABLE]: value };
 }
 
+/** The fields of a built-in evaluator that needs one of them, whichever the call sends. */
+function anyOfFieldsOf(checkType: string): readonly string[] {
+  const [definition] = findEvaluatorDefinitions(checkType);
+
+  return definition?.requiredFields.length === 0 ? definition.optionalFields : [];
+}
+
+/** The field to send to an evaluator that needs any one of its fields; none when one was sent. */
+function findMissingAnyOfField({ checkType, sent }: { checkType: string; sent: Fields }): string[] {
+  const fields = anyOfFieldsOf(checkType);
+  if (fields.some((name) => !isBlank(sent[name]))) return [];
+
+  return fields.includes("input") ? ["input"] : fields.slice(0, 1);
+}
+
+/**
+ * Whether a judge has something to read: each name of its prompt may be missing alone, but not
+ * every one of them with no input or output beside.
+ */
+function hasTextToJudge({
+  settings,
+  sent,
+}: {
+  settings: Fields | undefined;
+  sent: Fields;
+}): boolean {
+  const named = promptVariablesOf(judgeTextOf(settings));
+  return named.length === 0 || [...named, "input", "output"].some((name) => !isBlank(sent[name]));
+}
+
 /**
  * The variables the evaluator reads that the call did not send: a declared or required field, a
- * name in the judge's prompt, or any content at all for a judge and PII detection. An empty
- * conversation counts as sent only beside other content: the thread's first message.
+ * name in the judge's prompt, or any content at all for an evaluator that requires no field. An
+ * empty conversation counts as sent only beside other content: the thread's first message.
  */
 export function findMissingGuardrailVariables({
   checkType,
@@ -169,14 +206,17 @@ export function findMissingGuardrailVariables({
     sent[name] !== null &&
     (name !== GUARDRAIL_CONVERSATION_VARIABLE || mayStartEmpty || !isBlank(sent[name]));
   const isJudge = LLM_JUDGES.has(checkType);
-  const named = isJudge ? promptVariablesOf(judgeTextOf(settings)) : [];
+  // A thread's first message is told that nothing came before it, so its conversation has a value.
+  const hasValue = (name: string): boolean =>
+    name === GUARDRAIL_CONVERSATION_VARIABLE && isBlank(sent[name])
+      ? has(name)
+      : hasPromptValue({ name, data: sent });
+  const read = settledPromptOf({ prompt: judgeTextOf(settings), hasValue });
+  const named = isJudge ? promptVariablesOf(read) : [];
   const missing = [...new Set([...requiredFields, ...named])].filter((name) => !has(name));
   if (missing.length > 0) return missing;
-  if (checkType === PII_DETECTION_EVALUATOR && isBlank(sent.input) && isBlank(sent.output)) {
-    return ["input"];
-  }
-
-  if (!isJudge || content.length > 0) return [];
+  if (!isJudge) return findMissingAnyOfField({ checkType, sent });
+  if (content.length > 0 && hasTextToJudge({ settings, sent })) return [];
 
   return [
     sent[GUARDRAIL_CONVERSATION_VARIABLE] == null ? "input" : GUARDRAIL_CONVERSATION_VARIABLE,
@@ -184,10 +224,14 @@ export function findMissingGuardrailVariables({
 }
 
 /** What a judge reads as the conversation of a thread that starts with this request. */
-const NO_EARLIER_MESSAGES = "(no earlier messages in this conversation)";
+export const NO_EARLIER_MESSAGES = "(no earlier messages in this conversation)";
 
 const textOf = (value: unknown): string =>
   typeof value === "string" ? value : JSON.stringify(value);
+
+/** A conversation the prompt does not name, as the text it is among a judge's contexts. */
+export const joinedConversationOf = (conversation: unknown): string =>
+  `## ${GUARDRAIL_CONVERSATION_VARIABLE}\n${textOf(conversation)}`;
 
 /** The evaluator's data; a judge also gets every other field sent, for its prompt to name. */
 export function guardrailDataOf({
@@ -249,7 +293,7 @@ function judgeDataOf({
   );
   const contexts = [
     ...(toLangevalsContexts(read.data.contexts) ?? []),
-    ...joined.map(([name, value]) => `## ${name}\n${textOf(value)}`),
+    ...joined.map(([, value]) => joinedConversationOf(value)),
   ];
 
   return {
@@ -265,6 +309,14 @@ export const GUARDRAIL_TIMED_OUT = `The evaluator did not answer within ${GUARDR
 /** Why a guardrail did not pass when its evaluator skipped and gave no reason. */
 export const GUARDRAIL_SKIPPED =
   "The evaluator skipped this content, so the guardrail did not pass.";
+
+/** Why a guardrail does not judge a conversation it cannot read in full. */
+export const GUARDRAIL_CONTENT_HIDDEN =
+  "The conversation holds content this API key may not see, so the guardrail did not pass. Use a key that sees it, or send the conversation in the call.";
+
+/** Why a guardrail did not pass when its evaluator answered nothing. */
+export const GUARDRAIL_NO_VERDICT =
+  "The evaluator answered no pass, fail, score or label, so the guardrail did not pass.";
 
 /** The result of an evaluator stopped at its deadline. */
 export function guardrailTimeoutResult(): SingleEvaluationResult & {

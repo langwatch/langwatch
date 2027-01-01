@@ -42,6 +42,13 @@ Feature: Describe a stored LangWatchQL statement
     Then it is valid, and a saver who may not see cost is still refused the cost
 
   @unit
+  Scenario: A statement LangWatch wrote itself is described whatever the privacy rules say
+    Given a project whose data privacy rules restrict input, output and tool calls
+    When a statement reading input is described as LangWatch's own
+    Then it is valid, also while the privacy policy cannot be read
+    And the same statement described for whoever saves it is refused
+
+  @unit
   Scenario: A column the view does not have is refused by name
     Given the statement "SELECT TraceId FROM traces WHERE NoSuchColumn = 'x'"
     When it is described

@@ -29,6 +29,12 @@ Feature: An evaluation run folds and executes deterministically
     When the evaluation is considered
     Then it does not run and the trace is not billed for it
 
+  @unit
+  Scenario: A run reads the trace's spans for its checks only when a check needs them
+    Given an evaluator that requires no contexts and a monitor with no precondition on a span
+    When the evaluation is considered
+    Then its checks read no spans, and the evaluator judges the trace it loads
+
   @unit @unimplemented
   Scenario: Two completions for the same run fold to one analytics row
     Given a run reported complete twice

@@ -5,8 +5,13 @@ import { rumBrowserConfig, rumConfig } from "../rum.config.ts";
 
 const COLLECTOR = "http://collector.test:4318";
 
+const APP = "https://langwatch.acme.example";
+
 async function projected(environment: Readonly<Record<string, string | undefined>>) {
-  const config = parseProcessConfig({ owners: [{ name: "rum", config: rumConfig }], environment });
+  const config = parseProcessConfig({
+    owners: [{ name: "rum", config: rumConfig }],
+    environment: { NEXTAUTH_URL: APP, ...environment },
+  });
   return rumBrowserConfig.project(config.rum, undefined);
 }
 
@@ -86,6 +91,35 @@ describe("rum's browser config", () => {
         OTEL_EXPORTER_OTLP_ENDPOINT: "",
       });
       expect(projection.enabled).toBe(false);
+    });
+  });
+
+  describe("given the switch is on without the app's base URL", () => {
+    /** @scenario "Browser tracing stays off unless the app's base URL is a web address" */
+    it("disables browser tracing, since the door would refuse every page's report", async () => {
+      const projection = await projected({
+        RUM_ENABLED: "true",
+        RUM_COLLECTOR_ENDPOINT: COLLECTOR,
+        NEXTAUTH_URL: undefined,
+      });
+      expect(projection.enabled).toBe(false);
+    });
+
+    /** @scenario "Browser tracing stays off unless the app's base URL is a web address" */
+    it("disables browser tracing when the base URL names no web origin", async () => {
+      for (const url of [
+        "not a url",
+        "mailto:ops@acme.example",
+        "ftp://langwatch.acme.example",
+        "blob:https://langwatch.acme.example/0f3c",
+      ]) {
+        const projection = await projected({
+          RUM_ENABLED: "true",
+          RUM_COLLECTOR_ENDPOINT: COLLECTOR,
+          NEXTAUTH_URL: url,
+        });
+        expect(projection.enabled).toBe(false);
+      }
     });
   });
 });

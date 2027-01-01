@@ -12,6 +12,7 @@ const FIELD_UNITS = {
   outputCostPerToken: "token",
   audioCostPerToken: "token",
   audioOutputCostPerToken: "token",
+  audioCacheReadPerToken: "token",
   imageCostPerToken: "token",
   imageOutputCostPerToken: "token",
   inputCacheReadPerToken: "token",

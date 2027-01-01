@@ -55,13 +55,13 @@ func (b *brokerWorld) note(event string) {
 	b.log = append(b.log, event)
 }
 
-func (b *brokerWorld) Reserve(_ context.Context, r domain.RealtimeReservation) error {
+func (b *brokerWorld) Reserve(_ context.Context, r domain.RealtimeReservation) (int, error) {
 	b.note("reserve")
 	if b.reserveErr != nil {
-		return b.reserveErr
+		return 0, b.reserveErr
 	}
 	b.reserved = append(b.reserved, r)
-	return nil
+	return 0, nil
 }
 
 func (b *brokerWorld) Correlate(_ context.Context, c domain.RealtimeCorrelation) error {
@@ -253,6 +253,48 @@ func TestLiveDelegatedModelMustPassTheAllowlist(t *testing.T) {
 	allowed := postLive(router, `{"session":{"model":"gpt-live","delegation":{"responses":{"model":"gpt-6-luna"}}},`+
 		`"transport":{"type":"webrtc","sdp":"v=0 offer"}}`)
 	assert.Equal(t, http.StatusCreated, allowed.Code, allowed.Body.String())
+}
+
+// @scenario "OpenAI Live on Azure runs over the WebSocket"
+func TestLiveOverWebRTCRunsOnTheOpenAICredentialOnly(t *testing.T) {
+	t.Parallel()
+	azure := domain.Credential{ID: "cred-azure", ProviderID: domain.ProviderAzure, APIKey: "azure-key",
+		Extra: map[string]string{"endpoint": "https://acme.openai.azure.com"}}
+	openai := domain.Credential{ID: "cred-openai", ProviderID: domain.ProviderOpenAI, APIKey: "sk-openai"}
+	alias := map[string]domain.ModelAlias{"voice": {ProviderID: domain.ProviderAzure, Model: "gpt-live-1.2"}}
+	for name, tc := range map[string]struct {
+		model       string
+		credentials []domain.Credential
+		allowed     []string
+		onAzure     bool
+	}{
+		"azure model":                  {"azure/gpt-live-1.2", []domain.Credential{azure, openai}, nil, true},
+		"azure model, allowed models":  {"azure/gpt-live-1.2", []domain.Credential{azure, openai}, []string{"azure/*"}, true},
+		"alias of an azure model":      {"voice", []domain.Credential{openai, azure}, nil, true},
+		"bare model, azure only":       {"gpt-live-1.2", []domain.Credential{azure}, nil, true},
+		"bare model, both providers":   {"gpt-live-1.2", []domain.Credential{azure, openai}, nil, false},
+		"openai model, both providers": {"openai/gpt-live-1.2", []domain.Credential{azure, openai}, nil, false},
+	} {
+		world := &brokerWorld{answer: liveAnswer}
+		router := brokerRouter(world, nil, app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+			bundle := testBundle()
+			bundle.Credentials = tc.credentials
+			bundle.Config.ModelAliases = alias
+			bundle.Config.AllowedModels = tc.allowed
+			return bundle, nil
+		}}))
+		rec := postLive(router, strings.Replace(liveOffer, `"gpt-live"`, `"`+tc.model+`"`, 1))
+		if tc.onAzure {
+			assert.Equal(t, http.StatusBadRequest, rec.Code, name)
+			assert.Contains(t, rec.Body.String(), "OpenAI Live on Azure runs over the WebSocket: open GET /v1/live/sessions", name)
+			assert.Empty(t, world.log, name+": nothing is booked")
+			continue
+		}
+		require.Equal(t, http.StatusCreated, rec.Code, name+": "+rec.Body.String())
+		assert.Equal(t, "cred-openai", world.credentials[0].ID, name)
+		assert.Equal(t, "cred-openai", world.started[0].Credential.ID, name)
+		assert.Equal(t, "gpt-live-1.2", world.reserved[0].Model, name)
+	}
 }
 
 // @scenario "A Live session over a transport other than WebRTC is refused"

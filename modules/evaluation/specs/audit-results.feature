@@ -53,8 +53,8 @@ Feature: Nothing reacts to an audit result
   # Every reader takes its results from evaluation_runs: the trace page, its API and a shared trace,
   # filters, custom charts and the graph alerts on them, automations that confirm a match, "this
   # conversation was judged", and the earlier results a judge reads. So an audit has no row there.
-  # Its event stays in the event log. The daily checks will keep its verdict in a table of their own,
-  # beside the check that asked for it. That table does not exist yet, and nothing sends an audit.
+  # Its event stays in the event log. The daily checks judge again without an event and keep the
+  # answer in EvaluationAuditResult (online-evaluation-daily-checks.feature), so nothing sends one.
 
   @unit
   Scenario: An audit result writes no row in evaluation_runs
@@ -66,6 +66,14 @@ Feature: Nothing reacts to an audit result
     Given a stored result of an online evaluation
     When an audit result with the same evaluation id is replayed
     Then the stored result and its analytics row keep their verdict and time
+
+  # The replay above covers an audit whose event is in the log beside the stored result's. ADR-245
+  # asks for an evaluation id of its own; an audit that breaks that rule still costs no event.
+  @unit
+  Scenario: An audit sent under a stored result's id replaces nothing in the event log
+    Given a stored result of an online evaluation
+    When an audit result with the same evaluation id is reported
+    Then its event has an idempotency key of its own, so the log keeps both
 
   @unit
   Scenario: A backfill result is stored like an online one

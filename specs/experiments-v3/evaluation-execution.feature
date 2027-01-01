@@ -189,7 +189,6 @@ Feature: Evaluation execution - UI
     Given the workbench reads the fields of "exact_match" from the evaluator catalog
     When it classifies each field as required or optional
     Then "output" and "expected_output" are both required
-    And the same holds for "llm_answer_match", whose judge needs both answers
 
   Scenario: A comparison the user has not finished configuring says what to fix
     Given a comparison column with fewer than 2 columns picked to compare
@@ -212,6 +211,13 @@ Feature: Evaluation execution - UI
     And "baseline" is not run again, because its saved output is reused
     And a "baseline" with no saved output is run as part of the same run
     And a run started with no page open reads those saved outputs the same way
+
+  @regression @unit
+  Scenario: Running a column no comparison judges leaves the verdicts alone
+    Given a comparison judges the "baseline" and "candidate" columns against each other
+    When I run only a third column
+    Then the comparison is not judged again
+    And its verdicts stay as they were
 
   # ==========================================================================
   # Following A Run

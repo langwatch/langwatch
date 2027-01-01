@@ -413,6 +413,7 @@ export class WorkflowService {
       ...command,
       version,
       signal: opts.signal,
+      ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
       ...(opts.waitForPendingGrant === undefined
         ? {}
         : { waitForPendingGrant: opts.waitForPendingGrant }),

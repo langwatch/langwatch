@@ -2,13 +2,13 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { Trace } from "@langwatch/trace-contract";
 
+import type { DataForEvaluation } from "../../../rules/evaluation-dispatch.rules.ts";
 import { traceSystemInstructionsOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import {
   mayHideContent,
   type ReadProtections,
   withContentShown,
 } from "../../../rules/evaluation-read-protections.rules.ts";
-import type { DataForEvaluation } from "./evaluation-execution.service.ts";
 import type { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
 /** A trace and the access it, and the rest of its conversation, are read with. */

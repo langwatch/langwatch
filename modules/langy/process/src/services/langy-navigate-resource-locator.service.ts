@@ -164,8 +164,13 @@ export class LangyNavigateResourceLocatorService {
   }: LocateInput): Promise<LangyNavigateResourceLocation> {
     const experiment = await this.#peers.experiments.findById({ projectId, id: resourceId });
     if (!experiment) return UNKNOWN;
-    // The experiment page reads slug or id; the slug is what the app's own links use.
-    return this.#underProject(NAVIGATE_RESOURCE_PATHS.experiment(experiment.slug || experiment.id));
+    // Both pages read slug or id; the slug is what the app's own links use. The workbench reads
+    // one type only, so an older experiment opens on its results even with a saved setup.
+    const page =
+      experiment.type === "EVALUATIONS_V3"
+        ? NAVIGATE_RESOURCE_PATHS.workbench
+        : NAVIGATE_RESOURCE_PATHS.experiment;
+    return this.#underProject(page(experiment.slug || experiment.id));
   }
 
   async #agent({ projectId, resourceId }: LocateInput): Promise<LangyNavigateResourceLocation> {

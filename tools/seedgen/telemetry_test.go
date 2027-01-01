@@ -157,7 +157,7 @@ func TestLargePlanWalkStaysUnder256MB(t *testing.T) {
 		t.Skip("walks two million spans")
 	}
 	if raceDetector {
-		// The race detector multiplies memory and time; go-ci runs this test without -race.
+		// The race detector multiplies memory and time; seedgen-memory.yml runs this test without -race.
 		t.Skip("memory ceiling is meaningless under -race")
 	}
 	plan := mustPlan(t, "--size", "large")
