@@ -76,13 +76,16 @@ export function vendorQueryDriver({ vendor }: { vendor: VendorStatements }): Que
 export function vendorQueryClient({
   vendor,
   indexes,
+  mutationWaitMs,
 }: {
   vendor: VendorStatements;
   indexes: readonly IdIndexDeclaration[];
+  mutationWaitMs?: number;
 }): ClickHouseQueryClient {
   const client = new ClickHouseQueryClient({
     driver: vendorQueryDriver({ vendor }),
     tenantGuard: new TenantGuard(),
+    mutationWaitMs,
   });
   client.declareIdIndexes({ indexes });
   return client;

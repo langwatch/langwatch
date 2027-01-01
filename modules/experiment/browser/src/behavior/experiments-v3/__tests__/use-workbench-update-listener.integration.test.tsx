@@ -215,6 +215,7 @@ describe("useWorkbenchUpdateListener", () => {
         expect(useEvaluationsV3Store.getState().staleWorkbench).toEqual({
           serverVersion: 7,
           actorLabel: "langy",
+          runId: "some-other-run",
         }),
       );
       expect(useEvaluationsV3Store.getState().workbenchVersion).toBe(4);

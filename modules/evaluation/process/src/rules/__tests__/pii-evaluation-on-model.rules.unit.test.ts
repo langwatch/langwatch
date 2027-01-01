@@ -2,10 +2,13 @@
  * The PII evaluation result made from the model's answer.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
+import { PII_CHECK_REFUSALS } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 
+import { UNJUDGED_SKIP_REASONS } from "../evaluation-backfill.rules.ts";
 import {
   piiEvaluationResultOf,
+  piiEvaluationResultOfAnswer,
   piiEvaluatorAvailabilityOf,
 } from "../pii-evaluation-on-model.rules.ts";
 
@@ -24,6 +27,20 @@ describe("piiEvaluationResultOf", () => {
       expect(result).not.toHaveProperty("cost");
     });
   });
+});
+
+describe("piiEvaluationResultOfAnswer", () => {
+  /** @scenario "A check with no payer names why, so a backfill can judge its trace later" */
+  it.each(PII_CHECK_REFUSALS)(
+    "names a %s skip by a reason that counts as not judged",
+    (refusal) => {
+      const answer = { kind: "not_paid", reason: refusal } as const;
+      const result = piiEvaluationResultOfAnswer({ answer, minThreshold: 0.5 });
+
+      expect(result).toMatchObject({ status: "skipped", reason: expect.any(String) });
+      expect(UNJUDGED_SKIP_REASONS).toContain((result as { reason?: string }).reason);
+    },
+  );
 });
 
 describe("piiEvaluatorAvailabilityOf", () => {

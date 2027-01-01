@@ -8,6 +8,8 @@ import {
   MONITOR_MOVED_QUERY,
   monitorMoveReportSchema,
 } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -57,7 +59,7 @@ describe("MonitorMoveService", () => {
       });
       expect(itemOf(report.items, "monitor-ragas")).toMatchObject({
         checkTypeAfter: "ragas/faithfulness",
-        engine: { outcome: "left", reason: "ragas_port_pending" },
+        engine: null,
       });
     });
 
@@ -181,6 +183,33 @@ describe("MonitorMoveService", () => {
       });
       expect(outcome).toMatchObject({ status: "migrated", heldReason: "person" });
     });
+  });
+
+  describe("given an organization with no project yet", () => {
+    /** @scenario "An organization without a project says so in its report" */
+    it.each(["moveTenantToQueries", "moveTenantRetiredEvaluators"] as const)(
+      "%s finishes counting none, then holds its first project",
+      async (step) => {
+        const projectIds: string[] = [];
+        const projects = createApiFixture<ProjectApi>({
+          findOrganizationId: async () => ORGANIZATION,
+          listIdsByOrganization: async () => projectIds,
+          findLiveNonGovernanceIdsByOrganization: async () => projectIds,
+        });
+        const { app } = await harness({ isSaas: true, editor: false, projects });
+
+        const before = await app[step]({ tenantId: ORGANIZATION });
+        projectIds.push(PROJECT);
+        const after = await app[step]({ tenantId: ORGANIZATION });
+
+        expect(before).toMatchObject({ status: "finalized", report: { projects: 0 } });
+        expect(after).toMatchObject({
+          status: "migrated",
+          heldReason: "person",
+          report: { projects: 1, held: [{ projectId: PROJECT, reason: "editor_flag_off" }] },
+        });
+      },
+    );
   });
 
   describe("given Cloud with an editor flag that cannot be read", () => {

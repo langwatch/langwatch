@@ -89,6 +89,23 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And its details read "Instant Evals: true, 82% confident"
 
     @unit
+    Scenario: A judgement read from a shortened input says so, and its verdict is unchanged
+      Given the classifier gives true a probability of 0.82 from a text it was given cut
+      When the result is mapped
+      Then the judge passes with score 1, as it does for a whole text
+      And its details say the input was shortened, from about so many tokens to so many
+      And its raw response carries the size before and after, as original_tokens and fitted_tokens
+
+    @unit
+    Scenario: An evaluator call whose mapped text is cut before it reaches the judge says so
+      Given a boolean judge on LangWatch Evals (preview) whose mapped input is far longer than the judge can read
+      When the evaluation is run
+      Then the judge is sent the input cut to fit, keeping both ends
+      And the result's details say the input was shortened, from about so many tokens to so many
+      And its raw response carries the size before and after, as original_tokens and fitted_tokens
+      And a call whose mapped text fits whole carries no such notice
+
+    @unit
     Scenario Outline: A score judge returns on its own range
       Given a score judge with range <min> to <max>
       When the classifier answers at the top of the scale it was asked
@@ -310,16 +327,36 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
 
     @unit
     Scenario: The same retry key gives the same spend id
-      Given two judge calls with the same retry key
+      Given two judge calls with no route and the same retry key
       When each records its spend
       Then both spend rows carry the same request id
 
     @unit
     Scenario: A redelivered evaluation is billed once
-      Given an evaluation command whose judge call succeeded
+      Given an evaluation command whose judge call carried no route and succeeded
       And recording its outcome failed once
       When the command is delivered again
       Then the ledger holds one spend row for it
+
+    @unit
+    Scenario: A routed page that was judged and then failed bills what it spent beside the run
+      Given a routed run's page whose providers charged for some of its judgements
+      When the page fails, because it lost too many judgements, could not be written, or its judging threw after paid sends
+      Then what it spent is recorded under an id of its own that names the run
+      And the run's own spend, which counts only pages that were kept, is unchanged
+
+    @unit
+    Scenario: A judged query that fails after paid sends is charged for them
+      Given a routed judged query whose every text failed after some of its sends were paid for
+      When the query fails
+      Then what those sends cost is recorded as the query's spend
+      And a query that failed before anything was paid records none
+
+    @unit
+    Scenario: A send given up on while judging a run or a query is billed beside it
+      Given a run's page or a judged query with a send that passed its time limit or was stopped
+      When the provider's answer lands later with its usage
+      Then that send is recorded as a spend of its own, beside the run's or the query's
 
     @unit
     Scenario: A judge call with no retry key gets a fresh spend id
@@ -786,6 +823,15 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And the server does not release Instant Evals for it, as for a self-hosted install with no license
       When a member opens the model picker on an LLM judge
       Then Instant Evals is not an option
+
+    # A language detection check moved by the upgrade runs on Instant Evals in every project (ADR-286).
+    @integration
+    Scenario: A judge already on LangWatch's model keeps it in the picker when not released
+      Given a project the server does not release Instant Evals for, with or without a model provider
+      And an LLM judge saved on langwatch/instant-evals
+      When a member looks at that judge
+      Then its model is named, and it is one of the options
+      And it is not marked as needing an update
 
     @integration
     Scenario: A project with no model provider can still pick Instant Evals

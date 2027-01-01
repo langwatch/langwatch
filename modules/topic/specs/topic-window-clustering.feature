@@ -172,6 +172,13 @@ Feature: Topic clustering groups one batch window's texts into named topics
     Then it reports a failure carrying the answered calls' cost and the provider's error
 
   @unit
+  Scenario: A topics evaluation on a server without the NLP service fails with the reason
+    Given a self-hosted server that names no NLP service
+    When a window of a topic clustering evaluation is clustered
+    Then it fails before any text is sent, as an evaluator configuration error
+    And the error says the NLP service is needed for topic clustering
+
+  @unit
   Scenario: No embeddings model configured fails the window by name
     Given the project has no embeddings model for topic clustering
     When a window is clustered

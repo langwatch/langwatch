@@ -23,6 +23,7 @@ vi.mock("../components/use-project-reach.ts", () => ({
 vi.mock("../../../../behavior/home-api.ts", () => ({
   homeApi: { plan: { getActivePlan: { useQuery: () => ({ data: { free: false } }) } } },
 }));
+vi.mock("../../legacy-key-refusal-notice.tsx", () => ({ LegacyKeyRefusalNotice: () => null }));
 vi.mock("../../../../behavior/lent-peers.tsx", () => ({
   PendingJoinRequests: () => null,
   UpgradeActionNeeded: () => null,

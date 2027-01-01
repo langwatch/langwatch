@@ -788,7 +788,9 @@ function WaterfallVirtualRow({
         comments={commentsFor(node.span.spanId)}
         isEditing={isEditing}
         isDraftDeleted={deletedSpanIds.has(node.span.spanId)}
-        isCorrected={correctedSpanIds.has(node.span.spanId)}
+        isCorrected={
+          correctedSpanIds.has(node.span.spanId) && !deletedSpanIds.has(node.span.spanId)
+        }
         isDeletedByCorrection={deletedByCorrectionSpanIds.has(node.span.spanId)}
         draftName={draftNames.get(node.span.spanId)}
         onToggleDelete={onToggleSpanDeleted}

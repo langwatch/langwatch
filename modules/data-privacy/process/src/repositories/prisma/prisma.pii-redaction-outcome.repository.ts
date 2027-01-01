@@ -8,6 +8,7 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import type { PiiModelDay } from "../../rules/pii-model-financing.rules.ts";
 import { utcDaysOf } from "../../rules/pii-redaction-outcome.rules.ts";
 import {
+  type PiiCheckCharacters,
   PiiRedactionOutcomeRepository,
   type PiiRedactionOutcomeTally,
 } from "../pii-redaction-outcome.repository.ts";
@@ -36,6 +37,8 @@ type ModelDayRow = {
   freeCharacters: bigint;
   freeCostNanoUsd: bigint;
 };
+
+type CheckCharactersRow = { characters: bigint; guardrailCharacters: bigint };
 
 /** The daily outcome and usage tallies over Postgres: one atomic add per flush, platform reads. */
 export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepository {
@@ -173,5 +176,30 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       freeCharacters: Number(row.freeCharacters),
       freeCostNanoUsd: Number(row.freeCostNanoUsd),
     }));
+  }
+
+  async sumCheckCharacters({
+    organizationId,
+    ...range
+  }: {
+    organizationId: string;
+    since: number;
+    until: number;
+  }): Promise<PiiCheckCharacters> {
+    if (range.until <= range.since) return { characters: 0, guardrailCharacters: 0 };
+    const days = utcDaysOf(range);
+    const [row] = await this.database.$queryRaw<CheckCharactersRow[]>`
+      SELECT COALESCE(SUM("characters"), 0)::bigint AS "characters",
+        COALESCE(SUM("characters") FILTER (WHERE "use" = 'guardrail'), 0)::bigint
+          AS "guardrailCharacters"
+      FROM "PiiRedactionDailyUsage"
+      WHERE "organizationId" = ${organizationId}
+        AND "use" <> 'trace_masking'
+        AND "outcome" IN ('ok', 'held')
+        AND "day" BETWEEN ${new Date(days.firstDay)}::date AND ${new Date(days.lastDay)}::date`;
+    return {
+      characters: Number(row?.characters ?? 0),
+      guardrailCharacters: Number(row?.guardrailCharacters ?? 0),
+    };
   }
 }

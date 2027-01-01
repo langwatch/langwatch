@@ -38,10 +38,15 @@ export { HaystackCanonicaliserService } from "./haystackCanonicaliser.ts";
 export { LangWatchCanonicaliserService } from "./spanCanonicalisation.ts";
 export { LegacyOtelCanonicaliserService } from "./legacyOtelCanonicaliser.ts";
 export { LogfireCanonicaliserService } from "./logfireCanonicaliser.ts";
+export { GEN_AI_MESSAGE_TEXT_FIELDS } from "./strandsCanonicaliser.ts";
 export { MastraCanonicaliserService } from "./mastraCanonicaliser.ts";
 export { OpenInferenceCanonicaliserService } from "./openinferenceCanonicaliser.ts";
 export { PiCanonicaliserService } from "./piCanonicaliser.ts";
-export { SPRING_AI_SCOPE_NAMES, SpringAICanonicaliserService } from "./springAiCanonicaliser.ts";
+export {
+  SPRING_AI_CONTENT_LOGGERS,
+  SPRING_AI_SCOPE_NAMES,
+  SpringAICanonicaliserService,
+} from "./springAiCanonicaliser.ts";
 export { StrandsCanonicaliserService } from "./strandsCanonicaliser.ts";
 export { TraceloopCanonicaliserService } from "./traceloopCanonicaliser.ts";
 export { capPayloadString, DEFAULT_MAX_ATTRIBUTE_VALUE_BYTES } from "./tracePayloadCap.ts";

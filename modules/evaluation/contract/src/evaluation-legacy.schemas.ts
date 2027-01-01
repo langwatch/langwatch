@@ -231,6 +231,14 @@ const evaluateErrorSchemaDefinition = z.object({
 export interface EvaluateErrorSchema extends Named<typeof evaluateErrorSchemaDefinition> {}
 export const evaluateErrorSchema: EvaluateErrorSchema = evaluateErrorSchemaDefinition;
 
+/** What a guardrail call's 504 adds to the timeout envelope (`evaluation_response_timeout`). */
+export const guardrailTimeoutFields = {
+  passed: z
+    .literal(false)
+    .optional()
+    .describe("Guardrail calls only: false, as for any guardrail whose evaluator ran out of time"),
+};
+
 const evaluatorSettingsSchema = z.object({
   name: z.string().describe("Display name of the evaluator"),
   description: z.string(),
@@ -277,11 +285,6 @@ export interface AcknowledgementSchema extends Named<typeof acknowledgementSchem
 export const acknowledgementSchema: AcknowledgementSchema = acknowledgementSchemaDefinition;
 
 export const AZURE_SAFETY_PROVIDER_KEY = "azure_safety";
-
-export const AZURE_SAFETY_ENV_VARS = [
-  "AZURE_CONTENT_SAFETY_ENDPOINT",
-  "AZURE_CONTENT_SAFETY_KEY",
-] as const;
 
 export const AZURE_SAFETY_NOT_CONFIGURED_MESSAGE =
   "Azure Safety provider not configured. Configure it in Settings → Model Providers to run this evaluator.";

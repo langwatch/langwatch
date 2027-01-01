@@ -6,11 +6,12 @@ const USD = new Intl.NumberFormat("en-US", {
 });
 
 /** What a judge costs per 1,000 judged traces, from its estimated cost per call. */
-export function pricePerThousand(costPerCallUsd: number | null): string | undefined {
+export function pricePerThousand(costPerCallUsd: number | null, unit?: string): string | undefined {
   if (costPerCallUsd === null) return undefined;
   const perThousand = costPerCallUsd * 1000;
-  if (perThousand > 0 && perThousand < 0.01) return "under $0.01 per 1,000";
-  return `${USD.format(perThousand)} per 1,000`;
+  const per = unit ? `per 1,000 ${unit}` : "per 1,000";
+  if (perThousand > 0 && perThousand < 0.01) return `under $0.01 ${per}`;
+  return `${USD.format(perThousand)} ${per}`;
 }
 
 /** How much of the judge's input the prompt cache served; nothing when it served none. */

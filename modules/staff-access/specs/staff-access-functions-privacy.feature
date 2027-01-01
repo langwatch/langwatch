@@ -91,6 +91,27 @@ Feature: The PII model scope ops functions
     And data privacy is asked nothing
 
   @integration
+  Scenario: privacy.set_pii_check_terms sets the approved organization's monthly maximum after the audit row
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_check_terms", approved with the name typed
+    When the agent keeps ACME's checks free up to 2.35 USD, then sets a maximum of 500 USD, then sets none
+    Then data privacy is asked for each on ACME, after a "staffAccess.write" row naming the function, Olivia and the reason
+    And each answers the terms, the maximum, this month's use and when paused checks run again
+
+  @integration
+  Scenario: privacy.set_pii_check_terms charges the approved organization, with or without an amount
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_check_terms", approved with the name typed
+    When the agent charges ACME for its checks, then charges it up to 25 USD a month
+    Then data privacy is asked for each on ACME, after a "staffAccess.write" row naming the function, Olivia and the reason
+    And each answers that staff set the charge, and since when
+
+  @integration
+  Scenario: privacy.set_pii_check_terms refuses an amount that does not go with the kind
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_check_terms"
+    When the agent leaves the amount out, gives zero, gives one with "none", or names an organization
+    Then each call is refused with "staff_function_bad_input"
+    And data privacy is asked nothing
+
+  @integration
   Scenario: privacy.set_pii_model_scope is reached only by an org:support approval
     When an agent asks for "org:metadata" or "org:content" on ACME naming "privacy.set_pii_model_scope"
     Then each request is refused with "staff_function_scope_mismatch"

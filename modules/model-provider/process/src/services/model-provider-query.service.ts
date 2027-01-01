@@ -1,5 +1,6 @@
 import { HandledError } from "@langwatch/handled-error";
 import {
+  findModelProviderDefinition,
   ModelProviderNotFoundError,
   modelProviderExecutionSchema,
   modelProviderListOrganizationInputSchema,
@@ -12,6 +13,7 @@ import {
 } from "@langwatch/model-provider-contract";
 
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
+import { savedProviderEndpoints } from "../rules/provider-endpoints.rules.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import type { ModelProviderScopeService } from "./model-provider-scope.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
@@ -234,7 +236,9 @@ export class ModelProviderQueryService {
       ...stored.map((provider) => this.toExecutionProvider(provider)),
       ...system
         .filter((provider) => !storedProviders.has(provider.provider))
-        .map((provider) => modelProviderExecutionSchema.parse(provider)),
+        .map((provider) =>
+          modelProviderExecutionSchema.parse({ ...provider, ...this.serverAddressOf(provider) }),
+        ),
     ];
     const selected = new Map<string, ModelProviderExecution>();
     for (const candidate of candidates) {
@@ -300,12 +304,24 @@ export class ModelProviderQueryService {
     };
   }
 
+  /** The address calls take from the server's settings, as the row saves none of its own. */
+  private serverAddressOf({
+    provider,
+    customKeys,
+  }: Pick<ModelProvider, "provider" | "customKeys">): { serverAddress?: string } {
+    const key = findModelProviderDefinition(provider)?.endpointKey;
+    if (!key || savedProviderEndpoints({ provider, customKeys }).length > 0) return {};
+    const serverAddress = this.options.catalog.pickExecutionValue({ customKeys: null, key });
+    return serverAddress ? { serverAddress } : {};
+  }
+
   private toExecutionProvider(provider: ModelProvider): ModelProviderExecution {
     const metadata = this.options.catalog.metadata(provider.provider);
 
     return modelProviderExecutionSchema.parse({
       ...provider,
       ...metadata,
+      ...this.serverAddressOf(provider),
       models: metadata.models,
       embeddingsModels: metadata.embeddingsModels,
       isSystem: false,

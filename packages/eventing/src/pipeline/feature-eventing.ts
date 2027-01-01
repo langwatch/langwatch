@@ -1,4 +1,5 @@
 import type { Event as StoredEvent } from "../domain/types.ts";
+import type { EventEraseScope } from "../stores/eventEraseScope.ts";
 
 /**
  * Whether this process only sends on a pipeline, or also drains it: the api produces, the
@@ -94,6 +95,13 @@ export interface OwnAggregatesOfTraces {
 export interface OwnAggregatesRebuild {
   readonly tenantId: string;
   readonly aggregateIds: readonly string[];
+  /** The erasure this rebuild is part of, the same on its retries: it deletes a row once. */
+  readonly erasureId: string;
+  /**
+   * What the erases before it took from an aggregate. Its history is read from a replica that may
+   * still hold those events, and the rebuild leaves them out.
+   */
+  readonly erasedFrom?: ((aggregateId: string) => readonly EventEraseScope[]) | undefined;
 }
 
 /**

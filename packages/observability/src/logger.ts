@@ -357,7 +357,11 @@ function createNodeLogger({
   }
 
   const transport = getSharedTransport();
-  return transport ? pino(pinoOptions, transport) : pino(pinoOptions, process.stdout);
+  return pino(pinoOptions, transport ?? consoleOutputOf(configuration));
+}
+
+function consoleOutputOf(configuration: ResolvedLoggerConfiguration): DestinationStream {
+  return configuration.isConsoleOnStderr ? process.stderr : process.stdout;
 }
 
 function buildTransport(configuration: ResolvedLoggerConfiguration): DestinationStream {
@@ -366,9 +370,10 @@ function buildTransport(configuration: ResolvedLoggerConfiguration): Destination
     level: configuration.consoleLevel,
     isOtelExportEnabled: configuration.otelExportEnabled,
   });
-  const consoleStream = configuration.isStdoutShared
-    ? process.stdout
-    : transportOrStdout({ target: consoleTarget, fallback: process.stdout });
+  const consoleStream =
+    configuration.isStdoutShared || configuration.isConsoleOnStderr
+      ? consoleOutputOf(configuration)
+      : transportOrStdout({ target: consoleTarget, fallback: process.stdout });
   // One worker per target, filtered here: pino's in-worker filter compares each
   // threshold with the record's `level`, a string under our label formatter, so it
   // never filters (one target, WEB-9106) or drops every line (two).
@@ -561,6 +566,7 @@ function loggerConfigurationValues(
     configuration.otelExportEnabled,
     configuration.consoleLevel,
     configuration.isStdoutShared,
+    configuration.isConsoleOnStderr,
     configuration.otelLevel,
     configuration.serviceName,
     configuration.serviceVersion,

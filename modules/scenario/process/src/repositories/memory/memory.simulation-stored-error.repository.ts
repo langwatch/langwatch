@@ -4,6 +4,7 @@ import {
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
+import type { StoredErrorVersion } from "@langwatch/evaluation-contract/stored-error-leftovers";
 
 import type { SimulationRunState } from "../../eventing/simulation-run-state.projection.ts";
 import {
@@ -137,6 +138,41 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     await this.runs.storeProjection({ ...run, data }, { tenantId: run.tenantId });
     return "written";
   }
+
+  async findVersions({
+    tenantId,
+    keys,
+  }: {
+    tenantId: string;
+    keys: readonly string[];
+  }): Promise<StoredErrorVersion[]> {
+    return this.findRuns({ tenantId })
+      .map(rowOf)
+      .filter(({ key }) => keys.includes(key))
+      .map(({ key, version }) => ({
+        key,
+        week: ONLY_WEEK,
+        version,
+        isPastRetention: false,
+        isWeekEdge: false,
+      }));
+  }
+
+  async findNewestRows({
+    tenantId,
+    keys,
+  }: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<SimulationStoredErrorRow[]> {
+    return this.findRuns({ tenantId })
+      .map(rowOf)
+      .filter(({ key }) => keys.includes(key));
+  }
+
+  /** The memory fold holds no retention, so none of its runs is past one. */
+  async deleteExpiredRows(): Promise<void> {}
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
     this.runs.forgetRuns({ tenantId, aggregateIds: rows.map((row) => row.key) });

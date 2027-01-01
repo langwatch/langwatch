@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
@@ -78,11 +79,17 @@ type fakeRegistry struct {
 	reports   []domain.RealtimeUsageReport
 	receipt   domain.RealtimeUsageReceipt
 	reportErr error
+
+	unreported int
+	reserveErr error
 }
 
-func (f *fakeRegistry) Reserve(_ context.Context, r domain.RealtimeReservation) error {
+func (f *fakeRegistry) Reserve(_ context.Context, r domain.RealtimeReservation) (int, error) {
+	if f.reserveErr != nil {
+		return 0, f.reserveErr
+	}
 	f.reserved = append(f.reserved, r)
-	return nil
+	return f.unreported, nil
 }
 
 func (f *fakeRegistry) Correlate(context.Context, domain.RealtimeCorrelation) error { return nil }
@@ -172,6 +179,25 @@ func TestSingleUseTokenRouteMintsEachTokenType(t *testing.T) {
 			assert.Equal(t, sessionID, registry.reserved[0].SessionID)
 		})
 	}
+}
+
+// @scenario "A mint warns of the sessions a blocking budget has no usage for"
+func TestMintWarnsOfTheKeysUnreportedSessions(t *testing.T) {
+	t.Parallel()
+
+	registry := &fakeRegistry{unreported: 31}
+	router := tokenRouter(registry, nil, domain.BundleConfig{}, elevenLabsCred())
+
+	rec := mintToken(router, "/v1/single-use-token/tts_websocket")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "realtime_unreported_sessions:31", rec.Header().Get("X-LangWatch-Usage-Warning"))
+	body := gjson.Get(rec.Body.String(), "langwatch")
+	assert.Equal(t, rec.Header().Get("X-LangWatch-Session-Id"), body.Get("session_id").String())
+	assert.Equal(t, "realtime_usage_unreported", body.Get("warnings.0.code").String())
+	assert.Equal(t, int64(31), body.Get("warnings.0.count").Int())
+	assert.Contains(t, body.Get("warnings.0.message").String(), "/v1/realtime/sessions/{session_id}/usage")
+	assert.Equal(t, "sutkn_abc", gjson.Get(rec.Body.String(), "token").String(), "the vendor's own body is untouched")
 }
 
 // @scenario "An unknown token type is refused"

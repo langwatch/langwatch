@@ -9,7 +9,6 @@ import { runInNewContext } from "node:vm";
 
 import { createPublicAppConfigMetaTag } from "@langwatch/config/public-app-config";
 import {
-  RUM_SESSION_HEADER,
   RUM_SESSION_ID_KEY,
   RUM_SESSION_LAST_SEEN_KEY,
   RUM_TRACES_PATH,
@@ -346,12 +345,12 @@ describe("the boot report", () => {
 
   describe("given a browser without sendBeacon", () => {
     /** @scenario "Without sendBeacon the report goes by a keepalive fetch" */
-    it("posts the report with a keepalive fetch carrying the session", async () => {
+    it("posts the report with a keepalive fetch, its span carrying the session", async () => {
       const page = bootPage({ beacon: "missing" });
       await passStallThreshold();
       const [post] = page.posts;
       expect(post?.init.keepalive).toBe(true);
-      expect(new Headers(post?.init.headers).get(RUM_SESSION_HEADER)).toBe(SAMPLED_SESSION);
+      expect(attributeOf(page.spans()[0], "session.id")).toBe(SAMPLED_SESSION);
       expect(attributeOf(page.spans()[0], ATTR_BOOT_OUTCOME)).toBe("stalled");
     });
   });

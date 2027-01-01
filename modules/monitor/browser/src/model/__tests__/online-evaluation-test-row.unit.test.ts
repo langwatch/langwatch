@@ -1,6 +1,6 @@
+import { DEFAULT_JUDGE } from "@langwatch/monitor-contract/draft";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_JUDGE } from "../online-evaluation-judge.ts";
 import { judgedOnOf } from "../online-evaluation-judged-on.ts";
 import {
   filterTextsOf,

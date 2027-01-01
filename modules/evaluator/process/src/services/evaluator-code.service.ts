@@ -3,7 +3,7 @@ import {
   CODE_EVALUATOR_CHECK_PREFIX,
   CODE_EVALUATOR_ERROR_TYPE,
   codeEvaluatorConfigSchema,
-  codeEvaluatorOutputFields,
+  codeUnavailabilityOf,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
   evaluatorFailureLogFieldsOf,
@@ -13,18 +13,15 @@ import {
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
+import { wholeTimerMs } from "@langwatch/time";
 import {
+  isWorkflowEngineMissing,
   type WorkflowApi,
-  type Code,
-  type End,
-  type Entry,
-  type Field,
-  LATEST_SPEC_VERSION,
-  type StudioWorkflow,
   type StudioClientEvent,
   type WorkflowRunAnswer,
   WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
+import { codeEvaluatorWorkflowOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import {
@@ -33,31 +30,45 @@ import {
   codeRunFailureOf,
   codeVariablesMissingResultOf,
   missingCodeVariablesOf,
+  thrownRunDetailsOf,
 } from "../rules/evaluator-code-engine.rules.ts";
+import { directAnswerOf } from "../rules/evaluator-direct-check.rules.ts";
+import { exactCheckUnavailableResultOf } from "../rules/evaluator-exact-check.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 
 const defaultLogger = createLogger("langwatch:evaluators:code");
 
-const outputFields: Field[] = codeEvaluatorOutputFields.map((field) => ({
-  ...field,
-  type: field.type as Field["type"],
-}));
-
-const stripValues = (fields: CodeEvaluatorConfig["inputs"]): Field[] =>
-  fields.map(({ identifier, type }) => ({
-    identifier,
-    type: type as Field["type"],
-  }));
-
 /** The ksuid kinds a code evaluator run mints an ad hoc trace and workflow id under. */
 const TRACE_KSUID_KIND = "codeevaluatortrace";
 const WORKFLOW_KSUID_KIND = "codeevaluatorworkflow";
+
+/** What a run of code no evaluator holds yet is named in its one-node graph. */
+const UNSAVED_CODE_NAME = "Unsaved code";
 
 function formatInputValue(value: unknown): string {
   if (value === null || value === void 0) return "";
   if (typeof value === "string") return value;
 
   return JSON.stringify(value);
+}
+
+/** What this process judges a program on: the sandbox's texts, with each list still a list. */
+function directDataOf({
+  config,
+  data,
+  inputs,
+}: {
+  config: CodeEvaluatorConfig;
+  data: Record<string, unknown>;
+  inputs: Record<string, string>;
+}): Record<string, unknown> {
+  const lists = config.inputs.filter(
+    ({ identifier, type }) => type === "list[str]" && Array.isArray(data[identifier]),
+  );
+  return {
+    ...inputs,
+    ...Object.fromEntries(lists.map(({ identifier }) => [identifier, data[identifier]])),
+  };
 }
 
 /** A pending run key is a wait, not a verdict, where the caller retries it itself. */
@@ -100,7 +111,7 @@ function thrownRunResultOf(run: {
   const reason = deriveThrownCause(run);
   const failed: SingleEvaluationResult & { reason?: string } = {
     status: "error",
-    details: error instanceof Error ? error.message : String(error),
+    details: thrownRunDetailsOf(error),
     error_type: CODE_EVALUATOR_ERROR_TYPE,
     traceback: [error instanceof Error ? (error.stack ?? "") : ""],
     ...(reason ? { reason } : {}),
@@ -132,28 +143,36 @@ export class EvaluatorCodeService {
   async execute(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
     try {
       input.signal?.throwIfAborted();
-      const evaluator = await this.atVersion(input);
-      if (evaluator.type !== "code") {
-        throw new EvaluatorNotFoundError(input.evaluatorId);
-      }
-
-      const config = codeEvaluatorConfigSchema.parse(evaluator.config);
+      const { name, config } = await this.codeToRun(input);
       const { engineRun } = input;
       const missing = engineRun
         ? missingCodeVariablesOf({ inputs: config.inputs, data: input.data })
         : [];
       if (missing.length > 0) return codeVariablesMissingResultOf(missing);
 
-      const answer = await this.run({ input, name: evaluator.name, config });
-      if (engineRun) {
-        if (answer.status !== "success") {
-          return codeEngineFailureOf({ error: answer.error, timeoutMs: engineRun.timeoutMs });
-        }
-        return codeEngineResultOf(answer.result ?? {});
-      }
+      const inputs = Object.fromEntries(
+        config.inputs.map(({ identifier }) => [
+          identifier,
+          formatInputValue(input.data[identifier]),
+        ]),
+      );
+      // A fixed program nobody changed needs no sandbox (ADR-287).
+      const direct = directAnswerOf({
+        config,
+        data: directDataOf({ config, data: input.data, inputs }),
+      });
+      const answer: WorkflowRunAnswer =
+        direct.kind === "answered"
+          ? { status: "success", result: direct.answer }
+          : await this.run({ input, inputs, name, config });
       if (answer.status !== "success") {
-        return codeRunFailureOf(answer.error);
+        const unavailability = codeUnavailabilityOf(answer.error);
+        if (unavailability !== "started") return exactCheckUnavailableResultOf(unavailability);
+        return engineRun
+          ? codeEngineFailureOf({ error: answer.error, timeoutMs: engineRun.timeoutMs })
+          : codeRunFailureOf(answer.error);
       }
+      if (engineRun) return codeEngineResultOf(answer.result ?? {});
 
       return {
         ...this.coerceResult(answer.result ?? {}),
@@ -162,6 +181,9 @@ export class EvaluatorCodeService {
     } catch (error) {
       if (isRetriedByCaller({ input, error })) throw error;
       this.logFailure({ input, error });
+      if (isWorkflowEngineMissing(error)) {
+        return exactCheckUnavailableResultOf("engine_not_configured");
+      }
       return thrownRunResultOf({ input, error });
     }
   }
@@ -188,21 +210,20 @@ export class EvaluatorCodeService {
   /** The code's one-node graph run in the engine's sandbox, its declared variables as inputs. */
   private async run({
     input,
+    inputs,
     name,
     config,
   }: {
     input: CodeEvaluatorExecutionInput;
+    inputs: Record<string, string>;
     name: string;
     config: CodeEvaluatorConfig;
   }): Promise<WorkflowRunAnswer> {
-    const inputs = Object.fromEntries(
-      config.inputs.map(({ identifier }) => [identifier, formatInputValue(input.data[identifier])]),
-    );
     const event: StudioClientEvent = {
       type: "execute_flow",
       payload: {
         trace_id: input.traceId ?? this.options.generateId(TRACE_KSUID_KIND),
-        workflow: EvaluatorCodeService.buildDsl({
+        workflow: codeEvaluatorWorkflowOf({
           name,
           config,
           workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
@@ -231,7 +252,23 @@ export class EvaluatorCodeService {
       causalityDepth: input.parentCausalityDepth ?? 0,
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.answerWithinMs === undefined
+        ? {}
+        : { timeoutMs: wholeTimerMs(input.answerWithinMs) }),
+      ...(input.waitForPendingGrant === false ? { isBackground: true } : {}),
     });
+  }
+
+  /** The unsaved code the run carries, or the saved evaluator's at the version asked. */
+  private async codeToRun(
+    input: CodeEvaluatorExecutionInput,
+  ): Promise<{ name: string; config: CodeEvaluatorConfig }> {
+    if (input.unsaved) {
+      return { name: UNSAVED_CODE_NAME, config: codeEvaluatorConfigSchema.parse(input.unsaved) };
+    }
+    const evaluator = await this.atVersion(input);
+    if (evaluator.type !== "code") throw new EvaluatorNotFoundError(input.evaluatorId);
+    return { name: evaluator.name, config: codeEvaluatorConfigSchema.parse(evaluator.config) };
   }
 
   /** The row at the asked version, so the code that runs is the version the run records. */
@@ -266,86 +303,5 @@ export class EvaluatorCodeService {
     }
 
     return coerced;
-  }
-
-  /** Builds the ephemeral entry-code-end workflow used by code evaluators. */
-  static buildDsl(input: {
-    name: string;
-    config: CodeEvaluatorConfig;
-    workflowId: string;
-    /** Asks the engine to stop the code sooner than its own ceiling; it never buys more time. */
-    timeoutMs?: number;
-  }): StudioWorkflow {
-    const entryNode = {
-      id: "entry",
-      type: "entry",
-      position: { x: 0, y: 0 },
-      data: {
-        name: "Entry",
-        outputs: stripValues(input.config.inputs),
-        entry_selection: "first",
-        train_size: 1,
-        test_size: 0,
-        seed: 42,
-      } as Entry,
-    };
-    const codeNode = {
-      id: "code_evaluator",
-      type: "code",
-      position: { x: 300, y: 0 },
-      data: {
-        name: input.name,
-        cls: "Code",
-        inputs: stripValues(input.config.inputs),
-        outputs: [],
-        parameters: [
-          { identifier: "code", type: "code", value: input.config.code },
-          ...(input.timeoutMs === undefined
-            ? []
-            : [{ identifier: "timeout_ms", type: "int", value: input.timeoutMs }]),
-        ],
-      } as Code,
-    };
-    const endNode = {
-      id: "end",
-      type: "end",
-      position: { x: 600, y: 0 },
-      data: {
-        name: "End",
-        behave_as: "evaluator",
-        inputs: stripValues(outputFields),
-      } as End,
-    };
-
-    return {
-      spec_version: LATEST_SPEC_VERSION,
-      workflow_id: input.workflowId,
-      name: input.name,
-      icon: "🧩",
-      description: "Code evaluator execution",
-      version: "1.0",
-      template_adapter: "default",
-      enable_tracing: true,
-      nodes: [entryNode, codeNode, endNode] as StudioWorkflow["nodes"],
-      edges: [
-        ...input.config.inputs.map(({ identifier }) => ({
-          id: `entry_to_code_${identifier}`,
-          source: "entry",
-          sourceHandle: `outputs.${identifier}`,
-          target: "code_evaluator",
-          targetHandle: `inputs.${identifier}`,
-          type: "default",
-        })),
-        ...outputFields.map(({ identifier }) => ({
-          id: `code_to_end_${identifier}`,
-          source: "code_evaluator",
-          sourceHandle: `outputs.${identifier}`,
-          target: "end",
-          targetHandle: `inputs.${identifier}`,
-          type: "default",
-        })),
-      ],
-      state: {},
-    };
   }
 }

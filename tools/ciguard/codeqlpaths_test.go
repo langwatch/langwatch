@@ -36,5 +36,5 @@ func TestCodeQLRunsOnPullRequestsOnlyForWorkflowAuthAndBillingPaths(t *testing.T
 	require.NoError(t, err)
 	complete, ok := workflow.Jobs["codeql-complete"]
 	require.True(t, ok, "codeql.yml has no codeql-complete aggregator")
-	assert.Contains(t, complete.If, "always()")
+	assert.Contains(t, complete.If, "!cancelled()")
 }

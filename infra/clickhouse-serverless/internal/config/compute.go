@@ -81,6 +81,10 @@ type Computed struct {
 	// SELECTs' own ceiling inside max_concurrent_queries; 0 = no separate cap.
 	MaxConcurrentSelectQueries int `env:"MAX_CONCURRENT_SELECT_QUERIES"`
 
+	// 1 restores ClickHouse's cut of small parts from the end of a merge, which
+	// rewrites a large part once per insert while new parts are ~1% of it.
+	MergeTrimSmallPartsAtEnd int `env:"MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT"`
+
 	// Byte cap on one merge block; 0 leaves the ClickHouse default.
 	MergeMaxBlockSizeBytes int64 `env:"MERGE_MAX_BLOCK_SIZE_BYTES"`
 
@@ -184,7 +188,9 @@ func ComputeFromResources(cpu int, ramBytes int64, input *Input) *Computed {
 	c.AsyncInsertEnabled = 1
 	c.AsyncInsertWait = 1
 	c.AsyncInsertMaxDataSize = int(mb10)
-	c.AsyncInsertBusyTimeoutMs = 1000
+	// How long a batch may collect before its flush starts. A waited insert
+	// also waits for the flush. Higher means fewer, larger parts.
+	c.AsyncInsertBusyTimeoutMs = 200
 
 	// --- Insert performance ---
 	c.OptimizeOnInsert = 0

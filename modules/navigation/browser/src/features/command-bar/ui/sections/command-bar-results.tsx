@@ -267,7 +267,7 @@ export const CommandBarResults = forwardRef<HTMLDivElement, CommandBarResultsPro
                   {
                     kind: "docs",
                     label: "What the command bar searches",
-                    href: "https://docs.langwatch.ai/platform/command-bar",
+                    href: "https://langwatch.ai/docs/platform/command-bar",
                   },
                 ]}
               />

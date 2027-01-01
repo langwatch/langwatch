@@ -144,6 +144,8 @@ const STORES_THE_ASKERS_OWN = [
   "presence.cursor",
   "presence.leave",
   "presence.update",
+  // Only the owner's own notice closes; for anyone else it changes nothing (project ADR-002).
+  "project.closeLegacyKeyNotice",
 ];
 
 /** A read that is sent as a change, or a question whose answer is stored nowhere. */
@@ -237,9 +239,10 @@ type DeclaredRoute = Readonly<{
 function routesOf(transports: readonly DeclaredTransport[]): DeclaredRoute[] {
   const found: DeclaredRoute[] = [];
   const record = (request: TrpcProcedureRequest<object>) => {
-    const { procedure: name, member, access, furtherPermissions } = request;
+    const { procedure: name, member, access, furtherPermissions, permissionsWhenPresent } = request;
     const changes = member.kind === "mutation";
-    found.push({ name, changes, asked: [access, ...(furtherPermissions ?? [])] });
+    const asked = [access, ...(furtherPermissions ?? [])];
+    found.push({ name, changes, asked, askedOfSome: permissionsWhenPresent });
     return request;
   };
   for (const transport of transports) {

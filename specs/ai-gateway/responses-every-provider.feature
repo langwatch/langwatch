@@ -50,6 +50,15 @@ Feature: The Responses API answers for every chat provider
     Then the finished reasoning item holds its text and its signature
 
   @unit
+  Scenario: Streamed Claude reasoning goes back signed with the tool result
+    Given Claude on the Anthropic API or Vertex AI, which ends a thinking block like an empty message
+    When the caller streams a /v1/responses request with a reasoning effort, and the model thinks before it answers or calls a tool
+    Then each output_item.done and the final event hold a reasoning item with its text and signature, in the place of the thinking block
+    And redacted thinking stays a reasoning item with its encrypted content
+    And a message with no reasoning events stays a message, even when it is empty
+    And when the caller sends the output back with the tool's result, the assistant turn starts with the signed thinking block
+
+  @unit
   Scenario: Reasoning from a private Bedrock endpoint goes back unchanged
     Given a Claude model on a Bedrock credential with a private endpoint
     When it answers with signed reasoning and a tool call, and the caller sends both back with the tool's result
