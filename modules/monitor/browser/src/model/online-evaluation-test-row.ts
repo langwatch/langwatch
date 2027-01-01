@@ -160,7 +160,7 @@ function matchedTurnOf({
   texts: readonly string[];
 }): TestRowReading["match"] {
   for (const turn of turns.toReversed()) {
-    if (turn.role === "system") continue;
+    if (turn.role === "system" || turn.role === "steps") continue;
     const text = oneLine(turn.text);
     const found = texts.map((one) => text.toLowerCase().indexOf(one.toLowerCase()));
     const index = found.find((position) => position >= 0);

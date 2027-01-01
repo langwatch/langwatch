@@ -1497,7 +1497,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @unit
   Scenario: A conversation row shows what was said, not the steps between
     Given a conversation read with the tools its turns used, listed or named in a line
-    Then its row shows the last user message alone
+    Then its row shows the last user message alone, even where the query names one of those tools
     And the opened row shows the steps apart, between the messages
 
   @unit

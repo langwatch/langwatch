@@ -125,7 +125,11 @@ describe("a transcript with the agent's work", () => {
   ])("keeps steps %s apart from the message before them", (_, work, steps) => {
     const conversation = transcriptWith(work);
     expect(
-      testRowReadingOf({ conversationId: "c-1", variables: { conversation }, filterTexts: [] }),
+      testRowReadingOf({
+        conversationId: "c-1",
+        variables: { conversation },
+        filterTexts: ["issue_refund"],
+      }),
     ).toEqual({ input: "A refund?" });
     expect(readableVariableOf(conversation)).toEqual({
       kind: "turns",
