@@ -26,12 +26,17 @@ const CODE = { engine: { kind: "code" }, evaluatorType: "code/evaluator-1" };
 const REASON_OF_CODE = [
   ["classifier_not_configured", "evaluator_model_disabled"],
   ["classifier_key_invalid", "evaluator_credential_invalid"],
+  ["classifier_hosted_limit_reached", "evaluator_internal_error"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
+  ["classifier_timed_out", "evaluator_timeout"],
   ["classifier_input_too_large", "classifier_input_too_large"],
   ["classifier_failed", "evaluator_error"],
   ["query_cost_ceiling", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
+  ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_unreadable", "evaluator_error"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
 ] as const;
 

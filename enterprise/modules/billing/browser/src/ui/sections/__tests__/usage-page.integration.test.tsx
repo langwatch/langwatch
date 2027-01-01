@@ -110,6 +110,12 @@ vi.mock("../../../behavior/billing-api.ts", () => {
       },
       license: { getStatus: answer(() => undefined) },
       currency: { detectCurrency: answer(() => ({ currency: "EUR" })) },
+      gatewayUsage: {
+        langwatchModels: { useQuery: () => ({ data: undefined, isPending: true, isError: false }) },
+      },
+      instantEval: {
+        freeAllowance: { useQuery: () => ({ data: undefined, isPending: true, isError: false }) },
+      },
     },
   };
 });

@@ -91,7 +91,7 @@ System One calls (`POST /v1/systemone`) never carry their state or answers in a 
 
 A virtual key can also call [LangWatch models](/ai-gateway/langwatch-models) on `/v1/systemone` and `/v1/decisions`. It is off on every key until you tick **Let this key call LangWatch models** in the key's edit drawer, or set `langwatchModels: true` in the `config` object on the API.
 
-- **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then the monthly bill or your licence.
+- **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then your monthly plan or your licence, as in [Prices and credits](/ai-gateway/langwatch-models#prices-and-credits).
 - **The key's budget is a limit:** each call's price counts against the key's budgets that are not limited to one provider, and once such a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. A budget limited to one provider does not count these calls. A `warn` budget never refuses.
 - **The limit is not instant:** the spend is recorded after each call and reaches the gateway's cached copy later, both in the background, so calls can pass the limit until the new spend reaches the gateway.
 - **Your organisation needs LangWatch models:** where it has none, the checkbox is not shown and a switched-on key's calls answer `400 model_not_allowed`.
@@ -167,7 +167,7 @@ curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
 | `kind`                 | Fields                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------- |
 | `anthropic`            | `api_key`                                                                                    |
-| `openai`               | `api_key`                                                                                    |
+| `openai`               | `api_key`, optional `base_url`                                                               |
 | `gemini`               | `api_key`                                                                                    |
 | `openrouter`           | `api_key`                                                                                    |
 | `azure-openai`         | `api_key`, `endpoint`, `api_version`, optional `api_gateway_base_url`                         |
@@ -202,6 +202,25 @@ claude -p "hello"
 ```
 
 A key with an `openrouter` credential names models the OpenRouter way after the prefix, for example `openrouter/anthropic/claude-haiku-4.5`, and `GET /v1/models` lists them under that name.
+
+### Call OpenAI's EU address
+
+An `openai` credential calls `https://api.openai.com`. Set `base_url` to call another OpenAI address, for example OpenAI's EU endpoint with a key from an OpenAI project that has European data residency:
+
+```json
+{
+  "provider_credential": {
+    "kind": "openai",
+    "api_key": "sk-...",
+    "base_url": "https://eu.api.openai.com/v1",
+    "models": ["gpt-live-1", "gpt-realtime-2.1"]
+  }
+}
+```
+
+The address must be an `https` URL. It applies to every request the gateway makes with the key, [realtime and Live sessions](/ai-gateway/api/realtime) included. A client that opens its own Realtime socket with a client secret must use the same host, for example `wss://eu.api.openai.com/v1/realtime`. The [image endpoints](/ai-gateway/api/images) are not served on a credential with a `base_url`.
+
+To change the address, send the new `base_url` together with `api_key`: enter the key again when you change the address. Send `base_url` again when you replace the key as well. Without it, the credential calls `https://api.openai.com`.
 
 ## Manage keys over REST
 

@@ -4,7 +4,10 @@
  * @see modules/instant-eval-judge/specs/instant-eval-scenario-judge.feature
  */
 
-import type { InstantEvalJudgeRefusalCode } from "./instant-eval-judge.api.ts";
+import type {
+  InstantEvalJudgeRefusalCode,
+  InstantEvalTextFitting,
+} from "./instant-eval-judge.api.ts";
 
 /** The spend model a scenario judgement is recorded under; never a backend's name. */
 export const INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL = "langwatch-judge-preview";
@@ -56,6 +59,8 @@ export type InstantEvalScenarioJudgeAnswer =
       criteria: readonly Readonly<{ key: string; result: InstantEvalScenarioCriterionResult }>[];
       /** The explanation of a leg that read the whole call, when one answered. */
       reasoning?: string;
+      /** Present when the call was cut to fit the judge; the verdict was read from the cut text. */
+      textFitting?: InstantEvalTextFitting;
       inputTokens: number;
       priceUsd: number;
     }>

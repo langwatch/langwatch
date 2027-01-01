@@ -155,6 +155,7 @@ describe("the tasks process installation", () => {
         "stripe-prices-sync",
         "retention-storage-report",
         "retention-drift-check",
+        "stored-retention-repair",
         "demo-data",
         "evaluation-redact-stored-errors",
         "experiment-redact-stored-errors",

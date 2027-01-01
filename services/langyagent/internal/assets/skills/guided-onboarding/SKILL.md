@@ -1,6 +1,6 @@
 ---
 name: guided-onboarding
-description: Take over from the sign-up tour and set up the path the user picked (Evals & LLM Ops, Coding agents, Gateway or Governance) inside the Langy panel. Use when a user message starts with "Guided onboarding kickoff" or with "Let's set up ... then.", and never otherwise.
+description: Take over from the sign-up tour and set up the path the user picked (Evals & LLM Ops, Coding agents, Gateway, Governance or LangWatch Models) inside the Langy panel. Use when a user message starts with "Guided onboarding kickoff" or with "Let's set up ... then.", and never otherwise.
 license: MIT
 compatibility: Runs inside a Langy worker session only. Needs the code_access, question, say, secret_snippet, offer_notifications and notify tools and the langwatch CLI.
 metadata:
@@ -17,7 +17,7 @@ metadata:
 
 The brief is the whole input. Never run `langwatch onboarding state` during a guided path: everything the script needs is in the brief, and a later kickoff ("Let's set up {path} then.") carries its own brief too.
 
-- **Path to set up now** picks the script below: `llmops`, `coding`, `gateway` or `governance`.
+- **Path to set up now** picks the script below: `llmops`, `coding`, `gateway`, `governance` or `models`.
 - **Everything picked** is the order the user chose; the Home page offers the rest later, so set up only the current path.
 - **Provider** is already connected when the brief names one. Never ask for a key.
 - **Gateway** is the address an app on this instance points at; the gateway path prints it.
@@ -41,7 +41,7 @@ Say nothing about the brief itself: the panel draws it as a card, and the user n
   langwatch onboarding complete-path <path>
   ```
 
-  with `<path>` one of `llmops`, `coding`, `gateway`, `governance`. It is idempotent. It runs right before the closing line, in the same step, with no other tool call beside it but the plan write that marks its item done, and never before the path's work is done. It closes a path that ended as written, never one that stopped at a failed step (see "When a step fails"). When it returns, say the closing line with `say`, verbatim, as the last thing the turn does, and the turn is over: no reply text after it, and never the line twice. Whatever the command printed is the panel's to show, not yours.
+  with `<path>` one of `llmops`, `coding`, `gateway`, `governance`, `models`. It is idempotent. It runs right before the closing line, in the same step, with no other tool call beside it but the plan write that marks its item done, and never before the path's work is done. It closes a path that ended as written, never one that stopped at a failed step (see "When a step fails"). When it returns, say the closing line with `say`, verbatim, as the last thing the turn does, and the turn is over: no reply text after it, and never the line twice. Whatever the command printed is the panel's to show, not yours.
 
 ## llmops: Evals & LLM Ops
 
@@ -384,3 +384,19 @@ langwatch onboarding complete-path governance
 Then say with `say`, verbatim, as the last thing the turn does, and stop:
 
 Let me know if I can help you with anything! You can ask here
+
+## models: LangWatch Models
+
+The Models pages carry the detail, so this path has no setup and asks nothing. Say with `say`, verbatim:
+
+LangWatch Models are our own models for judging evals and redacting personal data. The Models page shows each one and what it is for.
+
+Then, in the same step, close the path:
+
+```bash
+langwatch onboarding complete-path models
+```
+
+Then say with `say`, verbatim, as the last thing the turn does, and stop:
+
+All ready! Let me know if there is anything I can help with.

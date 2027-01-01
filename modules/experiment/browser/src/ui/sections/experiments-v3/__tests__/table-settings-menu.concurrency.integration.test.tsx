@@ -18,7 +18,8 @@ vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
 }));
 
 const sentPayloads: unknown[] = [];
-vi.mock("@langwatch/browser-host/fetch-sse", () => ({
+vi.mock("@langwatch/browser-host/fetch-sse", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   fetchSSE: async ({ payload }: { payload: unknown }) => {
     sentPayloads.push(payload);
   },

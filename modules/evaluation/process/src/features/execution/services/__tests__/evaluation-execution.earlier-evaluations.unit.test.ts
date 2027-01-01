@@ -53,6 +53,8 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     ownProof({ projectId }),
   );
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
+    isSaas: true,
     media: judgeFiles(),
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans: async () => [trace],
@@ -75,7 +77,11 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -83,8 +89,9 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
-    privacy: createApiFixture<DataPrivacyApi>(),
+    privacy: createApiFixture<DataPrivacyApi>({
+      evaluatePiiOnModel: async () => ({ kind: "answered", findings: [], anonymized: undefined }),
+    }),
   });
   return { service, trace, findTraceEvaluations, authorizeInternal };
 }
@@ -92,7 +99,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
 const params = {
   projectId: "proj-1",
   traceId: "trace-1",
-  evaluatorType: "openai/moderation",
+  evaluatorType: "presidio/pii_detection",
   settings: null,
 };
 

@@ -1,4 +1,4 @@
-import type { Command, CommandHandler } from "@langwatch/eventing";
+import type { Command, CommandHandler, PriorEventsRead } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
 import {
   TRACE_ARCHIVED_EVENT_TYPE,
@@ -61,6 +61,7 @@ import {
   type TraceErasureRetriedEvent,
   type TraceErasureTracesErasedEvent,
   type TraceErasureTracesMarkedEvent,
+  traceErasureTracesMarkedEventSchema,
   type TraceRestoredEvent,
 } from "./trace-removal.events.ts";
 
@@ -332,7 +333,8 @@ export class RecordErasureFailedCommand implements CommandHandler<
 
 /**
  * Records the retry and marks each failed chunk again in one commit; every owner reacts to the new
- * marking as to the first. Keyed by the retry number, so a repeated retry appends nothing.
+ * marking as to the first, with the date its traces start from as marked before. Keyed by the retry
+ * number, so a repeated retry appends nothing.
  */
 export class RetryTraceErasureCommand implements CommandHandler<
   Command<RetryTraceErasureCommandData>,
@@ -344,12 +346,19 @@ export class RetryTraceErasureCommand implements CommandHandler<
     "Retry a failed GDPR erasure request by marking its failed chunks again",
   );
 
-  handle(
+  constructor(private readonly deps: { priorEvents: PriorEventsRead }) {}
+
+  async handle(
     command: Command<RetryTraceErasureCommandData>,
-  ): (TraceErasureRetriedEvent | TraceErasureTracesMarkedEvent)[] {
+  ): Promise<(TraceErasureRetriedEvent | TraceErasureTracesMarkedEvent)[]> {
     const { requestId, organizationId, requestedByUserId, retriedByUserId, retry } = command.data;
     const { chunks, markings } = command.data;
     const tenantId = createTenantId(command.tenantId);
+    const markedBefore = await this.deps.priorEvents({
+      tenantId: command.tenantId,
+      aggregateId: requestId,
+      accepts: isTracesMarkedEvent,
+    });
     const retried = EventUtils.createEvent<TraceErasureRetriedEvent>({
       aggregateType: TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: requestId,
@@ -375,7 +384,13 @@ export class RetryTraceErasureCommand implements CommandHandler<
         tenantId,
         type: TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
         version: TRACE_REMOVAL_EVENT_VERSION,
-        data: { requestId, organizationId, requestedByUserId, ...chunk },
+        data: {
+          requestId,
+          organizationId,
+          requestedByUserId,
+          ...chunk,
+          ...markedFloorOf({ markedBefore, projectId: chunk.projectId, index: chunk.chunk.index }),
+        },
         idempotencyKey: `${requestId}:${chunk.projectId}:${chunk.chunk.index}:marked:retry-${retry}`,
       }),
     );
@@ -385,6 +400,26 @@ export class RetryTraceErasureCommand implements CommandHandler<
   static getAggregateId(payload: RetryTraceErasureCommandData): string {
     return payload.requestId;
   }
+}
+
+function isTracesMarkedEvent(event: unknown): event is TraceErasureTracesMarkedEvent {
+  return traceErasureTracesMarkedEventSchema.validate(event);
+}
+
+/** The start date this chunk was marked with before; none when no marking of it named one. */
+function markedFloorOf({
+  markedBefore,
+  projectId,
+  index,
+}: {
+  markedBefore: readonly TraceErasureTracesMarkedEvent[];
+  projectId: string;
+  index: number;
+}): { tracesFromMs?: number } {
+  const floors = markedBefore.flatMap(({ data }) =>
+    data.projectId === projectId && data.chunk.index === index ? (data.tracesFromMs ?? []) : [],
+  );
+  return floors.length === 0 ? {} : { tracesFromMs: Math.min(...floors) };
 }
 
 /** Every page of one project's traces is marked, so its erasure can be told whole. */

@@ -39,7 +39,8 @@ Two rules, each there because oxlint cannot hold it:
 | `pii-in-logger-call`            | CodeRabbit loads it (`reviews.tools.semgrep.config_file`) and cites it in review |
 | `clickhouse-no-qualified-table` | it reads `.sql` migrations, which oxlint does not parse                          |
 
-`code-scanners.yml` runs the ruleset diff-scoped and report-only;
+`code-scanners.yml` runs it over the ClickHouse migrations every week;
+CodeRabbit applies both rules to a pull request's changed lines, and
 `coderabbit-config-check.yml` proves it parses and that the PII rule still
 matches its fixture. The version is pinned in both and in the `Makefile`.
 

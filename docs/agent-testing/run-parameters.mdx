@@ -156,6 +156,7 @@ An update that leaves `runParameters` out keeps the declarations the agent alrea
 
 The parameter fields in the run dialog read every declaration in scope: the scenarios of the run, and the agent behind each target.
 
+- **Add parameters** fills the line with every declared default. Picking another agent afterwards swaps in that agent's defaults; a line you have typed in stays as you typed it.
 - The key field suggests every declared name, with its description, its default and where it was declared.
 - The value field offers the options when the parameter has a closed list, and the default otherwise.
 - Free text always commits. The server refuses what is invalid when the run starts.

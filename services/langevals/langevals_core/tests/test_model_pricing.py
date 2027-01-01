@@ -3,6 +3,7 @@ downloads LiteLLM's price list. No API keys and no network."""
 
 import json
 import os
+import socket
 import subprocess
 import sys
 
@@ -240,3 +241,42 @@ class TestOfflineDefaults:
 
         assert default == "true"
         assert self.run({"RAGAS_DO_NOT_TRACK": "false"})[1] == "false"
+
+    # @scenario "LangEvals does not wait for the public suffix list"
+    def test_does_not_wait_for_the_public_suffix_list(self):
+        env = {k: v for k, v in os.environ.items() if k != "TLDEXTRACT_CACHE_TIMEOUT"}
+        code = (
+            "import os, langevals_core.offline_defaults;"
+            "print(os.environ['TLDEXTRACT_CACHE_TIMEOUT'])"
+        )
+
+        def timeout(extra):
+            return subprocess.run(
+                [sys.executable, "-c", code],
+                env={**env, **extra},
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+
+        assert float(timeout({})) <= 0.5
+        assert timeout({"TLDEXTRACT_CACHE_TIMEOUT": "3"}) == "3"
+
+        # A server that accepts the connection and never answers, as a blocked
+        # network that drops packets does. Without the default this lookup hangs.
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            lookup = (
+                "import langevals_core.offline_defaults, tldextract;"
+                "extract = tldextract.TLDExtract(cache_dir=None, suffix_list_urls=["
+                f"'http://127.0.0.1:{silent.getsockname()[1]}/list']);"
+                "print(extract('mail.example.co.uk').suffix)"
+            )
+            answer = subprocess.run(
+                [sys.executable, "-c", lookup],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+        assert answer.stdout.strip() == "co.uk"

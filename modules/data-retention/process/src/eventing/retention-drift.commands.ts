@@ -1,5 +1,6 @@
 import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
+import { nowEpochMs } from "@langwatch/time";
 
 import type { RetentionDriftCheckService } from "../services/retention-drift-check.service.ts";
 import {
@@ -13,7 +14,7 @@ import {
 } from "./retention-drift.events.ts";
 
 /**
- * Checks one organization's sampled stored rows against its current periods and records the
+ * Checks one organization's stored rows against its current periods and records the
  * projects that drifted, keyed by the wake, so a retried check records the day once.
  */
 export class CheckRetentionDriftCommand implements CommandHandler<
@@ -26,21 +27,28 @@ export class CheckRetentionDriftCommand implements CommandHandler<
     "Check an organization's stored rows against its current retention",
   );
 
-  private constructor(private readonly checker: Pick<RetentionDriftCheckService, "check">) {}
+  private constructor(
+    private readonly checker: Pick<RetentionDriftCheckService, "check">,
+    private readonly now: () => number,
+  ) {}
 
   static create({
     checker,
+    now = nowEpochMs,
   }: {
     checker: Pick<RetentionDriftCheckService, "check">;
+    now?: () => number;
   }): CheckRetentionDriftCommand {
-    return new CheckRetentionDriftCommand(checker);
+    return new CheckRetentionDriftCommand(checker, now);
   }
 
   async handle(
     command: Command<CheckRetentionDriftCommandData>,
   ): Promise<RetentionDriftDetectedEvent[]> {
     const { organizationId, occurredAt } = command.data;
-    const drifted = await this.checker.check({ organizationId, at: occurredAt });
+    // Its own time, not the wake's: the check can run hours after it, and rows have aged since.
+    const checkedAt = this.now();
+    const drifted = await this.checker.check({ organizationId, at: checkedAt });
     if (drifted.length === 0) return [];
     return [
       EventUtils.createEvent<RetentionDriftDetectedEvent>({
@@ -49,7 +57,7 @@ export class CheckRetentionDriftCommand implements CommandHandler<
         tenantId: createTenantId(command.tenantId),
         type: RETENTION_DRIFT_DETECTED_EVENT_TYPE,
         version: RETENTION_DRIFT_EVENT_VERSION,
-        data: { organizationId, drifted, checkedAt: occurredAt },
+        data: { organizationId, drifted, checkedAt },
         metadata: {},
         occurredAt,
         idempotencyKey: `retention-drift:${organizationId}:${occurredAt}`,

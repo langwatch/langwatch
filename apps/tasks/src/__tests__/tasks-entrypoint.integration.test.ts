@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const execFileAsync = promisify(execFile);
 
-const environment = {
+const environment: NodeJS.ProcessEnv = {
   ...process.env,
   NODE_ENV: "test",
   DATABASE_URL: "",
@@ -33,6 +33,25 @@ describe("apps/tasks entrypoint", () => {
       expect(laptop.stderr).not.toContain("Available tasks:");
       expect(container.stderr).not.toContain("Available tasks:");
     }, 60_000);
+  });
+
+  describe("given an upgrade command asked for JSON", () => {
+    /** @scenario "An upgrade command asked for JSON writes only JSON to stdout" */
+    it("answers one JSON document on stdout and logs on stderr", async () => {
+      const { stdout, stderr } = await execFileAsync(
+        process.execPath,
+        ["--experimental-transform-types", "src/main.ts", "upgrade", "steps", "--json"],
+        {
+          cwd: new URL("../..", import.meta.url).pathname,
+          // Outside the test environment, where the logger prints from info up.
+          env: { PATH: environment.PATH, NODE_ENV: "production", LOG_LEVEL: "debug" },
+          maxBuffer: 16 * 1024 * 1024,
+        },
+      );
+
+      expect(JSON.parse(stdout)).toEqual(expect.arrayContaining([expect.anything()]));
+      expect(stderr).toContain('"service":"langwatch-tasks"');
+    }, 120_000);
   });
 
   describe("given an invalid process environment", () => {

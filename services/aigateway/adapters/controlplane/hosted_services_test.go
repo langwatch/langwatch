@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -53,6 +55,48 @@ func TestCallHostedService_SendsTheIdentityOutsideTheCallersPayload(t *testing.T
 		"what the caller sent stays inside payload and cannot name another key")
 	assert.Equal(t, http.StatusOK, answer.StatusCode)
 	assert.JSONEq(t, `{"verdicts":[]}`, string(answer.Body))
+}
+
+// hostedDeadlines notes how long each call may take, then sends it.
+type hostedDeadlines struct {
+	next http.RoundTripper
+	left map[string]time.Duration
+}
+
+func (r hostedDeadlines) RoundTrip(req *http.Request) (*http.Response, error) {
+	if deadline, ok := req.Context().Deadline(); ok {
+		r.left[path.Base(req.URL.Path)] = time.Until(deadline)
+	}
+	return r.next.RoundTrip(req)
+}
+
+func TestCallHostedService_AConnectClassification_OutlastsThePooledClientsLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"verdicts":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	left := map[string]time.Duration{}
+	cp := NewClient(ClientOptions{
+		BaseURL: srv.URL,
+		Sign:    func(_ *http.Request, _ []byte) {},
+		HTTPClient: &http.Client{
+			Transport: hostedDeadlines{next: http.DefaultTransport, left: left},
+			Timeout:   20 * time.Millisecond,
+		},
+	})
+	call := func(op domain.HostedServiceOperation) (domain.HostedServiceResponse, error) {
+		return cp.CallHostedService(context.Background(), domain.HostedServiceRequest{Operation: op, Body: []byte(`{}`)})
+	}
+
+	answer, err := call(domain.HostedInstantEvalsClassify)
+
+	require.NoError(t, err, "a judgement slower than the pooled client's limit still answers")
+	assert.JSONEq(t, `{"verdicts":[]}`, string(answer.Body))
+	assert.InDelta(t, 90, left["instant-evals-classify"].Seconds(), 5)
+
+	_, err = call(domain.HostedUsage)
+	require.Error(t, err, "a usage read keeps the pooled client's limit")
 }
 
 func TestCallHostedService_RelaysARefusalAsItCame(t *testing.T) {

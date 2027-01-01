@@ -30,7 +30,7 @@ Manage them at **Settings > Model Providers**. The table lists each configuratio
 | Vertex AI | Service account JSON, project and location |
 | DeepSeek, Doubleword, xAI, Cerebras, Groq, Voyage AI | API key |
 | ElevenLabs | API key, optional webhook secret. See [Voice Agents](/agent-testing/voice-agents#before-you-start) for the key permissions it needs |
-| Azure Safety | Content Safety endpoint and key, for the Azure safety evaluators |
+| Azure Safety | Content Safety endpoint and key. Evaluators saved with an old `azure/*` id [run only where these keys are set](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) |
 | Inception, Perplexity, TypeSafe, OpenRouter, Fireworks | API key, for the decision models [Instant Evals can run on](/features/instant-evals/own-model) |
 | Cloudflare Workers AI | Account id and API token, for the decision models [Instant Evals can run on](/features/instant-evals/own-model) |
 | Custom (OpenAI-compatible) | Base URL and optional API key, for a LiteLLM proxy, vLLM or any endpoint that serves `/chat/completions` |
@@ -86,6 +86,8 @@ Secret fields you leave out keep their stored value while the endpoint stays the
 In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without one, or with an empty value, keeps the stored value of the header with the same `key`, or of the header named in `storedKey` when you rename it. An entry without a value that matches no stored header is refused with `model_provider_header_value_required`. Sending `extraHeaders` replaces the list, so a stored header you leave out is removed.
 
 A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
+
+For Vertex AI, enter the service account key again when you change the location or the project. A save that leaves both as they were keeps the key. The location has to be a Google Cloud location, such as `us-central1`, `global` or `eu`.
 
 ## Custom models
 

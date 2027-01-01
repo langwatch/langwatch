@@ -120,6 +120,11 @@
       "seed": "unplanned",
       "note": "needs My dashboards without the owner mark, as the previous release wrote them"
     },
+    "data-retention:growth-included-storage-for-existing-plans": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs a live Growth subscription on Cloud; self-hosted never runs the step"
+    },
     "data-retention:keep-control-plane-events-forever": {
       "status": "seeded",
       "seed": "heavy:product.retention",
@@ -209,6 +214,16 @@
       "seed": "tenancy-sql:sso",
       "cells": ["C2"],
       "note": "was identity-sso-domain-ownership-backfill"
+    },
+    "monitor:move-dropped-evaluators": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "the saved evaluators of upgradelab evaluators reach the same rows through monitor:move-to-queries first; an organization that finished both earlier steps on an older release has no seed, modules/monitor monitor-retired-move.service.unit.test.ts runs that pass"
+    },
+    "monitor:move-retired-evaluators": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs saved lingua/language_detection evaluators, their language in the config or on the online evaluation, as the previous release wrote them (the case in evaluators.json names no language); apps/worker worker-online-evaluations-move.integration.test.ts runs it over live stores meanwhile"
     },
     "monitor:move-to-queries": {
       "status": "seeded",
@@ -497,6 +512,11 @@
       "note": "open runs also from traffic:scenario"
     },
     "topic:move-daily-to-evaluation": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "no seed door written yet"
+    },
+    "topic:remove-unused-topic-evaluations": {
       "status": "pending",
       "seed": "unplanned",
       "note": "no seed door written yet"

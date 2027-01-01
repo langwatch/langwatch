@@ -62,7 +62,7 @@ import { PreconditionsField } from "../../elements/checks/preconditions-field.ts
 import DynamicZodForm from "./dynamic-zod-form.tsx";
 import { EvaluationManualIntegration } from "./evaluation-manual-integration.tsx";
 import { EvaluatorSelection } from "./evaluator-selection.tsx";
-import { TryItOut } from "./try-it-out.tsx";
+import { type SavedEvaluatorRun, TryItOut } from "./try-it-out.tsx";
 
 export interface CheckConfigFormData {
   name: string;
@@ -77,6 +77,7 @@ export interface CheckConfigFormData {
 
 interface CheckConfigFormProps {
   checkId?: string;
+  savedEvaluator?: SavedEvaluatorRun | undefined;
   defaultValues?: Partial<CheckConfigFormData>;
   onSubmit: (data: CheckConfigFormData) => Promise<void>;
   loading: boolean;
@@ -84,6 +85,7 @@ interface CheckConfigFormProps {
 
 export default function CheckConfigForm({
   checkId,
+  savedEvaluator,
   defaultValues,
   onSubmit,
   loading,
@@ -160,15 +162,17 @@ export default function CheckConfigForm({
   }, [checkType, isChoosing, router]);
 
   const evaluatorDefinition = useMemo(
-    () => (checkType ? availableEvaluators?.[checkType] : undefined),
+    () =>
+      checkType && availableEvaluators
+        ? (availableEvaluators[checkType] ?? findEvaluatorDefinitions(checkType)[0])
+        : undefined,
     [checkType, availableEvaluators],
   );
 
-  // A monitor can carry a checkType that is no longer in the catalog, either
-  // because the evaluator was retired or because this server does not ship it.
-  // There is no definition to render settings from, so the form falls back to
-  // the picker and names the saved slug there.
-  const isRetiredEvaluator = !!checkType && !!availableEvaluators && !evaluatorDefinition;
+  // A monitor can carry a checkType that has no definition any more, not even a retired one's
+  // (ADR-286). There is nothing to render settings from, so the form falls back to the picker
+  // and names the saved slug there.
+  const isUnknownEvaluator = !!checkType && !!availableEvaluators && !evaluatorDefinition;
   const fallback = useNewJudgeFallbackModel({ evaluatorType: checkType });
 
   // Defaults apply when the chosen evaluator changes, reading the rest as it is then.
@@ -223,7 +227,7 @@ export default function CheckConfigForm({
         {!checkType || isChoosing || !availableEvaluators || !evaluatorDefinition ? (
           <EvaluatorSelection
             form={form}
-            retiredEvaluatorType={isRetiredEvaluator ? checkType : undefined}
+            retiredEvaluatorType={isUnknownEvaluator ? checkType : undefined}
           />
         ) : (
           <VStack gap={6} align="start" width="full">
@@ -254,7 +258,7 @@ export default function CheckConfigForm({
             />
 
             <SaveBar storeSettingsOnCode={storeSettingsOnCode} loading={loading} />
-            <TryItOut form={form} />
+            <TryItOut form={form} savedEvaluator={savedEvaluator} />
           </VStack>
         )}
       </form>

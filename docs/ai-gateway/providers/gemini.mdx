@@ -57,6 +57,12 @@ response = client.models.generate_content(
 print(response.text)
 ```
 
+## Realtime voice
+
+`gemini-live-duplex-1` listens and speaks at the same time. Open Google's Live Interactions socket on the gateway with the virtual key, and the session counts against the key's budget by the second. See [Gemini Live Duplex](/ai-gateway/api/realtime#gemini-live-duplex).
+
+Google states the model is optimised for English. Test other languages before you use them in production.
+
 ## Endpoints
 
 | Endpoint                                               | Served                                                   |
@@ -67,4 +73,5 @@ print(response.text)
 | `POST /v1/embeddings`                                  | Yes                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | Yes, non-streaming. See [Images](/ai-gateway/api/images) |
 | `/v1beta/*`                                            | Yes, forwarded to the Gemini API                         |
+| `GET /v1beta/interactions/live` (WebSocket)            | `gemini-live-duplex-1`, with an AI Studio key            |
 | `GET /v1/models`                                       | Yes, from the Gemini catalog                             |

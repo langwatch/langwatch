@@ -13,6 +13,7 @@ import {
   type TrpcRuntimeMembers,
 } from "@langwatch/api/trpc";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DigestApi } from "@langwatch/enterprise-digest-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -145,6 +146,7 @@ async function digestWithCloudOpsOff() {
       users: createApiFixture<UserApi>({}, "UserApi"),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
       featureFlags: createApiFixture<FeatureFlagApi>({}, "FeatureFlagApi"),
+      retention: createApiFixture<DataRetentionApi>({}, "DataRetentionApi"),
     },
     config: {
       publicBaseUrl: "https://app.langwatch.test",
