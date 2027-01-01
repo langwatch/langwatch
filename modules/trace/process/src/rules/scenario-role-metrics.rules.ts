@@ -1,4 +1,13 @@
-import type { NormalizedSpan, ScenarioRoleMetrics } from "@langwatch/trace-contract";
+import {
+  extractSpanTokenCounts,
+  foldUsageSums,
+  isSpanTokenAccumulationSkipped,
+  isSpanUsageReport,
+  type NormalizedSpan,
+  type ScenarioRoleMetrics,
+  type UsageSums,
+  ZERO_USAGE,
+} from "@langwatch/trace-contract";
 
 import type { SpanCostService } from "../features/span/services/span-cost.service.ts";
 
@@ -11,6 +20,10 @@ export interface ScenarioRoleSpanInput {
   role: string | undefined;
   /** Per-span cost contribution (already model-cost-matched by the caller). */
   cost: number;
+  /** Input plus output tokens, which decide whether a role counts its calls or its reports. */
+  tokens: number;
+  /** Whether the span restates its own model calls (an agent's usage report). */
+  isReport: boolean;
   durationMs: number;
 }
 
@@ -65,12 +78,21 @@ export function aggregateScenarioRoleMetrics(spans: ScenarioRoleSpanInput[]): Sc
 
   const scenarioRoleCosts: Record<string, number> = {};
   const scenarioRoleLatencies: Record<string, number> = {};
+  // Each role folds its spans the way the trace does, so an agent's report counts once.
+  const roleSums: Record<string, { totals: UsageSums; attributes: Record<string, string> }> = {};
 
   for (const span of spans) {
-    if (span.cost > 0) {
+    if (span.cost > 0 || span.tokens > 0) {
       const role = deriveEffectiveRole(resolution, span.spanId);
       if (role) {
-        scenarioRoleCosts[role] = (scenarioRoleCosts[role] ?? 0) + span.cost;
+        const current = roleSums[role] ?? { totals: ZERO_USAGE, attributes: {} };
+        const usage = { ...ZERO_USAGE, promptTokens: span.tokens, cost: span.cost };
+        const folded = foldUsageSums({ ...current, usage, isReport: span.isReport });
+        roleSums[role] = {
+          totals: folded.totals,
+          attributes: { ...current.attributes, ...folded.attributes },
+        };
+        if (folded.totals.cost > 0) scenarioRoleCosts[role] = folded.totals.cost;
       }
     }
 
@@ -97,11 +119,16 @@ export function deriveScenarioRoleMetricsFromSpans({
 }): ScenarioRoleMetrics {
   const inputs: ScenarioRoleSpanInput[] = spans.map((span) => {
     const role = span.spanAttributes["scenario.role"];
+    const counts = extractSpanTokenCounts(span);
     return {
       spanId: span.spanId,
       parentSpanId: span.parentSpanId,
       role: typeof role === "string" && role !== "" ? role : undefined,
-      cost: spanCostService.extractTokenMetrics(span).cost,
+      cost: spanCostService.estimateAccumulatedSpanCost(span),
+      tokens: isSpanTokenAccumulationSkipped(span)
+        ? 0
+        : counts.promptTokens + counts.completionTokens,
+      isReport: isSpanUsageReport(span),
       durationMs: span.endTimeUnixMs - span.startTimeUnixMs,
     };
   });

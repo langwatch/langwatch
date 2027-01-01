@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   accumulateSpanTiming,
-  addReservedTokenSum,
   extractSpanStatus,
   foldSpanIntoTraceAnalytics,
   mergeModelsMostRecentFirst,
@@ -169,15 +168,6 @@ describe("mergeModelsMostRecentFirst", () => {
     expect(
       mergeModelsMostRecentFirst({ existing: ["a", "b"], incoming: ["b", "c", "", "c"] }),
     ).toEqual(["b", "c", "a"]);
-  });
-});
-
-describe("addReservedTokenSum", () => {
-  it("adds a positive delta and ignores a non-positive one", () => {
-    const attributes: Record<string, string> = { k: "2" };
-    addReservedTokenSum({ attributes, key: "k", delta: 3 });
-    addReservedTokenSum({ attributes, key: "k", delta: 0 });
-    expect(attributes.k).toBe("5");
   });
 });
 

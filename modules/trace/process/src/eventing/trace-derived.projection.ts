@@ -19,6 +19,7 @@ import {
   type EvaluationOutcomeRecordedEventData,
   evaluationOutcomeRecordedEventSchema,
   firstUsableAnchor,
+  foldLogUsageSums,
   foldSpanIntoTraceAnalytics,
   foldSpanUsageIntoTrace,
   type LogContributedEvent,
@@ -777,6 +778,18 @@ export class TraceAnalyticsFoldProjection
     const outputTokens = Number(contribution.liftedAttributes["langwatch.output_tokens"]);
     if (Number.isFinite(outputTokens) && outputTokens > 0) {
       totalCompletionTokenCount = (totalCompletionTokenCount ?? 0) + outputTokens;
+    }
+    const sums = foldLogUsageSums({
+      attributes: mergedAttributes,
+      liftedAttributes: contribution.liftedAttributes,
+      nonBillable: contribution.nonBillable,
+    });
+    if (sums.reportsSeen) {
+      Object.assign(mergedAttributes, sums.attributes);
+      totalCost = sums.totals.cost;
+      nonBilledCost = sums.totals.nonBilledCost;
+      totalPromptTokenCount = sums.totals.promptTokens;
+      totalCompletionTokenCount = sums.totals.completionTokens;
     }
 
     // Same trace-level model metadata stamp the span path applies, so

@@ -11,6 +11,8 @@ function makeSpan(overrides: Partial<ScenarioRoleSpanInput> = {}): ScenarioRoleS
     parentSpanId: null,
     role: undefined,
     cost: 0,
+    tokens: 0,
+    isReport: false,
     durationMs: 0,
     ...overrides,
   };
@@ -45,6 +47,22 @@ describe("aggregateScenarioRoleMetrics", () => {
 
       expect(result.scenarioRoleCosts).toEqual({});
       expect(result.scenarioRoleLatencies).toEqual({});
+    });
+  });
+
+  describe("given a role whose agent span reports the usage of its own model call", () => {
+    /** @scenario "The cost per scenario role counts an agent's report once" */
+    it("counts the role's cost once, the way the trace does", () => {
+      const spans: ScenarioRoleSpanInput[] = [
+        makeSpan({ spanId: "agent", role: "Agent", cost: 0.029, tokens: 100, isReport: true }),
+        makeSpan({ spanId: "chat", parentSpanId: "agent", cost: 0.029, tokens: 100 }),
+        makeSpan({ spanId: "user", role: "User", cost: 0.001, tokens: 10 }),
+      ];
+
+      expect(aggregateScenarioRoleMetrics(spans).scenarioRoleCosts).toEqual({
+        Agent: 0.029,
+        User: 0.001,
+      });
     });
   });
 });

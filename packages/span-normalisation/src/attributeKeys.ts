@@ -302,6 +302,9 @@ export const ATTR_KEYS = {
   // accumulation for marked spans so the trace total counts the usage once,
   // while the per-span detail still shows it on each span.
   LANGWATCH_RESERVED_SKIP_TOKEN_ACCUMULATION: "langwatch.reserved.skip_token_accumulation",
+  // Set on a span whose usage restates model calls traced as their own spans (an agent's
+  // total). The trace counts the larger of its reports and its calls, never both.
+  LANGWATCH_RESERVED_USAGE_REPORT: "langwatch.reserved.usage_report",
 
   // Mastra attributes
   MASTRA_INPUT: "input",

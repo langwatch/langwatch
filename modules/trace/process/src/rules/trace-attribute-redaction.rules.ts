@@ -340,6 +340,7 @@ const KNOWN_SAFE_KEYS: readonly string[] = [
   "langwatch.reserved.causality_depth",
   "langwatch.reserved.pii_redaction_status",
   "langwatch.reserved.skip_token_accumulation",
+  "langwatch.reserved.usage_report",
   "langwatch.reserved.value_types",
 ];
 

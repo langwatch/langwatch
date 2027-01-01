@@ -65,6 +65,7 @@ const emptyState = {
   tokensEstimated: false,
   timeToFirstTokenMs: null,
   timeToLastTokenMs: null,
+  attributes: {},
 } satisfies SpanTokenAccumulationState;
 
 describe("extractSpanModels", () => {
