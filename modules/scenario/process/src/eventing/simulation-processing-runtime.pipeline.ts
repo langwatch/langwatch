@@ -229,13 +229,14 @@ export class SimulationProcessingRuntimeAdapter {
           };
         },
       },
-      runEvaluation: async ({ settings, workflowId, verdictEngine, ...run }) => {
+      runEvaluation: async ({ settings, workflowId, evaluatorId, verdictEngine, ...run }) => {
         const result = await grading.evaluations.runEvaluator({
           projectId: run.projectId,
           evaluatorType: run.evaluatorType,
           data: run.data,
           settings: settings ?? {},
           ...(workflowId !== undefined && { workflowId }),
+          ...(evaluatorId !== undefined && { evaluatorId }),
           verdictEngine: verdictEngine ?? null,
         });
         if (result.status !== "error") return result;

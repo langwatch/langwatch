@@ -3,9 +3,11 @@ import {
   defineEventingModule,
   definePipeline,
   type EventingSetup,
+  type PriorEventsRead,
   type RetentionPolicyResolver,
 } from "@langwatch/eventing";
 import {
+  ERASURE_MARKING_STEP,
   traceRowsErasedEventDataSchema,
   traceRowsEraseFailedEventDataSchema,
 } from "@langwatch/trace-contract";
@@ -16,7 +18,9 @@ import {
   peerTraceErasureOwners,
   TRACE_ERASURE_OWNER_FACTS,
 } from "../rules/trace-erasure-owners.rules.ts";
+import type { TraceErasureFailure } from "../rules/trace-erasure-standing.rules.ts";
 import { TRACE_ERASURE_FIRST_RUN_MS } from "../rules/trace-removal.rules.ts";
+import type { TraceErasureAlertService } from "../services/trace-erasure-alert.service.ts";
 import type { TraceErasureJobService } from "../services/trace-erasure-job.service.ts";
 import type { TraceErasureMarkingService } from "../services/trace-erasure-marking.service.ts";
 import type { TraceErasureNotificationService } from "../services/trace-erasure-notification.service.ts";
@@ -65,6 +69,8 @@ const ERASE_MARKED_TRACE_MEDIA_SUBSCRIBER = "eraseMarkedTraceMedia";
 const MARK_PERSONS_TRACES_SUBSCRIBER = "markPersonsTraces";
 const COMPLETE_MARKED_REQUEST_SUBSCRIBER = "completeMarkedRequest";
 const NOTIFY_ERASURE_COMPLETED_SUBSCRIBER = "notifyErasureCompleted";
+const NOTIFY_ERASURE_FAILED_SUBSCRIBER = "notifyErasureFailed";
+const ALERT_ERASURE_FAILED_SUBSCRIBER = "alertErasureFailed";
 
 /**
  * The request's row skips an event accepted before the last one it folded, so every command of a
@@ -76,6 +82,34 @@ function markingLane(event: TraceErasureEvent): string {
   const request = `${event.aggregateType}:${String(event.aggregateId)}`;
   if (event.type !== traceErasureTracesMarkedEventSchema.shape.type.value) return request;
   return `${request}:${event.data.projectId}`;
+}
+
+const FAILED_EVENT_TYPES = [
+  traceErasureFailedEventSchema.shape.type.value,
+  traceErasureMarkingFailedEventSchema.shape.type.value,
+] as const;
+
+/** A subscriber to the failure an owner's or the marking's fact names. */
+function onFailure(
+  handle: (failed: { organizationId: string; failure: TraceErasureFailure }) => Promise<void>,
+) {
+  return {
+    events: [...FAILED_EVENT_TYPES],
+    handler: async (event: TraceErasureEvent, context: { tenantId: string }): Promise<void> => {
+      const organizationId = context.tenantId;
+      const failedAt = event.occurredAt;
+      if (event.type === traceErasureFailedEventSchema.shape.type.value) {
+        const { requestId, projectId, owner, chunkIndex } = event.data;
+        const failure = { requestId, projectId, owner, chunkIndex, failedAt };
+        await handle({ organizationId, failure });
+      }
+      if (event.type === traceErasureMarkingFailedEventSchema.shape.type.value) {
+        const { requestId, projectId } = event.data;
+        const failure = { requestId, projectId, owner: ERASURE_MARKING_STEP, failedAt };
+        await handle({ organizationId, failure });
+      }
+    },
+  };
 }
 
 type TraceRemovalPipelineDeps = {
@@ -119,7 +153,10 @@ type TraceErasurePipelineDeps = {
   >;
   recovery: Pick<TraceErasureRecoveryService, "eraseMarkedChunk">;
   marking: Pick<TraceErasureMarkingService, "markRequested" | "markAfter" | "markRetried">;
-  notifications: Pick<TraceErasureNotificationService, "notifyRequester">;
+  notifications: Pick<TraceErasureNotificationService, "notifyRequester" | "notifyFailed">;
+  alerts: Pick<TraceErasureAlertService, "recordFailure">;
+  /** The request's own earlier events, which a retry reads its traces' start dates from. */
+  priorEvents: PriorEventsRead;
 };
 
 function erasurePipeline({
@@ -129,6 +166,8 @@ function erasurePipeline({
   recovery,
   marking,
   notifications,
+  alerts,
+  priorEvents,
 }: TraceErasurePipelineDeps) {
   const pipeline = definePipeline({
     name: TRACE_ERASURE_PIPELINE_NAME,
@@ -151,7 +190,12 @@ function erasurePipeline({
     .withCommand("recordTracesErased", RecordTracesErasedCommand, IN_ORDER)
     .withCommand("completeErasure", CompleteTraceErasureCommand, IN_ORDER)
     .withCommand("recordErasureFailed", RecordErasureFailedCommand, IN_ORDER)
-    .withCommand("retryErasure", RetryTraceErasureCommand, IN_ORDER)
+    .withCommandInstance({
+      name: "retryErasure",
+      handlerClass: RetryTraceErasureCommand,
+      instance: new RetryTraceErasureCommand({ priorEvents }),
+      options: IN_ORDER,
+    })
     .withCommand("finishMarking", FinishErasureMarkingCommand, IN_ORDER)
     .withCommand("recordMarkingFailed", RecordMarkingFailedCommand, IN_ORDER)
     .withClickHouseMapProjection(TraceErasureMarksMapProjection.create({ store }))
@@ -218,6 +262,15 @@ function erasurePipeline({
         });
       },
     })
+    .withEventSubscriber(
+      NOTIFY_ERASURE_FAILED_SUBSCRIBER,
+      onFailure((failed) => notifications.notifyFailed(failed)),
+    )
+    // Its own subscriber: an email that is retried or cannot be sent never changes the count.
+    .withEventSubscriber(
+      ALERT_ERASURE_FAILED_SUBSCRIBER,
+      onFailure(async (failed) => alerts.recordFailure(failed)),
+    )
     .withEventSubscriber(ERASE_MARKED_TRACE_MEDIA_SUBSCRIBER, {
       name: ERASE_MARKED_TRACE_MEDIA_SUBSCRIBER,
       eventTypes: [traceErasureTracesMarkedEventSchema.shape.type.value],
@@ -256,7 +309,7 @@ export type TraceErasurePipelineDefinition = ReturnType<
 /**
  * trace_erasure: one GDPR request per aggregate, tenant the organization. Marks hide traces at
  * once; the worker erases each chunk, completes the request when every owner is done (§9.1) and
- * emails the requester. A chunk out of retries reads failed until retried. Events kept forever.
+ * emails the requester. A chunk out of retries reads failed, emailed and alerted, until retried.
  */
 export function buildTraceErasurePipeline(
   deps: TraceErasurePipelineDeps,
@@ -272,6 +325,7 @@ export const traceRemovalEventing = defineEventingModule({
 
 export const traceErasureEventing = defineEventingModule({
   pipeline: TRACE_ERASURE_PIPELINE_NAME,
-  build: ({ app }: EventingSetup<never, TraceModule>) => app.traceErasurePipeline(),
+  build: ({ app, priorEvents }: EventingSetup<never, TraceModule>) =>
+    app.traceErasurePipeline({ priorEvents }),
   connect: ({ app, commands }) => app.connectTraceErasure(commands),
 });

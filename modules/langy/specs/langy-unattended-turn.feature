@@ -266,19 +266,11 @@ Feature: Unattended Langy turns
       When a caller waits for the turn to settle
       Then the settlement carries the answer's message id and its parts beside its text
 
-    # A run waits in the process that folds the conversation, never in the one that sends.
     @unit
-    Scenario: A wait in the process that folds the conversation reads its own event log
-      Given a process that folds langy conversations
-      When a turn's answer is recorded in the conversation's event log
-      Then a wait for that turn in the same process reads the answer from that log
-
-    @unit
-    Scenario: A process that only sends reads an empty tail and never asks its event store
-      Given a process that only sends langy commands, whose event store refuses reads
-      When a conversation's events are read there
-      Then the tail is empty
-      And the event store is never asked
+    Scenario: A wait for a turn reads the answer from the conversation's event log
+      Given a turn whose answer is recorded in the conversation's event log
+      When the conversation's events are read, in the process that folds it or the one that sends
+      Then the answer is read from that conversation's own stream
 
   # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The read-only rules
   # above describe today's per-person runs. A project schedule's turn is a team turn that may

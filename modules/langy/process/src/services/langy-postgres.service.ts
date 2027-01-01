@@ -54,7 +54,8 @@ abstract class LangyTrustedMessage {
 /** Application-owned technical credential adapters; the repository remains private. */
 type LangyCredentialComposition = {
   sessionKeys: LangySessionKeyMintingService;
-  teamKeys: Pick<ApiKeyApi, "mintRunKey">;
+  teamKeys: Pick<ApiKeyApi, "createHeld">;
+  teamKeyBindings: Pick<LangyDeleteConfirmationRepository, "saveKeyBinding">;
   virtualKeys: LangyVirtualKeyService;
   github: LangyGithubService;
   runtime: LangyCredentialRuntimeService;

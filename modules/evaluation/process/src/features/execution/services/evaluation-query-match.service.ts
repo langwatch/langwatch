@@ -38,6 +38,7 @@ import {
   QUERY_MATCH_SKIP,
   type ArrivingTracePlan,
 } from "../../../rules/evaluation-query-match.rules.ts";
+import { buildTraceEvaluationFields } from "../../../rules/evaluation-trace-fields.rules.ts";
 import type { EvaluationMicrobatchFlagService } from "../../microbatch/services/evaluation-microbatch-flag.service.ts";
 import type { EvaluationMicrobatchQueueService } from "../../microbatch/services/evaluation-microbatch-queue.service.ts";
 import type { EvaluationConversationMarkService } from "./evaluation-conversation-mark.service.ts";
@@ -294,8 +295,8 @@ export class EvaluationQueryMatchService {
   }
 
   /**
-   * A run the micro-batch queued carries no input or output; when its preconditions read them,
-   * they come from the trace summary, as the settle trigger reads them for a direct run.
+   * What the preconditions read and the run does not carry, from the trace summary, as the settle
+   * trigger reads it for a direct run: a queued run lacks its input and output, a backfill's all.
    */
   async withTraceContent({
     data,
@@ -304,13 +305,17 @@ export class EvaluationQueryMatchService {
     data: ExecuteEvaluationCommandData;
     preconditions: unknown;
   }): Promise<ExecuteEvaluationCommandData> {
-    if (!data.microbatch || !preconditionsReadContent(preconditions)) return data;
-    if (data.computedInput !== undefined || data.computedOutput !== undefined) return data;
+    const isCarried = data.computedInput !== undefined || data.computedOutput !== undefined;
+    const isRead = data.backfill
+      ? Array.isArray(preconditions) && preconditions.length > 0
+      : data.microbatch && !isCarried && preconditionsReadContent(preconditions);
+    if (!isRead) return data;
     const summary = await this.deps.traces.findSummary({
       projectId: data.tenantId,
       traceId: data.traceId,
       occurredAtMs: data.occurredAt,
     });
+    if (data.backfill) return summary ? { ...buildTraceEvaluationFields(summary), ...data } : data;
     return {
       ...data,
       computedInput: summary?.computedInput ?? undefined,

@@ -2,11 +2,14 @@ import {
   parseEvaluatorFailureCause,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
+  type ExecuteEvaluationCommand,
   type ExecuteEvaluationCommandData,
   deriveVerdictPassed,
   deriveVerdictScore,
   isEvaluationReportedEvent,
+  paidBeforeFailureOf,
 } from "@langwatch/evaluation-contract";
+import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
 import { nowInstant } from "@langwatch/time";
 
 import { BACKFILL_ENDED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
@@ -22,7 +25,6 @@ import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts"
 import {
   budgetStopSkipOf,
   checkCallsNoModel,
-  judgeModelOf,
   onlineEvaluationSpendReferenceOf,
   spendDayOf,
 } from "../../../rules/online-evaluation-budget.rules.ts";
@@ -37,13 +39,34 @@ import type { PreparedEvaluation } from "./evaluation-execution-preparation.serv
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
+import type { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.service.ts";
+
+/** The saved evaluator a run reads: its workflow, its code, or the check a judge came from. */
+function savedEvaluatorOf({
+  evaluatorType,
+  evaluatorVersion,
+  monitor: { evaluator },
+}: PreparedEvaluation): Pick<
+  ExecuteEvaluationCommand,
+  "workflowId" | "evaluatorId" | "evaluatorVersion"
+> {
+  if (evaluator?.type === "code") return { evaluatorVersion };
+  if (evaluator?.type === "workflow") {
+    return { workflowId: evaluator.workflowId, evaluatorId: evaluator.id, evaluatorVersion };
+  }
+  return evaluator && isLlmJudgeEvaluator(evaluatorType)
+    ? { evaluatorId: evaluator.id, evaluatorVersion }
+    : {};
+}
 
 export class EvaluationExecutionOutcomeService {
   static create(input: {
     executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
     reportedEvents: EvaluationReportedEventService;
     failures: Pick<EvaluationExecutionFailureService, "handle">;
+    /** The model a run asks, whose provider's budgets are asked first. */
+    retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf">;
     /** Counts the settled run toward its monitor's error rate; absent where nothing counts. */
     monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
     /** The result columns an online run records; absent, runs record none. */
@@ -61,6 +84,7 @@ export class EvaluationExecutionOutcomeService {
       executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
       reportedEvents: EvaluationReportedEventService;
       failures: Pick<EvaluationExecutionFailureService, "handle">;
+      retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf">;
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       budgets?: Pick<OnlineEvaluationBudgetService, "check">;
@@ -136,12 +160,21 @@ export class EvaluationExecutionOutcomeService {
     if (callFree.kind === "answered") {
       return this.report({ data, prepared, result: callFree.result, costId: null });
     }
-    const judge = judgeModelOf(prepared.settings);
+    const callsModel = !checkCallsNoModel(prepared.evaluatorType);
+    const judge = callsModel
+      ? await this.deps.retiredJudges.askedModelOf({
+          projectId: data.tenantId,
+          evaluatorType: prepared.evaluatorType,
+          evaluatorId: prepared.monitor.evaluatorId,
+          evaluatorVersion: prepared.evaluatorVersion,
+          settings,
+        })
+      : {};
     const isAfforded = (await this.deps.backfills?.affords({ data, model: judge.model })) ?? true;
     if (!isAfforded) {
       return this.dropBackfilled({ data, prepared });
     }
-    const asksNoBudget = !!data.backfill || checkCallsNoModel(prepared.evaluatorType);
+    const asksNoBudget = !!data.backfill || !callsModel;
     const budget = asksNoBudget
       ? undefined
       : await this.deps.budgets?.check({ data, monitor: prepared.monitor, ...judge });
@@ -149,9 +182,13 @@ export class EvaluationExecutionOutcomeService {
       return this.reportStopped({ data, prepared, skip: budgetStopSkipOf(budget.stop) });
     }
     const promptCache = await this.promptCacheOf({ data, prepared });
-    const execution = await this.deps.executionReceipt.execute(
-      this.receiptRequest({ data, prepared, promptCache }),
-    );
+    const execution = await this.deps.executionReceipt
+      .execute(this.receiptRequest({ data, prepared, promptCache }))
+      .catch(async (error: unknown) => {
+        const { cost } = paidBeforeFailureOf(error);
+        await this.deps.backfills?.addUnrecordedSpend({ data, cost });
+        throw error;
+      });
     // Every engine's answer reads the judge's failing answers the same way (ADR-238).
     const result = failOnApplied({ engine: prepared.engine, result: execution.result });
     // A trace that cannot be evaluated records no run: bulk re-evaluations would
@@ -292,32 +329,22 @@ export class EvaluationExecutionOutcomeService {
       tenantId: data.tenantId,
       evaluationId: data.evaluationId,
       operationKey,
+      attempt: data.attempt ?? 1,
       command: {
         projectId: data.tenantId,
         traceId: data.traceId,
         evaluatorType: prepared.evaluatorType,
-        settings: prepared.settings ?? null,
+        settings: prepared.savedSettings ?? prepared.settings ?? null,
         mappings: prepared.monitor.mappings ?? null,
         level: prepared.monitor.level === "thread" ? "thread" : "trace",
-        workflowId:
-          prepared.monitor.evaluator?.type === "workflow"
-            ? prepared.monitor.evaluator.workflowId
-            : undefined,
-        evaluatorId:
-          prepared.monitor.evaluator?.type === "workflow"
-            ? prepared.monitor.evaluator.id
-            : undefined,
-        evaluatorVersion:
-          prepared.monitor.evaluator?.type === "code" ||
-          prepared.monitor.evaluator?.type === "workflow"
-            ? prepared.evaluatorVersion
-            : undefined,
+        ...savedEvaluatorOf(prepared),
         idempotencyKey: operationKey,
         ...judgedInputsOf({ variables: prepared.variables, dependency: data.dependency }),
         monitor: {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
+          ...(prepared.monitor.evaluator?.engine ? {} : { isEngineDerived: true }),
           ...(promptCache ? { promptCache } : {}),
           queued: true,
         },

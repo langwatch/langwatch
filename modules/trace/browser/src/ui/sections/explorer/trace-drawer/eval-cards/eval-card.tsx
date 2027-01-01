@@ -23,9 +23,12 @@ type StatusTone = (typeof STATUS)[keyof typeof STATUS];
 export function EvalCard({
   eval_,
   onSelectSpan,
+  footer,
 }: {
   eval_: EvalEntry;
   onSelectSpan?: (spanId: string) => void;
+  /** Drawn at the card's foot, below its details. */
+  footer?: ReactNode;
 }) {
   const tone = STATUS[eval_.status] ?? STATUS.warning;
   const view = evalCardView(eval_);
@@ -53,6 +56,7 @@ export function EvalCard({
       {view.hasFooterRow && (
         <EvalCardFooter eval_={eval_} onSelectSpan={onSelectSpan} view={view} tone={tone} />
       )}
+      {footer}
     </Box>
   );
 }

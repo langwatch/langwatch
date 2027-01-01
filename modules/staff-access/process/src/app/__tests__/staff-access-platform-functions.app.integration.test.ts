@@ -3,10 +3,16 @@
  * call. Peers are stand-ins (support/staff-access-platform-peers.ts) over the memory twins.
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
+import { isDecisionModelId, modelIdsWithShutdownDate } from "@langwatch/model-provider-contract";
+import { STORED_CONTENT_NOT_COUNTED } from "@langwatch/staff-access-contract";
 import { Temporal } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
+import {
+  MONITOR_PROMPT_CONDITIONS,
+  PROMPT_CONDITIONS,
+} from "./support/staff-access-model-peers.ts";
 import {
   ACME,
   GLOBEX,
@@ -346,6 +352,227 @@ describe("the platform ops functions", () => {
     });
   });
 
+  describe("given a redeemed ops:read session naming models.shutdown_projects", () => {
+    const INITECH_PROJECT = "org_initech_project";
+    const NOTHING = {
+      onlineEvaluations: 0,
+      guardrailMonitors: 0,
+      gatewayGuardrails: 0,
+      publishedWorkflows: 0,
+      topicClusterings: 0,
+    };
+    let w: World;
+    let call: Awaited<ReturnType<typeof opsRead>>;
+
+    beforeEach(async () => {
+      w = world();
+      w.state.at = Temporal.Instant.from("2027-03-10T10:00:00Z");
+      w.state.modelDefaults.set(
+        `${INITECH_PROJECT}/analytics.topic_clustering_llm`,
+        "openai/gpt-5.4-nano",
+      );
+      w.state.topics.lastRunAt.set(INITECH_PROJECT, Date.parse("2027-03-09T10:00:00Z"));
+      call = await opsRead(w, ["models.shutdown_projects"]);
+    });
+
+    /** @scenario "models.shutdown_projects answers the active projects that run a model that shuts down" */
+    it("answers each project's plan, last times and what runs, per model", async () => {
+      const answered = await call("models.shutdown_projects", {});
+
+      expect(answered.output).toEqual({
+        organizationsUnread: [],
+        projects: {
+          items: [
+            {
+              organizationId: ACME.id,
+              projectId: ACME_PROJECT,
+              plan: "GROWTH_SEAT_EUR_MONTHLY",
+              paid: true,
+              model: "openai/gpt-5.4-nano",
+              shutdownDate: "2027-04-01",
+              isShutDown: false,
+              lastTraceAt: "2027-03-10T09:30:00.000Z",
+              lastEvaluationAt: "2027-03-10T09:00:00.000Z",
+              ...NOTHING,
+              onlineEvaluations: 2,
+              guardrailMonitors: 1,
+              gatewayGuardrails: 1,
+            },
+            {
+              organizationId: GLOBEX.id,
+              projectId: "org_globex_project",
+              plan: "FREE",
+              paid: false,
+              model: "openai/gpt-5",
+              shutdownDate: "2026-12-11",
+              isShutDown: true,
+              lastTraceAt: "2027-03-10T09:30:00.000Z",
+              lastEvaluationAt: null,
+              ...NOTHING,
+              publishedWorkflows: 1,
+            },
+            expect.objectContaining({
+              projectId: INITECH_PROJECT,
+              model: "openai/gpt-5.4-nano",
+              ...NOTHING,
+              topicClusterings: 1,
+            }),
+          ],
+          nextCursor: null,
+          truncated: false,
+          total: 3,
+        },
+      });
+      const text = JSON.stringify(answered.output);
+      expect(text).not.toContain(ACME.name);
+      expect(text).not.toContain("Support agent");
+      expect(text).not.toContain("judge_");
+      expect(w.state.modelRuns.workflowAsks).toMatchObject([{ publishedOnly: true }]);
+    });
+
+    /** @scenario "models.shutdown_projects reads a page's projects only and leaves out the quiet ones" */
+    it("answers a short page with a cursor when its project is quiet", async () => {
+      w.state.modelRuns.quiet.add(ACME_PROJECT);
+
+      const first = await call("models.shutdown_projects", { limit: 1 });
+      const { nextCursor } = (first.output as { projects: { nextCursor: string } }).projects;
+      const second = await call("models.shutdown_projects", { limit: 1, cursor: nextCursor });
+
+      expect(first.output).toMatchObject({ projects: { items: [], total: 0 } });
+      expect(second.output).toMatchObject({
+        projects: { items: [{ projectId: "org_globex_project" }] },
+      });
+      expect(w.state.modelRuns.traceAsks).toEqual([[ACME_PROJECT], ["org_globex_project"]]);
+      expect(w.state.modelDefaultAsks).toEqual([]);
+    });
+
+    /** @scenario "models.shutdown_projects names an organization it cannot read and answers the rest" */
+    it("names the organization whose traces cannot be read and answers the others", async () => {
+      w.state.modelRuns.unreadable.add("org_globex_project");
+
+      const answered = await call("models.shutdown_projects", {});
+
+      expect(answered.output).toMatchObject({
+        organizationsUnread: [GLOBEX.id],
+        projects: {
+          items: [{ projectId: ACME_PROJECT }, { projectId: INITECH_PROJECT }],
+          total: 2,
+        },
+      });
+    });
+
+    /** @scenario "models.shutdown_projects answers the active projects that run a model that shuts down" */
+    it("knows of no shutdown of a model the gateway runs for a directly attached guardrail", () => {
+      expect(modelIdsWithShutdownDate.filter(isDecisionModelId)).toEqual([]);
+    });
+
+    /** @scenario "models.shutdown_projects reads the guardrail monitor the gateway runs" */
+    it("counts the newer monitor and not the gateway guardrail that runs the older one", async () => {
+      w.state.modelRuns.hasTwoGuardrailMonitors = true;
+
+      const answered = await call("models.shutdown_projects", {});
+
+      const { items } = (answered.output as { projects: { items: { projectId: string }[] } })
+        .projects;
+      expect(items.find((row) => row.projectId === ACME_PROJECT)).toMatchObject({
+        guardrailMonitors: 1,
+        gatewayGuardrails: 0,
+      });
+    });
+
+    /** @scenario "models.shutdown_projects counts topic clustering once when an online evaluation took it over" */
+    it("counts the evaluation and not the daily clustering", async () => {
+      const [template] = w.state.platform.typeMonitors[ACME_PROJECT] ?? [];
+      w.state.platform.typeMonitors[INITECH_PROJECT] = [
+        { ...template!, id: "monitor_topics", checkType: "langwatch/topic_clustering" },
+      ];
+      w.state.topics.defaultEvaluations.push({
+        projectId: INITECH_PROJECT,
+        monitorId: "monitor_topics",
+        evaluatorId: "evaluator_topics",
+      });
+
+      const answered = await call("models.shutdown_projects", {});
+
+      const { items } = (
+        answered.output as {
+          projects: { items: { projectId: string; topicClusterings: number }[] };
+        }
+      ).projects;
+      expect(items.find((row) => row.projectId === INITECH_PROJECT)?.topicClusterings).toBe(1);
+    });
+
+    /** @scenario "models.shutdown_projects leaves out a topic clustering that has not run lately" */
+    it("leaves out a project whose daily clustering last ran before the active days", async () => {
+      w.state.topics.lastRunAt.set(INITECH_PROJECT, Date.parse("2027-01-09T10:00:00Z"));
+
+      const answered = await call("models.shutdown_projects", {});
+
+      expect(answered.output).toMatchObject({ projects: { total: 2 } });
+      expect(JSON.stringify(answered.output)).not.toContain(INITECH_PROJECT);
+    });
+  });
+
+  describe("given a redeemed ops:read session naming evaluators.prompt_conditions", () => {
+    /** @scenario "evaluators.prompt_conditions answers the judges whose prompts hold tags, by form" */
+    it("answers how many judges hold each form and which, a page at a time", async () => {
+      const call = await opsRead(world(), ["evaluators.prompt_conditions"]);
+      const totals = {
+        evaluators: 2,
+        monitors: 1,
+        evaluatorsByLatest: { closedConditions: 1, unclosedConditions: 1, otherTags: 0 },
+        evaluatorsByOlderVersions: { closedConditions: 2, unclosedConditions: 0, otherTags: 1 },
+        monitorsOnOwnSettings: { closedConditions: 0, unclosedConditions: 1, otherTags: 1 },
+      };
+
+      const first = await call("evaluators.prompt_conditions", { limit: 2 });
+
+      expect(first.output).toMatchObject({
+        totals,
+        judges: {
+          items: [
+            { kind: "evaluator", ...PROMPT_CONDITIONS[1] },
+            { kind: "evaluator", ...PROMPT_CONDITIONS[0] },
+          ],
+          total: 2,
+          truncated: true,
+        },
+      });
+      const { nextCursor } = (first.output as { judges: { nextCursor: string } }).judges;
+      const second = await call("evaluators.prompt_conditions", { limit: 2, cursor: nextCursor });
+      expect(second.output).toEqual({
+        totals: null,
+        judges: {
+          items: [{ kind: "monitor", ...MONITOR_PROMPT_CONDITIONS[0] }],
+          total: 1,
+          truncated: false,
+          nextCursor: null,
+        },
+      });
+    });
+
+    /** @scenario "evaluators.prompt_conditions reads each judge once over its pages" */
+    it("answers every judge once when it is read one at a time", async () => {
+      const call = await opsRead(world(), ["evaluators.prompt_conditions"]);
+      const kinds: string[] = [];
+      let cursor: string | null | undefined;
+
+      do {
+        const page = await call("evaluators.prompt_conditions", {
+          limit: 1,
+          ...(cursor ? { cursor } : {}),
+        });
+        const { judges } = page.output as {
+          judges: { items: { kind: string }[]; nextCursor: string | null };
+        };
+        kinds.push(...judges.items.map(({ kind }) => kind));
+        cursor = judges.nextCursor;
+      } while (cursor && kinds.length < 10);
+
+      expect(kinds).toEqual(["evaluator", "evaluator", "monitor"]);
+    });
+  });
+
   describe("given a redeemed ops:read session naming evaluators.projects_by_type", () => {
     /** @scenario "evaluators.projects_by_type answers each project that ran one evaluator type" */
     it("answers each project's organization, kinds, monitors, runs, plan, traces and members", async () => {
@@ -496,6 +723,198 @@ describe("the platform ops functions", () => {
         codeOf(call("pii.redaction_fallbacks", { since: "2026-09-23T10:00:00Z" })),
       ).resolves.toBe("staff_function_bad_input");
       expect(w.state.platform.piiOutcomeAsks).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed ops:read session naming privacy.drop_rules_with_logs", () => {
+    const written = Date.parse("2026-10-01T08:00:00Z");
+    const changed = Date.parse("2026-10-20T08:00:00Z");
+    const acmeDrops = {
+      projectId: ACME_PROJECT,
+      categories: ["input" as const],
+      customDropPatterns: 1,
+      rules: [
+        {
+          scopeType: "ORGANIZATION" as const,
+          personalOnly: false,
+          categories: ["input" as const],
+          customDropPatterns: 1,
+          createdAt: written,
+          updatedAt: changed,
+        },
+      ],
+    };
+
+    /** @scenario "privacy.drop_rules_with_logs answers the settings that drop content beside what is stored with it" */
+    it("answers the settings and each kind's count, per project, organization and in totals", async () => {
+      const w = world();
+      w.state.platform.droppingOrganizations = [ACME.id];
+      w.state.platform.contentDrops = [acmeDrops];
+      w.state.platform.storedContent[ACME_PROJECT] = {
+        logs: {
+          codingAgents: {
+            records: 12,
+            recordsSinceChange: 5,
+            oldestAt: Date.parse("2026-10-02T09:00:00Z"),
+          },
+          otherApps: {
+            records: 3,
+            recordsSinceChange: 3,
+            oldestAt: Date.parse("2026-10-21T09:00:00Z"),
+          },
+        },
+        metrics: {
+          records: 2,
+          recordsSinceChange: 0,
+          oldestAt: Date.parse("2026-10-03T09:00:00Z"),
+        },
+      };
+      const call = await opsRead(w, ["privacy.drop_rules_with_logs"]);
+
+      const answered = await call("privacy.drop_rules_with_logs");
+
+      const summary = {
+        projectsDropping: 1,
+        projectsWithRecords: 1,
+        projectsUnread: 0,
+        stored: {
+          codingAgentLogs: {
+            records: 12,
+            recordsSinceChange: 5,
+            oldestAt: "2026-10-02T09:00:00.000Z",
+          },
+          otherAppLogs: {
+            records: 3,
+            recordsSinceChange: 3,
+            oldestAt: "2026-10-21T09:00:00.000Z",
+          },
+          metricPoints: {
+            records: 2,
+            recordsSinceChange: 0,
+            oldestAt: "2026-10-03T09:00:00.000Z",
+          },
+          claudeCodeSpans: { records: 0, recordsSinceChange: 0, oldestAt: null },
+        },
+      };
+      expect(answered.output).toEqual({
+        total: 1,
+        truncated: false,
+        nextCursor: null,
+        totals: { organizations: 1, ...summary },
+        notCounted: [...STORED_CONTENT_NOT_COUNTED],
+        items: [
+          {
+            organizationId: ACME.id,
+            ...summary,
+            projects: {
+              total: 1,
+              truncated: false,
+              nextCursor: null,
+              items: [
+                {
+                  projectId: ACME_PROJECT,
+                  categories: ["input"],
+                  customDropPatterns: 1,
+                  rules: {
+                    total: 1,
+                    truncated: false,
+                    nextCursor: null,
+                    items: [
+                      {
+                        level: "organization",
+                        personalProjectsOnly: false,
+                        categories: ["input"],
+                        customDropPatterns: 1,
+                        createdAt: "2026-10-01T08:00:00.000Z",
+                        updatedAt: "2026-10-20T08:00:00.000Z",
+                      },
+                    ],
+                  },
+                  stored: summary.stored,
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const asked = {
+        projectId: ACME_PROJECT,
+        categories: ["input"],
+        since: written,
+        changedAt: changed,
+      };
+      expect(w.state.platform.storedContentAsks).toEqual([
+        { store: "logs", ...asked },
+        { store: "metrics", ...asked },
+        { store: "spans", ...asked },
+      ]);
+    });
+
+    /** @scenario "privacy.drop_rules_with_logs says which kind it could not count" */
+    it("answers null for the store that cannot be read and counts the others", async () => {
+      const w = world();
+      w.state.platform.droppingOrganizations = [ACME.id];
+      w.state.platform.contentDrops = [acmeDrops];
+      const spans = { records: 4, recordsSinceChange: 4, oldestAt: changed };
+      w.state.platform.storedContent[ACME_PROJECT] = { logs: "fails", spans };
+      const call = await opsRead(w, ["privacy.drop_rules_with_logs"]);
+
+      const answered = await call("privacy.drop_rules_with_logs");
+
+      expect(answered.output).toMatchObject({
+        totals: { projectsWithRecords: 1, projectsUnread: 1 },
+        items: [
+          {
+            projects: {
+              items: [
+                {
+                  stored: {
+                    codingAgentLogs: null,
+                    otherAppLogs: null,
+                    metricPoints: { records: 0 },
+                    claudeCodeSpans: { records: 4 },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+
+    /** @scenario "privacy.drop_rules_with_logs reads no store for a project that drops by custom pattern only" */
+    it("lists a project that drops by custom pattern only without counting", async () => {
+      const w = world();
+      w.state.platform.droppingOrganizations = [ACME.id];
+      w.state.platform.contentDrops = [{ ...acmeDrops, categories: [] }];
+      const call = await opsRead(w, ["privacy.drop_rules_with_logs"]);
+
+      const answered = await call("privacy.drop_rules_with_logs");
+
+      expect(answered.output).toMatchObject({
+        totals: { projectsDropping: 1, projectsWithRecords: 0, projectsUnread: 0 },
+        items: [
+          { projects: { items: [{ customDropPatterns: 1, stored: { codingAgentLogs: null } }] } },
+        ],
+      });
+      expect(w.state.platform.storedContentAsks).toEqual([]);
+    });
+
+    /** @scenario "privacy.drop_rules_with_logs leaves out an organization whose projects keep everything" */
+    it("leaves out an organization whose rule no project follows", async () => {
+      const w = world();
+      w.state.platform.droppingOrganizations = [ACME.id];
+      const call = await opsRead(w, ["privacy.drop_rules_with_logs"]);
+
+      const answered = await call("privacy.drop_rules_with_logs");
+
+      expect(answered.output).toMatchObject({
+        items: [],
+        total: 0,
+        nextCursor: null,
+        totals: { organizations: 0 },
+      });
+      expect(w.state.platform.storedContentAsks).toEqual([]);
     });
   });
 

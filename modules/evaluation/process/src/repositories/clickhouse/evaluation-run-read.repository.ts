@@ -256,7 +256,8 @@ export class EvaluationRunClickHouseReadRepository {
 
   /**
    * A caller's `scheduledAt` bounds the read within its slack, never widening; without one the
-   * id index does once ready, and before that the floor-and-probe ladder resolves the range.
+   * id index does once ready, and before that the floor-and-probe ladder resolves the range. The
+   * fold reads every new evaluation here once, so an id the index lacks is checked by key.
    */
   private findRunRow(
     input: EvaluationRunFloorLookup,
@@ -264,7 +265,11 @@ export class EvaluationRunClickHouseReadRepository {
     const slackMs = input.scheduledAtSlackMs ?? DEFAULT_SCHEDULED_AT_SLACK_MS;
     const idBound: IdBoundOptions = input.scheduledAt
       ? { occurredAtHint: input.scheduledAt.getTime(), windowMs: slackMs, fallback: "none" }
-      : { fallback: "none", resolveHint: () => this.resolveScheduledAtWindow(input) };
+      : {
+          fallback: "none",
+          checkMissByKey: true,
+          resolveHint: () => this.resolveScheduledAtWindow(input),
+        };
     return this.readRunRow({ input, idBound });
   }
 

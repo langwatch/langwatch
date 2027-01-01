@@ -1,13 +1,4 @@
-import {
-  EvaluatorInvalidTypeError,
-  EvaluatorNotFoundError,
-  EvaluatorWorkflowNotPublishedError,
-  EvaluatorWorkflowVersionNotPublishedError,
-  evaluatorWriteAuthorOf,
-  type Evaluator,
-  type EvaluatorCaller,
-  type EvaluatorWorkflowRun,
-} from "@langwatch/evaluator-contract";
+import { type Evaluator, type EvaluatorWorkflowRun } from "@langwatch/evaluator-contract";
 import { fromDate } from "@langwatch/time";
 import {
   WorkflowVersionNotFoundError,
@@ -19,11 +10,7 @@ import type {
   EvaluatorRepository,
   EvaluatorVersionRecord,
 } from "../repositories/evaluator.repository.ts";
-import {
-  FOLLOW_LATEST_COMMIT_MESSAGE,
-  workflowPinChoicesOf,
-  workflowPinCommitMessage,
-} from "../rules/evaluator-workflow-pin.rules.ts";
+import { workflowPinChoicesOf } from "../rules/evaluator-workflow-pin.rules.ts";
 
 const UNPIN_PAGE = 200;
 const UNPIN_ATTEMPTS = 3;
@@ -110,75 +97,6 @@ export class EvaluatorWorkflowVersionService {
       versionId: current.published.id,
     });
     return published;
-  }
-
-  /**
-   * Pins the evaluator to the version its workflow publishes now, as a new evaluator version. A
-   * named version (the one the editor offered) must be that published version, so a stale
-   * editor never pins a draft or an older publish.
-   */
-  async useWorkflowVersion(input: {
-    id: string;
-    projectId: string;
-    workflowVersionId?: string;
-    caller?: EvaluatorCaller;
-  }): Promise<Evaluator> {
-    const evaluator = await this.#workflowEvaluator(input);
-    const { published } = await this.#deps.workflows.getFields({
-      workflowId: evaluator.workflowId!,
-      projectId: input.projectId,
-    });
-    if (!published) {
-      throw new EvaluatorWorkflowNotPublishedError({
-        evaluatorId: evaluator.id,
-        workflowId: evaluator.workflowId!,
-      });
-    }
-    if (input.workflowVersionId && input.workflowVersionId !== published.id) {
-      throw new EvaluatorWorkflowVersionNotPublishedError({
-        evaluatorId: evaluator.id,
-        workflowVersionId: input.workflowVersionId,
-      });
-    }
-    if (evaluator.workflowVersionId === published.id) return evaluator;
-
-    return this.#deps.repository.update({
-      id: evaluator.id,
-      projectId: input.projectId,
-      data: {},
-      onWorkflowId: evaluator.workflowId!,
-      workflowVersionId: published.id,
-      commitMessage: workflowPinCommitMessage(published.version),
-      author: evaluatorWriteAuthorOf(input.caller),
-    });
-  }
-
-  /** Unpins the evaluator, as a new evaluator version; unchanged when it follows already. */
-  async followLatestWorkflowVersion(input: {
-    id: string;
-    projectId: string;
-    caller?: EvaluatorCaller;
-  }): Promise<Evaluator> {
-    const evaluator = await this.#workflowEvaluator(input);
-    if ((evaluator.workflowVersionId ?? null) === null) return evaluator;
-    return this.#deps.repository.update({
-      id: evaluator.id,
-      projectId: input.projectId,
-      data: {},
-      onWorkflowId: evaluator.workflowId!,
-      workflowVersionId: null,
-      commitMessage: FOLLOW_LATEST_COMMIT_MESSAGE,
-      author: evaluatorWriteAuthorOf(input.caller),
-    });
-  }
-
-  async #workflowEvaluator(input: { id: string; projectId: string }): Promise<Evaluator> {
-    const evaluator = await this.#deps.repository.findById(input);
-    if (!evaluator) throw new EvaluatorNotFoundError(input.id);
-    if (evaluator.type !== "workflow" || !evaluator.workflowId) {
-      throw new EvaluatorInvalidTypeError(evaluator.type);
-    }
-    return evaluator;
   }
 
   /**

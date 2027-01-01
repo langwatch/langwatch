@@ -29,6 +29,9 @@ const INVOKE_STAGING_PREFIX = "nlpgo-staging";
  * would only move the failure from the 6 MiB cap to an engine OOM.
  */
 export class InvokePayloadTooLargeError extends Error {
+  readonly bytes: number;
+  readonly limit: number;
+
   constructor(options: { bytes: number; limit: number; path: string }) {
     super(
       `nlpgo invoke body for ${options.path} is ${options.bytes} bytes, over the ` +
@@ -36,6 +39,8 @@ export class InvokePayloadTooLargeError extends Error {
         `input/output size or raise the cap.`,
     );
     this.name = "InvokePayloadTooLargeError";
+    this.bytes = options.bytes;
+    this.limit = options.limit;
   }
 }
 

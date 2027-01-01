@@ -1,6 +1,6 @@
 /**
- * The pinned Jev version has a registry price, so a budget on a key that calls it counts its
- * spend. Spec: specs/ai-gateway/systemone-endpoint.feature
+ * The decision models the gateway relays have a registry price, so a budget on a key that calls
+ * one counts its spend. Spec: specs/ai-gateway/systemone-endpoint.feature
  */
 import { describe, expect, it } from "vitest";
 
@@ -37,5 +37,19 @@ describe("rating a System One call", () => {
       const usage = spendUsageSchema.parse({ input_tokens: 0, output_tokens: 500 });
       expect(rateSpendNanoUsd({ model: "jev-1.14.0", usage }).costNanoUsd).toBe(0);
     });
+  });
+
+  describe("given Microsoft's decision model on Azure, by model or deployment name", () => {
+    /** @scenario "Microsoft's decision model on Azure is priced, so a budget counts its calls" */
+    it.each(["decision-1.1", "azure/decision-1.1", "Microsoft-Decision-1.1"])(
+      "costs 0.05 USD for a million input tokens on %s, and nothing for output",
+      (model) => {
+        const usage = spendUsageSchema.parse({ input_tokens: 1_000_000, output_tokens: 500 });
+        const { costNanoUsd, rateVersion } = rateSpendNanoUsd({ model, usage });
+
+        expect(costNanoUsd).toBe(50_000_000);
+        expect(isUnpricedRateVersion(rateVersion)).toBe(false);
+      },
+    );
   });
 });

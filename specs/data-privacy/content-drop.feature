@@ -73,7 +73,8 @@ Feature: Dropping trace content at ingestion
   Scenario: A coding-agent's full request body is never stored when input is dropped
     Given a rule on "web-app" that drops trace input
     When a coding-agent log carrying a full request body is ingested for "web-app"
-    Then the stored span has no raw request body
+    Then the stored log record has no raw request body
+    And the stored log record keeps its event name and model
 
   @integration
   Scenario: Extra blacklisted attribute keys are dropped

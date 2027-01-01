@@ -26,6 +26,7 @@ import {
   applyErasureRequestEvent,
   erasureProgressPercent,
   failedMarkings,
+  filedTraceCountOf,
   initialErasureRequestState,
   isErasureComplete,
   type TraceErasureRequestState,
@@ -311,5 +312,40 @@ describe("given a person's traces marked page by page, in two projects", () => {
       expect(retried.status).toBe("marked");
       expect(failedMarkings({ progress: retried.progress })).toEqual([]);
     });
+  });
+});
+
+describe("given what filing counted in each project (#11118)", () => {
+  const filedRequest = event(TRACE_ERASURE_REQUESTED_EVENT_TYPE, {
+    ...(requested.data as Extract<
+      TraceErasureEvent,
+      { type: typeof TRACE_ERASURE_REQUESTED_EVENT_TYPE }
+    >["data"]),
+    filed: [
+      { projectId: "support-agent", traceCount: 2 },
+      { projectId: "triage", traceCount: 1 },
+    ],
+  });
+
+  it("keeps the filed count beside the marked and erased ones", () => {
+    const state = fold([filedRequest, marked("support-agent", 0, 1, ["t1"])]);
+
+    expect(filedTraceCountOf(state)).toEqual({ recorded: true, traceCount: 3 });
+    expect(state.progress["support-agent"]?.filed).toEqual({ traceCount: 2 });
+  });
+
+  /** @scenario A request filed before the filed count was recorded reads as it did */
+  it("has no filed count, and finishes on an empty marking as before, for a request without it", () => {
+    const empty = (projectId: string) =>
+      event(TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE, {
+        requestId: REQUEST,
+        projectId,
+        chunkCount: 0,
+      });
+    const state = fold([requested, empty("support-agent"), empty("triage")]);
+
+    expect(filedTraceCountOf(state)).toEqual({ recorded: false });
+    expect(isErasureComplete(state)).toBe(true);
+    expect(state.traceCount).toBe(0);
   });
 });

@@ -40,6 +40,7 @@ import (
 type Executor struct {
 	client      *http.Client
 	defaultTime time.Duration
+	resendWaits []time.Duration
 }
 
 // Options configures an Executor.
@@ -49,6 +50,8 @@ type Options struct {
 	// the ceiling a request's own TimeoutMS is clamped to. 0 → 12min
 	// (Lambda max 15min; we leave 3min margin).
 	DefaultTimeout time.Duration
+	// ResendWaits are the waits between attempts while the app is away. nil → about 80 seconds.
+	ResendWaits []time.Duration
 }
 
 // New builds an Executor with the given options.
@@ -64,9 +67,13 @@ func New(opts Options) *Executor {
 	if opts.DefaultTimeout == 0 {
 		opts.DefaultTimeout = 12 * time.Minute
 	}
+	if opts.ResendWaits == nil {
+		opts.ResendWaits = defaultResendWaits
+	}
 	return &Executor{
 		client:      opts.Client,
 		defaultTime: opts.DefaultTimeout,
+		resendWaits: opts.ResendWaits,
 	}
 }
 
@@ -252,13 +259,19 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	}
 
 	start := time.Now()
-	resp, err := e.client.Do(httpReq)
+	resp, err := e.send(reqCtx, httpReq)
+	if connectionWasLost(err) {
+		return nil, &connectionLostError{cause: err}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("evaluatorblock: send: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if connectionWasLost(err) {
+		return nil, &connectionLostError{cause: err}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("evaluatorblock: read body: %w", err)
 	}

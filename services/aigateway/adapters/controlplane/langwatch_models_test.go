@@ -227,7 +227,7 @@ func TestCallHostedService_ModelsCallUnanswered_TellsTheCallerToCheckUsage(t *te
 	require.ErrorIs(t, err, domain.ErrHostedServiceUnavailable)
 	var refused herr.E
 	require.ErrorAs(t, err, &refused)
-	assert.Contains(t, refused.Meta["message"], "check usage before retrying")
+	assert.Contains(t, refused.Meta["message"], "may already have been charged, or may be in the next few minutes")
 }
 
 // supports: "The gateway names the failure when the LangWatch models door is down"
@@ -248,5 +248,5 @@ func TestCallHostedService_ModelsAnswerCutOff_IsNotRelayed(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrHostedServiceUnavailable, "part of an answer is never relayed as the result")
 	var refused herr.E
 	require.ErrorAs(t, err, &refused)
-	assert.Contains(t, refused.Meta["message"], "check usage before retrying")
+	assert.Contains(t, refused.Meta["message"], "may already have been charged, or may be in the next few minutes")
 }

@@ -4,6 +4,10 @@
  * min", "pass rate under 90% over 1 hour"). Spec: modules/automation/specs/automations-page.feature
  */
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
+import {
+  APPLICATION_TRAFFIC_WORDS,
+  isApplicationTrafficCondition,
+} from "@langwatch/evaluator-contract";
 
 import {
   parseFail,
@@ -95,13 +99,21 @@ export function followUpWhenWords(when: FollowUpWhen): string {
 
 const CONDITIONS_SHOWN = 2;
 
-/** " where A and B", from the conditions the author wrote; the compiler's guard is left out. */
+const isApplicationTraffic = ({ text }: { text: string }) =>
+  isApplicationTrafficCondition({ condition: text });
+
+/**
+ * " where A and B", from the conditions the author wrote; the compiler's guard is left out, and
+ * the live application's traffic reads as the evaluation editor says it.
+ */
 function whereWords(plan: TriggerMatchPlan): string {
-  const written = plan.conditions.filter((condition) => !condition.added);
-  if (written.length === 0) return "";
+  const authored = plan.conditions.filter((condition) => !condition.added);
+  const written = authored.filter((condition) => !isApplicationTraffic(condition));
+  const traffic = authored.some(isApplicationTraffic) ? ` ${APPLICATION_TRAFFIC_WORDS}` : "";
+  if (written.length === 0) return traffic;
   const shown = written.slice(0, CONDITIONS_SHOWN).map((condition) => condition.text);
   const more = written.length - shown.length;
-  return ` where ${shown.join(" and ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `${traffic}${traffic && ","} where ${shown.join(" and ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /** The condition of a trigger written as a statement. */

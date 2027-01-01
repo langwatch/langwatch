@@ -1,11 +1,13 @@
+import { createHash } from "node:crypto";
+
 /**
  * The staged base: the rows a staged delta replaced a table with, kept beside it on the target.
  * After the flip, what shared gained since the last staged delta is its rows now less the base.
  * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
-import { createHash } from "node:crypto";
-
+import { keyPartsOf } from "./organization-copy.parts.ts";
 import type { CopyCatalogueTable } from "./organization-copy.plan.ts";
+import { markedAsOwn } from "./organization-copy.sql.ts";
 
 /**
  * The tables a catch-up keeps beside a table on the target; the copy plan skips names starting
@@ -24,8 +26,21 @@ export function copyTablePrefix({
   organizationId: string;
   role?: CopyTableRole;
 }): string {
-  const hash = createHash("md5").update(organizationId).digest("hex").slice(0, 12);
-  return `_org_copy_${role}_${hash}_`;
+  return `_org_copy_${role}_${hashOf(organizationId)}_`;
+}
+
+/** The table on the target that says when the organization's full copy began. */
+export function copyBeganTable({ organizationId }: { organizationId: string }): string {
+  return `_org_copy_began_${hashOf(organizationId)}`;
+}
+
+/** How the id of each statement of an organization's copy begins. */
+export function copyQueryPrefix({ organizationId }: { organizationId: string }): string {
+  return `langwatch-copy-of-${hashOf(organizationId)}-`;
+}
+
+function hashOf(organizationId: string): string {
+  return createHash("md5").update(organizationId).digest("hex").slice(0, 12);
 }
 
 export function stagedBaseOf({
@@ -92,6 +107,8 @@ export interface CopyTransport {
   into(role: "live" | "base" | "pending"): string;
   /** The staged base on the target, as the server that runs the statement reads it. */
   readonly baseRead: string;
+  /** The live table on the target, as the server that runs the statement reads it. */
+  readonly liveRead: string;
 }
 
 /**
@@ -106,7 +123,12 @@ export interface CopyTableStatement {
   apply?: boolean;
   quorum?: boolean;
   consistent?: boolean;
-  fills?: string;
+  /** Reads one row at a time with one thread: no limit but this holds for rows of any size. */
+  isRowByRow?: boolean;
+  /** The helper table every replica must take part in before the next statement writes it. */
+  creates?: "base" | "pending";
+  /** The helper table every replica must have before the next statement reads it. */
+  fills?: "base" | "pending";
 }
 
 /**
@@ -135,13 +157,19 @@ export function replaceStatements({
 }): CopyTableStatement[] {
   return [
     ...marks.map((mark) => ({ query: `DROP TABLE IF EXISTS ${mark} SYNC` })),
-    { query: `CREATE TABLE IF NOT EXISTS ${base} AS ${into} ENGINE = ${engine} ORDER BY tuple()` },
-    { query: `ALTER TABLE ${base} DELETE WHERE ${where}`, sync: true },
+    {
+      query: `CREATE TABLE IF NOT EXISTS ${base} AS ${into} ENGINE = ${engine} ORDER BY tuple()`,
+      creates: "base",
+    },
+    {
+      query: markedAsOwn({ command: `DELETE FROM ${base} WHERE ${where}` }),
+      sync: true,
+    },
     {
       query: `INSERT INTO ${transport.into("base")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
       ...runsOnOf(transport),
       quorum: true,
-      fills: base,
+      fills: "base",
     },
     {
       query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${base} WHERE ${where}`,
@@ -165,6 +193,7 @@ export function catchUpStatements({
   columns,
   where,
   catchUp,
+  keyParts,
   engine,
 }: {
   into: string;
@@ -177,36 +206,29 @@ export function catchUpStatements({
   columns: readonly string[];
   where: string;
   catchUp: CatchUpKind;
+  /** Into how many parts the base's rows are cut where they are held in memory. */
+  keyParts: number;
   /** The helper tables' engine, from mergeTreeEngineOf. */
   engine: string;
 }): CopyTableStatement[] {
   const list = columns.join(", ");
-  const fromSource = `INSERT INTO ${transport.into("pending")} (${list}) SELECT ${list} FROM ${transport.source} WHERE ${where}`;
-  const hash = `cityHash64(${list})`;
-  const build: CopyTableStatement[] =
-    catchUp.kind === "new-rows"
-      ? [
-          {
-            query: `${fromSource} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${transport.baseRead} WHERE ${where})`,
-            ...runsOnOf(transport),
-            quorum: true,
-            consistent: true,
-            fills: pending,
-          },
-        ]
-      : [
-          {
-            query: `INSERT INTO ${pending} (${list}) SELECT ${undoOf({ columns, catchUp })} FROM ${base} WHERE ${where}`,
-            quorum: true,
-            consistent: true,
-            fills: pending,
-          },
-          { query: fromSource, ...runsOnOf(transport), quorum: true, fills: pending },
-        ];
+  const build = gainStatements({
+    to: "pending",
+    into: pending,
+    base,
+    transport,
+    columns,
+    where,
+    catchUp,
+    keyParts,
+  });
   return [
     { query: `DROP TABLE IF EXISTS ${pending} SYNC` },
-    { query: `CREATE TABLE ${pending} AS ${into} ENGINE = ${engine} ORDER BY tuple()` },
-    ...build,
+    {
+      query: `CREATE TABLE ${pending} AS ${into} ENGINE = ${engine} ORDER BY tuple()`,
+      creates: "pending",
+    },
+    ...build.map((statement) => ({ ...statement, quorum: true, fills: "pending" as const })),
     { query: `RENAME TABLE ${base} TO ${applying}` },
     {
       query: `INSERT INTO ${into} (${list}) SELECT ${list} FROM ${pending}`,
@@ -216,6 +238,56 @@ export function catchUpStatements({
     { query: `RENAME TABLE ${applying} TO ${done}` },
     { query: `TRUNCATE TABLE ${done}` },
     { query: `DROP TABLE ${pending} SYNC` },
+  ];
+}
+
+/**
+ * Adds the source's gain since the base straight to the live table, with no mark of how far it
+ * came: for a move, which compares both servers after it and replaces a table that differs.
+ */
+export function directCatchUpStatements(
+  options: Omit<Parameters<typeof gainStatements>[0], "to">,
+): CopyTableStatement[] {
+  return gainStatements({ ...options, to: "live" });
+}
+
+/** What turns the base's rows into the source's, as rows added to the table `to` names. */
+function gainStatements({
+  to,
+  into,
+  base,
+  transport,
+  columns,
+  where,
+  catchUp,
+  keyParts,
+}: {
+  to: "live" | "pending";
+  /** The same table, as the target names it. */
+  into: string;
+  base: string;
+  transport: CopyTransport;
+  columns: readonly string[];
+  where: string;
+  catchUp: CatchUpKind;
+  keyParts: number;
+}): CopyTableStatement[] {
+  const list = columns.join(", ");
+  const fromSource = `INSERT INTO ${transport.into(to)} (${list}) SELECT ${list} FROM ${transport.source} WHERE ${where}`;
+  if (catchUp.kind === "new-rows") {
+    const hash = `cityHash64(${list})`;
+    return keyPartsOf({ parts: keyParts, hash }).map((keys) => ({
+      query: `${fromSource} AND ${keys} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${transport.baseRead} WHERE ${where} AND ${keys})`,
+      ...runsOnOf(transport),
+      consistent: true,
+    }));
+  }
+  return [
+    {
+      query: `INSERT INTO ${into} (${list}) SELECT ${undoOf({ columns, catchUp })} FROM ${base} WHERE ${where}`,
+      consistent: true,
+    },
+    { query: fromSource, ...runsOnOf(transport) },
   ];
 }
 

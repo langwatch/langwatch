@@ -12,6 +12,7 @@ import {
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
   type InstantEvalScenarioJudgeTool,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import { LANGWATCH_JUDGE_MODEL_ID } from "@langwatch/model-provider-contract";
 import {
@@ -173,7 +174,14 @@ export function judgePreviewChatCompletionOf({
           name: INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
           arguments: verdictArgumentsOf({ answer, call }),
         };
-  return completionOf({ toolCall, id, createdAtSeconds, inputTokens: answer.inputTokens });
+  const { textFitting } = answer.phase === "verdict" ? answer : { textFitting: undefined };
+  return completionOf({
+    toolCall,
+    id,
+    createdAtSeconds,
+    inputTokens: answer.inputTokens,
+    ...(textFitting ? { textFitting } : {}),
+  });
 }
 
 /** The SDK's one-shot wait, offered while the run's traces may still be arriving. */
@@ -204,11 +212,13 @@ function completionOf({
   id,
   createdAtSeconds,
   inputTokens,
+  textFitting,
 }: {
   toolCall: Readonly<{ name: string; arguments: unknown }>;
   id: string;
   createdAtSeconds: number;
   inputTokens: number;
+  textFitting?: InstantEvalTextFitting;
 }): JudgePreviewChatCompletion {
   return {
     id,
@@ -233,6 +243,14 @@ function completionOf({
       },
     ],
     usage: { prompt_tokens: inputTokens, completion_tokens: 0, total_tokens: inputTokens },
+    ...(textFitting
+      ? {
+          input_fitted: {
+            original_tokens: textFitting.originalTokens,
+            fitted_tokens: textFitting.fittedTokens,
+          },
+        }
+      : {}),
   };
 }
 

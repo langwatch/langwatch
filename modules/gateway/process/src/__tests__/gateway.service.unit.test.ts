@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { GatewayBudgetCheckResult } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -16,6 +17,7 @@ import { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.re
 import { GatewayCacheRuleService } from "../services/gateway-cache-rule.service.ts";
 import { GatewayGuardrailService } from "../services/gateway-guardrail.service.ts";
 import { GatewayService } from "../services/gateway.service.ts";
+import { guardrailEvaluatorsWith } from "./support/guardrail-evaluators.fixture.ts";
 
 class FakeBudgetRepository extends GatewayBudgetRepository {
   input: GatewayBudgetCheckReadInput | null = null;
@@ -115,6 +117,9 @@ class EmptyCacheRuleRepository extends GatewayCacheRuleRepository {
 }
 
 class EmptyGuardrailRepository extends GatewayGuardrailRepository {
+  findAttached(): never {
+    throw new Error("not used");
+  }
   findAll(): never {
     throw new Error("not used");
   }
@@ -167,10 +172,15 @@ function serviceFor(result: GatewayBudgetCheckResult): {
       cacheRules: GatewayCacheRuleService.create(new EmptyCacheRuleRepository()),
       guardrails: GatewayGuardrailService.create({
         repository: new EmptyGuardrailRepository(),
+        transactions: { run: (work) => work({}) },
         evaluators: createApiFixture<EvaluatorApi>(),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: unusedMonitors(),
+        privacy: createApiFixture<DataPrivacyApi>(),
         projects,
         audit: new NullGatewayAudit(),
+        virtualKeys: { findUnrevokedInOrganization: async () => [] },
+        changes: { append: async () => ({ revision: 0n }) },
       }),
     }),
     repository,
@@ -204,10 +214,15 @@ function serviceOverCatalogues({
     cacheRules: GatewayCacheRuleService.create(cacheRuleRepository),
     guardrails: GatewayGuardrailService.create({
       repository: guardrailRepository,
+      transactions: { run: (work) => work({}) },
       evaluators: createApiFixture<EvaluatorApi>(),
+      guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: unusedMonitors(),
+      privacy: createApiFixture<DataPrivacyApi>(),
       projects,
       audit: new NullGatewayAudit(),
+      virtualKeys: { findUnrevokedInOrganization: async () => [] },
+      changes: { append: async () => ({ revision: 0n }) },
     }),
   });
 }

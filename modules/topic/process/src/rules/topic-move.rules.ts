@@ -5,11 +5,14 @@
  */
 import { createHash } from "node:crypto";
 
+import type { Trigger } from "@langwatch/automation-contract";
 import {
   SYSTEM_EVALUATOR_SLUGS,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { derive } from "@langwatch/ksuid";
+import { type Monitor, monitorRunsAfterOf } from "@langwatch/monitor-contract";
+import { TOPIC_CONVERSATION_STATEMENT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
 import { nextDailySlot } from "./topic-clustering-process.rules.ts";
@@ -22,6 +25,12 @@ export const TOPIC_MOVE_SPEND_DAYS = 90;
 export const TOPIC_MOVE_BACKFILL_PAGE = 500;
 /** Pages one pass sends before it yields; the next pass resumes from the saved position. */
 export const TOPIC_MOVE_BACKFILL_PAGES_PER_PASS = 200;
+/** Results sent a minute across every project and worker, so history never crowds live work. */
+export const TOPIC_MOVE_RESULTS_PER_MINUTE = 1_500;
+/** How long one pass sends history, all projects together, so the steps after it get their turn. */
+export const TOPIC_MOVE_HISTORY_MS_PER_PASS = 5 * 60_000;
+/** One pass an hour sends history on the whole installation, however often a pass starts. */
+export const TOPIC_MOVE_HISTORY_ROUND_SECONDS = 60 * 60;
 
 /** A daily cap never below this, so a project that spent little still clusters. */
 export const TOPIC_MOVE_CAP_FLOOR_USD = 1;
@@ -66,6 +75,76 @@ export const TOPIC_MOVE_TAKEN_OVER = {
   report: { reason: "move_taken_over" },
 } as const;
 
+/**
+ * What the row's `backfillAfter` holds while its unused evaluation is being removed, and after; a
+ * removed row gets a new evaluation once the project's traces get topics (ADR-266, decision 12).
+ */
+export const TOPIC_MOVE_REMOVING = "removing";
+export const TOPIC_MOVE_REMOVED = "removed";
+
+/** How far apart the two times of a monitor's first write can be. */
+const FIRST_WRITE_MS = 1_000;
+
+type WrittenMonitor = Pick<
+  Monitor,
+  "systemCreated" | "enabled" | "createdById" | "updatedById" | "createdAt" | "updatedAt"
+>;
+
+/**
+ * Whether no write reached the monitor since the system created it enabled. A toggle and a key's
+ * edit name no member, so the write time answers for them; a cap stop keeps that time.
+ */
+export function isUntouchedSystemMonitor(monitor: WrittenMonitor): boolean {
+  return (
+    monitor.systemCreated === true &&
+    monitor.enabled &&
+    !monitor.createdById &&
+    !monitor.updatedById &&
+    monitor.updatedAt.getTime() - monitor.createdAt.getTime() <= FIRST_WRITE_MS
+  );
+}
+
+type AutomationConditions = Pick<Trigger, "monitorId" | "filters" | "filterQuery" | "query">;
+
+/** The evaluation's name as a whole word, in any case, as a query may compare it lowered. */
+const EVALUATION_NAME = new RegExp(String.raw`\b${TOPIC_MOVE_EVALUATION_NAME}\b`, "i");
+
+/**
+ * Whether an automation follows the move's online evaluation, or its filters or query name it: by
+ * its id, its evaluator's id or its name.
+ */
+export function doesAutomationNameEvaluation({
+  automation: { monitorId: followed, filters, filterQuery, query },
+  monitorId,
+  evaluatorId,
+}: {
+  automation: AutomationConditions;
+  monitorId: string;
+  evaluatorId: string;
+}): boolean {
+  if (followed === monitorId) return true;
+  const conditions = [JSON.stringify(filters ?? null), filterQuery ?? "", query ?? ""].join("\n");
+  return (
+    conditions.includes(monitorId) ||
+    conditions.includes(evaluatorId) ||
+    EVALUATION_NAME.test(conditions)
+  );
+}
+
+/** Whether a monitor, paused or not, reads the results of `monitorId` in its query. */
+export function doesMonitorRunAfter({
+  monitor,
+  monitorId,
+}: {
+  monitor: Pick<Monitor, "query" | "matchPlan">;
+  monitorId: string;
+}): boolean {
+  return (
+    monitorRunsAfterOf(monitor.matchPlan).includes(monitorId) ||
+    (monitor.query?.includes(monitorId) ?? false)
+  );
+}
+
 export type TopicMoveLevel = "trace" | "conversation";
 
 type MonitorShape = Readonly<{ level: string; checkType: string; evaluatorId: string | null }>;
@@ -85,24 +164,9 @@ export function isTopicMoveMonitor({
   );
 }
 
-const PERIOD = {
-  trace: "OccurredAt",
-  conversation: "LastTraceAt",
-} as const;
-
 /** One item per trace with its input as the text, or one per conversation with its transcript. */
 export function topicMoveStatement(level: TopicMoveLevel): string {
-  const column = PERIOD[level];
-  const select =
-    level === "conversation"
-      ? ["SELECT TraceId,", "  ConversationId,", "  conversation(ConversationId) AS conversation"]
-      : ["SELECT TraceId,", "  CapturedInput AS input"];
-  return [
-    ...select,
-    `FROM ${level === "conversation" ? "conversations" : "traces"}`,
-    `WHERE ${column} >= {dashboard_context_period_start:DateTime64(3)}`,
-    `  AND ${column} < {dashboard_context_period_end:DateTime64(3)}`,
-  ].join("\n");
+  return level === "conversation" ? TOPIC_CONVERSATION_STATEMENT : TOPIC_TRACE_STATEMENT;
 }
 
 /** The most spent in one UTC day across cost rows. */

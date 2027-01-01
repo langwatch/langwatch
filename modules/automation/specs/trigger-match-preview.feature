@@ -97,11 +97,11 @@ Feature: The statement editor previews what an automation matches, before it is 
       Then the editor says they need permission to see traces and runs no query
 
     @integration
-    Scenario: A value alert explains that it has no single matches
+    Scenario: A value alert shows only its message
       Given a value statement
       When the statement is confirmed
-      Then the editor says a value alert watches a number, so there are no traces to list
-      And the message shows an example alert with the rule's threshold
+      Then the message shows an example alert with the rule's threshold
+      And no matched traces are listed
 
   Rule: The message is shown as the chosen channel would get it
 

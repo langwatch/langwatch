@@ -4,7 +4,8 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
@@ -20,22 +21,26 @@ import { MemoryMonitorRepository } from "../../repositories/memory/memory.monito
 
 type MonitorSetup = Parameters<typeof MonitorModule.create>[0];
 
-/** `MonitorApi` as the monitor module answers it, over the seeded monitor rows. */
+/** `MonitorApi` as the monitor module answers it, and its move of retired evaluators, over rows. */
 export function monitorsOverMemory({
   evaluators,
   seed,
+  joined = [],
   isEditorOn = false,
   analytics = createApiFixture<AnalyticsApi>(),
 }: {
   evaluators: EvaluatorApi;
   seed: MonitorWithEvaluator[];
+  /** The evaluator rows a monitor written here is read back with. */
+  joined?: Evaluator[];
   /** release_online_evaluations_editor, which a write naming a query needs. */
   isEditorOn?: boolean;
   /** Reads the statement of a write that names a query. */
   analytics?: AnalyticsApi;
-}): MonitorApi {
+}): MonitorApi & Pick<MonitorModule, "moveTenantRetiredEvaluators"> {
   return MonitorModule.create({
-    repositories: { monitors: MemoryMonitorRepository.create({ seed }) },
+    repositories: { monitors: MemoryMonitorRepository.create({ seed, evaluators: joined }) },
+    channels: { estimates: { findCachedOnlineEvaluationCosts: async () => [] } },
     config: { publicBaseUrl: "https://app.langwatch.test", isSaas: false },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
@@ -44,11 +49,25 @@ export function monitorsOverMemory({
         isEnabled: async (key: string) => isEditorOn && key === "release_online_evaluations_editor",
       }),
       workflows: createApiFixture<WorkflowApi>(),
-      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+      projects: createApiFixture<ProjectApi>({
+        findOrganizationId: async () => "organization-1",
+        findLiveNonGovernanceIdsByOrganization: async () => [
+          ...new Set(seed.map(({ projectId }) => projectId)),
+        ],
+      }),
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: createApiFixture<NotificationService>(),
       analytics,
       modelProviders: createApiFixture<ModelProviderApi>(),
+      privacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () => ({ kind: "available" }),
+        getPiiCheckTerms: async () => ({
+          terms: { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
+      }),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorSetup["secrets"]>(),

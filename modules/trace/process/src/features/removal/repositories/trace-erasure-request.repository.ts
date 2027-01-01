@@ -26,6 +26,9 @@ export interface TraceErasureRequestReader {
 
   /** Every request of the organization that is done. */
   findFinished(params: { organizationId: string }): Promise<FinishedTraceErasure[]>;
+
+  /** Every request of the organization that reads failed, oldest first. */
+  findFailed(params: { organizationId: string }): Promise<TraceErasureRequestRecord[]>;
 }
 
 /** The `trace_erasure` aggregate's Postgres projection rows (`TraceErasureRequest`). */
@@ -49,4 +52,6 @@ export abstract class TraceErasureRequestRepository implements TraceErasureReque
   }): Promise<TraceErasureRequestRecord | null>;
 
   abstract findFinished(params: { organizationId: string }): Promise<FinishedTraceErasure[]>;
+
+  abstract findFailed(params: { organizationId: string }): Promise<TraceErasureRequestRecord[]>;
 }

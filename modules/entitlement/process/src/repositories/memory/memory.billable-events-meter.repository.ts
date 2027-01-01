@@ -7,6 +7,7 @@ import {
   type EventTypeFilter,
   type EventTypeMeterCount,
   type MeterWindow,
+  type ProjectDayMeterCount,
   type ProjectMeterCount,
 } from "../billable-events-meter.repository.ts";
 
@@ -112,6 +113,31 @@ export class MemoryBillableEventsMeterRepository extends BillableEventsMeterRepo
     return [...keysByDay]
       .toSorted(([a], [b]) => a.localeCompare(b))
       .map(([day, keys]) => ({ day, count: keys.size }));
+  }
+
+  async countDaysByProject({
+    organizationId,
+    projectIds,
+    fromDay,
+  }: {
+    organizationId: string;
+    projectIds: readonly string[];
+    fromDay: string;
+  }): Promise<ProjectDayMeterCount[]> {
+    const groups = new Map<string, { row: ProjectDayMeterCount; keys: Set<string> }>();
+    for (const { tenantId, eventType, eventTimestamp, ...row } of this.rows) {
+      const day = Temporal.Instant.fromEpochMilliseconds(eventTimestamp).toString().slice(0, 10);
+      if (row.organizationId !== organizationId || day < fromDay) continue;
+      if (!projectIds.includes(tenantId)) continue;
+      const id = [tenantId, eventType, day].join("/");
+      const group = groups.get(id) ?? {
+        row: { projectId: tenantId, eventType, day, count: 0 },
+        keys: new Set<string>(),
+      };
+      group.keys.add(row.deduplicationKey);
+      groups.set(id, group);
+    }
+    return [...groups.values()].map(({ row, keys }) => ({ ...row, count: keys.size }));
   }
 
   /** Exact per event type, as `countByDay` is exact per day. */

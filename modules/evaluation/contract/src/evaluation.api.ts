@@ -7,14 +7,16 @@ import type {
   ReportEvaluationCommandData,
 } from "./evaluation-event.commands.ts";
 import type {
-  GuardrailConversation,
   GuardrailConversationInput,
+  GuardrailConversationReading,
 } from "./evaluation-guardrail-call.ts";
+import type { EvaluateAnswer, PlainJsonEvaluateCall } from "./evaluation-repeated-call.ts";
 import type {
   DatasetEvaluationRow,
   EvaluationCostRecord,
   EvaluationModelLookup,
   EvaluationMonitorSummary,
+  EvaluationGuardrailsLookup,
   EvaluationSlugLookup,
   EvaluationSlugMatch,
   GuardrailCheckInput,
@@ -27,6 +29,8 @@ import type {
   CustomEvaluator,
   EvaluationInputs,
   EvaluationProjectScope,
+  EvaluatorTestInput,
+  EvaluatorTestResult,
   OnlineEvaluationBacktestInput,
   OnlineEvaluationBacktestResult,
   OnlineEvaluationTestInput,
@@ -45,6 +49,7 @@ import type {
   UpsertEvaluationRunCommand,
 } from "./evaluation.commands.ts";
 import type {
+  EvaluationUsageCount,
   EvaluatorOutcomeCount,
   EvaluatorOutcomeCountQuery,
   EvaluatorProjectUsageList,
@@ -52,6 +57,7 @@ import type {
   EvaluatorTypeUsage,
   EvaluatorVersionCoverageCount,
   EvaluatorTypeUsageQuery,
+  ProjectLastEvaluation,
 } from "./evaluation.ops.ts";
 import type {
   MonitorPerformanceForProjectInput,
@@ -91,9 +97,13 @@ import type {
   OnlineEvaluationBackfillStateInput,
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "./stored-error-leftovers.ts";
 
-/** Who asks for an estimate: a member, or the credential of a REST request. */
-export type OnlineEvaluationEstimateReader =
+/** Who reads an online evaluation: a signed-in member, or the credential of a REST request. */
+export type OnlineEvaluationReader =
   | Readonly<{ id: string }>
   | Readonly<{ credential: RestProjectCredentialPrincipal }>;
 
@@ -121,6 +131,11 @@ export interface EvaluationApi {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult>;
+  /** Runs an unsaved evaluator on the rows given, as the member; reports nothing. */
+  testEvaluator(options: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult>;
   /**
    * Runs an unsaved online evaluation on the latest past traces its query matched, as the member,
    * each verdict set beside the saved evaluation's stored one; reports nothing.
@@ -167,26 +182,35 @@ export interface EvaluationApi {
    */
   estimateOnlineEvaluationCost(
     input: OnlineEvaluationEstimateInput,
-    by: OnlineEvaluationEstimateReader,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationEstimate>;
+  /**
+   * What {@link estimateOnlineEvaluationCost} answered this person or key for exactly this draft
+   * in the last 5 minutes, empty when it did not (ADR-243). Reads the cache and counts nothing.
+   */
+  findCachedOnlineEvaluationCosts(
+    input: OnlineEvaluationEstimateInput,
+    by: Readonly<{ askerId: string }>,
+  ): Promise<{ costPerDayUsd: number; isAtLeast: boolean }[]>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
     input: OnlineEvaluationSummariesInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationSummaries>;
   /** One online evaluation's results over a window, split by evaluator version (ADR-245). */
   getOnlineEvaluationResults(
     input: OnlineEvaluationResultsInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationResults>;
   /** One online evaluation's newest results in a window, newest first (ADR-245). */
   listOnlineEvaluationLatestResults(
     input: OnlineEvaluationLatestResultsInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationLatestResults>;
   /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationBatches>;
   /** The evaluation's newest backfill, its amounts only for a member who sees costs (ADR-277). */
   getOnlineEvaluationBackfill(
@@ -210,6 +234,8 @@ export interface EvaluationApi {
   listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
+  /** Each project's newest run scheduled in `[since, until)`; one that ran none is left out. */
+  findLastEvaluations(input: EvaluatorOutcomeCountQuery): Promise<ProjectLastEvaluation[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, with and without a version. */
@@ -221,6 +247,13 @@ export interface EvaluationApi {
   countEvaluatorRunsByProject(
     input: EvaluatorProjectUsageQuery,
   ): Promise<EvaluatorProjectUsageList>;
+  /** Projects whose stored error texts still hold a key, with counts and why each row is kept. */
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage>;
+  /** The usage report's figures: online runs scheduled from `since`, failed and skipped apart. */
+  countUsage(input: {
+    projectIds: readonly string[];
+    since: number;
+  }): Promise<EvaluationUsageCount>;
 
   // The public evaluation doors: the evaluate paths reach the same capability
   // every other caller does.
@@ -235,12 +268,32 @@ export interface EvaluationApi {
    * the Python SDK passes a call that got no answer, except for PII detection.
    */
   guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
+  /**
+   * The type that says whether a guardrail without a verdict passes while the editor is off: the
+   * old id of a check the upgrade moved, until a member changes its question; else its own.
+   */
+  getGuardrailEvaluatorType(
+    input: Pick<
+      RunEvaluatorInput,
+      "projectId" | "evaluatorType" | "evaluatorId" | "evaluatorVersion" | "settings"
+    >,
+  ): Promise<string>;
   /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */
-  readGuardrailConversation(input: GuardrailConversationInput): Promise<GuardrailConversation>;
+  readGuardrailConversation(
+    input: GuardrailConversationInput,
+  ): Promise<GuardrailConversationReading>;
+  /**
+   * A plain JSON call's answer within 95 s, else `EvaluationResponseTimeoutError`; marking the
+   * judge adds at most 1 s, inside the edge's 100 s cut. Best effort: a plain JSON resend while it
+   * runs, or within 2 minutes of a verdict it reached, gets that verdict instead of a second judge.
+   */
+  answerPlainJsonCall<A extends EvaluateAnswer>(input: PlainJsonEvaluateCall<A>): Promise<A>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */
   findMonitorBySlug(input: EvaluationSlugLookup): Promise<EvaluationMonitorSummary | null>;
+  /** Whether a saved PII evaluator has guardrails and every one of them is switched off. */
+  isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean>;
   /** One dataset by slug, or null. */
   findDatasetBySlug(input: EvaluationSlugLookup): Promise<EvaluationSlugMatch | null>;
   /** The model the project's cascade resolves for one feature key, or null. */

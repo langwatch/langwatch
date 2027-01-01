@@ -168,6 +168,15 @@ export interface InstantEvalOutcomeCommands {
     costUsd: number;
     priceUsd: number;
   }): Promise<unknown>;
+  /** Adds spend billed beside the run to its row; sent by the spend service, not by an intent. */
+  recordSpendBesideBilled(args: {
+    tenantId: string;
+    occurredAt: number;
+    runId: string;
+    besideId: string;
+    costUsd: number;
+    priceUsd: number;
+  }): Promise<unknown>;
   recordPageFailed(args: {
     tenantId: string;
     occurredAt: number;
@@ -189,11 +198,6 @@ export interface InstantEvalDispatchDeps {
   clock?: () => number;
   /** Where final-attempt failures are logged; the module's own logger when absent. */
   logger?: Pick<Logger, "error">;
-}
-
-/** Whatever of an error is safe to log. */
-function instantEvalErrorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -240,10 +244,7 @@ async function recordInstantEvalFailure({
     // Rethrowing would hand the message back to the outbox, which redelivers
     // the whole intent. The stall wake covers a run still planning or running;
     // a terminal run has no wake.
-    logger.error(
-      { ...context, error: instantEvalErrorText(error) },
-      "Instant Eval run failure could not be recorded",
-    );
+    logger.error({ ...context, error }, "Instant Eval run failure could not be recorded");
   }
 }
 
@@ -273,7 +274,7 @@ async function recordInstantEvalPageFailure({
     });
   } catch (error) {
     logger.error(
-      { ...context, error: instantEvalErrorText(error) },
+      { ...context, error },
       "Instant Eval page failure could not be recorded; the stall wake will fail the run",
     );
   }
@@ -300,15 +301,12 @@ function rethrowWhileRetried({
   // An error the outbox will not retry retires the message now: the last chance to record it.
   if (intentContext.attempt < maxAttempts && !isOutboxRetryRefused(error)) {
     logger.warn(
-      { ...context, attempt: intentContext.attempt, error: instantEvalErrorText(error) },
+      { ...context, attempt: intentContext.attempt, error },
       "Instant Eval step failed; the outbox will retry",
     );
     throw error;
   }
-  (deps.logger ?? logger).error(
-    { ...context, error: instantEvalErrorText(error) },
-    finalAttemptMessage,
-  );
+  (deps.logger ?? logger).error({ ...context, error }, finalAttemptMessage);
 }
 
 /**
@@ -367,10 +365,7 @@ export function createInstantEvalPlanHandler(
     } catch (error) {
       // The plan succeeded and cost nothing; losing the record leaves a run the
       // stall wake finishes, which is cheaper than replanning.
-      logger.error(
-        { ...context, error: instantEvalErrorText(error) },
-        "Instant Eval plan could not be recorded",
-      );
+      logger.error({ ...context, error }, "Instant Eval plan could not be recorded");
     }
   };
 }
@@ -433,10 +428,7 @@ export function createInstantEvalJudgePageHandler(
       // The page was judged and its judgements are already written. Retrying
       // would judge and bill it again, so the record is lost and the stall wake
       // finishes the run.
-      logger.error(
-        { ...context, error: instantEvalErrorText(error) },
-        "Instant Eval judged page could not be recorded",
-      );
+      logger.error({ ...context, error }, "Instant Eval judged page could not be recorded");
     }
   };
 }
@@ -540,7 +532,7 @@ export function createInstantEvalBillLatePageHandler(
     } catch (error) {
       if (!isFinalAttempt) throw error;
       log.error(
-        { ...context, ...amounts, error: instantEvalErrorText(error) },
+        { ...context, ...amounts, error },
         "Instant Eval late page spend could not be recorded on its final attempt",
       );
 
@@ -565,7 +557,7 @@ export function createInstantEvalBillLatePageHandler(
       // one row, and gives the run row its second chance to match it.
       if (!isFinalAttempt) throw error;
       log.error(
-        { ...context, ...amounts, ...spend, error: instantEvalErrorText(error) },
+        { ...context, ...amounts, ...spend, error },
         "Instant Eval late page was billed but could not be added to the run row",
       );
     }

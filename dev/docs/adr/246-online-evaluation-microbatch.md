@@ -69,8 +69,11 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
    A pass that cannot ask at all, because the project is past its per-minute LangWatchQL limit
    or its caller cannot be resolved, stops the project's run: its traces stay due with no tick
    counted, and the next tick tries again.
-   A project whose flag reads off, or cannot be read, keeps its queues until they expire: a
-   cached flag store answers a failed read with the default, off, so off cannot mean delete.
+   A project whose flag reads off, or cannot be read, keeps its queues until they expire: the
+   flag can come back on within that time, so off does not mean delete. A flag store that fails
+   a read answers the default, on, so the project's traces keep being judged. A read that throws,
+   such as a failed lookup of the project's organization, counts as unreadable: the queues wait and
+   judge on a later tick, except the entries that expired meanwhile, which are not judged.
 5. **Not projected yet.** A trace no row came back for is checked against `trace_summaries`
    (`TraceApi.findExistingTraceIds`). A trace that exists did not match and leaves the queue,
    unless the plan reads another monitor's result, whose run may not have landed yet. A trace that
