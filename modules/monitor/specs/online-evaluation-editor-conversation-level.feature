@@ -40,6 +40,7 @@ Feature: Conversation level in the online evaluation editor
     Given an evaluation that reads only the whole trace, as {{trace}}
     When the member picks Conversation, as a batch or not
     Then it reads the whole conversation with its tools, and the judge question reads {{conversation}}
+    And the sentence says the judge reads "the conversation with tools"
     And switching back to Trace with nothing edited gives the same query and question back
     And a whole trace read beside another variable, or under another name, stays the last trace
 

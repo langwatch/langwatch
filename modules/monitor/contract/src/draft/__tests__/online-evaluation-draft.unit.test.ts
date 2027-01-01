@@ -25,7 +25,11 @@ import {
 import { openedDraftOf, shownJudgeOf } from "../online-evaluation-draft-fields.ts";
 import type { EditorDraft } from "../online-evaluation-draft.ts";
 import { DEFAULT_JUDGE, withPrompt, type JudgeDraft } from "../online-evaluation-judge.ts";
-import type { EditorLevel, LevelChoice } from "../online-evaluation-query-words.ts";
+import {
+  variableLabel,
+  type EditorLevel,
+  type LevelChoice,
+} from "../online-evaluation-query-words.ts";
 import type { NamedExpression } from "../online-evaluation-variable-rename.ts";
 
 const NAMES = ["input", "output"];
@@ -270,6 +274,8 @@ describe("a level change", () => {
       const moved = movedTo(start, "conversation");
       const variables = moved.what.words?.parts.variables ?? [];
       expect(variables).toEqual([WHOLE_CONVERSATION]);
+
+      expect(variableLabel(WHOLE_CONVERSATION, "conversation")).toBe("the conversation with tools");
 
       const read = accepted({ draft: moved, level: "conversation", given: variables });
       expect(promptOver(read, ["conversation"])).toBe(
