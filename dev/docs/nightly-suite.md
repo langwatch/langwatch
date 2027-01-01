@@ -14,21 +14,25 @@ reasoning the scripts' headers point at.
 | `npx-server-smoke`                           | `.github/workflows/npx-server-smoke.yml`, called: the packed server on every platform                                                                                                                            | it does not reach healthy                                                                       |
 | `gateway-matrix`                             | `.github/workflows/gateway-matrix.yaml`, called: the AI Gateway against live providers                                                                                                                           | a provider scenario fails                                                                       |
 | `hygiene-ts`, `hygiene-go`, `hygiene-report` | the whole-tree typecheck, oxlint plain and type-aware, every architecture policy but `declarations`, the pull request lint job's blocking checks, golangci-lint over every module with every linter              | something is new since last night (below)                                                       |
-| `flaky-hunt`, `flaky-report`                 | every package suite three times, shuffled under three seeds, eight shards each                                                                                                                                   | a test is flaky that was not flaky last night                                                   |
+| `flaky-hunt`, `flaky-report`                 | on Mondays: every package suite three times, shuffled under three seeds, eight shards each                                                                                                                       | a test is flaky that the last hunt did not list                                                 |
+| `sdk-go-examples`                            | the Go SDK's end-to-end examples (`sdks/go/e2e`) against a live model through the AI Gateway                                                                                                                     | an example does not finish                                                                      |
 | `upgrade-lab`                                | one upgradelab cell: the last release upgraded to head under traffic                                                                                                                                             | an invariant other than B1, N4 or an inconclusive I5 does not pass, or the cell could not judge |
 | `dashboard`                                  | rewrites the pinned issue and raises failed jobs                                                                                                                                                                 | publishing fails                                                                                |
 
-The four called workflows used to schedule themselves. They are reusable now
-(`workflow_call`), keep their own manual and pull request or push triggers, and
-have no schedule of their own.
+The four called workflows are reusable (`workflow_call`) and have no schedule of
+their own. Each can be started by hand; `migration-compat` also runs on pull
+requests.
+
+Monday has its own cron entry, and the flaky-test hunt compares
+`github.event.schedule` with it. On other nights the hunt is skipped and its
+dashboard section says so. A manual run includes it.
 
 ## Concurrency
 
 The nightly has no concurrency group. A group with `cancel-in-progress` would let
 one nightly cancel another, and even without it GitHub cancels whichever run is
 already pending in a group when a new one queues. The called workflows keep their
-own groups, which cancel a run in progress only for a pull request or a branch
-push. `gateway-matrix` keeps its shared group on purpose: it serialises spending
+own groups, which cancel a run in progress only for a pull request. `gateway-matrix` keeps its shared group on purpose: it serialises spending
 on the shared matrix keys, as its scheduled run always did.
 
 ## The dashboard
@@ -67,7 +71,7 @@ A nightly that fails every night on known debt is noise, so the hygiene report
   finish.
 
 The first night with no previous report is the baseline and goes green. The
-flaky-test hunt follows the same rule: only a test that was not flaky last night
+flaky-test hunt follows the same rule: only a test the last hunt did not list
 turns it red.
 
 ## The flaky-test hunt

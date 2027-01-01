@@ -126,9 +126,14 @@ export {
   EventLogRetention,
   type EventLogRetentionClassification,
   type EventLogRetentionClient,
+  type HoldsRowsToRewrite,
   RETENTION_RAISE_ONLY_ROW_FILTER,
 } from "./tables/event-log-retention.ts";
-export { EVENT_LOG_ERASURE_MAX_AGGREGATES, EventLogErasure } from "./tables/event-log-erasure.ts";
+export {
+  EVENT_LOG_ERASURE_MAX_AGGREGATES,
+  EventLogErasure,
+  type EventLogErasureClient,
+} from "./tables/event-log-erasure.ts";
 export {
   EVENT_TABLES,
   type EventTable,

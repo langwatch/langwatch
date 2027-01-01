@@ -50,6 +50,7 @@ async function gatewayHolding({ rotateAt }: { rotateAt: string[] }) {
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
       billing: createApiFixture({}),
+      retention: createApiFixture({}),
     },
     repositories,
     config: {

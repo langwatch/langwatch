@@ -15,7 +15,7 @@ import {
 import { ClickHouseMigrateTask, reconcileTTL } from "@langwatch/clickhouse-migrations";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SimulationStoredErrorRedactionService } from "../../../services/simulation-stored-error-redaction.service.ts";
 import { ScenarioRedactStoredErrorsTask } from "../../../tasks/scenario-redact-stored-errors.task.ts";
@@ -184,6 +184,7 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
       {
         query: (request) => client.query(request),
         command: (request) => client.command(request),
+        mutate: (request) => client.mutate(request),
         insert: async (request) => {
           if (erased) return client.insert(request);
           erased = true;
@@ -250,6 +251,7 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
       {
         query: (request) => client.query(request),
         command: (request) => client.command(request),
+        mutate: (request) => client.mutate(request),
         insert: async (request) => {
           await client.insert(request);
           if (raced) return;
@@ -457,6 +459,8 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
     await reconcileTTL({ connectionUrl: endpoint.url, managedTables: ["simulation_runs"] });
     client = createClient({ url: endpoint.url });
+    // A migrated test database keeps expired rows; these tests need ClickHouse to delete them.
+    await client.command({ query: "SYSTEM START TTL MERGES simulation_runs" });
     // As between two merges: only a part whose every row has expired is dropped.
     await client.command({
       query:
@@ -477,6 +481,7 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
 
   afterAll(async () => {
     if (!client) return;
+    await client.command({ query: "SYSTEM STOP TTL MERGES simulation_runs" });
     await deleteRows();
     await client.close();
   });
@@ -503,6 +508,7 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     const dropping: StoredErrorClient = {
       query: (request) => queries.query(request),
       command: (request) => queries.command(request),
+      mutate: (request) => queries.mutate(request),
       insert: async (request) => {
         await queries.insert(request);
         await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
@@ -560,6 +566,101 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     expect(await errorAfter()).toEqual([{ error: LEAKED }]);
     expect(await errorAfter("--apply")).toEqual([{ error: REDACTED }]);
     expect(await errorAfter("--apply")).toEqual([{ error: REDACTED }]);
+  });
+
+  /** @scenario "The stored-error task deletes a run past its retention from ClickHouse" */
+  it("deletes the expired run only with --delete-expired, and leaves the others as they were", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES simulation_runs" });
+    const written = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    try {
+      const task = ScenarioRedactStoredErrorsTask.create({
+        redaction: SimulationStoredErrorRedactionService.create({
+          storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+            client: vendorQueryClient({ vendor: client, indexes: [] }),
+          }),
+          traces: { findErasedTraceIds: async () => [] },
+        }),
+        projects: { findOrganizationIds: async () => [{ id: RETENTION_TENANT }] },
+      });
+      const keysAfter = async (...args: string[]) => {
+        await task.run({ args: [...args, RETENTION_TENANT], signal: new AbortController().signal });
+        const rows = await client.query({
+          query: `
+            SELECT ScenarioRunId AS id, Error AS error FROM simulation_runs
+            WHERE TenantId = {tenantId:String} ORDER BY id
+          `,
+          query_params: { tenantId: RETENTION_TENANT },
+          format: "JSONEachRow",
+        });
+        return rows.json<{ id: string; error: string }>();
+      };
+
+      const stored = await keysAfter();
+      expect(stored.map(({ id }) => id)).toContain("a_expired");
+      expect(await keysAfter("--delete-expired")).toEqual(
+        stored.filter(({ id }) => id !== "a_expired"),
+      );
+      const outcomes = written.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('{"projectId"'))
+        .map((line) => JSON.parse(line) as unknown);
+      expect(outcomes).toMatchObject([
+        { deleteExpired: false, rowsDeleted: 0, before: { pastRetention: 1, deletable: 1 } },
+        {
+          deleteExpired: true,
+          rowsDeleted: 1,
+          before: { pastRetention: 1 },
+          after: { pastRetention: 0, deletable: 0 },
+        },
+      ]);
+    } finally {
+      written.mockRestore();
+      await client.command({ query: "SYSTEM START TTL MERGES simulation_runs" });
+    }
+  });
+
+  /** @scenario "Deleting an expired version of a run leaves its retained version" */
+  it("deletes a key's expired version and keeps the retained one stored beside it", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES simulation_runs" });
+    try {
+      await deleteRows();
+      for (const days of [49, 400]) {
+        await client.insert({
+          table: "simulation_runs",
+          format: "JSONEachRow",
+          values: [stored("a_expired", days)],
+          clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+        });
+      }
+      const versions = async () => {
+        const rows = await client.query({
+          query: `
+            SELECT toUInt32(_retention_days) AS days, toUInt32(toYearWeek(StartedAt)) AS week,
+              toString(toUnixTimestamp64Milli(UpdatedAt)) AS version
+            FROM simulation_runs WHERE TenantId = {tenantId:String} ORDER BY days
+          `,
+          query_params: { tenantId: RETENTION_TENANT },
+          format: "JSONEachRow",
+        });
+        return rows.json<{ days: number; week: number; version: string }>();
+      };
+      const both = await versions();
+      expect(both.map(({ days }) => days)).toEqual([49, 400]);
+      const [{ week } = { week: 0 }] = both;
+
+      await ClickHouseSimulationStoredErrorRepository.create({
+        client: vendorQueryClient({ vendor: client, indexes: [] }),
+      }).deleteExpiredRows({
+        tenantId: RETENTION_TENANT,
+        week,
+        versions: both.map(({ version }) => ({ key: "a_expired", version })),
+        nowSeconds: Math.floor(Date.now() / 1_000),
+      });
+
+      expect(await versions()).toEqual(both.slice(1));
+    } finally {
+      await client.command({ query: "SYSTEM START TTL MERGES simulation_runs" });
+    }
   });
 
   /** @scenario "A run the stored-error cleanup kept still opens and lists" */

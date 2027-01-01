@@ -6,9 +6,14 @@
  */
 
 import {
-  GUARDRAIL_ROUTE,
+  estimateInstantEvalRequestTokens,
+  estimateJudgedTextTokens,
+  INSTANT_EVAL_CLASSIFIER_LIMITS,
   INSTANT_EVAL_ROUTED_MAX_QUESTIONS,
   instantEvalJudgeEnabledFallbacksOf,
+  instantEvalJudgeStepsOf,
+  instantEvalQuestionTokens,
+  isInstantEvalJudgeLlmKind,
   SEARCH_ROUTE,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
@@ -18,17 +23,23 @@ import {
   type InstantEvalRoutedSearchCallInput,
 } from "@langwatch/instant-eval-judge-contract";
 
+import { prepareInstantEvalText } from "./instant-eval-classifier-text.rules.ts";
 import {
   instantEvalJudgeGateInputOf,
   instantEvalJudgeGateQuestionOf,
 } from "./instant-eval-judge-gate.rules.ts";
-import { instantEvalJudgeSendWorstCaseNanoUsd } from "./instant-eval-judge-route-cost.rules.ts";
+import {
+  instantEvalJudgeLongestTextOf,
+  instantEvalJudgeSendWorstCaseNanoUsd,
+} from "./instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
 import {
   instantEvalJudgeRoutePlanOf,
   type InstantEvalJudgeRoutePlan,
+  isInstantEvalJudgeFirstSendCompared,
   usableEntryOf,
 } from "./instant-eval-judge-route.rules.ts";
+import { instantEvalLlmContentBudgetTokensOf } from "./instant-eval-llm-tool-call-wire.rules.ts";
 
 const UNROUTED: InstantEvalRoutedSearchCall = { outcome: "unrouted" };
 
@@ -40,8 +51,7 @@ export function instantEvalJudgeSearchCallOf({
   text,
   questions,
   coverage = "yes_no",
-  isGuardrail = false,
-  route = isGuardrail ? GUARDRAIL_ROUTE : SEARCH_ROUTE,
+  route = SEARCH_ROUTE,
 }: InstantEvalRoutedSearchCallInput & {
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
@@ -53,15 +63,20 @@ export function instantEvalJudgeSearchCallOf({
 }): InstantEvalRoutedSearchCall {
   if (!isCloud) return UNROUTED;
   const isEveryCall = coverage === "every_call" || !hasHostedClassifier;
-  if (!isEveryCall && (isGuardrail || !isSmallYesNoCall(questions))) return UNROUTED;
+  if (!isEveryCall && !isSmallYesNoCall(questions)) return UNROUTED;
   // No group where nothing is asked, or where the table routes no slot for a kind that is.
   const groups = instantEvalJudgeKindGroupsOf({ questions, table });
   if (groups.length === 0) return UNROUTED;
   let ceilingNanoUsd = 0;
   let isAnyReachingAnLlm = false;
+  let isAnyAskingAnLlmFirst = false;
+  let judgedTokens = 0;
   for (const { kind, questions: asked } of groups) {
     const plan = instantEvalJudgeRoutePlanOf({ route, text, questions: asked, table, kind });
     isAnyReachingAnLlm ||= isReachingAnLlm({ legs: plan, table });
+    const budgetTokens = firstLlmBudgetTokensOf({ plan, table });
+    isAnyAskingAnLlmFirst ||= budgetTokens > 0;
+    judgedTokens += judgedTokensOf({ text, questions: asked, budgetTokens });
     ceilingNanoUsd += instantEvalJudgeSearchCeilingNanoUsd({
       plan,
       table,
@@ -72,7 +87,7 @@ export function instantEvalJudgeSearchCallOf({
   }
   // With no classifier the judge routes a call anyway, so one whose own backends are off is held
   // as routed too: this text may be a probe whose length bucket is not the one the rows fall in.
-  const isRoutedAnyway = !hasHostedClassifier && (isGuardrail || isSearchReachingAnLlm({ table }));
+  const isRoutedAnyway = !hasHostedClassifier && isSearchReachingAnLlm({ table });
   const isKept = isAnyReachingAnLlm || isRoutedAnyway;
   if (!isKept || !Number.isFinite(ceilingNanoUsd)) return UNROUTED;
   return {
@@ -80,7 +95,63 @@ export function instantEvalJudgeSearchCallOf({
     ceilingNanoUsd,
     ...(hasHostedClassifier ? {} : { isOnlyAnswer: true }),
     ...(pricing.searchCeiling ? { runCeiling: pricing.searchCeiling } : {}),
+    ...(isAnyAskingAnLlmFirst ? { judgedTokens } : {}),
   };
+}
+
+/**
+ * The most text tokens an LLM keeps among the backends every question is asked of: the first step
+ * with a backend switched on, the primary's pair and a gate's other branch. Zero with no LLM.
+ */
+function firstLlmBudgetTokensOf({
+  plan,
+  table,
+}: {
+  plan: InstantEvalJudgeRoutePlan;
+  table: InstantEvalJudgeRouteTable;
+}): number {
+  const askedOf = (name: string | undefined) =>
+    name === undefined
+      ? undefined
+      : [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })]
+          .map((candidate) => table.backends[candidate])
+          .find((backend) => backend?.enabled);
+  const first = instantEvalJudgeStepsOf(plan)
+    .map(({ backend }) => askedOf(backend))
+    .find((backend) => backend !== undefined);
+  const beside = [plan.pairWith, plan.gate ? plan.escalateTo : undefined].map(askedOf);
+  const budgets = [first, ...beside].map((asked) =>
+    asked && isInstantEvalJudgeLlmKind(asked.kind)
+      ? instantEvalLlmContentBudgetTokensOf(asked.kind)
+      : 0,
+  );
+  return Math.max(...budgets);
+}
+
+/** The input tokens of a text read once per question, as the LLM cuts it, else the classifier. */
+function judgedTokensOf({
+  text,
+  questions,
+  budgetTokens,
+}: {
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+  budgetTokens: number;
+}): number {
+  const perQuestion = (count: (question: InstantEvalQuestion) => number) =>
+    questions.reduce((sum, question) => sum + count(question), 0);
+  if (budgetTokens === 0) {
+    return perQuestion((question) =>
+      estimateInstantEvalRequestTokens({ text, questions: [question] }),
+    );
+  }
+  const read = estimateJudgedTextTokens({
+    text: prepareInstantEvalText({ text, budgetTokens }).text,
+  });
+  const { requestOverheadTokens } = INSTANT_EVAL_CLASSIFIER_LIMITS;
+  return perQuestion(
+    (question) => read + instantEvalQuestionTokens([question]) + requestOverheadTokens,
+  );
 }
 
 function isSmallYesNoCall(questions: readonly InstantEvalQuestion[]): boolean {
@@ -110,10 +181,13 @@ function isReachingAnLlm({
   legs,
   table,
 }: {
-  legs: Pick<InstantEvalJudgeRoutePlan, "primary" | "pairWith" | "escalateTo">;
+  legs: Pick<
+    InstantEvalJudgeRoutePlan,
+    "primary" | "pairWith" | "escalateTo" | "threshold" | "steps"
+  >;
   table: InstantEvalJudgeRouteTable;
 }): boolean {
-  return [legs.primary, legs.pairWith, legs.escalateTo]
+  return [legs.pairWith, ...instantEvalJudgeStepsOf(legs).map((step) => step.backend)]
     .filter((name) => name !== undefined)
     .flatMap((name) => [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })])
     .some((name) => {
@@ -141,9 +215,19 @@ function instantEvalJudgeSearchCeilingNanoUsd({
   questions: readonly InstantEvalQuestion[];
 }): number {
   const { job } = plan;
-  const longest = plan.text.length > plan.fullText.length ? plan.text : plan.fullText;
+  const longest = instantEvalJudgeLongestTextOf(plan);
   // A switched-off backend sends nothing, so it holds nothing, as the route run reads it.
-  const worstCase = (backend: string, asked: readonly InstantEvalQuestion[], on = longest) =>
+  const worstCase = ({
+    backend,
+    asked = questions,
+    on = longest,
+    comparedIds,
+  }: {
+    backend: string;
+    asked?: readonly InstantEvalQuestion[];
+    on?: string;
+    comparedIds?: ReadonlySet<string> | undefined;
+  }) =>
     table.backends[backend]?.enabled === false
       ? 0
       : instantEvalJudgeSendWorstCaseNanoUsd({
@@ -153,6 +237,7 @@ function instantEvalJudgeSearchCeilingNanoUsd({
           job,
           text: on,
           questions: asked,
+          comparedIds,
         });
   const repeats = plan.gate ? 2 : 1;
   let total = 0;
@@ -161,13 +246,21 @@ function instantEvalJudgeSearchCeilingNanoUsd({
     for (const question of questions) {
       const asked = instantEvalJudgeGateQuestionOf({ name: gate.question, id: question.id });
       const on = instantEvalJudgeGateInputOf({ job, task: question.instructions, text });
-      total += worstCase(gate.backend, [asked], on);
+      total += worstCase({ backend: gate.backend, asked: [asked], on });
     }
   }
-  for (const member of [plan.primary, plan.pairWith, plan.escalateTo]) {
+  // Every send but the last step's is compared, so only they carry the longer sureness prompt.
+  const allIds = isInstantEvalJudgeFirstSendCompared(plan)
+    ? new Set(questions.map(({ id }) => id))
+    : undefined;
+  const later = instantEvalJudgeStepsOf(plan)
+    .slice(1)
+    .map((step) => step.backend);
+  for (const member of [plan.primary, plan.pairWith, ...later]) {
     if (member === undefined) continue;
+    const comparedIds = member === later.at(-1) ? undefined : allIds;
     for (const backend of [member, ...(plan.fallbacks[member] ?? [])]) {
-      total += repeats * worstCase(backend, questions);
+      total += repeats * worstCase({ backend, comparedIds });
     }
   }
   return total;

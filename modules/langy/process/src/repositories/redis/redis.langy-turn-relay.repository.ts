@@ -458,7 +458,7 @@ export class RedisLangyTurnRelayRepository {
           projectId,
           conversationId,
           turnId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "langy relay handoff runToken read failed; falling back to the projection",
       );
@@ -604,7 +604,7 @@ export class RedisLangyTurnRelayRepository {
         {
           projectId,
           ...at,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "langy relay handoff ttl refresh failed; the handoff keeps its current expiry",
       );
@@ -710,7 +710,7 @@ export class RedisLangyTurnRelayRepository {
       await this.deps.markTurnFinished?.({ conversationId, turnId });
     } catch (error) {
       this.deps.logger?.warn(
-        { ...turn, error: error instanceof Error ? error.message : String(error) },
+        { ...turn, error },
         "langy relay could not mark the turn finished; a later dispatch may run it again",
       );
     }
@@ -757,7 +757,7 @@ export class RedisLangyTurnRelayRepository {
           projectId: input.projectId,
           conversationId: input.conversationId,
           turnId: input.turnId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "langy relay could not park the resume token; the next message resumes the turn",
       );

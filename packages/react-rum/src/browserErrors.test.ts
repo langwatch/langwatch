@@ -133,6 +133,56 @@ describe("sanitiseErrorMessage", () => {
   });
 
   /** @scenario Query strings and long messages are stripped */
+  it("redacts a secret that runs across the length cap", () => {
+    const message = `${"word ".repeat(98)}sk-zq7marka-zq7markb-zq7markc sent`;
+
+    expect(message.indexOf("sk-")).toBeLessThan(BROWSER_ERROR_MAX_LENGTH);
+    expect(sanitiseErrorMessage({ message })).not.toContain("sk-zq7");
+  });
+
+  /** @scenario Query strings and long messages are stripped */
+  it.each([
+    ["a space", " "],
+    ["a delimiter", ","],
+  ])("leaves no half secret behind %s where a very long message is cut", (_label, edge) => {
+    // The long run becomes one word, so what stands at the cut moves under the cap.
+    const run = "a".repeat(1_995 - edge.length);
+    const message = `${run}${edge}sk-zq7marka and more`;
+
+    const sent = sanitiseErrorMessage({ message });
+
+    expect(message.slice(0, 2_000)).toMatch(/sk-zq$/);
+    expect(sent).toContain("[redacted]");
+    expect(sent).not.toContain("sk-");
+  });
+
+  /** @scenario Query strings and long messages are stripped */
+  it("leaves no half secret when nothing separates it from the text before", () => {
+    const message = `${"a".repeat(1_500)}${"é".repeat(495)}sk-zq7marka`;
+
+    expect(sanitiseErrorMessage({ message })).not.toContain("sk-");
+  });
+
+  /** @scenario Query strings and long messages are stripped */
+  it("redacts a quoted value whose closing quote was cut off", () => {
+    const message = `${"a".repeat(1_970)} password="correct horse battery staple"`;
+
+    expect(sanitiseErrorMessage({ message })).not.toMatch(/correct|horse/);
+  });
+
+  /** @scenario Query strings and long messages are stripped */
+  it.each([
+    ["one long run", "a"],
+    ["a run of secret names", "key-"],
+  ])("reads %s quickly", (_label, piece) => {
+    const startedAt = performance.now();
+
+    sanitiseErrorMessage({ message: piece.repeat(40_000) });
+
+    expect(performance.now() - startedAt).toBeLessThan(500);
+  });
+
+  /** @scenario Query strings and long messages are stripped */
   it("names objects by type instead of printing their contents", () => {
     expect(describeErrorValue({ value: { password: "hunter2" } })).toBe("[object]");
     expect(describeErrorValue({ value: new TypeError("bad") })).toBe("TypeError: bad");

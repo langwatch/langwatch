@@ -90,7 +90,14 @@ function billingNeverAsked(): BillingApi {
 
 /** An organization no admin has accepted the PII Redaction Model's price for. */
 function organizationsWithNoAcceptance(): OrganizationApi {
-  return createApiFixture<OrganizationApi>({ isPiiRedactionModelAccepted: async () => false });
+  return createApiFixture<OrganizationApi>({
+    isPiiRedactionModelAccepted: async () => false,
+    getPiiPriceAcceptances: async () => ({
+      organizationAcceptedAt: null,
+      checksAcceptedAt: null,
+      checksSetByStaff: false,
+    }),
+  });
 }
 
 /** The app built directly over memory repositories, for a case that seeds the directory. */
@@ -136,6 +143,7 @@ export async function createDataPrivacyTestApp({
     nodeEnvironment: undefined,
     isSaas: true,
     langevalsEndpoint: undefined,
+    enablePresidio: undefined,
     piiRedactionModelEndpoint: undefined,
     modelDataResidency: "any" as const,
     ...settings,

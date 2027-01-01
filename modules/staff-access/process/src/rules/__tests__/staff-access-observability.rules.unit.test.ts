@@ -25,6 +25,8 @@ describe("the observability rules", () => {
     ["pii_redaction_model_fallbacks_total", "reason"],
     ["pii_redaction_model_pressure_total", "kind"],
     ["pii_evaluation_model_failures_total", "reason"],
+    ["pii_presidio_calls_total", "level"],
+    ["langevals_requests_total", "kind, evaluator"],
     ["es_handoff_total", "pipeline_name, lane_name, reason, outcome"],
     ["es_projection_rebuild_total", "projection_name, reason"],
     ["es_fold_refold_on_miss_total", "projection_name, outcome"],
@@ -151,6 +153,8 @@ describe("the observability rules", () => {
       | "pii_redaction_model_fallbacks_total"
       | "pii_redaction_model_pressure_total"
       | "pii_evaluation_model_failures_total"
+      | "pii_presidio_calls_total"
+      | "langevals_requests_total"
       | "es_handoff_total"
       | "es_projection_rebuild_total"
       | "es_fold_refold_on_miss_total"
@@ -160,6 +164,8 @@ describe("the observability rules", () => {
       pii_redaction_model_fallbacks_total: "reason",
       pii_redaction_model_pressure_total: "kind",
       pii_evaluation_model_failures_total: "reason",
+      pii_presidio_calls_total: "level",
+      langevals_requests_total: "kind/evaluator",
       es_handoff_total: "pipeline_name/lane_name/reason/outcome",
       es_projection_rebuild_total: "projection_name/reason",
       es_fold_refold_on_miss_total: "projection_name/outcome",

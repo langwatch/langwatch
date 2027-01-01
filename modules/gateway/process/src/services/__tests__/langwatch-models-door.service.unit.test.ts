@@ -401,6 +401,40 @@ describe("the LangWatch models door", () => {
     });
   });
 
+  describe("when a hosted model switch of the organization refuses the call", () => {
+    /** @scenario "The LangWatch models API names the switch" */
+    it.each([
+      { refusal: "instant_eval_hosted_disabled", status: 403, code: "hosted_models_disabled" },
+      {
+        refusal: "instant_eval_hosted_classifier_only",
+        status: 403,
+        code: "hosted_model_restricted",
+      },
+      {
+        refusal: "instant_eval_hosted_unreadable",
+        status: 503,
+        code: "hosted_service_unavailable",
+      },
+    ] as const)("answers $refusal with $status $code", async ({ refusal, status, code }) => {
+      const judge = judgeDouble(() => ({
+        outcome: "refused",
+        code: refusal,
+        message: "Instant Evals words",
+      }));
+      const { call } = doorOver({ judge });
+
+      const answered = await call(
+        "systemone",
+        envelope({ payload: systemOne("langwatch/instant-preview") }),
+      );
+
+      expect(answered?.status).toBe(status);
+      expect(answered?.body).toMatchObject({ error: { code } });
+      expect(JSON.stringify(answered?.body)).not.toMatch(/Instant Evals|classifier/);
+      expect(judge.facts).toHaveLength(0);
+    });
+  });
+
   describe("when the same System One call arrives twice", () => {
     /** @scenario "The same System One call sent twice without an Idempotency-Key runs and is charged twice" */
     it("asks the judge both times with a fresh request key each, so two priced facts are recorded", async () => {

@@ -30,6 +30,7 @@ import { api } from "../../../behavior/gateway-api.ts";
 import { useShowErrorToast } from "../../../behavior/gateway-feedback.ts";
 import { useGatewayRouter } from "../../../behavior/gateway-router.ts";
 import { useOrganizationTeamProject } from "../../../behavior/gateway-session.ts";
+import { BudgetUnreportedSessions } from "../../../features/budgets/ui/elements/budget-unreported-sessions.tsx";
 import { BudgetEditDrawer } from "../../../features/budgets/ui/sections/budget-edit-drawer.tsx";
 import { useGatewayHost } from "../../../model/gateway-host.ts";
 import { Link } from "../../../ui/elements/gateway-link.tsx";
@@ -301,6 +302,12 @@ function BudgetDetailPage() {
                       On breach: <strong>{budget.onBreach.toLowerCase()}</strong>
                     </Text>
                   </HStack>
+                  {budget.unreportedVoiceSessions && (
+                    <BudgetUnreportedSessions
+                      sessions={budget.unreportedVoiceSessions}
+                      isBlocking={budget.onBreach === "BLOCK"}
+                    />
+                  )}
                 </VStack>
               </Section>
 

@@ -13,11 +13,13 @@ import { createDatasetSchema, datasetColumnDefinitionSchema } from "./schemas/cr
 import {
   MONITOR_DAILY_CAP_DESCRIPTION,
   MONITOR_EVALUATOR_LABEL_DESCRIPTION,
+  MONITOR_PRECONDITIONS_DESCRIPTION,
   MONITOR_QUERY_DESCRIPTION,
   MONITOR_UPDATE_END_RULE_DESCRIPTION,
   MONITOR_UPDATE_SCHEDULE_DESCRIPTION,
   monitorEndRuleInputSchema,
   monitorLevelSchema,
+  monitorPreconditionsInputSchema,
   monitorScheduleInputSchema,
 } from "./schemas/monitors.ts";
 import { runExperimentSchema } from "./schemas/run-experiment.ts";
@@ -1237,6 +1239,34 @@ const evaluatorFailOnSchema = z.array(z.string()).min(1);
 const EVALUATOR_FAIL_ON_DESCRIPTION =
   'The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category, which passes or fails only when this is set.';
 
+const EVALUATOR_DECISION_ASKS_DESCRIPTION =
+  "Up to 4 extra questions, and reasons for a fail, that a judge on a decision model answers in the same call. Refused for any other evaluator.";
+const evaluatorOptionSchema = z.object({ name: z.string(), description: z.string() });
+const evaluatorDecisionAsksSchema = z.object({
+  questions: z
+    .array(
+      z.object({
+        id: z.string().describe("Lowercase letters, digits and underscores, such as tone"),
+        kind: z.enum(["boolean", "score", "category"]),
+        instructions: z.string().describe("The question, such as: Is the reply polite?"),
+        range: z
+          .object({ min: z.number().int(), max: z.number().int() })
+          .optional()
+          .describe("For a score: 2 to 10 whole levels, such as 1 to 5"),
+        options: z.array(evaluatorOptionSchema).optional().describe("For a category: its answers"),
+      }),
+    )
+    .max(4)
+    .optional(),
+  reasons: z
+    .object({
+      options: z.array(evaluatorOptionSchema).min(1).max(12),
+      askWhen: z.literal("fail").optional(),
+    })
+    .optional()
+    .describe("The reasons to pick from when a run fails"),
+});
+
 function registerEvaluatorTools(server: McpServer): void {
   server.tool(
     "platform_create_evaluator",
@@ -1256,6 +1286,9 @@ function registerEvaluatorTools(server: McpServer): void {
         ),
       workflowId: z.string().optional().describe('The workflow a "workflow" evaluator wraps.'),
       failOn: evaluatorFailOnSchema.optional().describe(EVALUATOR_FAIL_ON_DESCRIPTION),
+      decisionAsks: evaluatorDecisionAsksSchema
+        .optional()
+        .describe(EVALUATOR_DECISION_ASKS_DESCRIPTION),
     },
     withToolLogging("platform_create_evaluator", async (params) => {
       requireApiKey();
@@ -1284,6 +1317,11 @@ function registerEvaluatorTools(server: McpServer): void {
     "Get full details of an evaluator on the LangWatch platform by ID or slug, including config, input fields, and output fields.",
     {
       idOrSlug: z.string().describe("The evaluator ID or slug to retrieve"),
+      label: z
+        .string()
+        .optional()
+        .describe("Read the version this label points at, such as production"),
+      version: z.number().int().positive().optional().describe("Read this version"),
     },
     withToolLogging("platform_get_evaluator", async (params) => {
       requireApiKey();
@@ -1308,6 +1346,14 @@ function registerEvaluatorTools(server: McpServer): void {
         .nullable()
         .optional()
         .describe(`${EVALUATOR_FAIL_ON_DESCRIPTION} null clears them.`),
+      decisionAsks: evaluatorDecisionAsksSchema
+        .nullable()
+        .optional()
+        .describe(`${EVALUATOR_DECISION_ASKS_DESCRIPTION} null clears them.`),
+      commitMessage: z
+        .string()
+        .optional()
+        .describe("What changed, kept on the version this update creates"),
     },
     withToolLogging("platform_update_evaluator", async (params) => {
       requireApiKey();
@@ -1315,6 +1361,47 @@ function registerEvaluatorTools(server: McpServer): void {
       return {
         content: [{ type: "text", text: await handleUpdateEvaluator(params) }],
       };
+    }),
+  );
+
+  server.tool(
+    "platform_list_evaluator_versions",
+    "List an evaluator's versions, newest first, with what changed and the labels on each.",
+    { evaluatorId: z.string().describe("The evaluator ID") },
+    withToolLogging("platform_list_evaluator_versions", async (params) => {
+      requireApiKey();
+      const { handleListEvaluatorVersions } = await import("./tools/evaluator-versions.ts");
+      return { content: [{ type: "text", text: await handleListEvaluatorVersions(params) }] };
+    }),
+  );
+
+  server.tool(
+    "platform_restore_evaluator_version",
+    "Bring a whole older version of an evaluator back as its newest one: name, settings, failing answers, extra questions and workflow. Says when nothing changed. Labels stay where they are.",
+    {
+      evaluatorId: z.string().describe("The evaluator ID"),
+      version: z.number().int().positive().describe("The version to save again"),
+      commitMessage: z.string().optional().describe('Default: "Restored version <version>"'),
+    },
+    withToolLogging("platform_restore_evaluator_version", async (params) => {
+      requireApiKey();
+      const { handleRestoreEvaluatorVersion } = await import("./tools/evaluator-versions.ts");
+      return handleRestoreEvaluatorVersion(params);
+    }),
+  );
+
+  server.tool(
+    "platform_set_evaluator_label",
+    "Point a label, such as production, at one of an evaluator's versions. Online evaluations that follow the label run that version from now on.",
+    {
+      evaluatorId: z.string().describe("The evaluator ID"),
+      label: z.string().describe("The label, such as production or staging"),
+      version: z.number().int().positive().describe("The version it points at"),
+    },
+    withToolLogging("platform_set_evaluator_label", async (params) => {
+      requireApiKey();
+      const { handleSetEvaluatorLabel } = await import("./tools/evaluator-versions.ts");
+      return { content: [{ type: "text", text: await handleSetEvaluatorLabel(params) }] };
     }),
   );
 
@@ -1377,7 +1464,7 @@ function registerModelProviderTools(server: McpServer): void {
 
   server.tool(
     "platform_list_models",
-    "List the models LangWatch hosts (langwatch/...) for this project: each model's id, what it does, which gateway routes answer it, and its price. Needs models:call in the project; an API key must be bound to one project. Calling a model goes through the LangWatch gateway with an API key, never with a sign-in. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
+    "List the models LangWatch hosts (langwatch/...) for this project: each model's id, what it does, which gateway routes answer it, and its price. Needs models:call in the project. Calling a model goes through the LangWatch gateway with an API key bound to one project, never with a sign-in. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
     {},
     withToolLogging("platform_list_models", async () => {
       requireApiKey();
@@ -2194,19 +2281,27 @@ function registerTriggerTools(server: McpServer): void {
 function registerMonitorTools(server: McpServer): void {
   server.tool(
     "platform_list_monitors",
-    "List all online evaluation monitors for the project.",
-    {},
-    withToolLogging("platform_list_monitors", async () => {
+    "List all online evaluation monitors for the project. With results true, each line adds the result, runs and cost of the last 7 days.",
+    {
+      results: z
+        .boolean()
+        .optional()
+        .describe("Add each one's result, runs and cost over the last 7 days"),
+    },
+    withToolLogging("platform_list_monitors", async (params) => {
       requireApiKey();
-      const { listMonitors } = await import("./langwatch-api-monitors.ts");
+      const { getMonitorResultsSummary, listMonitors } =
+        await import("./langwatch-api-monitors.ts");
+      const { monitorWeekLabel } = await import("./tools/get-monitor-results.ts");
       const { monitorLevelLabel } = await import("./tools/format-monitor.ts");
       const monitors = await listMonitors();
       if (monitors.length === 0) {
         return { content: [{ type: "text", text: "No monitors found." }] };
       }
+      const summaries = params.results ? await getMonitorResultsSummary() : null;
       const lines = monitors.map(
         (m) =>
-          `• ${m.name} (id: ${m.id}, type: ${m.checkType}, level: ${monitorLevelLabel(m.level)}, ${m.enabled ? "enabled" : "disabled"}, mode: ${m.executionMode}, sample: ${Math.round(m.sample * 100)}%)`,
+          `• ${m.name} (id: ${m.id}, type: ${m.checkType}, level: ${monitorLevelLabel(m.level)}, ${m.enabled ? "enabled" : "disabled"}, mode: ${m.executionMode}, sample: ${Math.round(m.sample * 100)}%)${summaries ? monitorWeekLabel({ monitorId: m.id, summaries }) : ""}`,
       );
       return {
         content: [
@@ -2246,6 +2341,35 @@ function registerMonitorTools(server: McpServer): void {
   );
 
   server.tool(
+    "platform_list_monitor_templates",
+    "List the ready-made online evaluations: what each one asks, and the tool span names the ones judging a tool can read.",
+    {},
+    withToolLogging("platform_list_monitor_templates", async () => {
+      requireApiKey();
+      const { handleListMonitorTemplates } = await import("./tools/monitor-templates.ts");
+      return handleListMonitorTemplates();
+    }),
+  );
+
+  server.tool(
+    "platform_apply_monitor_template",
+    "Turn a template on: it saves the evaluator and an online evaluation, which runs at once on every match. One that calls a model gets a daily cap of 1 USD.",
+    {
+      templateId: z.string().describe("A template id from platform_list_monitor_templates"),
+      span: z.string().optional().describe("The tool span to judge, for a template that needs one"),
+      models: z
+        .object({ llmJudge: z.string().optional(), decision: z.string().optional() })
+        .optional()
+        .describe("The models the judge runs on; the project's defaults when left out"),
+    },
+    withToolLogging("platform_apply_monitor_template", async (params) => {
+      requireApiKey();
+      const { handleApplyMonitorTemplate } = await import("./tools/monitor-templates.ts");
+      return handleApplyMonitorTemplate(params);
+    }),
+  );
+
+  server.tool(
     "platform_check_monitor_query",
     "Check an online evaluation's query before saving it: whether it can run at the level, which {{variables}} it gives the evaluator, and about how many traces or conversations it matched. Without query it shows and checks the default one, application traffic only. Returns counts and issues, never trace content, and saves nothing.",
     {
@@ -2258,6 +2382,9 @@ function registerMonitorTools(server: McpServer): void {
       endRule: monitorEndRuleInputSchema.optional(),
       schedule: monitorScheduleInputSchema.optional(),
       sample: z.number().gt(0).max(1).optional().describe("Sampling rate the cost is counted at."),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(MONITOR_PRECONDITIONS_DESCRIPTION),
     },
     withToolLogging("platform_check_monitor_query", async (params) => {
       requireApiKey();
@@ -2297,6 +2424,13 @@ function registerMonitorTools(server: McpServer): void {
         .enum(["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"])
         .optional()
         .describe("When to run: ON_MESSAGE (default), AS_GUARDRAIL, or MANUALLY"),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(MONITOR_PRECONDITIONS_DESCRIPTION),
+      enabled: z
+        .boolean()
+        .optional()
+        .describe("false saves it switched off, to look at it before it runs (default: true)"),
     },
     withToolLogging("platform_create_monitor", async (params) => {
       requireApiKey();
@@ -2343,11 +2477,55 @@ function registerMonitorTools(server: McpServer): void {
         .nullable()
         .optional()
         .describe(`${MONITOR_DAILY_CAP_DESCRIPTION} null removes the cap.`),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(`${MONITOR_PRECONDITIONS_DESCRIPTION} An empty list removes them.`),
     },
     withToolLogging("platform_update_monitor", async (params) => {
       requireApiKey();
       const { handleUpdateMonitor } = await import("./tools/update-monitor.ts");
       return handleUpdateMonitor(params);
+    }),
+  );
+
+  server.tool(
+    "platform_get_monitor_results",
+    "Read what an online evaluation answered. View overview: pass rate or score, runs, cost, versions, and the most frequent errors and skips. View latest: the newest results, each with its trace; failed true keeps only those that failed or errored. View batches: the periods a batch-level one read. View topics: the topics a topic clustering one found.",
+    {
+      id: z.string().describe("The monitor ID, from platform_list_monitors"),
+      view: z
+        .enum(["overview", "latest", "batches", "topics"])
+        .optional()
+        .describe("What to read (default: overview)"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(400)
+        .optional()
+        .describe("The last days to read (default: 7). Not for batches"),
+      failed: z
+        .boolean()
+        .optional()
+        .describe("Only for latest: keep only results that failed or ended with an error"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(50)
+        .optional()
+        .describe("Only for latest and batches: how many to list"),
+      outcomeMonitorId: z
+        .string()
+        .optional()
+        .describe(
+          "Only for topics: the monitor whose pass counts as resolved (default: the one that judged most of the same items). Refused when it judged none of them",
+        ),
+    },
+    withToolLogging("platform_get_monitor_results", async (params) => {
+      requireApiKey();
+      const { handleGetMonitorResults } = await import("./tools/get-monitor-results.ts");
+      return handleGetMonitorResults(params);
     }),
   );
 

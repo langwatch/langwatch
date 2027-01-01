@@ -22,6 +22,7 @@ import type { DirectoryDepartmentSyncService } from "../../identity/services/dir
 import type { ErasureSuppressionService } from "../../identity/services/erasure-suppression.service.ts";
 import type { PersonDiscoveryService } from "../../identity/services/person-discovery.service.ts";
 import { credentialsOf } from "../rules/ingestion-credentials.rules.ts";
+import { cursorForLog } from "../rules/pull-cursor.rules.ts";
 import { pullReadThrough } from "../rules/pull-read-through.rules.ts";
 import { IngestionPullConversationRouterService } from "./ingestion-pull-conversation-router.service.ts";
 import {
@@ -235,8 +236,8 @@ export class IngestionPullWorkerService {
           adapterId,
           errorCount: result.errorCount,
           eventCount: result.events.length,
-          fromCursor: input.cursor,
-          toCursor: result.cursor,
+          fromCursor: cursorForLog(input.cursor),
+          toCursor: cursorForLog(result.cursor),
         },
       );
     }
@@ -310,7 +311,7 @@ export class IngestionPullWorkerService {
       this.diagnostics.error("adapter.runOnce threw — leaving the durable cursor unchanged", {
         ingestionSourceId: source.id,
         adapterId,
-        error: normalized.message,
+        error: normalized,
       });
       this.diagnostics.capture(normalized, {
         worker: "ingestionPuller",
@@ -364,7 +365,7 @@ export class IngestionPullWorkerService {
       } catch (error) {
         this.diagnostics.error(
           "identity match pass failed; the discovered people are kept and the next pull retries",
-          { ingestionSourceId: source.id, error: toErrorMessage(error) },
+          { ingestionSourceId: source.id, error },
         );
       }
     }
@@ -388,7 +389,7 @@ export class IngestionPullWorkerService {
     } catch (error) {
       this.diagnostics.error(
         "could not record discovered people; the pulled events are still delivered",
-        { ingestionSourceId: source.id, error: toErrorMessage(error) },
+        { ingestionSourceId: source.id, error },
       );
     }
     try {
@@ -400,7 +401,7 @@ export class IngestionPullWorkerService {
     } catch (error) {
       this.diagnostics.error(
         "could not apply directory departments; the pulled events are still delivered",
-        { ingestionSourceId: source.id, error: toErrorMessage(error) },
+        { ingestionSourceId: source.id, error },
       );
     }
     return { discovered };
@@ -428,10 +429,6 @@ export class IngestionPullWorkerService {
       controller.abort();
     }
   }
-}
-
-function toErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Shown on a source that names the Security Lake reader without being a Security Lake source. */

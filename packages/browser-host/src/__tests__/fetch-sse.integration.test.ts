@@ -219,6 +219,28 @@ describe("fetchSSE", () => {
     });
   });
 
+  describe("when the server never answers a request that limits the wait", () => {
+    it("fails with a timeout and aborts the request", async () => {
+      const signals: (AbortSignal | null | undefined)[] = [];
+      vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+        signals.push(init.signal);
+        return new Promise<Response>(() => undefined);
+      });
+      const errors: Error[] = [];
+
+      await fetchSSE<Event>({
+        endpoint: "/sse",
+        payload: {},
+        answerTimeout: 20,
+        onEvent: () => undefined,
+        onError: (error) => errors.push(error),
+      });
+
+      expect(errors.map((error) => error.name)).toEqual(["Timeout"]);
+      expect(signals[0]?.aborted).toBe(true);
+    });
+  });
+
   describe("when the caller's signal is already aborted", () => {
     it("resolves without opening a request", async () => {
       const calls = stubFetch(() => streamResponse([]));

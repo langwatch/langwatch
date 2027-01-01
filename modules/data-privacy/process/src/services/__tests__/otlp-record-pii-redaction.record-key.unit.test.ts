@@ -37,7 +37,6 @@ function makeService({ limit = 250_000 }: { limit?: number } = {}) {
   };
   const service = OtlpSpanPiiRedactionService.create({
     transport,
-    isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: limit,

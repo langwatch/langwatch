@@ -194,6 +194,7 @@ export function createDatasetTestApp(
       storedObjects:
         input.dependencies?.storedObjects ?? createApiFixture<StoredObjectApi>({}, "storedObjects"),
       users: input.dependencies?.users ?? createDatasetTestUsers(),
+      retention: createApiFixture({}),
     },
     config: {
       publicBaseUrl: input.publicBaseUrl,

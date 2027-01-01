@@ -79,14 +79,17 @@ export async function api({
 export async function ensurePromptId({
   handle,
   prompt,
+  inputs,
 }: {
   handle: string;
   prompt: string;
+  /** The fields the prompt reads, when it reads more than `input`. */
+  inputs?: { identifier: string; type: string }[];
 }): Promise<string> {
   const created = await request({
     method: "POST",
     path: "/api/prompts",
-    body: { handle, prompt },
+    body: { handle, prompt, ...(inputs ? { inputs } : {}) },
   });
   if (created.ok) {
     const { id } = (await created.json()) as { id?: string };

@@ -63,6 +63,71 @@ describe("MemoryOrganizationRepository PII redaction model acceptance", () => {
       expect(await repository.isPiiRedactionModelAccepted({ organizationId: "org_1" })).toBe(true);
     });
 
+    /** @scenario "The acceptance for checks is kept once" */
+    it("keeps the first acceptance for checks alone, apart from the organization's", async () => {
+      const { memory, repository } = seeded();
+
+      for (const [userId, at] of [
+        ["u_1", first],
+        ["u_2", later],
+      ] as const) {
+        await repository.recordPiiChecksPriceAcceptance({ organizationId: "org_1", userId, at });
+      }
+
+      expect(memory.organizations.get("org_1")?.piiChecksPriceAcceptedByUserId).toBe("u_1");
+      await expect(repository.getPiiPriceAcceptances({ organizationId: "org_1" })).resolves.toEqual(
+        {
+          organizationAcceptedAt: null,
+          checksAcceptedAt: first.epochMilliseconds,
+          checksSetByStaff: false,
+        },
+      );
+      expect(await repository.isPiiRedactionModelAccepted({ organizationId: "org_1" })).toBe(false);
+    });
+
+    /** @scenario "A charge LangWatch set is recorded without a user, and an admin's yes takes it over" */
+    it("keeps a staff charge's date without a user until an admin accepts or it is withdrawn", async () => {
+      const { memory, repository } = seeded();
+      const org = { organizationId: "org_1" };
+      const accepted = () => repository.getPiiPriceAcceptances(org);
+
+      await repository.recordPiiChecksStaffCharge({ ...org, at: first });
+      await repository.recordPiiChecksStaffCharge({ ...org, at: later });
+      await expect(accepted()).resolves.toMatchObject({
+        checksAcceptedAt: first.epochMilliseconds,
+        checksSetByStaff: true,
+      });
+
+      await repository.withdrawPiiChecksStaffCharge(org);
+      await expect(accepted()).resolves.toMatchObject({
+        checksAcceptedAt: null,
+        checksSetByStaff: false,
+      });
+
+      await repository.recordPiiChecksStaffCharge({ ...org, at: first });
+      await repository.recordPiiChecksPriceAcceptance({ ...org, userId: "u_1", at: later });
+      await repository.withdrawPiiChecksStaffCharge(org);
+      expect(memory.organizations.get("org_1")?.piiChecksPriceAcceptedByUserId).toBe("u_1");
+      await expect(accepted()).resolves.toMatchObject({
+        checksAcceptedAt: first.epochMilliseconds,
+        checksSetByStaff: false,
+      });
+    });
+
+    /** @scenario "A charge LangWatch set is recorded without a user, and an admin's yes takes it over" */
+    it("keeps a staff charge's date once an admin accepted the other price", async () => {
+      const { repository } = seeded();
+      const org = { organizationId: "org_1" };
+      await repository.recordPiiChecksStaffCharge({ ...org, at: first });
+      await repository.recordPiiRedactionModelAcceptance({ ...org, userId: "u_1", at: later });
+
+      await repository.withdrawPiiChecksStaffCharge(org);
+
+      await expect(repository.getPiiPriceAcceptances(org)).resolves.toMatchObject({
+        checksAcceptedAt: first.epochMilliseconds,
+      });
+    });
+
     it("leaves the Instant Evals consent untouched", async () => {
       const { repository } = seeded();
 

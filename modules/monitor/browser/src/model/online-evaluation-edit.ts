@@ -10,19 +10,20 @@ import {
   type MonitorWithEvaluator,
   type StructuredMonitorPreconditionsSchema,
 } from "@langwatch/monitor-contract";
-
 import {
   DEFAULT_JUDGE,
-  judgeOfEvaluator,
   type JudgeBase,
   type JudgeDraft,
-} from "./online-evaluation-judge.ts";
+  judgeOfEvaluator,
+  judgeRunOf,
+} from "@langwatch/monitor-contract/draft";
 
 /** The parts of a saved online evaluation the editor reads and writes back, as sent. */
 export type SavedMonitor = Pick<
   MonitorWithEvaluator,
   | "id"
   | "name"
+  | "enabled"
   | "checkType"
   | "query"
   | "endRule"
@@ -40,6 +41,12 @@ export type SavedMonitor = Pick<
   | "evaluatorLabel"
   | "parameters"
 > & {
+  /** The read's ISO timestamp, sent back so a save made elsewhere since is not written over. */
+  updatedAt: string;
+  /** A time, read here only as set or not: it arrives as text over the wire. */
+  autoPausedAt?: unknown;
+  /** Its judge still asks the question the upgrade wrote, so it reads as its older check. */
+  asksMovedQuestion?: true | undefined;
   evaluator: Readonly<{
     id: string;
     name: string;
@@ -73,6 +80,81 @@ export type EditOrigin = Readonly<{
   /** What to know before saving, such as a save changing when it judges. */
   notes: readonly string[];
 }>;
+
+/**
+ * Whether the version an evaluation runs detects PII: the one its label points at, else the latest
+ * unless the save replaces that. Undefined when neither is known.
+ */
+export function versionRunsPiiOf({
+  label,
+  replacesLatest,
+  versions,
+  labels,
+}: {
+  label: string | undefined;
+  replacesLatest: boolean;
+  versions: readonly Readonly<Parameters<typeof judgeOfEvaluator>[0] & { version: number }>[];
+  labels: readonly Readonly<{ label: string; version: number }>[];
+}): boolean | undefined {
+  const at = label === undefined ? undefined : labels.find((row) => row.label === label);
+  const labelled = at && versions.find((row) => row.version === at.version);
+  const latest = replacesLatest ? undefined : newestOf(versions);
+  const version = labelled ?? latest;
+  if (!version) return undefined;
+  const reading = judgeOfEvaluator(version);
+  return reading.kind === "editable" && reading.judge.engine === "pii";
+}
+
+/** The latest version, when a label holds the evaluation on the older one its editor opened. */
+export function latestPastLabelOf<Row extends { version: number }>({
+  label,
+  opened,
+  versions,
+  labels,
+}: {
+  label: string | undefined;
+  /** The version the editor opened; absent, the one the label points at. */
+  opened: number | undefined;
+  versions: readonly Row[];
+  labels: readonly Readonly<{ label: string; version: number | null }>[];
+}): Row | undefined {
+  if (label === undefined) return undefined;
+  const latest = newestOf(versions);
+  const runs = opened ?? labels.find((row) => row.label === label)?.version;
+  return latest && typeof runs === "number" && runs !== latest.version ? latest : undefined;
+}
+
+export function newestOf<Row extends { version: number }>(
+  versions: readonly Row[],
+): Row | undefined {
+  return versions.toSorted((a, b) => b.version - a.version)[0];
+}
+
+/**
+ * Whether saving asks for the PII price: only a save that switches PII detection on does, which a
+ * new one, one turned into it and one that paused itself do, also with a picked evaluator. The
+ * version it runs decides, and a judge written as a new version can become that one.
+ */
+export function asksPiiPriceOnSave({
+  judge,
+  origin,
+  versionRunsPii,
+  savedVersionRunsPii,
+  writesVersion = false,
+}: {
+  judge: JudgeDraft;
+  origin: EditOrigin | undefined;
+  versionRunsPii?: boolean | undefined;
+  savedVersionRunsPii?: boolean | undefined;
+  writesVersion?: boolean | undefined;
+}): boolean {
+  const isPii = judgeRunOf(judge).engine === "pii";
+  if (!(versionRunsPii ?? isPii) && !(writesVersion && isPii)) return false;
+  if (!origin) return true;
+  const { enabled, autoPausedAt } = origin.monitor;
+  if (!enabled) return Boolean(autoPausedAt);
+  return !(savedVersionRunsPii ?? judgeRunOf(origin.judge).engine === "pii");
+}
 
 /** What an edit needs beyond its origin: why its evaluator is not edited here, if it is not. */
 export type EditContext = Readonly<{

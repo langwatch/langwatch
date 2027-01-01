@@ -2,8 +2,11 @@ package providers
 
 import (
 	"bytes"
+	"strings"
 
 	"github.com/bytedance/sonic"
+	bfschemas "github.com/maximhq/bifrost/core/schemas"
+	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
@@ -23,7 +26,21 @@ var providerInternalFields = []string{
 // parameters) is part of the envelope and stays.
 func publicWireBody(resp any) []byte {
 	body, _ := sonic.Marshal(resp)
-	return withoutProviderInternals(body)
+	return withoutDerivedAzureName(withoutProviderInternals(body))
+}
+
+// withoutDerivedAzureName names Azure on the answer of an own Azure address:
+// the provider key derived for it is ours.
+func withoutDerivedAzureName(body []byte) []byte {
+	if !bytes.Contains(body, []byte(`"`+azureOwnPrefix)) ||
+		!strings.HasPrefix(gjson.GetBytes(body, "extra_fields.provider").String(), azureOwnPrefix) {
+		return body
+	}
+	named, err := sjson.SetBytes(body, "extra_fields.provider", string(bfschemas.Azure))
+	if err != nil {
+		return body
+	}
+	return named
 }
 
 func withoutProviderInternals(body []byte) []byte {

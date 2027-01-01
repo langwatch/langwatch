@@ -15,9 +15,15 @@ import type { TestReads } from "./use-online-evaluation-test.ts";
 
 const DEFAULT_COUNT: TestCount = 5;
 
-export function useTestReads({ isBatch }: { isBatch: boolean }) {
+export function useTestReads({
+  isBatch,
+  initialCount = DEFAULT_COUNT,
+}: {
+  isBatch: boolean;
+  initialCount?: TestCount;
+}) {
   const [picked, setRange] = useState<TestRange | undefined>(undefined);
-  const [count, setCount] = useState<TestCount>(DEFAULT_COUNT);
+  const [count, setCount] = useState<TestCount>(initialCount);
   const range = testRangeInEffect({ picked, isBatch });
   const reads: TestReads = { window: testWindowOf(range), limit: count };
   return { range, setRange, count, setCount, reads, issue: testRangeIssueOf(range) };
