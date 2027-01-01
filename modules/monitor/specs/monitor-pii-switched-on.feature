@@ -90,6 +90,7 @@ Feature: PII detection is switched on only with its plan and its price known
   Scenario: PII detection turned into another judge no longer keeps its age
     Given PII detection that kept its age when it was moved
     When it is saved with an evaluator that does not detect PII, and later with a newer one that does
+    Or its own evaluator is saved as another judge, and later as PII detection again
     Then it counts as new, and the price is asked
 
   @unit
@@ -223,6 +224,12 @@ Feature: PII detection is switched on only with its plan and its price known
     And the dialog's title says to upgrade the plan, not to confirm a price
     And it offers the plan also where the price was accepted before the plan ended
     And until the list knows whether the plan includes it, the row offers neither
+
+  @integration
+  Scenario: The list offers the licence on a self-hosted server without one
+    Given PII detection that is on, on a self-hosted server that has the PII model and no Enterprise licence
+    When a member who may edit opens the list
+    Then its row and the dialog's title say to activate a license, not to upgrade a plan
 
   @integration
   Scenario: The list offers to contact us where no bill can charge for PII detection

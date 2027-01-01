@@ -391,6 +391,28 @@ describe("given a project with online evaluations and a guardrail", () => {
       expect(screen.queryByText("Confirm price")).toBeNull();
     });
 
+    /** @scenario "The list offers the licence on a self-hosted server without one" */
+    it("offers the licence on a self-hosted server, in the row and the dialog's title", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      state.terms = { kind: "licensed", pausedUntil: null };
+      state.piiUnavailable = {
+        reason: "PII detection needs an Enterprise licence.",
+        howToEnable: "Add an Enterprise licence to this server to use it.",
+        upgrade: true,
+      };
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ isSelfHosted: true }),
+      );
+
+      await user.click(screen.getByRole("button", { name: /^Activate a license for/ }));
+
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("Activate a license to use PII detection");
+      expect(screen.queryByText(/upgrade/i)).toBeNull();
+    });
+
     /** @scenario "PII detection that is on with no accepted price offers the price again" */
     it("offers nothing once the price is accepted", () => {
       state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];

@@ -11,6 +11,8 @@ import { useMonitorHost } from "../model/monitor-host.ts";
 
 export type PlanUpgrade = Readonly<{
   label: string;
+  /** How a title over it begins: "Upgrade your plan to use PII detection". */
+  titled: string;
   href: string;
   /** Said instead of the button to a member who may not change it. */
   askAdmin: string | undefined;
@@ -22,12 +24,14 @@ export function usePlanUpgrade(): PlanUpgrade {
   if (isSaaS) {
     return {
       label: "Upgrade plan",
+      titled: "Upgrade your plan",
       href: PLAN_AND_BILLING_HREF,
       askAdmin: host.hasPermission("subscription:manage") ? undefined : ASK_ADMIN_TO_UPGRADE,
     };
   }
   return {
     label: "Activate a license",
+    titled: "Activate a license",
     href: LICENSE_SETTINGS_HREF,
     askAdmin: host.hasPermission("organization:manage") ? undefined : ASK_ADMIN_TO_ACTIVATE,
   };

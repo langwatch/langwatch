@@ -109,8 +109,9 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
 function wayTitleOf({
   upgrade,
   link,
-}: Pick<EvaluatorUnavailability, "upgrade" | "link">): string | undefined {
-  if (upgrade) return "Upgrade your plan to use PII detection";
+  titled,
+}: Pick<EvaluatorUnavailability, "upgrade" | "link"> & { titled: string }): string | undefined {
+  if (upgrade) return `${titled} to use PII detection`;
   return link && `${link.label} to use PII detection`;
 }
 
@@ -128,13 +129,13 @@ function UnavailableDialog({
   readSimpleCheckAgain: (() => void) | undefined;
 }) {
   const host = useMonitorHost();
-  const { askAdmin, ...plan } = usePlanUpgrade();
-  const title = asked.pending.isOn ? wayTitleOf({ upgrade, link }) : undefined;
+  const { askAdmin, titled, ...plan } = usePlanUpgrade();
+  const title = asked.pending.isOn ? wayTitleOf({ upgrade, link, titled }) : undefined;
   // A title that says what to do leaves only the reason, which "needs a plan" repeats.
-  const titled = upgrade ? "" : reason;
+  const belowTitle = upgrade ? "" : reason;
   const why = upgrade ? reason : `${reason} ${howToEnable}`;
   const offered = simpleCheck ? PII_SIMPLE_CHECK_OFFER : why;
-  const says = title ? titled : offered;
+  const says = title ? belowTitle : offered;
   const told = upgrade && askAdmin ? `${says} ${askAdmin}`.trim() : says;
   const text = readSimpleCheckAgain ? `${told} ${PII_SIMPLE_CHECK_UNREAD}`.trim() : told;
   const other = readSimpleCheckAgain

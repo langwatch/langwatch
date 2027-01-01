@@ -1,4 +1,5 @@
 /** In a list row: PII detection that its price, plan or monthly maximum keeps from the model. */
+import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { Text } from "@langwatch/design-system/primitives";
 
 import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
@@ -19,6 +20,7 @@ export function PiiRowStatus({
   canManage: boolean;
   onConfirmPrice: () => void;
 }) {
+  const { isSaaS } = useUiDeployment();
   if (row.piiStatus === "maximum_reached") {
     return (
       <Text textStyle="xs" color="orange.fg" data-testid={`pii-maximum-reached-${row.id}`}>
@@ -28,5 +30,6 @@ export function PiiRowStatus({
   }
   const asks = row.piiStatus ? ASKS[row.piiStatus] : undefined;
   if (!canManage || !asks) return null;
-  return <ConfirmPiiPrice name={row.name} asks={asks} onConfirm={onConfirmPrice} />;
+  const asked = asks === "plan" && !isSaaS ? "licence" : asks;
+  return <ConfirmPiiPrice name={row.name} asks={asked} onConfirm={onConfirmPrice} />;
 }
