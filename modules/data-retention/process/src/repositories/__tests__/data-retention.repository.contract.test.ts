@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 
 /**
  * @vitest-environment node
  * Contract test run against both memory and Postgres backends; isolation is
  * per-organization. See {@link specs/data-retention-service.feature}
  */
-import type { ScopeAssignment } from "@langwatch/data-retention-contract";
+import type { RetentionPolicy, ScopeAssignment } from "@langwatch/data-retention-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -17,6 +18,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
+import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { DataRetentionRepository } from "../data-retention.repository.ts";
@@ -117,6 +119,46 @@ function contractCases(backend: Backend): void {
       await expect(repository.findAllInOrganization({ organizationId: acme() })).resolves.toEqual([
         created,
       ]);
+    });
+
+    /** @scenario "A raise applies only to the setting it was decided on" */
+    it("replaces a policy only while it is the one that was read", async () => {
+      const repository = backend.repository();
+      const rule = { organizationId: acme(), scope: team(), category: "traces" as const };
+      const raise = (seen: RetentionPolicy) =>
+        repository.replaceIfUnchanged({ ...rule, retentionDays: 91, seen });
+      const first = await repository.createIfAbsentForScope({ ...rule, retentionDays: 49 });
+
+      await sleep(5);
+      const savedAgain = await repository.upsertForScope({ ...rule, retentionDays: 49 });
+      await expect(raise(first)).resolves.toBe(false);
+      await expect(raise({ ...savedAgain, retentionDays: 35 })).resolves.toBe(false);
+      await expect(
+        repository.replaceIfUnchanged({
+          ...rule,
+          organizationId: other(),
+          retentionDays: 91,
+          seen: savedAgain,
+        }),
+      ).resolves.toBe(false);
+      await expect(repository.findAllInOrganization({ organizationId: acme() })).resolves.toEqual([
+        savedAgain,
+      ]);
+
+      await sleep(5);
+      await expect(raise(savedAgain)).resolves.toBe(true);
+      const [raised] = await repository.findAllInOrganization({ organizationId: acme() });
+      expect(raised).toMatchObject({ id: first.id, createdAt: first.createdAt, retentionDays: 91 });
+      expect(raised!.updatedAt.getTime()).toBeGreaterThan(savedAgain.updatedAt.getTime());
+      expect(Math.abs(raised!.updatedAt.getTime() - nowInstant().epochMilliseconds)).toBeLessThan(
+        60_000,
+      );
+
+      await repository.deleteForScope({ scope: team(), category: "traces" });
+      await expect(raise(raised!)).resolves.toBe(false);
+      await expect(repository.findAllInOrganization({ organizationId: acme() })).resolves.toEqual(
+        [],
+      );
     });
 
     it("rewrites the same policy rather than adding a second one", async () => {

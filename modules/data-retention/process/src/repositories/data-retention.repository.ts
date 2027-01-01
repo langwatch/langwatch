@@ -28,5 +28,16 @@ export interface DataRetentionRepository {
     category: RetentionCategory;
     retentionDays: number;
   }): Promise<RetentionPolicy>;
+  /**
+   * Saves the days only while the rule still is the one `seen`; false when it was saved again,
+   * changed or removed since. One statement, so a save at the same moment is never overwritten.
+   */
+  replaceIfUnchanged(input: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    category: RetentionCategory;
+    retentionDays: number;
+    seen: Pick<RetentionPolicy, "retentionDays" | "updatedAt">;
+  }): Promise<boolean>;
   deleteForScope(input: { scope: ScopeAssignment; category: RetentionCategory }): Promise<void>;
 }

@@ -12,6 +12,7 @@ import {
   type PrismaRepositoryClient,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
 import type { DataRetentionRepository } from "../data-retention.repository.ts";
@@ -26,7 +27,7 @@ const retentionRowSelect = {
 const organizationIdRowsSchema = z.array(z.object({ organizationId: z.string() }));
 
 type DataRetentionDatabase = PrismaRepositoryClient<readonly ["RetentionPolicy"]> &
-  Pick<PrismaClient, "$queryRaw">;
+  Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
 
 export class PrismaDataRetentionRepository
   extends PrismaRepository.for("RetentionPolicy")
@@ -36,7 +37,7 @@ export class PrismaDataRetentionRepository
     return new PrismaDataRetentionRepository(prisma);
   }
 
-  private readonly raw: Pick<PrismaClient, "$queryRaw">;
+  private readonly raw: Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
 
   private constructor(prisma: DataRetentionDatabase) {
     super(prisma);
@@ -139,6 +140,28 @@ export class PrismaDataRetentionRepository
     return retentionPolicySchema.parse(
       await this.prisma.retentionPolicy.findFirstOrThrow({ where: rule }),
     );
+  }
+
+  /** Raw: `updateMany` reads the ids first and then writes by id, without the other conditions. */
+  async replaceIfUnchanged(input: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    category: RetentionCategory;
+    retentionDays: number;
+    seen: Pick<RetentionPolicy, "retentionDays" | "updatedAt">;
+  }): Promise<boolean> {
+    const count = await this.raw.$executeRaw`
+      UPDATE "RetentionPolicy"
+      SET "retentionDays" = ${input.retentionDays},
+          "updatedAt" = ${nowInstant().toString()}::timestamptz AT TIME ZONE 'UTC'
+      WHERE "organizationId" = ${input.organizationId}
+        AND "scopeType" = ${input.scope.scopeType}::"RetentionPolicyScopeType"
+        AND "scopeId" = ${input.scope.scopeId}
+        AND "category" = ${input.category}
+        AND "retentionDays" = ${input.seen.retentionDays}
+        AND "updatedAt" = ${input.seen.updatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC'
+    `;
+    return count === 1;
   }
 
   async deleteForScope(input: {

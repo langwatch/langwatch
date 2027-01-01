@@ -31,6 +31,7 @@ Anything else data-retention needs belongs to another module and is reached thro
 
 | Name           | Token            | Module                                                |
 | -------------- | ---------------- | ----------------------------------------------------- |
+| `auditLog`     | `AuditLogApi`    | [audit-log](../audit-log/README.md)                   |
 | `billing`      | `BillingApi`     | [billing](../../enterprise/modules/billing/README.md) |
 | `entitlement`  | `EntitlementApi` | [entitlement](../entitlement/README.md)               |
 | `featureFlags` | `FeatureFlagApi` | [feature-flag](../feature-flag/README.md)             |
