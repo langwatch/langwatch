@@ -652,24 +652,43 @@ describe("a saved check the upgrade moved to a judge, called without a text", ()
   });
 
   const incomplete = [
-    [LANGUAGE_DETECTION, { input: "Hi" }, { status: "processed", passed: true }, 1],
-    ["langevals/sentiment", {}, { status: "skipped", passed: true }, 0],
-    ["langevals/llm_answer_match", { output: "Yes." }, { status: "processed", passed: false }, 1],
-    ["ragas/bleu_score", { output: "Yes." }, { status: "processed", passed: false }, 1],
+    [LANGUAGE_DETECTION, { input: "Hi" }],
+    ["langevals/sentiment", {}],
+    ["langevals/llm_answer_match", { output: "Yes." }],
+    ["ragas/bleu_score", { output: "Yes." }],
+  ] as const;
+  /** With what each of them answered by its old id while the editor is off. */
+  const asBefore = [
+    ...incomplete.map(
+      ([type, data]) => [type, data, { kind: "evaluator_missing_field" }, 0] as const,
+    ),
+    ["ragas/rouge_score", { output: "" }, { kind: "evaluator_missing_field" }, 0],
+    [LANGUAGE_DETECTION, { output: "Yes." }, { status: "skipped", passed: false }, 0],
+    ["langevals/similarity", { input: "Hi" }, { status: "skipped", passed: true }, 0],
+    ["langevals/query_resolution", { conversation: [] }, { status: "skipped", passed: true }, 0],
+    ["azure/content_safety", {}, { status: "skipped", passed: true }, 0],
+    ["langevals/competitor_llm", { input: "Hi" }, { status: "processed" }, 1],
   ] as const;
 
-  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
-  it.each(incomplete)(
-    "%s with %j guards as before",
-    async (evaluatorType, data, answer, judged) => {
-      const setUp = { config: { evaluatorType }, isSaas: false, isEditorOn: false };
-      const { call, move, asked } = await doorOver(setUp);
-      expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+  /** @scenario "With the new editor off a moved check ends a run that lacks a field as before" */
+  it.each(asBefore)("%s with %j guards as before", async (evaluatorType, data, answer, judged) => {
+    const setUp = { config: { evaluatorType }, isEditorOn: false, hasAzureKeys: true };
+    const { call, move, asked } = await doorOver(setUp);
+    const answers = async () => [
+      await call("guardrails/evaluators/french", { data }),
+      await call(door, { data }),
+    ];
+    const before = await answers();
+    const askedBefore = asked.splice(0);
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
 
-      expect(await call("guardrails/evaluators/french", { data })).toMatchObject(answer);
-      expect(asked).toHaveLength(judged);
-    },
-  );
+    expect(before[0]).toMatchObject(answer);
+    // By its old id a judged answer names the judge that ran; a saved judge does not need to.
+    const withoutJudge = JSON.parse(JSON.stringify(before).replace(/Ran as \S+ on \S+\. /g, ""));
+    expect(await answers()).toEqual(withoutJudge);
+    expect(asked).toEqual(askedBefore);
+    expect(asked).toHaveLength(2 * judged);
+  });
 
   /** @scenario "A moved check still requires the fields it required before" */
   it.each(incomplete)("%s with %j blocks with the editor on", async (evaluatorType, data) => {

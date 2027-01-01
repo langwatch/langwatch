@@ -69,9 +69,13 @@ function setup({
   trace = TRACE,
   projectModel = AZURE,
   isEditorOn = false,
-  findRetiredTypes = async () => retiredTypes,
+  isEdited = false,
+  findRetiredTypes = async ({ question }) =>
+    isEdited && question !== undefined ? [] : retiredTypes,
 }: {
   retiredTypes?: string[];
+  /** A member changed the question the upgrade wrote. */
+  isEdited?: boolean;
   trace?: Trace;
   projectModel?: string;
   isEditorOn?: boolean;
@@ -143,8 +147,8 @@ function setup({
 }
 
 /** A saved off topic check the upgrade moved to a judge on an Azure model. */
-function movedOffTopic() {
-  const { service, langevals } = setup({ retiredTypes: [OFF_TOPIC] });
+function movedOffTopic({ isEdited = false }: { isEdited?: boolean } = {}) {
+  const { service, langevals } = setup({ retiredTypes: [OFF_TOPIC], isEdited });
   const read = readRetiredEvaluator({ evaluatorType: OFF_TOPIC, settings: {} });
   if (read.kind !== "retired") throw new Error("expected a retired check");
   const { evaluatorType, settings } = read.judgeOn({ model: AZURE, kind: "llm_judge" });
@@ -177,11 +181,19 @@ describe("a moved check on an Azure model, with the new editor off", () => {
   });
 
   /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
-  it("still guards without the field, as langevals answers", async () => {
-    const { run, langevals } = movedOffTopic();
+  it("still guards without the field once a member changed its question", async () => {
+    const { run, langevals } = movedOffTopic({ isEdited: true });
 
     expect(await run({ isGuardrail: true })).toMatchObject({ status: "processed", passed: true });
     expect(langevals).toHaveLength(1);
+  });
+
+  /** @scenario "With the new editor off a moved check ends a run that lacks a field as before" */
+  it("is refused as a guardrail too, as its old id was", async () => {
+    const { run, langevals } = movedOffTopic();
+
+    await expect(run({ isGuardrail: true })).rejects.toMatchObject({ meta: { field: "input" } });
+    expect(langevals).toEqual([]);
   });
 });
 
@@ -258,7 +270,7 @@ function movedJudge(retiredType: string) {
 
 describe("an online evaluation of a moved check, run for a trace", () => {
   const settle = async (
-    options: Pick<Parameters<typeof setup>[0], "isEditorOn" | "retiredTypes">,
+    options: Pick<Parameters<typeof setup>[0], "isEditorOn" | "retiredTypes" | "isEdited">,
     {
       retiredType,
       trace,
@@ -328,15 +340,24 @@ describe("an online evaluation of a moved check, run for a trace", () => {
   });
 
   /** @scenario "A moved check online with the new editor off is judged as before" */
-  it.each(CASES)("runs a moved %s with the editor off", async (_lacks, retiredType, trace) => {
+  it.each(CASES)("runs an edited %s with the editor off", async (_lacks, retiredType, trace) => {
+    const options = { isEditorOn: false, retiredTypes: [retiredType], isEdited: true };
+    const { reported, inApp } = await settle(options, { retiredType, trace });
+
+    expect(reported).toMatchObject({ evaluatorId: "monitor-test", status: "processed" });
+    expect(inApp).toHaveLength(1);
+  });
+
+  /** @scenario "With the new editor off a moved check ends a run that lacks a field as before" */
+  it.each(CASES)("ends an unedited %s as its old id", async (_lacks, retiredType, trace) => {
     const options = { isEditorOn: false, retiredTypes: [retiredType] };
     const { reported, inApp } = await settle(options, { retiredType, trace });
-    // These name one field, so without it there is nothing to ask about.
-    const isBlank = ["langevals/similarity", "langevals/query_resolution"].includes(retiredType);
-    const status = isBlank ? "skipped" : "processed";
+    // Only an answer match gave a verdict on an empty text.
+    const isJudged = retiredType === ANSWER_MATCH;
+    const status = isJudged ? "processed" : "skipped";
 
     expect(reported).toMatchObject({ evaluatorId: "monitor-test", status });
-    expect(inApp).toHaveLength(isBlank ? 0 : 1);
+    expect(inApp).toHaveLength(isJudged ? 1 : 0);
   });
 });
 

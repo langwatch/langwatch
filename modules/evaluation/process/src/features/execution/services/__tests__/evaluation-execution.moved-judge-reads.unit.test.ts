@@ -3,169 +3,30 @@
  * What the judge of an older check is sent, before the upgrade moves the check and after.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
-import {
-  type EvaluatorApi,
-  LANGUAGE_DETECTION,
-  readRetiredEvaluator,
-  retiredEvaluatorTypes,
-} from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { LANGUAGE_DETECTION, retiredEvaluatorTypes } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { Trace, TraceApi } from "@langwatch/trace-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
 
-import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
-import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import {
+  ALL_MAPPED,
+  FRENCH,
+  MODEL,
+  type Saved,
+  savedOf,
+  setup,
+  TEXTS,
+} from "../../../../__tests__/support/moved-judge-runs.fixtures.ts";
 import { guardrailDataOf } from "../../../../rules/guardrail-call.rules.ts";
-import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
-import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
+import { judgeDraftTrace } from "../evaluation-draft-test-judge.service.ts";
+import { withMappedInputs } from "../evaluation-draft-test-mapped.service.ts";
+import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
+import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
-const MODEL = "openai/gpt-6-luna";
-const FRENCH = { check_for: "output_matches_language", expected_language: "FR" };
-const TEXTS = {
-  input: "Waar is mijn bestelling?",
-  output: "Votre commande arrive demain.",
-  contexts: ["Orders ship in two days."],
-  expected_output: "Votre commande arrive demain.",
-};
 const CONVERSATION = [{ input: TEXTS.input, output: TEXTS.output }];
 
-const TRACE: Trace = {
-  trace_id: "trace-1",
-  project_id: "project-1",
-  metadata: {
-    thread_id: "thread-1",
-    expected_output: TEXTS.expected_output,
-    contexts: TEXTS.contexts,
-    conversation: "Hoi. Bonjour.",
-  },
-  timestamps: { started_at: 1_000, inserted_at: 1_000, updated_at: 1_000 },
-  input: { value: TEXTS.input },
-  output: { value: TEXTS.output },
-  spans: [
-    {
-      span_id: "span-1",
-      trace_id: "trace-1",
-      type: "llm",
-      input: {
-        type: "chat_messages",
-        value: [
-          { role: "system", content: "You are the agent of a shop. Reply in French." },
-          { role: "user", content: TEXTS.input },
-        ],
-      },
-      output: { type: "text", value: TEXTS.output },
-      timestamps: { started_at: 1_000, finished_at: 2_000 },
-    },
-  ],
-};
-
-const ALL_MAPPED = {
-  mapping: {
-    input: { source: "input" },
-    output: { source: "output" },
-    contexts: { source: "metadata", key: "contexts" },
-    expected_output: { source: "metadata", key: "expected_output" },
-    conversation: { source: "metadata", key: "conversation" },
-  },
-  expansions: [],
-} as never;
-
-function verdictFor(schema: z.ZodType, categories: string[]): unknown {
-  return [
-    { reasoning: "Read.", result: true },
-    ...categories.map((label) => ({ reasoning: "Read.", label })),
-  ].find((shape) => schema.validate(shape));
-}
-
-/** The evaluators as they run on the hosted product, and what each model call was sent. */
-function setup({ writtenFor, isSaas = true }: { writtenFor: string[]; isSaas?: boolean }) {
-  const sent: string[] = [];
-  const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
-  const evaluators = createApiFixture<EvaluatorApi>({
-    augmentResult: ({ result }) => result,
-    findRetiredTypes: async () => writtenFor,
-  });
-  const models = createApiFixture<ModelProviderApi>({
-    resolveDecisionModel: async () => ({ kind: "langwatch" }),
-    listDecisionModelsForProject: async () => [],
-    assertEvaluatorModelEnabled: async () => {},
-    getExecutionProviders: async () => ({}),
-    judgeStructured: async ({ schema, model = MODEL, messages, system }) => {
-      sent.push(JSON.stringify({ model, system, messages }));
-      const object = schema.parse(verdictFor(schema, ["other", "neutral"]));
-      const usage = {
-        inputTokens: 80,
-        outputTokens: 8,
-        reasoningTokens: 0,
-        cacheReadInputTokens: 0,
-        cacheWriteInputTokens: 0,
-      };
-      return { object, model, usage, costUsd: 0 };
-    },
-  });
-  const service = EvaluationExecutionService.create({
-    decisionModels: models,
-    projectModels: { findModelToCall: async () => MODEL },
-    isSaas,
-    modelEnvResolver: {
-      resolveForEvaluator: async ({ evaluator }) => ({
-        env: Object.fromEntries((evaluator?.envVars ?? []).map((name) => [name, "set"])),
-        headers: {},
-      }),
-    },
-    llmJudge: EvaluationLlmJudgeService.create({
-      models,
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-      projects,
-      evaluators,
-      media: judgeFiles(),
-      hasLangevals: true,
-    }),
-    comparisons: createApiFixture(),
-    traces: createApiFixture<TraceApi>({
-      readTracesWithSpans: async () => [TRACE],
-      readThreadsTraces: async () => [TRACE],
-    }),
-    runs: { findTraceEvaluations: async () => [] },
-    authz: createApiFixture(),
-    spanDigest: { format: async () => "THE WHOLE TRACE", formatThread: async () => "THE THREAD" },
-    langevalsClient: createApiFixture(),
-    evaluators,
-    workflowExecutor: createApiFixture(),
-    judges: createApiFixture(),
-    judgeRouting: {
-      isRouted: async () => false,
-      isInstantRouted: async () => false,
-      isHostedOff: async () => false,
-    },
-    monitorJudgments: notKeptMonitorJudgments(),
-    projects,
-    privacy: createApiFixture<DataPrivacyApi>(),
-    media: judgeFiles(),
-    editorFlag: { isOn: async () => true },
-  });
-  return { service, sent };
-}
-
-type Saved = { evaluatorType: string; settings: Record<string, unknown> };
 type Run = (input: { service: EvaluationExecutionService; saved: Saved }) => Promise<unknown>;
-
-/** The check by its old id, and the judge the upgrade writes for it. */
-function savedOf(retiredType: string, settings: Record<string, unknown>) {
-  const read = readRetiredEvaluator({ evaluatorType: retiredType, settings });
-  if (read.kind !== "retired") throw new Error("expected a retired check");
-  const judge = read.judgeOn({ model: MODEL, kind: "llm_judge" });
-  return {
-    before: { evaluatorType: retiredType, settings: { ...settings, model: MODEL } },
-    after: { evaluatorType: judge.evaluatorType, settings: judge.settings },
-  };
-}
 
 const lineage = { projectId: "project-1", evaluatorId: "evaluator-1", evaluatorVersion: 2 };
 const online =
@@ -198,6 +59,34 @@ const guarded: Run = ({ service, saved }) =>
       sent: { ...TEXTS, conversation: CONVERSATION },
     }),
   });
+
+/** One trace as Test it and a backtest on past traces judge it, for a draft of the saved judge. */
+const tested =
+  (mappings: MappingState | null): Run =>
+  async ({ service, saved }) => {
+    const { projectId, evaluatorId } = lineage;
+    const by = { projectId, userId: "user-1" };
+    const traces = createApiFixture<TraceApi>({ resolveViewerProtections: async () => ({}) });
+    const [input] = await withMappedInputs({
+      deps: { execution: service, traces },
+      ...by,
+      level: "trace",
+      mapped: { ...saved, mappings, evaluatorId },
+      hasVariables: false,
+      mediaFor: saved.evaluatorType,
+      traces: [{ traceId: "trace-1", variables: {} }],
+    });
+    if (!input) throw new Error("expected the trace");
+    const runner = EvaluationVerdictRunService.create({ execution: service });
+    const draft = { ...saved, evaluatorId, level: "trace", query: "SELECT 1", engine: null };
+    return judgeDraftTrace({
+      deps: { runner, costs: { recordEntry: async () => undefined } as never },
+      ...by,
+      draft: draft as Parameters<typeof judgeDraftTrace>[0]["draft"],
+      signal: AbortSignal.timeout(10_000),
+      input,
+    });
+  };
 
 const PATHS: [string, Run][] = [
   ["online, with every field mapped", online(ALL_MAPPED)],
@@ -241,6 +130,40 @@ describe("what the judge of an older check is sent", () => {
     expect(moved.sent).toEqual(old.sent);
     // The question names every field that is sent, so no other one reaches the judge.
     expect(moved.sent[0]).not.toMatch(/# (Input|Output|Contexts)|THE WHOLE TRACE|agent of a shop/);
+  });
+
+  /** @scenario "Test it and a backtest send a moved check what its online run sends" */
+  it.each([
+    ["no saved mapping", null],
+    ["every field mapped", ALL_MAPPED],
+  ])("is the same in Test it and a backtest as online, with %s", async (_with, mappings) => {
+    for (const type of retiredEvaluatorTypes()) {
+      if (type === "langevals/query_resolution" && mappings === null) continue;
+      const { after } = savedOf(type, {});
+      const live = setup({ writtenFor: [type] });
+      const test = setup({ writtenFor: [type] });
+
+      await online(mappings)({ service: live.service, saved: after });
+      await tested(mappings)({ service: test.service, saved: after });
+
+      expect(live.sent).toHaveLength(1);
+      expect(test.sent).toEqual(live.sent);
+    }
+  });
+
+  /** @scenario "Test it and a backtest send a moved check what its online run sends" */
+  it("reads the whole trace once the draft changes the question", async () => {
+    const { after } = savedOf(LANGUAGE_DETECTION, {});
+    const { prompt } = after.settings;
+    const edited = { ...after, settings: { ...after.settings, prompt: `${prompt} Be strict.` } };
+    const live = setup({ writtenFor: [] });
+    const test = setup({ writtenFor: [] });
+
+    await online(null)({ service: live.service, saved: edited });
+    await tested(null)({ service: test.service, saved: edited });
+
+    expect(test.sent).toEqual([expect.stringContaining("THE WHOLE TRACE")]);
+    expect(live.sent).toEqual([expect.stringContaining("THE WHOLE TRACE")]);
   });
 
   /** @scenario "A moved check is sent the fields its check was sent" */

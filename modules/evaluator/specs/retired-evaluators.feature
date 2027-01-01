@@ -99,8 +99,20 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And so are a moved language detection without an output, and a moved off topic, sentiment, jailbreak or prompt injection check without an input
 
   @integration
+  Scenario: With the new editor off a moved check ends a run that lacks a field as before
+    Given a project with release_online_evaluations_editor off and a check the upgrade moved, whose question no member changed
+    When an online run, the evaluate API, a guardrail call or the gateway gives it a missing or blank text
+    Then the run ends as it did by the old id, and no model is asked where none was asked
+    And the API refuses a call without a field the check required, as a guardrail too
+    And an online run is skipped without a field the check had no verdict on, a list that is empty included
+    And an online run whose required field nothing maps is a setup error
+    And a check with nothing to compare or no conversation to read is skipped
+    And a language guardrail at the gateway that gets only one of the input and the output lets the text through
+    And with the new editor on the run ends as it does for any moved check
+
+  @integration
   Scenario: With the new editor off a guardrail on a moved check answers without the field
-    Given a project with release_online_evaluations_editor off and a check the upgrade moved to a judge
+    Given a project with release_online_evaluations_editor off and a moved check whose question a member changed
     When a guardrail call over the API or the gateway leaves out a field the check required
     Then the judge reads what was sent, and the guardrail passes or blocks on its answer
     And a guardrail with no text at all is skipped and passes on a self-hosted install
@@ -138,10 +150,9 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: A moved check online with the new editor off is judged as before
-    Given a project with release_online_evaluations_editor off and an online evaluation of a moved answer match
-    When a trace has no expected output
+    Given a project with release_online_evaluations_editor off and an online evaluation of a moved check whose question a member changed
+    When a trace lacks a field the check required
     Then its judge is asked
-    But where the trace has none of the fields its question names, the run is skipped, as by the old id
 
   @unit
   Scenario: A moved check's online run is judged by the version it runs
@@ -348,6 +359,14 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And not the other fields, the agent's own instructions or the files of the trace
     And a language detection for French is not sent an input in another language
     And without a saved mapping the input is the plain input, not the whole trace
+
+  @integration
+  Scenario: Test it and a backtest send a moved check what its online run sends
+    Given an online evaluation of a moved check without saved mappings
+    When a member runs Test it, or a backtest on past traces, with its question unchanged
+    Then the judge is sent what an online run sends, not the whole trace
+    And the listed traces and How to judge name the plain input
+    But where the draft changes the question, each of them reads the whole trace, as its online run will
 
   @unit
   Scenario: A moved check whose question a member changed reads as any LLM judge

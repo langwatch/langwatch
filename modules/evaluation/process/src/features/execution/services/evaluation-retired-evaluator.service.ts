@@ -9,14 +9,11 @@ import {
   type EvaluatorEngine,
   isLlmJudgeEvaluator,
   isRetiredEvaluatorType,
-  promptVariablesOf,
   type RagasJudge,
   ragasJudgesOf,
   readRetiredEvaluator,
   retiredEvaluatorDefinitions,
   type RetiredEvaluatorJudge,
-  RIGHT_LANGUAGE_PROMPT,
-  SAME_MEANING_PROMPT,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import {
@@ -29,12 +26,10 @@ import { OPENAI_MODERATION_NOT_SET_UP } from "../../../rules/evaluation-guardrai
 import type { LangevalsAzureCheck } from "../../../rules/evaluation-langevals-azure.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
-  NO_CONVERSATION,
-  NO_LANGUAGE_TO_COMPARE_WITH,
   NOTHING_BESIDE_ITS_QUESTION,
   namedFieldsOf,
+  unaskedResultsOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
-import { hasPromptValue } from "../../../rules/judge-prompt-conditions.rules.ts";
 import { judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
@@ -92,7 +87,6 @@ type SavedCheck = Readonly<{
   chatModels: ProjectChatModels | undefined;
 }>;
 
-const NO_EXPECTED_OUTPUT = "Skipped: there is no expected output to compare the output with.";
 export const NO_MODEL_TO_ASK: SingleEvaluationResult = {
   status: "error",
   error_type: "model_not_configured",
@@ -100,10 +94,6 @@ export const NO_MODEL_TO_ASK: SingleEvaluationResult = {
     "This check asks a model, and the project has none it can use. Add a model provider and set a default model in Settings > Model Providers.",
   traceback: [],
 };
-
-function isBlank(value: unknown): boolean {
-  return value === undefined || value === null || (typeof value === "string" && !value.trim());
-}
 
 export class EvaluationRetiredEvaluatorService {
   static create(deps: EvaluationRetiredEvaluatorDeps): EvaluationRetiredEvaluatorService {
@@ -319,20 +309,9 @@ export class EvaluationRetiredEvaluatorService {
     | { kind: "asked"; data: Record<string, unknown> }
     | { kind: "unasked"; result: SingleEvaluationResult } {
     const { prompt } = judge.settings;
-    const named = new Set(promptVariablesOf(prompt));
     const read = namedFieldsOf({ prompt, data });
-    if (judge.settings.prompt === RIGHT_LANGUAGE_PROMPT && isBlank(read.input)) {
-      return {
-        kind: "unasked",
-        result: { status: "skipped", details: NO_LANGUAGE_TO_COMPARE_WITH },
-      };
-    }
-    if (judge.settings.prompt === SAME_MEANING_PROMPT && isBlank(read.expected_output)) {
-      return { kind: "unasked", result: { status: "skipped", details: NO_EXPECTED_OUTPUT } };
-    }
-    if (named.has("conversation") && !hasPromptValue({ name: "conversation", data: read })) {
-      return { kind: "unasked", result: { status: "skipped", details: NO_CONVERSATION } };
-    }
+    const [result] = unaskedResultsOf({ prompt, data: read });
+    if (result) return { kind: "unasked", result };
     if (!judge.hasModel) return { kind: "unasked", result: NO_MODEL_TO_ASK };
     return { kind: "asked", data: read };
   }

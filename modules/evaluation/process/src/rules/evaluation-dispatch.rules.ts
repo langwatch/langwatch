@@ -13,6 +13,8 @@ export type DataForEvaluation =
       placeholders?: Record<string, unknown>;
       /** The fields a judge's prompt names that the online evaluation maps to nothing. */
       unmapped?: readonly string[];
+      /** The fields it names that are mapped and that the trace gives no value for. */
+      empty?: readonly string[];
     }
   | { type: "custom"; data: Record<string, unknown> };
 

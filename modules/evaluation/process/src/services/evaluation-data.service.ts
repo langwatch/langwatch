@@ -176,19 +176,22 @@ export class EvaluationDataService {
       const message = unmappedFieldMessageOf({ field, name: evaluator.name });
       throw new EvaluatorConfigError(message, { meta: { evaluatorType, field } });
     }
+    const isEmpty = (field: string) =>
+      isEmptyValue({ field, value: filtered[field], source: sourceOf(field) });
     // Only a field the check gives no verdict without skips the trace; any other may be empty.
     // Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
-    const empty = fieldsNeededBy(evaluatorType).find((field) =>
-      isEmptyValue({ field, value: filtered[field], source: sourceOf(field) }),
-    );
-    if (empty) throw new EvaluatorMissingFieldError(empty, evaluator.name, { onTrace: true });
+    const needed = fieldsNeededBy(evaluatorType).find(isEmpty);
+    if (needed) throw new EvaluatorMissingFieldError(needed, evaluator.name, { onTrace: true });
 
-    const unmapped = promptVariablesOf(prompt).filter((name) => !mapped.includes(name));
+    const variables = promptVariablesOf(prompt);
+    const unmapped = variables.filter((name) => !mapped.includes(name));
+    const empty = variables.filter((name) => mapped.includes(name) && isEmpty(name));
     return {
       type: "default",
       data: filtered,
       ...placeholdersOf(params.upstream),
       ...(unmapped.length === 0 ? {} : { unmapped }),
+      ...(empty.length === 0 ? {} : { empty }),
     };
   }
 

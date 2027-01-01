@@ -16,11 +16,15 @@ import {
 } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 
-import { unmappedFieldMessageOf } from "../../../rules/evaluation-empty-field.rules.ts";
+import {
+  fieldsNeededBy,
+  unmappedFieldMessageOf,
+} from "../../../rules/evaluation-empty-field.rules.ts";
 import {
   dataAsBeforeMove,
   movedJudgeReadingOf,
   NOTHING_BESIDE_ITS_QUESTION,
+  unaskedResultsOf,
   unreadJudgeNamesOf,
 } from "../../../rules/evaluation-moved-judge.rules.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
@@ -45,6 +49,55 @@ type AskedQuestion = Pick<
 function runAsBeforeMove(run: RunEvaluationParams): RunEvaluationParams {
   const data = dataAsBeforeMove({ prompt: judgeTextOf(run.settings), data: run.data });
   return { ...run, ...NOTHING_BESIDE_ITS_QUESTION, data };
+}
+
+/** Whether the run has no value for a field its question names, or its trace was read for. */
+function lacksNamedField({ settings, data }: RunEvaluationParams): boolean {
+  if (data.type !== "default") return false;
+  const { data: read, unmapped = [], empty = [] } = data;
+  if (unmapped.length > 0 || empty.length > 0) return true;
+  return unreadJudgeNamesOf({ prompt: judgeTextOf(settings), data: read }).unread.length > 0;
+}
+
+/**
+ * The outcome the retired type gave a run that lacks a field, by its old id and with the editor
+ * off: a setup error, a refusal or a skipped result. None for a run its judge is asked.
+ */
+function oldTypeSkipsOf({
+  run: { settings, data, trace, monitor, guardrailDirection },
+  retiredType,
+}: {
+  run: RunEvaluationParams;
+  retiredType: string;
+}): SingleEvaluationResult[] {
+  const [definition] = retiredEvaluatorDefinitions(retiredType);
+  if (!definition || data.type !== "default") return [];
+  const { requiredFields, name } = definition;
+  const { unmapped = [], empty = [] } = data;
+  const field = requiredFields.find((it) => unmapped.includes(it));
+  if (field) throw unmappedFieldError({ field, name, retiredType });
+  const needed = fieldsNeededBy(retiredType).find((it) => empty.includes(it));
+  if (needed) throw new EvaluatorMissingFieldError(needed, name, { onTrace: true });
+  // The API refuses a call that leaves a field out; a gateway asked the check without it.
+  const isApiCall = !trace && !monitor && !guardrailDirection;
+  const missing = requiredFields.find(
+    (it) => data.data[it] === undefined || data.data[it] === null,
+  );
+  if (isApiCall && missing) throw new EvaluatorMissingFieldError(missing, name);
+  return unaskedResultsOf({ prompt: judgeTextOf(settings), data: data.data });
+}
+
+function unmappedFieldError({
+  field,
+  name,
+  retiredType,
+}: {
+  field: string;
+  name: string;
+  retiredType: string;
+}): EvaluatorConfigError {
+  const message = unmappedFieldMessageOf({ field, name });
+  return new EvaluatorConfigError(message, { meta: { evaluatorType: retiredType, field } });
 }
 
 function guardsOrReadsTrace({
@@ -73,7 +126,9 @@ export class EvaluationMovedJudgeService {
     const writtenFor = await this.#findWrittenFor(given);
     const isAsWritten = writtenFor.length > 0;
     const run = isAsWritten ? runAsBeforeMove(given) : given;
-    const [skipped] = await this.findSkips(run, { writtenFor });
+    const [skipped] = (await this.#answersAsOldType({ run, isAsWritten }))
+      ? writtenFor.flatMap((retiredType) => oldTypeSkipsOf({ run, retiredType }))
+      : await this.findSkips(run, { writtenFor });
     if (skipped) return skipped;
     const { projectId, evaluatorId, evaluatorVersion: version, settings, monitor } = run;
     const isNamed = Boolean(settings?.model) && !run.isDefaultModel;
@@ -110,6 +165,18 @@ export class EvaluationMovedJudgeService {
     if (typeof settings !== "object" || settings === null) return {};
     const asked = { ...run, settings: { ...settings } };
     return (await this.#findWrittenFor(asked)).length > 0 ? { readsWholeTrace: false } : {};
+  }
+
+  /** With the editor off a run that lacks a field ends as by the old id, on every path. */
+  async #answersAsOldType({
+    run,
+    isAsWritten,
+  }: {
+    run: RunEvaluationParams;
+    isAsWritten: boolean;
+  }): Promise<boolean> {
+    if (!isAsWritten || !lacksNamedField(run)) return false;
+    return !(await this.deps.editorFlag?.isOn(run.projectId));
   }
 
   /** The retired type whose question the run asks, as the upgrade wrote it; none for any other. */
@@ -160,10 +227,7 @@ export class EvaluationMovedJudgeService {
     const { requiredFields, name } = definition;
     const unmapped = input.type === "default" ? (input.unmapped ?? []) : [];
     const field = requiredFields.find((it) => blank.includes(it) && unmapped.includes(it));
-    if (field) {
-      const message = unmappedFieldMessageOf({ field, name });
-      throw new EvaluatorConfigError(message, { meta: { evaluatorType: retiredType, field } });
-    }
+    if (field) throw unmappedFieldError({ field, name, retiredType });
     const reading = movedJudgeReadingOf({ ...reads, retiredType, requiredFields });
     if (reading.kind === "missing") {
       const onTrace = trace !== undefined;

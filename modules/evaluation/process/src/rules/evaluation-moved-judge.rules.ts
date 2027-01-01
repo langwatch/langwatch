@@ -10,18 +10,24 @@ import {
   LANGUAGE_DETECTION,
   promptVariablesOf,
   RIGHT_LANGUAGE_PROMPT,
+  SAME_MEANING_PROMPT,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 
 import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 import { joinedConversationOf } from "./guardrail-call.rules.ts";
-import { hasJudgedValue, settledJudgePromptOf } from "./judge-prompt-conditions.rules.ts";
+import {
+  hasJudgedValue,
+  hasPromptValue,
+  settledJudgePromptOf,
+} from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 export const NO_LANGUAGE_TO_COMPARE_WITH =
   "Skipped: there is no input to compare the output with, and no expected language is set.";
 const NO_INPUT_TO_COMPARE_WITH = "Skipped: there is no input to compare the output with.";
-export const NO_CONVERSATION = "Skipped: the conversation is empty.";
+const NO_CONVERSATION = "Skipped: the conversation is empty.";
+const NO_EXPECTED_OUTPUT = "Skipped: there is no expected output to compare the output with.";
 
 /** The fields a question names, which are all a retired evaluator's judge is sent. */
 export function namedFieldsOf({
@@ -33,6 +39,33 @@ export function namedFieldsOf({
 }): Record<string, unknown> {
   const named = new Set(promptVariablesOf(prompt));
   return Object.fromEntries(Object.entries(data).filter(([field]) => named.has(field)));
+}
+
+function isBlank(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && !value.trim());
+}
+
+/**
+ * The skipped result of a question the upgrade wrote that has nothing to compare or read, by the
+ * old id and after the move alike; none for one its judge is asked.
+ */
+export function unaskedResultsOf({
+  prompt,
+  data,
+}: {
+  prompt: string;
+  data: Readonly<Record<string, unknown>>;
+}): SingleEvaluationResult[] {
+  const skippedFor = (details: string) => [{ status: "skipped" as const, details }];
+  if (prompt === RIGHT_LANGUAGE_PROMPT && isBlank(data.input)) {
+    return skippedFor(NO_LANGUAGE_TO_COMPARE_WITH);
+  }
+  if (prompt === SAME_MEANING_PROMPT && isBlank(data.expected_output)) {
+    return skippedFor(NO_EXPECTED_OUTPUT);
+  }
+  const readsConversation = promptVariablesOf(prompt).includes("conversation");
+  const hasConversation = hasPromptValue({ name: "conversation", data });
+  return readsConversation && !hasConversation ? skippedFor(NO_CONVERSATION) : [];
 }
 
 /**
@@ -78,13 +111,16 @@ export function unreadJudgeNamesOf({ prompt, data, traceMedia }: JudgeReads): {
   /** Those it reads whatever else is there. */
   blank: string[];
   hasNoContent: boolean;
+  /** Every name it has no value for, one only a condition reads too. */
+  unread: string[];
 } {
-  const isBlank = (name: string) => !hasJudgedValue({ name, data, traceMedia });
+  const lacksValue = (name: string) => !hasJudgedValue({ name, data, traceMedia });
   const named = promptVariablesOf(prompt);
   const blank = promptVariablesOf(settledJudgePromptOf({ prompt, data, traceMedia })).filter(
-    isBlank,
+    lacksValue,
   );
-  return { blank, hasNoContent: named.length > 0 && named.every(isBlank) };
+  const unread = named.filter(lacksValue);
+  return { blank, hasNoContent: named.length > 0 && unread.length === named.length, unread };
 }
 
 /**
