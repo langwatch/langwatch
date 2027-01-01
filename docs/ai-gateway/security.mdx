@@ -12,7 +12,7 @@ Each request produces three records, and each one holds a different amount of yo
 | --------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | Trace span      | Your LangWatch project             | Model, provider, token counts, cost, duration, ids, plus the request and response messages                 |
 | Spend record    | The control plane's billing ingest | Ids, model, token counts, cost, duration and the error class. No message content                           |
-| Access log line | The gateway's own logs             | Method, path, remote address, request id, status, response size, duration, and the error code on a failure |
+| Access log line | The gateway's own logs             | Method, path, remote address, request id, status, response size, duration, the ids of the organization, project, virtual key and model provider credential, the provider, and the error code on a failure |
 
 The span is the only record that holds message content. The gateway writes it under `gen_ai.input.messages` and `gen_ai.output.messages`, and exports it to the project the virtual key names, using the per-project OTLP token the control plane returns in the key's bundle. A key whose bundle names no trace project, or returns no token, gets no span export at all.
 

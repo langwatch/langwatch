@@ -17,6 +17,7 @@ import {
   instantEvalTextBudget,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -721,6 +722,50 @@ describe("given a judge that rate limits or refuses every send", () => {
       }
 
       expect(sends).toBe(20);
+    });
+  });
+});
+
+describe("given a judge that answers with an error status", () => {
+  async function loggedFor(status: number) {
+    endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(status, "").persist();
+    const { logger, lines } = createTestLogger();
+    const channel = HttpInstantEvalClassifierChannel.create({
+      apiKey: "test-key",
+      dispatcher: agent,
+      sleep: async () => {},
+      logger,
+    });
+    await channel
+      .classify({
+        projectId: "project-1",
+        text: "hello",
+        questions: [QUESTION],
+        limiter: MemoryInstantEvalRateLimiter.create(),
+      })
+      .catch(() => undefined);
+    return lines.map(({ level, msg, provider, status: loggedStatus, ...rest }) => ({
+      level,
+      msg,
+      provider,
+      status: loggedStatus,
+      other: Object.keys(rest).filter((key) => !["time", "pid", "hostname"].includes(key)),
+    }));
+  }
+
+  describe.each([401, 402, 403])("when it refuses LangWatch's own key with %i", (status) => {
+    /** @scenario "A refusal of LangWatch's own classifier key is logged for the operator" */
+    it("logs the provider and the status, and nothing of the answer", async () => {
+      expect(await loggedFor(status)).toEqual([
+        { level: 50, msg: "TypeSafe refused our own key", provider: "typesafe", status, other: [] },
+      ]);
+    });
+  });
+
+  describe.each([400, 429, 500])("when it answers %i", (status) => {
+    /** @scenario "A refusal of LangWatch's own classifier key is logged for the operator" */
+    it("does not call it a refused key", async () => {
+      expect(await loggedFor(status)).toEqual([]);
     });
   });
 });

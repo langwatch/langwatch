@@ -151,6 +151,11 @@ func logRequestError(logger *zap.Logger, ctx context.Context, failure requestErr
 	if id := httpmiddleware.GetRequestID(ctx); id != "" {
 		fields = append(fields, zap.String("request_id", id))
 	}
+	// The credential's provider, as the access log names it. The adapter's name
+	// for it can be another: OpenAI with its own base URL is sent as vLLM.
+	if provider := httpmiddleware.AccessLogValue(ctx, "provider"); provider != "" {
+		failure.refusal.Provider = provider
+	}
 	fields = append(fields, failure.refusal.LogFields()...)
 	if bundle := BundleFromContext(ctx); bundle != nil {
 		fields = append(fields,
@@ -158,6 +163,11 @@ func logRequestError(logger *zap.Logger, ctx context.Context, failure requestErr
 			zap.String("organization_id", bundle.OrganizationID),
 			zap.String("virtual_key_id", bundle.VirtualKeyID),
 		)
+	}
+	// Whose account was refused: a platform credential is LangWatch's own even
+	// when a customer's organization made the call.
+	if credentialID := httpmiddleware.AccessLogValue(ctx, "credential_id"); credentialID != "" {
+		fields = append(fields, zap.String("credential_id", credentialID))
 	}
 	logger.Log(failure.fault.level(), "gateway_request_failed", fields...)
 }

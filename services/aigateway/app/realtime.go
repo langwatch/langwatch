@@ -98,6 +98,7 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 		m.UnreportedSessions = unreported
 	})
 	a.metrics.SetRequestLabels(ctx, string(cred.ProviderID), resolvedModelID(call.Request))
+	logCredential(ctx, cred)
 
 	if session.Broker == domain.RealtimeBrokerRelay {
 		handedOver = true

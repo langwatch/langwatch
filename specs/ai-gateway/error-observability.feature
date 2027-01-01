@@ -74,6 +74,46 @@ Feature: Gateway errors are logged with fault attribution
     When the failure is logged
     Then the log carries the project, organization and virtual key identifiers
 
+  # An operator's alert has to tell a provider account of LangWatch that ran
+  # out of credit from a customer's own. The organization alone does not: a
+  # licence customer's call can go out on a credential of the platform.
+  #
+  # Bindings: services/aigateway/adapters/httpapi/credential_log_test.go
+  @unit
+  Scenario: Request logs name the credential a provider answered
+    Given an authenticated request is sent to a provider with a stored credential
+    When the provider answers it, or refuses it for lack of credit
+    Then the access log carries the organization, the provider and the credential identifier
+    And the failure log carries the same provider and credential identifier
+
+  @unit
+  Scenario: A credential that fails before the call is sent is named too
+    Given a stored credential that cannot authenticate, so the provider is never called
+    When a request needs it
+    Then both log lines carry its provider and its identifier
+
+  @unit
+  Scenario: Both log lines give the provider the name of its credential
+    Given an OpenAI credential with its own base URL, which the gateway sends over another adapter
+    When the provider refuses a streamed call
+    Then both log lines name the provider openai
+
+  # An operator following one key has to see its successful requests too.
+  #
+  # Bindings: services/aigateway/adapters/httpapi/access_log_caller_test.go
+  @unit
+  Scenario: The access log of a successful request names the virtual key
+    Given a request authenticated with a virtual key
+    When it succeeds
+    Then its access log line carries the project, organization and virtual key identifiers
+    And the key itself is never logged
+
+  @unit
+  Scenario: The access log of a request with an unknown key names nobody
+    Given a request with a key the gateway does not know
+    When it is refused
+    Then its access log line carries no project, organization or virtual key identifier
+
   # Logging customer faults at info is right, and it is also why they cannot be
   # alerted on: one client looping on a body the gateway rejects can produce
   # six figures of rejections in a week without moving anything an operator

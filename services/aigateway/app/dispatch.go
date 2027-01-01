@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/tidwall/gjson"
+	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/httpmiddleware"
 	"github.com/langwatch/langwatch/pkg/retry"
 	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -259,6 +262,9 @@ func (a *App) recordDispatch(ctx context.Context, call *pipeline.Call, creds []d
 	if slotID := dispatchedSlotID(el); slotID != "" {
 		call.Meta.Update(func(m *pipeline.Meta) { m.DispatchedProviderID = slotID })
 	}
+	if slotID := answeringSlotID(el); slotID != "" {
+		logCredential(ctx, findCredential(creds, slotID))
+	}
 
 	var previousSlot string
 	for _, e := range el.Events() {
@@ -279,20 +285,32 @@ func (a *App) recordDispatch(ctx context.Context, call *pipeline.Call, creds []d
 // budget, canceled context, refused before dialing) never count: naming one
 // would attribute spend to a provider that never saw the request.
 func dispatchedSlotID(el *retry.EventLog) string {
-	events := el.Events()
-	for i := len(events) - 1; i >= 0; i-- {
-		e := events[i]
-		if e.SlotID == "" {
-			continue
-		}
-		switch e.Reason {
-		case retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone, retry.ReasonNotDialed:
-			continue
-		default:
+	return lastSlotIDExcept(el, retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone, retry.ReasonNotDialed)
+}
+
+// answeringSlotID returns the slot whose answer or error the caller gets. A
+// credential refused before dialing counts: its error is the one returned.
+func answeringSlotID(el *retry.EventLog) string {
+	return lastSlotIDExcept(el, retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone)
+}
+
+func lastSlotIDExcept(el *retry.EventLog, skipped ...retry.Reason) string {
+	for _, e := range slices.Backward(el.Events()) {
+		if e.SlotID != "" && !slices.Contains(skipped, e.Reason) {
 			return e.SlotID
 		}
 	}
 	return ""
+}
+
+// logCredential names the credential that served or refused the request on its
+// log lines. Its provider is the one that answered, which a model's own prefix
+// need not be.
+func logCredential(ctx context.Context, cred domain.Credential) {
+	httpmiddleware.AddAccessLogFields(ctx,
+		zap.String("provider", string(cred.ProviderID)),
+		zap.String("credential_id", cred.ID),
+	)
 }
 
 // dispatchProvider names the provider this request went to. An explicit
