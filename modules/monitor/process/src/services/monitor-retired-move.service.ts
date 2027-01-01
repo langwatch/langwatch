@@ -17,7 +17,8 @@ import type { MonitorMoveHoldService } from "./monitor-move-hold.service.ts";
 type MonitorRetiredMoveDeps = Readonly<{
   repository: Pick<MonitorRepository, "findAll" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  /** Live projects only: a deleted one has no scope left to read a flag or an evaluator in. */
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
 
@@ -50,7 +51,9 @@ export class MonitorRetiredMoveService {
     tenantId: string;
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const report: RetiredMoveReport = {
       held: [],
       evaluators: [],

@@ -28,7 +28,8 @@ type MonitorMoveDeps = Readonly<{
   repository: Pick<MonitorRepository, "findAll" | "findUnreadableQuerySettings" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  /** Live projects only: a deleted one has no scope left to read a flag or an evaluator in. */
+  projects: Pick<ProjectApi, "findLiveNonGovernanceIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
 
@@ -63,7 +64,9 @@ export class MonitorMoveService {
     signal?: AbortSignal;
   }): Promise<MonitorMoveReport & { aborted: boolean }> {
     const { organizationId, dryRun, signal } = input;
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const projectIds = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId,
+    });
     const held: MonitorMoveReport["held"][number][] = [];
     const items: MonitorMoveItem[] = [];
     for (const projectId of projectIds.toSorted()) {

@@ -97,6 +97,25 @@ describe("EvaluatorEngineMoveService", () => {
       },
     );
 
+    /** @scenario "The engine move skips a deleted project" */
+    it("moves the live project and never asks about a deleted one", async () => {
+      const asked: string[] = [];
+      const { service, create } = setup({
+        isSaas: true,
+        deletedProjectIds: ["project-deleted"],
+        flag: (id) => {
+          asked.push(id);
+          return "on";
+        },
+      });
+      await create({ id: "judge", config: judge("langevals/llm_boolean") });
+
+      const outcome = await service.migrateOrganization({ tenantId: organizationId });
+
+      expect(asked).toEqual([projectId]);
+      expect(outcome.status).toBe("finalized");
+    });
+
     /** @scenario "Self-hosted moves every project whatever the flag says" */
     it("moves every project on self-hosted with the flag off", async () => {
       const { service, create } = setup({ isSaas: false, flag: "off" });

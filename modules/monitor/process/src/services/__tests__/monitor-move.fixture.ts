@@ -17,6 +17,8 @@ import type { MonitorRepository } from "../../repositories/monitor.repository.ts
 
 export const ORGANIZATION = "organization-1";
 export const PROJECT = "project-1";
+/** In the same organization, and deleted. */
+const DELETED_PROJECT = "project-deleted";
 export const CALLER = { type: "user", id: "user_ada" } as const;
 const SAVED_AT = new Date("2026-12-01T00:00:00.000Z");
 
@@ -98,7 +100,9 @@ export async function harness(
     analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
     projects: createApiFixture<ProjectApi>({
       findOrganizationId: async () => ORGANIZATION,
-      listIdsByOrganization: async () => [PROJECT],
+      listIdsByOrganization: async () => [PROJECT, DELETED_PROJECT],
+      findLiveNonGovernanceIdsByOrganization: async ({ includeArchived = false }) =>
+        includeArchived ? [PROJECT, DELETED_PROJECT] : [PROJECT],
     }),
   });
   const stored = async (id: string) => memory.findById({ id, projectId: PROJECT });

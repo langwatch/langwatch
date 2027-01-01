@@ -183,6 +183,20 @@ describe("MonitorMoveService", () => {
     });
   });
 
+  describe("given an organization with a deleted project", () => {
+    /** @scenario "The move skips a deleted project" */
+    it("asks only about the live project, in both monitor steps", async () => {
+      const { app } = await harness({ isSaas: true, editor: false });
+
+      const queries = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
+      const retired = await app.moveTenantRetiredEvaluators({ tenantId: ORGANIZATION });
+
+      const held = [{ projectId: PROJECT, reason: "editor_flag_off" }];
+      expect(queries.report).toMatchObject({ held });
+      expect(retired.report).toMatchObject({ held });
+    });
+  });
+
   describe("given Cloud with an editor flag that cannot be read", () => {
     /** @scenario "On Cloud an unreadable editor flag keeps the organization pending" */
     it("writes nothing and holds the organization pending, to retry", async () => {
