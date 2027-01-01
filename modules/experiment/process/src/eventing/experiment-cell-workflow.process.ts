@@ -20,6 +20,7 @@ import {
   type StudioNode,
   type StudioWorkflow,
   buildWorkflowLlmConfig,
+  fieldSchema,
 } from "@langwatch/workflow-contract";
 
 /**
@@ -490,10 +491,7 @@ export const buildSignatureNodeFromPrompt = ({
     value: getInputValue(input.identifier, targetConfig, cell),
   }));
 
-  const outputs = (prompt.outputs ?? []).map((output) => ({
-    identifier: output.identifier,
-    type: output.type as Field["type"],
-  }));
+  const outputs = (prompt.outputs ?? []).map((output) => fieldSchema.parse(output));
 
   const llmConfig = buildWorkflowLlmConfig({
     model: prompt.model,
@@ -631,10 +629,7 @@ export const buildSignatureNodeFromLocalConfig = ({
     value: getInputValue(input.identifier, targetConfig, cell),
   }));
 
-  const outputs = localConfig.outputs.map((output) => ({
-    identifier: output.identifier,
-    type: output.type as Field["type"],
-  }));
+  const outputs = localConfig.outputs.map((output) => fieldSchema.parse(output));
 
   const llmConfig = buildWorkflowLlmConfig({
     model: localConfig.llm.model,
