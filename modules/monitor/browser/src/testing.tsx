@@ -13,7 +13,13 @@ import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { type LangyAsk, LangyAskToken } from "@langwatch/langy-client";
 import { type ModelSelectorProps, ModelSelectorToken } from "@langwatch/model-provider-client";
 import { type PromptTextareaProps, PromptTextareaToken } from "@langwatch/prompt-client";
-import { type TraceListRowProps, TraceListRowToken } from "@langwatch/trace-client";
+import { Temporal } from "@langwatch/time";
+import {
+  type TraceListRowProps,
+  TraceListRowToken,
+  type TracePickerProps,
+  TracePickerToken,
+} from "@langwatch/trace-client";
 import { type CodeBlockEditorProps, CodeBlockEditorToken } from "@langwatch/workflow-client";
 import type { ReactElement } from "react";
 
@@ -210,6 +216,40 @@ function CodeBlockEditorDouble({
   );
 }
 
+/** The traces the picker double hands back: two of one conversation, and one of none. */
+export const PICKED_TRACES = [
+  {
+    traceId: "picked_1",
+    occurredAtMs: Temporal.Instant.from("2026-12-01T00:00:00Z").epochMilliseconds,
+    conversationId: "thread_1",
+  },
+  {
+    traceId: "picked_2",
+    occurredAtMs: Temporal.Instant.from("2026-12-02T00:00:00Z").epochMilliseconds,
+    conversationId: "thread_1",
+  },
+  {
+    traceId: "picked_3",
+    occurredAtMs: Temporal.Instant.from("2026-12-03T00:00:00Z").epochMilliseconds,
+  },
+];
+
+/** Trace's picker as its words and the press that picks, so a test reads what it was handed. */
+function TracePickerDouble({ instruction, actionLabel, max, picked, ...on }: TracePickerProps) {
+  return (
+    <dialog open aria-label="Trace Explorer" data-max={max}>
+      <p>{instruction}</p>
+      <p>{`${picked.length} picked before`}</p>
+      <button type="button" onClick={() => on.onPick(PICKED_TRACES)}>
+        {actionLabel}
+      </button>
+      <button type="button" onClick={on.onClose}>
+        Cancel
+      </button>
+    </dialog>
+  );
+}
+
 /** Trace's list row as its id, texts and trailing slot, so a test reads what it was handed. */
 function TraceListRowDouble({ traceId, note, input, match, opens, trailing }: TraceListRowProps) {
   return (
@@ -239,7 +279,10 @@ export const MONITOR_TEST_LENDERS = [
     name: "trace",
     installation: {
       capabilities: {},
-      lends: [{ token: TraceListRowToken, load: async () => ({ default: TraceListRowDouble }) }],
+      lends: [
+        { token: TraceListRowToken, load: async () => ({ default: TraceListRowDouble }) },
+        { token: TracePickerToken, load: async () => ({ default: TracePickerDouble }) },
+      ],
     },
   },
   {

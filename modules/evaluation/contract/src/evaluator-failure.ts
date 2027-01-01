@@ -43,6 +43,8 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
   "evaluator_instant_evals_limit_reached",
+  "evaluator_credits_used_up",
+  "evaluator_gateway_budget_reached",
   "evaluator_rate_limited",
   "evaluator_input_too_large",
   "evaluator_missing_field",
@@ -225,10 +227,25 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "Your organization reached its Instant Evals limit. Pick another model for this evaluator, or contact LangWatch to keep judging.",
   },
   {
+    // The organization's prepaid credits for LangWatch's models, in the gateway's own words.
+    cause: "evaluator_credits_used_up",
+    kind: "evaluator_error",
+    pattern:
+      "credits_(?:exhausted|required)|paid from prepaid credits|organization's prepaid credits are used up",
+    hint: "Your organization has no prepaid credits left for LangWatch models. Buy credits under Settings, Plan & billing to keep judging.",
+  },
+  {
+    // A budget the organization set to block on its own AI Gateway, in the gateway's own words.
+    cause: "evaluator_gateway_budget_reached",
+    kind: "evaluator_error",
+    pattern: "budget_exceeded|spending limit [^.]{0,120}has been reached",
+    hint: "An AI Gateway budget that pays for this evaluator is used up. Raise it under AI Gateway, Budgets to keep judging.",
+  },
+  {
     cause: "evaluator_out_of_credit",
     kind: "evaluator_error",
     pattern:
-      "insufficient_quota|exceeded your current quota|credit balance|credits? (?:are )?(?:exhausted|required)|credits_(?:exhausted|required)|budget (?:exceeded|exhausted)|budget_exceeded|payment required|\\b402\\b",
+      "insufficient_quota|exceeded your current quota|credit balance|credits? (?:are )?(?:exhausted|required)|budget (?:exceeded|exhausted)|payment required|\\b402\\b",
     hint: "The evaluator's model provider account is out of credit or over its budget. Add credit or raise the budget with the provider.",
   },
   {

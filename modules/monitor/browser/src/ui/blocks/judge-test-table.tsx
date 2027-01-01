@@ -94,7 +94,8 @@ function Answer({
       </Text>
     );
   }
-  return <AnswerBadge view={answerViewOf({ answer, reading })} isStale={answer.isStale} />;
+  const view = answerViewOf({ answer, reading });
+  return <AnswerBadge view={view} result={answer.result} isStale={answer.isStale} />;
 }
 
 /** Whether a row stands out: it is unlike the expected answer, or not what it was. */

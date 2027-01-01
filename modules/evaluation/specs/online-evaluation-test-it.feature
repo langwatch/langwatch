@@ -217,6 +217,13 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the run is handed the draft's engine, so the TypeScript judge, the decision questions and the code engine's checks apply as on an online run
 
   @unit
+  Scenario: Each judged trace says how long its judge took
+    Given a draft judge that takes a while on each trace
+    When the draft is tested
+    Then each trace's answer carries the time its judge took, in milliseconds
+    And a trace that was not judged carries none
+
+  @unit
   Scenario: A provider error on one trace does not stop the others
     Given two matching traces
     And the provider fails on the first

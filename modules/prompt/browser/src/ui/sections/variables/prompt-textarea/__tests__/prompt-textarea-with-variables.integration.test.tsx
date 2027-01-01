@@ -750,6 +750,25 @@ describe("PromptTextAreaWithVariables", () => {
       expect(bannerHeightReads).toBe(0);
     });
 
+    /** @scenario The prompt gives back the room of an undefined-variables warning that went */
+    it("has the field measure itself again once the warning is gone", () => {
+      const fieldWith = (variables: Variable[]) => (
+        <PromptTextAreaWithVariables
+          value="Judge this: {{response}}"
+          variables={variables}
+          onChange={vi.fn()}
+          onCreateVariable={vi.fn()}
+        />
+      );
+      const { rerender } = renderWithDesignSystem(fieldWith([]));
+      const textarea = screen.getByRole("textbox");
+      textarea.style.height = "100px";
+
+      rerender(fieldWith([{ identifier: "response", type: "str" }]));
+      expect(screen.queryByTestId("undefined-variables-banner")).toBeNull();
+      expect(textarea.style.height).toBe("101px");
+    });
+
     /** @scenario The undefined-variables warning stays clear of the prompt after a resize */
     it("re-measures the banner on a resize even when the invalid-variable set is unchanged", () => {
       // Review follow-up: keying the measurement on the name set alone goes

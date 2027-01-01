@@ -1,11 +1,11 @@
 /**
  * One trace as the trace table lists it, for screens that list traces of their own: its status,
- * name, age and cost, then its input and output as the table's preview draws them. The name opens
- * the trace. A screen may show the part it matched instead of the input and output.
+ * age, name, duration and cost, then its input and output as the table's preview draws them. The
+ * name opens the trace. A screen may show the part it matched instead of the input and output.
  */
 import { useDrawer } from "@langwatch/browser-host/drawer";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
-import { formatCost } from "@langwatch/design-system/display-formatters";
+import { formatCost, formatDuration } from "@langwatch/design-system/display-formatters";
 import {
   Button,
   Circle,
@@ -64,6 +64,7 @@ function TraceName({ name, onOpen }: { name: string; onOpen: () => void }) {
       height="auto"
       minWidth={0}
       padding={0}
+      color="fg"
       flexShrink={1}
       justifyContent="flex-start"
       _hover={{ textDecoration: "underline" }}
@@ -74,6 +75,22 @@ function TraceName({ name, onOpen }: { name: string; onOpen: () => void }) {
         {name}
       </Text>
     </Button>
+  );
+}
+
+/** A quiet word on the row's first line, such as its age or its cost. */
+function RowFact({ children, testId }: { children: string; testId: string }) {
+  return (
+    <Text
+      as="span"
+      textStyle="xs"
+      color="fg.muted"
+      whiteSpace="nowrap"
+      flexShrink={0}
+      data-testid={testId}
+    >
+      {children}
+    </Text>
   );
 }
 
@@ -167,15 +184,18 @@ export function TraceListRow({
   }
 
   const cost = header.totalCost ?? 0;
-  const age = [note, formatRelativeTime(header.timestamp), cost > 0 ? formatCost(cost) : undefined];
+  const facts = [
+    formatDuration(header.durationMs),
+    note,
+    cost > 0 ? formatCost(cost) : undefined,
+  ].filter(Boolean);
   return (
     <RowFrame traceId={traceId} trailing={trailing}>
       <HStack gap={1.5} minWidth={0}>
         <Circle size="6px" bg={STATUS_COLORS[header.status]} flexShrink={0} />
+        <RowFact testId="trace-row-age">{formatRelativeTime(header.timestamp)}</RowFact>
         <TraceName name={header.traceName || header.name || `Trace ${traceId}`} onOpen={open} />
-        <Text as="span" textStyle="xs" color="fg.subtle" whiteSpace="nowrap" flexShrink={0}>
-          {age.filter(Boolean).join(" · ")}
-        </Text>
+        <RowFact testId="trace-row-facts">{facts.join(" · ")}</RowFact>
       </HStack>
       {match ? <MatchLine {...match} /> : <RowIO header={header} input={input} />}
     </RowFrame>

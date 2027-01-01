@@ -30,6 +30,20 @@ const SAYS_WHY: ReadonlySet<EvaluatorFailureCause> = new Set([
   "evaluator_cannot_run",
 ]);
 
+/** Failures of LangWatch's own side, so the text names no provider. */
+const NOT_THE_PROVIDERS: ReadonlySet<EvaluatorFailureCause> = new Set([
+  "evaluator_cannot_run",
+  "evaluator_credits_used_up",
+  "evaluator_gateway_budget_reached",
+]);
+
+/** Spent accounts and budgets, which no retry refills even when they answer 429. */
+const SPENT: ReadonlySet<EvaluatorFailureCause> = new Set([
+  "evaluator_out_of_credit",
+  "evaluator_credits_used_up",
+  "evaluator_gateway_budget_reached",
+]);
+
 /** A passing provider failure, retried later by the queue rather than inside the job's slot. */
 function judgeProviderUnavailable({
   cause,
@@ -96,11 +110,9 @@ export class EvaluationJudgeFailureService {
     }
     if (!AiCallFailedError.is(error)) throw error;
     const failure = evaluatorFailureOf(error.originalErrorMessage);
-    // A call that found no NLP service never reached the provider, so its text names none.
-    const isProviders = failure.cause !== "evaluator_cannot_run";
+    const isProviders = !NOT_THE_PROVIDERS.has(failure.cause);
     const provider = isProviders ? judgeProviderNameOf(error.model ?? model) : "";
-    // An empty account answers 429 too, but no retry refills it.
-    const retryable = error.retryable && failure.cause !== "evaluator_out_of_credit";
+    const retryable = error.retryable && !SPENT.has(failure.cause);
     if (queued && retryable) throw judgeProviderUnavailable({ cause: error, failure, provider });
     // A provider's text can echo a key or the judged content: neither the run nor the log keeps it.
     const reference = generate("evaluation").toString();

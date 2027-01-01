@@ -230,7 +230,7 @@ export function langyFeedbackQuestionOf({
     "",
     "The verdicts I disagree with:",
     ...lines,
-    ...(note.trim() ? ["", `What I expected: ${note.trim()}`] : []),
+    ...(note.trim() ? ["", `Why I disagree: ${note.trim()}`] : []),
     "",
     `Read those traces and suggest how to change ${judgedOn.change} so it judges them the way I expect.`,
   ].join("\n");

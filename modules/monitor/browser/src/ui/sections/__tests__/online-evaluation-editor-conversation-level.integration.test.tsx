@@ -215,6 +215,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.evaluations",
         ),
+        plan: { getActivePlan: { useQuery: () => answered({ type: "FREE" }) } } as never,
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
           getResolvedDefault: { useQuery: () => answered(null) },
@@ -494,6 +495,25 @@ describe("given a new online evaluation", () => {
       query: expect.stringContaining("FROM conversations"),
     });
     expect(screen.queryByText(/Save the evaluation to judge ended conversations/)).toBeNull();
+  });
+
+  /** @scenario "A conversation evaluation judges the conversations of the picked traces" */
+  it("lists the conversations of the picked traces, and says which trace has none", async () => {
+    renderNew();
+    await pickLevel("Conversation");
+    await user().click(await screen.findByTestId("pick-traces"));
+    const picker = await screen.findByRole("dialog", { name: "Trace Explorer" });
+    await user().click(within(picker).getByText("Use to test the evaluator"));
+    await pause();
+    expect(screen.getByTestId("picked-traces")).toHaveTextContent("Your conversation");
+    expect(wrote("preview").at(-1)).toMatchObject({
+      level: "conversation",
+      query: expect.stringContaining("WHERE ConversationId IN ('thread_1')"),
+      limit: 1,
+    });
+    expect(screen.getByTestId("picked-traces-left-out")).toHaveTextContent(
+      "1 of these traces has no conversation id and is left out.",
+    );
   });
 
   /** @scenario "Test it says when traces carry no conversation id" */

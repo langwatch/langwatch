@@ -6,9 +6,10 @@
 
 import { Card } from "@langwatch/design-system/card";
 import { ListTable } from "@langwatch/design-system/list-table";
-import { Badge, HStack, Text } from "@langwatch/design-system/primitives";
+import { HStack, Text } from "@langwatch/design-system/primitives";
 
 import type { LatestResultRow } from "../../model/online-evaluation-latest-results.ts";
+import { RunVerdictBadge } from "../elements/run-verdict-badge.tsx";
 
 export function OnlineEvaluationLatestResults({
   rows,
@@ -79,18 +80,12 @@ export function OnlineEvaluationLatestResults({
                 )}
               </ListTable.Cell>
               <ListTable.Cell width="140px">
-                <Badge
-                  colorPalette={row.verdict.palette}
-                  variant="subtle"
-                  size="sm"
-                  maxWidth="full"
-                  truncate
-                  title={row.verdict.text}
-                  data-palette={row.verdict.palette}
-                  data-testid="results-latest-verdict"
-                >
-                  {row.verdict.text}
-                </Badge>
+                <RunVerdictBadge
+                  text={row.verdict.text}
+                  palette={row.verdict.palette}
+                  run={row.run}
+                  testId="results-latest-verdict"
+                />
               </ListTable.Cell>
             </ListTable.Row>
           ))}

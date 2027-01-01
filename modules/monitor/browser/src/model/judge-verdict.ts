@@ -2,10 +2,15 @@
 import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
 import { callsNoModel, type JudgeDraft } from "@langwatch/monitor-contract/draft";
 
-export type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
+import { limitLabelOf } from "./evaluation-spending-limit.ts";
+
+/** "limit" is a run that a used-up limit stopped: nothing failed, and somebody can lift it. */
+export type VerdictTone = "good" | "bad" | "neutral" | "limit";
+export type Verdict = Readonly<{ text: string; tone: VerdictTone }>;
 
 /** What a verdict is read from, whether its row is a trace, a dataset's or a typed one. */
-type JudgedAnswer = Pick<OnlineEvaluationTestTrace, "status" | "passed" | "score" | "label">;
+type JudgedAnswer = Pick<OnlineEvaluationTestTrace, "status" | "passed" | "score" | "label"> &
+  Readonly<{ details?: string | null }>;
 
 /** How a verdict is read: the answers that fail, and whether the judge picks categories. */
 export type VerdictReading = Readonly<{
@@ -15,7 +20,12 @@ export type VerdictReading = Readonly<{
   isDeterministic?: boolean;
 }>;
 
-export const VERDICT_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
+export const VERDICT_PALETTE = {
+  good: "green",
+  bad: "red",
+  neutral: "gray",
+  limit: "yellow",
+} as const;
 
 /** The failing answers of the judge being edited, and whether its answers are categories. */
 export function verdictReadingOf(judge: JudgeDraft): VerdictReading {
@@ -38,6 +48,8 @@ export function verdictOf({
   answer: JudgedAnswer;
   reading: VerdictReading;
 }): Verdict {
+  const limit = limitLabelOf(answer);
+  if (limit !== undefined) return { text: limit.toLowerCase(), tone: "limit" };
   if (answer.status === "error") return { text: "error", tone: "bad" };
   if (answer.status === "skipped") return { text: "skipped", tone: "neutral" };
   // A pass or fail judge names its verdict true or false; a category judge may name an answer so.

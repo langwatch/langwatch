@@ -117,6 +117,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.evaluations",
         ),
+        plan: { getActivePlan: { useQuery: () => answered({ type: "FREE" }) } } as never,
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
           getResolvedDefault: { useQuery: () => answered(null) },

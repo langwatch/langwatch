@@ -12,45 +12,30 @@ import {
 import { ChevronLeft, ChevronRight, ExternalLink, Play, Plus, X } from "lucide-react";
 
 import { answerViewOf, isEmptyRow, valueOf } from "../../model/judge-test-rows.ts";
-import { VERDICT_PALETTE, type VerdictReading } from "../../model/judge-verdict.ts";
-import { skipWordsOf } from "../../model/online-evaluation-test-row.ts";
+import type { VerdictReading } from "../../model/judge-verdict.ts";
 import { AnswerBadge } from "../elements/answer-badge.tsx";
 import { ReadableValue } from "../elements/readable-value.tsx";
 import { VariableLabel } from "../elements/variable-label.tsx";
 import type { AnsweredRow } from "./judge-test-table.tsx";
+import { JudgedResult } from "./judged-result.tsx";
 
 function Verdict({ answered, reading }: { answered: AnsweredRow; reading: VerdictReading }) {
   const { answer, row } = answered;
   if (!answer) return null;
-  const { status, details } = answer.result;
   const view = answerViewOf({ answer, reading });
   return (
-    <VStack
-      align="stretch"
-      gap={2}
-      borderWidth="1px"
-      borderRadius="lg"
-      colorPalette={VERDICT_PALETTE[view.tone]}
-      bg="colorPalette.subtle"
-      borderColor="colorPalette.muted"
-      paddingX={3}
-      paddingY={2.5}
-      data-testid="judge-test-verdict"
-    >
-      <HStack gap={3} align="start">
-        <AnswerBadge view={view} isStale={answer.isStale} />
-        {row.expected.trim() !== "" && (
+    <JudgedResult
+      run={answer.result}
+      badge={<AnswerBadge view={view} result={answer.result} isStale={answer.isStale} />}
+      end={
+        row.expected.trim() !== "" && (
           <Text textStyle="xs" color={view.differs ? "orange.fg" : "fg.muted"}>
             Expected {row.expected}
           </Text>
-        )}
-      </HStack>
-      {details && (
-        <Text textStyle="sm" whiteSpace="pre-wrap">
-          {status === "skipped" ? skipWordsOf(details) : details}
-        </Text>
-      )}
-    </VStack>
+        )
+      }
+      testId="judge-test-verdict"
+    />
   );
 }
 
@@ -115,6 +100,9 @@ export function JudgeTestRowDetails({
         </IconButton>
       </HStack>
       <Verdict answered={answered} reading={reading} />
+      <Text textStyle="xs" fontWeight="semibold">
+        Data sent
+      </Text>
       {variables.map((variable) => (
         <VStack key={variable} align="stretch" gap={1.5}>
           <Box>

@@ -67,6 +67,7 @@ import {
 } from "../../model/online-evaluation-topics.ts";
 import { PII_GUARDRAIL_OFF, piiCannotRunTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
+import { SpendingPlanProvider } from "../../model/spending-limit-context.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-latest-results.tsx";
@@ -317,22 +318,19 @@ function LatestResultsSection({
     return failure ?? <Skeleton height="160px" data-testid="results-latest-loading" />;
   }
   return (
-    <>
+    <SpendingPlanProvider value={plan}>
       {failure}
       <OnlineEvaluationLatestResults
         rows={latestResultRowsOf({
-          results: latest.data.results.map((result) =>
-            result.status === "error" && result.details
-              ? { ...result, details: limitWordsOf({ text: result.details, plan }) }
-              : result,
-          ),
+          results: latest.data.results,
           timeZone,
+          plan,
         })}
         onOpenTrace={(traceId) =>
           host.openOverlay({ drawer: "traceV2Details", params: { traceId } })
         }
       />
-    </>
+    </SpendingPlanProvider>
   );
 }
 

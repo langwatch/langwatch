@@ -7,7 +7,7 @@ import type {
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import { Temporal } from "@langwatch/time";
+import { nowEpochMs, Temporal } from "@langwatch/time";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
@@ -375,8 +375,11 @@ export class EvaluationDraftTestService {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
         batch.map(async (input) => {
+          const startedAt = nowEpochMs();
           const result = await this.resultOf({ projectId, draft, userId, signal, input, tooLarge });
-          return draftTestTraceOf({ ...input, result });
+          const isCalled = result !== TOO_LARGE && result !== OUT_OF_TIME;
+          const durationMs = isCalled ? nowEpochMs() - startedAt : undefined;
+          return draftTestTraceOf({ ...input, result, durationMs });
         }),
       );
       traces.push(...judged);

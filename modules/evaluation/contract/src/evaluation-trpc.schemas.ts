@@ -328,6 +328,8 @@ const onlineEvaluationTestTraceSchema = z.object({
   agrees: z.boolean().nullable().optional(),
   details: z.string().nullable(),
   costUsd: z.number().nullable(),
+  /** How long the judge took on this trace; absent where no call was made for it alone. */
+  durationMs: z.number().nonnegative().optional(),
 });
 export type OnlineEvaluationTestTrace = z.infer<typeof onlineEvaluationTestTraceSchema>;
 
@@ -394,6 +396,7 @@ const onlineEvaluationBacktestRowSchema = z.object({
   label: verdictShape.label,
   details: verdictShape.details,
   costUsd: verdictShape.costUsd,
+  durationMs: verdictShape.durationMs,
   /** The expected column's text for this row; null when no column was picked or it is empty. */
   expected: z.string().nullable(),
   /** Whether the verdict matches the expected answer; null when nothing could be compared. */

@@ -8,6 +8,8 @@ import type {
   OnlineEvaluationStoredVerdict,
 } from "@langwatch/evaluation-contract";
 
+import { limitLabelOf } from "./evaluation-spending-limit.ts";
+
 /** How many dataset rows one run judges. */
 export const BACKTEST_ROW_LIMIT = 20;
 
@@ -94,7 +96,11 @@ export function backtestWaitingWordsOf({
  * A verdict as the pane shows it: the answer, pass or fail, the score, or why none. A pass or
  * fail judge labels its verdict true or false; with neither verdict nor score it is the answer.
  */
-export function backtestVerdictWordsOf(row: OnlineEvaluationStoredVerdict): string {
+export function backtestVerdictWordsOf(
+  row: OnlineEvaluationStoredVerdict & Readonly<{ details?: string | null }>,
+): string {
+  const limit = limitLabelOf(row);
+  if (limit !== undefined) return limit.toLowerCase();
   if (row.status === "error") return "error";
   if (row.status === "skipped") return "skipped";
   const isOwnAnswer = row.passed === null && row.score === null;
@@ -111,8 +117,12 @@ export function backtestVerdictWordsOf(row: OnlineEvaluationStoredVerdict): stri
  * agrees. An answer that is neither takes its agreement's colour, and grey with none.
  */
 export function backtestVerdictToneOf(
-  row: Pick<OnlineEvaluationStoredVerdict, "status" | "passed"> & { agrees: boolean | null },
-): "green" | "red" | "gray" {
+  row: Pick<OnlineEvaluationStoredVerdict, "status" | "passed"> & {
+    agrees: boolean | null;
+    details?: string | null;
+  },
+): "green" | "red" | "gray" | "yellow" {
+  if (limitLabelOf(row) !== undefined) return "yellow";
   if (row.status === "error") return "red";
   const isGood = row.status === "processed" ? (row.passed ?? row.agrees) : null;
   if (isGood === null) return "gray";

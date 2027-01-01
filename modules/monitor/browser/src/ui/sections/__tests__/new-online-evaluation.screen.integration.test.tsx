@@ -221,6 +221,7 @@ function describeStatement(query: string) {
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
+    plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
     // How to judge and Save sit on the same screen; nothing here picks an engine or saves.
     useUtils: () => ({}),
     user: {

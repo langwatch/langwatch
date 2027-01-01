@@ -34,6 +34,7 @@ import {
 import { useEvaluationDraft } from "../../behavior/open-drafts.store.ts";
 import { queryFixesOf } from "../../behavior/query-fixes.ts";
 import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
+import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { useEvaluatorsLeft, type EvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
@@ -48,6 +49,7 @@ import {
 } from "../../behavior/use-online-evaluation-form.ts";
 import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation-preview.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
+import { usePickedTraces } from "../../behavior/use-picked-traces.ts";
 import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePromptCacheShare } from "../../behavior/use-prompt-cache-share.ts";
 import { useTestReads } from "../../behavior/use-test-reads.ts";
@@ -69,6 +71,7 @@ import {
   type EditOrigin,
 } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
+import { checkedVariablesOf } from "../../model/online-evaluation-given.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
 import { openedEvaluationOf } from "../../model/online-evaluation-opened-draft.ts";
@@ -89,6 +92,8 @@ import {
   type TestEstimate,
   testPlanLineOf,
 } from "../../model/online-evaluation-test-range.ts";
+import { pickedPlanLineOf } from "../../model/picked-test-traces.ts";
+import { SpendingPlanProvider } from "../../model/spending-limit-context.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
@@ -148,6 +153,8 @@ function usesVersionOf({
   };
 }
 
+type PreviewedTraces = Extract<TestPreview, { status: "ready" }>["traces"];
+
 /**
  * What Test it lists before a run: nothing until the query parses, then the query's matches.
  * Matches already read stay listed when a later read fails; with none, the failure offers Retry.
@@ -155,17 +162,21 @@ function usesVersionOf({
 function previewOf({
   parses,
   traces,
+  previous,
   isError,
   retry,
 }: {
   parses: boolean;
-  traces: Extract<TestPreview, { status: "ready" }>["traces"] | undefined;
+  traces: PreviewedTraces | undefined;
+  /** The matches of the range or query before, shown until these are read. */
+  previous: PreviewedTraces | undefined;
   isError: boolean;
   retry: () => void;
 }): TestPreview {
   if (!parses) return { status: "idle" };
   if (traces) return { status: "ready", traces };
-  return isError ? { status: "failed", retry } : { status: "loading" };
+  if (isError) return { status: "failed", retry };
+  return { status: "loading", ...(previous?.length ? { previous } : {}) };
 }
 
 /** The scores a score judge answers with; undefined for any other result or engine. */
@@ -258,6 +269,94 @@ function isTaughtBy({
   return opened.length > 0 || runsOnExamples({ ...versions.kept, label });
 }
 
+type EditorDraft = Parameters<ReturnType<typeof useOnlineEvaluationTest>["rowsOf"]>[0];
+
+/** The evaluation as Test it runs it, and the same one before unsaved examples stand in. */
+function testDraftsOf({
+  form,
+  versions,
+  origin,
+  asks,
+}: {
+  form: OnlineEvaluationForm;
+  versions: RunVersions;
+  origin: EditOrigin | undefined;
+  asks: Pick<EditorDraft, "statement" | "level" | "schedule" | "preconditions">;
+}) {
+  const picked = pickedEvaluatorOf(form.judge);
+  const evaluatorId = form.keepsEvaluator ? origin?.evaluatorId : picked?.id;
+  const isTaught = isTaughtBy({ form, versions, origin });
+  const draft = {
+    ...asks,
+    write: form.write,
+    mappings: form.ownInputs?.mappings,
+    workflowId: picked?.workflowId ?? undefined,
+    evaluatorId,
+    examplesOf: evaluatorId && isTaught ? { evaluatorId, label: form.label } : undefined,
+  };
+  // Examples changed and not saved yet are the draft's own, so the test reads those.
+  const usesOwnExamples = form.keepsEvaluator && form.isExamplesChanged;
+  return { draft, tested: usesOwnExamples ? { ...draft, examplesOf: undefined } : draft };
+}
+
+/** What Test it says of the rows it reads: how many, from when, and how to change them. */
+function testReadsShownOf({
+  what,
+  picks,
+  byHand,
+  estimate,
+  engine,
+  preview,
+  answered,
+  judgedWindow,
+  noun,
+  widen,
+}: {
+  what: WhatToEvaluate;
+  picks: ReturnType<typeof useTestReads>;
+  byHand: ReturnType<typeof usePickedTraces>;
+  estimate: TestEstimate;
+  engine: OnlineEvaluationForm["judge"]["engine"];
+  preview: ReturnType<typeof useOnlineEvaluationPreview>["data"];
+  /** How many rows the read on screen answered with; undefined while another is read. */
+  answered: number | undefined;
+  /** The window the finished batch run judged. */
+  judgedWindow: Readonly<{ from: string; to: string }> | undefined;
+  noun: string;
+  widen: ReturnType<typeof useWidenedTest>;
+}) {
+  const { range } = picks;
+  const schedule = what.isBatch ? what.schedule : undefined;
+  const window = judgedWindow ?? preview?.window;
+  const listed = preview?.traces.length ?? 0;
+  const counted = { listed, checkedMatches: preview?.checkedMatches };
+  const isLatestBatch =
+    schedule !== undefined && (byHand.reads ?? picks.reads).window === undefined;
+  return {
+    controls: {
+      range,
+      onRangeChange: picks.setRange,
+      // Topics are found over the whole range, so there is no number of examples to pick.
+      ...(engine === "topics" ? {} : { count: picks.count }),
+      onCountChange: picks.setCount,
+      hasLatestBatch: what.isBatch,
+      noun,
+    },
+    batchLine:
+      isLatestBatch && window
+        ? testBatchLineOf({ window, timeZone: schedule.timezone })
+        : undefined,
+    planLine: byHand.isOn
+      ? pickedPlanLineOf({ listed, estimate })
+      : testPlanLineOf({ ...counted, hasMore: preview?.hasMore ?? false, range, estimate }),
+    checkedWords: testCheckedWordsOf(counted),
+    cutNote: byHand.isOn ? undefined : testCutNoteOf(preview?.cutToDays),
+    picking: byHand.picking,
+    leftOutNote: byHand.leftOutNoteOf(answered),
+    widen,
+  };
+}
+
 /** Test it for the editor: the run, why it cannot start, and how to start it. */
 function useEditorTest({
   projectId,
@@ -280,16 +379,26 @@ function useEditorTest({
 }) {
   const test = useOnlineEvaluationTest({ projectId, monitorId: origin?.monitor.id });
   const picks = useTestReads({ isBatch: what.isBatch });
-  const { range, reads } = picks;
   const level = what.savedLevel;
   const schedule = what.isBatch ? what.schedule : undefined;
-  const parses = what.isConfirmed && picks.issue === undefined;
-  const preconditions = checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch });
+  const byHand = usePickedTraces({
+    what,
+    isTopics: form.judge.engine === "topics",
+    leaveBatch: leaveBatchOf(what),
+  });
+  const reads = byHand.reads ?? picks.reads;
+  const parses =
+    what.isConfirmed && (byHand.isOn ? byHand.statement !== undefined : picks.issue === undefined);
+  // Traces picked by hand are judged whether or not they meet the evaluation's conditions.
+  const preconditions = byHand.isOn
+    ? undefined
+    : checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch });
+  const statement = byHand.statement ?? what.sentStatement;
   // With nothing for the judge to read the listing is refused; How to judge says what is missing.
   const isRead = form.ownInputs !== undefined || form.variables.length > 0;
   const listing = {
     projectId,
-    statement: what.sentStatement,
+    statement,
     level,
     schedule,
     ownInputs: form.ownInputs,
@@ -297,19 +406,21 @@ function useEditorTest({
     ...reads,
     parses: parses && isRead,
   };
-  const preview = useOnlineEvaluationPreview(listing);
+  const preview = useOnlineEvaluationPreview({ ...listing, keepsPrevious: true });
+  // While another range or query is read, `data` is still the answer to the one before.
+  const answer = preview.isPlaceholderData ? undefined : preview.data;
   const hasNoConversationIds = useMissingConversationIds({
     projectId,
     picks,
-    isListEmpty: level === "conversation" && preview.data?.traces.length === 0,
+    isListEmpty: !byHand.isOn && level === "conversation" && answer?.traces.length === 0,
   });
-  const noun = level === "conversation" ? "conversations" : "traces";
+  const itemsNoun = batchItemsOf(what) ?? (level === "conversation" ? "conversations" : "traces");
   const widen = useWidenedTest({
     listing,
     what,
-    noun: batchItemsOf(what) ?? noun,
-    preview: preview.data,
-    isSkipped: hasNoConversationIds,
+    noun: itemsNoun,
+    preview: answer,
+    isSkipped: hasNoConversationIds || byHand.isOn,
     picks,
   });
   const { engine } = judgeRunOf(form.judge);
@@ -325,25 +436,16 @@ function useEditorTest({
       isQueryConfirmed: what.isConfirmed,
       hasJudgeIssues: form.issues.judge.length > 0,
     }) ?? (picked ? versionBlockedReason({ version: picked.version, uses }) : undefined);
-  const evaluatorId = form.keepsEvaluator ? origin?.evaluatorId : picked?.id;
-  const isTaught = isTaughtBy({ form, versions, origin });
-  const draft = {
-    statement: what.sentStatement,
-    write: form.write,
-    level,
-    schedule,
-    mappings: form.ownInputs?.mappings,
-    preconditions,
-    workflowId: picked?.workflowId ?? undefined,
-    evaluatorId,
-    examplesOf: evaluatorId && isTaught ? { evaluatorId, label: form.label } : undefined,
-  };
-  // Examples changed and not saved yet are the draft's own, so the test reads those.
-  const tested =
-    form.keepsEvaluator && form.isExamplesChanged ? { ...draft, examplesOf: undefined } : draft;
+  const { draft, tested } = testDraftsOf({
+    form,
+    versions,
+    origin,
+    asks: { statement, level, schedule, preconditions },
+  });
   const listed = previewOf({
     parses: parses && isRead,
-    traces: preview.data?.traces,
+    traces: answer?.traces,
+    previous: preview.data?.traces,
     isError: preview.isError,
     retry: () => void preview.refetch(),
   });
@@ -352,8 +454,6 @@ function useEditorTest({
   const rows = test.rowsOf(tested);
   const isAnswered =
     run.status === "done" || Object.values(rows).some(({ status }) => status === "done");
-  const batchWindow = run.status === "done" ? run.result.window : preview.data?.window;
-  const isLatestBatch = schedule !== undefined && reads.window === undefined;
   return {
     run,
     rows,
@@ -368,43 +468,32 @@ function useEditorTest({
     },
     hasNoConversationIds,
     hasUnreadImages,
-    reads: {
-      controls: {
-        range,
-        onRangeChange: picks.setRange,
-        // Topics are found over the whole range, so there is no number of examples to pick.
-        ...(form.judge.engine === "topics" ? {} : { count: picks.count }),
-        onCountChange: picks.setCount,
-        hasLatestBatch: what.isBatch,
-        noun: batchItemsOf(what) ?? noun,
-      },
-      batchLine:
-        isLatestBatch && batchWindow
-          ? testBatchLineOf({ window: batchWindow, timeZone: schedule.timezone })
-          : undefined,
-      planLine: testPlanLineOf({
-        listed: preview.data?.traces.length ?? 0,
-        hasMore: preview.data?.hasMore ?? false,
-        checkedMatches: preview.data?.checkedMatches,
-        range,
-        estimate,
-      }),
-      checkedWords: testCheckedWordsOf({
-        listed: preview.data?.traces.length ?? 0,
-        checkedMatches: preview.data?.checkedMatches,
-      }),
-      cutNote: testCutNoteOf(preview.data?.cutToDays),
+    reads: testReadsShownOf({
+      what,
+      picks,
+      byHand,
+      estimate,
+      engine: form.judge.engine,
+      preview: preview.data,
+      answered: answer?.traces.length,
+      judgedWindow: run.status === "done" ? run.result.window : undefined,
+      noun: itemsNoun,
       widen,
-    },
+    }),
     blockedReason,
-    runBlockedReason: blockedReason ?? picks.issue,
+    runBlockedReason: blockedReason ?? (byHand.isOn ? byHand.blockedReason : picks.issue),
     // Listed rows run side by side; a batch is judged as one window, so it runs whole.
     onRun: () =>
       void (!what.isBatch && listed.status === "ready" && listed.traces.length > 0
         ? test.startAll(input, listed.traces)
         : test.start(input)),
     onRunOne: (row: ListedRow) => void test.startOne(input, row),
-    draft,
+    // A dataset run reads rows of its own, so the picked traces leave its query alone.
+    datasetDraft: {
+      ...draft,
+      statement: what.sentStatement,
+      preconditions: checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch }),
+    },
   };
 }
 
@@ -783,6 +872,7 @@ export function OnlineEvaluationEditor({
     }),
   );
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
+  const plan = useAutoPausedPlan({ enabled: true });
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const issues = shownIssuesOf({ form, isPicked: Boolean(picked) });
   const formPane = useRef<HTMLDivElement>(null);
@@ -885,7 +975,7 @@ export function OnlineEvaluationEditor({
                     onChange={form.setJudge}
                     onEvaluatorRead={form.readEvaluator}
                     defaultModel={form.defaultModel}
-                    variables={form.variables}
+                    variables={checkedVariablesOf({ ...form, isRead: what.isRead })}
                     ownInputs={form.ownInputs}
                     issues={issues.judge}
                     savedNote={form.keepsEvaluator ? edit?.judgeReadOnlyReason : undefined}
@@ -925,34 +1015,36 @@ export function OnlineEvaluationEditor({
               </VStack>
             </Box>
             <Box overflowY="auto" minHeight={0} bg="bg.subtle" paddingX={5} paddingY={3}>
-              <TestItPanel
-                run={test.run}
-                rows={test.rows}
-                budgetStop={test.budgetStop}
-                preview={test.preview}
-                hasNoConversationIds={test.hasNoConversationIds}
-                hasUnreadImages={test.hasUnreadImages}
-                reads={test.reads}
-                canViewCost={canViewCost}
-                blockedReason={test.runBlockedReason}
-                reading={verdictReadingOf(running)}
-                judgedOn={judgedOnOf({ judge: running, statement: what.statement })}
-                statement={what.statement}
-                onRun={test.onRun}
-                onRunOne={test.onRunOne}
-                backtest={{
-                  projectId,
-                  draft: test.draft,
-                  variables: form.variables,
-                  optionalVariables: optionalInputsOf({
-                    ownInputs: form.ownInputs,
-                    judge: form.judge,
-                  }),
-                  blockedReason: test.blockedReason,
-                  canViewCost,
-                }}
-                isTopics={form.judge.engine === "topics"}
-              />
+              <SpendingPlanProvider value={plan}>
+                <TestItPanel
+                  run={test.run}
+                  rows={test.rows}
+                  budgetStop={test.budgetStop}
+                  preview={test.preview}
+                  hasNoConversationIds={test.hasNoConversationIds}
+                  hasUnreadImages={test.hasUnreadImages}
+                  reads={test.reads}
+                  canViewCost={canViewCost}
+                  blockedReason={test.runBlockedReason}
+                  reading={verdictReadingOf(running)}
+                  judgedOn={judgedOnOf({ judge: running, statement: what.statement })}
+                  statement={what.statement}
+                  onRun={test.onRun}
+                  onRunOne={test.onRunOne}
+                  backtest={{
+                    projectId,
+                    draft: test.datasetDraft,
+                    variables: form.variables,
+                    optionalVariables: optionalInputsOf({
+                      ownInputs: form.ownInputs,
+                      judge: form.judge,
+                    }),
+                    blockedReason: test.blockedReason,
+                    canViewCost,
+                  }}
+                  isTopics={form.judge.engine === "topics"}
+                />
+              </SpendingPlanProvider>
             </Box>
           </Grid>
           <CostStrip

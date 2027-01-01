@@ -8,6 +8,8 @@ import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useExplorerStore } from "../../../../../behavior/explorer.store.ts";
+import { RowPickProvider } from "../../../../../behavior/explorer/trace-table/row-pick-context.ts";
 import {
   NO_TRACE_EVENTS,
   type TraceListItem,
@@ -59,14 +61,18 @@ const TRACES = [trace("abc123"), trace("def456"), trace("ghi789")];
 type Keyboard = ReturnType<typeof useTraceLensKeyboard>;
 
 /** The table body as the lens renders it: the hook's key handler on a focusable box. */
-function renderBody() {
+function renderBody({ isPicking = false } = {}) {
   const latest: { current: Keyboard | null } = { current: null };
   const Body = () => {
     const keyboard = useTraceLensKeyboard({ traces: TRACES });
     latest.current = keyboard;
     return <div role="grid" tabIndex={0} data-testid="body" onKeyDown={keyboard.handleKeyDown} />;
   };
-  renderWithDesignSystem(<Body />);
+  renderWithDesignSystem(
+    <RowPickProvider value={isPicking}>
+      <Body />
+    </RowPickProvider>,
+  );
   const state = (): Keyboard => {
     if (!latest.current) throw new Error("the table body did not render");
     return latest.current;
@@ -196,5 +202,24 @@ describe("the keyboard on the table body", () => {
 
       expect(host.closeDrawer).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("given a table another page picks traces from", () => {
+  /** @scenario "A press on a row selects it" */
+  it("selects the focused row on Enter, and leaves that page's drawer alone", () => {
+    host.currentDrawer = "traceV2Details";
+    useExplorerStore.getState().clearSelection();
+    const selected = () => [...useExplorerStore.getState().selection.traceIds];
+    const { press } = renderBody({ isPicking: true });
+    press("ArrowDown");
+
+    press("Enter");
+    expect(selected()).toEqual(["abc123"]);
+    press("Enter");
+    expect(selected()).toEqual([]);
+    press("Escape");
+    expect(host.openTrace).not.toHaveBeenCalled();
+    expect(host.closeDrawer).not.toHaveBeenCalled();
   });
 });

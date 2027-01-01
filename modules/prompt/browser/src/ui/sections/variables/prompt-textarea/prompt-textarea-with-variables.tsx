@@ -24,7 +24,7 @@ import { renderLiquidText } from "./components/liquid-highlight.tsx";
 import { GripHandles, LineHighlights } from "./components/paragraph-overlay.tsx";
 import { TemplateLogicMenu } from "./components/template-logic-menu.tsx";
 import { UndefinedVariablesBanner } from "./components/undefined-variables-banner.tsx";
-import { useBannerReservation } from "./hooks/use-banner-reservation.ts";
+import { useBannerReservation, usePaddingRemeasure } from "./hooks/use-banner-reservation.ts";
 import { useDebouncedTextarea } from "./hooks/use-debounced-textarea.ts";
 import { useParagraphDragDrop } from "./hooks/use-paragraph-drag-drop.ts";
 import { useTemplateLogicMenu } from "./hooks/use-template-logic-menu.ts";
@@ -454,6 +454,11 @@ export const PromptTextAreaWithVariables = ({
   const paragraphs = useParagraphDragDrop({ localValue, onChange, containerRef, borderless });
 
   const { bannerRef, reservedBottomPadding } = useBannerReservation(invalidVariables);
+  usePaddingRemeasure({
+    containerRef,
+    padding: reservedBottomPadding,
+    isAutoHeight: useAutoHeight,
+  });
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) =>
@@ -495,6 +500,8 @@ export const PromptTextAreaWithVariables = ({
     <>
       <Box
         ref={containerRef}
+        // The field is an inline block: on the baseline it leaves a strip of room under itself.
+        css={{ "& > div": { verticalAlign: "top" } }}
         position="relative"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => {
@@ -510,7 +517,7 @@ export const PromptTextAreaWithVariables = ({
           if (paragraphs.dropTargetParagraph === null) return;
           paragraphs.handleParagraphDrop(event, paragraphs.dropTargetParagraph);
         }}
-        minHeight={fillHeight ? undefined : "120px"}
+        minHeight={fillHeight ? undefined : minHeight}
         height={fillHeight ? "100%" : undefined}
         {...boxProps}
       >

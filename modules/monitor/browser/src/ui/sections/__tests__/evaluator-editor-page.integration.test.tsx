@@ -972,7 +972,7 @@ describe("given a new evaluator", () => {
     renderPage({ evaluatorId: "evaluator_new" });
     const answer = await answerIn("typed-0");
     expect(answer).toHaveTextContent("pass");
-    expect(answer).not.toHaveAttribute("data-stale");
+    expect(answer.closest("[data-stale]")).toBeNull();
   });
 
   /** @scenario "An evaluator opened later starts with a clean test" */
@@ -1105,7 +1105,7 @@ describe("given a saved evaluator no online evaluation uses", () => {
     await run();
     expect(await answerIn("trace_1")).toHaveTextContent("pass");
     await setPrompt(`Be strict. ${PROMPT}`);
-    expect(await answerIn("trace_1")).toHaveAttribute("data-stale");
+    expect((await answerIn("trace_1")).closest("[data-stale]")).not.toBeNull();
     await run();
     await waitFor(async () => expect(await answerIn("trace_1")).toHaveTextContent("fail"));
     expect(await row("trace_1")).toHaveTextContent("was pass");

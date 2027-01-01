@@ -25,6 +25,7 @@ export function useOnlineEvaluationPreview({
   window,
   limit,
   parses,
+  keepsPrevious = false,
 }: {
   projectId: string;
   statement: string;
@@ -41,6 +42,8 @@ export function useOnlineEvaluationPreview({
   limit: number;
   /** Whether the query parses and the picked range can be read. */
   parses: boolean;
+  /** Whether the last answer stands in for the next while it is read, so a list does not jump. */
+  keepsPrevious?: boolean;
 }) {
   const query = statement.trim();
   const written = JSON.stringify(preconditions);
@@ -64,6 +67,10 @@ export function useOnlineEvaluationPreview({
       ...(window ? { window } : {}),
       limit,
     },
-    { enabled: parses && query.length > 0, retry: false },
+    {
+      enabled: parses && query.length > 0,
+      retry: false,
+      ...(keepsPrevious ? { placeholderData: (previous) => previous } : {}),
+    },
   );
 }

@@ -512,6 +512,22 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.hasMore).toBe(false);
     });
 
+    /** @scenario "Each judged trace says how long its judge took" */
+    it("answers the milliseconds each judge took", async () => {
+      const { service } = harness({
+        traces,
+        run: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return { status: "processed", passed: true };
+        },
+      });
+
+      const result = await service.test({ input: inputOf(), by: USER });
+
+      expect(result.traces).toHaveLength(2);
+      for (const trace of result.traces) expect(trace.durationMs).toBeGreaterThanOrEqual(25);
+    });
+
     /** @scenario "The keys and page passes read the last 7 days only" */
     it("windows both passes at 7 days ago", async () => {
       const { service, keyPasses, pages } = harness({ traces });
@@ -863,6 +879,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         status: "skipped",
         details: "The test ran out of time before this was judged.",
       });
+      expect(result.traces[10]).not.toHaveProperty("durationMs");
       expect(result.hasLateCosts).toBe(true);
     });
 

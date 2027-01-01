@@ -167,13 +167,19 @@ export type MappedDraftInput =
 /** One trace's answer row: the verdict fields of a processed run, the reason of any other. */
 export function draftTestTraceOf({
   result,
+  durationMs,
   ...input
-}: DraftTestTraceInput & { result: SingleEvaluationResult }): OnlineEvaluationTestTrace {
+}: DraftTestTraceInput & {
+  result: SingleEvaluationResult;
+  /** How long its call took; absent when it was answered without one. */
+  durationMs?: number | undefined;
+}): OnlineEvaluationTestTrace {
   const { traceId, variables } = input;
   const conversation =
     input.conversationId === undefined ? {} : { conversationId: input.conversationId };
   const cost = result.status === "error" ? undefined : result.cost;
   const costUsd = cost?.currency.toUpperCase() === "USD" ? cost.amount : null;
+  const took = durationMs === undefined ? {} : { durationMs };
   if (result.status !== "processed") {
     return {
       traceId,
@@ -188,6 +194,7 @@ export function draftTestTraceOf({
           ? evaluatorResultErrorTextOf(result)
           : redactedText(result.details ?? null),
       costUsd,
+      ...took,
     };
   }
   return {
@@ -200,6 +207,7 @@ export function draftTestTraceOf({
     label: result.label ?? null,
     details: result.details ?? null,
     costUsd,
+    ...took,
   };
 }
 

@@ -294,6 +294,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   return {
     monitorApi: {
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
       useUtils: () => ({
         monitors: {
           getAllForProject: invalidate,

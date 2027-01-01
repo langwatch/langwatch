@@ -14,6 +14,7 @@ export * from "./online-evaluation-langy-changes.ts";
 export * from "./online-evaluation-monitor-actions.ts";
 export * from "./online-evaluation-monitor-update.ts";
 export * from "./online-evaluation-own-code.ts";
+export * from "./online-evaluation-picked.ts";
 export * from "./online-evaluation-pii.ts";
 export * from "./online-evaluation-prompt-over-query.ts";
 export * from "./online-evaluation-query-words.ts";

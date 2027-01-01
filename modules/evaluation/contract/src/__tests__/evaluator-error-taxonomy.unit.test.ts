@@ -54,7 +54,26 @@ const CASES = [
     "Error code: 400 - Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
     "evaluator_out_of_credit",
   ],
-  ["402 budget_exceeded: the virtual key's monthly budget is spent", "evaluator_out_of_credit"],
+  [
+    "402 budget_exceeded: the virtual key's monthly budget is spent",
+    "evaluator_gateway_budget_reached",
+  ],
+  [
+    "The project spending limit (per month) for this request has been reached. Contact your LangWatch admin to raise it.",
+    "evaluator_gateway_budget_reached",
+  ],
+  [
+    "Your organization's AI gateway spending limit has been reached. Contact your LangWatch admin to raise it.",
+    "evaluator_gateway_budget_reached",
+  ],
+  [
+    "This organization's prepaid credits are used up; buy more on Plan & billing (and check Auto top-up there if it is on) to continue. Nothing was charged",
+    "evaluator_credits_used_up",
+  ],
+  [
+    "LangWatch models calls are paid from prepaid credits; buy credits on Plan & billing to start. Nothing was charged",
+    "evaluator_credits_used_up",
+  ],
   ["Error code: 429 - Rate limit reached for gpt-6-luna in organization", "evaluator_rate_limited"],
   [
     "Evaluator input is too large, shorten the text sent to this evaluator",

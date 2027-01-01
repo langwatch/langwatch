@@ -26,6 +26,10 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | The model `gpt-5-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations | evaluator_model_retired      |
       | Error code: 429 - You exceeded your current quota, please check your plan and billing details. insufficient_quota | evaluator_out_of_credit      |
       | Your credit balance is too low to access the Anthropic API.                                          | evaluator_out_of_credit      |
+      | This organization's prepaid credits are used up; buy more on Plan & billing to continue. Nothing was charged | evaluator_credits_used_up |
+      | LangWatch models calls are paid from prepaid credits; buy credits on Plan & billing to start. Nothing was charged | evaluator_credits_used_up |
+      | 402 budget_exceeded: the virtual key's monthly budget is spent                                       | evaluator_gateway_budget_reached |
+      | The project spending limit (per month) for this request has been reached. Contact your LangWatch admin to raise it. | evaluator_gateway_budget_reached |
       | Error code: 429 - Rate limit reached for gpt-6-luna                                                  | evaluator_rate_limited       |
       | Evaluator input is too large, shorten the text sent to this evaluator                                | evaluator_input_too_large    |
       | This trace has no contexts, so the evaluator skipped it                                              | evaluator_missing_field      |
@@ -310,6 +314,13 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     Given a queued LLM judge whose provider answers 429 insufficient_quota
     When the judge call fails
     Then the result is an error filed under evaluator_out_of_credit at once, with no retry
+
+  @unit
+  Scenario: A judge stopped by the organization's own credits or budget blames no provider
+    Given a queued LLM judge whose call the gateway refuses for spent prepaid credits or a blocking budget
+    When the judge call fails
+    Then the result is an error at once, with no retry, that says which of the two ran out and where to fix it
+    And it names no model provider
 
   @unit
   Scenario: Structured trace output reaches a text evaluator as text

@@ -677,8 +677,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A judge call that errored says why in its row
     When Test it returns a trace whose judge call errored
-    Then the row shows the start of the error, before anyone opens it
-    And opening the row shows all of it in its place
+    Then hovering its verdict says why, before anyone opens the row
+    And opening the row shows the same words in full
 
   @integration
   Scenario: Test it says when a spent budget skips the live runs
@@ -692,7 +692,30 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: Opening a tested trace shows what the judge read and why
     Given Test it returned a trace
     When the member opens it
-    Then the panel shows each variable the trace gave the judge, its reason and its cost
+    Then one block shows the verdict, the reason, and the time and cost of this evaluation
+    And what the judge read is folded under "Data sent"
+    And unfolding it shows each variable the trace gave the judge, in a box that scrolls
+
+  @integration
+  Scenario: Hovering a verdict shows its reason, time and cost
+    Given Test it judged a trace, which took 1.2 seconds and cost $0.0003
+    When the member hovers its verdict
+    Then it reads the judge's reason, "1.2s" and "$0.0003" without the row opening
+    And a member without cost:view reads the reason and the time alone
+
+  @integration
+  Scenario: The listed rows stay in place while another list is read
+    Given Test it lists the matching traces
+    When the member picks another range, or changes the query
+    Then the rows listed before stay, dimmed and with their Run off, until the new ones are there
+    And before the first list is read, as many empty rows stand as the member picked
+    And the line above the list keeps its place while it has nothing to say
+
+  @integration
+  Scenario: A saved question is not called incomplete while its query is read
+    Given a saved evaluation whose question reads a variable of its query
+    When the editor opens and the query is still being read
+    Then the question shows no warning of a missing variable, and nothing moves once it is read
 
   @integration
   Scenario: Test it hides cost from a member without cost:view
@@ -848,6 +871,52 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the list stays and every row shows that it is running
     And each verdict shows on its own row as its trace answers
 
+  # --- Traces picked by hand ---
+
+  @integration
+  Scenario: Test it runs on traces picked in the Trace Explorer
+    When the member presses "Select from Trace Explorer"
+    Then the Trace Explorer opens over the page and asks for the traces to use for testing
+    When the member picks some and uses them
+    Then Test it lists those traces in place of the latest matches, under "Your 3 traces"
+    And Test it judges them
+    And "Back to the latest matches" lists the query's own matches again
+
+  @integration
+  Scenario: Picked traces are judged though they do not match the evaluation
+    Given an evaluation that runs only on some traces
+    When the member picks traces that do not meet its conditions
+    Then Test it reads the picked traces without the query's conditions and without "Only when"
+    And what the query gives the judge stays the same
+
+  @integration
+  Scenario: A conversation evaluation judges the conversations of the picked traces
+    Given an evaluation that judges conversations
+    When the member picks three traces, two of them of one conversation
+    Then Test it reads that conversation once
+    And it says that one trace has no conversation id and is left out
+
+  @integration
+  Scenario: Traces cannot be picked where a run reads its whole window
+    Given an evaluation that runs in batches
+    Then "Select from Trace Explorer" is off and hovering it says a batch reads its whole window
+    And "Switch to traces" there lets the member pick them
+
+  @unit
+  Scenario: The picked traces take the place of the query's own conditions
+    Given a query with conditions, a grouping or an order
+    When it is read for picked traces
+    Then it reads those traces alone, and keeps its variables, grouping and order
+    And a query that reads conversations reads theirs
+    And nothing is read when no picked trace has a conversation
+
+  @unit
+  Scenario: The range read holds every picked trace
+    Given traces picked from several days
+    Then the range starts before the first and ends after the last, and is 90 days at most
+    And for conversations it ends when the traces were picked
+    And picked traces that could not be read are counted
+
   @integration
   Scenario: Test it lists traces as the Trace Explorer draws them
     Given Test it lists the matching traces
@@ -857,7 +926,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: An opened Test it row opens its trace or its conversation
     Given Test it judged a trace, and at conversation level a conversation
-    When the member opens the row and presses the link with its id
+    When the member opens the row and presses "Open trace" or "Open conversation"
     Then the trace opens over the editor
     And a conversation opens on its conversation view
 
@@ -898,9 +967,16 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A verdict the member disagrees with goes to Langy with a note
     Given Test it judged a trace
-    When the member presses Disagree on it and writes what the judge should have said
-    And presses Ask Langy
+    When the member presses Disagree on it and writes why
+    And presses "Ask Langy to improve it"
     Then Langy is asked with the prompt, the disagreed verdict and the note
+    And the message calls the note "Why I disagree"
+
+  @integration
+  Scenario: Pressing Disagree asks why, in view and ready to type
+    Given Test it judged a trace
+    When the member presses Disagree on it
+    Then "Why do you disagree?" opens in that row, scrolled into view, with the cursor in its box
 
   @integration
   Scenario: Langy is asked about what the judge runs on

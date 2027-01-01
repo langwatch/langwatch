@@ -670,6 +670,43 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    describe("when the organization's own credits or budget stop a queued judge", () => {
+      /** @scenario "A judge stopped by the organization's own credits or budget blames no provider" */
+      it.each([
+        [
+          "This organization's prepaid credits are used up; buy more on Plan & billing to continue.",
+          "evaluator_credits_used_up",
+          "no prepaid credits left for LangWatch models",
+        ],
+        [
+          "The project spending limit (per month) for this request has been reached. Contact your LangWatch admin to raise it.",
+          "evaluator_gateway_budget_reached",
+          "An AI Gateway budget",
+        ],
+      ])("records %j at once and names no provider", async (message, cause, words) => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage: message,
+            retryable: true,
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute({
+          ...judgeRun,
+          monitor: { ...monitorWith(PASS_FAIL), queued: true },
+        });
+
+        expect(result).toMatchObject({ status: "error" });
+        expect(evaluatorFailureOf(result.error).cause).toBe(cause);
+        expect(result.error).toContain(words);
+        expect(result.error).not.toMatch(/^[^:]{2,40}: /);
+      });
+    });
+
     describe("when a queued run's judge provider cannot be reached", () => {
       const unreachable = (retryable: boolean) => async () => {
         throw new AiCallFailedError({

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * The undefined-variables banner overlays the textarea's bottom edge, so the
@@ -28,4 +28,29 @@ export function useBannerReservation(invalidVariables: string[]) {
   }, [invalidVariablesKey]);
   const reservedBottomPadding = invalidVariables.length > 0 ? Math.max(bannerHeight + 8, 28) : null;
   return { bannerRef, reservedBottomPadding };
+}
+
+/**
+ * The text field measures itself when its text's height changes, and not when only its padding
+ * does, so it kept the room of a banner that had gone. One pixel more, which it takes back as it
+ * measures, makes it read the padding again.
+ */
+export function usePaddingRemeasure({
+  containerRef,
+  padding,
+  isAutoHeight,
+}: {
+  containerRef: RefObject<HTMLDivElement | null>;
+  padding: number | null;
+  /** A field the reader resized keeps its height, so its text's height changes by itself. */
+  isAutoHeight: boolean;
+}): void {
+  const measured = useRef(padding);
+  useEffect(() => {
+    if (measured.current === padding) return;
+    measured.current = padding;
+    const textarea = containerRef.current?.querySelector("textarea");
+    if (!textarea || !isAutoHeight) return;
+    textarea.style.height = `${(Number.parseFloat(textarea.style.height) || 0) + 1}px`;
+  }, [containerRef, padding, isAutoHeight]);
 }

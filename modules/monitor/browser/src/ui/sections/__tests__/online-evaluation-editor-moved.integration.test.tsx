@@ -196,6 +196,7 @@ describe.each(CASES)("given $kind, moved at $level level with $stored mappings",
     });
     expect(await screen.findByTestId("test-verdict")).toHaveTextContent("pass");
     await user().click(screen.getByTestId(`test-row-${TRACE_ID}`));
+    await user().click(screen.getByTestId("data-sent-toggle"));
     expect(screen.getByTestId(`test-detail-${TRACE_ID}`)).toHaveTextContent(
       "How much is the stay?",
     );

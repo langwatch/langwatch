@@ -13,6 +13,7 @@ import {
   type OnlineEvaluationBacktestRow,
 } from "@langwatch/evaluation-contract";
 import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { nowEpochMs } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
@@ -219,6 +220,7 @@ export class EvaluationDraftBacktestService {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
         batch.map(async ({ rowId, variables, expected, traceId, captured }) => {
+          const startedAt = nowEpochMs();
           const result = run.signal.aborted
             ? OUT_OF_TIME
             : await this.judgeOne({ ...run, rowId, variables, traceId, captured });
@@ -230,6 +232,7 @@ export class EvaluationDraftBacktestService {
             traceId: rowId,
             variables,
             result,
+            durationMs: result === OUT_OF_TIME ? undefined : nowEpochMs() - startedAt,
           });
           const agreement = backtestAgreementOf({ trace: verdict, expected, isCategory });
           return {

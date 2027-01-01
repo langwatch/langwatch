@@ -5,7 +5,6 @@
  */
 import {
   Alert,
-  Badge,
   Box,
   Button,
   Grid,
@@ -26,6 +25,7 @@ import {
   useOnlineEvaluationBacktest,
 } from "../../behavior/use-online-evaluation-backtest.ts";
 import type { StartInput } from "../../behavior/use-online-evaluation-test.ts";
+import { limitLabelOf } from "../../model/evaluation-spending-limit.ts";
 import {
   agreementLineOf,
   type BacktestColumns,
@@ -37,6 +37,7 @@ import {
   columnOf,
   columnsForDataset,
 } from "../../model/online-evaluation-backtest.ts";
+import { RunVerdictBadge } from "../elements/run-verdict-badge.tsx";
 import { VariableLabel } from "../elements/variable-label.tsx";
 
 const USD = new Intl.NumberFormat("en-US", {
@@ -173,7 +174,7 @@ function BacktestRows({ rows }: { rows: readonly OnlineEvaluationBacktestRow[] }
             <Text textStyle="sm" fontWeight="medium" truncate>
               {backtestRowTitleOf(row)}
             </Text>
-            {row.status !== "processed" && row.details && (
+            {row.status !== "processed" && row.details && limitLabelOf(row) === undefined && (
               <Text textStyle="xs" color="fg.muted" truncate>
                 {row.details}
               </Text>
@@ -184,14 +185,13 @@ function BacktestRows({ rows }: { rows: readonly OnlineEvaluationBacktestRow[] }
               expected {row.expected}
             </Text>
           )}
-          <Badge
-            colorPalette={backtestVerdictToneOf(row)}
+          <RunVerdictBadge
+            text={backtestVerdictWordsOf(row)}
+            palette={backtestVerdictToneOf(row)}
             variant={row.agrees === false ? "outline" : "subtle"}
-            flexShrink={0}
-            data-testid="backtest-verdict"
-          >
-            {backtestVerdictWordsOf(row)}
-          </Badge>
+            run={row}
+            testId="backtest-verdict"
+          />
         </HStack>
       ))}
     </VStack>

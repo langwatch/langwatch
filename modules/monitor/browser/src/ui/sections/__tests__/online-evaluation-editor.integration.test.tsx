@@ -2230,9 +2230,11 @@ describe("given Test it", () => {
     await user().click(screen.getByTestId("run-test"));
     await user().click(await screen.findByTestId("test-row-trace_2"));
     const detail = screen.getByTestId("test-detail-trace_2");
-    expect(detail).toHaveTextContent("Cancel my plan");
     expect(detail).toHaveTextContent("It does not cancel anything.");
     expect(detail).toHaveTextContent("$0.0004");
+    expect(detail).not.toHaveTextContent("Cancel my plan");
+    await user().click(within(detail).getByRole("button", { name: /Data sent/ }));
+    expect(within(detail).getByTestId("data-sent-values")).toHaveTextContent("Cancel my plan");
   });
 
   /** @scenario "Test it hides cost from a member without cost:view" */
@@ -2685,7 +2687,7 @@ describe("given Test it", () => {
     await user().click(screen.getByTestId("run-test"));
 
     await screen.findByTestId("trace-list-row-trace_1");
-    const why = screen.getByTestId("test-skip-why-trace_1");
+    const why = screen.getByTestId("verdict-why");
     await user().hover(why);
     expect(
       await screen.findByText(
@@ -2712,7 +2714,55 @@ describe("given Test it", () => {
     const question = (langyAsks[0] as { question: string }).question;
     expect(question).toContain("Is {{output}} polite and short?");
     expect(question).toContain("- trace trace_2: the judge said fail");
-    expect(question).toContain("What I expected: It was polite.");
+    expect(question).toContain("Why I disagree: It was polite.");
+  });
+
+  /** @scenario "Pressing Disagree asks why, in view and ready to type" */
+  it("opens the question in view with the cursor in its box", async () => {
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+    await user().click(await screen.findByTestId("test-disagree-trace_2"));
+
+    const why = await screen.findByRole("textbox", { name: "Why do you disagree?" });
+    expect(why).toHaveFocus();
+    expect(shown).toHaveBeenCalled();
+    expect(screen.getByTestId("test-feedback-ask")).toHaveTextContent("Ask Langy to improve it");
+  });
+
+  const pick = async () => {
+    await user().click(await screen.findByTestId("pick-traces"));
+    const picker = await screen.findByRole("dialog", { name: "Trace Explorer" });
+    expect(picker).toHaveTextContent("Select the traces you want to use for testing");
+    await user().click(within(picker).getByText("Use to test the evaluator"));
+  };
+
+  /** @scenario "Test it runs on traces picked in the Trace Explorer" */
+  it("lists and judges the picked traces until the member goes back", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await pick();
+    expect(screen.queryByRole("dialog", { name: "Trace Explorer" })).toBeNull();
+    expect(screen.getByTestId("picked-traces")).toHaveTextContent("Your 3 traces");
+    expect(screen.queryByTestId("test-count")).toBeNull();
+    await waitFor(() =>
+      expect(store.previewed.at(-1)).toMatchObject({
+        query: expect.stringContaining("WHERE TraceId IN ('picked_1', 'picked_2', 'picked_3')"),
+        limit: 3,
+        window: { from: "2026-11-30T23:00:00Z", to: "2026-12-03T01:00:00Z" },
+      }),
+    );
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: { query: expect.stringContaining("TraceId IN ('picked_1'") },
+    });
+
+    await user().click(screen.getByTestId("picked-traces-clear"));
+    expect(screen.queryByTestId("picked-traces")).toBeNull();
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ query: START, limit: 5 }));
   });
 
   /** @scenario "Langy is asked about what the judge runs on" */
@@ -2725,7 +2775,7 @@ describe("given Test it", () => {
     await user().click(await screen.findByTestId("test-disagree-trace_2"));
 
     const feedback = await screen.findByTestId("test-feedback");
-    expect(feedback).toHaveTextContent("You disagree with 1 verdict.");
+    expect(feedback).toHaveTextContent("Why do you disagree?");
     await user().click(within(feedback).getByTestId("test-feedback-ask"));
     await waitFor(() => expect(langyAsks).toHaveLength(1));
     const question = (langyAsks[0] as { question: string }).question;
@@ -5228,6 +5278,17 @@ describe("given no module lends the LangWatchQL editor", () => {
   });
 });
 
+describe("given a saved evaluation whose query is still being read", () => {
+  /** @scenario "A saved question is not called incomplete while its query is read" */
+  it("counts the variables its question reads as known", async () => {
+    store.describePendingFor = UNFILTERED;
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    expect(await screen.findByTestId("judge-prompt")).toHaveAttribute("data-variables", "output");
+    expect(screen.queryByTestId("fix-missing-variables")).toBeNull();
+  });
+});
+
 describe("given conditions kept from an earlier setup", () => {
   const REFUND = { field: "input", rule: "contains", value: "refund" };
   const CHANNEL = { field: "metadata.value", rule: "is", value: "web", key: "channel" };
@@ -5244,6 +5305,25 @@ describe("given conditions kept from an earlier setup", () => {
     expect(block.getByLabelText("Condition 1 field")).toHaveDisplayValue("Input");
     expect(block.getByLabelText("Condition 1 rule")).toHaveDisplayValue("contains");
     expect(block.getByLabelText("Condition 1 value")).toHaveValue("refund");
+  });
+
+  /** @scenario "Picked traces are judged though they do not match the evaluation" */
+  it("judges the traces picked by hand without the kept conditions", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
+    renderEdit();
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ preconditions: [REFUND] }));
+    await user().click(await screen.findByTestId("pick-traces"));
+    const picker = await screen.findByRole("dialog", { name: "Trace Explorer" });
+    await user().click(within(picker).getByText("Use to test the evaluator"));
+    await waitFor(() =>
+      expect(store.previewed.at(-1)).toMatchObject({
+        query: expect.stringContaining("TraceId IN ('picked_1'"),
+      }),
+    );
+    expect(store.previewed.at(-1)).not.toHaveProperty("preconditions");
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(JSON.stringify(wrote("evaluations.testOnlineEvaluation")[0])).not.toContain("refund");
   });
 
   /** @scenario "Kept conditions the query does not answer to yet say so" */
