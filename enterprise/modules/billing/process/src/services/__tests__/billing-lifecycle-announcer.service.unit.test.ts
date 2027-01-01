@@ -26,6 +26,7 @@ import type {
 import type { BillingReportOrganizationLookup } from "../../repositories/billing-report-organization.repository.ts";
 import {
   BillingLifecycleAnnouncerService,
+  SUBSCRIPTION_STARTED_SEND_ATTEMPTS,
   USAGE_BILLING_SEND_ATTEMPTS,
 } from "../billing-lifecycle-announcer.service.ts";
 
@@ -60,6 +61,8 @@ function announcerOver(input: {
   lookup?: () => Promise<BillingReportOrganizationLookup>;
   /** Fails the usage-billing send on these attempts, counted from 1. */
   failingUsageSends?: readonly number[];
+  /** Fails this many first sends of the started fact. */
+  failingStartedSends?: number;
 }) {
   const changed: RecordSubscriptionChangedCommandData[] = [];
   const started: RecordSubscriptionStartedCommandData[] = [];
@@ -88,9 +91,20 @@ function announcerOver(input: {
     logger,
   });
   const usageRecorder = recorder(usageBilling);
+  const startedRecorder = recorder(started);
+  const startedSends: RecordSubscriptionStartedCommandData[] = [];
   service.connect({
     recordSubscriptionChanged: recorder(changed),
-    recordSubscriptionStarted: recorder(started),
+    recordSubscriptionStarted: {
+      ...startedRecorder,
+      send: async (payload) => {
+        startedSends.push(payload);
+        if (startedSends.length <= (input.failingStartedSends ?? 0)) {
+          throw new Error("event store down");
+        }
+        await startedRecorder.send(payload);
+      },
+    },
     recordCheckoutCompleted: recorder(checkouts),
     recordUsageBillingChanged: {
       ...usageRecorder,
@@ -112,7 +126,17 @@ function announcerOver(input: {
     recordSeatInvoicePaid: recorder<RecordSeatInvoicePaidCommandData>([]),
     recordCreditsPurchased: recorder<RecordCreditsPurchasedCommandData>([]),
   });
-  return { service, changed, started, checkouts, usageBilling, usageSends, pauses, lines };
+  return {
+    service,
+    changed,
+    started,
+    startedSends,
+    checkouts,
+    usageBilling,
+    usageSends,
+    pauses,
+    lines,
+  };
 }
 
 const activation = { organizationId: "org-1", subscriptionId: "sub-1", plan: "LAUNCH" };
@@ -146,6 +170,32 @@ describe("BillingLifecycleAnnouncerService", () => {
         memberUserIds: ["user-1", "user-2"],
       }),
     ]);
+  });
+
+  /** @scenario "A start that cannot be recorded at first is sent again" */
+  it("sends the started fact again until it is recorded, at one instant", async () => {
+    const { service, started, startedSends } = announcerOver({
+      remaining: false,
+      failingStartedSends: SUBSCRIPTION_STARTED_SEND_ATTEMPTS - 1,
+    });
+
+    await service.subscriptionActivated(activation);
+
+    expect(started).toHaveLength(1);
+    expect(startedSends).toHaveLength(SUBSCRIPTION_STARTED_SEND_ATTEMPTS);
+    expect(new Set(startedSends.map((fact) => fact.occurredAt)).size).toBe(1);
+  });
+
+  it("logs a started fact no attempt could record, and never throws", async () => {
+    const { service, started, lines } = announcerOver({
+      remaining: false,
+      failingStartedSends: SUBSCRIPTION_STARTED_SEND_ATTEMPTS,
+    });
+
+    await service.subscriptionActivated(activation);
+
+    expect(started).toEqual([]);
+    expect(JSON.stringify(lines)).toContain("a billing lifecycle event was not recorded");
   });
 
   it("records no started subscription for a cancellation", async () => {

@@ -25,19 +25,19 @@ export function LearningResources() {
       <HStack gap={2} flexWrap="wrap" textStyle="micro">
         <ColophonText>LangWatch © {toDate(nowInstant()).getFullYear()}</ColophonText>
         <ColophonDot />
-        <ColophonLink href="https://docs.langwatch.ai/integration/python/guide">
+        <ColophonLink href="https://langwatch.ai/docs/integration/python/guide">
           Python SDK
         </ColophonLink>
         <ColophonDot />
-        <ColophonLink href="https://docs.langwatch.ai/integration/typescript/guide">
+        <ColophonLink href="https://langwatch.ai/docs/integration/typescript/guide">
           TypeScript SDK
         </ColophonLink>
         <ColophonDot />
-        <ColophonLink href="https://docs.langwatch.ai/integration/go/guide">Go SDK</ColophonLink>
+        <ColophonLink href="https://langwatch.ai/docs/integration/go/guide">Go SDK</ColophonLink>
         <ColophonDot />
         <ColophonLink href="https://scenario.langwatch.ai">Scenario</ColophonLink>
         <ColophonDot />
-        <ColophonLink href="https://docs.langwatch.ai/integration/rest-api">REST API</ColophonLink>
+        <ColophonLink href="https://langwatch.ai/docs/integration/rest-api">REST API</ColophonLink>
         <ColophonDot />
         <ColophonLink href="https://github.com/langwatch/langwatch">GitHub</ColophonLink>
         <ColophonDot />

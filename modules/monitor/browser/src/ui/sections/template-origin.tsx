@@ -30,9 +30,8 @@ function spanPickLineOf({
   loaded: boolean;
   failed: boolean;
   listed: readonly unknown[];
-}): string {
-  if (listed.length > 0)
-    return "It fills the span in the query, so the evaluation reads that tool's result.";
+}): string | undefined {
+  if (listed.length > 0) return undefined;
   if (failed) return "The tool spans the project sent could not be read.";
   if (!loaded) return "Reading the tool spans the project sent in the last 7 days.";
   return `No tool spans in the last 7 days. Replace ${EVALUATOR_TEMPLATE_SPAN_SLOT} in the query with your tool's name.`;
@@ -43,14 +42,13 @@ function SpanPicker({ projectId, what }: { projectId: string; what: WhatToEvalua
   const listed = names.data?.names ?? [];
   const failed = !names.data && names.isError;
   const retry = names.isError;
+  const pickLine = spanPickLineOf({ loaded: Boolean(names.data), failed, listed });
   return (
     <Alert.Root status="warning" size="sm" data-testid="template-span-needed">
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>Pick the tool span this evaluation reads</Alert.Title>
-        <Alert.Description>
-          {spanPickLineOf({ loaded: Boolean(names.data), failed, listed })}
-        </Alert.Description>
+        {pickLine && <Alert.Description>{pickLine}</Alert.Description>}
       </Alert.Content>
       {retry && (
         <Button size="xs" variant="outline" onClick={() => void names.refetch()}>

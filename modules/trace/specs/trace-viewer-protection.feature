@@ -21,6 +21,19 @@ Scenario: A failed group membership read hides group-restricted trace content
   When they open a trace on that project
   Then the trace input is hidden from them
 
+@unit
+Scenario: A custom attribute restricted to a group is visible to a member of that group
+  Given a rule restricts a custom attribute on a project to the "security" group
+  When a member of the "security" group opens a trace on that project
+  Then the attribute's value is shown to them
+  And an attribute restricted to "Admins" is still hidden from them
+
+@unit
+Scenario: A custom attribute restricted to a group is hidden from a member outside it
+  Given a rule restricts a custom attribute on a project to the "security" group
+  When a member of no such group opens a trace on that project
+  Then the attribute is hidden from them, and the drawer names who may see it
+
   @unit
   Scenario: A project-bound access token reads trace costs as its person
     Given a person's project-bound access token, which has no key row
@@ -696,6 +709,21 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a viewer who can see tool calls reads every event as captured
 
   @unit
+  Scenario: An attribute rule applies to a trace's events
+    Given a rule restricts one detail or one metric of an event to "Admins"
+    When "dave" reads the events of one trace, or of a page of traces
+    Then that detail reads "[REDACTED] (visible to Admins)" and that metric is left out
+    And the event's other details and metrics are visible to "dave"
+    And a rule on all of an event's details, or on its type, applies the same way
+
+  @unit
+  Scenario: A dataset row an automation writes follows an attribute rule on events
+    Given a rule restricts one detail and one metric of an event to "Admins"
+    When an automation adds the trace's events to a dataset
+    Then the row holds the placeholder for that detail and no value for that metric
+    And the event's other details and metrics are in the row as captured
+
+  @unit
   Scenario: Tool content in a trace's metadata is hidden over REST
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" reads over REST a trace whose metadata holds custom fields, a tool's arguments or error text
@@ -1072,6 +1100,13 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a project that restricts that attribute by its stored name or a wildcard
     When a trace's text is prepared for a message whose reader is unknown
     Then that metadata field is redacted
+
+  @unit
+  Scenario: A trace leaves out a field copied from a restricted attribute
+    Given a trace whose user, conversation, service and models come from its attributes
+    And a rule that restricts one of those attributes to an audience the viewer is not in
+    When the viewer opens the trace or sees it in the list
+    Then the field copied from that attribute is empty and the others are shown
 
   @unit
   Scenario: Trace text for an unknown reader hides the thread a restricted session names

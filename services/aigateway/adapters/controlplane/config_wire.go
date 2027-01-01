@@ -228,6 +228,8 @@ type guardrailWire struct {
 	EvaluatorSlug string `json:"evaluator_slug"`
 	Direction     string `json:"direction"`
 	FailureMode   string `json:"failure_mode"`
+	// ReadsRequest says a check after the model call reads the request too.
+	ReadsRequest bool `json:"reads_request"`
 }
 
 // guardrailAttachmentWire is the VK's per-direction opt-in
@@ -429,6 +431,7 @@ func buildGuardrails(
 			case "post", "response":
 				cfg.Post = append(cfg.Post, entry)
 				responseFailClosed = responseFailClosed || failsClosed(g)
+				cfg.ResponseReadsRequest = cfg.ResponseReadsRequest || g.ReadsRequest
 			case "stream_chunk":
 				cfg.StreamChunk = append(cfg.StreamChunk, entry)
 			}

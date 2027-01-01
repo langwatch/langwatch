@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 
 import {
   ClickHouseColumns,
+  COUNT_SETTINGS,
   type IdBoundOptions,
   queryWindowed,
   type WindowFragment,
@@ -267,6 +268,9 @@ export type SimulationClickHouseClient = {
     query: string;
     query_params: Record<string, string | string[] | number>;
     format: "JSONEachRow";
+    clickhouse_settings?: Record<string, string | number>;
+    /** False when the statement's own time limit is its answer. */
+    retryOnTimeout?: false;
     /** A declared tenant set: one organization's projects, bound by `TenantId IN (...)`. */
     tenantIds?: readonly string[];
     /** Set when the read must walk every partition; see the member's cold-scan warning. */
@@ -314,7 +318,8 @@ export class SimulationClickHouseRepository extends SimulationRepository {
       `,
       params: { tenantId, traceIds: [...traceIds] },
     });
-    return found.rows.map((row) => row.scenarioRunId);
+    // In one order, so a retry asks for the same chunks and finds their deletes.
+    return found.rows.map((row) => row.scenarioRunId).toSorted();
   }
 
   async eraseRuns({
@@ -328,13 +333,16 @@ export class SimulationClickHouseRepository extends SimulationRepository {
     for (let at = 0; at < runIds.length; at += RUNS_PER_ERASE) {
       // The run rows last: a retry finds the runs through them.
       for (const table of ERASED_RUN_TABLES) {
-        await clickhouse.command({
-          tenantId,
-          table,
-          kind: "write",
-          sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND ScenarioRunId IN {runIds:Array(String)}`,
-          params: { tenantId, runIds: runIds.slice(at, at + RUNS_PER_ERASE) },
-          settings: { mutations_sync: 2 },
+        await clickhouse.mutate({
+          mutations: [
+            {
+              tenantId,
+              table,
+              change: "DELETE",
+              where: "TenantId = {tenantId:String} AND ScenarioRunId IN {runIds:Array(String)}",
+              params: { tenantId, runIds: runIds.slice(at, at + RUNS_PER_ERASE) },
+            },
+          ],
         });
       }
     }
@@ -444,7 +452,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
   private async queryRows<T>(
     query: string,
     params: { tenantId: string } & Record<string, string | string[]>,
-    options: { declaresFullScan?: boolean; idBound?: IdBoundOptions } = {},
+    options: { declaresFullScan?: boolean; isUsageCount?: boolean; idBound?: IdBoundOptions } = {},
   ): Promise<T[]> {
     const client = await this.getClient(params.tenantId);
     const result = await client.query({
@@ -452,6 +460,9 @@ export class SimulationClickHouseRepository extends SimulationRepository {
       query_params: params,
       format: "JSONEachRow",
       ...(options.declaresFullScan === true ? { SKIP_COLD_SCAN_CHECK: true as const } : {}),
+      ...(options.isUsageCount === true
+        ? { clickhouse_settings: COUNT_SETTINGS, retryOnTimeout: false as const }
+        : {}),
       ...(options.idBound === undefined ? {} : { idBound: options.idBound }),
     });
     return result.json<T>();
@@ -1597,6 +1608,7 @@ export class SimulationClickHouseRepository extends SimulationRepository {
                GROUP BY TenantId, ScenarioSetId, BatchRunId, ScenarioRunId
              )`,
           since === undefined ? { tenantId } : { tenantId, since: String(since) },
+          { isUsageCount: true },
         );
         return Number(rows[0]?.Total ?? "0");
       }),

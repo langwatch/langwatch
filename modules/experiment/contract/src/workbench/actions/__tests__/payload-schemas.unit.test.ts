@@ -1,3 +1,4 @@
+import { refusedEvaluatorTypeMessage } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { COMPARISON_EVALUATOR_TYPE } from "../../../experiment-workbench.ts";
@@ -175,6 +176,33 @@ describe("payload schemas", () => {
       expect(
         result.success ? [] : result.error.issues.map((issue) => issue.path.join(".")),
       ).toContain("evaluatorType");
+    });
+  });
+
+  describe("given an addEvaluator payload naming a retired type", () => {
+    const retired = {
+      evaluatorType: "langevals/llm_answer_match",
+      name: "scored",
+      inputs: [],
+    };
+
+    /** @scenario "A retired evaluator type is not added to the workbench" */
+    it("refuses it with the message of the evaluator create route", () => {
+      const result = addEvaluatorPayloadSchema.safeParse(retired);
+
+      expect(result.error?.issues).toEqual([
+        expect.objectContaining({
+          path: ["evaluatorType"],
+          message: refusedEvaluatorTypeMessage(retired.evaluatorType),
+        }),
+      ]);
+    });
+
+    /** @scenario "A retired evaluator type is not added to the workbench" */
+    it("accepts an evaluator saved under that type before", () => {
+      expect(
+        addEvaluatorPayloadSchema.validate({ ...retired, dbEvaluatorId: "evaluator_saved" }),
+      ).toBe(true);
     });
   });
 

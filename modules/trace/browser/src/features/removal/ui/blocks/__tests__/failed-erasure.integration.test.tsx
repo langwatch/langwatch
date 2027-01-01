@@ -23,6 +23,8 @@ const FAILED: ErasureDetail = {
   subject: { kind: "user_id", userId: "cust_8812", source: "settings" },
   reference: "DSR-2291",
   traceCount: 1_284,
+  filedTraceCount: 1_284,
+  erasedTraceCount: 1_092,
   status: "failed",
   progressPercent: 85,
   finishedAt: null,

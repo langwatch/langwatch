@@ -5,6 +5,8 @@
  */
 import { Box, HStack, Text, VStack, VisuallyHidden } from "@chakra-ui/react";
 
+import { Tooltip } from "../overlays/tooltip.tsx";
+
 /** One day. `title` is what hover shows: "3 Nov: 4,800 events". */
 export interface DailyBar {
   value: number;
@@ -21,6 +23,8 @@ export interface DailyBarChartProps {
   bars: readonly DailyBar[];
   /** Labels spread evenly under the bars: the first, middle and last day. */
   axis: readonly string[];
+  /** The bar the middle one of three labels names, which it then sits under; else the centre. */
+  axisMiddleBar?: number;
   /** What a screen reader hears in place of the bars. */
   summary: string;
   /** Height of the bar area. */
@@ -75,6 +79,7 @@ function BarMarker({ name }: { name: string }) {
 export function DailyBarChart({
   bars,
   axis,
+  axisMiddleBar,
   summary,
   height = "96px",
   colorPalette = "orange",
@@ -114,28 +119,40 @@ export function DailyBarChart({
               alignItems="flex-end"
             >
               {bar.marker && <BarMarker name={bar.marker} />}
-              <Box
-                as={clickable ? "button" : "div"}
-                width="full"
-                height={`${share * 100}%`}
-                background={share > 0 ? (bar.color ?? `${colorPalette}.solid`) : "transparent"}
-                borderTopRadius="2px"
-                title={bar.title}
-                aria-label={clickable ? bar.title : undefined}
-                cursor={clickable ? "pointer" : undefined}
-                _hover={clickable ? { opacity: 0.85 } : undefined}
-                onClick={clickable ? () => onBarClick({ index }) : undefined}
-                data-testid="daily-bar"
-                data-empty={share === 0 || undefined}
-                data-share={share}
-              />
+              <Tooltip content={bar.title} openDelay={0}>
+                <Box
+                  as={clickable ? "button" : "div"}
+                  width="full"
+                  height={`${share * 100}%`}
+                  background={share > 0 ? (bar.color ?? `${colorPalette}.solid`) : "transparent"}
+                  borderTopRadius="2px"
+                  aria-label={bar.title}
+                  cursor={clickable ? "pointer" : undefined}
+                  _hover={clickable ? { opacity: 0.85 } : undefined}
+                  onClick={clickable ? () => onBarClick({ index }) : undefined}
+                  data-testid="daily-bar"
+                  data-empty={share === 0 || undefined}
+                  data-share={share}
+                />
+              </Tooltip>
             </Box>
           );
         })}
       </Box>
-      <HStack justify="space-between">
-        {axis.map((label) => (
-          <Text key={label} textStyle="micro" color="fg.muted">
+      <HStack justify="space-between" position="relative">
+        {axis.map((label, index) => (
+          <Text
+            key={label}
+            textStyle="micro"
+            color="fg.muted"
+            {...(axisMiddleBar !== undefined && axis.length === 3 && index === 1
+              ? {
+                  position: "absolute",
+                  left: `${((axisMiddleBar + 0.5) / bars.length) * 100}%`,
+                  transform: "translateX(-50%)",
+                }
+              : {})}
+          >
             {label}
           </Text>
         ))}

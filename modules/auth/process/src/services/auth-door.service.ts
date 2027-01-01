@@ -1,4 +1,5 @@
 import { ClientAddress } from "@langwatch/api/policy";
+import { parseOrigin } from "@langwatch/api/rest";
 import {
   type BrowserSessionResolution,
   type BrowserSessionVerification,
@@ -15,7 +16,7 @@ import {
   accountNotLinkedRedirectOf,
   isAccountNotLinkedRedirect,
 } from "../rules/account-not-linked.rules.ts";
-import { isAllowedAuthOrigin, parseOrigin } from "../rules/auth-origin.rules.ts";
+import { isAllowedAuthOrigin } from "../rules/auth-origin.rules.ts";
 import { sessionPollOf, type AuthSessionPoll } from "../rules/auth-session-poll.rules.ts";
 import { issuerMismatchRedirectOf } from "../rules/id-token-issuer-mismatch.rules.ts";
 import { microsoftCallbackRouteOf } from "../rules/legacy-microsoft-callback.rules.ts";

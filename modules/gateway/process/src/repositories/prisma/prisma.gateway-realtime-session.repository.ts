@@ -13,13 +13,21 @@ import {
 } from "@langwatch/prisma-client/generated";
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 
-import { realtimeReportSpendRecordId } from "../../rules/gateway-realtime-session-metering.rules.ts";
+import {
+  realtimeReportSpendRecordId,
+  REALTIME_SETTLED_KINDS,
+} from "../../rules/gateway-realtime-session-metering.rules.ts";
+import {
+  REALTIME_EXPIRY_CLOSE_REASON,
+  REALTIME_UNREPORTED_CLOSE_REASONS,
+} from "../../rules/gateway-realtime-unreported-session.rules.ts";
 import {
   type ErasedSessionSpendRecords,
   GatewayRealtimeSessionRepository,
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
   type ReserveResult,
+  type UnreportedSessionFilter,
 } from "../gateway-realtime-session.repository.ts";
 
 /** A settled erased session drops its end user: billing no longer needs it (ADR-217 §10). */
@@ -293,6 +301,8 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     projectId,
     closedAt,
     closeReason,
+    restates = [],
+    unreportedOnly = false,
     vendorCostRaw,
     settledCostNanoUsd,
   }: {
@@ -300,6 +310,8 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     projectId: string;
     closedAt: Instant;
     closeReason: string;
+    restates?: readonly string[];
+    unreportedOnly?: boolean;
     vendorCostRaw?: unknown;
     settledCostNanoUsd?: number;
   }): Promise<number> {
@@ -317,10 +329,56 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
              "updatedAt" = now()
        WHERE "id" = ${sessionId}
          AND "projectId" = ${projectId}
-         AND "status" IN ('OPEN', 'EXPIRED')
+         AND (
+           "status" IN ('OPEN', 'EXPIRED')
+           OR ("status" = 'CLOSED' AND "closeReason" = ANY(${[...restates]}::text[]))
+         )
+         ${unreportedOnly ? Prisma.sql`AND "reportCount" = 0` : Prisma.empty}
     `;
 
     return closed;
+  }
+
+  async countUnreported({
+    projectIds,
+    since,
+    virtualKeyIds,
+    modelProviderId,
+    endUserId,
+    endUsersOf,
+  }: UnreportedSessionFilter): Promise<number> {
+    return this.database.gatewayRealtimeSession.count({
+      where: {
+        projectId: { in: [...projectIds] },
+        metering: "client",
+        kind: { in: [...REALTIME_SETTLED_KINDS] },
+        reportCount: 0,
+        mintedAt: { gte: toDate(since) },
+        ...(virtualKeyIds ? { virtualKeyId: { in: [...virtualKeyIds] } } : {}),
+        ...(modelProviderId === undefined ? {} : { modelProviderId }),
+        ...(endUserId === undefined ? {} : { endUserId }),
+        AND: [
+          {
+            OR: [
+              { status: "OPEN" },
+              { status: "EXPIRED", closeReason: REALTIME_EXPIRY_CLOSE_REASON },
+              {
+                status: "CLOSED",
+                closeReason: { in: Object.values(REALTIME_UNREPORTED_CLOSE_REASONS) },
+              },
+            ],
+          },
+          ...(endUsersOf === undefined
+            ? []
+            : [
+                {
+                  endUserId: { not: null },
+                  OR: [{ virtualKeyId: endUsersOf }, { projectId: endUsersOf }],
+                },
+              ]),
+        ],
+      },
+    });
   }
 
   async deleteErasedEndedBefore({

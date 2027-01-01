@@ -87,7 +87,7 @@ export interface DatasetFlowStart {
 }
 
 const TODAY = "11 Oct 2026";
-const DOCS = "https://docs.langwatch.ai/datasets/overview";
+const DOCS = "https://langwatch.ai/docs/datasets/overview";
 /** How long the delete notice, and so the Undo, stays up. The dataset screen uses the same. */
 const DELETE_NOTICE_MS = 10_000;
 const COLUMN_TYPES: ColumnType[] = ["string", "number", "boolean", "list", "json"];

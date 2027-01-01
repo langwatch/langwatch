@@ -20,6 +20,7 @@ import type {
   InstantEvalJudgeLeg as Leg,
   InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
+import type { InstantEvalJudgeAsk } from "./instant-eval-judge-guardrail-tries.service.ts";
 
 type InstantEvalJudgeGatedLegsInput = Readonly<{
   plan: Pick<InstantEvalJudgeRoutePlan, "job" | "fullText" | "primary">;
@@ -31,13 +32,13 @@ type InstantEvalJudgeGatedLegsInput = Readonly<{
   /** The gate's task line for a question: a criterion's raw text, else its instructions. */
   taskOf: (question: InstantEvalQuestion) => string;
   /** A backend, then its fallbacks but those in `skip`. */
-  ask: (input: {
-    backend: string;
-    questions: readonly InstantEvalQuestion[];
-    skip: readonly string[];
-  }) => Promise<Leg>;
-  /** One backend alone, on a text of its own. */
-  askOne: (input: {
+  ask: (input: InstantEvalJudgeAsk & { questions: readonly InstantEvalQuestion[] }) => Promise<Leg>;
+  /** Whether an ask keeps a guardrail's one retry from the ask beside it. */
+  holdsRetry: (ask: InstantEvalJudgeAsk) => boolean;
+  /** False once a guardrail has asked its one retry; always true for any other run. */
+  isRetryLeft: () => boolean;
+  /** The gate alone, on a text of its own; a branch is always asked after it. */
+  askGate: (input: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
     text: string;
@@ -63,11 +64,15 @@ export class InstantEvalJudgeGatedLegsService {
       other: escalateTo,
       failedFlag: "primary_failed",
     });
+    const isRetryHeld =
+      easy.length > 0 &&
+      this.input.holdsRetry({ backend: plan.primary, skip: [escalateTo], next: escalateTo });
     const hardAsk = this.askBranch({
       questions: hard,
       backend: escalateTo,
       other: plan.primary,
       failedFlag: "gate_hard_failed",
+      ...(isRetryHeld ? { heldBy: easyAsk } : {}),
     });
     // Both settle before a stop is rethrown, so a branch answering after the other stopped bills.
     await Promise.allSettled([easyAsk, hardAsk]);
@@ -98,7 +103,7 @@ export class InstantEvalJudgeGatedLegsService {
         task: this.input.taskOf(question),
         text: plan.fullText,
       });
-      return this.input.askOne({ backend: gate.backend, questions: [asked], text });
+      return this.input.askGate({ backend: gate.backend, questions: [asked], text });
     });
     await Promise.allSettled(sends);
     const rated = await Promise.all(sends);
@@ -140,25 +145,41 @@ export class InstantEvalJudgeGatedLegsService {
   /**
    * One branch's questions from its backend, and those it left from the other backend, flagged.
    * Neither ask falls back onto the other's backend, so each is asked at most once per question.
+   * `heldBy` is the branch that keeps a guardrail's one retry: this one retries only if it is left.
    */
   private async askBranch({
     questions,
     backend,
     other,
     failedFlag,
+    heldBy,
   }: {
     questions: readonly InstantEvalQuestion[];
     backend: string;
     other: string;
     failedFlag: string;
+    heldBy?: Promise<unknown>;
   }): Promise<{ own?: Leg; other?: Leg }> {
     if (questions.length === 0) return {};
-    const own = await this.input.ask({ backend, questions, skip: [other] });
+    const own = await this.input.ask({
+      backend,
+      questions,
+      skip: [other],
+      isFirstTry: true,
+      next: other,
+      isRetryHeld: heldBy !== undefined,
+    });
     const left =
       own.outcome === "failed" ? questions : questions.filter((q) => !own.answers.has(q.id));
-    if (left.length === 0) return { own };
+    if (left.length > 0) await Promise.allSettled([heldBy]);
+    if (left.length === 0 || !this.input.isRetryLeft()) return { own };
     this.input.flag(failedFlag);
-    const asked = await this.input.ask({ backend: other, questions: left, skip: [backend] });
+    const asked = await this.input.ask({
+      backend: other,
+      questions: left,
+      skip: [backend],
+      isRestPassedOn: true,
+    });
     return { own, other: asked };
   }
 }

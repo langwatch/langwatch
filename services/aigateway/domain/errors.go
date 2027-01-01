@@ -277,6 +277,27 @@ func IsNoFallback(err error) bool {
 	return errors.As(err, &nf)
 }
 
+// notDialedError marks an error the gateway answered itself before calling
+// any provider, so it says nothing about the slot's health. The client still
+// sees the error it wraps.
+type notDialedError struct{ error }
+
+func (e notDialedError) Unwrap() error { return e.error }
+
+// WithNotDialed marks err as answered before dialing. nil stays nil.
+func WithNotDialed(err error) error {
+	if err == nil {
+		return nil
+	}
+	return notDialedError{err}
+}
+
+// IsNotDialed reports whether err was answered before any provider was called.
+func IsNotDialed(err error) bool {
+	var nd notDialedError
+	return errors.As(err, &nd)
+}
+
 // ConfigProblem names what a provider slot is missing when a request fails
 // with ErrProviderConfigInvalid. It travels as meta["problem"] and is a closed
 // vocabulary: clients match on it to pick their sentence, so a value is added

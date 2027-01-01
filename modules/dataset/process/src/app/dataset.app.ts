@@ -3,6 +3,7 @@
  */
 import { PermissionDeniedError } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
   DatasetApi,
   datasetConfig,
@@ -73,7 +74,7 @@ import {
   type DatasetColumnRenames,
 } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { EventingCommandSender } from "@langwatch/eventing";
+import type { EventingCommandSender, RetentionPolicyResolver } from "@langwatch/eventing";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
@@ -196,6 +197,8 @@ export class DatasetModule implements DatasetApi {
     storedObjects: StoredObjectApi,
     /** Names the people who saved each version in the history. */
     users: UserApi,
+    /** Each project's retention, which its dataset history event rows are stamped with. */
+    retention: DataRetentionApi,
   };
   /** The shared deployment origin; `platformUrl` refuses by name where no `BASE_HOST` was named. */
   static readonly config = datasetConfig;
@@ -215,6 +218,7 @@ export class DatasetModule implements DatasetApi {
   #recordContentEdit: DatasetVersionCommands["recordContentEdit"] | null = null;
   #recordVersionRestored: DatasetVersionCommands["recordVersionRestored"] | null = null;
   readonly #users: UserApi;
+  readonly #retention: RetentionPolicyResolver;
   /** Datasets this process has seen holding a version, so an edit skips the first-version check. */
   readonly #versioned = new Set<string>();
   /** When this process last recorded an edit of each dataset, to send at most one per window. */
@@ -324,6 +328,9 @@ export class DatasetModule implements DatasetApi {
     this.#count = repositories.count;
     this.#permissions = dependencies.permissions;
     this.#users = dependencies.users;
+    this.#retention = {
+      resolve: (tenantId) => dependencies.retention.getResolvedForProject({ projectId: tenantId }),
+    };
     this.#publicBaseUrl = config.publicBaseUrl;
   }
 
@@ -848,6 +855,7 @@ export class DatasetModule implements DatasetApi {
       forgetVersionAuthor: async (input) => {
         await this.forgetVersionAuthor(input);
       },
+      retention: this.#retention,
     });
   }
 

@@ -130,6 +130,7 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Given a classifier cost
     When the price is computed
     Then it is the cost times the markup
+    And a routed judgement's cost is the sum of what its calls cost, with or without input tokens
 
   # ---------------------------------------------------------------------------
   # Transport, retries and refusals
@@ -161,6 +162,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     When a question is asked
     Then the send is tried again after the usual backoff
     And if no attempt is readable the row is skipped with the failed reason, never a parser error
+
+  @unit
+  Scenario: A 200 whose usage was lost is told to the caller, once per send
+    Given a caller that asks to be told when a usage is lost
+    When a send is answered 200 and its body is cut off, unreadable, stopped mid-read or names no input tokens
+    Then the caller is told once for that send, whether the call then answers, is skipped or throws
+    And a readable answer, and a send that failed without one, tell it nothing
 
   @unit
   Scenario: A request gives up after the fifth attempt
@@ -346,6 +354,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     When it is judged
     Then the whole conversation is sent
     And the row is not marked truncated
+
+  @unit
+  Scenario: A judgement read from a cut text carries the size before and after the cut
+    Given a text cut to the budget, or cut again after the judge refused it as too large
+    When the judge answers
+    Then the judgement carries the size of the caller's text and of the last text sent, in estimated tokens
+    And a text sent whole, or skipped, carries no such size
 
   # ---------------------------------------------------------------------------
   # The memory judge: a development stand-in chosen by configuration

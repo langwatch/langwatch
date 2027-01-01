@@ -12,6 +12,7 @@ import {
   type FeatureEventingSetup,
   type FeatureEventing,
   type OwnAggregateRefold,
+  type OwnAggregatesRebuild,
   type OwnEventLog,
   type ReadHintTarget,
   type ReadHintMap,
@@ -132,11 +133,7 @@ export interface EventingHost {
   /** Read at call time: a runtime opens its event store only once it initialises. */
   readonly eventStore?: Pick<EventStore, "getEvents" | "findEventsOfAggregates" | "storeEvents">;
   /** Refolds a pipeline's aggregates after an erasure; absent where the runtime cannot. */
-  refoldAggregates?(input: {
-    pipeline: string;
-    tenantId: string;
-    aggregateIds: readonly string[];
-  }): Promise<void>;
+  refoldAggregates?(input: OwnAggregatesRebuild & { pipeline: string }): Promise<void>;
   register(definition: unknown): unknown;
   /** Lists a definition without starting it; absent on a runtime that cannot describe. */
   describe?(definition: unknown): void;

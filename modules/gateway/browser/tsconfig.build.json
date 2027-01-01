@@ -36,6 +36,9 @@
       "path": "../../onboarding/client/tsconfig.build.json"
     },
     {
+      "path": "../../monitor/client/tsconfig.build.json"
+    },
+    {
       "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {

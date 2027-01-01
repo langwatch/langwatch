@@ -19,6 +19,7 @@ import { type LiveRefusal, refuseLiveRun } from "./live-refusal.ts";
 const KEY_VARIABLES: Record<InstantEvalJudgeBackendKind, string> = {
   jev: "JEV_API_KEY",
   decisions: "INSTANT_EVAL_DECISIONS_API_KEY",
+  systemone: "INSTANT_EVAL_GATEWAY_API_KEY",
   anthropic_messages: "INSTANT_EVAL_ANTHROPIC_API_KEY",
   openai_responses: "INSTANT_EVAL_OPENAI_API_KEY",
   gemini_generate_content: "INSTANT_EVAL_GEMINI_API_KEY",
@@ -35,6 +36,7 @@ export type LiveSetup = Readonly<{
 
 /** The kinds a live run reaches only through the gateway: they have no EU host to call. */
 const GATEWAY_ONLY_KINDS: readonly InstantEvalJudgeBackendKind[] = [
+  "systemone",
   "anthropic_messages",
   "gemini_generate_content",
 ];

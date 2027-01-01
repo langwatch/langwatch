@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseHealthReadsTheOneRow(t *testing.T) {
@@ -96,5 +97,70 @@ func TestEnsureAdoptsAnAnsweringServerWithoutBrew(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(calls); !strings.Contains(string(raw), "-U postgres") {
 		t.Errorf("Ensure never connected as postgres: %q", raw)
+	}
+}
+
+// fakePgIsReady puts a pg_isready running script, and a brew that logs its
+// calls, on the PATH next to the psql stand-in. It returns brew's log.
+func fakePgIsReady(t *testing.T, dir, script string) (brewCalls string) {
+	t.Helper()
+	brewCalls = filepath.Join(dir, "brew-calls")
+	for name, body := range map[string]string{
+		"pg_isready": script,
+		"brew":       "echo \"$*\" >> " + brewCalls,
+	} {
+		//nolint:gosec // a test stand-in for a command must be executable
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	return brewCalls
+}
+
+// @scenario "haven waits for a Postgres that is still recovering"
+func TestEnsureWaitsForARecoveringServer(t *testing.T) {
+	bin, _ := fakePsql(t)
+	dir := filepath.Dir(bin)
+	// Refuses twice, as during recovery, then accepts.
+	tries := filepath.Join(dir, "tries")
+	brewCalls := fakePgIsReady(t, dir, "echo x >> "+tries+"; [ $(wc -l < "+tries+") -gt 2 ] || exit 1")
+	s := &Server{port: 5432, psql: bin, readyWait: 20 * time.Second}
+
+	if _, err := s.Ensure(t.Context()); err != nil {
+		t.Fatalf("Ensure on a server that finishes recovering: %v", err)
+	}
+	if raw, err := os.ReadFile(brewCalls); err == nil {
+		t.Errorf("Ensure called brew for a server that is already there: %q", raw)
+	}
+}
+
+// @scenario "haven waits for a Postgres that is still recovering"
+func TestEnsureSaysTheServerIsStillRecovering(t *testing.T) {
+	bin, calls := fakePsql(t)
+	fakePgIsReady(t, filepath.Dir(bin), "exit 1")
+	s := &Server{port: 5432, psql: bin, readyWait: time.Millisecond}
+
+	_, err := s.Ensure(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "still starting up or recovering") {
+		t.Fatalf("Ensure = %v, want an error that says the server is still recovering", err)
+	}
+	if raw, readErr := os.ReadFile(calls); readErr == nil {
+		t.Errorf("Ensure queried a server that refuses connections: %q", raw)
+	}
+}
+
+func TestEnsureNamesTheMissingServerWithoutBrew(t *testing.T) {
+	bin, _ := fakePsql(t)
+	dir := filepath.Dir(bin)
+	fakePgIsReady(t, dir, "exit 2")
+	if err := os.Remove(filepath.Join(dir, "brew")); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{port: 5432, psql: bin, readyWait: time.Millisecond}
+
+	_, err := s.Ensure(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "no Postgres answered on :5432") {
+		t.Fatalf("Ensure = %v, want an error that names the missing server", err)
 	}
 }

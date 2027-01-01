@@ -1026,7 +1026,6 @@ def _judge_call_kwargs(settings: SelectBestCompareSettings, entry=None) -> dict:
     return mock_completion.call_args.kwargs
 
 
-# @scenario "The judge is asked to name candidates rather than write bare letters"
 def test_judge_is_told_to_write_candidate_a_rather_than_a_bare_letter():
     """The upstream half of the slot translation. A bare "A" is also the
     English article, so no downstream rule can separate the two with
@@ -1041,7 +1040,6 @@ def test_judge_is_told_to_write_candidate_a_rather_than_a_bare_letter():
     assert "never as a bare letter" in system_msg
 
 
-# @scenario "The judge is asked to name candidates rather than write bare letters"
 def test_naming_rule_is_not_repeated_in_the_reasoning_field_description():
     """Restating the rule on the field the judge is about to fill does raise
     compliance a little, but it also pushes the judge into enumerating every
@@ -1059,7 +1057,6 @@ def test_naming_rule_is_not_repeated_in_the_reasoning_field_description():
     assert "keep it brief" in reasoning_field["description"]
 
 
-# @scenario "The judge is asked to name candidates rather than write bare letters"
 def test_naming_rule_survives_a_customized_judge_prompt():
     """`settings.prompt` is a user escape hatch, but the slot anonymization
     it renders is not optional, so neither is the rule that makes the slots
@@ -1076,7 +1073,6 @@ def test_naming_rule_survives_a_customized_judge_prompt():
     assert "Rank these however you like" in kwargs["messages"][1]["content"]
 
 
-# @scenario "The judge is asked to name candidates rather than write bare letters"
 def test_winner_enum_still_takes_the_bare_slot_label():
     """The naming rule is about prose only. If it bled into the tool call the
     judge would answer "Candidate A", which is not in the enum, and the
@@ -1282,21 +1278,18 @@ def _details_for(reasoning: str, winner: str = "C") -> str:
     return result.details
 
 
-# @scenario "The verdict reasoning names candidates, not slot letters"
 def test_explicit_candidate_reference_names_the_real_candidate():
     details = _details_for("Candidate C most closely matches the reference.")
 
     assert details == "Candidate thorough most closely matches the reference."
 
 
-# @scenario "The verdict reasoning names candidates, not slot letters"
 def test_lowercase_candidate_reference_names_the_real_candidate():
     details = _details_for("candidate c is the most complete reply.")
 
     assert details == "candidate thorough is the most complete reply."
 
 
-# @scenario "The verdict reasoning names candidates, not slot letters"
 def test_translated_reasoning_agrees_with_the_winner_it_explains():
     """The verdict and its explanation have to be about the same candidate.
     Naming one thing above a paragraph arguing for another is the defect."""
@@ -1319,7 +1312,6 @@ def test_translated_reasoning_agrees_with_the_winner_it_explains():
     assert result.details == "Candidate detailed hedges the least."
 
 
-# @scenario "Reasoning prose survives the slot translation"
 def test_english_article_is_not_mistaken_for_a_slot_label():
     """The letter A is a slot label AND the English article. The article
     reading has to survive intact, even in a sentence where a real slot
@@ -1331,7 +1323,6 @@ def test_english_article_is_not_mistaken_for_a_slot_label():
     assert details == "A concise answer is better than a rambling one, so detailed wins."
 
 
-# @scenario "Reasoning prose survives the slot translation"
 def test_letter_that_is_not_a_slot_in_this_call_is_left_alone():
     """Only the slots THIS call presented are translated. Three candidates
     means slots A, B and C, so a "D" in the prose is somebody's initial, a
@@ -1341,14 +1332,12 @@ def test_letter_that_is_not_a_slot_in_this_call_is_left_alone():
     assert details == "D and Z were never on the table; thorough wins."
 
 
-# @scenario "Reasoning prose survives the slot translation"
 def test_reasoning_without_slot_references_is_returned_unchanged():
     reasoning = "Both replies cover the tradeoff, but the second grounds it."
 
     assert _details_for(reasoning) == reasoning
 
 
-# @scenario "Reasoning prose survives the slot translation"
 def test_quoted_single_letter_is_left_alone():
     """A lone quoted letter is quoted material, most often a multiple-choice
     answer, rather than a reference to that slot."""
@@ -1357,7 +1346,6 @@ def test_quoted_single_letter_is_left_alone():
     assert details == 'thorough answered "B", which matches the reference.'
 
 
-# @scenario "Reasoning prose survives the slot translation"
 def test_letter_glued_into_a_longer_name_is_left_alone():
     """A judge comparing code writes about C++ and C#. The letter there is
     part of a name, and rewriting it inside one produces prose no reader can
@@ -1373,7 +1361,6 @@ def test_letter_glued_into_a_longer_name_is_left_alone():
     )
 
 
-# @scenario "Reasoning prose survives the slot translation"
 def test_backtick_quoted_letter_is_left_alone():
     """Backticks quote as surely as quotation marks do, and a judge weighing
     code answers reaches for them."""
@@ -1382,7 +1369,6 @@ def test_backtick_quoted_letter_is_left_alone():
     assert details == "thorough names `C` as the language; detailed does not."
 
 
-# @scenario "A bare slot letter is translated only where it cannot be an article"
 def test_bare_slot_letters_are_translated_in_verb_and_comparison_contexts():
     """The reasoning that surfaced this defect, verbatim in shape: a bare
     letter in front of a verb, and two more drawn into a comparison."""
@@ -1398,7 +1384,6 @@ def test_bare_slot_letters_are_translated_in_verb_and_comparison_contexts():
     )
 
 
-# @scenario "A bare slot letter is translated only where it cannot be an article"
 def test_preposition_led_comparison_translates_the_bare_letter():
     """"Compared with A" is how a judge names the candidate it weighed the
     winner against, and it reached three rows in ten of a real run. The
@@ -1414,7 +1399,6 @@ def test_preposition_led_comparison_translates_the_bare_letter():
     )
 
 
-# @scenario "A bare slot letter is translated only where it cannot be an article"
 @pytest.mark.parametrize(
     "preposition",
     ["with", "to", "against", "alongside"],
@@ -1425,7 +1409,6 @@ def test_every_comparison_preposition_translates_the_bare_letter(preposition):
     assert details == f"thorough reads better compared {preposition} plain."
 
 
-# @scenario "Reasoning prose survives the slot translation"
 @pytest.mark.parametrize(
     "preposition",
     ["with", "to", "against", "alongside"],
@@ -1442,7 +1425,6 @@ def test_title_case_after_a_comparison_preposition_keeps_its_article(preposition
     )
 
 
-# @scenario "Reasoning prose survives the slot translation"
 def test_article_after_a_comparison_preposition_is_left_alone_in_lower_case():
     """The article the judge actually writes is lowercase, and a bare
     lowercase letter is prose long before it is a slot. The real slot
@@ -1452,7 +1434,6 @@ def test_article_after_a_comparison_preposition_is_left_alone_in_lower_case():
     assert details == "thorough is stronger compared with a rambling answer."
 
 
-# @scenario "A bare slot letter is translated only where it cannot be an article"
 @pytest.mark.parametrize(
     "reasoning",
     [
@@ -1473,7 +1454,6 @@ def test_bare_a_before_an_everyday_verb_is_left_standing(reasoning):
     assert _details_for(reasoning) == reasoning
 
 
-# @scenario "A bare slot letter is translated only where it cannot be an article"
 def test_list_and_parenthesised_slot_references_are_translated():
     details = _details_for(
         "A: one-liner. B: hedged. C: complete with an example. The pick is (C)."

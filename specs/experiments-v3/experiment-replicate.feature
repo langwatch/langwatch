@@ -116,6 +116,7 @@ Feature: Replicating an experiment creates an independent copy
     When another experiment is opened in the same editor
     Then the rest of the run's events leave the other experiment's results and runs untouched
     And the other experiment is not saved with the run's results
+    And they leave the first experiment's results untouched once it is opened again
 
   @integration
   Scenario: A save of the previous experiment that lands after the next one loads is not taken in

@@ -1,4 +1,8 @@
-import type { ClickHouseQueryClient, IdBoundOptions } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseQueryClient,
+  COUNT_SETTINGS,
+  type IdBoundOptions,
+} from "@langwatch/clickhouse-client";
 import {
   type GatewaySpendDay,
   type GatewayUsageCount,
@@ -13,6 +17,7 @@ import {
   type SpendBucket,
   type SpendGroupByKey,
 } from "@langwatch/gateway-contract";
+import { ConcurrencyLimiter } from "@langwatch/limiter";
 /**
  * Gateway spend: the per-request billing record, one row per REQUEST at its
  * latest status, keyed (TenantId, GatewayRequestId) on a ReplacingMergeTree;
@@ -56,6 +61,8 @@ const usageRowsSchema = z.array(
 const TABLE = "gateway_spend" as const;
 /** Project ids per daily statement: about 38 KB of parameter, under the field cap. */
 const DAILY_READ_CHUNK = 1_000;
+/** Projects one read across tenants asks at once, so it never fills ClickHouse's read slots. */
+const TENANT_READS_AT_ONCE = 4;
 /** Request ids per erasure statement: ids may run long, and one parameter caps at 128 KiB. */
 const ERASURE_CHUNK = 500;
 /** A row version still holding what the caller sent about its end user. */
@@ -188,7 +195,8 @@ const utcDayStartMs = (day: string): number =>
 
 /** Each id once, in statement-sized groups. */
 function erasureChunks(ids: readonly string[]): string[][] {
-  const unique = [...new Set(ids)];
+  // In one order, so a retry asks for the same chunks and finds their mutations.
+  const unique = [...new Set(ids)].toSorted();
   return Array.from({ length: Math.ceil(unique.length / ERASURE_CHUNK) }, (_, index) =>
     unique.slice(index * ERASURE_CHUNK, (index + 1) * ERASURE_CHUNK),
   );
@@ -272,18 +280,19 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     tenantId: string;
     gatewayRequestIds: readonly string[];
   }): Promise<void> {
-    const holding = await this.findRequestIdsHoldingCallerData({ tenantId, gatewayRequestIds });
-    for (const requestIds of erasureChunks(holding)) {
-      await this.erasure().command({
-        tenantId,
-        table: TABLE,
-        kind: "write",
-        sql:
-          `ALTER TABLE ${TABLE} UPDATE EndUserId = '', Metadata = '', Labels = [] ` +
-          "WHERE TenantId = {tenantId:String} " +
-          `AND GatewayRequestId IN {requestIds:Array(String)} AND ${HOLDS_CALLER_DATA}`,
-        params: { tenantId, requestIds },
-        settings: { mutations_sync: 2 },
+    for (const requestIds of erasureChunks(gatewayRequestIds)) {
+      await this.erasure().mutate({
+        mutations: [
+          {
+            tenantId,
+            table: TABLE,
+            change: "UPDATE EndUserId = '', Metadata = '', Labels = []",
+            where:
+              "TenantId = {tenantId:String} " +
+              `AND GatewayRequestId IN {requestIds:Array(String)} AND ${HOLDS_CALLER_DATA}`,
+            params: { tenantId, requestIds },
+          },
+        ],
       });
     }
   }
@@ -366,7 +375,7 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
   /**
    * Read-back for the fold store: latest committed state for one request, or null. Only rows
    * stamped with the CURRENT projection version decode; an older stamp reports a miss so the
-   * projection refolds that aggregate from the log instead of trusting an undecodable shape.
+   * projection refolds that aggregate instead of trusting an undecodable shape.
    */
   async findForFold({
     tenantId,
@@ -390,7 +399,7 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
       `,
       query_params: { tenantId, gatewayRequestId },
       format: "JSONEachRow",
-      idBound: { fallback: "unbounded" },
+      idBound: { fallback: "unbounded", checkMissByKey: true },
     });
     const raw = await result.json<Record<string, unknown>>();
     const r = raw[0];
@@ -569,10 +578,8 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
           ${clauses.join("\n          ")}
         ORDER BY OccurredAt DESC, GatewayRequestId DESC
         LIMIT {limit:UInt32}`;
-    const perTenant = await Promise.all(
-      input.tenantIds.map((tenantId) => this.readTenantSpendRows({ tenantId, query, params })),
-    );
-    const rows = perTenant.flat().toSorted(newestFirst).slice(0, input.limit);
+    const found = await this.readTenantsSpendRows({ tenantIds: input.tenantIds, query, params });
+    const rows = found.toSorted(newestFirst).slice(0, input.limit);
     const last = rows.at(-1);
     return {
       rows,
@@ -592,23 +599,41 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     statuses: string[];
   }): Promise<SpendEventRow | null> {
     if (input.statuses.length === 0) return null;
-    const perTenant = await Promise.all(
-      input.tenantIds.map((tenantId) =>
-        this.readTenantSpendRows({
-          tenantId,
-          query: `SELECT ${SPEND_ROW_COLUMNS}
+    const found = await this.readTenantsSpendRows({
+      tenantIds: input.tenantIds,
+      query: `SELECT ${SPEND_ROW_COLUMNS}
         FROM ${TABLE} FINAL
         WHERE TenantId = {tenantId:String}
           AND GatewayRequestId = {gatewayRequestId:String}
           AND Status IN {statuses:Array(String)}
           {{idBound:gateway_spend.GatewayRequestId:gatewayRequestId}}
         LIMIT 1`,
-          params: { gatewayRequestId: input.gatewayRequestId, statuses: input.statuses },
-          idBound: { fallback: "unbounded" },
-        }),
+      params: { gatewayRequestId: input.gatewayRequestId, statuses: input.statuses },
+      idBound: { fallback: "unbounded" },
+    });
+    return found[0] ?? null;
+  }
+
+  /** The rows of every tenant, in the order given, a few tenants at a time. */
+  private async readTenantsSpendRows({
+    tenantIds,
+    ...statement
+  }: {
+    tenantIds: readonly string[];
+    query: string;
+    params: Record<string, unknown>;
+    idBound?: IdBoundOptions;
+  }): Promise<SpendEventRow[]> {
+    const reads = new ConcurrencyLimiter({
+      maxConcurrent: TENANT_READS_AT_ONCE,
+      maxQueued: tenantIds.length,
+    });
+    const perTenant = await Promise.all(
+      tenantIds.map((tenantId) =>
+        reads.run({ task: () => this.readTenantSpendRows({ tenantId, ...statement }) }),
       ),
     );
-    return perTenant.flat()[0] ?? null;
+    return perTenant.flat();
   }
 
   /** One statement per project tenant: the tenant guard admits exactly one tenant per read. */
@@ -1256,6 +1281,8 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
       input_tokens: row.tokensInput,
       output_tokens: row.tokensOutput,
       cache_read_input_tokens: row.tokensCacheRead,
+      // Not a column of its own: the row's cost was rated with it when it was recorded.
+      cache_read_audio_tokens: 0,
       cache_creation_input_tokens: row.tokensCacheWrite,
       cache_creation_1h_tokens: quantity("TokensCacheWrite1h"),
       reasoning_tokens: row.tokensReasoning,
@@ -1288,6 +1315,8 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
             query,
             query_params: since === undefined ? { tenantId } : { tenantId, since },
             format: "JSONEachRow",
+            clickhouse_settings: COUNT_SETTINGS,
+            retryOnTimeout: false,
           });
           return usageRowsSchema.parse(await result.json())[0];
         };

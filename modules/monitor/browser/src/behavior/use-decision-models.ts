@@ -11,7 +11,12 @@ import { monitorApi } from "./monitor-api.ts";
 export type DecisionModels =
   | Readonly<{ status: "loading" }>
   | Readonly<{ status: "failed"; retry: () => void }>
-  | Readonly<{ status: "ready"; models: readonly DecisionModelOption[] }>;
+  | Readonly<{
+      status: "ready";
+      models: readonly DecisionModelOption[];
+      /** The member may not read whether the hosted model is on, so it is missing here if it is. */
+      isHostedUnread: boolean;
+    }>;
 
 export function useDecisionModels({
   projectId,
@@ -45,5 +50,5 @@ export function useDecisionModels({
   if ((canReadHosted && !access.data) || !own.data) return { status: "loading" };
   const hosted = canReadHosted && access.data?.hostedReleased ? [HOSTED_DECISION_MODEL] : [];
   const others = own.data.filter((model) => !isLangWatchDecisionModelId(model.value));
-  return { status: "ready", models: [...hosted, ...others] };
+  return { status: "ready", models: [...hosted, ...others], isHostedUnread: !canReadHosted };
 }

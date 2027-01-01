@@ -16,6 +16,7 @@ import {
 } from "@langwatch/config/public-app-config";
 import { gatewayWebConfigSchema } from "@langwatch/gateway-contract";
 import {
+  bareModelIdOf,
   pickRecommendedChatModel,
   getProviderModelOptions,
 } from "@langwatch/model-provider-contract";
@@ -424,7 +425,8 @@ const GUIDED_MODEL_PILLS_MAX = 4;
 function guidedChatModels(provider: GuidedProvider): string[] {
   const backend = provider.registryKey === "openai_codex" ? "openai" : provider.registryKey;
   const catalog = getProviderModelOptions(backend, "chat").map((option) => option.value);
-  const recommended = pickRecommendedChatModel(backend)?.slice(backend.length + 1);
+  const pick = pickRecommendedChatModel(backend);
+  const recommended = pick === null ? undefined : bareModelIdOf(pick);
   const ordered = recommended
     ? [recommended, ...catalog.filter((m) => m !== recommended)]
     : catalog;

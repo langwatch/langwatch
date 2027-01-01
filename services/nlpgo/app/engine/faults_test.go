@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"syscall"
@@ -15,6 +16,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/pkg/clog"
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/llmexecutor"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/codeblock"
@@ -219,4 +221,19 @@ func TestEngineBugClassifiesAsPlatformFault(t *testing.T) {
 	assert.Equal(t, faultCustomer, classifyNodeFault(&NodeError{Type: "code_runner_error"}))
 	// LLM-dependent failures without a status default to provider.
 	assert.Equal(t, faultProvider, classifyNodeFault(&NodeError{Type: "evaluator_error"}))
+}
+
+// @scenario "A run refused for lack of room is logged as a capacity fault"
+func TestBusyRunnerClassifiesAsCapacityFault(t *testing.T) {
+	assert.Equal(t, faultCapacity, classifyNodeFault(&NodeError{Type: "code_runner_busy"}))
+	assert.Equal(t, zapcore.WarnLevel, faultCapacity.level())
+	assert.Equal(t, zapcore.InfoLevel, classifyNodeFault(&NodeError{Type: "context_canceled"}).level())
+}
+
+func TestLLMFailureTextIsTheSentenceARefusalCarries(t *testing.T) {
+	refusal := herr.NewLight(context.Background(), "bad_request", herr.M{
+		"message": "This server does not allow it.", "reason": "base_url rejected",
+	})
+	assert.Equal(t, "This server does not allow it.", llmFailureText(fmt.Errorf("dispatch: %w", refusal)))
+	assert.Equal(t, "timed out", llmFailureText(errors.New("timed out")))
 }

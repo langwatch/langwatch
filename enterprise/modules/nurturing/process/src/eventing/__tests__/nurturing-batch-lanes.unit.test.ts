@@ -16,6 +16,7 @@ import { TRACE_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { NURTURING_BATCH_MAX } from "../nurturing-batch.subscriber.ts";
+import { nurturingEvaluationReportedDaysMap } from "../nurturing-project-usage.pipeline.ts";
 import { buildNurturingPipeline } from "../nurturing.pipeline.ts";
 
 const MORNING = 1_791_280_800_000;
@@ -27,6 +28,7 @@ function nurturingRecordingDeliveries() {
   const counted: unknown[][] = [];
   const pipeline = buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    organizationAdmins: async () => ["user-1"],
     projectOrganization: async () => null,
     deliver: async ({ signal }) => void delivered.push(signal),
     guidedTurnFailed: async () => undefined,
@@ -184,6 +186,20 @@ describe("nurturing's batched lanes", () => {
         { projectId: "project-1", evaluationId: "eval-2" },
       ]);
       expect(counted[1]).toMatchObject([{ projectId: "project-1", evaluationId: "eval-1" }]);
+    });
+  });
+
+  describe("when the queue asks which lanes are limited", () => {
+    /** @scenario "The jobs an evaluation's result starts in another pipeline are limited" */
+    it("limits the lane for a reported evaluation, going first, and not the traces' lanes", () => {
+      const { laneOf } = nurturingRecordingDeliveries();
+      const limitsOf = (type: string) => laneOf(type).map(({ options }) => options?.limitedSlots);
+
+      expect(limitsOf(EVALUATION_REPORTED_EVENT_TYPE)).toEqual(["first"]);
+      expect(new Set(limitsOf(TRACE_RECEIVED_EVENT_TYPE))).toEqual(new Set([undefined]));
+
+      const { map } = nurturingEvaluationReportedDaysMap({ recordDays: async () => undefined });
+      expect(map.options?.limitedSlots).toBe("first");
     });
   });
 

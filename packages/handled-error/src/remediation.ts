@@ -1,7 +1,7 @@
 /**
  * The docs site every remediation link points at.
  */
-const DOCS_BASE_URL = "https://docs.langwatch.ai";
+const DOCS_BASE_URL = "https://langwatch.ai/docs";
 
 function docsUrl(path: string): string {
   return `${DOCS_BASE_URL}${path}`;
@@ -595,6 +595,13 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_checks_price_admin_only: {
+    tips: [
+      "Ask an organization admin to accept the price of PII checks: signed in to the app, they switch on a PII check and confirm its price",
+      "An API key cannot accept it; once it is accepted, API keys can switch PII checks on",
+    ],
+    docsPath: "/evaluations/evaluators/built-in-evaluators",
+  },
   pii_model_plan_required: {
     tips: [
       "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
@@ -1072,6 +1079,20 @@ const registry = {
     ],
     docsPath: "/evaluations/evaluators/list",
   },
+  evaluator_no_verdict: {
+    tips: [
+      "Run the evaluator on the same content and check that it answers pass, fail, a score or a category",
+      "If it is an LLM judge, pick a model that supports tool calls or simplify its prompt",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
+  },
+  evaluator_skipped: {
+    tips: [
+      "Read details in the answer for why the evaluator skipped, then send the fields it reads",
+      "Check the evaluator's settings; it skips content its settings leave out",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
+  },
   evaluator_not_found: {
     tips: ["Check the evaluator type against the list of available evaluators"],
     docsPath: "/evaluations/evaluators/list",
@@ -1112,6 +1133,12 @@ const registry = {
       "Or send parameters as {}; the evaluator's settings are what run, and a move to another evaluator re-checks the stored parameters",
     ],
     docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_changed: {
+    tips: [
+      "Read the online evaluation in meta.monitorId again, then send the change with the updatedAt it has now",
+    ],
+    docsPath: "/evaluations/online-evaluation/overview",
   },
   monitor_not_found: {
     tips: [
@@ -1197,8 +1224,8 @@ const registry = {
     tips: [
       "The outbound policy refused the base URL, so nothing was sent to it; a policy refusal reads the same whatever the reason, and the reason is in the server log",
       "A base URL that is not a full http or https address is named as such (meta.refusal is invalid_url); correct the address",
-      "On a self-hosted instance, a private or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
-      "A cloud provider internal domain (amazonaws.com, .internal) is never lifted; point a DNS name of your own at the endpoint instead",
+      "On a self-hosted instance, a private, .internal or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
+      "A cloud provider's own domain (amazonaws.com, compute.internal) is never lifted; point a DNS name of your own at the endpoint instead",
       "A cloud metadata endpoint is never lifted, whatever name points at it; use the address the provider serves",
     ],
     docsPath: "/self-hosting/configuration/environment-variables",
@@ -1216,6 +1243,7 @@ const registry = {
   model_provider_key_required_for_new_endpoint: {
     tips: [
       "Send the API key again in customKeys with the new endpoint, for example AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT",
+      "For vertex_ai, send GOOGLE_APPLICATION_CREDENTIALS again with a new VERTEXAI_LOCATION or VERTEXAI_PROJECT",
       "Send each extra header with its value again; a stored header value is not carried to a new endpoint",
       "Name a stored key in clearedSecrets, or leave a header out of extraHeaders, to remove it instead",
       "Leave the endpoint as it was to keep the stored key without retyping it",
@@ -1238,6 +1266,22 @@ const registry = {
     ],
   },
 
+  hosted_models_disabled: {
+    tips: [
+      "Pick a model of your own for this evaluator, scenario or call",
+      "Write to support@langwatch.ai to have LangWatch's hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
+    ],
+  },
+
+  hosted_model_restricted: {
+    tips: [
+      "Call langwatch/instant-preview with yes or no, score or category questions, or use a model of your own",
+      "Write to support@langwatch.ai if langwatch/instant-preview is refused too, or to have the other hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
+    ],
+  },
+
   credits_required: {
     tips: [
       "An organization admin or billing member buys credits in Settings, then Plan & billing",
@@ -1256,6 +1300,7 @@ const registry = {
   pii_checks_not_paid: {
     tips: [
       "An organization admin accepts the price in Settings, then Data privacy (/settings/data-privacy)",
+      "At the monthly maximum, checks run again next month (UTC); write to support@langwatch.ai to raise it",
       "If the page says we cannot charge for it on this plan yet, write to support@langwatch.ai",
       "Nothing was charged",
     ],
@@ -1285,8 +1330,24 @@ const registry = {
 
   pii_financing_not_chargeable: {
     tips: [
-      "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
-      "The PII settings were not changed and still apply",
+      "Your PII settings were not changed and still apply",
+      "We will contact you to set it up, or write to support@langwatch.ai",
+    ],
+  },
+
+  pii_names_payment_required: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "With `meta.reason` `no_credits`, an organization admin adds credits or moves to a paid plan in Settings, then Plan & billing",
+      "With `free_plan`, only a paid plan helps",
+    ],
+  },
+
+  pii_names_price_not_accepted: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "An organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy; an API key cannot",
+      "The PII rule was not changed; send it again once the price is accepted",
     ],
   },
 
@@ -1321,6 +1382,11 @@ const registry = {
   langy_conversation_id_unadoptable: {
     tips: [
       "Retry with a different conversation id, or omit `conversationId` to let the server generate one",
+    ],
+  },
+  langy_conversation_visibility_mismatch: {
+    tips: [
+      "Private words never go into a team conversation; start a new private conversation and send them there",
     ],
   },
   langy_model_not_configured: {

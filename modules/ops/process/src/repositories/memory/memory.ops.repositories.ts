@@ -89,7 +89,7 @@ class MemoryProjectTenantSourceRepository implements ProjectTenantSourceReposito
   }
 }
 
-/** The organization table is not ops' to hold, so this tier walks no organization. */
+/** The organization table is not ops' to hold, so this tier walks and opens no organization. */
 class MemoryOrganizationTenantSourceRepository implements OrganizationTenantSourceRepository {
   static create(): MemoryOrganizationTenantSourceRepository {
     return new MemoryOrganizationTenantSourceRepository();
@@ -103,6 +103,10 @@ class MemoryOrganizationTenantSourceRepository implements OrganizationTenantSour
 
   pendingFor(_input: { migrationNames: readonly string[] }): TenantSource {
     return this;
+  }
+
+  async reopenForNewProjects(_input: { migrationNames: readonly string[] }): Promise<number> {
+    return 0;
   }
 }
 

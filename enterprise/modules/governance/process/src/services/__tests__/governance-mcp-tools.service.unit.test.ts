@@ -13,10 +13,23 @@ import { describe, expect, it } from "vitest";
 import { PersonalIngestionKeyService } from "../../features/personal/services/personal-ingestion-key.service.ts";
 import { MemoryGovernanceStore } from "../../repositories/memory/memory.governance.store.ts";
 import { MemoryIngestionTemplateRepository } from "../../repositories/memory/memory.ingestion-template.repository.ts";
+import type { GovernanceMcpKeyStanding } from "../governance-mcp-key-permission.service.ts";
 import { GovernanceMcpToolsService } from "../governance-mcp-tools.service.ts";
 import { recordingServer } from "./support/recording-mcp-server.fixture.ts";
 
-function registered({ callerUserId, allowed }: { callerUserId?: string; allowed: boolean }) {
+async function registered({
+  callerUserId,
+  callerApiKey,
+  allowed,
+  keyHolds = [],
+  standing = { live: true, staffAccess: false, owned: true },
+}: {
+  callerUserId?: string;
+  callerApiKey?: string;
+  allowed: boolean;
+  keyHolds?: readonly string[];
+  standing?: GovernanceMcpKeyStanding;
+}) {
   const asked: string[] = [];
   const service = GovernanceMcpToolsService.create({
     projects: createApiFixture<ProjectApi>({
@@ -28,10 +41,17 @@ function registered({ callerUserId, allowed }: { callerUserId?: string; allowed:
         return [];
       },
     }),
-    permissions: { holdsOrganizationPermission: async () => allowed },
+    permissions: {
+      holdsOrganizationPermission: async () => allowed,
+      holdsKeyProjectPermission: async ({ apiKey, projectId, permission }) => {
+        asked.push(`key:${apiKey}:${projectId}:${permission}`);
+        return keyHolds.includes(permission);
+      },
+      keyStandingOf: async () => standing,
+    },
   });
   const { server, tools } = recordingServer();
-  service.register({ server, projectId: "project_1", callerUserId });
+  await service.register({ server, projectId: "project_1", callerUserId, callerApiKey });
   return { tools, asked };
 }
 
@@ -121,18 +141,22 @@ async function withIngestionKeys({
       ingestionKeyInstall: (input) => ingestionKeys.install(input),
       ingestionKeyRevoke: (input) => ingestionKeys.revoke(input),
     }),
-    permissions: { holdsOrganizationPermission: async () => true },
+    permissions: {
+      holdsOrganizationPermission: async () => true,
+      holdsKeyProjectPermission: async () => false,
+      keyStandingOf: async () => ({ live: false }),
+    },
   });
   const { server, tools } = recordingServer();
-  service.register({ server, projectId: "project_1", callerUserId: "user_1" });
+  await service.register({ server, projectId: "project_1", callerUserId: "user_1" });
   return { tools, created, revoked, audited, templateId: template.id };
 }
 
 describe("GovernanceMcpToolsService", () => {
   describe("when a project-apiKey session lists its tools", () => {
     /** @scenario A project key's MCP session is offered only the template reads it can use */
-    it("offers the two template reads, no template write and no ingestion key tool", () => {
-      const { tools } = registered({ allowed: true });
+    it("offers the two template reads, no template write and no ingestion key tool", async () => {
+      const { tools } = await registered({ allowed: true });
       expect([...tools.keys()].toSorted()).toEqual([
         "governance_ingestion_templates_get",
         "governance_ingestion_templates_list",
@@ -142,9 +166,11 @@ describe("GovernanceMcpToolsService", () => {
 
   describe("when either kind of session lists its tools", () => {
     /** @scenario "No MCP session is offered a tool that always fails for it" */
-    it("offers the five template writes to neither, and no tool that needs the other kind", () => {
-      const key = [...registered({ allowed: true }).tools.keys()];
-      const person = [...registered({ callerUserId: "user_1", allowed: true }).tools.keys()];
+    it("offers the five template writes to neither, and no tool that needs the other kind", async () => {
+      const key = [...(await registered({ allowed: true })).tools.keys()];
+      const person = [
+        ...(await registered({ callerUserId: "user_1", allowed: true })).tools.keys(),
+      ];
       const writes = [
         "admin_list",
         "create",
@@ -163,17 +189,98 @@ describe("GovernanceMcpToolsService", () => {
 
   describe("when a project-apiKey session reads the template list", () => {
     it("answers the organization's templates without a user", async () => {
-      const { tools, asked } = registered({ allowed: false });
+      const { tools, asked } = await registered({ allowed: false });
       const result = await tools.get("governance_ingestion_templates_list")!({});
       expect(asked).toEqual(["list:org_1"]);
       expect(result.content[0]!.text).toBe("[]");
     });
   });
 
+  describe("when an API key session reads the templates", () => {
+    /** @scenario "Each in-process tool is held to the API key's own permissions" */
+    it("asks each read the permission its REST route asks, and refuses by name", async () => {
+      const { tools, asked } = await registered({ allowed: true, callerApiKey: "sk-lw-key" });
+      const list = await tools.get("governance_ingestion_templates_list")!({});
+      const get = await tools.get("governance_ingestion_templates_get")!({ id: "tpl_1" });
+
+      expect(list.content[0]!.text).toMatch(/^FORBIDDEN: .*'aiTools:view'/);
+      expect(get.content[0]!.text).toMatch(/^FORBIDDEN: .*'aiTools:manage'/);
+      expect(asked).toEqual([
+        "key:sk-lw-key:project_1:aiTools:view",
+        "key:sk-lw-key:project_1:aiTools:manage",
+      ]);
+    });
+
+    /** @scenario "Each in-process tool is held to the API key's own permissions" */
+    it("answers the list to aiTools:view, and still refuses the by-id read without aiTools:manage", async () => {
+      const { tools, asked } = await registered({
+        allowed: false,
+        callerApiKey: "sk-lw-key",
+        keyHolds: ["aiTools:view"],
+      });
+      const list = await tools.get("governance_ingestion_templates_list")!({});
+      const get = await tools.get("governance_ingestion_templates_get")!({ id: "tpl_1" });
+
+      expect(list.content[0]!.text).toBe("[]");
+      expect(get.content[0]!.text).toMatch(/^FORBIDDEN: .*'aiTools:manage'/);
+      expect(asked).toEqual([
+        "key:sk-lw-key:project_1:aiTools:view",
+        "list:org_1",
+        "key:sk-lw-key:project_1:aiTools:manage",
+      ]);
+    });
+  });
+
+  describe("when a staff access key opens the session", () => {
+    /** @scenario "Each in-process tool is held to the API key's own permissions" */
+    it("offers no template read, since these run without the staff gate", async () => {
+      const { tools, asked } = await registered({
+        allowed: true,
+        callerApiKey: "sk-lw-staff",
+        keyHolds: ["aiTools:view", "aiTools:manage"],
+        standing: { live: true, staffAccess: true, owned: false },
+      });
+
+      expect([...tools.keys()]).toEqual([]);
+      expect(asked).toEqual([]);
+    });
+  });
+
+  describe("when a key no person owns reads the templates", () => {
+    /** @scenario "Each in-process tool is held to the API key's own permissions" */
+    it("answers the list, and refuses the by-id read as the API does, before any grant", async () => {
+      const { tools, asked } = await registered({
+        allowed: true,
+        callerApiKey: "sk-lw-team",
+        keyHolds: ["aiTools:view", "aiTools:manage"],
+        standing: { live: true, staffAccess: false, owned: false },
+      });
+      const list = await tools.get("governance_ingestion_templates_list")!({});
+      const get = await tools.get("governance_ingestion_templates_get")!({ id: "tpl_1" });
+
+      expect(list.content[0]!.text).toBe("[]");
+      expect(get.content[0]!.text).toMatch(/^FORBIDDEN: .*belongs to a person/);
+      expect(asked).toEqual(["key:sk-lw-team:project_1:aiTools:view", "list:org_1"]);
+    });
+  });
+
+  describe("when the key is no longer live as the session opens", () => {
+    /** @scenario "Each in-process tool is held to the API key's own permissions" */
+    it("offers no template read", async () => {
+      const { tools } = await registered({
+        allowed: true,
+        callerApiKey: "sk-lw-gone",
+        standing: { live: false },
+      });
+
+      expect([...tools.keys()]).toEqual([]);
+    });
+  });
+
   describe("when a person's MCP session lists its tools", () => {
     /** @scenario A person's MCP session is not offered the organization's ingestion templates */
-    it("offers no template tool, the OTTL rules included, and still the person's own key tools", () => {
-      const { tools, asked } = registered({ callerUserId: "user_1", allowed: true });
+    it("offers no template tool, the OTTL rules included, and still the person's own key tools", async () => {
+      const { tools, asked } = await registered({ callerUserId: "user_1", allowed: true });
 
       expect([...tools.keys()].filter((name) => name.includes("ingestion_templates"))).toEqual([]);
       expect([...tools.keys()].toSorted()).toEqual([

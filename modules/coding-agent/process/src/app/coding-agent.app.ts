@@ -277,7 +277,10 @@ export class CodingAgentModule implements CodingAgentApi {
       commands,
       milestones,
       retention,
-      traceErasure: CodingAgentTraceErasureService.create({ rows: repositories.traceSessions }),
+      traceErasure: CodingAgentTraceErasureService.create({
+        rows: repositories.traceSessions,
+        retention,
+      }),
     });
   }
 

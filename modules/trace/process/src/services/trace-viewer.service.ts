@@ -71,7 +71,12 @@ export interface TraceLegacyRead {
     traceIds: string[];
     protections: unknown;
     occurredAt?: { from: number; to: number };
-    opts?: { full?: boolean; withEditOverlay?: boolean };
+    opts?: {
+      full?: boolean;
+      withEditOverlay?: boolean;
+      /** Called when a value stored apart could not be read and its preview is answered. */
+      onPreviewKept?: () => void;
+    };
   }): Promise<Trace[]>;
 
   /** Every trace in one conversation. */

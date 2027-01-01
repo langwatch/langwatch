@@ -12,7 +12,7 @@ import type { PlanNextStep } from "./plan-next-step.ts";
 import type { Plan } from "./plan.ts";
 import type { ResolvePlanInput } from "./provider.ts";
 import type { OrganizationUsageLimits } from "./usage-limits.ts";
-import type { UsageMonthBreakdown, UsageStats } from "./usage.ts";
+import type { BillableDayCount, UsageMonthBreakdown, UsageStats } from "./usage.ts";
 
 /**
  * What a plan allows, and what has been used and spent against it. One
@@ -24,6 +24,15 @@ export interface EntitlementApi {
   getUsage(input: GetUsageInput): Promise<UsageStats>;
   /** This month day by day and project by project, for the usage page. */
   getUsageMonthBreakdown(input: { organizationId: string }): Promise<UsageMonthBreakdown>;
+  /**
+   * What the meter counted per project, kind and day of arrival since `fromDay` (`YYYY-MM-DD`, at
+   * most 13 months back). Counted on LangWatch Cloud only: a self-hosted install answers none.
+   */
+  countBillableDays(input: {
+    organizationId: string;
+    projectIds: readonly string[];
+    fromDay: string;
+  }): Promise<BillableDayCount[]>;
   /**
    * The plan's code and each limit it sets with its count: a staff investigation read
    * (ADR-202). Codes and numbers only, never a plan's display name or a price.

@@ -42,4 +42,11 @@ export abstract class TraceEditOverlayRepository {
   }): Promise<TraceEditOverlayRow>;
 
   abstract delete(params: { projectId: string; traceId: string }): Promise<void>;
+
+  /** Removes the row only while it is still the version saved at `updatedAt`; answers whether. */
+  abstract deleteIfUnchanged(params: {
+    projectId: string;
+    traceId: string;
+    updatedAt: Instant;
+  }): Promise<boolean>;
 }

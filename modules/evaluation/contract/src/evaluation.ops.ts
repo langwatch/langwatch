@@ -15,6 +15,9 @@ export const evaluatorOutcomeCountQuerySchema: EvaluatorOutcomeCountQuerySchema 
   evaluatorOutcomeCountQuerySchemaDefinition;
 export type EvaluatorOutcomeCountQuery = z.infer<typeof evaluatorOutcomeCountQuerySchema>;
 
+/** When a project's newest run in the asked range was scheduled, epoch milliseconds. */
+export type ProjectLastEvaluation = Readonly<{ projectId: string; lastEvaluationAt: number }>;
+
 const evaluatorErrorCodeCountSchemaDefinition = z.object({
   code: z.string(),
   count: z.number().int().nonnegative(),
@@ -100,6 +103,23 @@ export type EvaluatorVersionCoverageCount = {
   types: EvaluatorVersionCoverage[];
   /** ClickHouse servers whose runs could not be read; their runs are missing from `types`. */
   unreadServers: number;
+};
+
+/** Runs of one kind the judge answered or failed, the failed ones, and the ones it skipped. */
+export type EvaluationRunTally = {
+  readonly runs: number;
+  readonly errors: number;
+  /** Beside `runs`, not part of it. */
+  readonly skipped: number;
+};
+
+/**
+ * What the usage report counts (ADR-156 section 10): online runs answered, failed or skipped,
+ * per evaluator engine, with `other` for a customer's own workflow.
+ * @see modules/ops/specs/usage-report-online-evaluations.feature
+ */
+export type EvaluationUsageCount = EvaluationRunTally & {
+  readonly byEngine: Readonly<Record<string, EvaluationRunTally>>;
 };
 
 /** The most projects one per-project count of an evaluator type answers, busiest first. */

@@ -9,7 +9,10 @@ import userEvent from "@testing-library/user-event";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GUIDED_MODEL_PROMPT_LINE } from "../panel/langy-panel-guided-model-prompt.tsx";
+import {
+  GUIDED_MODEL_PROMPT_LINE,
+  GUIDED_MODELS_ONLY_LINE,
+} from "../panel/langy-panel-guided-model-prompt.tsx";
 
 const PROJECT_ID = "project-demo";
 
@@ -467,15 +470,18 @@ const KICKOFF_BRIEF = "Guided onboarding kickoff.\nPath: llmops";
 const GUIDED_LINE = GUIDED_MODEL_PROMPT_LINE;
 
 /** The tour has ended: the host queues the kickoff, which waits on a model. */
-function queueKickoff() {
+function queueKickoff({
+  path = "llmops",
+  paths = [path],
+}: { path?: "llmops" | "models"; paths?: ("llmops" | "models")[] } = {}) {
   act(() => {
     useLangyStore.getState().queueGuidedKickoff({
       brief: KICKOFF_BRIEF,
       parts: [
         {
           type: "guided-onboarding-kickoff",
-          path: "llmops",
-          paths: ["llmops"],
+          path,
+          paths,
           orgName: "ACME",
           tourStatus: "completed",
         },
@@ -553,6 +559,45 @@ describe("given a guided onboarding whose provider step was skipped", () => {
       expect(useLangyStore.getState().pendingKickoff).toBeNull();
       expect(useLangyStore.getState().isOpen).toBe(false);
       expect(sendMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when LangWatch Models was the only pick and no provider is connected", () => {
+    /** @scenario "After a pick of LangWatch Models alone Langy asks for no provider" */
+    it("says what the models are, shows no provider setup and puts the kickoff away on Got it", async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      queueKickoff({ path: "models" });
+      const prompt = await screen.findByTestId("langy-guided-model-prompt");
+
+      expect(within(prompt).getByText(GUIDED_MODELS_ONLY_LINE)).toBeInTheDocument();
+      expect(screen.queryByText(GUIDED_LINE)).not.toBeInTheDocument();
+      expect(screen.queryByTestId("edit-model-provider-form")).not.toBeInTheDocument();
+      expect(screen.queryByText("Langy needs a model to get started")).not.toBeInTheDocument();
+
+      await user.click(within(prompt).getByRole("button", { name: "Got it" }));
+
+      expect(tour.putOff).toHaveBeenCalledWith({ organizationId: "org-1" });
+      expect(useLangyStore.getState().pendingKickoff).toBeNull();
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when LangWatch Models was picked with another path and no provider is connected", () => {
+    /** @scenario "A pick of LangWatch Models with another path still asks for a provider" */
+    it("asks for a model first, then sends the kickoff once a provider is saved", async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      queueKickoff({ path: "models", paths: ["models", "llmops"] });
+      const prompt = await screen.findByTestId("langy-guided-model-prompt");
+
+      expect(within(prompt).getByText(GUIDED_LINE)).toBeInTheDocument();
+      expect(sendMessage).not.toHaveBeenCalled();
+
+      await user.click(within(prompt).getByRole("button", { name: "Save and continue" }));
+
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      expect(JSON.stringify(sendMessage.mock.calls[0]?.[0])).toContain('"path":"models"');
     });
   });
 });

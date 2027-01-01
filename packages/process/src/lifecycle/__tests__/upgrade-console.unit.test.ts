@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import http from "node:http";
+import { connect } from "node:net";
 import { hostname } from "node:os";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -367,6 +368,27 @@ describe("the upgrade console", () => {
         expect(pressed.status).toBe(303);
         expect(await page.text()).toBe("main");
         expect(await token.text()).toBe("main");
+      });
+    });
+
+    describe("when clients reset upgrades while the console is shown", () => {
+      /** @scenario "Liveness still answers after clients reset upgrades while the console is shown" */
+      it("still answers the liveness path", async () => {
+        const thread = await bootThread();
+        await showConsole(thread);
+
+        for (let sent = 0; sent < 20; sent += 1) {
+          const client = connect({ port: thread.address.port, host: "127.0.0.1" });
+          client.on("error", () => {});
+          client.write(
+            "GET /socket HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+            () => client.resetAndDestroy(),
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const response = await fetch(urlOf(thread, LIVENESS_PATH));
+
+        expect(response.status).toBe(200);
       });
     });
 

@@ -47,9 +47,12 @@ const organizationIds: string[] = [];
 const connectionIds: string[] = [];
 const userIds: string[] = [];
 
-/** The live api; `cloud` serves it as the SaaS installation. */
+/**
+ * The live api; `cloud` serves it as the SaaS installation. The self-hosted one's worker folds
+ * identity's events for both, so a sign-in does not wait out the read-your-writes window.
+ */
 function bootInstallation({ cloud }: { cloud: boolean }) {
-  return bootLiveApi({ environment: cloud ? { IS_SAAS: "true" } : {} });
+  return bootLiveApi({ withWorker: !cloud, environment: cloud ? { IS_SAAS: "true" } : {} });
 }
 
 type Installation = Awaited<ReturnType<typeof bootInstallation>>;
@@ -409,8 +412,6 @@ const TRAILING_SLASH_MIGRATION = readFileSync(
   "utf8",
 );
 
-// No worker folds identity's events here, so each ceremony a sign-in commits waits out the
-// ledger's read-your-writes window (identity-ledger.store.ts awaitFold) before it answers.
 vi.setConfig({ testTimeout: 30_000 });
 
 describe.skipIf(!liveStoresConfigured)("single sign-on onto an existing password account", () => {

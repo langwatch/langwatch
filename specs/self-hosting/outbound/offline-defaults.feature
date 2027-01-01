@@ -49,3 +49,10 @@ Feature: A self-hosted install makes no third-party call it was not asked to mak
     When LangEvals loads its offline defaults
     Then RAGAS_DO_NOT_TRACK is "true"
     And an operator's RAGAS_DO_NOT_TRACK=false is kept
+
+  @unit
+  Scenario: LangEvals does not wait for the public suffix list
+    Given TLDEXTRACT_CACHE_TIMEOUT is unset and outbound traffic is dropped
+    When LangEvals loads its offline defaults and a PII check runs
+    Then the download is given up at once and the list inside the package is used
+    And an operator's own TLDEXTRACT_CACHE_TIMEOUT is kept

@@ -22,6 +22,7 @@ import {
   EventUtils,
   type EventingSetup,
   type Projection,
+  type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
 import {
@@ -200,8 +201,10 @@ export type CodingAgentTraceErasurePipeline = StaticPipelineDefinition<
 
 export function buildCodingAgentTraceErasurePipeline({
   eraseMarkedTraces,
+  retention,
 }: {
   eraseMarkedTraces: (input: CodingAgentMarkedTraceErasure) => Promise<void>;
+  retention: RetentionPolicyResolver;
 }): CodingAgentTraceErasurePipeline {
   return definePipeline({
     name: CODING_AGENT_TRACE_ERASURE_PIPELINE_NAME,
@@ -212,6 +215,7 @@ export function buildCodingAgentTraceErasurePipeline({
       codingAgentTraceRowsErasedEventSchema,
       codingAgentTraceRowsEraseFailedEventSchema,
     ])
+    .withRetention(retention)
     .withCommand("recordTraceRowsErased", RecordCodingAgentTraceRowsErasedCommand)
     .withCommand("recordTraceRowsEraseFailed", RecordCodingAgentTraceRowsEraseFailedCommand)
     .withPeerSubscriber("eraseTraceRows", {
