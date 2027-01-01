@@ -276,6 +276,7 @@ jobs:
           fi
           echo "release=${release}" >> "$GITHUB_OUTPUT"
           for _ in 1 2 3; do docker pull -q "langwatch/langwatch:${release}" && break; sleep 5; done
+          docker image inspect "langwatch/langwatch:${release}" > /dev/null
 
       - name: The previous release's image passes the smoke on head's schema
         if: steps.layout.outputs.judged == 'false'
@@ -569,6 +570,7 @@ jobs:
           fi
           echo "release=${release}" >> "$GITHUB_OUTPUT"
           for _ in 1 2 3; do docker pull "langwatch/langwatch:${release}" && break; sleep 5; done
+          docker image inspect "langwatch/langwatch:${release}" > /dev/null
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10

@@ -270,6 +270,9 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     await harness.shared.command({ query: "SYSTEM START MERGES trace_summaries" });
     await moving;
 
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/^Writes run again on the old server.* still run on /),
+    );
     expect(harness.said.join()).not.toContain("reached its limit");
     expect(await harness.tracesOn(harness.own)).toEqual(["t1"]);
   }, 280_000);
