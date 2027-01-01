@@ -165,6 +165,13 @@ Feature: `langwatch ingest install pi_cli` writes a first-party extension that s
       Then the run, turn, tool and model-call spans each carry pi.session.id "s-1"
 
     @unit
+    Scenario: Each prompt starts a distinct trace within the same pi session
+      Given two prompts in pi session "s-1" in one process
+      When the extension records both runs
+      Then the run spans have distinct trace IDs and both carry pi.session.id "s-1"
+      And each turn, tool and model call shares its own run's trace ID
+
+    @unit
     Scenario: Each turn becomes a pi.harness.turn span under the run
       Given a pi run with two turns
       When the extension handles them

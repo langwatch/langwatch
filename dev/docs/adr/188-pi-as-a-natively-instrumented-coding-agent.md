@@ -469,10 +469,8 @@ does **not** give away.
    the single documented exception. Rejects writing it only where pi declares it: every turn and tool span
    would then be dropped for want of a session key, which deletes the session tree.
    `spansRequireSessionKey` is true, and `logsRequireSessionKey` is irrelevant with `logsOnly` false: pi
-   itself emits no log records, though our extension causes one on pi's behalf (Decision 10). Rejects
-   keying on the trace id as a fallback, which is what a false `spansRequireSessionKey` would do: a pi run
-   is one trace per process, so the fallback would silently merge two concurrent sessions in the same
-   terminal into one row.
+   itself emits no log records, though our extension causes one on pi's behalf (Decision 10). Each prompt starts a new trace at
+   `agent_start`. The session id groups these traces, so a trace id cannot substitute for it.
 
    `sessionSpanNames` is doing more work than naming a root, and the work it does is admission. The
    admission gate derives `DECLARED_SPAN_NAMES` from that one field across the whole registry
@@ -741,9 +739,6 @@ figure needs two edits to be anything but zero, and either one alone leaves no e
 
 **Known limitations.**
 
-- The shim opens one trace per pi process, so a session of several prompts shows the last run's input
-  and output as the trace headline and one Conversation turn. The session row counts every prompt.
-  Tracked in #9348.
 - Lines added and removed stay zero for pi: no pi or GenAI key carries a count, and `edit`'s patch sits
   in `result.details`, which no convention names.
 - The trace name is the root span name verbatim, for every agent. Tracked across agents in #9346.

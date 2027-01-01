@@ -155,6 +155,21 @@ describe("the generated pi extension", () => {
     });
   });
 
+  /** @scenario "Each prompt starts a distinct trace within the same pi session" */
+  it("starts a distinct trace for each prompt in the same pi session", async () => {
+    for (const name of ["read", "write"]) {
+      await runSession({ sessionId: "s-1", turns: [[{ name }]] });
+    }
+    const runs = named("pi.harness.run");
+    expect(runs).toHaveLength(2);
+    const ids = runs.map((span) => span.traceId);
+    expect(new Set(ids).size).toBe(2);
+    for (const name of ["pi.harness.turn", "pi.harness.tool", "pi.ai.request"]) {
+      expect(named(name).map((span) => span.traceId)).toEqual(ids);
+    }
+    expect(runs.map((span) => span.attributes["pi.session.id"])).toEqual(["s-1", "s-1"]);
+  });
+
   describe("when a run has two turns", () => {
     /** @scenario "Each turn becomes a pi.harness.turn span under the run" */
     it("emits two pi.harness.turn spans, each a child of the run with pi.turn.id", async () => {
