@@ -144,8 +144,9 @@ override-dependencies = [
   # then the triple-slash open redirect covering <=6.6.0 (GHSA-5cjw-f85j-cv6r),
   # then CVE-2026-156148 and 4 more covering <6.6.2.
   "tornado>=6.6.2",
-  # httpx2: two advisories fixed in 2.11.0 and one in 2.12.0.
-  "httpx2>=2.12.0",
+  # httpx2: two advisories fixed in 2.11.0 and one in 2.12.0, then
+  # CVE-2026-147464 and CVE-2026-157059, fixed in 2.18.2.
+  "httpx2>=2.18.2",
   #
   # NOT fixed here, deliberately:
   #   diskcache: no patched release exists upstream yet.
