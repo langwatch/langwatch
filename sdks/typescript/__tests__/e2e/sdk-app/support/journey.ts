@@ -48,6 +48,29 @@ export function hasModelProviderKey(): boolean {
   return Boolean(process.env.OPENAI_API_KEY);
 }
 
+/**
+ * Why the gateway refuses the model key for its spend (402), or undefined when it does not.
+ * The platform under test calls the model with the same key.
+ */
+export async function modelSpendRefusal(): Promise<string | undefined> {
+  const base = process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1";
+  const response = await fetch(`${base}/chat/completions`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: JOURNEY_MODEL,
+      messages: [{ role: "user", content: "Say hi." }],
+      max_completion_tokens: 16,
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (response.status !== 402) return undefined;
+  return `the model key's budget is spent (402): ${(await response.text()).slice(0, 300)}`;
+}
+
 /** A name no other run of this suite will have used. */
 export function unique(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
