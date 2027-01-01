@@ -20,6 +20,7 @@ import type { PromptsConfig, PromptsLock, SyncResult } from "../types";
 import { resolveCredentials } from "../utils/apiKey";
 import { FileManager } from "../utils/fileManager";
 import { ensureProjectInitialized } from "../utils/init";
+import { printModelWarnings } from "../utils/modelWarnings";
 import { createSpinner } from "../utils/spinner";
 
 // Handle conflict resolution - show diff and ask user to choose
@@ -149,6 +150,7 @@ const writeRemotePrompt = ({
   fs.writeFileSync(filePath, yamlContent);
 };
 
+/** Writes the lock entry, and answers what the update that resolves a conflict said. */
 const recordLockEntry = async ({
   promptName,
   filePath,
@@ -165,7 +167,7 @@ const recordLockEntry = async ({
   conflictResolution: ConflictResolution;
   lock: PromptsLock;
   promptsApiService: PromptsApiService;
-}): Promise<void> => {
+}): Promise<{ warnings?: { message: string }[] }> => {
   if (syncResult.prompt) {
     lock.prompts[promptName] = {
       version: syncResult.prompt.version,
@@ -191,8 +193,28 @@ const recordLockEntry = async ({
         versionId: updatedPrompt.versionId,
         materialized: filePath,
       };
+      return updatedPrompt;
     }
   }
+  return {};
+};
+
+/** Prints what the save of one prompt warned about, with the prompt's name. */
+const printPromptWarnings = ({
+  promptName,
+  answer: { warnings = [] },
+  pushSpinner,
+}: {
+  promptName: string;
+  answer: { warnings?: { message: string }[] };
+  pushSpinner: Ora;
+}): void => {
+  if (warnings.length === 0) return;
+  pushSpinner.stop();
+  printModelWarnings({
+    warnings: warnings.map(({ message }) => ({ message: `${promptName}: ${message}` })),
+  });
+  pushSpinner.start();
 };
 
 /** Records what the sync did in the result, and names it for the spinner. */
@@ -273,6 +295,8 @@ const pushLocalPrompt = async ({
     commitMessage: `Synced from local file: ${path.basename(filePath)}`,
   });
 
+  printPromptWarnings({ promptName, answer: syncResult, pushSpinner });
+
   const relativePath = path.relative(process.cwd(), filePath);
 
   let conflictResolution: "local" | "remote" | "abort" | null = null;
@@ -298,7 +322,7 @@ const pushLocalPrompt = async ({
     pushSpinner.start();
   }
 
-  await recordLockEntry({
+  const resolved = await recordLockEntry({
     promptName,
     filePath,
     localConfig,
@@ -307,6 +331,7 @@ const pushLocalPrompt = async ({
     lock,
     promptsApiService,
   });
+  printPromptWarnings({ promptName, answer: resolved, pushSpinner });
   const actionText = recordAction({ promptName, syncResult, conflictResolution, result });
 
   pushSpinner.text = `${actionText} ${chalk.cyan(promptName)} ${chalk.gray(

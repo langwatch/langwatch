@@ -21,6 +21,9 @@ import type { VersionedPrompt } from "./prompt.service.ts";
 
 type ConfigData = z.infer<ReturnType<typeof getLatestConfigVersionSchema>>["configData"];
 
+/** Runs once a sync is about to write, with the prompt it changes; its refusal stops the write. */
+export type BeforePromptSync = (saved: VersionedPrompt | undefined) => Promise<void>;
+
 /** The local file's config data with the inputs its prompt and messages imply merged in. */
 function mergeInputsIntoConfigData(localConfigData: ConfigData): ConfigData {
   return {
@@ -101,6 +104,7 @@ export class PromptSyncService {
     projectId,
     authorId,
     commitMessage,
+    beforeSave,
   }: {
     existingPrompt: VersionedPrompt;
     resolvedConfigData: ConfigData;
@@ -109,12 +113,14 @@ export class PromptSyncService {
     projectId: string;
     authorId?: string;
     commitMessage?: string;
+    beforeSave?: BeforePromptSync;
   }): Promise<{ action: "updated" | "up_to_date"; prompt: VersionedPrompt }> {
     const comparison = this.repository.compareConfigContent(resolvedConfigData, remoteConfigData);
     const parametersEqual = runtimeParametersEqual(parameters, existingPrompt.parameters);
     if (comparison.isEqual && parametersEqual) {
       return { action: "up_to_date", prompt: existingPrompt };
     }
+    await beforeSave?.(existingPrompt);
 
     const allDifferences = [
       ...(comparison.differences ?? []),
@@ -260,6 +266,7 @@ export class PromptSyncService {
     authorId?: string;
     commitMessage?: string;
     parameters?: Record<string, unknown>;
+    beforeSave?: BeforePromptSync;
   }): Promise<{
     action: "created" | "updated" | "conflict" | "up_to_date";
     prompt?: VersionedPrompt;
@@ -289,6 +296,7 @@ export class PromptSyncService {
     } catch (error) {
       if (!(error instanceof NotFoundError)) throw error;
 
+      await params.beforeSave?.(undefined);
       return {
         action: "created",
         prompt: await this.createSyncedPrompt({ ...params, resolvedConfigData }),
@@ -329,6 +337,7 @@ export class PromptSyncService {
         projectId,
         authorId,
         commitMessage,
+        beforeSave: params.beforeSave,
       });
     }
 

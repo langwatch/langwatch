@@ -5,6 +5,7 @@ import {
 } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -30,6 +31,7 @@ export const PROMPT_TEST_ORGANIZATION = "org_1";
 export function buildPromptApp(
   prompts: PromptService,
   permissions: AuthzApi = createApiFixture<AuthzApi>(),
+  modelProviders: ModelProviderApi = defaultModelFixture(),
 ): PromptModule {
   return PromptModule.createWithPrompts(
     {
@@ -38,7 +40,7 @@ export function buildPromptApp(
         permissions,
         plans: createApiFixture<EntitlementApi>(),
         workflow: createApiFixture<WorkflowApi>(),
-        modelProviders: defaultModelFixture(),
+        modelProviders,
       },
       repositories: { rateLimits: MemoryPromptRateLimitRepository.create() },
       config: { publicBaseUrl: "https://app.langwatch.test" },

@@ -12,6 +12,9 @@ if TYPE_CHECKING:
     from ..models.patch_api_scenarios_by_id_response_200_parameters_item import (
         PatchApiScenariosByIdResponse200ParametersItem,
     )
+    from ..models.patch_api_scenarios_by_id_response_200_warnings_item import (
+        PatchApiScenariosByIdResponse200WarningsItem,
+    )
 
 
 T = TypeVar("T", bound="PatchApiScenariosByIdResponse200")
@@ -45,6 +48,8 @@ class PatchApiScenariosByIdResponse200:
         fields (PatchApiScenariosByIdResponse200Fields | Unset): The value this scenario carries for each field its test
             suite declares, keyed by field identifier. A field with no value has no key. Absent on servers that predate
             suite fields.
+        warnings (list[PatchApiScenariosByIdResponse200WarningsItem] | Unset): Present when the model just saved shuts
+            down within 30 days.
     """
 
     id: str
@@ -62,6 +67,7 @@ class PatchApiScenariosByIdResponse200:
     min_turns: int | None | Unset = UNSET
     test_suite_id: None | str | Unset = UNSET
     fields: PatchApiScenariosByIdResponse200Fields | Unset = UNSET
+    warnings: list[PatchApiScenariosByIdResponse200WarningsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         id = self.id
@@ -127,6 +133,13 @@ class PatchApiScenariosByIdResponse200:
         if not isinstance(self.fields, Unset):
             fields = self.fields.to_dict()
 
+        warnings: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.warnings, Unset):
+            warnings = []
+            for warnings_item_data in self.warnings:
+                warnings_item = warnings_item_data.to_dict()
+                warnings.append(warnings_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -156,6 +169,8 @@ class PatchApiScenariosByIdResponse200:
             field_dict["testSuiteId"] = test_suite_id
         if fields is not UNSET:
             field_dict["fields"] = fields
+        if warnings is not UNSET:
+            field_dict["warnings"] = warnings
 
         return field_dict
 
@@ -164,6 +179,9 @@ class PatchApiScenariosByIdResponse200:
         from ..models.patch_api_scenarios_by_id_response_200_fields import PatchApiScenariosByIdResponse200Fields
         from ..models.patch_api_scenarios_by_id_response_200_parameters_item import (
             PatchApiScenariosByIdResponse200ParametersItem,
+        )
+        from ..models.patch_api_scenarios_by_id_response_200_warnings_item import (
+            PatchApiScenariosByIdResponse200WarningsItem,
         )
 
         d = dict(src_dict)
@@ -256,6 +274,15 @@ class PatchApiScenariosByIdResponse200:
         else:
             fields = PatchApiScenariosByIdResponse200Fields.from_dict(_fields)
 
+        _warnings = d.pop("warnings", UNSET)
+        warnings: list[PatchApiScenariosByIdResponse200WarningsItem] | Unset = UNSET
+        if _warnings is not UNSET:
+            warnings = []
+            for warnings_item_data in _warnings:
+                warnings_item = PatchApiScenariosByIdResponse200WarningsItem.from_dict(warnings_item_data)
+
+                warnings.append(warnings_item)
+
         patch_api_scenarios_by_id_response_200 = cls(
             id=id,
             name=name,
@@ -272,6 +299,7 @@ class PatchApiScenariosByIdResponse200:
             min_turns=min_turns,
             test_suite_id=test_suite_id,
             fields=fields,
+            warnings=warnings,
         )
 
         return patch_api_scenarios_by_id_response_200

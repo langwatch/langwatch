@@ -942,6 +942,29 @@ describe("the template commands", () => {
   });
 
   /** @scenario Turn a template on */
+  it("answers the warning about the model it was given", async () => {
+    const created = { templateId: "t", monitorId: "m", evaluatorId: "e", name: "Task resolved" };
+    const warnings = [
+      {
+        code: "model_shutting_down",
+        message: "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
+      },
+    ];
+    platform({
+      "POST /api/v1/monitors/templates/apply": () => ({
+        status: 201,
+        body: { created: [created], warnings },
+      }),
+    });
+
+    const result = await applyMonitorTemplateCommand("task-resolved", {
+      llmJudgeModel: "openai/gpt-5.4-nano",
+    });
+
+    expect(dataOf(result)).toEqual({ ...created, warnings });
+  });
+
+  /** @scenario Turn a template on */
   it("keeps the platform's error when the span is missing", async () => {
     platform({
       "POST /api/v1/monitors/templates/apply": () => ({

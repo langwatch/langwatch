@@ -3,6 +3,7 @@ import {
   updateEvaluator as apiUpdateEvaluator,
   getEvaluatorType,
 } from "../langwatch-api-evaluators.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 
 /**
  * Handles the platform_update_evaluator MCP tool: updates an evaluator
@@ -29,6 +30,8 @@ export async function handleUpdateEvaluator(params: {
   if (evaluatorType) lines.push(`**Evaluator Type**: ${evaluatorType}`);
 
   if (result.version) lines.push(`**Version**: ${result.version}`);
+
+  lines.push(...modelWarningLines(result));
 
   return lines.join("\n");
 }

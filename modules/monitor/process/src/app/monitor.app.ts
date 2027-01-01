@@ -10,7 +10,11 @@ import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
-import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  findModelsIn,
+  ModelProviderApi,
+  type ModelSaveWarning,
+} from "@langwatch/model-provider-contract";
 import {
   MonitorApi,
   monitorConfig,
@@ -57,6 +61,7 @@ import {
   type MonitorStoredQuerySetting,
   type MonitorMoveInput,
   type MonitorMoveReport,
+  type MonitorModelCheck,
 } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { FeatureSetup } from "@langwatch/process";
@@ -151,6 +156,7 @@ export class MonitorModule implements MonitorApi {
   #move: MonitorMoveService;
   #retiredMove: MonitorRetiredMoveService;
   readonly #privacy: DataPrivacyApi;
+  readonly #modelProviders: ModelProviderApi;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
@@ -232,6 +238,7 @@ export class MonitorModule implements MonitorApi {
       deleteMonitor: (input) => this.delete(input),
     });
     this.#usage = repositories.monitors;
+    this.#modelProviders = dependencies.modelProviders;
     this.#permissions = dependencies.permissions;
     this.#replication = MonitorReplicationService.create({
       evaluators: dependencies.evaluators,
@@ -370,6 +377,17 @@ export class MonitorModule implements MonitorApi {
 
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }> {
     return this.#monitors.isNameAvailable(input);
+  }
+
+  async checkModelsForSave(input: MonitorModelCheck): Promise<ModelSaveWarning[]> {
+    const { projectId, id, parameters } = input;
+    const models = findModelsIn(parameters);
+    if (models.length === 0) return [];
+    const saved = id ? await this.findById({ id, projectId }) : undefined;
+    // Nothing to check: the change that follows answers that there is no such monitor.
+    if (id && !saved) return [];
+    const savedModels = findModelsIn(saved?.parameters);
+    return this.#modelProviders.checkModelsForSave({ projectId, models, savedModels });
   }
 
   create(input: MonitorCreateInput): Promise<Monitor> {

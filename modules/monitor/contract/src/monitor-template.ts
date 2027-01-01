@@ -3,7 +3,7 @@
  * span names a template's span slot is filled from. Behind release_online_evaluations_editor.
  * ADR-265.
  */
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isDecisionModelId, modelSaveWarningsField } from "@langwatch/model-provider-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -79,6 +79,7 @@ const monitorAppliedTemplatesSchemaDefinition = z
         })
         .strict(),
     ),
+    warnings: modelSaveWarningsField,
   })
   .strict();
 export interface MonitorAppliedTemplatesSchema extends Named<

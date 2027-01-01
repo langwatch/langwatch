@@ -3,6 +3,7 @@
  * reach it — `evaluators.*` tRPC and `/api/evaluators` REST — so a rule
  * here binds both; callers arrive as `actorId`, never a session.
  */
+import type { ModelSaveWarning } from "@langwatch/model-provider-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -188,6 +189,15 @@ export type EvaluatorWorkflowPublish = Readonly<{
   workflowVersionId: string;
 }>;
 
+/** The config a save writes, against the one it replaces. */
+export type EvaluatorModelCheck = Readonly<{
+  projectId: string;
+  type: Evaluator["type"];
+  config: EvaluatorConfig;
+  /** The config an update replaces; absent on a create. */
+  savedConfig?: Evaluator["config"];
+}>;
+
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
@@ -286,6 +296,11 @@ export interface EvaluatorApi {
     decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator>;
+  /**
+   * Checks the models a save through a public door names for the first time.
+   * @throws ModelShutDownError when a model's provider already shut it down.
+   */
+  checkModelsForSave(input: EvaluatorModelCheck): Promise<ModelSaveWarning[]>;
   /** Creates an evaluator against models already resolved by the caller. */
   createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** Updates an evaluator, refusing a code evaluator that carries no program. */

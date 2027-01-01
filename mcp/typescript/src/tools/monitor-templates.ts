@@ -1,6 +1,7 @@
 import { listEvaluatorTemplates } from "../langwatch-api-evaluators.ts";
 import { applyMonitorTemplates, listTemplateSpanNames } from "../langwatch-api-monitors.ts";
 import { LangWatchApiError } from "../langwatch-api.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 import { monitorToolError, monitorToolText, type MonitorToolResult } from "./create-monitor.ts";
 import { monitorLevelLabel } from "./format-monitor.ts";
 
@@ -40,23 +41,24 @@ export async function handleApplyMonitorTemplate(params: {
   models?: { llmJudge?: string; decision?: string };
 }): Promise<MonitorToolResult> {
   const { templateId, span, models } = params;
-  let created: Awaited<ReturnType<typeof applyMonitorTemplates>>["created"];
+  let applied: Awaited<ReturnType<typeof applyMonitorTemplates>>;
   try {
-    ({ created } = await applyMonitorTemplates({
+    applied = await applyMonitorTemplates({
       templates: [{ templateId, ...(span ? { span } : {}) }],
       ...(models ? { models } : {}),
-    }));
+    });
   } catch (error) {
     const hint = error instanceof LangWatchApiError ? HINTS[error.code ?? ""] : undefined;
     if (!hint || !(error instanceof Error)) throw error;
     return monitorToolError(`${error.message} ${hint}`);
   }
   return monitorToolText(
-    created
-      .flatMap(({ name, monitorId, evaluatorId }) => [
+    [
+      ...applied.created.flatMap(({ name, monitorId, evaluatorId }) => [
         `"${name}" is on (monitor: ${monitorId}, evaluator: ${evaluatorId}).`,
         `Read it, and its daily cap if it calls a model, with platform_get_monitor. To switch it off, call platform_update_monitor with id "${monitorId}" and enabled false.`,
-      ])
-      .join("\n"),
+      ]),
+      ...modelWarningLines(applied),
+    ].join("\n"),
   );
 }

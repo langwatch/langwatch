@@ -18,7 +18,9 @@ import {
   LANGWATCH_WRITTEN_MODEL_ID,
   ModelNotConfiguredError,
   toSelectableProvider,
+  withModelWarnings,
   type ModelProviderApi,
+  type ModelSaveWarning,
 } from "@langwatch/model-provider-contract";
 import {
   MonitorQueryInvalidError,
@@ -65,7 +67,10 @@ type MonitorTemplateServiceOptions = Readonly<{
     AnalyticsApi,
     "resolveApiKeyRunCaller" | "resolveProjectProtections" | "executeLangWatchQL"
   >;
-  modelProviders: Pick<ModelProviderApi, "findResolvedDefault" | "listForProjectWithServedModels">;
+  modelProviders: Pick<
+    ModelProviderApi,
+    "findResolvedDefault" | "listForProjectWithServedModels" | "checkModelsForSave"
+  >;
   isEnabled: (projectId: string) => Promise<boolean>;
   describe: (input: MonitorDescribeQueryInput) => Promise<MonitorQueryDescription>;
   isNameAvailable: (input: { projectId: string; name: string }) => Promise<{ available: boolean }>;
@@ -93,6 +98,7 @@ export class MonitorTemplateService {
 
   async previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview> {
     const checked = await this.#checkAll(input);
+    await this.#checkNamedModels({ input, checked });
     await this.#judgeModels({ input, checked });
     return {
       names: checked.map(({ template }) => template.name),
@@ -105,6 +111,7 @@ export class MonitorTemplateService {
 
   async applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
     const checked = await this.#checkAll(input);
+    const warnings = await this.#checkNamedModels({ input, checked });
     const models = await this.#judgeModels({ input, checked });
     const created: MonitorAppliedTemplates["created"] = [];
     try {
@@ -115,7 +122,25 @@ export class MonitorTemplateService {
       await this.#undo({ projectId: input.projectId, created });
       throw error;
     }
-    return { created };
+    return withModelWarnings({ answer: { created }, warnings });
+  }
+
+  /** Refuses a model the request names for its picks when the provider shut it down. */
+  async #checkNamedModels({
+    input,
+    checked,
+  }: {
+    input: MonitorApplyTemplatesInput;
+    checked: readonly CheckedPick[];
+  }): Promise<ModelSaveWarning[]> {
+    const engines = new Set(checked.map(({ template }) => template.judge.engine));
+    const models = [
+      ...(engines.has("llm_judge") ? [input.models?.llmJudge] : []),
+      ...(engines.has("decision") ? [input.models?.decision] : []),
+    ].filter((model) => model !== undefined);
+    if (models.length === 0) return [];
+    const { projectId } = input;
+    return this.options.modelProviders.checkModelsForSave({ projectId, models, savedModels: [] });
   }
 
   /** The models the picks are judged by. */

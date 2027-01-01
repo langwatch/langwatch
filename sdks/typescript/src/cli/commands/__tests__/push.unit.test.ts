@@ -55,6 +55,75 @@ describe("pushPrompts", () => {
     vi.clearAllMocks();
   });
 
+  describe("when the save warns about the prompt's model", () => {
+    /** @scenario The CLI prints the warning of a save */
+    it("prints the warning with the prompt's name on stderr", async () => {
+      const message = "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.";
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
+        model: "openai/gpt-6-luna",
+        messages: [{ role: "system", content: "test" }],
+        parameters: {},
+      });
+      mockSync.mockResolvedValue({
+        action: "created",
+        prompt: { version: 1, versionId: "v1" },
+        warnings: [{ message }],
+      });
+      const result: SyncResult = {
+        fetched: [],
+        pushed: [],
+        unchanged: [],
+        cleaned: [],
+        errors: [],
+      };
+
+      await pushPrompts({
+        config: { prompts: { tone: "file:prompts/tone.prompt.yaml" } },
+        lock: { lockfileVersion: 1, prompts: {} },
+        promptsApiService,
+        result,
+      });
+
+      expect(stderr).toHaveBeenCalledWith(`Warning: tone: ${message}\n`);
+      expect(result.pushed).toEqual([{ name: "tone", version: 1 }]);
+      stderr.mockRestore();
+    });
+
+    /** @scenario The CLI prints the warning of a save */
+    it("prints the warning of the update that keeps the local file in a conflict", async () => {
+      const message = "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.";
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      vi.mocked(FileManager.loadLocalPrompt).mockReturnValue({
+        model: "openai/gpt-5.4-nano",
+        messages: [{ role: "system", content: "local" }],
+        parameters: {},
+      });
+      mockSync.mockResolvedValue({
+        action: "conflict",
+        conflictInfo: {
+          localVersion: 1,
+          remoteVersion: 2,
+          differences: ["prompt changed"],
+          remoteConfigData: { model: "openai/gpt-6-luna", prompt: "remote", messages: [] },
+          remoteParameters: {},
+        },
+      });
+      mockUpdate.mockResolvedValue({ version: 3, versionId: "v3", warnings: [{ message }] });
+
+      await pushPrompts({
+        config: { prompts: { tone: "file:prompts/tone.prompt.yaml" } },
+        lock: { lockfileVersion: 1, prompts: {} },
+        promptsApiService,
+        result: { fetched: [], pushed: [], unchanged: [], cleaned: [], errors: [] },
+        forceResolution: "local",
+      });
+
+      expect(stderr).toHaveBeenCalledWith(`Warning: tone: ${message}\n`);
+      stderr.mockRestore();
+    });
+  });
+
   describe("when local config has response_format with schema", () => {
     it("sends outputs with json_schema type (response_format derived server-side)", async () => {
       const responseSchema = {

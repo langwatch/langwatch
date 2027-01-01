@@ -61862,6 +61862,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -61887,9 +61921,31 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
-        "description": "Create a new evaluator: a built-in one, a custom code evaluator (`type: \"code\"`) or one that wraps a workflow (`type: \"workflow\"`)",
+        "description": "Create a new evaluator: a built-in one, a custom code evaluator (`type: \"code\"`) or one that wraps a workflow (`type: \"workflow\"`). A model its provider shut down is refused with 422 model_shut_down.",
         "security": [
           {
             "project_api_key": []
@@ -63332,6 +63388,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -63401,9 +63491,31 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
-        "description": "Update an existing evaluator",
+        "description": "Update an existing evaluator. A new model its provider shut down is refused with 422 model_shut_down.",
         "requestBody": {
           "required": false,
           "content": {
@@ -123781,6 +123893,40 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -123810,9 +123956,31 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
-        "description": "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
+        "description": "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused. So is a model its provider shut down, with 422 model_shut_down.",
         "tags": [
           "Monitors"
         ],
@@ -125125,6 +125293,40 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -125134,9 +125336,31 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
-        "description": "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span.",
+        "description": "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span. A model in `models` that its provider shut down is refused with 422 model_shut_down.",
         "summary": "Turn on templates",
         "tags": [
           "Monitors"
@@ -126262,6 +126486,40 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -126313,9 +126571,31 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
-        "description": "Update a monitor (name, enabled state, settings, etc.)",
+        "description": "Update a monitor (name, enabled state, settings, etc.). A new model its provider shut down is refused with 422 model_shut_down.",
         "tags": [
           "Monitors"
         ],
@@ -132855,6 +133135,40 @@
                     },
                     "platformUrl": {
                       "type": "string"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -136061,6 +136375,40 @@
                     },
                     "platformUrl": {
                       "type": "string"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -137382,6 +137730,40 @@
                         "remoteConfigData"
                       ],
                       "additionalProperties": false
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -138989,6 +139371,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -139001,6 +139417,24 @@
                     "platformUrl"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A judge or simulator model its provider shut down (model_shut_down)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
                 }
               }
             }
@@ -139814,6 +140248,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -139832,6 +140300,24 @@
           },
           "404": {
             "description": "Scenario not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A judge or simulator model its provider shut down (model_shut_down)",
             "content": {
               "application/json": {
                 "schema": {
@@ -140328,6 +140814,40 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "warnings": {
+                      "description": "Present when the model just saved shuts down within 30 days.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "const": "model_shutting_down"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "shutDownOn": {
+                            "type": "string",
+                            "description": "The day the provider shuts the model down, as YYYY-MM-DD."
+                          },
+                          "replacement": {
+                            "description": "A model to use instead, by the id a save takes.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "message",
+                          "model",
+                          "shutDownOn"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -140346,6 +140866,24 @@
           },
           "404": {
             "description": "Scenario not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A judge or simulator model its provider shut down (model_shut_down)",
             "content": {
               "application/json": {
                 "schema": {

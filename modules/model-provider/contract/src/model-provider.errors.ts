@@ -421,6 +421,29 @@ export class ModelProviderDeprecatedError extends HandledError {
   }
 }
 
+/** A create, or a change of model, that names a model its provider already shut down. */
+export class ModelShutDownError extends HandledError {
+  declare readonly code: "model_shut_down";
+
+  constructor({
+    message,
+    ...meta
+  }: {
+    message: string;
+    model: string;
+    shutDownOn: string;
+    replacement?: string;
+  }) {
+    super("model_shut_down", message, {
+      meta,
+      httpStatus: 422,
+      fault: "customer",
+      ...remediation("model_shut_down"),
+    });
+    this.name = "ModelShutDownError";
+  }
+}
+
 export class ModelProviderRoutingHandleInvalidError extends HandledError {
   declare readonly code: "model_provider_routing_handle_invalid";
 

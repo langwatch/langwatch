@@ -1,4 +1,5 @@
 import { updateScenario as apiUpdateScenario } from "../langwatch-api-scenarios.ts";
+import { modelWarningLines } from "../model-warnings.ts";
 import type { ScenarioFieldValues } from "../schemas/suite-fields.ts";
 import { formatScenarioFields } from "./format-scenario.ts";
 
@@ -33,6 +34,7 @@ export async function handleUpdateScenario(params: {
     lines.push(`**Test suite**: ${result.testSuiteId}`);
   }
   lines.push(...formatScenarioFields(result.fields));
+  lines.push(...modelWarningLines(result));
 
   return lines.join("\n");
 }

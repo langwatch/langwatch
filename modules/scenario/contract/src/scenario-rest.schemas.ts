@@ -1,4 +1,4 @@
-import { modelOverrideSchema } from "@langwatch/model-provider-contract";
+import { modelOverrideSchema, modelSaveWarningsField } from "@langwatch/model-provider-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -112,6 +112,17 @@ export interface ScenarioRestResponseWithPlatformUrlSchema extends Named<
 > {}
 export const scenarioRestResponseWithPlatformUrlSchema: ScenarioRestResponseWithPlatformUrlSchema =
   scenarioRestResponseWithPlatformUrlSchemaDefinition;
+
+const savedScenarioRestResponseSchemaDefinition = z.object({
+  ...scenarioRestResponseWithPlatformUrlSchema.shape,
+  warnings: modelSaveWarningsField,
+});
+export interface SavedScenarioRestResponseSchema extends Named<
+  typeof savedScenarioRestResponseSchemaDefinition
+> {}
+/** What a create or an update answers: the saved item, and what to know of its model. */
+export const savedScenarioRestResponseSchema: SavedScenarioRestResponseSchema =
+  savedScenarioRestResponseSchemaDefinition;
 
 const scenarioRestVersionSummarySchemaDefinition = z.object({
   version: z.number().int().describe("The version number, counting from 1."),

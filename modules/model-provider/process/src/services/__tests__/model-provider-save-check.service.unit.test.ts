@@ -1,0 +1,148 @@
+/**
+ * @see modules/model-provider/specs/model-save-check.feature
+ */
+import {
+  type ModelProviderApi,
+  type ModelProviderExecution,
+  type ModelsToSave,
+} from "@langwatch/model-provider-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ModelProviderSaveCheckService } from "../model-provider-save-check.service.ts";
+
+const STOPPED = "openai/gpt-5";
+const STOPS_SOON = "openai/gpt-4.1-mini";
+
+const check = ({
+  row = {},
+  ...input
+}: Partial<ModelsToSave> & {
+  row?: Partial<Pick<ModelProviderExecution, "enabled" | "customKeys" | "customModels">>;
+}) =>
+  ModelProviderSaveCheckService.create({
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({
+        openai: createApiFixture<ModelProviderExecution>({
+          provider: "openai",
+          enabled: true,
+          customKeys: { OPENAI_API_KEY: "test" },
+          customModels: [],
+          customEmbeddingsModels: [],
+          ...row,
+        }),
+      }),
+    }),
+  }).check({ projectId: "project-1", models: [], savedModels: [], ...input });
+
+describe("ModelProviderSaveCheckService", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T09:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** @scenario A new save on a model that was shut down is refused */
+  it("refuses a model that was shut down, naming the day and what to use instead", async () => {
+    await expect(check({ models: [STOPS_SOON, STOPPED] })).rejects.toMatchObject({
+      code: "model_shut_down",
+      httpStatus: 422,
+      meta: { model: STOPPED, shutDownOn: "2026-12-11", replacement: "openai/gpt-6.2-sol" },
+    });
+  });
+
+  /** @scenario A new save on a model that was shut down is refused */
+  it("refuses one that left our model list, with what to use instead", async () => {
+    await expect(check({ models: ["openai/gpt-4-turbo-preview"] })).rejects.toMatchObject({
+      code: "model_shut_down",
+      meta: { shutDownOn: "2026-03-26", replacement: "openai/gpt-6.2-sol" },
+    });
+  });
+
+  /** @scenario A new save on a model that shuts down within 30 days carries a warning */
+  it("warns once about a model that shuts down within 30 days", async () => {
+    await expect(check({ models: [STOPS_SOON, STOPS_SOON, "openai/gpt-6-luna"] })).resolves.toEqual(
+      [
+        {
+          code: "model_shutting_down",
+          message:
+            "GPT-4.1 Mini shuts down on 14 January 2027. Pick another model before then, for example openai/gpt-6-luna.",
+          model: STOPS_SOON,
+          shutDownOn: "2027-01-14",
+          replacement: "openai/gpt-6-luna",
+        },
+      ],
+    );
+  });
+
+  /** @scenario An item keeps the model it already has */
+  it("says nothing about a model the item already had, and refuses a change to one", async () => {
+    const savedModels = [STOPPED, STOPS_SOON];
+
+    await expect(check({ models: savedModels, savedModels })).resolves.toEqual([]);
+    await expect(check({ models: [STOPPED], savedModels: [STOPS_SOON] })).rejects.toMatchObject({
+      code: "model_shut_down",
+    });
+  });
+
+  /** @scenario A model is judged by what it is, however its id is written */
+  it.each(["anthropic/claude-opus-4.1", "anthropic/claude-opus-4-1", "openai/gpt-5:batch"])(
+    "refuses %s, by the id as it was written",
+    async (model) => {
+      await expect(check({ models: [model] })).rejects.toMatchObject({
+        code: "model_shut_down",
+        meta: { model },
+      });
+    },
+  );
+
+  /** @scenario A model is judged by what it is, however its id is written */
+  it.each([
+    { saved: "anthropic/claude-opus-4-1", written: "anthropic/claude-opus-4.1" },
+    { saved: "mistral/devstral-2512", written: "mistralai/devstral-2512" },
+    { saved: "openai/gpt-5", written: "openai/gpt-5:batch" },
+  ])("takes $written for the $saved an item already had", async ({ saved, written }) => {
+    await expect(check({ models: [written], savedModels: [saved] })).resolves.toEqual([]);
+  });
+
+  /** @scenario Only the provider's own API is judged */
+  it.each([
+    {
+      why: "the provider calls the customer's own address",
+      row: { customKeys: { OPENAI_BASE_URL: "https://llm.acme.example/v1" } },
+      models: [STOPPED, STOPS_SOON],
+    },
+    {
+      why: "an admin added it as a custom model",
+      row: { customModels: [{ id: "gpt-5", label: "GPT-5", type: "chat" as const }] },
+      models: [STOPPED],
+    },
+    { why: "it is Azure's or Bedrock's", models: ["azure/gpt-5", "bedrock/openai.gpt-5"] },
+  ])("lets it through when $why", async ({ row, models }) => {
+    await expect(check({ models, ...(row ? { row } : {}) })).resolves.toEqual([]);
+  });
+
+  /** @scenario Only the provider's own API is judged */
+  it.each([
+    {
+      why: "at a regional address",
+      row: { customKeys: { OPENAI_BASE_URL: "https://eu.api.openai.com/v1" } },
+    },
+    {
+      why: "at a regional address whose saving added it as a custom model",
+      row: {
+        customKeys: { OPENAI_BASE_URL: "https://eu.api.openai.com/v1" },
+        customModels: [{ id: "gpt-5", label: "gpt-5", type: "chat" as const }],
+      },
+    },
+    {
+      why: "when the provider at the customer's own address is switched off",
+      row: { enabled: false, customKeys: { OPENAI_BASE_URL: "https://llm.acme.example/v1" } },
+    },
+  ])("refuses it $why", async ({ row }) => {
+    await expect(check({ models: [STOPPED], row })).rejects.toMatchObject({
+      code: "model_shut_down",
+    });
+  });
+});

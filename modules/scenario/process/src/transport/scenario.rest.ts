@@ -11,14 +11,17 @@ import {
  * `/api/scenarios`: scenarios and version history (resolves platformUrl).
  * Misses answer through the framework's canonical error envelope.
  */
+import { withModelWarnings } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   parseScenarioFieldValues,
   parseScenarioParameterDefinitions,
   ScenarioApi,
   type Scenario,
+  type ScenarioModelCheck,
   type ScenarioParameterDefinition,
   scenarioLegacyErrorBodySchema,
+  savedScenarioRestResponseSchema,
   scenarioRestResponseWithPlatformUrlSchema,
   scenarioRestVersionListResponseSchema,
   scenarioRestVersionDetailResponseSchema,
@@ -102,6 +105,14 @@ const scenarioNotFoundResponse = {
   },
 };
 
+const modelRefusedResponse = {
+  422: {
+    description: "A judge or simulator model its provider shut down (model_shut_down)",
+    content: { "application/json": { schema: resolver(scenarioLegacyErrorBodySchema) } },
+  },
+};
+const scenarioUpdateRefusals = { ...scenarioNotFoundResponse, ...modelRefusedResponse };
+
 /**
  * REST for the scenarios (test cases) a project defines, and their version
  * history. `platformUrl` is resolved through `ScenarioApi.platformUrl`.
@@ -129,6 +140,24 @@ export function createScenarioRest(): Readonly<{
       resource: { scenarioId: input.scenario.id },
     }),
   });
+
+  /** Checks the models a save names, then writes, and answers with what the check said. */
+  const saveWithWarnings = async ({
+    app,
+    save,
+    projectSlug,
+    ...check
+  }: ScenarioModelCheck & {
+    app: ScenarioApi;
+    save: () => Promise<Scenario>;
+    projectSlug: string;
+  }) => {
+    const warnings = await app.checkModelsForSave(check);
+    const scenario = await save();
+    const { projectId } = check;
+    const answer = await withPlatformUrl({ app, scenario, projectId, projectSlug });
+    return withModelWarnings({ answer, warnings });
+  };
 
   return (
     defineRestRouter(ScenarioApi)
@@ -186,49 +215,52 @@ export function createScenarioRest(): Readonly<{
       .withInput(scenarioRestCreateSchema)
       .withPermission("scenarios:create")
       .withAudit("scenarios.create")
-      .withOutput(scenarioRestResponseWithPlatformUrlSchema)
+      .withOutput(savedScenarioRestResponseSchema)
       .withStatus(201)
-      .withDocs({ description: "Create a new scenario" })
+      .withDocs({ description: "Create a new scenario", responses: modelRefusedResponse })
       .withMiddlewareContext(projectRequestContext, scenarioRestSurface)
       .handle(async ({ app, input: body, scope }, project, surface) => {
         logger.info({ projectId: scope.id }, "Creating scenario");
         const label = scenarioAuthorLabel(surface);
-        const scenario = await app.create(
-          {
-            projectId: scope.id,
-            name: body.name,
-            situation: body.situation,
-            criteria: body.criteria,
-            labels: body.labels,
-            // `viewerUserId` is null for a credential that names no person (a
-            // legacy project key). Naming that explicitly here is what lets the
-            // app write NULL to `lastUpdatedById` instead of the project id -
-            // the id the door falls back to for a key with nobody behind it,
-            // which does not exist as a `User` row and violates its FK.
-            actor: { userId: project.viewerUserId, label },
-            ...(body.parameters !== undefined && { parameters: body.parameters }),
-            ...(body.simulatorModel !== undefined && { simulatorModel: body.simulatorModel }),
-            ...(body.judgeModel !== undefined && { judgeModel: body.judgeModel }),
-            ...(body.traceQuietPeriodMs !== undefined && {
-              traceQuietPeriodMs: body.traceQuietPeriodMs,
-            }),
-            ...(body.traceWaitTimeoutMs !== undefined && {
-              traceWaitTimeoutMs: body.traceWaitTimeoutMs,
-            }),
-            ...(body.maxTurns !== undefined && { maxTurns: body.maxTurns }),
-            ...(body.minTurns !== undefined && { minTurns: body.minTurns }),
-            ...(body.testSuiteId !== undefined && { testSuiteId: body.testSuiteId }),
-            ...(body.fields !== undefined && { fields: body.fields }),
-            ...(body.kind !== undefined && { kind: body.kind }),
-            ...(body.redTeam !== undefined && { redTeam: body.redTeam }),
-          },
-          { id: project.actorId, label },
-        );
-        return withPlatformUrl({
+        const save = () =>
+          app.create(
+            {
+              projectId: scope.id,
+              name: body.name,
+              situation: body.situation,
+              criteria: body.criteria,
+              labels: body.labels,
+              // `viewerUserId` is null for a credential that names no person (a
+              // legacy project key). Naming that explicitly here is what lets the
+              // app write NULL to `lastUpdatedById` instead of the project id -
+              // the id the door falls back to for a key with nobody behind it,
+              // which does not exist as a `User` row and violates its FK.
+              actor: { userId: project.viewerUserId, label },
+              ...(body.parameters !== undefined && { parameters: body.parameters }),
+              ...(body.simulatorModel !== undefined && { simulatorModel: body.simulatorModel }),
+              ...(body.judgeModel !== undefined && { judgeModel: body.judgeModel }),
+              ...(body.traceQuietPeriodMs !== undefined && {
+                traceQuietPeriodMs: body.traceQuietPeriodMs,
+              }),
+              ...(body.traceWaitTimeoutMs !== undefined && {
+                traceWaitTimeoutMs: body.traceWaitTimeoutMs,
+              }),
+              ...(body.maxTurns !== undefined && { maxTurns: body.maxTurns }),
+              ...(body.minTurns !== undefined && { minTurns: body.minTurns }),
+              ...(body.testSuiteId !== undefined && { testSuiteId: body.testSuiteId }),
+              ...(body.fields !== undefined && { fields: body.fields }),
+              ...(body.kind !== undefined && { kind: body.kind }),
+              ...(body.redTeam !== undefined && { redTeam: body.redTeam }),
+            },
+            { id: project.actorId, label },
+          );
+        return saveWithWarnings({
           app,
-          scenario,
+          save,
           projectId: scope.id,
           projectSlug: project.projectSlug,
+          simulatorModel: body.simulatorModel,
+          judgeModel: body.judgeModel,
         });
       })
 
@@ -243,29 +275,32 @@ export function createScenarioRest(): Readonly<{
       .withInput(scenarioRestUpdateSchema)
       .withPermission("scenarios:update")
       .withAudit("scenarios.update")
-      .withOutput(scenarioRestResponseWithPlatformUrlSchema)
-      .withDocs({ description: "Update an existing scenario", responses: scenarioNotFoundResponse })
+      .withOutput(savedScenarioRestResponseSchema)
+      .withDocs({ description: "Update an existing scenario", responses: scenarioUpdateRefusals })
       .withMiddlewareContext(projectRequestContext, scenarioRestSurface)
       .handle(async ({ app, input, scope }, project, surface) => {
         const { id, ...body } = input;
         logger.info({ projectId: scope.id, scenarioId: id }, "Updating scenario");
 
-        await app.getById({ id, projectId: scope.id });
-
-        const scenario = await app.update(
-          {
-            id,
-            projectId: scope.id,
-            ...scenarioUpdateData(body),
-            actor: { userId: project.viewerUserId, label: scenarioAuthorLabel(surface) },
-          },
-          { id: project.actorId, label: scenarioAuthorLabel(surface) },
-        );
-        return withPlatformUrl({
+        const saved = await app.getById({ id, projectId: scope.id });
+        const save = () =>
+          app.update(
+            {
+              id,
+              projectId: scope.id,
+              ...scenarioUpdateData(body),
+              actor: { userId: project.viewerUserId, label: scenarioAuthorLabel(surface) },
+            },
+            { id: project.actorId, label: scenarioAuthorLabel(surface) },
+          );
+        return saveWithWarnings({
           app,
-          scenario,
+          save,
           projectId: scope.id,
           projectSlug: project.projectSlug,
+          simulatorModel: body.simulatorModel,
+          judgeModel: body.judgeModel,
+          saved,
         });
       })
 
@@ -275,29 +310,32 @@ export function createScenarioRest(): Readonly<{
       .withInput(scenarioRestUpdateSchema)
       .withPermission("scenarios:update")
       .withAudit("scenarios.update")
-      .withOutput(scenarioRestResponseWithPlatformUrlSchema)
-      .withDocs({ description: "Update an existing scenario", responses: scenarioNotFoundResponse })
+      .withOutput(savedScenarioRestResponseSchema)
+      .withDocs({ description: "Update an existing scenario", responses: scenarioUpdateRefusals })
       .withMiddlewareContext(projectRequestContext, scenarioRestSurface)
       .handle(async ({ app, input, scope }, project, surface) => {
         const { id, ...body } = input;
         logger.info({ projectId: scope.id, scenarioId: id }, "Updating scenario");
 
-        await app.getById({ id, projectId: scope.id });
-
-        const scenario = await app.update(
-          {
-            id,
-            projectId: scope.id,
-            ...scenarioUpdateData(body),
-            actor: { userId: project.viewerUserId, label: scenarioAuthorLabel(surface) },
-          },
-          { id: project.actorId, label: scenarioAuthorLabel(surface) },
-        );
-        return withPlatformUrl({
+        const saved = await app.getById({ id, projectId: scope.id });
+        const save = () =>
+          app.update(
+            {
+              id,
+              projectId: scope.id,
+              ...scenarioUpdateData(body),
+              actor: { userId: project.viewerUserId, label: scenarioAuthorLabel(surface) },
+            },
+            { id: project.actorId, label: scenarioAuthorLabel(surface) },
+          );
+        return saveWithWarnings({
           app,
-          scenario,
+          save,
           projectId: scope.id,
           projectSlug: project.projectSlug,
+          simulatorModel: body.simulatorModel,
+          judgeModel: body.judgeModel,
+          saved,
         });
       })
 

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         PostApiEvaluatorsResponse200OutputFieldsItem,
     )
     from ..models.post_api_evaluators_response_200_updated_by_type_0 import PostApiEvaluatorsResponse200UpdatedByType0
+    from ..models.post_api_evaluators_response_200_warnings_item import PostApiEvaluatorsResponse200WarningsItem
 
 
 T = TypeVar("T", bound="PostApiEvaluatorsResponse200")
@@ -56,6 +57,8 @@ class PostApiEvaluatorsResponse200:
             or the evaluator is not an LLM judge.
         decision_asks (None | PostApiEvaluatorsResponse200DecisionAsksType0 | Unset): The extra questions and reason
             codes a judge on a decision model answers next to its verdict. Null when none are saved.
+        warnings (list[PostApiEvaluatorsResponse200WarningsItem] | Unset): Present when the model just saved shuts down
+            within 30 days.
     """
 
     id: str
@@ -79,6 +82,7 @@ class PostApiEvaluatorsResponse200:
     workflow_icon: str | Unset = UNSET
     fail_on: list[str] | None | Unset = UNSET
     decision_asks: None | PostApiEvaluatorsResponse200DecisionAsksType0 | Unset = UNSET
+    warnings: list[PostApiEvaluatorsResponse200WarningsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.post_api_evaluators_response_200_config_type_0 import PostApiEvaluatorsResponse200ConfigType0
@@ -172,6 +176,13 @@ class PostApiEvaluatorsResponse200:
         else:
             decision_asks = self.decision_asks
 
+        warnings: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.warnings, Unset):
+            warnings = []
+            for warnings_item_data in self.warnings:
+                warnings_item = warnings_item_data.to_dict()
+                warnings.append(warnings_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -203,6 +214,8 @@ class PostApiEvaluatorsResponse200:
             field_dict["failOn"] = fail_on
         if decision_asks is not UNSET:
             field_dict["decisionAsks"] = decision_asks
+        if warnings is not UNSET:
+            field_dict["warnings"] = warnings
 
         return field_dict
 
@@ -223,6 +236,7 @@ class PostApiEvaluatorsResponse200:
         from ..models.post_api_evaluators_response_200_updated_by_type_0 import (
             PostApiEvaluatorsResponse200UpdatedByType0,
         )
+        from ..models.post_api_evaluators_response_200_warnings_item import PostApiEvaluatorsResponse200WarningsItem
 
         d = dict(src_dict)
         id = d.pop("id")
@@ -371,6 +385,15 @@ class PostApiEvaluatorsResponse200:
 
         decision_asks = _parse_decision_asks(d.pop("decisionAsks", UNSET))
 
+        _warnings = d.pop("warnings", UNSET)
+        warnings: list[PostApiEvaluatorsResponse200WarningsItem] | Unset = UNSET
+        if _warnings is not UNSET:
+            warnings = []
+            for warnings_item_data in _warnings:
+                warnings_item = PostApiEvaluatorsResponse200WarningsItem.from_dict(warnings_item_data)
+
+                warnings.append(warnings_item)
+
         post_api_evaluators_response_200 = cls(
             id=id,
             project_id=project_id,
@@ -393,6 +416,7 @@ class PostApiEvaluatorsResponse200:
             workflow_icon=workflow_icon,
             fail_on=fail_on,
             decision_asks=decision_asks,
+            warnings=warnings,
         )
 
         return post_api_evaluators_response_200

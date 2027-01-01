@@ -67,12 +67,18 @@ import {
   parseEvaluatorAddress,
   takesProjectModel,
   withCodeEvaluatorOutputFields,
+  type EvaluatorModelCheck,
+  evaluatorModelsOf,
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  ModelNotConfiguredError,
+  ModelProviderApi,
+  type ModelSaveWarning,
+} from "@langwatch/model-provider-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { openAiApiKey } from "@langwatch/secrets";
@@ -753,6 +759,17 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       evaluatorId: evaluator.id,
     });
     return evaluator;
+  }
+
+  checkModelsForSave(input: EvaluatorModelCheck): Promise<ModelSaveWarning[]> {
+    const { type } = input;
+    const models = evaluatorModelsOf({ type, config: input.config });
+    if (models.length === 0) return Promise.resolve([]);
+    return this.#dependencies.modelProviders.checkModelsForSave({
+      projectId: input.projectId,
+      models,
+      savedModels: evaluatorModelsOf({ type, config: input.savedConfig }),
+    });
   }
 
   /**

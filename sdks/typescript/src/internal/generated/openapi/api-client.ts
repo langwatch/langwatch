@@ -673,7 +673,7 @@ export interface paths {
         /** @description Get all evaluators for a project */
         get: operations["getApiEvaluators"];
         put?: never;
-        /** @description Create a new evaluator: a built-in one, a custom code evaluator (`type: "code"`) or one that wraps a workflow (`type: "workflow"`) */
+        /** @description Create a new evaluator: a built-in one, a custom code evaluator (`type: "code"`) or one that wraps a workflow (`type: "workflow"`). A model its provider shut down is refused with 422 model_shut_down. */
         post: operations["postApiEvaluators"];
         delete?: never;
         options?: never;
@@ -726,7 +726,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Update an existing evaluator */
+        /** @description Update an existing evaluator. A new model its provider shut down is refused with 422 model_shut_down. */
         put: operations["putApiEvaluatorsById"];
         post?: never;
         /** @description Archive (soft-delete) an evaluator */
@@ -10429,6 +10429,29 @@ export interface operations {
                         } | null;
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
                     };
                 };
             };
@@ -10795,6 +10818,17 @@ export interface operations {
                         } | null;
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -10812,6 +10846,18 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13387,6 +13433,17 @@ export interface operations {
                             [key: string]: components["schemas"]["JsonValue"];
                         };
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -14369,6 +14426,17 @@ export interface operations {
                             [key: string]: components["schemas"]["JsonValue"];
                         };
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -14832,6 +14900,17 @@ export interface operations {
                                 [key: string]: unknown;
                             };
                         };
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
@@ -15057,6 +15136,28 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description A judge or simulator model its provider shut down (model_shut_down) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
                     };
                 };
             };
@@ -15228,11 +15329,33 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
             /** @description Scenario not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description A judge or simulator model its provider shut down (model_shut_down) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15375,11 +15498,33 @@ export interface operations {
                         };
                         /** Format: uri */
                         platformUrl: string;
+                        /** @description Present when the model just saved shuts down within 30 days. */
+                        warnings?: {
+                            /** @constant */
+                            code: "model_shutting_down";
+                            message: string;
+                            model: string;
+                            /** @description The day the provider shuts the model down, as YYYY-MM-DD. */
+                            shutDownOn: string;
+                            /** @description A model to use instead, by the id a save takes. */
+                            replacement?: string;
+                        }[];
                     };
                 };
             };
             /** @description Scenario not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description A judge or simulator model its provider shut down (model_shut_down) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

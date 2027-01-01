@@ -16,6 +16,7 @@ import {
   type VersionedPrompt,
 } from "@langwatch/prompt-contract";
 
+import type { BeforePromptSync } from "./prompt-sync.service.ts";
 import type { PromptService } from "./prompt.service.ts";
 
 const restLogger = createLogger("langwatch:api:prompts");
@@ -183,7 +184,9 @@ export class PromptLibraryService {
     }
   }
 
-  async syncAndAnnounce(input: PromptRestSyncInput): Promise<PromptSyncResult> {
+  async syncAndAnnounce(
+    input: PromptRestSyncInput & { beforeSave?: BeforePromptSync },
+  ): Promise<PromptSyncResult> {
     const { projectId, idOrHandle: id } = input;
 
     restLogger.info({ projectId, promptId: id }, "Syncing prompt with local content");
