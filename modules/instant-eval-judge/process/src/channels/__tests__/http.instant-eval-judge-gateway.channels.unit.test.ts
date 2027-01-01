@@ -9,6 +9,7 @@ import {
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
+import { createTestLogger } from "@langwatch/test-harness";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -797,7 +798,7 @@ describe("a gateway refusal", () => {
     ["/v1/decisions", {}],
     ["/v1/decisions", { error: { type: "insufficient_credit", code: "2308" } }],
   ])("logs a provider's 402 on %s (%j) as the provider's account", async (path, body) => {
-    const logger = { warn: vi.fn(), error: vi.fn() };
+    const { logger, lines } = createTestLogger();
     agent.get(GATEWAY).intercept({ path, method: "POST" }).reply(402, body);
     const settings = { gatewayBaseUrl: GATEWAY, dispatcher: agent, logger };
 
@@ -812,11 +813,11 @@ describe("a gateway refusal", () => {
       await channel.classify(classifyRequest);
     }
 
-    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ status: 402 }),
-      expect.stringContaining("model provider refused LangWatch's account"),
-    );
-    expect(logger.error.mock.calls[0]?.[1]).not.toMatch(/key was refused|own budget/);
+    expect(lines.findLine("error", "model provider refused LangWatch's account")).toMatchObject({
+      status: 402,
+    });
+    expect(lines.findLine("error", "key was refused")).toBeUndefined();
+    expect(lines.findLine("error", "own budget")).toBeUndefined();
   });
 
   /** @scenario "LangWatch's own spent gateway budget is told apart from a busy model" */
