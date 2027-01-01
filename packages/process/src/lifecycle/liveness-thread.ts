@@ -397,6 +397,7 @@ const proxy = (req, res) => {
   req.pipe(upstream);
 };
 server.on("upgrade", (req, socket, head) => {
+  socket.on("error", () => socket.destroy());
   if (consoleHold !== null) {
     socket.end("HTTP/1.1 503 Service Unavailable\\r\\nRetry-After: " + workerData.retryAfterSeconds + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n");
     return;

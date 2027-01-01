@@ -598,6 +598,8 @@ export class Server {
   }
 
   private handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+    // Node drops its own error listener on an upgrade: a reset must not reach the process.
+    socket.on("error", () => socket.destroy());
     const upgrades = this.upgrades;
     if (this.draining || upgrades === undefined) {
       const status = this.draining ? "503 Service Unavailable" : "404 Not Found";
