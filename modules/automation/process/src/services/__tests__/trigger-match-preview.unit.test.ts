@@ -286,6 +286,20 @@ describe("TriggerMatchPreviewService", () => {
       expect(calls).toEqual([]);
     });
 
+    /** @scenario "Another column named TraceId is not listed" */
+    it("does not list captured text named TraceId behind the trace's own id", async () => {
+      const selections = [
+        { text: "TraceId", alias: null },
+        { text: "CapturedOutput AS TraceId", alias: "TraceId" },
+      ];
+      const { check, calls } = rig({ describe: describedAs({ selections }), rows: ["t1"] });
+
+      expect(await check(TRACES_QUERY)).toMatchObject({
+        matches: { status: "unavailable", reason: "trace_id" },
+      });
+      expect(calls).toEqual([]);
+    });
+
     // As analytics describes a selection: its text keeps the alias the statement writes.
     /** @scenario "A TraceId written with its name is listed" */
     it.each([

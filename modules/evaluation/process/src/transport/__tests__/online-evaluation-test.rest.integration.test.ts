@@ -827,7 +827,7 @@ describe("POST /api/v1/monitors/test", () => {
   it("lets running calls finish and starts no other", async () => {
     const caller = new AbortController();
     const { send, judged, costs } = await mount({
-      traces: tracesNamed(10),
+      traces: tracesNamed(2 * DRAFT_TEST_CONCURRENCY),
       costPerCallUsd: 0.01,
       judge: async (input) => {
         caller.abort();
@@ -835,9 +835,8 @@ describe("POST /api/v1/monitors/test", () => {
       },
     });
 
-    await send("/test", { monitorId: "angry", limit: 10, limitUsd: 1 }, caller.signal).catch(
-      () => undefined,
-    );
+    const body = { monitorId: "angry", limit: 2 * DRAFT_TEST_CONCURRENCY, limitUsd: 1 };
+    await send("/test", body, caller.signal).catch(() => undefined);
 
     expect(judged).toHaveLength(DRAFT_TEST_CONCURRENCY);
     expect(costs).toHaveLength(DRAFT_TEST_CONCURRENCY);

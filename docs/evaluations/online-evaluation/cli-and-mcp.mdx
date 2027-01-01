@@ -128,7 +128,7 @@ langwatch monitor test --evaluator-id <evaluatorId> --dataset answers \
 
 A test of a saved online evaluation also shows what it stored for each trace before, and counts how many answers are the same. Change the evaluator, the query or the conditions with flags to see what would change before you save it. A trace that the evaluator's current version has not judged has no stored result to compare with. A test on a dataset compares each answer with the `--expected` column.
 
-One run judges at most 50 rows and answers within about a minute. `--limit` sets how many; with `--trace-ids` every named trace is judged. A topic evaluation is different: its test groups up to 100 texts with one call, whatever `--limit` says. For more rows, [run an experiment](/evaluations/experiments/overview).
+One run judges at most 50 rows and answers within about a minute. `--limit` sets how many; with `--trace-ids` it is not read, and every named trace that the query, the period and the conditions still pick is judged. A topic evaluation is different: its test groups up to 100 texts with one call, whatever `--limit` says. For more rows, [run an experiment](/evaluations/experiments/overview).
 
 ### Test an evaluator on its own rows
 
@@ -148,7 +148,7 @@ Judge calls are paid. An evaluator that can cost money needs a spending limit: `
 
 LangWatch estimates the price of a call before it runs, and then uses what the calls really cost. A call can cost more than its estimate, and the first call on a dataset or on rows you send has no estimate, so the total can end above the limit. The limit cannot stop a topic evaluation either: it groups its texts in one go, with no estimate first.
 
-- **Unknown cost**: LangWatch cannot read what a workflow, custom code, your own decision model or a model with no known price spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows is the only cap, which is `--limit`, the ids in `--trace-ids`, or the rows you send.
+- **Unknown cost**: LangWatch cannot read what a workflow, custom code, your own decision model or a model with no known price spends. `unknownCostCalls` counts those calls. `totalCostUsd` leaves them out, so the run cost at least that. It is `null`, never 0, when no call has a known cost. The limit cannot stop them: the number of rows is the only cap, which is `--limit`, the ids in `--trace-ids`, or the rows you send.
 - **A lost connection**: do not send the request again without checking. It may have run, and a second request is a new paid run. A client that disconnects stops new judge calls; those already running finish and are paid.
 - **A call still running**: `hasLateCosts` is true when a call had not answered in time. Its cost is recorded later.
 

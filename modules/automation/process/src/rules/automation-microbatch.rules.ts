@@ -88,13 +88,15 @@ const OWN_TRACE_ID =
 /** The alias a statement writes behind an expression, which a selection's text keeps. */
 const WRITTEN_ALIAS = /\s+(?:as\s+)?TraceId$/i;
 
-/** Whether the `TraceId` the statement outputs is the row's own id, not another column named so. */
+/** Whether every `TraceId` the statement outputs is the row's own id, not a column named so. */
 export function selectsOwnTraceId(selections: readonly SelectionName[]): boolean {
-  return selections.some(({ text, alias }) => {
-    const written = text.replaceAll(/["`]/g, "").trim();
-    if (!alias) return written === TRACE_ID_COLUMN;
-    return alias === TRACE_ID_COLUMN && OWN_TRACE_ID.test(written.replace(WRITTEN_ALIAS, ""));
-  });
+  const named = selections
+    .map(({ text, alias }) => ({ written: text.replaceAll(/["`]/g, "").trim(), alias }))
+    .filter(({ written, alias }) => (alias || written) === TRACE_ID_COLUMN);
+  return (
+    named.length > 0 &&
+    named.every(({ written }) => OWN_TRACE_ID.test(written.replace(WRITTEN_ALIAS, "")))
+  );
 }
 
 /** A result is matched by its own id, so a statement over evaluations outputs `EvaluationId`. */
