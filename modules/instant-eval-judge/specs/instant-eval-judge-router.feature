@@ -1228,3 +1228,11 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
       | true or false, with one answer escalated | True, 92% confident. LangWatch Judge, 1 escalated |
       | score                                    | 8. LangWatch Judge                                |
       | category, as the member wrote it         | true, 64% confident. LangWatch Judge              |
+
+  @unit
+  Scenario: A judge that could not answer is named by its model
+    Given a judge on LangWatch Judge (preview) or LangWatch Evals (preview)
+    When it stops with an error or skips the evaluation
+    Then the words name that model, such as "LangWatch Judge could not judge this trace"
+    And a judge on LangWatch Instant (preview) still says "Instant Evals could not judge this trace"
+    And a provider's own decision model keeps its provider in front of the same words

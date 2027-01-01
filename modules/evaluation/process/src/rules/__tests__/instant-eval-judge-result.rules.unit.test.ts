@@ -10,6 +10,8 @@ import type { InstantEvalJudge } from "../instant-eval-judge-question.rules.ts";
 import {
   instantEvalJudgeResult,
   instantEvalRecalledResultOf,
+  instantEvalSkipResultOf,
+  withStoppedJudgeNamed,
 } from "../instant-eval-judge-result.rules.ts";
 
 const booleanJudge: InstantEvalJudge = {
@@ -444,4 +446,47 @@ describe("instantEvalJudgeResult on a routed judgement", () => {
       expect(result.details).toBe(details);
     },
   );
+});
+
+describe("withStoppedJudgeNamed", () => {
+  const JUDGE_PICK = { isRoutable: false, isLangWatchJudge: true };
+  const EVALS_PICK = { isRoutable: true, isLangWatchJudge: false };
+  const INSTANT_PICK = { isRoutable: false, isLangWatchJudge: false };
+
+  /** @scenario "A judge that could not answer is named by its model" */
+  it.each([
+    ["LangWatch Judge", JUDGE_PICK, "LangWatch Judge"],
+    ["LangWatch Evals", EVALS_PICK, "LangWatch Evals"],
+    ["LangWatch Instant", INSTANT_PICK, "Instant Evals"],
+  ])("names %s in an error and in a skip", (_model, pick, name) => {
+    const error = instantEvalSkipResultOf("classifier_timed_out");
+    const skip = instantEvalSkipResultOf("classifier_input_too_large");
+
+    expect(withStoppedJudgeNamed({ result: error, ...pick })).toEqual({
+      ...error,
+      details: expect.stringMatching(
+        new RegExp(`^${name} could not judge this trace: classifier_timed_out\\.`),
+      ),
+    });
+    expect(withStoppedJudgeNamed({ result: skip, ...pick })).toEqual({
+      ...skip,
+      details: `${name} skipped this evaluation: classifier_input_too_large`,
+    });
+  });
+
+  /** @scenario "A judge that could not answer is named by its model" */
+  it("leaves a provider's own model and a verdict as they are", () => {
+    const own = {
+      ...instantEvalSkipResultOf("classifier_failed"),
+      details: "OpenAI: Instant Evals could not judge this trace: classifier_failed",
+    };
+    const verdict = {
+      status: "processed" as const,
+      passed: true,
+      details: "Instant Evals: true, 92% confident",
+    };
+
+    expect(withStoppedJudgeNamed({ result: own, ...EVALS_PICK })).toEqual(own);
+    expect(withStoppedJudgeNamed({ result: verdict, ...EVALS_PICK })).toEqual(verdict);
+  });
 });

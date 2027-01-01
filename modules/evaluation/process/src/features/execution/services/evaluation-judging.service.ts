@@ -52,6 +52,7 @@ import {
   instantEvalSkipResultOf,
   langWatchJudgeOffResultOf,
   langWatchModelNameOf,
+  withStoppedJudgeNamed,
   withUnreadNote,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
 import { settledJudgePromptOf } from "../../../rules/judge-prompt-conditions.rules.ts";
@@ -186,7 +187,7 @@ export class EvaluationJudgingService {
       ? data.data
       : settledContentOf({ saved: saved.settings.prompt, settled: prompt, data: data.data });
     const {
-      result,
+      result: answer,
       judgement,
       judgedOn = "text",
     } = await this.judged({
@@ -197,6 +198,8 @@ export class EvaluationJudgingService {
       organizationOf,
       mappedData,
     });
+    const { isRoutable = false, isLangWatchJudge = false } = call;
+    const result = withStoppedJudgeNamed({ result: answer, isRoutable, isLangWatchJudge });
     const augmented = this.deps.evaluators.augmentResult({
       evaluatorType: judge.evaluatorType,
       mappedData: data.data,

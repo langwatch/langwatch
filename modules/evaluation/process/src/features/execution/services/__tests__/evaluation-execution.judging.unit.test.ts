@@ -676,6 +676,22 @@ describe("EvaluationExecutionService with the judge router", () => {
         "LangWatch Judge (preview) is not turned on for",
       );
     });
+
+    /** @scenario "A judge that could not answer is named by its model" */
+    it("says LangWatch Judge could not judge, not Instant Evals", async () => {
+      const { service } = buildService({ isLangWatchJudgeOn: false });
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        settings: { ...BOOLEAN_SETTINGS, model: LANGWATCH_JUDGE_MODEL_ID },
+        data: { type: "default", data: { input: "hello", output: "hi" } },
+      });
+
+      expect(result.details).toMatch(
+        /^LangWatch Judge could not judge this trace: langwatch_judge_off\./,
+      );
+    });
   });
 
   describe("given the router flag is on and the judge runs on LangWatch Instant (preview)", () => {

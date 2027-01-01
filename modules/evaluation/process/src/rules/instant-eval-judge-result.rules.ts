@@ -354,6 +354,25 @@ export function withUnreadNote({
   return { ...result, details: [result.details, note].filter(Boolean).join("\n\n") };
 }
 
+/** What a judge that did not answer says first; a provider's own model is named in front of it. */
+const STOPPED_JUDGE = /^Instant Evals(?= (?:could not judge|skipped) this (?:trace|evaluation): )/;
+
+/** A stop of LangWatch Judge or LangWatch Evals, worded with that model's name. */
+export function withStoppedJudgeNamed({
+  result,
+  isRoutable,
+  isLangWatchJudge,
+}: {
+  result: SingleEvaluationResult;
+  isRoutable: boolean;
+  isLangWatchJudge: boolean;
+}): SingleEvaluationResult {
+  const isNamed = isRoutable || isLangWatchJudge;
+  if (!isNamed || result.status === "processed" || !result.details) return result;
+  const name = langWatchModelNameOf({ isRoutable, isLangWatchJudge }).replace(" (preview)", "");
+  return { ...result, details: result.details.replace(STOPPED_JUDGE, name) };
+}
+
 /** The LangWatch model the judge picked, as the customer reads its name. */
 export function langWatchModelNameOf({
   isRoutable,
