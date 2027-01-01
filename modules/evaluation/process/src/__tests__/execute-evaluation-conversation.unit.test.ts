@@ -26,6 +26,12 @@ import {
   REFUSING_PRECONDITIONS,
 } from "./support/evaluation-query-match.fixtures.ts";
 
+/** Refused on the message, and with a span condition, so the thread path reads the spans. */
+const REFUSED_WITH_SPANS = [
+  ...REFUSING_PRECONDITIONS,
+  { field: "spans.type", rule: "is", value: "llm" },
+];
+
 const PROJECT = "project-evaluation-test";
 const MONITOR = "monitor-test";
 const TRACE = "trace-evaluation-test";
@@ -328,7 +334,7 @@ describe("a conversation-level online evaluation", () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
       const monitor = conversationMonitor({
         endRule: ATTRIBUTE_OR_QUIET,
-        preconditions: REFUSING_PRECONDITIONS,
+        preconditions: REFUSED_WITH_SPANS,
       });
 
       const arrival = await prepare({
@@ -439,7 +445,7 @@ describe("a conversation-level online evaluation", () => {
       const monitor = conversationMonitor({ sample: 0.5 });
       const traceIds = Array.from({ length: 24 }, (_, index) => `trace-${index}`);
 
-      let read = 0;
+      let judged = 0;
       for (const traceId of traceIds) {
         const run = await prepare({
           monitor,
@@ -448,11 +454,11 @@ describe("a conversation-level online evaluation", () => {
           traceId,
           overrides: { threadId: CONVERSATION, threadIdleTimeout: QUIET_SECONDS },
         });
-        read += vi.mocked(run.deps.traces.getEvaluationSpans).mock.calls.length;
+        judged += vi.mocked(run.deps.evaluations.executeForTrace).mock.calls.length;
       }
 
-      expect(read).toBeGreaterThan(0);
-      expect(read).toBeLessThan(traceIds.length);
+      expect(judged).toBeGreaterThan(0);
+      expect(judged).toBeLessThan(traceIds.length);
     });
 
     /** @scenario "One command reads the flag once, for its sample and its route" */
@@ -617,7 +623,7 @@ describe("a conversation-level online evaluation", () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
       const monitor = conversationMonitor({
         endRule: QUIET_ONLY,
-        preconditions: REFUSING_PRECONDITIONS,
+        preconditions: REFUSED_WITH_SPANS,
       });
 
       const quiet = await prepare({

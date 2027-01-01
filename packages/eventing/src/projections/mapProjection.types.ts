@@ -2,7 +2,9 @@ import type { ExhaustedOutcome } from "@langwatch/group-queue";
 
 import type { TenantId } from "../domain/tenantId.ts";
 import type { Event } from "../domain/types.ts";
+import type { LimitedSlots } from "../queues/queue.types.ts";
 import type { RetentionPolicy } from "../runtime.types.ts";
+import type { EventKeyHolder } from "../stores/repositories/eventRepository.types.ts";
 import type { EnqueueDispatchOptions } from "../subscribers/eventSubscriber.types.ts";
 import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
 
@@ -34,13 +36,22 @@ export interface MapProjectionDefinition<Record, E extends Event = Event> {
 
   /**
    * Loads events up to upToEvent with idempotency-key dedup. Auto-wired by
-   * EventSourcingService; used for dedupeByIdempotencyKey.
+   * EventSourcingService; dedupeByIdempotencyKey reads it only without a keyHolderLoader.
    */
   eventLoaderUpTo?: (context: {
     tenantId: string;
     aggregateId: string;
     upToEvent: Event;
   }) => Promise<Event[]>;
+
+  /**
+   * Answers the first event the log holds under each event's idempotency key, one read for a
+   * whole batch. Auto-wired by EventSourcingService; used for dedupeByIdempotencyKey.
+   */
+  keyHolderLoader?: (context: {
+    tenantId: TenantId;
+    events: readonly Event[];
+  }) => Promise<readonly EventKeyHolder[]>;
 }
 
 /**
@@ -82,6 +93,9 @@ export interface MapProjectionOptions<E extends Event = Event> {
 
   /** A spent map job blocks its group (the default) or is dead-lettered while it drains on. */
   onExhausted?: ExhaustedOutcome;
+
+  /** `"first"` for a map of what slow limited work produced; see {@link LimitedSlots}. */
+  limitedSlots?: LimitedSlots;
 
   /**
    * Skip duplicate deliveries with the same idempotencyKey. Fails open on

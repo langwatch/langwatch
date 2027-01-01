@@ -18,9 +18,23 @@ import {
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
+import type { InstantEvalJudgeUsage } from "../services/instant-eval-judge-rows.service.ts";
 import { instantEvalRowText } from "./instant-eval-row-keys.rules.ts";
 import type { InstantEvalRunQuestion } from "./instant-eval-run-questions.rules.ts";
 import { instantEvalJudgedCellFor } from "./instant-eval-verdicts.rules.ts";
+
+/** What a batch of rows has spent before any of it is sent. */
+export function emptyInstantEvalJudgeUsage(): InstantEvalJudgeUsage {
+  return {
+    requests: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    skipped: {},
+    limiterWaitMs: 0,
+    costNanoUsd: 0,
+    routedInputTokens: 0,
+  };
+}
 
 /**
  * Whether every row the page sent came back with a reason an own model's settings fix: a refused
@@ -135,6 +149,46 @@ export function instantEvalPageTokenBudget({
   readonly limits: InstantEvalClassifierLimits;
 }): number {
   return Math.max(1, rows) * limits.stateTokens;
+}
+
+/** What a batch of rows sends when every text is judged: what a ceiling is sized from. */
+export interface InstantEvalJudgedSize {
+  readonly requests: number;
+  /** Input tokens of the requests, each text counted once. */
+  readonly requestTokens: number;
+  /** Input tokens with each text counted once per question. */
+  readonly judgedTokens: number;
+  readonly askedQuestions: number;
+  /** Every request, as the dearest need not be the longest: a text's length picks its models. */
+  readonly units: readonly InstantEvalJudgementUnit[];
+}
+
+export function instantEvalJudgedSizeOf({
+  units,
+  limits,
+}: {
+  readonly units: readonly InstantEvalJudgementUnit[];
+  readonly limits: InstantEvalClassifierLimits;
+}): InstantEvalJudgedSize {
+  let requestTokens = 0;
+  let judgedTokens = 0;
+  let askedCount = 0;
+  for (const unit of units) {
+    const { text } = unit;
+    const questions = askedQuestions(unit.questions);
+    requestTokens += estimateInstantEvalRequestTokens({ text, questions, limits });
+    for (const question of questions) {
+      judgedTokens += estimateInstantEvalRequestTokens({ text, questions: [question], limits });
+    }
+    askedCount += questions.length;
+  }
+  return {
+    requests: units.length,
+    requestTokens,
+    judgedTokens,
+    askedQuestions: askedCount,
+    units,
+  };
 }
 
 /** Refuses a page before anything is sent, never after it is billed. */

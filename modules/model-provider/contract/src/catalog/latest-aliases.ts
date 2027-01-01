@@ -14,6 +14,7 @@ import {
   MODEL_PINS,
   pickPinnedModel,
 } from "./model-tiers.ts";
+import { providerModelIdOf } from "./provider-catalogue-vendors.ts";
 
 const REGISTRY = llmModels.models;
 
@@ -103,7 +104,8 @@ export function findOutdatedModelPins({
  * Provider-qualified, e.g. `openai/gpt-5.6-terra`.
  */
 export function pickRecommendedChatModel(provider: string): string | null {
-  return pickChatModel(provider, "main");
+  const pick = pickChatModel(provider, "main");
+  return pick === null ? null : providerModelIdOf(pick);
 }
 
 /**

@@ -7,8 +7,8 @@ import { MemoryPiiReadAroundCountRepository } from "../../repositories/memory/me
 import { matcherOf } from "../../rules/pii-read-around.rules.ts";
 import { PiiReadAroundCountService } from "../pii-read-around-count.service.ts";
 
-const FILLER = "the policy covers damage to the roof and the walls of the house. ".repeat(5);
-const SIGNED = "Kind regards,\nMira Oldenkamp";
+const FILLER = "the train leaves from the last platform and stops at each small town. ".repeat(5);
+const SIGNED = "Kind regards,\nOrla Tillemans";
 const LETTER = `${FILLER}\n${SIGNED}`;
 const PATTERNS = [{ named: "sign_off" }] as const;
 
@@ -62,6 +62,6 @@ describe("PiiReadAroundCountService", () => {
 
     await expect(count([LETTER])).resolves.toBeUndefined();
     expect(log.warn).toHaveBeenCalledOnce();
-    expect(JSON.stringify(log.warn.mock.calls)).not.toContain("Oldenkamp");
+    expect(JSON.stringify(log.warn.mock.calls)).not.toContain("Tillemans");
   });
 });

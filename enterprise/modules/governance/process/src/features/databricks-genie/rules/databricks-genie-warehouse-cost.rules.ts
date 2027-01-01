@@ -284,7 +284,16 @@ LIMIT ${WAREHOUSE_COST_ROW_LIMIT}
 export const warehouseCostResponseSchema = z.object({
   status: z.object({
     state: z.string(),
-    error: z.object({ message: z.string() }).partial().optional(),
+    /** The provider's own code, such as BAD_REQUEST; its sentence can quote the query. */
+    error: z
+      .object({
+        error_code: z
+          .string()
+          .regex(/^[A-Z_]{1,64}$/)
+          .optional()
+          .catch(undefined),
+      })
+      .optional(),
   }),
   manifest: z
     .object({

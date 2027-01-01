@@ -548,6 +548,13 @@ Feature: Gateway service — public HTTP surface and operational basics
       Then helm template fails and names the Seconds-suffixed key to use instead
       And no release installs with drain timing that silently ignores those values
 
+    @unit
+    Scenario: an operator sets an outbound proxy on the gateway
+      Given gateway chart values with HTTPS_PROXY in extraEnvs
+      When the chart renders
+      Then the gateway container carries HTTPS_PROXY
+      And a name the chart sets itself is refused, naming it
+
     @unit @regression
     Scenario: the drain timing an operator sets is what the pod runs with
       Given a values file sets shutdown.preDrainWaitSeconds and shutdown.timeoutSeconds

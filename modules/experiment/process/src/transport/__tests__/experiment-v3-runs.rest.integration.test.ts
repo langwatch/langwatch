@@ -312,6 +312,8 @@ async function harness({
     execute: (body: unknown) => browser.fetch(executeRequest("/api/experiments", body)),
     legacyExecute: (body: unknown) =>
       legacyBrowser.fetch(executeRequest("/api/evaluations/v3", body)),
+    followRun: (body: unknown) =>
+      browser.fetch(executeRequest("/api/experiments", body, "/execute/follow")),
     abortRun: (body: unknown) =>
       browser.fetch(
         new Request("http://api.test/api/experiments/abort", {
@@ -323,8 +325,8 @@ async function harness({
   };
 }
 
-const executeRequest = (base: string, body: unknown) =>
-  new Request(`http://api.test${base}/execute`, {
+const executeRequest = (base: string, body: unknown, door = "/execute") =>
+  new Request(`http://api.test${base}${door}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -1121,6 +1123,50 @@ describe("POST /api/experiments/abort", () => {
     expect(aborts).toMatchObject([
       { tenantId: PROJECT, runId: "run-1", experimentId: "experiment-1", requestedBy: "user-1" },
     ]);
+  });
+});
+
+describe("POST /api/experiments/execute/follow", () => {
+  const live = { isActive: async () => true };
+  const ended = folded({
+    status: "completed",
+    progress: 2,
+    recentEvents: [
+      { seq: 9, eventId: "event_9", frame: { type: "done", summary: doneSummary("run-1") } },
+    ],
+    seq: 9,
+  });
+
+  /** @scenario "Following a run that already ended answers its results and its end" */
+  it("streams the run to its own project", async () => {
+    const { followRun } = await harness({ experiments: live, redis: true, folded: [ended] });
+
+    const response = await followRun({ projectId: PROJECT, runId: "run-1" });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect((await framesOf(response)).map(({ type }) => type)).toEqual([
+      "execution_started",
+      "progress",
+      "done",
+    ]);
+  });
+
+  /**
+   * @scenario "A page follows only a run of its own project"
+   * @scenario "A page does not follow a run whose experiment was archived"
+   */
+  it.each([
+    ["another project's run", live, { ...ended, projectId: "other" }],
+    ["a run that does not exist", live, { ...ended, runId: "run-2" }],
+    ["a run of an archived experiment", { isActive: async () => false }, ended],
+  ])("answers 404 for %s before any stream begins", async (_case, experiments, run) => {
+    const { followRun } = await harness({ experiments, redis: true, folded: [run] });
+
+    const response = await followRun({ projectId: PROJECT, runId: "run-1" });
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "run_not_found" });
   });
 });
 

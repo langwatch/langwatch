@@ -67,6 +67,23 @@ export const projectLegacyKeyStatusSchema: ProjectLegacyKeyStatusSchema =
   projectLegacyKeyStatusSchemaDefinition;
 export type ProjectLegacyKeyStatus = z.infer<typeof projectLegacyKeyStatusSchema>;
 
+/** Whether this reader is told that the project's own old key was refused (project ADR-002). */
+const projectLegacyKeyNoticeSchemaDefinition = z.object({ due: z.boolean() }).strict();
+export interface ProjectLegacyKeyNoticeSchema extends Named<
+  typeof projectLegacyKeyNoticeSchemaDefinition
+> {}
+export const projectLegacyKeyNoticeSchema: ProjectLegacyKeyNoticeSchema =
+  projectLegacyKeyNoticeSchemaDefinition;
+export type ProjectLegacyKeyNotice = z.infer<typeof projectLegacyKeyNoticeSchema>;
+
+/** The notice is closed for good; closing it twice, or by anyone else, changes nothing. */
+const projectLegacyKeyNoticeClosedSchemaDefinition = z.object({ closed: z.literal(true) }).strict();
+export interface ProjectLegacyKeyNoticeClosedSchema extends Named<
+  typeof projectLegacyKeyNoticeClosedSchemaDefinition
+> {}
+export const projectLegacyKeyNoticeClosedSchema: ProjectLegacyKeyNoticeClosedSchema =
+  projectLegacyKeyNoticeClosedSchemaDefinition;
+
 /** The legacy project key is gone for good; the answer never carries a key. */
 const projectApiKeyRevokedSchemaDefinition = z.object({ revoked: z.literal(true) }).strict();
 export interface ProjectApiKeyRevokedSchema extends Named<
@@ -147,6 +164,8 @@ const projectLegacyKeySchemaDefinition = z
     projectId: z.string(),
     projectName: z.string(),
     projectSlug: z.string(),
+    /** Only a personal project's own old key can be refused for its owner (project ADR-002). */
+    isPersonal: z.boolean(),
     lastUsedAt: z.date().nullable(),
   })
   .strict();

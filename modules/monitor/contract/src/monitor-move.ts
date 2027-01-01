@@ -49,7 +49,7 @@ export type MonitorQueryMoveLeftReason = z.infer<typeof monitorQueryMoveLeftReas
 /**
  * What a moved conversation-level monitor judges differently from the thread path (ADR-274): a
  * sample below 1 keeps other conversations, a late end is lost, and the end fires at the latest
- * trace by time. `query_only_marked`: a row with its own query got the query-only precondition.
+ * trace by time. `query_only_marked`: a row with its own query is now query-only.
  */
 export const MONITOR_QUERY_MOVE_NOTES = [
   "conversation_sample_subset",
@@ -64,6 +64,7 @@ export type MonitorQueryMoveNote = z.infer<typeof monitorQueryMoveNoteSchema>;
 export const MONITOR_QUERY_MOVE_HELD_REASONS = [
   "editor_flag_off",
   "editor_flag_unreadable",
+  "statement_refused",
   "changed_during_move",
 ] as const;
 export type MonitorQueryMoveHeldReason = (typeof MONITOR_QUERY_MOVE_HELD_REASONS)[number];
@@ -337,6 +338,8 @@ export type MonitorMoveItem = z.infer<typeof monitorMoveItemSchema>;
 
 const monitorMoveReportSchemaDefinition = z
   .object({
+    /** How many live projects it had; none, and its first project opens the step again. */
+    projects: z.number().int().nonnegative().optional(),
     held: z
       .array(
         z

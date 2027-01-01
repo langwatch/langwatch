@@ -6,7 +6,7 @@ The server half of [topic](../README.md). A project's conversation topics, and w
 
 ## Installation
 
-`defineProcessModule("topic").withRepositories(topicRepositories).withApi(TopicModule).withTransports(topicTrpcTransport).withEventing(topicClusteringEventing).withTasks(…).withMigrations(…)`, `src/topic.module.ts:11`.
+`defineProcessModule("topic").withRepositories(topicRepositories).withApi(TopicModule).withTransports(topicTrpcTransport).withEventing(topicClusteringEventing).withTasks(…).withMigrations(…)`, `src/topic.module.ts:13`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -164,7 +164,7 @@ Declared at `src/eventing/topic-clustering-processing.pipeline.ts:94`. Events: `
 | Postgres projection | `≈ TopicClusteringRunStatusFoldProjection.create({ store: deps.topicClusteringRunStatusStore…` | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:107` |
 | Postgres projection | `≈ TopicClusteringRunHistoryFoldProjection.create({ store: deps.topicClusteringRunHistorySto…` | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:112` |
 | Postgres projection | `≈ TopicModelFoldProjection.create({ store: deps.topicModelStore })`                           | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:117` |
-| retention           | `≈ deps.retention`                                                                             | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:171` |
+| retention           | `≈ deps.retention`                                                                             | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:172` |
 
 ### Tasks
 
@@ -176,6 +176,8 @@ Run by the tasks process, before serve.
 
 ## Configuration
 
-None: no `static secrets` or `static config` leaf.
+| Kind   | Leaf            | Environment variable    | Declared at                         |
+| ------ | --------------- | ----------------------- | ----------------------------------- |
+| config | `nlpServiceUrl` | `LANGWATCH_NLP_SERVICE` | `../contract/src/topic.config.ts:5` |
 
 <!-- readme:generated:end -->

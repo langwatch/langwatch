@@ -8,7 +8,10 @@ import {
   DECISION_MODELS,
   decisionModelPickerTitle,
   findDecisionModel,
+  canonicalModelId,
   LANGWATCH_DECISION_PREVIEWS,
+  LANGWATCH_JUDGE_MODEL_ID,
+  langwatchJudgePickerOption,
   ownDecisionModelPickerOptions,
   type BuiltInModel,
   type LangWatchDecisionPreview,
@@ -17,9 +20,21 @@ import {
 } from "@langwatch/model-provider-contract";
 
 /** Every decision model's picker title keyed by its id, for a chip or row beside its icon. */
-export const DECISION_MODEL_DISPLAY_NAMES: Readonly<Record<string, string>> = Object.fromEntries(
-  DECISION_MODELS.map((entry) => [entry.id, decisionModelPickerTitle(entry)]),
-);
+export const DECISION_MODEL_DISPLAY_NAMES: Readonly<Record<string, string>> = Object.fromEntries([
+  ...DECISION_MODELS.map((entry): [string, string] => [entry.id, decisionModelPickerTitle(entry)]),
+  // Judge (preview) is no decision model, but a Judge cell or chip names it all the same.
+  [LANGWATCH_JUDGE_MODEL_ID, langwatchJudgePickerOption().label],
+]);
+
+/**
+ * Whether the id names a model LangWatch hosts (Instant, Evals, Judge, under any of their ids). It
+ * runs on LangWatch's own access, not a provider key of the organization's, so no provider-key
+ * check can find it missing.
+ */
+export function isLangWatchHostedModelId(id: string): boolean {
+  const canonical = canonicalModelId(id);
+  return LANGWATCH_DECISION_PREVIEWS.some((preview) => preview.id === canonical);
+}
 
 /** Offers that leave LangWatch's own model one switch away: the organization's, or its admin's. */
 const HOSTED_ONE_SWITCH_AWAY: ReadonlySet<string> = new Set(["enable", "ask_admin"]);

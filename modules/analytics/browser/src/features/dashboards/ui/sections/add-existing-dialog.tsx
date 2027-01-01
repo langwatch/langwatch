@@ -28,7 +28,7 @@ const DASHBOARDS_DOCS = [
   {
     kind: "docs",
     label: "Read about dashboards",
-    href: "https://docs.langwatch.ai/features/dashboards",
+    href: "https://langwatch.ai/docs/features/dashboards",
   },
 ] as const;
 

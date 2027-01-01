@@ -30,7 +30,6 @@ dependencies = [
   "langevals-azure",
   "langevals-openai",
   "langevals-ragas",
-  "langevals-lingua",
   "langevals-langevals",
 ]
 
@@ -60,7 +59,6 @@ langevals-core = { workspace = true }
 langevals-azure = { workspace = true }
 langevals-openai = { workspace = true }
 langevals-ragas = { workspace = true }
-langevals-lingua = { workspace = true }
 langevals-langevals = { workspace = true }
 
 # PyTorch CPU index for Linux

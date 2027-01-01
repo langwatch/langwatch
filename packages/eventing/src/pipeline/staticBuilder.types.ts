@@ -12,7 +12,7 @@ import type {
   SealedMapProjection,
   SealedStateProjection,
 } from "../projections/sealedProjection.ts";
-import type { DeduplicationStrategy } from "../queues/queue.types.ts";
+import type { DeduplicationStrategy, LimitedSlots } from "../queues/queue.types.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
 import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
@@ -48,6 +48,12 @@ export interface CommandSerializationOptions<Payload> {
    * (the default) or dead-letter the job and drain on. Only where order is not load-bearing.
    */
   onExhausted?: ExhaustedOutcome;
+  /**
+   * `true` for a command that calls slow services, so the tenant's other work always finds a
+   * slot; see {@link LimitedSlots}. With `serializeByAggregate` the group is shared, so every
+   * such command of the aggregate is held to it.
+   */
+  limitedSlots?: LimitedSlots;
 }
 
 /**

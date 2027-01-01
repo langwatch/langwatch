@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 
-import type { Logger } from "@langwatch/observability";
+import { type Logger, markForeignText } from "@langwatch/observability";
 
 import { BLOB_BACKSTOP_TTL_SECONDS, MAX_BLOB_BYTES } from "./blobConstants.ts";
 import { blobNamespaceId, blobObjectPath, legacyBlobObjectPath } from "./blobKeys.ts";
@@ -37,6 +37,8 @@ export class TransientBlobStoreError extends Error {
     this.name = "TransientBlobStoreError";
     this.projectId = projectId;
     this.hash = hash;
+    // The store's own error under it can quote the address of the object.
+    markForeignText(this);
   }
 }
 

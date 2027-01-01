@@ -36,8 +36,7 @@ export function runGithubRetentionPrune(deps: GithubBranchRecheckDeps): () => Pr
         before: startedAt - OUTBOX_ROW_RETENTION_MS,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.warn({ error: message }, "GitHub branch recheck outbox retention failed");
+      logger.warn({ error }, "GitHub branch recheck outbox retention failed");
     }
   };
 }

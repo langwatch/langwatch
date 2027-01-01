@@ -25,23 +25,24 @@ Weekly digest emails, on for each organization the release flag `release_weekly_
 | Postgres table  | `DigestUserWeek`                                                                                    | `process/src/repositories/prisma/prisma.digest-user-week.repository.ts:24`    |
 | Stores required |                                                                                                     | `process/src/channels/http/http.digest.channels.ts:10`                        |
 | Stores required | prisma, redis                                                                                       | `process/src/repositories/live/live.digest.repositories.ts:11`                |
-| Secrets         | `unsubscribe` (NEXTAUTH_SECRET)                                                                     | `process/src/app/digest.app.ts:81`                                            |
+| Secrets         | `unsubscribe` (NEXTAUTH_SECRET)                                                                     | `process/src/app/digest.app.ts:84`                                            |
 | Config          | `publicBaseUrl` (BASE_HOST), `opsApiKey` (LANGWATCH_OPS_API_KEY), `ownerEmail` (DIGEST_OWNER_EMAIL) | `contract/src/digest.config.ts:12`                                            |
 
 Anything else digest needs belongs to another module and is reached through its `*Api`.
 
 ## Peers (static dependencies)
 
-| Name            | Token             | Module                                                  |
-| --------------- | ----------------- | ------------------------------------------------------- |
-| `analytics`     | `AnalyticsApi`    | [analytics](../../../modules/analytics/README.md)       |
-| `authz`         | `AuthzApi`        | [authz](../../../modules/authz/README.md)               |
-| `entitlement`   | `EntitlementApi`  | [entitlement](../../../modules/entitlement/README.md)   |
-| `featureFlags`  | `FeatureFlagApi`  | [feature-flag](../../../modules/feature-flag/README.md) |
-| `ops`           | `OpsApi`          | [ops](../../../modules/ops/README.md)                   |
-| `organizations` | `OrganizationApi` | [organization](../../../modules/organization/README.md) |
-| `projects`      | `ProjectApi`      | [project](../../../modules/project/README.md)           |
-| `users`         | `UserApi`         | [user](../../../modules/user/README.md)                 |
+| Name            | Token              | Module                                                      |
+| --------------- | ------------------ | ----------------------------------------------------------- |
+| `analytics`     | `AnalyticsApi`     | [analytics](../../../modules/analytics/README.md)           |
+| `authz`         | `AuthzApi`         | [authz](../../../modules/authz/README.md)                   |
+| `entitlement`   | `EntitlementApi`   | [entitlement](../../../modules/entitlement/README.md)       |
+| `featureFlags`  | `FeatureFlagApi`   | [feature-flag](../../../modules/feature-flag/README.md)     |
+| `ops`           | `OpsApi`           | [ops](../../../modules/ops/README.md)                       |
+| `organizations` | `OrganizationApi`  | [organization](../../../modules/organization/README.md)     |
+| `projects`      | `ProjectApi`       | [project](../../../modules/project/README.md)               |
+| `retention`     | `DataRetentionApi` | [data-retention](../../../modules/data-retention/README.md) |
+| `users`         | `UserApi`          | [user](../../../modules/user/README.md)                     |
 
 ## Who depends on digest
 

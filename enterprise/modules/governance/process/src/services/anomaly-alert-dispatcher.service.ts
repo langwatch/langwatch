@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 
+import { redactUrlForLog } from "@langwatch/egress";
 import {
   type AnomalyAlertDispatchInput,
   type AnomalyAlertDispatchOutcome,
@@ -187,6 +188,7 @@ export class AnomalyAlertDispatcherService {
     }
 
     let lastError: string | null = null;
+    let logged: Record<string, unknown> = {};
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -205,7 +207,8 @@ export class AnomalyAlertDispatcherService {
           };
         }
 
-        lastError = `HTTP ${response.status} ${response.statusText}`;
+        lastError = `HTTP ${response.status}`;
+        logged = { status: response.status };
         if (response.status < 500 || response.status >= 600) {
           break;
         }
@@ -214,6 +217,7 @@ export class AnomalyAlertDispatcherService {
           error instanceof Error
             ? `${error.name}: ${error.message}`
             : `Unknown error: ${String(error)}`;
+        logged = { error };
       } finally {
         clearTimeout(timer);
       }
@@ -226,8 +230,8 @@ export class AnomalyAlertDispatcherService {
     this.diagnostics.warn("Anomaly webhook delivery exhausted its retries", {
       ruleId: input.ruleId,
       destinationIndex: input.destinationIndex,
-      url: input.destination.url,
-      reason: lastError,
+      url: redactUrlForLog(input.destination.url),
+      ...logged,
     });
 
     return {

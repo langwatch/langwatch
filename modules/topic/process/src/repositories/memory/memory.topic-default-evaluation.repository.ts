@@ -29,6 +29,7 @@ export class MemoryTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     if (current?.version !== row.version) return Promise.resolve({ saved: false });
     const next = {
       ...current,
+      evaluatorId: row.evaluatorId,
       monitorId: row.monitorId,
       monitorCreated: row.monitorCreated,
       backfillAfter: row.backfillAfter,
@@ -37,5 +38,11 @@ export class MemoryTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     };
     this.store.defaultEvaluations.set(row.projectId, next);
     return Promise.resolve({ saved: true, row: next });
+  }
+
+  findProjectIdsPage(input: { afterId: string | null; take: number }): Promise<string[]> {
+    const after = input.afterId ?? "";
+    const ids = [...this.store.defaultEvaluations.keys()].filter((id) => id > after);
+    return Promise.resolve(ids.toSorted().slice(0, input.take));
   }
 }

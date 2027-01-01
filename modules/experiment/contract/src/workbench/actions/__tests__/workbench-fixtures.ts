@@ -72,7 +72,7 @@ export const promptTarget = (): TargetConfig => ({
 
 export const evaluator = (): EvaluatorConfig => ({
   id: "evaluator_1",
-  evaluatorType: "langevals/llm_answer_match",
+  evaluatorType: "langevals/exact_match",
   dbEvaluatorId: "db-evaluator-1",
   inputs: [
     { identifier: "output", type: "str" },

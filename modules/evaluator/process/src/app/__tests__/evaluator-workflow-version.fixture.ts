@@ -1,4 +1,6 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   WorkflowNotFoundError,
@@ -8,6 +10,7 @@ import {
 } from "@langwatch/workflow-contract";
 
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
+import { EvaluatorWorkflowPinService } from "../../services/evaluator-workflow-pin.service.ts";
 import { EvaluatorWorkflowVersionService } from "../../services/evaluator-workflow-version.service.ts";
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
 
@@ -60,11 +63,15 @@ export function workflowStore() {
     add,
     commit,
     api,
+    archive: (workflowId: string) => void workflows.delete(workflowId),
     unpublish: (workflowId: string) => void (require(workflowId).publishedId = null),
   };
 }
 
-export function setup() {
+export function setup({
+  guardrails,
+  running = [],
+}: { guardrails?: Partial<GatewayApi>; running?: readonly MonitorRunningEvaluator[] } = {}) {
   const store = workflowStore();
   store.add("workflow_1");
   store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
@@ -74,10 +81,19 @@ export function setup() {
     getScope: async () => ({ type: "project", id: projectId }) as never,
     can: async () => true,
   });
-  const { app } = createEvaluatorTestApp({ repository, permissions, workflows: store.api });
-  const versions = EvaluatorWorkflowVersionService.create({
+  const { app } = createEvaluatorTestApp({
     repository,
-    workflows: store.api as Pick<WorkflowApi, "getFields">,
+    permissions,
+    workflows: store.api,
+    ...(guardrails ? { guardrails } : {}),
+    running,
+  });
+  const workflows = store.api as Pick<WorkflowApi, "getFields">;
+  const versions = EvaluatorWorkflowVersionService.create({ repository, workflows });
+  const pins = EvaluatorWorkflowPinService.create({
+    repository,
+    workflows,
+    guardrails: { assertKeepsRunning: async () => void 0 },
   });
   const createEvaluator = (workflowId = "workflow_1") =>
     app.create({
@@ -94,5 +110,5 @@ export function setup() {
     const created = await createEvaluator(workflowId);
     return app.useWorkflowVersion({ id: created.id, projectId, caller: ada });
   };
-  return { app, store, repository, versions, createEvaluator, createPinned };
+  return { app, store, repository, versions, pins, createEvaluator, createPinned };
 }
