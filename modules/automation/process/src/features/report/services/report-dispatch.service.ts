@@ -93,9 +93,13 @@ const MIN_WINDOW_MS = 60 * 1000;
 const MAX_WINDOW_MS = 366 * DAY_MS;
 
 /** Human summary of what a report renders (context `report.sourceLabel`). */
-function sourceLabel(source: ReportSource): string {
+function sourceLabel(source: ReportSource, traceCount: number): string {
   switch (source.kind) {
     case "traceQuery":
+      if (traceCount < source.topN) {
+        return traceCount === 1 ? "1 matching trace" : `${traceCount} matching traces`;
+      }
+
       return `Top ${source.topN} matching traces`;
     case "customGraph":
       return "Custom graph";
@@ -204,7 +208,7 @@ export class ReportDispatchService {
     const context = buildReportTemplateContext({
       trigger: { id: trigger.id, name: trigger.name },
       report: {
-        sourceLabel: sourceLabel(report.source),
+        sourceLabel: sourceLabel(report.source, traces.length),
         scheduleLabel: scheduleLabel(report.schedule.cron, report.schedule.timezone),
         sourceKind: report.source.kind,
       },

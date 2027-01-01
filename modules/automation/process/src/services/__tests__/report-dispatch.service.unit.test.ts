@@ -282,6 +282,30 @@ describe("ReportDispatchService.dispatchScheduledReport", () => {
       );
       expect(mail.emails[0]?.html).toContain("trace-recent");
     });
+
+    /** @scenario "A trace-query report counts its traces when fewer matched than its limit" */
+    it.each([
+      { listed: 0, label: "0 matching traces" },
+      { listed: 1, label: "1 matching trace" },
+      { listed: 2, label: "2 matching traces" },
+      { listed: 3, label: "Top 3 matching traces" },
+    ])("describes $listed of at most 3 traces as '$label'", async ({ listed, label }) => {
+      const mail = new FakeMailGateway();
+      const listReportTraces: ReportDispatchDeps["listReportTraces"] = async () =>
+        Array.from({ length: listed }, (_, index) =>
+          toReportTraceRow({
+            item: traceListItem({ traceId: `trace-${index}` }) as never,
+            projectUrl: `${BASE_HOST}/${PROJECT.slug}`,
+          }),
+        );
+      const trigger = makeTrigger({ source: { kind: "traceQuery", filters: {}, topN: 3 } });
+
+      await ReportDispatchService.create(
+        makeDeps({ trigger, mail, listReportTraces }),
+      ).dispatchScheduledReport(FIRE);
+
+      expect(mail.emails[0]?.html).toContain(`${label} · on schedule`);
+    });
   });
 
   describe("given a report whose source is a custom graph", () => {

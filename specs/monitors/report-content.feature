@@ -25,6 +25,13 @@ Feature: What a scheduled report actually sends
       When the report fires
       Then it sends the most recent traces in the report's window
 
+    @unit @regression
+    Scenario: A trace-query report counts its traces when fewer matched than its limit
+      Given a report that lists at most 3 matching traces
+      And only 1 trace matched in the report's window
+      When the report fires
+      Then the report is described as "1 matching trace", not "Top 3 matching traces"
+
     @unit
     Scenario: A custom-graph report sends the graph
       Given a report whose source is a custom graph
