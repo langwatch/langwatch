@@ -1443,6 +1443,8 @@ describe("given an estimate before an engine is picked", () => {
     expect(screen.queryByTestId("cost-strip-note")).toBeNull();
 
     await pickEngine("llm_judge");
+    // Off the tile too: its own hint, opening late, would close the one read here.
+    fireEvent.pointerLeave(screen.getByTestId("engine-llm_judge"));
     await expectCostHelp("priced as the LLM judge's model");
   });
 });
