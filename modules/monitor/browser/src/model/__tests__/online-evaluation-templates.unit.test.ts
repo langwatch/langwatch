@@ -12,7 +12,7 @@ function row({
 }: {
   name: string;
   evaluatorType?: string;
-  type?: string;
+  type?: SavedEvaluatorRow["type"];
   config?: SavedEvaluatorRow["config"];
 }): SavedEvaluatorRow {
   return { id: name, name, type, config, workflowId: null, fields: [] };
