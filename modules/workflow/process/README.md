@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Workflow application.
 
-Peers call these through the token, declared at `../contract/src/workflow.api.ts:219`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/workflow.api.ts:221`; nothing else in this package is public.
 
 #### `executeComponent`
 
@@ -400,7 +400,7 @@ countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<Wo
 
 #### `countByModel`
 
-Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a node on one of the models. `publishedOnly` leaves out the latest and current versions.
+Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a node on one of the models. `publishedOnly` leaves out the latest and current versions, and a workflow that is not published, as its pinned versions do not run either.
 
 ```typescript
 countByModel(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; publishedOnly?: boolean; }): Promise<WorkflowModelCount[]>;
