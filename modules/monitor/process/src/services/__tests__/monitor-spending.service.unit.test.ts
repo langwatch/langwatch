@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 import { MonitorSpendingService } from "../monitor-spending.service.ts";
 
 const NOW = new Date("2026-12-26T00:00:00.000Z");
-const EDITOR_OFF = { enabled: false, isConfigured: false } as const;
 
 const evaluator: Evaluator = {
   id: "evaluator_1",
@@ -55,7 +54,7 @@ async function runsOnWhile({ publishedId, saved }: { publishedId: string; saved:
     saves: { assertCreatable: async () => undefined, assertPatchable: async () => undefined },
     estimates: { lastEstimate: async () => null },
     evaluators: { findById: async () => saved, atLabelOrLatest: async () => saved },
-    featureFlags: { resolveEnabledState: async () => EDITOR_OFF },
+    featureFlags: { resolveEnabledState: async () => "off" },
     projects: { findOrganizationId: async () => "organization_1" },
     switches: { readRecoveryDisabled: async () => false },
     workflows: {

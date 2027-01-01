@@ -118,7 +118,7 @@ langwatch monitor test --evaluator-id <evaluatorId> --dataset answers \
 | Judge your traces | `monitor test` | `platform_test_monitor` | `POST /api/v1/monitors/test` |
 | Judge a dataset | `monitor test --dataset` | `platform_test_monitor` with `datasetId` | `POST /api/v1/monitors/test/dataset` |
 
-A test of a saved online evaluation also shows what it stored for each trace before, and counts how many answers are the same. Change the evaluator, the query or the conditions with flags to see what would change before you save it. A trace it never judged has nothing to compare with. A test on a dataset compares each answer with the `--expected` column.
+A test of a saved online evaluation also shows what it stored for each trace before, and counts how many answers are the same. Change the evaluator, the query or the conditions with flags to see what would change before you save it. A trace that the evaluator's current version has not judged has no stored result to compare with. A test on a dataset compares each answer with the `--expected` column.
 
 One run judges at most 50 rows and answers within about a minute. `--limit` sets how many; with `--trace-ids` every named trace is judged. A topic evaluation is different: its test groups up to 100 texts with one call, whatever `--limit` says. For more rows, [run an experiment](/evaluations/experiments/overview).
 

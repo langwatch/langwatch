@@ -1020,7 +1020,7 @@ const RETIRED = { evaluatorType: "lingua/language_detection", settings: {} };
 const OWN_DECISION_JUDGE = {
   evaluatorType: "langevals/llm_boolean",
   settings: { model: "own/decision", prompt: "Is it safe?" },
-  engine: { kind: "decision" } as const,
+  engine: { kind: "decision", resultType: "pass_fail" } as const,
   hasModel: true,
 };
 const TOPICS = { evaluatorType: "langwatch/topic_clustering", settings: {} };
