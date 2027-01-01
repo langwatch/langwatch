@@ -208,26 +208,6 @@ const withCallerIds = ({
   });
 };
 
-/** Resets the form to the edited dataset (after layout) or a blank one; answers the cancel. */
-function resetDrawerForm({
-  reset,
-  datasetToSave,
-  initialColumns,
-}: {
-  reset: (values: FormValues) => void;
-  datasetToSave: AddDatasetDrawerProps["datasetToSave"];
-  initialColumns: FormValues["columnTypes"];
-}): () => void {
-  if (!datasetToSave) {
-    reset({ name: "", columnTypes: initialColumns });
-    return () => undefined;
-  }
-  const timeout = setTimeout(() => {
-    reset({ name: datasetToSave.name ?? "", columnTypes: withSources(datasetToSave.columnTypes) });
-  }, 0);
-  return () => clearTimeout(timeout);
-}
-
 export function AddOrEditDatasetDrawer(props: AddDatasetDrawerProps) {
   const { project } = useOrganizationTeamProject();
   const upsertDataset = datasetClient.dataset.upsert.useMutation();
@@ -271,13 +251,14 @@ export function AddOrEditDatasetDrawer(props: AddDatasetDrawerProps) {
   );
 
   useEffect(() => {
-    const cancelReset = resetDrawerForm({
-      reset,
-      datasetToSave: props.datasetToSave,
-      initialColumns,
+    // Initialize on the open transition, not in a deferred callback that can overwrite edits.
+    reset({
+      name: props.datasetToSave?.name ?? "",
+      columnTypes: props.datasetToSave
+        ? withSources(props.datasetToSave.columnTypes)
+        : initialColumns,
     });
     resetSlugInfo();
-    return cancelReset;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!props.open]);
 

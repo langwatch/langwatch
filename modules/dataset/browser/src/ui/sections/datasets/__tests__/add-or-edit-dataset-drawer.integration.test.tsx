@@ -5,7 +5,7 @@
  */
 
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -116,7 +116,7 @@ describe("given the dataset editor opened from a bare drawer address", () => {
 });
 
 describe("given the dataset editor opened on an existing dataset", () => {
-  describe("when the reader edits its name and column after it loads", () => {
+  describe("when the reader edits its name and column immediately after opening", () => {
     /** @scenario "An edited dataset's typed name and column are the ones applied" */
     it("applies the typed values, not the loaded ones", async () => {
       const applied = vi.fn();
@@ -133,11 +133,13 @@ describe("given the dataset editor opened on an existing dataset", () => {
         />,
       );
 
-      const nameInput = await screen.findByDisplayValue("Old name");
-      // The loaded values land after layout; let that reset run before typing.
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      const nameInput = screen.getByDisplayValue("Old name");
       fireEvent.change(nameInput, { target: { value: "New name" } });
       fireEvent.change(screen.getByDisplayValue("input"), { target: { value: "question" } });
+      // Let any deferred initialization queued before the edit finish.
+      await act(async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      });
       fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
       await waitFor(() => expect(applied).toHaveBeenCalled());
@@ -161,7 +163,6 @@ describe("given the dataset editor opened on columns that carry the caller's ids
 
   const renameTestAndAddColumn = async () => {
     await screen.findByDisplayValue("test");
-    await new Promise((resolve) => setTimeout(resolve, 10));
     fireEvent.change(screen.getByDisplayValue("test"), { target: { value: "test2" } });
     fireEvent.click(screen.getByTestId("dataset-column-add"));
     fireEvent.change(screen.getByTestId("dataset-column-name-2"), { target: { value: "extra" } });
