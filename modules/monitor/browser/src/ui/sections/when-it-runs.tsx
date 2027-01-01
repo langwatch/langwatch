@@ -11,8 +11,10 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { SimpleSlider } from "@langwatch/design-system/slider";
 import { useState, type ReactNode } from "react";
 
+import type { LangyMark } from "../../behavior/langy/langy-marks.ts";
 import { EditorRow } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
+import { LangyLight } from "../elements/langy-light.tsx";
 
 const RUN_MODES = [
   { value: "every", label: "Every match" },
@@ -38,12 +40,18 @@ function SampleControl({
   onChange: (sample: number) => void;
   error?: string | undefined;
 }) {
-  const [text, setText] = useState(percentText(sample));
+  // The text as typed, shown while it is this sample's: one written from elsewhere shows instead.
+  const [typed, setTyped] = useState({ text: percentText(sample), sample });
+  const text = Object.is(typed.sample, sample) ? typed.text : percentText(sample);
+  const write = (next: { text: string; sample: number }) => {
+    setTyped(next);
+    onChange(next.sample);
+  };
   const percent = Number.isNaN(sample) ? 0 : Math.min(100, Math.max(0, sample * 100));
   return (
     <Field.Root invalid={!!error} width="auto">
       <HStack gap={3}>
-        <Box width="150px" opacity={isSample ? 1 : 0.4}>
+        <Box width="110px" opacity={isSample ? 1 : 0.4}>
           <SimpleSlider
             size="sm"
             colorPalette="orange"
@@ -55,8 +63,7 @@ function SampleControl({
             aria-label={["Share of matches judged, slider"]}
             onValueChange={({ value }) => {
               const next = value[0] ?? 100;
-              setText(String(next));
-              onChange(next / 100);
+              write({ text: String(next), sample: next / 100 });
             }}
           />
         </Box>
@@ -69,9 +76,11 @@ function SampleControl({
               aria-label="Share of matches judged"
               value={text}
               onChange={(event) => {
-                setText(event.target.value);
-                const typed = Number(event.target.value);
-                onChange(Number.isFinite(typed) ? typed / 100 : Number.NaN);
+                const percentage = Number(event.target.value);
+                write({
+                  text: event.target.value,
+                  sample: Number.isFinite(percentage) ? percentage / 100 : Number.NaN,
+                });
               }}
               data-testid="sample-percent"
             />
@@ -122,6 +131,7 @@ export function WhenItRunsSection({
   sample,
   onSampleChange,
   sampleError,
+  sampleMark,
   followUps,
   batchItems,
   batchLimitNote,
@@ -130,6 +140,8 @@ export function WhenItRunsSection({
   sample: number;
   onSampleChange: (sample: number) => void;
   sampleError?: string | undefined;
+  /** Whether the sample is what Langy wrote, with its Keep and Undo. */
+  sampleMark: LangyMark;
   /** The follow-up actions row a peer lends; absent, the row says it cannot be set up yet. */
   followUps?: ReactNode;
   /** At batch level, what a batch judges ("traces"): every match, never a sample. */
@@ -163,20 +175,24 @@ export function WhenItRunsSection({
           </EditorRow>
         ) : (
           <EditorRow label="Runs on">
-            <SegmentedControl
-              size="xs"
-              aria-label="Runs on"
-              items={RUN_MODES}
-              value={mode}
-              onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
-            />
-            <SampleControl
-              key={mode}
-              sample={sample}
-              isSample={mode === "sample"}
-              onChange={onSampleChange}
-              error={sampleError}
-            />
+            <LangyLight mark={sampleMark} label="sample" testId="langy-sample">
+              <HStack gap={2} flexWrap="wrap" minWidth={0}>
+                <SegmentedControl
+                  size="xs"
+                  aria-label="Runs on"
+                  items={RUN_MODES}
+                  value={mode}
+                  onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
+                />
+                <SampleControl
+                  key={mode}
+                  sample={sample}
+                  isSample={mode === "sample"}
+                  onChange={onSampleChange}
+                  error={sampleError}
+                />
+              </HStack>
+            </LangyLight>
           </EditorRow>
         )}
 

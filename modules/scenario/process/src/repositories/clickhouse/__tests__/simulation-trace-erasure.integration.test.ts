@@ -157,7 +157,10 @@ function erasureService({ client }: { client: VendorClient }): ScenarioTraceEras
     close: async () => {},
     waitUntilReady: async () => {},
   };
-  const created = ScenarioTraceErasureService.create({ rows: repository });
+  const created = ScenarioTraceErasureService.create({
+    rows: repository,
+    retention: { resolve: () => Promise.resolve(null) },
+  });
   created.connect({ recordTraceRowsErased: sender, recordTraceRowsEraseFailed: sender });
   created.bindRunEvents(ownEvents);
   const erasureEvents = PipelineEventStore.create({

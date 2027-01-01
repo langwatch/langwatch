@@ -1,7 +1,7 @@
 /**
  * The daily retention drift check (modules/data-retention/specs/retention-drift-check.feature):
  * the clock sends one check command per organization with rules, and the command records the
- * projects whose sampled stored rows carry a period other than their current one.
+ * projects whose stored rows carry a period other than their current one.
  */
 import {
   defineAggregate,

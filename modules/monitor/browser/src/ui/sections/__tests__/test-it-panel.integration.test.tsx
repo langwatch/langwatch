@@ -22,6 +22,30 @@ const READS: TestReadsView = {
 };
 const WINDOW = { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" };
 
+describe("TestItPanel with an empty list", () => {
+  /** @scenario "Test it says how many matches its conditions were checked on when it lists too few" */
+  it.each([
+    ["0 of the first 200 match", "0 of the first 200 match."],
+    [undefined, "No trace in this window matches the query."],
+  ])("given the checked count %s, says so", (checkedWords, said) => {
+    renderWithMonitorHost(
+      <TestItPanel
+        run={{ status: "idle" }}
+        rows={{}}
+        preview={{ status: "ready", traces: [] }}
+        reads={{ ...READS, checkedWords }}
+        blockedReason={undefined}
+        reading={{ failOn: [], isCategory: false }}
+        canViewCost
+        onRun={() => undefined}
+        onRunOne={() => undefined}
+      />,
+      new FakeMonitorHost(),
+    );
+    expect(screen.getByTestId("test-empty")).toHaveTextContent(said);
+  });
+});
+
 describe("TestItPanel after a whole run at conversation level", () => {
   /** @scenario "A judged Test it row keeps its conversation after a whole run" */
   /** @scenario "An opened Test it row opens its trace or its conversation" */

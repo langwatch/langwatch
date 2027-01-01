@@ -1,7 +1,19 @@
-import type { ExhaustedOutcome, ListedRun, QueueSendResult } from "@langwatch/group-queue";
+import type {
+  ExhaustedOutcome,
+  LimitedGroup,
+  ListedRun,
+  QueueSendResult,
+} from "@langwatch/group-queue";
 
-export type { ListedRun, QueueSendResult };
+export type { LimitedGroup, ListedRun, QueueSendResult };
 import type { SemConvAttributes } from "langwatch/observability";
+
+/**
+ * Whether a lane's groups are limited: together they hold at most 80% of a tenant's in-flight cap.
+ * `true` is for slow work, such as a command that calls a judge. `"first"` is for the short work
+ * it leaves behind, which takes a free slot of the share before more slow work starts.
+ */
+export type LimitedSlots = boolean | "first";
 
 export interface EventSourcedQueueProcessorOptions {
   concurrency?: number;
@@ -106,6 +118,11 @@ export interface EventSourcedQueueDefinition<Payload extends Record<string, unkn
   /** What a job's group does once the job is spent: block (the default) or dead-letter it. */
   onExhausted?: (payload: Payload) => ExhaustedOutcome;
 
+  /** A job that waits or retries keeps its place: the group's other jobs stay behind it. */
+  keepsPlace?: (payload: Payload) => boolean;
+  /** The groups that share part of a tenant's slots. */
+  limitedGroups?: () => readonly LimitedGroup[];
+
   /**
    * Optional options for the queue processor.
    */
@@ -191,6 +208,8 @@ export interface EventSourcedQueueProcessor<Payload extends Record<string, unkno
 export type ListedWork<Result> = Readonly<{
   name: string;
   timeoutMs: number;
+  /** For jobs that wait and come back: only fewer jobs or groups left than ever is progress. */
+  mustShrink?: boolean;
   /** `list` is absent where no queue runs the work: nothing then paces it. */
   work: (list?: ListedRun) => Promise<Result>;
 }>;

@@ -31,6 +31,8 @@ export type CodeEvaluatorExecutionInput = {
   evaluatorId: string;
   /** The version whose code runs; absent or null, the latest. */
   version?: number | null;
+  /** Code still being written, run in place of any saved version; `evaluatorId` is not read. */
+  unsaved?: CodeEvaluatorConfig | undefined;
   data: Record<string, unknown>;
   traceId?: string;
   parentCausalityDepth?: number;
@@ -39,6 +41,8 @@ export type CodeEvaluatorExecutionInput = {
   principal?: { userId: string } | undefined;
   /** The caller stopped waiting, as a guardrail does at its deadline: no run starts after it. */
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   /**
    * Run as an online evaluation's code engine (ADR-242): every variable the code declares must
    * be supplied, the code is stopped after `timeoutMs`, and each result field must have its type.
@@ -48,6 +52,7 @@ export type CodeEvaluatorExecutionInput = {
   /**
    * False where the caller retries a pending run key itself (a queued online run): the key is
    * not waited for here, and its retryable refusal is thrown instead of answered as an error.
+   * Its code starts after the runs somebody waits for.
    */
   waitForPendingGrant?: boolean | undefined;
 };
@@ -113,6 +118,58 @@ export const defaultCodeEvaluatorConfig: CodeEvaluatorConfig = {
   ],
   outputs: codeEvaluatorOutputFields.map((field) => ({ ...field })),
 };
+
+/** The built-in evaluators that run as code; their programs are the `./exact-checks` subpath. */
+export const EXACT_CHECK_TYPES = [
+  "langevals/exact_match",
+  "langevals/basic",
+  "langevals/competitor_blocklist",
+  "langevals/valid_format",
+  "ragas/context_precision",
+  "ragas/context_recall",
+  "ragas/context_f1",
+] as const;
+
+export type ExactCheckType = (typeof EXACT_CHECK_TYPES)[number];
+
+export const isExactCheckType = (evaluatorType: string): evaluatorType is ExactCheckType =>
+  (EXACT_CHECK_TYPES as readonly string[]).includes(evaluatorType);
+
+/** The error type of a run the code engine cannot do on this server at all. */
+export const EXACT_CHECK_ENGINE_UNAVAILABLE = "ExactCheckEngineUnavailable";
+
+const RUNS_AS_CODE = "This check runs as code, and";
+/** Why it cannot, as its reader is told (ADR-292). None holds a setting or a judged text. */
+export const EXACT_CHECK_UNAVAILABLE_TEXTS = {
+  settings_not_accepted:
+    "This check was saved with a setting it does not accept. Open the evaluator, correct its settings and save it.",
+  /** A streamed chunk waits less than a Python process takes to start. */
+  no_time_for_the_sandbox:
+    "This check runs as code, which takes longer to start than a streamed chunk can wait. Turn streaming off, so that the whole response is checked.",
+  engine_not_configured: `${RUNS_AS_CODE} this LangWatch server has no NLP service to run it.`,
+  code_blocks_disabled: `${RUNS_AS_CODE} running code is switched off on this LangWatch server.`,
+  code_runner_missing: `${RUNS_AS_CODE} this LangWatch server has no Python to run it.`,
+  library_missing: `${RUNS_AS_CODE} this LangWatch server's Python has no library it needs.`,
+} as const;
+export type ExactCheckUnavailability = keyof typeof EXACT_CHECK_UNAVAILABLE_TEXTS;
+
+/** The node error type of a code runner that was never started. */
+const CODE_RUNNER_UNAVAILABLE = "code_runner_unavailable";
+const CODE_BLOCKS_DISABLED = /^code blocks are disabled:/;
+/** How Go reports that there is no interpreter; an overloaded server fails to start one too. */
+const INTERPRETER_MISSING =
+  /^(?:fork\/exec |exec: ).*(?:executable file not found|no such file or directory|permission denied)/;
+
+/** Why code could not start on this server at all, or "started" for any other failed run. */
+export function codeUnavailabilityOf(
+  error: { type?: string | undefined; message: string } | undefined,
+): Extract<ExactCheckUnavailability, "code_blocks_disabled" | "code_runner_missing"> | "started" {
+  if (!error) return "started";
+  if (CODE_BLOCKS_DISABLED.test(error.message)) return "code_blocks_disabled";
+  const isRunnerMissing =
+    error.type === CODE_RUNNER_UNAVAILABLE || INTERPRETER_MISSING.test(error.message);
+  return isRunnerMissing ? "code_runner_missing" : "started";
+}
 
 export const CODE_EVALUATOR_CHECK_PREFIX = "code/";
 export const isCodeEvaluatorCheckType = (value: string): boolean =>

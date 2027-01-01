@@ -138,6 +138,7 @@ describe("MemoryProjectRepository", () => {
           projectName: "Alpha",
           projectSlug: "alpha-live",
           lastUsedAt: null,
+          isPersonal: false,
         },
         {
           projectId: "project_live",
@@ -145,6 +146,7 @@ describe("MemoryProjectRepository", () => {
           projectName: "Beta",
           projectSlug: "beta",
           lastUsedAt: fromDate(new Date("2026-10-25T12:00:00.000Z")),
+          isPersonal: false,
         },
       ]);
       expect(await repository.findLiveLegacyKeys({ organizationId: "organization_other" })).toEqual(

@@ -2,6 +2,13 @@
 
 import { monitorApi } from "./monitor-api.ts";
 
+/** A resume clears the automatic pause on the server, so the cache drops it too. */
+function switchedStatusOf(enabled: boolean) {
+  return enabled
+    ? { enabled, autoPausedAt: null, autoPausedReason: null, autoPausedCause: null }
+    : { enabled };
+}
+
 export function useToggleMonitor({
   projectId,
   onError,
@@ -12,10 +19,7 @@ export function useToggleMonitor({
   const utils = monitorApi.useUtils();
   const mutation = monitorApi.monitors.toggle.useMutation({
     onSuccess: (_result, { projectId: project, id, enabled }) => {
-      // A resume clears the automatic pause on the server, so the cache drops it too.
-      const confirmed = enabled
-        ? { enabled, autoPausedAt: null, autoPausedReason: null, autoPausedCause: null }
-        : { enabled };
+      const confirmed = switchedStatusOf(enabled);
       utils.monitors.getAllForProject.setData({ projectId: project }, (monitors) =>
         monitors?.map((monitor) => (monitor.id === id ? { ...monitor, ...confirmed } : monitor)),
       );
@@ -31,8 +35,8 @@ export function useToggleMonitor({
     onError,
   });
   return {
-    setEnabled: ({ id, enabled }: { id: string; enabled: boolean }) => {
-      if (projectId) mutation.mutate({ id, projectId, enabled });
+    setEnabled: (change: { id: string; enabled: boolean }) => {
+      if (projectId) mutation.mutate({ ...change, projectId });
     },
   };
 }

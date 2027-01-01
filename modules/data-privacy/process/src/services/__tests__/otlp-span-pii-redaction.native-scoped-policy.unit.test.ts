@@ -8,6 +8,7 @@ import type { OtlpKeyValue, OtlpSpan } from "@langwatch/otlp/trace-request";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
+import { PresidioNotUsedError } from "../pii-analysis.service.ts";
 
 /** The analysis-service batch call the strict level escalates to. */
 type BatchClearPIIFunction = (
@@ -93,6 +94,13 @@ function transportFor(batch: BatchClearPIIFunction) {
   };
 }
 
+/** Neither the model nor Presidio is set up. */
+function notConfigured() {
+  return vi.fn<BatchClearPIIFunction>(async () => {
+    throw new PresidioNotUsedError("not configured");
+  });
+}
+
 function spanWith(attributes: Record<string, string>): OtlpSpan {
   const attrs: OtlpKeyValue[] = Object.entries(attributes).map(([key, value]) => ({
     key,
@@ -123,7 +131,6 @@ function makeService(policy: ResolvedDataPrivacy) {
   const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
   const service = OtlpSpanPiiRedactionService.create({
     transport: transportFor(batchSpy),
-    isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: 250_000,
@@ -375,13 +382,9 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
 
     /** @scenario Strict falls back to the native essential floor when the analysis service is unavailable */
     it("still redacts essential PII natively when the analysis service is unavailable", async () => {
-      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
-      // isLangevalsConfigured: false + not production -> buildOptions returns
-      // null, so the strict batch is never sent. The native floor is all that
-      // runs, and it must still scrub the pattern-based entities.
+      const batchSpy = notConfigured();
       const service = OtlpSpanPiiRedactionService.create({
         transport: transportFor(batchSpy),
-        isLangevalsConfigured: async () => false,
         isProduction: false,
         nativePolicyEnforced: true,
         piiRedactionMaxAttributeLength: 250_000,
@@ -402,9 +405,57 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
       expect(value).not.toContain("jane@example.com");
       expect(value).not.toContain("4242424242424242");
       expect(value).toContain("[EMAIL_ADDRESS]");
-      // Names need the analysis service, which is down, so they remain.
-      expect(value).toContain("Alexander Hamilton");
-      expect(batchSpy).not.toHaveBeenCalled();
+      expect(value).not.toContain("Hamilton");
+    });
+  });
+
+  describe("given the strict PII level and a text over 250,000 characters", () => {
+    const filler = "the agent wrote a summary. ".repeat(12_000);
+
+    /** @scenario A long Strict text gets the native pass before the analysis service */
+    it("sends the analysis service the text with its identifiers masked", async () => {
+      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => [...texts]);
+      const service = OtlpSpanPiiRedactionService.create({
+        transport: transportFor(batchSpy),
+        isProduction: false,
+        nativePolicyEnforced: true,
+        piiRedactionMaxAttributeLength: 400_000,
+        dataPrivacy: resolverFor(mkPolicy({ piiLevel: "strict" })),
+      });
+      const span = spanWith({ input: `${filler}write to jane@example.com` });
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+
+      expect(batchSpy).toHaveBeenCalled();
+      expect(JSON.stringify(batchSpy.mock.calls)).not.toContain("jane@example.com");
+      expect(attr(span, "input")).toBe(`${filler}write to [EMAIL_ADDRESS]`);
+    });
+
+    /** @scenario A long Strict text gets the native pass before the analysis service */
+    it("masks its identifiers when the analysis service is unavailable", async () => {
+      const batchSpy = notConfigured();
+      const service = OtlpSpanPiiRedactionService.create({
+        transport: transportFor(batchSpy),
+        isProduction: false,
+        nativePolicyEnforced: true,
+        piiRedactionMaxAttributeLength: 400_000,
+        dataPrivacy: resolverFor(mkPolicy({ piiLevel: "strict" })),
+      });
+      const span = spanWith({ input: `${filler}write to jane@example.com` });
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+
+      expect(attr(span, "input")).toBe(`${filler}write to [EMAIL_ADDRESS]`);
     });
   });
 
@@ -512,17 +563,14 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
     const PII_INCOMPLETE = "langwatch.privacy.pii_incomplete";
 
     function strictService({
-      isLangevalsConfigured,
       isProduction,
       batchClearPII,
     }: {
-      isLangevalsConfigured: boolean;
       isProduction: boolean;
       batchClearPII: BatchClearPIIFunction;
     }) {
       return OtlpSpanPiiRedactionService.create({
         transport: transportFor(batchClearPII),
-        isLangevalsConfigured: async () => isLangevalsConfigured,
         isProduction,
         nativePolicyEnforced: true,
         piiRedactionMaxAttributeLength: 250_000,
@@ -531,11 +579,9 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
       });
     }
 
-    /** @scenario An incomplete strict redaction is marked on the trace */
-    it("marks the span incomplete when the analysis service is not configured", async () => {
-      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
+    it("masks the name itself and marks nothing when no service takes the span", async () => {
+      const batchSpy = notConfigured();
       const service = strictService({
-        isLangevalsConfigured: false,
         isProduction: false,
         batchClearPII: batchSpy,
       });
@@ -548,19 +594,16 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
         tenantId: TENANT,
       });
 
-      // The native floor still scrubbed the email, but names/locations slip
-      // through, so the span is marked rather than presented as fully scrubbed.
-      expect(attr(span, "input")).not.toContain("a@b.com");
-      expect(attr(span, PII_INCOMPLETE)).toBe("strict");
-      expect(batchSpy).not.toHaveBeenCalled();
+      expect(attr(span, "input")).not.toMatch(/a@b.com|John|New York/);
+      expect(attr(span, PII_INCOMPLETE)).toBeUndefined();
     });
 
+    /** @scenario An incomplete strict redaction is marked on the trace */
     it("keeps the native floor and marks the span when the analysis service errors", async () => {
       const batchSpy = vi.fn<BatchClearPIIFunction>(async () => {
         throw new Error("503 service unavailable");
       });
       const service = strictService({
-        isLangevalsConfigured: true,
         isProduction: false,
         batchClearPII: batchSpy,
       });
@@ -585,7 +628,6 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
         })
         .mockImplementationOnce(async (texts) => texts.map((text) => text.replace("John", "<P>")));
       const service = strictService({
-        isLangevalsConfigured: true,
         isProduction: false,
         batchClearPII: batchSpy,
       });
@@ -612,7 +654,6 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
         return texts.map((text) => text.replace("Ann", "<P>"));
       });
       const service = strictService({
-        isLangevalsConfigured: true,
         isProduction: false,
         batchClearPII: batchSpy,
       });
@@ -633,15 +674,11 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
       expect(attr(second, PII_INCOMPLETE)).toBeUndefined();
     });
 
-    it("does not mark the span when PII redaction is intentionally disabled by the kill switch", async () => {
-      // The strict-PII analysis kill switch is on, so buildOptions returns null
-      // even though langevals is configured. That is a deliberate opt-out, not an
-      // outage, so the incomplete marker must NOT show.
+    it("marks the span when the kill switch stops strict analysis, as its names stay", async () => {
       const switches = flagSwitches();
       switches.setFlag("ops_pii_strict_redaction_disabled", true);
       const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
       const service = OtlpSpanPiiRedactionService.create({
-        isLangevalsConfigured: async () => true,
         isProduction: false,
         transport: transportFor(batchSpy),
         nativePolicyEnforced: true,
@@ -658,7 +695,7 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
         tenantId: TENANT,
       });
 
-      expect(attr(span, PII_INCOMPLETE)).toBeUndefined();
+      expect(attr(span, PII_INCOMPLETE)).toBe("strict");
       expect(batchSpy).not.toHaveBeenCalled();
     });
 
@@ -668,7 +705,6 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
         throw upstreamError;
       });
       const service = strictService({
-        isLangevalsConfigured: true,
         isProduction: true,
         batchClearPII: batchSpy,
       });
@@ -987,7 +1023,6 @@ describe("OtlpSpanPiiRedactionService strict-only exception scoping", () => {
       texts.map((text) => (text.includes("reservation") ? null : "[ANONYMIZED]")),
     );
     return OtlpSpanPiiRedactionService.create({
-      isLangevalsConfigured: async () => true,
       isProduction: false,
       transport: transportFor(presidio),
       nativePolicyEnforced: true,
@@ -1055,7 +1090,6 @@ describe("OtlpSpanPiiRedactionService strict-only exception scoping", () => {
           },
           close: async () => undefined,
         },
-        isLangevalsConfigured: async () => true,
         isProduction: true,
         nativePolicyEnforced: true,
         piiRedactionMaxAttributeLength: 250_000,

@@ -53,6 +53,13 @@ function judged(probability: number, inputTokens = 1000): InstantEvalJudgement {
   return { verdicts: [{ questionId: Q.id, probability }], inputTokens, isTextTruncated: false };
 }
 
+const CUT = { originalTokens: 600_000, fittedTokens: 13_500 };
+
+/** An answer read from a text the leg had to cut. */
+function judgedFromCut(probability: number): InstantEvalJudgement {
+  return { ...judged(probability), isTextTruncated: true, textFitting: CUT };
+}
+
 /** A send already completing when the caller stops: it answers, with its usage, just after. */
 function answeredAfterStop<T>(signal: AbortSignal | undefined, answer: T): Promise<T> {
   return new Promise<T>((resolve) => {
@@ -276,6 +283,41 @@ describe("InstantEvalJudgeRouterService", () => {
     });
   });
 
+  describe("given legs that cut the text", () => {
+    /** @scenario "A judgement reports the cut only of the legs whose verdicts it returns" */
+    it("reports no cut when the escalation read the whole text the primary cut", async () => {
+      const { classify } = harness({ decisions: () => judgedFromCut(0.4) });
+      const judgement = await classify(SHORT);
+      expect(judgement.routing?.escalated).toBe(1);
+      expect(judgement.verdicts).toEqual([{ questionId: "q", probability: 1 }]);
+      expect(judgement).not.toHaveProperty("textFitting");
+    });
+
+    /** @scenario "A judgement reports the cut only of the legs whose verdicts it returns" */
+    it("reports the cut of a sure primary, and of an escalation that cut the text itself", async () => {
+      const sure = harness({ decisions: () => judgedFromCut(0.05) });
+      expect((await sure.classify(SHORT)).textFitting).toEqual(CUT);
+
+      const llmCut = { originalTokens: 600_000, fittedTokens: 110_000 };
+      const escalated = harness({
+        decisions: () => judged(0.4),
+        llm: () => ({ ...llmSays(true), textFitting: llmCut }),
+      });
+      expect((await escalated.classify(SHORT)).textFitting).toEqual(llmCut);
+    });
+
+    /** @scenario "A judgement reports the cut only of the legs whose verdicts it returns" */
+    it("reports the cut of a pair's kept answer, never of the leg that lost", async () => {
+      const losingCut = harness({ decisions: () => judgedFromCut(0.55), jev: () => judged(0.1) });
+      const lost = await losingCut.classify(PAIRED);
+      expect(lost.routing?.answeredBy).toEqual({ "decision-b": 1 });
+      expect(lost).not.toHaveProperty("textFitting");
+
+      const winningCut = harness({ decisions: () => judged(0.55), jev: () => judgedFromCut(0.1) });
+      expect((await winningCut.classify(PAIRED)).textFitting).toEqual(CUT);
+    });
+  });
+
   describe("given a backend that is down", () => {
     /** @scenario "A backend that is down falls back to its configured fallback" */
     it("asks the backend's configured fallback and names the fallback taken", async () => {
@@ -352,6 +394,36 @@ describe("InstantEvalJudgeRouterService", () => {
         );
       },
     );
+
+    /** @scenario "A backend that is down falls back to its configured fallback" */
+    it("names an LLM leg that answered one question and timed out on the other", async () => {
+      const table = syntheticRouteTable({
+        backends: {
+          "llm-b": { kind: "openai_responses", model: "llm-model-b", fallbacks: ["decision-b"] },
+        },
+      });
+      const { classify } = harness({
+        table,
+        llm: (_signal, request) =>
+          request?.question.id === "q2"
+            ? {
+                outcome: "skipped",
+                reason: "classifier_provider_unavailable",
+                isTimedOut: true,
+                inputTokens: 0,
+                outputTokens: 0,
+              }
+            : llmSays(true),
+      });
+
+      const judgement = await classify({ ...SHORT, mode: "accurate" }, [
+        Q,
+        yesNo("q2", "is the user confused"),
+      ]);
+
+      expect(judgement.verdicts[0]).toEqual({ questionId: "q", probability: 1 });
+      expect(judgement.routing).toMatchObject({ timedOut: ["llm-b"], isLlmAnswered: true });
+    });
 
     /** @scenario "A backend that reasons waits long enough to write its output cap" */
     it("sends a reasoning leg its own output cap, and an answer cut at it goes to the fallback, both billed", async () => {

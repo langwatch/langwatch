@@ -21,6 +21,7 @@ const MODEL_PROVIDER_DEFAULT_MODELS: Readonly<Record<string, string>> = {
   azure: "gpt-5",
   deepseek: "deepseek-r1",
   xai: "grok-4",
+  mistral: "mistral-5-flash",
 };
 
 /**

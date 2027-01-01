@@ -54,7 +54,7 @@ export class McpHttpService {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, mcp-session-id, MCP-Protocol-Version",
+      "Content-Type, Authorization, mcp-session-id, MCP-Protocol-Version, X-Project-Id",
     );
     res.setHeader("Access-Control-Expose-Headers", "mcp-session-id");
   }
@@ -169,7 +169,7 @@ const WIRE_TEXT: Readonly<Record<string, string>> = {
 };
 
 /** Discovery documents answer in OAuth's own shape, which the clients probing them parse. */
-function wireBodyOf(error: HandledError): Record<string, string> {
+function wireBodyOf(error: HandledError): Record<string, unknown> {
   if (error.code === "mcp_metadata_unpublished") {
     return {
       error: "not_found",
@@ -177,8 +177,15 @@ function wireBodyOf(error: HandledError): Record<string, string> {
     };
   }
   // A refusal newer than main's MCP bodies carries its code, so a client can tell it apart.
-  if (error.code === "legacy_project_key_ingestion_only") {
+  if (
+    error.code === "legacy_project_key_ingestion_only" ||
+    error.code === "mcp_session_project_mismatch"
+  ) {
     return { error: error.message, code: error.code };
+  }
+  // The projects the key reaches, so a client can name one in X-Project-Id, as REST lists them.
+  if (error.code === "project_required") {
+    return { error: error.message, code: error.code, projects: error.meta.projects ?? [] };
   }
   return { error: WIRE_TEXT[error.code] ?? error.message };
 }

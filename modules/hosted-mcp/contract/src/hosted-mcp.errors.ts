@@ -96,6 +96,20 @@ export class McpSessionIdRequiredError extends HandledError {
   }
 }
 
+/** An API key request naming a project other than the one its session opened with. */
+export class McpSessionProjectMismatchError extends HandledError {
+  declare readonly code: "mcp_session_project_mismatch";
+
+  constructor() {
+    super(
+      "mcp_session_project_mismatch",
+      "This MCP session was opened for another project. Open a new session with the X-Project-Id you want.",
+      { httpStatus: 400, fault: "customer" },
+    );
+    this.name = "McpSessionProjectMismatchError";
+  }
+}
+
 /** A method the MCP route does not answer. */
 export class McpMethodNotAllowedError extends HandledError {
   declare readonly code: "mcp_method_not_allowed";

@@ -1,5 +1,5 @@
 /**
- * One projection, seven commands and one process manager. The judgements have no
+ * One projection, eight commands and one process manager. The judgements have no
  * map projection on purpose: a page writes up to fifteen hundred rows itself.
  * @see dev/docs/adr/153-instant-eval-run-is-a-judgment-job.md
  */
@@ -11,6 +11,7 @@ import {
   type EventingSetup,
   type Projection,
   type RegisteredCommand,
+  type RetentionPolicyResolver,
   type StateProjectionStore,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
@@ -24,6 +25,7 @@ import {
   instantEvalCancelRequestedEventSchema,
   instantEvalFinishedEventSchema,
   instantEvalLatePageBilledEventSchema,
+  instantEvalSpendBesideBilledEventSchema,
   instantEvalPageFailedEventSchema,
 } from "@langwatch/instant-eval-contract";
 
@@ -45,6 +47,8 @@ interface InstantEvalProcessingPipelineDeps {
   /** The run's counters, on its own row. */
   instantEvalRunStore: StateProjectionStore<InstantEvalRunProjectionState>;
   dispatch: InstantEvalDispatchDeps;
+  /** Each project's retention, stamped on its run event rows. */
+  retention: RetentionPolicyResolver;
 }
 
 /** The pipeline this module registers. */
@@ -72,8 +76,10 @@ function buildInstantEvalProcessingPipeline(
       instantEvalCancelRequestedEventSchema,
       instantEvalFinishedEventSchema,
       instantEvalLatePageBilledEventSchema,
+      instantEvalSpendBesideBilledEventSchema,
       instantEvalPageFailedEventSchema,
     ])
+    .withRetention(deps.retention)
     .withPostgresProjection(createInstantEvalRunProjection({ store: deps.instantEvalRunStore }))
     .withCommand("requestRun", commands.requestRun)
     .withCommand("recordPlanned", commands.recordPlanned)
@@ -86,6 +92,7 @@ function buildInstantEvalProcessingPipeline(
     .withCommand("requestCancel", commands.requestCancel)
     .withCommand("recordFinished", commands.recordFinished)
     .withCommand("recordLatePageBilled", commands.recordLatePageBilled)
+    .withCommand("recordSpendBesideBilled", commands.recordSpendBesideBilled)
     .withCommand("recordPageFailed", commands.recordPageFailed)
     .withProcessManager(INSTANT_EVAL_PROCESS_NAME, instantEvalProcessManager(deps.dispatch))
     .build();

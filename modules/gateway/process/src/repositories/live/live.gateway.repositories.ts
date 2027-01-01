@@ -30,15 +30,29 @@ import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spe
  * private server are swept once. Read per sweep, never at boot.
  */
 function everyClickHouseServer(clickhouse: ClickHouseQueryClient): GatewayClickHouseInstance[] {
-  const organizationByServer = new Map<string, string>();
-  for (const [organizationId, url] of clickhouse.privateRoutes()) {
-    if (!organizationByServer.has(url)) organizationByServer.set(url, organizationId);
+  // Copied: the client changes its routes in place while an organization moves.
+  const routes = new Map(clickhouse.privateRoutes());
+  const organizationsByServer = new Map<string, [string, ...string[]]>();
+  for (const [organizationId, url] of routes) {
+    const known = organizationsByServer.get(url);
+    if (known) known.push(organizationId);
+    else organizationsByServer.set(url, [organizationId]);
   }
   return [
-    { target: "shared", client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "" }) },
-    ...[...organizationByServer.values()].map((organizationId) => ({
-      target: organizationId,
-      client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "", organizationId }),
+    {
+      target: "shared",
+      client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "" }),
+      served: { kind: "all_except" as const, organizationIds: [...routes.keys()] },
+    },
+    ...[...organizationsByServer].map(([serverUrl, organizationIds]) => ({
+      target: organizationIds[0],
+      client: ClickHouseGatewaySession.create({
+        clickhouse,
+        tenantId: "",
+        organizationId: organizationIds[0],
+        serverUrl,
+      }),
+      served: { kind: "only" as const, organizationIds },
     })),
   ];
 }

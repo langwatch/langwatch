@@ -137,6 +137,8 @@ export type SystemMigrationsServiceDependencies = {
   requestPass: (args: { actorUserId: string; delayMs?: number }) => Promise<void>;
   /** Whether a pass on this installation could still move a tenant: the re-drive's gate. */
   hasTenantAwaitingRedrive: () => Promise<boolean>;
+  /** Whether a step the last pass skipped for an older image can run now: a wake then runs one. */
+  hasSkippedStepReady: () => Promise<boolean>;
   /** One migration for one organization; composition scopes runner to (tenant, migration) pair. */
   runTargetedPass: (args: {
     organizationId: string;

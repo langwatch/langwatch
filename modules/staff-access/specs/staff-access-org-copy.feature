@@ -135,6 +135,13 @@ Feature: Copying an organization's setup into another organization
     Then the monitor is skipped with "monitor_query_not_copied", never copied without that end rule
 
   @unit
+  Scenario: A monitor whose check no run can use is skipped
+    Given ACME has a monitor whose check type no evaluator has any more, one whose settings its evaluator refuses, and one that can run
+    When the copy runs
+    Then the first two are skipped with "monitor_check_cannot_run"
+    And the copy goes on and copies the one that can run
+
+  @unit
   Scenario: A project whose copy in the target was archived is not copied into again
     Given ACME's project was copied into Globex and that copy was archived since
     When a copy plans ACME again

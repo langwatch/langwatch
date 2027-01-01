@@ -350,7 +350,7 @@ func TestChatStreamRole_TerminalChunks_PassThroughUntouched(t *testing.T) {
 		require.NoError(t, json.Unmarshal(iter.Chunk(), &frame))
 		frames = append(frames, frame)
 	}
-	require.NoError(t, iter.Err())
+	require.Equal(t, streamEndedEarly(), iter.Err(), "this stream carries no finish reason")
 	require.Len(t, frames, 2)
 
 	// First frame: the content delta gained the role.

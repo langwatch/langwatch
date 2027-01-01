@@ -1,17 +1,10 @@
 /**
- * Which stored rows the drift check samples and what counts as drift. A few one-hour windows
- * spread over the stored age keep the read to a sliver of each tenant's rows. Pure.
+ * What counts as drift between the days stored rows are stamped with and the setting. Pure.
  * Spec: modules/data-retention/specs/retention-drift-check.feature
  */
 import { z } from "zod";
 
-const DAY_MS = 86_400_000;
-export const RETENTION_DRIFT_WINDOW_MS = 60 * 60 * 1000;
-
-/** Ages sampled, in days; the newest is a day old so a write stamped mid-save is settled. */
-const SAMPLE_AGES_DAYS = [1, 3, 7, 14, 30, 60, 90, 180, 365, 730] as const;
-
-export type RetentionDriftWindow = Readonly<{ fromMs: number; toMs: number }>;
+import { keepsLonger } from "./retention-period.rules.ts";
 
 export const storedRetentionStampSchema = z.object({
   retentionDays: z.number().int().nonnegative(),
@@ -19,18 +12,11 @@ export const storedRetentionStampSchema = z.object({
 });
 export type StoredRetentionStamp = z.infer<typeof storedRetentionStampSchema>;
 
-/** `deferred`: rows kept longer under a shorter save left unapplied; else `unexpected`. */
+/** `deferred`: a shorter save left unapplied, or a rewrite that is held; else `unexpected`. */
 export const retentionDriftKindSchema = z.enum(["unexpected", "deferred"]);
 export type RetentionDriftKind = z.infer<typeof retentionDriftKindSchema>;
 
-export function retentionDriftWindows({ nowMs }: { nowMs: number }): RetentionDriftWindow[] {
-  return SAMPLE_AGES_DAYS.map((age) => {
-    const toMs = nowMs - age * DAY_MS;
-    return { fromMs: toMs - RETENTION_DRIFT_WINDOW_MS, toMs };
-  });
-}
-
-/** The sampled stamps that differ from the period the project resolves to now. */
+/** The stamps that differ from the period the project resolves to now, summed over its tables. */
 export function driftedStamps({
   expectedDays,
   stamps,
@@ -38,27 +24,51 @@ export function driftedStamps({
   expectedDays: number;
   stamps: readonly StoredRetentionStamp[];
 }): StoredRetentionStamp[] {
-  return stamps
-    .filter((stamp) => stamp.rows > 0 && stamp.retentionDays !== expectedDays)
+  const rowsByDays = new Map<number, number>();
+  for (const { retentionDays, rows } of stamps) {
+    if (rows === 0 || retentionDays === expectedDays) continue;
+    rowsByDays.set(retentionDays, (rowsByDays.get(retentionDays) ?? 0) + rows);
+  }
+  return [...rowsByDays]
+    .map(([retentionDays, rows]) => ({ retentionDays, rows }))
     .toSorted((left, right) => left.retentionDays - right.retentionDays);
 }
 
-/** Whether a stamp keeps rows longer than the period; 0 keeps forever. */
-const keepsLonger = ({ stampDays, periodDays }: { stampDays: number; periodDays: number }) =>
-  periodDays !== 0 && (stampDays === 0 || stampDays > periodDays);
+/** The rows on another period than the setting, per table. */
+export function driftedRowsByTable({
+  expectedDays,
+  stamps,
+}: {
+  expectedDays: number;
+  stamps: readonly (StoredRetentionStamp & { table: string })[];
+}): Record<string, number> {
+  const rowsByTable: Record<string, number> = {};
+  for (const { table, retentionDays, rows } of stamps) {
+    if (retentionDays === expectedDays) continue;
+    rowsByTable[table] = (rowsByTable[table] ?? 0) + rows;
+  }
+  return rowsByTable;
+}
 
-/** Deferred only when every drifted stamp keeps rows longer and a shorter save awaits its apply. */
+/**
+ * Deferred only when every drifted stamp is one the check expects: rows kept longer while a shorter
+ * save awaits its apply, and rows kept shorter while the project's rewrites are held.
+ */
 export function retentionDriftKind({
   expectedDays,
   found,
   deferredShortening,
+  rewritesHeld,
 }: {
   expectedDays: number;
   found: readonly StoredRetentionStamp[];
   deferredShortening: boolean;
+  rewritesHeld: boolean;
 }): RetentionDriftKind {
-  const allLonger = found.every((stamp) =>
-    keepsLonger({ stampDays: stamp.retentionDays, periodDays: expectedDays }),
+  const allExpected = found.every((stamp) =>
+    keepsLonger({ days: stamp.retentionDays, thanDays: expectedDays })
+      ? deferredShortening
+      : rewritesHeld,
   );
-  return deferredShortening && allLonger ? "deferred" : "unexpected";
+  return allExpected ? "deferred" : "unexpected";
 }

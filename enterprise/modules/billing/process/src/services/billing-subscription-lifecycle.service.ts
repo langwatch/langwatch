@@ -251,9 +251,12 @@ export class BillingSubscriptionLifecycleService {
     }
     const updatedSubscription = quantitiesResult.subscription;
 
-    await this.clearTrialLicenseIfPresent(updatedSubscription, "subscription updated to active");
-    if (shouldNotify) {
-      await this.announceSubscriptionStarted(updatedSubscription);
+    // The row is ACTIVE already, so no redelivery announces the start: it is told even when the
+    // trial licence cannot be cleared.
+    try {
+      await this.clearTrialLicenseIfPresent(updatedSubscription, "subscription updated to active");
+    } finally {
+      if (shouldNotify) await this.announceSubscriptionStarted(updatedSubscription);
     }
     if (isGrowthSeatEventPlan(updatedSubscription.plan)) {
       await this.retirement.retire({ seat: updatedSubscription });
@@ -398,8 +401,12 @@ export class BillingSubscriptionLifecycleService {
     const firstActivation = previousSubscription.status !== SubscriptionStatus.ACTIVE;
 
     if (startsPlan || firstActivation) {
-      await this.clearTrialLicenseIfPresent(updatedSubscription, "subscription activated");
-      await this.announceSubscriptionStarted(updatedSubscription);
+      // As above: a redelivery finds the row ACTIVE and announces nothing.
+      try {
+        await this.clearTrialLicenseIfPresent(updatedSubscription, "subscription activated");
+      } finally {
+        await this.announceSubscriptionStarted(updatedSubscription);
+      }
     }
     // Every paid Growth invoice checks, so the order Stripe's messages arrive in cannot skip it.
     if (isGrowthSeatEventPlan(updatedSubscription.plan)) {

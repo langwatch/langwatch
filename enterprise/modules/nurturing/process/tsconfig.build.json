@@ -90,19 +90,22 @@
       "path": "../../../../modules/evaluation/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../../modules/entitlement/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../saas/contract/tsconfig.build.json"
     },
     {
       "path": "../contract/tsconfig.build.json"
     },
     {
-      "path": "../../../../modules/entitlement/contract/tsconfig.build.json"
+      "path": "../../governance/contract/tsconfig.build.json"
     },
     {
       "path": "../../billing/contract/tsconfig.build.json"
     },
     {
-      "path": "../../governance/contract/tsconfig.build.json"
+      "path": "../../../../modules/data-privacy/contract/tsconfig.build.json"
     },
     {
       "path": "../../../../modules/coding-agent/contract/tsconfig.build.json"

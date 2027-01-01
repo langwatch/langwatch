@@ -24,6 +24,9 @@
   ],
   "references": [
     {
+      "path": "../../workflow/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../user/contract/tsconfig.build.json"
     },
     {
@@ -72,7 +75,13 @@
       "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {
+      "path": "../../metric/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/mail/tsconfig.build.json"
+    },
+    {
+      "path": "../../log/contract/tsconfig.build.json"
     },
     {
       "path": "../../langy/contract/tsconfig.build.json"
@@ -151,9 +160,6 @@
     },
     {
       "path": "../../account-suspension/contract/tsconfig.build.json"
-    },
-    {
-      "path": "../../workflow/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/vitest-config/tsconfig.build.json"

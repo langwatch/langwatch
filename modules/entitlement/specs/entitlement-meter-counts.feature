@@ -60,6 +60,13 @@ Feature: Enforcement counts billable events from entitlement's own meter
     Then the read is `uniq(DeduplicationKeyHash)` grouped by `EventType` over `billable_events`
     And an organization with no projects reads nothing
 
+  @unit @integration @usage
+  Scenario: The meter answers each project's days per kind
+    Given billable events of several kinds on several days, some before the first day asked
+    When a project's days are counted
+    Then each day answers its distinct events per usage kind
+    And days before the first one asked, other projects and unbilled types are left out
+
   @integration @usage
   Scenario: ClickHouse counts repeated metric rows of one series-hour once in every read
     Given a ClickHouse meter holding five rows of one metric series-hour, a log record and a span

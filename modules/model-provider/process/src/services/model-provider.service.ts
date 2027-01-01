@@ -45,6 +45,7 @@ import {
   type ModelDefaultModelCount,
   type ModelProviderUsageCount,
   type BuiltInModel,
+  type DecisionModelChoice,
   type DecisionModelResolution,
 } from "@langwatch/model-provider-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -408,7 +409,9 @@ export class ModelProviderService {
     return this.decisionModels.resolve(input);
   }
 
-  listDecisionModelsForProject(input: { projectId: string }): Promise<readonly BuiltInModel[]> {
+  listDecisionModelsForProject(input: {
+    projectId: string;
+  }): Promise<readonly DecisionModelChoice[]> {
     return this.decisionModels.listPickable(input);
   }
 

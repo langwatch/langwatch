@@ -14,10 +14,9 @@ import {
   modelAcceptanceOf,
   organizationPiiLevel,
   organizationRule,
-  PII_REDACTION_MODEL_PRICE_UNIT,
   piiRedactionModelOfferOf,
-  piiRedactionModelPrice,
   piiRedactionModelPriceIn,
+  piiRedactionModelPriceUnit,
   PII_LEVEL_STEP_WAITING,
   ruleSaveStep,
   strictFallbackNote,
@@ -114,7 +113,7 @@ describe("given the deployment and the PII redaction model flags", () => {
         freeFlag,
         splitFlag = false,
       }: {
-        modelFlag: boolean;
+        modelFlag: boolean | undefined;
         freeFlag: boolean;
         splitFlag?: boolean;
       }) =>
@@ -128,7 +127,11 @@ describe("given the deployment and the PII redaction model flags", () => {
           currency: "USD",
           readPrice,
         });
-      expect(cloud({ modelFlag: false, freeFlag: true })).toBeNull();
+      expect(cloud({ modelFlag: undefined, freeFlag: true })).toBeNull();
+      expect(cloud({ modelFlag: false, freeFlag: true })).toEqual({
+        kind: "rule-based",
+        note: "cloud",
+      });
       expect(cloud({ modelFlag: true, freeFlag: false })).toEqual({
         kind: "model",
         free: false,
@@ -185,7 +188,7 @@ describe("given the deployment and the PII redaction model flags", () => {
       ).toEqual({ kind: "model", free: false, split: false, currency: "EUR" });
     });
 
-    /** @scenario "The price currency is the subscription's, read from its Growth plan" */
+    /** @scenario "The price currency is the subscription's, else the one detected for the reader" */
     it("quotes no price until the subscription's currency is read, loading or failed", () => {
       expect(
         piiRedactionModelOfferOf({
@@ -249,28 +252,16 @@ describe("given the deployment and the PII redaction model flags", () => {
 });
 
 describe("given the rate billing charges for the PII redaction model", () => {
-  describe("when it is 500 nano-dollars per character", () => {
-    /** @scenario The price is derived from the rate billing charges */
-    it("reads $0.50 per 1M characters", () => {
-      expect(piiRedactionModelPrice({ nanoUsdPerCharacter: 500, currency: "USD" })).toBe("$0.50");
-      expect(`${piiRedactionModelPriceIn("USD")} ${PII_REDACTION_MODEL_PRICE_UNIT}`).toBe(
-        "$0.50 per 1M characters excl. VAT, pay as you go",
-      );
-    });
+  /** @scenario The price is derived from the rate billing charges */
+  it("reads $0.50 per 1M characters in dollars, with no word on VAT", () => {
+    expect(piiRedactionModelPriceIn("USD")).toBe("$0.50");
+    expect(piiRedactionModelPriceUnit("USD")).toBe("per 1M characters, pay as you go");
   });
 
-  describe("when the rate changes", () => {
-    it("follows it", () => {
-      expect(piiRedactionModelPrice({ nanoUsdPerCharacter: 1_250, currency: "USD" })).toBe("$1.25");
-    });
-  });
-
-  describe("when the organization's subscription is in euros", () => {
-    /** @scenario "The euro price is 0.85 of the dollar rate" */
-    it("reads €0.425 per 1M characters, 0.85 of the dollar rate unrounded", () => {
-      expect(piiRedactionModelPrice({ nanoUsdPerCharacter: 500, currency: "EUR" })).toBe("€0.425");
-      expect(piiRedactionModelPrice({ nanoUsdPerCharacter: 1_000, currency: "EUR" })).toBe("€0.85");
-    });
+  /** @scenario "The euro price is 0.85 of the dollar rate" */
+  it("reads €0.425 per 1M characters in euros, excl. VAT", () => {
+    expect(piiRedactionModelPriceIn("EUR")).toBe("€0.425");
+    expect(piiRedactionModelPriceUnit("EUR")).toBe("per 1M characters excl. VAT, pay as you go");
   });
 });
 
@@ -345,7 +336,7 @@ describe("given the switch to the model, which records the acceptance and saves 
     expect(switchToModelConfirmation("USD")).toEqual({
       title: "Switch to the PII Redaction Model?",
       description:
-        "$0.50 per 1M characters excl. VAT, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Your organization's level does not change.",
+        "$0.50 per 1M characters, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Your organization's level does not change.",
       confirmLabel: "Accept and switch",
     });
   });
@@ -398,7 +389,7 @@ describe("given a change of the organization's level", () => {
       ).toEqual({
         title: "Turn on Strict?",
         description:
-          "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. Turn it on?",
+          "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go. Turn it on?",
         confirmLabel: "Turn on Strict",
       });
     });
@@ -430,7 +421,7 @@ describe("given a change of the organization's level", () => {
         acceptance: "can-accept",
       });
       expect(asking?.description).toBe(
-        "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Turn it on?",
+        "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Turn it on?",
       );
       expect(
         levelChangeConfirmation({
@@ -479,7 +470,7 @@ describe("given a change of the organization's level", () => {
           acceptance: accepted,
         })?.description,
       ).toBe(
-        "This replaces your custom PII settings. Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. Turn it on?",
+        "This replaces your custom PII settings. Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go. Turn it on?",
       );
     });
   });
@@ -505,8 +496,8 @@ describe("given the fallback note", () => {
     expect(note).toContain(
       `over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters in total`,
     );
-    expect(note).toContain("rule-based detector (Presidio)");
-    expect(note).toContain("Google Cloud DLP");
+    expect(note).toContain("rule-based detector");
+    expect(note).not.toMatch(/Presidio|Google/);
     expect(note).not.toContain("several parts");
   });
 
@@ -563,6 +554,21 @@ describe("given a rule saved from the drawer", () => {
     });
   });
 
+  /** @scenario "Under a rule that hides names already no price is asked" */
+  it.each([
+    { config: { pii: { level: "strict" as const } } },
+    { config: { pii: { level: "custom" as const, entities: ["PERSON"] } } },
+  ])("asks no price for $config.pii.level where Strict already applies", ({ config }) => {
+    const step = ruleSaveStep({
+      offer: model,
+      acceptance: "can-accept",
+      before: undefined,
+      wider: { level: "strict" },
+      after: config,
+    });
+    expect(step).toEqual({ kind: "save" });
+  });
+
   describe("when it turns Strict on before the subscription's currency is read", () => {
     /** @scenario "A Strict rule save waits for the subscription's currency" */
     it("waits rather than saving unasked, and its message quotes no price", () => {
@@ -611,13 +617,35 @@ describe("given a rule saved from the drawer", () => {
         after: { pii: { level: "essential" } },
       }),
     ).toEqual(save);
-    // Strict saved by a member who cannot accept stays rule-based, so nothing is billed.
+    // A member who cannot accept is not asked: the server refuses the save until an admin accepts.
     expect(ruleSaveStep({ offer: model, acceptance: "awaiting-admin", ...turnsStrictOn })).toEqual(
       save,
     );
     expect(
       ruleSaveStep({ offer: priceUnknown, acceptance: "awaiting-admin", ...turnsStrictOn }),
     ).toEqual(save);
+  });
+});
+
+describe("given a Custom rule saved from the drawer", () => {
+  const model = { kind: "model", free: false, split: false, currency: "USD" } as const;
+  const custom = (...entities: string[]) => ({ pii: { level: "custom" as const, entities } });
+  const names = { before: custom("EMAIL_ADDRESS"), after: custom("EMAIL_ADDRESS", "PERSON") };
+
+  /** @scenario Saving a rule asks for the price only when it turns Strict on at a price */
+  it("asks only an admin who starts hiding names before the price is accepted", () => {
+    const stepOf = (input: Partial<Parameters<typeof ruleSaveStep>[0]>) =>
+      ruleSaveStep({ offer: model, acceptance: "can-accept", ...names, ...input }).kind;
+
+    expect(stepOf({})).toBe("ask");
+    expect(stepOf({ offer: { ...model, currency: "unknown", loading: false, readPrice } })).toBe(
+      "wait",
+    );
+    expect(stepOf({ acceptance: "accepted" })).toBe("save");
+    expect(stepOf({ acceptance: "awaiting-admin" })).toBe("save");
+    expect(stepOf({ before: { pii: { level: "strict" } } })).toBe("save");
+    expect(stepOf({ after: custom("EMAIL_ADDRESS") })).toBe("save");
+    expect(stepOf({ offer: { kind: "rule-based", note: "cloud" } })).toBe("save");
   });
 });
 

@@ -12,15 +12,19 @@ import { experimentWorkbenchRunRest } from "../experiment-workbench-run.rest.ts"
 
 describe("the workbench run REST family", () => {
   describe("when the caller lacks evaluations:manage on the body project", () => {
-    /** @scenario A browser caller without evaluations:manage cannot abort a run */
-    it("refuses before the abort operation runs", async () => {
+    /**
+     * @scenario "A browser caller without evaluations:manage cannot abort a run"
+     * @scenario "Only a member who may run evaluations follows a run"
+     */
+    it.each(["/abort", "/execute/follow"])("refuses %s before its operation runs", async (door) => {
+      const followWorkbenchRun = vi.fn();
       const abortWorkbenchRun = vi.fn(async () => ({
         success: true as const,
         runId: "run-1",
         message: "Abort requested" as const,
       }));
       const app = createApiFixture<ExperimentV3RestApi>(
-        { abortWorkbenchRun },
+        { abortWorkbenchRun, followWorkbenchRun },
         "ExperimentV3RestApi",
       );
       const runtime = createRestRuntime({
@@ -51,7 +55,7 @@ describe("the workbench run REST family", () => {
         onError: canonicalErrorResponse,
       });
 
-      const response = await hono.request("/api/experiments/abort", {
+      const response = await hono.request(`/api/experiments${door}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectId: "project-1", runId: "run-1" }),
@@ -59,6 +63,7 @@ describe("the workbench run REST family", () => {
 
       expect(response.status).toBe(403);
       expect(abortWorkbenchRun).not.toHaveBeenCalled();
+      expect(followWorkbenchRun).not.toHaveBeenCalled();
     });
   });
 });

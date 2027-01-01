@@ -1,3 +1,4 @@
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import {
   type InstantEvalJudgeServerConfig,
@@ -35,7 +36,7 @@ import { HttpInstantEvalLlmJudgeChannel } from "./http.instant-eval-llm-judge.ch
 /** Classify calls go to LangWatch's classifier with its key, where LangWatch runs the install. */
 export class HttpInstantEvalJudgeChannels {
   static readonly requires = [] as const;
-  static readonly binds = { spend: GatewayApi } as const;
+  static readonly binds = { spend: GatewayApi, flags: FeatureFlagApi } as const;
 
   static async create({
     config,
@@ -79,6 +80,7 @@ export class HttpInstantEvalJudgeChannels {
         classifier,
         decisionModels,
         spend: bound.spend,
+        flags: bound.flags,
       });
     }
     const openAiOrigin = directOpenAiOriginOf({ config, logger: defaultLogger });
@@ -97,7 +99,8 @@ export class HttpInstantEvalJudgeChannels {
       },
       openAiOrigin,
     });
-    return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
+    const { spend, flags } = bound;
+    return { classifier, decisionModels, hostedDecisions, llmJudge, spend, flags };
   }
 }
 
@@ -127,12 +130,14 @@ function gatewayChannelsOf({
   classifier,
   decisionModels,
   spend,
+  flags,
 }: {
   legs: Extract<GatewayLegs, { outcome: "gateway" }>;
   classifier: InstantEvalJudgeChannels["classifier"];
   decisionModels: InstantEvalJudgeChannels["decisionModels"];
   spend: InstantEvalJudgeChannels["spend"];
+  flags: InstantEvalJudgeChannels["flags"];
 }): InstantEvalJudgeChannels {
-  const channels = { classifier, decisionModels, hostedDecisions, llmJudge, spend };
+  const channels = { classifier, decisionModels, hostedDecisions, llmJudge, spend, flags };
   return keyCheck ? { ...channels, gatewayKeyCheck: keyCheck } : channels;
 }

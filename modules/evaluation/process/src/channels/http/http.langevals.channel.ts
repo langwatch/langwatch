@@ -41,7 +41,7 @@ export class HttpLangevalsChannel implements LangevalsChannel {
   private constructor(private readonly config: LangevalsPostConfig) {}
 
   async post(input: LangevalsPost): Promise<Response> {
-    const { url, body, projectId, kind, staging, headers = {}, signal } = input;
+    const { url, body, projectId, kind, staging, headers = {}, signal, onSend } = input;
     const serialized = Buffer.from(JSON.stringify(body), "utf-8");
     const bytes = serialized.byteLength;
     const limit = maxBytesForKind(kind, this.config);
@@ -62,6 +62,7 @@ export class HttpLangevalsChannel implements LangevalsChannel {
           ? "posting langevals payload inline (staging disabled)"
           : "posting langevals payload inline (below staging threshold)",
       );
+      onSend?.();
       // Content-Type is pinned last so a caller cannot override it.
       return fetch(url, {
         method: "POST",
@@ -95,6 +96,7 @@ export class HttpLangevalsChannel implements LangevalsChannel {
     );
 
     try {
+      onSend?.();
       // Caller headers first, so the staged header and Content-Type cannot be overridden.
       return await fetch(url, {
         method: "POST",

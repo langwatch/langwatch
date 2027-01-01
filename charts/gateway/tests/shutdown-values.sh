@@ -273,7 +273,46 @@ test_the_metrics_listener_is_opt_in() {
   fi
 }
 
+# @scenario "an operator sets an outbound proxy on the gateway"
+test_extra_envs_reach_the_pod() {
+  local rendered err key keys full
+  rendered=$(render "--set extraEnvs[0].name=HTTPS_PROXY --set extraEnvs[0].value=http://proxy.test:3128")
+  if grep -A1 'name: HTTPS_PROXY' <<<"$rendered" | grep -q 'value: http://proxy.test:3128'; then
+    echo "ok   [extraEnvs] HTTPS_PROXY reaches the container"
+  else
+    fail "extraEnvs" "HTTPS_PROXY did not reach the gateway container"
+  fi
+
+  err=$(render_error "--set extraEnvs[0].name=LW_GATEWAY_JWT_SECRET --set extraEnvs[0].value=x")
+  case "$err" in
+    *"extraEnvs sets LW_GATEWAY_JWT_SECRET"*) echo "ok   [extraEnvs] a name the chart sets is refused" ;;
+    *) fail "extraEnvs" "LW_GATEWAY_JWT_SECRET in extraEnvs was not refused: ${err:-it rendered}" ;;
+  esac
+
+  # Every key of the ConfigMap, the optional ones included: an env entry
+  # would win over it without a word.
+  full="--set metrics.enabled=true --set otel.endpoint=http://otel.test:4318 --set publicUrl=https://gateway.test"
+  keys=$(render "$full" | awk '
+    $0 ~ "^# Source: langwatch-gateway/templates/configmap.yaml" { grab=1; next }
+    grab && /^# Source:/ { grab=0 }
+    grab && match($0, /^  [A-Z][A-Z0-9_]*:/) { print substr($1, 1, length($1) - 1) }
+  ')
+  case "$keys" in
+    *OTEL_OTLP_ENDPOINT*) ;;
+    *) fail "extraEnvs" "the ConfigMap's keys could not be read" ;;
+  esac
+  for key in $keys; do
+    err=$(render_error "$full --set extraEnvs[0].name=$key --set extraEnvs[0].value=x")
+    case "$err" in
+      *"extraEnvs sets $key,"*) ;;
+      *) fail "extraEnvs" "$key in extraEnvs was not refused: ${err:-it rendered}" ;;
+    esac
+  done
+  echo "ok   [extraEnvs] tried every ConfigMap key: $(wc -w <<<"$keys")"
+}
+
 test_drain_timing_reaches_the_configmap
+test_extra_envs_reach_the_pod
 test_the_metrics_listener_is_opt_in
 test_the_public_url_reaches_the_a2a_proxy
 test_cors_allowed_origins_reach_the_configmap

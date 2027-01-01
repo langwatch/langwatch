@@ -138,6 +138,7 @@ export class ExperimentRunProgressFoldProjection
         startedAt: event.occurredAt,
         ...(plan?.runUrl ? { runUrl: plan.runUrl } : {}),
         persistResults: Boolean(plan?.persistResults) && event.data.experimentId !== "",
+        ...(plan?.origin === "workbench" ? { watched: true } : {}),
       },
     });
   }
@@ -328,7 +329,8 @@ export class ExperimentRunProgressFoldProjection
       },
     });
     const [result] = frames;
-    const keepsResult = resultKey !== undefined && result !== undefined && state.persistResults;
+    const isRead = state.persistResults || state.watched === true;
+    const keepsResult = resultKey !== undefined && result !== undefined && isRead;
     return {
       ...state,
       ...appendRunFrames({ run: state, eventId: event.id, frames }),

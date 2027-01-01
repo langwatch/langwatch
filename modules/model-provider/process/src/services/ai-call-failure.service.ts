@@ -42,6 +42,13 @@ function isRetryableAiFailure(error: unknown): boolean {
   return true;
 }
 
+/** The HTTP status the provider answered; none when no answer came. */
+function readProviderStatus(error: unknown): { providerStatus?: number } {
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  if (!APICallError.isInstance(cause) || cause.statusCode === undefined) return {};
+  return { providerStatus: cause.statusCode };
+}
+
 /**
  * The provider's own words. The SDK reads only `error.message`; Bedrock and Mistral answer
  * `{"message": ...}`, which it reports as the bare HTTP status text.
@@ -167,6 +174,7 @@ export class AiCallFailureService {
         originalErrorMessage: firstLine,
         retryable,
         ...ranModel,
+        ...readProviderStatus(err),
         // Only a handled cause carries a code worth keeping; a raw one is already logged above.
         ...(HandledError.isHandled(err) ? { reasons: [err] } : {}),
       });

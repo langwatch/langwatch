@@ -23,6 +23,7 @@ import {
   refuseHiddenTools,
   TOOLS_RESTRICTED_PROJECT,
 } from "../../../../__tests__/support/tools-restricted-project.fixture.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { ObjectStorageEvaluationInputRepository } from "../../../../repositories/object-storage/object-storage.evaluation-input.repository.ts";
 import { offloadedInputKeysOf } from "../../../../rules/evaluation-input-object.rules.ts";
 import { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
@@ -255,7 +256,8 @@ describe("reading a batch item's inputs again", () => {
     });
     const monitors = createApiFixture<MonitorApi>({ findById: async () => monitor as never });
     const stored = makeOffload();
-    return EvaluationBatchItemInputsService.create({ stored, monitors, analytics });
+    const windows = MemoryEvaluationBatchWindowRepository.create();
+    return EvaluationBatchItemInputsService.create({ stored, monitors, windows, analytics });
   }
 
   async function batchMarker(overrides: Partial<ExecuteEvaluationCommandData> = {}) {
