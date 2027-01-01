@@ -75,9 +75,12 @@ function assertLevelsMatchRange(question: InstantEvalQuestion): void {
   }
 }
 
+/** An option without a description stands for its name: some hosts refuse an empty text. */
 function categoryCriteria(question: InstantEvalCategoryQuestion): Record<string, string> {
   const criteria: Record<string, string> = {};
-  for (const option of question.options) criteria[option.name] = option.description;
+  for (const { name, description } of question.options) {
+    criteria[name] = description.trim() === "" ? name : description;
+  }
   return criteria;
 }
 

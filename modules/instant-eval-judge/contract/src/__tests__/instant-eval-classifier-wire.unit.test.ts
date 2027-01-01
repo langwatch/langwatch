@@ -65,6 +65,27 @@ describe("given the three question kinds over one text", () => {
     });
   });
 
+  describe("when a category option has no description", () => {
+    /** @scenario "A category option without a description is sent with its name as the description" */
+    it("sends the name in its place, since a host may refuse an empty text", () => {
+      const wire = toClassifierQuestions([
+        {
+          ...CATEGORY,
+          kind: "category",
+          options: [
+            { name: "refund", description: "wants money back" },
+            { name: "bug", description: "" },
+            { name: "other", description: " " },
+          ],
+        },
+      ]);
+
+      expect(wire.intent).toMatchObject({
+        criteria: { refund: "wants money back", bug: "bug", other: "other" },
+      });
+    });
+  });
+
   describe("when the boolean question carries criteria", () => {
     /** @scenario "A boolean question with criteria carries what counts as yes and what does not" */
     it("puts the two sides on the keys the classifier reads them from", () => {
