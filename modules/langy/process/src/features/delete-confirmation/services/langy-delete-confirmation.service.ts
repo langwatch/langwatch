@@ -216,12 +216,21 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
     unclicked: Unclicked[];
     gone: Set<ConfirmTarget>;
   }> {
+    // Each record's reads are independent, so they run together; any rejection still fails the
+    // whole call. The name is read only for a record without a click, and the order kept.
+    const looked = await Promise.all(
+      targets.map(async (target, index) => {
+        if (await this.members.confirmations.hasGrant(target)) {
+          return { target, granted: true, name: undefined, asked: undefined };
+        }
+        const asked = request.targets[index];
+        return { target, granted: false, name: await asked?.name(), asked };
+      }),
+    );
     const unclicked: Unclicked[] = [];
     const gone = new Set<ConfirmTarget>();
-    for (const [index, target] of targets.entries()) {
-      if (await this.members.confirmations.hasGrant(target)) continue;
-      const asked = request.targets[index];
-      const name = await asked?.name();
+    for (const { target, granted, name, asked } of looked) {
+      if (granted) continue;
       if (name === undefined) gone.add(target);
       else unclicked.push({ target, name, starts: asked?.starts });
     }
