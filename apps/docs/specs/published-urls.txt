@@ -719,6 +719,8 @@
 /cookbooks/scenario-testing-hybrid
 /cookbooks/scenario-testing-in-code
 /cookbooks/scenario-testing-in-the-app
+/cookbooks/scenario-testing-python-test-data
+/cookbooks/scenario-testing-shared-test-data
 /cookbooks/tool-selection
 /cookbooks/vector-vs-hybrid-search
 /datasets

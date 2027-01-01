@@ -258,6 +258,8 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
         mappings: evaluationRunMappingsSchema,
         /** The judge's model and max_tokens, which size how much of a trace it reads. */
         settings: z.record(z.string(), z.unknown()).optional(),
+        /** The saved judge, sent with its prompt in the settings where the upgrade wrote it. */
+        evaluatorId: z.string().min(1).optional(),
       })
       .strict()
       .optional(),

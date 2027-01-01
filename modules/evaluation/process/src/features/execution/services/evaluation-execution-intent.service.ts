@@ -57,6 +57,7 @@ export class EvaluationExecutionIntentService {
         executionReceipt: deps.executionReceipt,
         reportedEvents,
         failures,
+        retiredJudges: deps.retiredJudges,
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
         ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
         ...(deps.budgets ? { budgets: deps.budgets } : {}),
@@ -188,7 +189,7 @@ export interface ExecuteEvaluationCommandDeps {
   azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
   /** The judge a check whose evaluator was retired runs as (ADR-286). */
-  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
+  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf" | "askedModelOf">;
   /** Unattended runs spend only for an organization holding a confirmed member (ADR-220). */
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   inputsOffload: EvaluationInputsOffload;

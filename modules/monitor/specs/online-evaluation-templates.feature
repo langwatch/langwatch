@@ -138,70 +138,6 @@ Feature: Start an online evaluation from templates
     And a template with no result says neither
 
   @integration
-  Scenario: The box suggests what the project's own traces call for
-    Given the project sent traces in the last 7 days
-    When a member clicks into the box
-    Then three suggestions written from those traces take the place of the examples
-    And picking one writes it into the box
-    And nothing is asked for before the click
-
-  @integration
-  Scenario: The box keeps its examples when there is nothing better
-    Given the project sent no trace, or the suggestions could not be made
-    When a member clicks into the box
-    Then the examples stay and no error is shown
-
-  @integration
-  Scenario: A member who may not read traces keeps the examples
-    Given a member with evaluations:manage and without traces:view
-    When they click into the box
-    Then the examples stay, no suggestion is asked for and no error is shown
-
-  @unit
-  Scenario: Suggestions need the permission to read traces
-    Given a member with evaluations:manage and without traces:view
-    When suggestions are asked for
-    Then the request is refused as forbidden and no trace is read
-
-  @unit
-  Scenario: A project that hides a text from anyone gets no suggestions
-    Given a privacy rule hides the input, the output, tool calls or an attribute from some members
-    When suggestions are asked for
-    Then none are answered, no trace is read and no model is called
-    And the same goes while the privacy rules cannot be read
-
-  @unit
-  Scenario: A privacy rule switched on hides the suggestions kept before it
-    Given suggestions kept earlier the same day
-    When a privacy rule then hides the input, the output or tool calls from some members
-    Then none are answered
-
-  @unit
-  Scenario: Suggestions are written once a day for a project
-    When suggestions are asked for twice on one day
-    Then the project's fast model reads the start of a few of the latest application traces once
-    And the second answer is the first one, kept
-    And a day later the traces are read again
-
-  @unit
-  Scenario: A project with no trace calls no model for suggestions
-    Given the project sent no trace in the last 7 days
-    When suggestions are asked for
-    Then none are answered, no model is called and nothing is kept
-
-  @unit
-  Scenario: Suggestions that could not be made are asked for again
-    When the model times out or answers without suggestions
-    Then it is refused with ai_call_failed for "Evaluator suggestions"
-    And nothing is kept, so the next member's click asks again
-
-  @unit
-  Scenario: Suggestions are refused without the online evaluations editor
-    Given a project with release_online_evaluations_editor off
-    When suggestions are asked for
-    Then it is refused with monitor_templates_not_enabled and no trace is read
-
-  @integration
   Scenario: The rail shows no count before it is read
     Given the templates are still loading
     When a member opens New online evaluation
@@ -333,7 +269,7 @@ Feature: Start an online evaluation from templates
     Given Langy's model refuses the request in a way a retry will not fix
     When a member describes the evaluation and presses Propose it
     Then the page shows why without Try again
-    And picking an example clears the failure
+    And editing the description clears the failure
 
   @integration
   Scenario: The box says what is missing when the description is too short

@@ -72,6 +72,17 @@ describe("given two versions of an LLM judge", () => {
     });
   });
 
+  /** @scenario "A judge saved without a model stays on the project's default model" */
+  it("names the project's default model for a version without a model", () => {
+    const changes = evaluatorVersionChanges({
+      before: judge({ prompt: "Same" }),
+      after: judge({ model: "openai/gpt-5", prompt: "Same" }),
+    });
+    expect(changes).toMatchObject([
+      { key: "model", before: "The project's default model", after: "openai/gpt-5" },
+    ]);
+  });
+
   it("finds nothing when a version repeats the one before it", () => {
     const version = judge({ model: "openai/gpt-5", prompt: "Same" });
     expect(

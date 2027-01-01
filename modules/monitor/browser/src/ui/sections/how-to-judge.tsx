@@ -32,6 +32,7 @@ import {
   judgePromptText,
   type SavedEvaluator,
   TOPICS_NEED_BATCH,
+  withLlmModel,
   withMessages,
   withPrompt,
   withPromptMode,
@@ -202,7 +203,7 @@ function LlmModelField({
         </Alert.Root>
       )}
       <HStack gap={2} flexWrap="wrap">
-        {(defaultModel.status === "settled" || defaultModel.status === "none") && (
+        {!["loading", "failed"].includes(defaultModel.status) && (
           <Box {...MODEL_WIDTH}>
             <Lent
               of={ModelSelectorToken}
@@ -211,7 +212,7 @@ function LlmModelField({
                 options: allModelOptions,
                 builtInModels,
                 builtInModelsHeading: "LangWatch",
-                onChange: (model: string) => onChange({ ...judge, llmModel: model }),
+                onChange: (model: string) => onChange(withLlmModel({ judge, model })),
                 size: "sm",
                 showConfigureAction: true,
                 forFeatureLabel: "the LLM judge",
@@ -228,6 +229,12 @@ function LlmModelField({
         )}
         {resultType}
       </HStack>
+      {defaultModel.status === "no_default" && (
+        <Text textStyle="xs" color="fg.muted" data-testid="llm-model-no-default">
+          This judge runs on the project's default model, and the project has none it can use. Pick
+          a model here, or set a default one in Model providers.
+        </Text>
+      )}
       {defaultModel.status === "none" && (
         <Text textStyle="xs" color="fg.muted" data-testid="llm-model-none">
           An LLM judge calls a model from your own provider. Add one in Model providers.

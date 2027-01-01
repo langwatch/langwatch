@@ -36,12 +36,14 @@ export function settledJudgeRunOf({
   settings,
   data,
   traceMedia,
+  isNullText,
 }: {
   settings: LlmJudgeSettings;
   data: Record<string, unknown>;
   traceMedia?: JudgeTraceMedia | undefined;
+  isNullText?: boolean | undefined;
 }): { settings: LlmJudgeSettings; data: Record<string, unknown> } {
-  const settle = (prompt: string) => settledJudgePromptOf({ prompt, data, traceMedia });
+  const settle = (prompt: string) => settledJudgePromptOf({ prompt, data, traceMedia, isNullText });
   const messages = settings.messages
     ?.map((message) => ({ ...message, content: settle(message.content) }))
     .filter((message) => message.content.trim() !== "");
@@ -51,7 +53,7 @@ export function settledJudgeRunOf({
     prompt: settle(settings.prompt),
     // Read on the whole run: a field only the unused side names is there, though it is not sent.
     ...(skipWhenMissing
-      ? { skipWhenMissing: missingFieldsOf({ groups: skipWhenMissing, data }) }
+      ? { skipWhenMissing: missingFieldsOf({ groups: skipWhenMissing, data, isNullText }) }
       : {}),
     ...(messages ? { messages } : {}),
   };

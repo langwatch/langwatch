@@ -50,6 +50,14 @@ The system write, for a plan change that resets an organization's window.
 setForScope(input: { organizationId: string; scope: ScopeAssignment; category: RetentionCategory; retentionDays: number; }): Promise<RetentionPolicy>;
 ```
 
+#### `applyGrowthRetention`
+
+Gives an organization whose Growth plan starts without a payment the retention a paid start gives: the days Growth includes where no organization rule is set. Every rule it has stays.
+
+```typescript
+applyGrowthRetention(input: { organizationId: string }): Promise<void>;
+```
+
 #### `pin`
 
 ```typescript

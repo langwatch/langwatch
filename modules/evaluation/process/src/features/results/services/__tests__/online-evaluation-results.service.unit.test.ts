@@ -164,6 +164,7 @@ async function serviceOver({
     budgets: { checkOnlineEvaluationBudget: checkBudget },
     settingsRecovery: { isDisabled: async () => false },
     retiredJudges: EvaluationRetiredEvaluatorService.create({
+      evaluators: { findRetiredTypes: async () => [] },
       projectModels: { findModelToCall: async () => projectModel },
       decisionModels: {
         resolveDecisionModel: async () => ({ kind: "langwatch" }),

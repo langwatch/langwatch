@@ -254,7 +254,7 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 	if endpoint, err := bedrockConverseEndpoint(call.cred, call.model, r.endpointPolicy); err != nil {
 		return nil, err
 	} else if endpoint != "" {
-		return dispatchResponsesConverse(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
+		return dispatchResponsesConverse(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: bedrockEndpoint{url: endpoint, http: r.bedrockHTTP}})
 	}
 	if answersInChat(call) {
 		return r.dispatchResponsesAsChat(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})
@@ -301,7 +301,7 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	if endpoint, err := bedrockConverseEndpoint(call.cred, call.model, r.endpointPolicy); err != nil {
 		return nil, err
 	} else if endpoint != "" {
-		return dispatchResponsesConverseStream(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
+		return dispatchResponsesConverseStream(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: bedrockEndpoint{url: endpoint, http: r.bedrockHTTP}})
 	}
 	if answersInChat(call) {
 		return r.dispatchResponsesAsChatStream(ctx, chatCall{bfCtx: bfCtx, call: call, bfReq: bfReq})

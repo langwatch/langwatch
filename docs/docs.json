@@ -363,7 +363,9 @@
                     "pages": [
                       "cookbooks/scenario-testing-in-code",
                       "cookbooks/scenario-testing-hybrid",
-                      "cookbooks/scenario-testing-in-the-app"
+                      "cookbooks/scenario-testing-in-the-app",
+                      "cookbooks/scenario-testing-shared-test-data",
+                      "cookbooks/scenario-testing-python-test-data"
                     ]
                   }
                 ]

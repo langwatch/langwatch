@@ -361,7 +361,7 @@ function serviceOver(
   const service = OnlineEvaluationResultsService.create({
     budgets: MemoryProviderSpendChannel.create(),
     settingsRecovery: { isDisabled: async () => false },
-    retiredJudges: { judgesOf: async () => [] },
+    retiredJudges: { askedModelOf: async () => ({ model: "openai/gpt-5-mini" }) },
     repository: repositoryOver(client),
     windows: windows ?? MemoryEvaluationBatchWindowRepository.create(),
     monitors: createApiFixture<MonitorApi>({

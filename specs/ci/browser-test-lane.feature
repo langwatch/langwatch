@@ -65,6 +65,20 @@ Feature: The real-browser test lane runs, and only where React is
       When the lane is checked
       Then the check fails naming the uncollected file
 
+  Rule: containers on the same runner do not break a browser suite
+
+    # Testcontainers removes an integration suite's containers 10 seconds after the
+    # suite ends, while a browser suite may already be running. The container's network
+    # interface has an IPv6 link-local address, and Chromium aborts every request that is
+    # connecting when an address comes or goes (net::ERR_NETWORK_CHANGED), which vitest
+    # reports as "Failed to fetch dynamically imported module".
+
+    @unit
+    Scenario: A container removed during a browser suite does not change the runner's addresses
+      Given a CI job that runs the package suites, browser lanes included
+      When the job's steps are read
+      Then an earlier step turns IPv6 off for every network interface created after it
+
   Rule: React testing dependencies belong only to web packages
 
     # A contract or server package that grows a React testing dependency is

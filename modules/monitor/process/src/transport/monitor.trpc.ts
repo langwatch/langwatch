@@ -91,12 +91,6 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.findTemplateSpanNames({ projectId: input.projectId }))
 
-    // Written from what the project's traces say, so it takes the right to read them.
-    .procedure("evaluatorSuggestions")
-    .spends()
-    .withPermission(["traces:view", "evaluations:manage"])
-    .handle(({ app, input }) => app.findEvaluatorSuggestions({ projectId: input.projectId }))
-
     // Its amounts read null without `cost:view`.
     .procedure("getPiiCheckTerms")
     .withPermission("evaluations:view")

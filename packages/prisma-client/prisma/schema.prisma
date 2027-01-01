@@ -2694,7 +2694,8 @@ model TopicDefaultEvaluation {
   /// Whether the move created its online evaluation; it creates it only while this is false.
   monitorCreated Boolean   @default(false)
   /// The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as
-  /// `<since>..<before>|` when the evaluation is marked created, before the first page.
+  /// `<since>..<before>|` when the evaluation is marked created, before the first page. The clean-up
+  /// of unused evaluations saves `removing` before it deletes one, and `removed` once it is gone.
   backfillAfter String?
   movedAt       DateTime?
   /// Bumped by every write; a write lands only on the version its pass last read (ADR-266).

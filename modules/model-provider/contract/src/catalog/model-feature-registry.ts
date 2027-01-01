@@ -156,12 +156,6 @@ const REGISTRY: FeatureDescriptor[] = [
     description: "Turns a plain description into an online evaluation to check in the editor.",
   },
   {
-    key: "monitor.suggest_evaluators",
-    role: "FAST",
-    displayName: "Evaluator suggestions",
-    description: "Suggests evaluators to build, from the project's latest traces.",
-  },
-  {
     key: "monitor.rewrite_query",
     role: "FAST",
     displayName: "Edit with Langy",

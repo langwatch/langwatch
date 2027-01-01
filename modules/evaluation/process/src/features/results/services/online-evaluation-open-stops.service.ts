@@ -13,7 +13,7 @@ import {
   batchRunsTopicClustering,
 } from "../../../rules/evaluation-batch.rules.ts";
 import { resolvedVersionOf } from "../../../rules/evaluation-resolved-version.rules.ts";
-import { judgeModelOf, stopEndOf } from "../../../rules/online-evaluation-budget.rules.ts";
+import { stopEndOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationRetiredEvaluatorService } from "../../execution/services/evaluation-retired-evaluator.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
@@ -23,8 +23,8 @@ const STOPS_TIMEOUT_MS = 1_500;
 type OnlineEvaluationOpenStopsDeps = Readonly<{
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
-  /** The judge a retired check runs as, whose model its live run asks the budgets for. */
-  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
+  /** The model a live run asks the budgets for, a retired or moved check's included. */
+  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "askedModelOf">;
   timeoutMs?: number | undefined;
 }>;
 
@@ -92,13 +92,14 @@ export class OnlineEvaluationOpenStopsService {
         evaluatorRecordType: monitor.evaluator?.type,
         recoveryDisabled: await isRecoveryOff,
       });
-      const [retired] = await this.deps.retiredJudges.judgesOf({
+      const { evaluatorType, evaluatorVersion } = resolvedVersionOf(monitor);
+      const { model } = await this.deps.retiredJudges.askedModelOf({
         projectId,
-        evaluatorType: resolvedVersionOf(monitor).evaluatorType,
+        evaluatorType,
+        evaluatorId: monitor.evaluatorId,
+        evaluatorVersion,
         settings,
       });
-      const { model } = judgeModelOf(retired ? { ...settings, ...retired.settings } : settings);
-      if (retired && model === undefined) return undefined;
       const check = await this.deps.budgets.checkOnlineEvaluationBudget({
         projectId,
         onlineEvaluationId: monitor.id,

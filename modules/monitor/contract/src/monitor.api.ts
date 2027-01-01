@@ -16,7 +16,6 @@ import type {
 import type {
   MonitorAppliedTemplates,
   MonitorApplyTemplatesInput,
-  MonitorEvaluatorSuggestions,
   MonitorTemplateSpanNames,
   MonitorTemplatesPreview,
 } from "./monitor-template.ts";
@@ -139,12 +138,6 @@ export interface MonitorApi {
   previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview>;
   /** The tool span names the project sent in the last 7 days, most sent first. */
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
-  /**
-   * What to build an evaluator for, from the project's latest traces, kept for a day. Empty, with
-   * no model called, when the project sent none in the last 7 days or hides a text from anyone.
-   * @throws AiCallFailedError, ModelNotConfiguredError when the project's model cannot answer.
-   */
-  findEvaluatorSuggestions(input: { projectId: string }): Promise<MonitorEvaluatorSuggestions>;
   /** Whether the price of the project's PII checks is accepted, and whether they are paused. */
   getPiiCheckTerms(input: {
     projectId: string;

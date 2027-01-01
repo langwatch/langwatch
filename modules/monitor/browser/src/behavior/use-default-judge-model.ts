@@ -2,7 +2,7 @@
  * The model a new judge starts on: for an LLM judge one this project's providers can answer, for
  * a Decision model LangWatch's own. @see online-evaluation-editor-how-to-judge.feature
  */
-import { defaultChatModelOf } from "@langwatch/model-provider-contract";
+import { defaultChatModelOf, expandLatestAlias } from "@langwatch/model-provider-contract";
 import { type JudgeDraft, needsModel, withModel } from "@langwatch/monitor-contract/draft";
 import { useState } from "react";
 
@@ -18,7 +18,9 @@ export type DefaultJudgeModel =
   | Readonly<{ status: "loading" }>
   | Readonly<{ status: "failed"; retry: () => void }>
   /** No provider of the project offers a chat model. */
-  | Readonly<{ status: "none" }>;
+  | Readonly<{ status: "none" }>
+  /** The judge is on the project's default model, and no provider offers one. */
+  | Readonly<{ status: "no_default" }>;
 
 const SETTLED: DefaultJudgeModel = { status: "settled" };
 
@@ -74,9 +76,27 @@ export function useDefaultJudgeModel({
     resolved: resolved.data?.model,
     providers: providers.data,
   });
+  if (judge.isOnProjectModel && !isProjectDefault({ start, resolved: resolved.data?.model })) {
+    return { defaultModel: { status: "no_default" } };
+  }
   return start.status === "none"
     ? startWithoutProviderOf(evals)
     : { defaultModel: SETTLED, model: start.model };
+}
+
+/**
+ * Whether the model to start on is the project's default itself. A judge on that default names no
+ * model, so another provider's would not be the one that answers.
+ */
+function isProjectDefault({
+  start,
+  resolved,
+}: {
+  start: ReturnType<typeof defaultChatModelOf>;
+  resolved: string | undefined;
+}): boolean {
+  if (start.status === "none" || resolved === undefined) return false;
+  return start.model === expandLatestAlias(resolved);
 }
 
 /** With no provider of its own, the project still has LangWatch's judge where it is offered. */

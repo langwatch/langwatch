@@ -67,12 +67,14 @@ function harness({
   tiered,
   tieredAtStripe = "active",
   pricingModel = "TIERED",
+  licenseRead = async () => ({ hasLicense: false }) as LicenseStatus,
 }: {
   growth: Partial<BillingSubscriptionRecord>;
   tiered: Partial<BillingSubscriptionRecord> | null;
   /** `missing` leaves it unknown to Stripe, as a subscription Stripe no longer holds. */
   tieredAtStripe?: BillingSubscriptionStatus | "missing";
   pricingModel?: "TIERED" | "SEAT_EVENT";
+  licenseRead?: LicensingApi["getLicenseStatus"];
 }): Harness {
   const store = MemoryBillingStore.create();
   store.organizations.set(ORG, {
@@ -124,7 +126,7 @@ function harness({
     stripeSubscriptions: stripe,
     itemCalculator: { calculateQuantityForPrice: () => 0, prices: {} as never },
     licenses: createApiFixture<LicensingApi>({
-      getLicenseStatus: async () => ({ hasLicense: false }) as LicenseStatus,
+      getLicenseStatus: licenseRead,
     }),
     host: {
       sendSlackSubscriptionEvent: async () => {},
@@ -254,6 +256,48 @@ describe("given a tiered organization upgrading to Growth seats", () => {
       expect(rowOf(upgrade, GROWTH_ROW)?.status).toBe("ACTIVE");
     },
   );
+
+  /** @scenario "The start of a Growth subscription is told in whatever order Stripe's messages arrive" */
+  it.each(ORDERS)(
+    "tells the start when the messages arrive %s, %s, %s, and never again on a renewal",
+    async (...order) => {
+      const purchase = harness({ growth: {}, tiered: null, pricingModel: "SEAT_EVENT" });
+
+      await deliverTogether(
+        purchase,
+        order.map((message) => MESSAGES[message]()),
+      );
+      expect(new Set(purchase.activations)).toEqual(new Set([GROWTH_ROW]));
+
+      purchase.activations.length = 0;
+      await deliverTogether(purchase, [
+        checkoutCompleted(),
+        subscriptionActive(),
+        paymentSucceeded("in_renewal"),
+      ]);
+      expect(purchase.activations).toEqual([]);
+    },
+  );
+
+  /** @scenario "The start of a Growth subscription is told even when its trial licence cannot be cleared" */
+  it.each([
+    ["subscription-active", subscriptionActive],
+    ["payment", () => paymentSucceeded()],
+  ])("tells the start when the licence read fails on the %s message", async (_name, message) => {
+    const purchase = harness({
+      growth: { stripeSubscriptionId: GROWTH_STRIPE },
+      tiered: null,
+      pricingModel: "SEAT_EVENT",
+      licenseRead: async () => {
+        throw new Error("licence store down");
+      },
+    });
+
+    await deliverTogether(purchase, [message()]);
+
+    expect(rowOf(purchase, GROWTH_ROW)?.status).toBe("ACTIVE");
+    expect(purchase.activations).toEqual([GROWTH_ROW]);
+  });
 
   /** @scenario "An organization already billed for both plans is healed by its next Growth payment" */
   it("heals an organization billed for both plans on its next Growth payment", async () => {

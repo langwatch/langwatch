@@ -110,6 +110,8 @@ type LlmJudgeRunData = {
   placeholders?: Record<string, unknown>;
   /** Whether those names are content on their own, as on a guardrail that fails closed. */
   judgesPlaceholders?: true;
+  /** The text `null` in the data is what the trace says. */
+  isNullText?: true;
 };
 
 /** One judge run: the content, the engine, and the monitor and evaluation it is for. */
@@ -126,6 +128,7 @@ type LlmJudgeCall = Readonly<{
   promptCache?: EvaluationMonitorPromptCache | undefined;
   /** The files of the trace's input and output, which its captured text leaves out. */
   traceMedia?: JudgeTraceMedia | undefined;
+  isNullText?: boolean | undefined;
   signal?: AbortSignal | undefined;
   queued?: boolean;
   /** The online evaluation the call's spend row names (ADR-275). */
@@ -276,6 +279,7 @@ export class EvaluationLlmJudgeService {
       droppedCategories,
       onlineEvaluation,
       traceMedia,
+      isNullText: data.isNullText,
     });
     return { kind: "judged", result: monitor ? result : callResultOf(result) };
   }
@@ -370,6 +374,7 @@ export class EvaluationLlmJudgeService {
     settings,
     droppedCategories,
     traceMedia,
+    isNullText,
     queued = false,
     ...call
   }: LlmJudgeCall): Promise<CausedEvaluationResult> {
@@ -378,6 +383,7 @@ export class EvaluationLlmJudgeService {
       settings: llmJudgeSettingsOf({ resultType: engine.resultType, settings }),
       data,
       traceMedia,
+      isNullText,
     });
     const media = await this.readMedia({
       projectId,

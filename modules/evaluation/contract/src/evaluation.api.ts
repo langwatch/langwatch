@@ -281,6 +281,16 @@ export interface EvaluationApi {
    * the Python SDK passes a call that got no answer, except for PII detection.
    */
   guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
+  /**
+   * The type that says whether a guardrail without a verdict passes while the editor is off: the
+   * old id of a check the upgrade moved, until a member changes its question; else its own.
+   */
+  getGuardrailEvaluatorType(
+    input: Pick<
+      RunEvaluatorInput,
+      "projectId" | "evaluatorType" | "evaluatorId" | "evaluatorVersion" | "settings"
+    >,
+  ): Promise<string>;
   /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */
   readGuardrailConversation(
     input: GuardrailConversationInput,

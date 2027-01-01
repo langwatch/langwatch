@@ -991,13 +991,13 @@ type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.describeQuery
-// Input: automationApiDescribeQueryInputSchema, ../contract/src/follow-up-actions.ts:67
+// Input: automationApiDescribeQueryInputSchema, ../contract/src/follow-up-actions.ts:74
 interface Input {
   projectId: string;
   query: string;
   monitorId?: string | null;
 }
-type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:90
+type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:97
 
 // automation.previewQueryMatches
 // Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/automation.trpc-schemas.ts:528
@@ -1008,7 +1008,7 @@ interface Input {
 type Output = z.infer<typeof triggerMatchPreviewSchema>; // ../contract/src/trigger.queries.ts:127
 
 // automation.findFollowUpActions
-// Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:34
+// Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:37
 interface Input {
   projectId: string;
   monitorId: string;
@@ -1016,21 +1016,23 @@ interface Input {
 // Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:168)
 
 // automation.countFollowUpActions
-type Input = z.infer<typeof automationApiFollowUpScopeSchema>; // ../contract/src/follow-up-actions.ts:34
-// Output: automationFollowUpCountSchema, ../contract/src/follow-up-actions.ts:43
+type Input = z.infer<typeof automationApiFollowUpScopeSchema>; // ../contract/src/follow-up-actions.ts:37
+// Output: automationFollowUpCountSchema, ../contract/src/follow-up-actions.ts:46
 interface Output {
   count: number;
 }
 
 // automation.getFollowUpPrivacy
 type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:31
-// Output: automationFollowUpPrivacySchema, ../contract/src/follow-up-actions.ts:54
+// Output: automationFollowUpPrivacySchema, ../contract/src/follow-up-actions.ts:61
 interface Output {
   hidesVariables: boolean;
+  hidesInput: boolean;
+  hidesOutput: boolean;
 }
 
 // automation.saveFollowUpActions
-type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:124
+type Input = z.infer<typeof automationApiSaveFollowUpActionsInputSchema>; // ../contract/src/follow-up-actions.ts:131
 // Output: triggerSchema.array() (inline, ../contract/src/automation.trpc.ts:183)
 ```
 

@@ -21,7 +21,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MonitorHostProvider } from "../../../model/monitor-host.ts";
-import { START_QUESTION } from "../../../model/online-evaluation-templates.ts";
+import { START_PLACEHOLDER, START_QUESTION } from "../../../model/online-evaluation-templates.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { TemplateCard } from "../../blocks/template-card.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
@@ -244,10 +244,6 @@ const store = vi.hoisted(() => ({
   allowance: undefined as unknown,
   decisionModels: [] as unknown[],
   hostedReleased: true,
-  /** What the project's traces suggest; undefined when it could not be made. */
-  suggestions: undefined as string[] | undefined,
-  suggestionReads: [] as unknown[],
-  readsTraces: true,
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -326,15 +322,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         templateSpanNames: {
           useQuery: (_input: unknown, options: { enabled: boolean }) =>
             answered(options.enabled ? { names: store.spanNames } : undefined),
-        },
-        evaluatorSuggestions: {
-          useQuery: (input: unknown, options: { enabled: boolean }) => {
-            if (options.enabled) store.suggestionReads.push(input);
-            if (options.enabled && store.suggestions) {
-              return answered({ suggestions: store.suggestions });
-            }
-            return { ...answered(undefined), isError: options.enabled };
-          },
         },
         create: mutation("monitors.create", () => {
           if (store.monitorCreateFailures === 0) return { id: "monitor_new" };
@@ -488,9 +475,6 @@ beforeEach(() => {
   store.allowance = undefined;
   store.decisionModels = [];
   store.hostedReleased = true;
-  store.suggestions = undefined;
-  store.suggestionReads = [];
-  store.readsTraces = true;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -511,10 +495,6 @@ class RoutedHost extends FakeMonitorHost {
 
   override navigate(to: string): void {
     this.onNavigate(to);
-  }
-
-  override hasPermission(permission: string): boolean {
-    return permission === "traces:view" ? store.readsTraces : super.hasPermission(permission);
   }
 }
 
@@ -651,6 +631,7 @@ describe("given a project with the online evaluation editor on", () => {
         question.compareDocumentPosition(screen.getByText("Or choose a template")) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
+      expect(screen.getByPlaceholderText(START_PLACEHOLDER)).toBeVisible();
       await user().type(screen.getByTestId("describe-text"), "Flag rude replies");
 
       await user().click(screen.getByTestId("template-section-support"));
@@ -1092,7 +1073,7 @@ describe("given Langy cannot propose the evaluation", () => {
   });
 
   /** @scenario "Try again is offered only when it could work" */
-  it("offers no Try again on a refusal that would answer the same, and an example clears it", async () => {
+  it("offers no Try again on a refusal that would answer the same, and an edit clears it", async () => {
     store.proposeError = {
       code: "ai_call_failed",
       httpStatus: 400,
@@ -1106,56 +1087,8 @@ describe("given Langy cannot propose the evaluation", () => {
     expect(await screen.findByTestId("describe-failed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 
-    await user().click(screen.getByRole("button", { name: "User frustration" }));
+    await user().type(screen.getByTestId("describe-text"), " again");
     expect(screen.queryByTestId("describe-failed")).toBeNull();
-  });
-
-  /** @scenario "The box suggests what the project's own traces call for" */
-  it("offers what the project's traces suggest once the box is clicked, and not before", async () => {
-    store.suggestions = ["Promised a refund", "Asked twice for the order", "Wrong delivery date"];
-    renderGallery();
-    const examples = screen.getByTestId("describe-examples");
-    expect(within(examples).getByRole("button", { name: "User frustration" })).toBeVisible();
-    expect(store.suggestionReads).toEqual([]);
-
-    await user().click(screen.getByTestId("describe-text"));
-    expect(store.suggestionReads[0]).toEqual({ projectId: "proj-1" });
-    expect(
-      within(examples)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(store.suggestions);
-
-    await user().click(within(examples).getByRole("button", { name: "Promised a refund" }));
-    expect(screen.getByTestId("describe-text")).toHaveValue("Promised a refund");
-  });
-
-  /** @scenario "The box keeps its examples when there is nothing better" */
-  it.each([
-    { answer: "no suggestion", suggestions: [] },
-    { answer: "a failure", suggestions: undefined },
-  ])("keeps the examples and shows no error on $answer", async ({ suggestions }) => {
-    store.suggestions = suggestions;
-    renderGallery();
-
-    await user().click(screen.getByTestId("describe-text"));
-
-    expect(store.suggestionReads.length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "User frustration" })).toBeVisible();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  /** @scenario "A member who may not read traces keeps the examples" */
-  it("asks for no suggestion for a member who may not read traces", async () => {
-    store.readsTraces = false;
-    store.suggestions = ["Promised a refund"];
-    renderGallery();
-
-    await user().click(screen.getByTestId("describe-text"));
-
-    expect(store.suggestionReads).toEqual([]);
-    expect(screen.getByRole("button", { name: "User frustration" })).toBeVisible();
-    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   /** @scenario "The box says what is missing when the description is too short" */

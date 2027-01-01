@@ -22,10 +22,10 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: A call by the old id runs the judge the upgrade writes
-    Given a Cloud project with the new online evaluation editor on
+    Given a project whose decision questions run on a decision model of its own
     And a call that names "lingua/language_detection" and no expected language
     When it is evaluated
-    Then LangWatch Instant is asked the template's question over the input and the output
+    Then that model is asked the template's question over the input and the output
     And a reply in the wrong language answers not passed, and one in the right language passed
     And the details name the judge and the model that ran
     And the result carries what the call cost
@@ -88,6 +88,14 @@ Feature: A retired evaluator is a judge with a prompt you can read
     But "lingua/language_detection" answers not passed, and so does any of them that ran out of time
     And with the editor on each of them answers not passed
 
+  @integration
+  Scenario: With the new editor off a guardrail on a moved check whose judge fails answers as before
+    Given a project with release_online_evaluations_editor off and a guardrail on a check the upgrade moved
+    When its judge fails, or it is sent only blank texts
+    Then over the API and at the gateway it answers as it did by the old id
+    And a moved language check does not pass over the API, and every other moved check does
+    But one whose question a member changed answers as any LLM judge
+
   @unit
   Scenario: A moved check needs only the texts it needed before
     Given a content safety, moderation or competitor check the upgrade moved
@@ -107,8 +115,27 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And so are a moved language detection without an output, and a moved off topic, sentiment, jailbreak or prompt injection check without an input
 
   @integration
+  Scenario: With the new editor off a moved check ends a run that lacks a field as before
+    Given a project with release_online_evaluations_editor off and a check the upgrade moved, whose question no member changed
+    When an online run, the evaluate API, a guardrail call or the gateway gives it a missing or blank text
+    Then the run ends as it did by the old id, and no model is asked where none was asked
+    And the API refuses a call without a field the check required, as a guardrail too
+    And an online run is skipped without a field the check had no verdict on, a list that is empty included
+    And an online run whose required field nothing maps is a setup error
+    And a check with nothing to compare or no conversation to read is skipped
+    And a language guardrail at the gateway that gets only one of the input and the output lets the text through
+    And with the new editor on the run ends as it does for any moved check
+
+  @integration
+  Scenario: The new editor decides how a moved check reads an empty list and the word null
+    Given a moved check whose question no member changed
+    When a run gives it an empty conversation, an expected output from an empty list, or an output that is the word null
+    Then with release_online_evaluations_editor off the run ends as it did by the old id
+    And with it on an empty conversation and an empty list skip the run, and the word null on a trace is judged as text
+
+  @integration
   Scenario: With the new editor off a guardrail on a moved check answers without the field
-    Given a project with release_online_evaluations_editor off and a check the upgrade moved to a judge
+    Given a project with release_online_evaluations_editor off and a moved check whose question a member changed
     When a guardrail call over the API or the gateway leaves out a field the check required
     Then the judge reads what was sent, and the guardrail passes or blocks on its answer
     And a guardrail with no text at all is skipped and passes on a self-hosted install
@@ -145,10 +172,24 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And with the new editor on an online evaluation skips the trace and says why
 
   @unit
+  Scenario: A guardrail on a moved check reads the conversation it was sent
+    Given a project with the new editor on and a moved query resolution on an ordinary model
+    When a guardrail call sends a conversation with a turn
+    Then its judge is asked, and the call is not answered as an empty conversation
+    And a call without a conversation, or with one that has no turn, is still skipped
+
+  @unit
+  Scenario: A moved check judges an output that is the word null
+    Given a project with the new editor on and an online evaluation of a moved answer match
+    When a trace's output is the word null
+    Then its judge is asked
+    And an expected output read from metadata as null is still no value, so the trace is skipped
+
+  @unit
   Scenario: A moved check online with the new editor off is judged as before
-    Given a project with release_online_evaluations_editor off and an online evaluation of a moved answer match
-    When a trace has no expected output
-    Then its judge is asked, and the evaluator's versions are not read
+    Given a project with release_online_evaluations_editor off and an online evaluation of a moved check whose question a member changed
+    When a trace lacks a field the check required
+    Then its judge is asked
 
   @unit
   Scenario: A moved check's online run is judged by the version it runs
@@ -256,7 +297,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And a call with an empty conversation is skipped
 
   # Which model answers where the project has no decision model, on Cloud and self-hosted alike.
-  # On Cloud this holds until the new editor is on; from then LangWatch Instant answers.
+  # The new editor changes none of it: a customer's text goes only to a model they chose.
   @unit
   Scenario: A self-hosted check runs on its saved model
     Given a self-hosted install whose project has no decision model of its own
@@ -330,12 +371,52 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Then its judge is answered by langevals on the project's Azure deployment
 
   @unit
-  Scenario: With the new editor on LangWatch Instant still answers first
-    Given a Cloud project with the new online evaluation editor on
-    When an older check saved with a model the project can call is evaluated
-    Then LangWatch Instant is asked, and the saved model is not
+  Scenario: With the new editor on an older check keeps the model that answered it
+    Given a Cloud project with the new online evaluation editor on and no ready decision model of its own
+    When an older check of any retired id is evaluated
+    Then the model it was saved with is asked, or the project's normal model when it names none
+    And LangWatch Instant is not asked, also when the project has no model at all
 
-  # On Cloud an older check runs on the project's own models until the new editor is on.
+  @unit
+  Scenario: A moved check goes on asking the project's default model
+    Given a Cloud project whose older check ran on the project's default evaluator model
+    And the upgrade moved it to a judge saved without a model
+    When the project's default model changes
+    Then the moved check runs on the new one, online and when it is called or guards
+    And with no default model it asks the cheapest current model of the project's own providers
+    And with no such provider it answers an error that says the project has no model
+    And no model the project did not choose or switch on is ever asked
+    But one moved with a saved model stays on that model
+
+  @unit
+  Scenario: A moved check is sent the fields its check was sent
+    Given an older check of any retired id, and the judge the upgrade wrote for it
+    When both run online, by a call or as a guardrail, with an input, an output, contexts and a conversation
+    Then both judges are sent the same: the fields the question names
+    And not the other fields, the agent's own instructions or the files of the trace
+    And a language detection for French is not sent an input in another language
+    And without a saved mapping the input is the plain input, not the whole trace
+
+  @integration
+  Scenario: Test it and a backtest send a moved check what its online run sends
+    Given an online evaluation of a moved check without saved mappings
+    When a member runs Test it, or a backtest on past traces, with its question unchanged
+    Then the judge is sent what an online run sends, not the whole trace
+    And the listed traces and How to judge name the plain input
+    But where the draft changes the question, each of them reads the whole trace, as its online run will
+
+  @unit
+  Scenario: A moved check whose question a member changed reads as any LLM judge
+    Given a saved judge whose question is not the one the upgrade wrote
+    When it runs with an input its question does not name
+    Then the input is sent beside the question
+
+  @unit
+  Scenario: A judge a member saved without a model is called as before
+    Given a saved judge no upgrade wrote, without a model
+    When it is called outside an online evaluation
+    Then its settings reach the judge as they are
+
   @unit
   Scenario: With the new editor off an older check runs on its saved model
     Given a Cloud project with the new online evaluation editor off, or whose flag cannot be read
@@ -392,9 +473,9 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And the guardrail does not pass the Dutch reply and passes a French one
 
   @unit
-  Scenario: A used-up allowance is an error, not a free answer
-    Given a Cloud project with the new online evaluation editor on
-    And its organization's LangWatch Instant allowance is used
+  Scenario: A decision model that refuses is an error, not another model's answer
+    Given a Cloud project whose Instant Evals run on its own decision model
+    And that model refuses the call
     When a call by the old id is evaluated
     Then the result is an error that says so and no other model is asked
 
@@ -439,10 +520,10 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: The BLEU and ROUGE scores ask whether the two texts say the same
-    Given a Cloud project with the new online evaluation editor on
+    Given a Cloud project whose Instant Evals run on its own decision model
     And a call that names "ragas/bleu_score" or "ragas/rouge_score"
     When it is evaluated
-    Then LangWatch Instant is asked whether the output says the same as the expected output
+    Then that model is asked whether the output says the same as the expected output
     And one that does answers passed with a score of 1, and one that does not a score of 0
 
   @unit

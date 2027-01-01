@@ -63,7 +63,14 @@ Feature: The evaluations service follows the shared outbound policy on the chart
     And they name langwatch_nlp.security.allowedProxyHosts as the list to add it to
 
   @e2e
+  Scenario: the notes warn about an outbound proxy only langevals has
+    Given langevals.extraEnvs sets HTTPS_PROXY or HTTP_PROXY and langwatch_nlp.extraEnvs sets neither
+    When the chart is installed or upgraded
+    Then the notes warn that evaluators do not use the proxy
+    And they name langwatch_nlp.extraEnvs as the place to set it
+
+  @e2e
   Scenario: the notes stay quiet when the NLP service covers what langevals sets
     Given the default values, or the same block and hosts under langwatch_nlp.security and langevals.security
     When the chart is installed or upgraded
-    Then the notes carry neither warning
+    Then the notes carry none of these warnings

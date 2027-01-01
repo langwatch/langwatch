@@ -80,7 +80,7 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
   const service = OnlineEvaluationResultsService.create({
     budgets: MemoryProviderSpendChannel.create(),
     settingsRecovery: { isDisabled: async () => false },
-    retiredJudges: { judgesOf: async () => [] },
+    retiredJudges: { askedModelOf: async () => ({ model: "openai/gpt-5-mini" }) },
     repository,
     windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({

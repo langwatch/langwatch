@@ -159,7 +159,6 @@ describe("codexRestrictions", () => {
         "studio.autocomplete",
         "traces.ai_search",
         "evaluator.propose",
-        "monitor.suggest_evaluators",
         "monitor.rewrite_query",
         "translate.text",
         "workflows.commit_message",

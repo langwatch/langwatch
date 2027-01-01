@@ -75,13 +75,10 @@ import { EvaluationMovedJudgeService } from "./evaluation-moved-judge.service.ts
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
+import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationRetiredEvaluatorDeps } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
-
-// ---------------------------------------------------------------------------
-// Dependency interfaces (colocated — not shared)
-// ---------------------------------------------------------------------------
 
 export interface EvaluationExecutionDeps {
   traces: Pick<TraceApi, "readTracesWithSpans" | "readThreadsTraces">;
@@ -103,8 +100,8 @@ export interface EvaluationExecutionDeps {
   /** The project's normal evaluator model, asked where no decision model can answer. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /**
-   * The hosted product, where LangWatch Instant answers when the project has no model of its own
-   * for Instant Evals.
+   * The hosted product, where a project with no model of its own for Instant Evals has
+   * LangWatch Instant.
    */
   isSaas: boolean;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
@@ -116,7 +113,10 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled"> &
+  llmJudge?: Pick<
+    EvaluationLlmJudgeService,
+    "judgeHere" | "judge" | "assertModelEnabled" | "isOn"
+  > &
     NonNullable<EvaluationRetiredEvaluatorDeps["llmJudge"]>;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;
@@ -191,6 +191,8 @@ export type RunEvaluationParams = {
   evaluatorType: string;
   data: DataForEvaluation;
   settings?: Record<string, unknown>;
+  /** The settings' model is a default filled in, not one the evaluator or the call names. */
+  isDefaultModel?: boolean | undefined;
   trace?: Trace;
   /** What the trace lost at ingestion, for a caller that holds its data and not the trace. */
   droppedCategories?: string[] | undefined;
@@ -240,7 +242,10 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
-    this.movedJudges = EvaluationMovedJudgeService.create(deps);
+    this.movedJudges = EvaluationMovedJudgeService.create({
+      ...deps,
+      retired: EvaluationRetiredEvaluatorService.create(deps),
+    });
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.modelJudges = EvaluationModelJudgeService.create(deps);
@@ -371,6 +376,7 @@ export class EvaluationExecutionService {
       isThreadLevel && trace.metadata?.thread_id ? trace.metadata.thread_id : undefined;
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
+    const defaults = await this.movedJudges.mappingDefaultsOf(params);
 
     const read = await this.readerAccess.readInputs({
       trace,
@@ -387,6 +393,7 @@ export class EvaluationExecutionService {
           projectId,
           renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
           prompt: judgeTextOf(normalizedSettings),
+          ...defaults,
         }),
     });
     if (read.kind === "hidden") {

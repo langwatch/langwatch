@@ -19,10 +19,7 @@ import { EVALUATOR_PROPOSAL_DESCRIPTION_MAX } from "@langwatch/evaluator-contrac
 import { Sparkles } from "lucide-react";
 import { useState } from "react";
 
-import {
-  useEvaluatorSuggestions,
-  type useProposeEvaluation,
-} from "../../behavior/use-evaluator-templates.ts";
+import type { useProposeEvaluation } from "../../behavior/use-evaluator-templates.ts";
 import {
   holdDescription,
   holdProposal,
@@ -33,15 +30,9 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   describedHrefOf,
   proposalEditorHrefOf,
+  START_PLACEHOLDER,
   START_QUESTION,
 } from "../../model/online-evaluation-templates.ts";
-
-/** What the box offers until the project's own traces have suggested something. */
-const EXAMPLES = [
-  "User frustration",
-  "Check that a tool was called",
-  "The agent refused to help when it could",
-];
 
 const DESCRIPTION_MIN = 3;
 
@@ -73,12 +64,6 @@ export function DescribeEvaluation({
 }) {
   const host = useMonitorHost();
   const [hasAttempted, setHasAttempted] = useState(false);
-  const [hasFocused, setHasFocused] = useState(false);
-  const suggestions = useEvaluatorSuggestions({
-    projectId,
-    enabled: hasFocused && host.hasPermission("traces:view"),
-  });
-  const examples = suggestions?.length ? suggestions : EXAMPLES;
   const description = text.trim();
   const issue = descriptionIssueOf(description);
   const shownIssue = hasAttempted ? issue : undefined;
@@ -125,11 +110,10 @@ export function DescribeEvaluation({
         <Textarea
           value={text}
           onChange={(event) => edit(event.target.value)}
-          onFocus={() => setHasFocused(true)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit();
           }}
-          placeholder="For example: flag replies that ignore what the user asked"
+          placeholder={START_PLACEHOLDER}
           minHeight="104px"
           fontSize="md"
           lineHeight="24px"
@@ -143,21 +127,7 @@ export function DescribeEvaluation({
         />
         {shownIssue && <Field.ErrorText>{shownIssue}</Field.ErrorText>}
       </Field.Root>
-      <HStack gap={3} align="flex-start">
-        <HStack gap={2} flexWrap="wrap" flex={1} minWidth={0} data-testid="describe-examples">
-          {examples.map((example) => (
-            <Button
-              key={example}
-              size="xs"
-              variant="outline"
-              borderRadius="full"
-              fontWeight="normal"
-              onClick={() => edit(example)}
-            >
-              {example}
-            </Button>
-          ))}
-        </HStack>
+      <HStack justify="flex-end">
         <Button
           size="sm"
           colorPalette="orange"
